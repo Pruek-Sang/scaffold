@@ -80,11 +80,12 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 - TOTP 2FA for engineer role
 - Prometheus metrics endpoint (/metrics)
 - Structured JSON logging
-- Redis-backed rate limiting (Upstash Redis or managed Redis; **never in-memory** on Cloud Run)
+- Rate limiting (in-memory slowapi for Phase 7; **Redis upgrade deferred to TD-004** — มีคนค่อยใช้)
   - Global IP limit: 100 req/min
   - Login brute-force limit: 5 failed attempts / 15 min / email+IP
   - Refresh-token limit: 20 refreshes / hour / session
   - AI endpoints default-deny until Phase 11/15 explicitly enables governed usage
+  - ⚠️ In-memory limit is per-instance only — promotes to Redis when Cloud Run scales > 1 instance
 - CORS + Trusted Host middleware (already exists, harden)
 - Policy documents under `src/docs/policies/`:
   - `AUTH_SESSION_POLICY.md`
@@ -114,7 +115,7 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 - [ ] /metrics returns: request_count, latency_p50, latency_p95, latency_p99
 - [ ] Rate limit: 101st request in 1 minute → 429
 - [ ] Login brute-force: 6th failed login within 15 min → 429 E429002
-- [ ] Redis unavailable → fail closed for login/refresh endpoints, fail open only for public read endpoints with warning metric
+- [ ] Rate limit is in-memory (slowapi); Redis upgrade path documented in TD-004
 - [ ] All five policy files exist under `src/docs/policies/` and match implemented behavior
 
 ### Test Strategy
@@ -123,10 +124,15 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 
 ---
 
-## Phase 7B: Background Job Infrastructure (2 weeks)
+## Phase 7B: Background Job Infrastructure (2 weeks) → **DEFERRED to TD-004**
+
+> ⚠️ Phase 7B ถูกย้ายไปเป็น tech debt **TD-004** — รอจนกว่าจะมี user จริง (มีคนค่อยใช้)
+> ดูรายละเอียดที่ `src/docs/tech-debt/TECH_DEBT_REGISTRY.md` → TD-004
+> Promotion trigger: user 10+ concurrent / Cloud Run > 1 instance / background job จำเป็น (Phase 13, 15)
 
 **Depends on:** Phase 7
 **Blocks:** Phase 13 (Document Generation), Phase 15 (Daily rollup worker)
+**Status:** DEFERRED — see TD-004
 
 ### Deliverables
 - arq worker pool with Redis
@@ -510,7 +516,7 @@ Plus: Schedule/table view, package bundles
 | Phase | Name | Weeks | Cumulative |
 |-------|------|-------|------------|
 | 7 | Auth + Session + Rate Limit + Policy | 3 | 3 |
-| 7B | Background Jobs | 2 | 5 |
+| 7B | Background Jobs (DEFERRED → TD-004) | 2 | 5 |
 | 8 | API Completion | 3 | 8 |
 | 8B | Model Runtime | 2 | 10 |
 | 9 | Validation Engine | 2 | 12 |

@@ -358,7 +358,40 @@ src/database/migrations/            ← Alembic migration for admin schema addit
 4. User goes through enrollment flow again
 5. Recovery code is single-use: marked `used_at` in DB
 
-### 3.4 Redis Client for Rate Limiting
+### 3.4 Rate Limiting — Phase 7 Implementation (In-Memory) + Redis Upgrade Path (TD-004)
+
+> ⚠️ **Architecture Decision (2026-05-04):** Redis provisioning + arq worker pool deferred to TD-004.
+> Current platform has 0 real users — Cloud Run runs 1 instance. In-memory rate limiting is sufficient.
+> Redis will be added when user count or infrastructure requires it. See `src/docs/tech-debt/TECH_DEBT_REGISTRY.md` TD-004.
+
+#### Phase 7: In-Memory Rate Limiting (slowapi)
+
+| Aspect | Decision |
+|--------|----------|
+| **Library** | `slowapi` — FastAPI/Starlette rate limiting built on top of `limits` library |
+| **Storage** | In-memory (per-process) — acceptable for single Cloud Run instance |
+| **Limitation** | Per-instance only; if Cloud Run scales to 2+ instances, each has independent limits (2× the intended rate). Mitigated by low traffic and Cloud Run min-instances=0. |
+| **Upgrade path** | Replace with Redis-backed `slowapi` storage when TD-004 is promoted |
+
+```python
+# Phase 7 rate limiting with slowapi (in-memory)
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+from slowapi.storage import InMemoryStorage
+
+limiter = Limiter(
+    key_func=get_remote_address,
+    storage_uri="memory://",
+    default_limits=["100/minute"],
+)
+
+# In app setup:
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+```
+
+#### TD-004: Redis-Backed Rate Limiting (Future)
 
 | Aspect | Decision |
 |--------|----------|

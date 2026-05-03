@@ -140,6 +140,51 @@ Promote TD-003 to active implementation when any of these become true:
 
 ---
 
+### TD-004: Redis Provisioning + arq Worker Pool + Rate Limit Upgrade (ex-Phase 7B)
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Deferred — มีคนค่อยใช้ (จนกว่าจะมี user จริง) |
+| **Source** | Phase 7 architecture decision — Redis ยังไม่จำเป็นสำหรับ 0-user platform |
+| **Decision date** | 2026-05-04 |
+| **Affected areas** | Rate limiting, background jobs, TOTP session flags, arq worker pool |
+| **Why deferred** | ตอนนี้ไม่มี user จริง — Cloud Run ทำงาน 1 instance, rate limiting ใช้ in-memory (slowapi) เพียงพอ, ไม่มี background job ที่ต้อง queue, TOTP session ใช้ DB column แทน Redis flag, Provisioning Upstash Redis = cost + ops overhead โดยไม่มีประโยชน์ทันที |
+| **Risk if ignored** | ต่ำ — ถ้ามี user 10+ พร้อมกันหรือเปิดเกิน 1 Cloud Run instance → rate limit ไม่แชร์ระหว่าง instance |
+| **What we use instead** | Phase 7: slowapi (in-memory rate limit), PostgreSQL `admin.auth_sessions` (session + TOTP flag), ไม่มี background job |
+| **Promotion trigger** | มี user จริง 10+ concurrent หรือ Cloud Run scale > 1 instance หรือ background job จำเป็น (drawing export, BOQ generation, daily rollup) |
+
+#### Scope (เมื่อ promote แล้วทำอะไรบ้าง)
+
+1. **Provision Upstash Redis** — `rediss://` TLS connection, Cloud Run secret
+2. **ย้าย rate limit** — จาก in-memory slowapi → Redis sliding window counter
+3. **เพิ่ม arq worker pool** — background job infrastructure
+   - Job queue API: `POST /api/v1/jobs` → 202 + job_id → `GET /api/v1/jobs/{id}` → status
+   - Job states: queued → running → completed / failed
+   - Dead-letter queue after 3 retries
+   - Job status persisted in DB
+4. **ย้าย TOTP session flag** — จาก DB column → Redis `2fa:{session_id}` TTL key
+5. **อัปเดต health check** — Redis เปลี่ยนจาก non-critical → critical dependency
+
+#### ไฟล์ที่ต้องสร้าง/แก้เมื่อ promote
+
+| ไฟล์ | การเปลี่ยนแปลง |
+|------|-----------------|
+| `src/backend/app/auth/rate_limit.py` | ย้ายจาก slowapi → Redis sliding window |
+| `src/backend/app/middleware/rate_limit.py` | ASGI middleware ใช้ Redis client |
+| `src/backend/app/core/config.py` | เพิ่ม `REDIS_TLS`, rate limit Redis-specific config |
+| `src/backend/app/api/health.py` | Redis → critical check |
+| `src/backend/app/workers/` | NEW: arq worker + job handlers |
+| `src/backend/app/api/jobs.py` | NEW: job queue API |
+| `src/backend/app/models/jobs.py` | NEW: job status ORM model |
+| `src/database/migrations/versions/009_jobs.py` | NEW: job status table |
+| Cloud Run config | เพิ่ม Upstash Redis secret volume |
+
+#### Original ROADMAP reference
+
+Phase 7B เดิมใน ROADMAP: "Background Job Infrastructure (2 weeks)" — depends on Phase 7, blocks Phase 13, Phase 15
+
+---
+
 ## Resolved Debt
 
 *None yet — project is early stage.*
@@ -150,3 +195,5 @@ Promote TD-003 to active implementation when any of these become true:
 
 - **Before Phase 4 (Discipline Runtime):** Review TD-001 — codebase growing, worth it yet?
 - **Before Phase 6 (Drawing/Export):** Full tech debt audit before production readiness
+- **Before Phase 13 (Document Generation):** Review TD-004 — background jobs needed for export
+- **Before Phase 15 (Daily Rollup Worker):** TD-004 MUST be resolved — arq requires Redis
