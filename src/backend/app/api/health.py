@@ -104,7 +104,9 @@ async def health_readiness():
     }
 
     # Determine overall health
-    critical_checks = ["database", "redis"]
+    # NOTE: Redis deferred (TD-003) — only database is critical for now.
+    #       Redis and VectorDB are checked but won't block readiness.
+    critical_checks = ["database"]
     all_critical_ok = all(
         checks[svc]["status"] == "ok" for svc in critical_checks
     )
