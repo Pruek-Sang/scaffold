@@ -136,15 +136,15 @@ That is GPT Reviewer's domain. Focus exclusively on the frontend experience.
 '@
 
 # ---------------------------------------------------------------------------
-# BUILD EFFECTIVE PROMPT
+# BUILD SYSTEM PROMPT AND USER PROMPT SEPARATELY
 # ---------------------------------------------------------------------------
-$EffectivePrompt = $SafePreamble + "`n`n"
+$SystemPrompt = $SafePreamble
 
 if ($FrontendReview) {
-    $EffectivePrompt += $FrontendReviewPreamble + "`n`n"
+    $SystemPrompt += "`n`n" + $FrontendReviewPreamble
 }
 
-$EffectivePrompt += $Prompt
+$EffectivePrompt = $Prompt
 
 # ---------------------------------------------------------------------------
 # MODEL SELECTION
@@ -159,44 +159,72 @@ if ([string]::IsNullOrEmpty($Model)) {
 }
 
 # ---------------------------------------------------------------------------
-# LOCATE CLAUDE CLI
+# LOCATE CLAUDE CLI — prefer .exe directly over .ps1/.cmd wrappers
 # ---------------------------------------------------------------------------
-$claudeExe = Get-Command 'claude' -ErrorAction SilentlyContinue
-if ($claudeExe -eq $null) {
+$ClaudePath = $null
+
+# Strategy 1: Direct .exe path (npm global install layout)
+$npmExePath = Join-Path $env:APPDATA 'npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe'
+if (Test-Path $npmExePath) {
+    $ClaudePath = $npmExePath
+}
+
+# Strategy 2: Search PATH for claude.exe
+if (-not $ClaudePath) {
+    $found = Get-Command 'claude.exe' -ErrorAction SilentlyContinue
+    if ($found -and $found.CommandType -eq 'Application') {
+        $ClaudePath = $found.Source
+    }
+}
+
+# Strategy 3: Look for claude.cmd and extract .exe from same directory
+if (-not $ClaudePath) {
+    $foundCmd = Get-Command 'claude.cmd' -ErrorAction SilentlyContinue
+    if ($foundCmd) {
+        $cmdDir = Split-Path $foundCmd.Source -Parent
+        $candidateExe = Join-Path $cmdDir 'node_modules\@anthropic-ai\claude-code\bin\claude.exe'
+        if (Test-Path $candidateExe) {
+            $ClaudePath = $candidateExe
+        }
+    }
+}
+
+if (-not $ClaudePath) {
     Write-Host ''
     Write-Host 'CLAUDE OPUS ADVISOR ERROR'
-    Write-Host 'Reason: claude CLI not found. Install from https://docs.anthropic.com/en/docs/claude-cli'
+    Write-Host 'Reason: claude.exe not found. Install from https://docs.anthropic.com/en/docs/claude-cli'
     Write-Host 'ExitCode: 1'
     Write-Host 'StdOut:'
     Write-Host ''
     exit 1
 }
 
-$ClaudePath = $claudeExe.Source
+# ---------------------------------------------------------------------------
+# BUILD CLAUDE ARGUMENTS — using ArgumentList for safe Windows handling
+# ---------------------------------------------------------------------------
+# We build ProcessStartInfo.ArgumentList entries (PS 7+) or fall back to
+# manual quoting (PS 5.1). ArgumentList handles quoting automatically.
 
-# ---------------------------------------------------------------------------
-# BUILD CLAUDE ARGUMENTS
-# ---------------------------------------------------------------------------
 $claudeArgs = @(
     '-p'
     $EffectivePrompt
     '--model'
     $Model
+    '--system-prompt'
+    $SystemPrompt
     '--no-session-persistence'
     '--permission-mode'
     'dontAsk'
 )
 
 if (-not $AllowTools) {
-    # Claude CLI no-tools syntax: --tools followed by an actual empty string.
-    # This tells Claude to run with zero file-system tools — no Read, Grep, Glob,
-    # Bash, Edit, Write, or any other tool. The empty string is intentional and
-    # required by the Claude CLI argument parser.
+    # No tools at all — pass '""' literal to tell Claude CLI to disable all tools.
+    # Using the string literal two-double-quotes so Windows Process parser keeps it.
     $claudeArgs += '--tools'
-    $claudeArgs += ''
+    $claudeArgs += '""'
 } else {
     # Allow only read-only tools
-    $claudeArgs += '--tools'
+    $claudeArgs += '--allowedTools'
     $claudeArgs += 'Read,Grep,Glob'
 }
 
@@ -275,12 +303,20 @@ try {
     $pi.UseShellExecute = $false
     $pi.CreateNoWindow = $true
 
-    # Build safe quoted CLI string
-    $quotedArgs = @()
+    # Use Arguments string with proper quoting for PS 5.1 compatibility.
+    # .NET Framework 4.x (PS 5.1) does not have ProcessStartInfo.ArgumentList.
+    # Escape backslashes and quotes per Win32 process argument parsing rules.
     foreach ($arg in $claudeArgs) {
-        $quotedArgs += ConvertTo-CliArgument -Arg $arg
+        if ($pi.Arguments.Length -gt 0) { $pi.Arguments += ' ' }
+        if ([string]::IsNullOrEmpty($arg)) {
+            $pi.Arguments += '""'
+        } elseif ($arg -match '[ \t"\\]') {
+            $escaped = $arg -replace '\\', '\\' -replace '"', '\"'
+            $pi.Arguments += ('"' + $escaped + '"')
+        } else {
+            $pi.Arguments += $arg
+        }
     }
-    $pi.Arguments = [string]::Join(' ', $quotedArgs)
 
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = $pi

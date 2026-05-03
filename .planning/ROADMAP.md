@@ -38,7 +38,7 @@
 ## Dependency Graph
 
 ```
-Phase 7 (Auth + Platform)
+Phase 7 (Auth + Session + Rate Limit + Policy)
   ├── Phase 7B (Background Jobs)
   │     └── Phase 13 (Doc Gen MVP)
   │           └── Phase 17 (Doc Gen Complete)
@@ -59,25 +59,50 @@ Phase 7 (Auth + Platform)
 
 ---
 
-## Phase 7: Auth/JWT + Platform Foundation (3 weeks)
+## Phase 7: Auth/JWT + Session + Rate Limit + Policy Foundation (3 weeks)
 
 **Depends on:** Phase 6 (DB live) ✅
 **Blocks:** Everything after this
 
 ### Deliverables
+- **Language/Stack:** Python 3.12 + FastAPI + SQLAlchemy async (no Go/Rust/PHP for Phase 7)
 - Register / Login / Logout
 - JWT RS256 with access token (15min) + refresh token (7d) rotation
+- Browser session strategy:
+  - Access token stored in frontend memory only
+  - Refresh token stored as `HttpOnly`, `Secure`, `SameSite=Lax/Strict` cookie
+  - No JWT or refresh token in `localStorage`
+- Persistent session store in `admin.auth_sessions`:
+  - `refresh_token_hash`, `ip_address`, `user_agent`, `is_revoked`, `expires_at`
+  - device/session list endpoint for user account page
+  - revoke current session / revoke all sessions
 - RBAC: owner / engineer / contractor
 - TOTP 2FA for engineer role
 - Prometheus metrics endpoint (/metrics)
 - Structured JSON logging
-- Rate limiting (100 req/min per IP)
+- Redis-backed rate limiting (Upstash Redis or managed Redis; **never in-memory** on Cloud Run)
+  - Global IP limit: 100 req/min
+  - Login brute-force limit: 5 failed attempts / 15 min / email+IP
+  - Refresh-token limit: 20 refreshes / hour / session
+  - AI endpoints default-deny until Phase 11/15 explicitly enables governed usage
 - CORS + Trusted Host middleware (already exists, harden)
+- Policy documents under `src/docs/policies/`:
+  - `AUTH_SESSION_POLICY.md`
+  - `RATE_LIMIT_POLICY.md`
+  - `TOKEN_SECURITY_POLICY.md`
+  - `RBAC_POLICY.md`
+  - `COOKIE_CORS_POLICY.md`
 
 ### UAT Criteria (ALL must pass)
 - [ ] Register new user → user row in `admin.users` with argon2id hash
 - [ ] Login → JWT access (15min) + refresh (7d) returned
+- [ ] Browser receives refresh token only via HttpOnly cookie; response body does not expose refresh token
+- [ ] Access token is never persisted to localStorage/sessionStorage by frontend
+- [ ] `admin.auth_sessions` row created on login with refresh_token_hash, ip_address, user_agent, expires_at
 - [ ] Refresh token rotation: new refresh issued, old revoked
+- [ ] Reuse of old refresh token → session revoked + 401 E401003
+- [ ] User can list active sessions and revoke one session
+- [ ] User can revoke all sessions; all refresh attempts fail afterward
 - [ ] RS256 key rotation: deploy new key → existing tokens still work until expiry
 - [ ] TOTP enrollment: engineer scans QR → enters code → verified
 - [ ] TOTP recovery: use recovery code → TOTP reset
@@ -88,6 +113,9 @@ Phase 7 (Auth + Platform)
 - [ ] Wrong role → 403 with error code E403001
 - [ ] /metrics returns: request_count, latency_p50, latency_p95, latency_p99
 - [ ] Rate limit: 101st request in 1 minute → 429
+- [ ] Login brute-force: 6th failed login within 15 min → 429 E429002
+- [ ] Redis unavailable → fail closed for login/refresh endpoints, fail open only for public read endpoints with warning metric
+- [ ] All five policy files exist under `src/docs/policies/` and match implemented behavior
 
 ### Test Strategy
 - Integration tests: every auth flow + RBAC negative cases
@@ -481,7 +509,7 @@ Plus: Schedule/table view, package bundles
 
 | Phase | Name | Weeks | Cumulative |
 |-------|------|-------|------------|
-| 7 | Auth + Platform | 3 | 3 |
+| 7 | Auth + Session + Rate Limit + Policy | 3 | 3 |
 | 7B | Background Jobs | 2 | 5 |
 | 8 | API Completion | 3 | 8 |
 | 8B | Model Runtime | 2 | 10 |

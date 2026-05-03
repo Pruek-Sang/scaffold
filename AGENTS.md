@@ -186,4 +186,124 @@ deepseek-coder → [GLM 5.1 — ตรวจหนัก] → [GPT — ยืน
 
 ---
 
-*Constitution version: 1.2 — Last updated: 2026-05-03*
+## 🧭 GSD Orchestration (MANDATORY — ทุก Agent ต้องรู้)
+
+> **เมื่อใดก็ตามที่นายท่านบอก "ถาม GSD", "ใช้ GSD", "ให้ GSD ตัดสิน", "run GSD", หรืออ้างอิง `/gsd-*` workflow — Agent ทุกตัวต้องปฏิบัติตาม procedure นี้**
+
+### คืออะไร?
+
+**GSD (Get Shit Done)** = formal workflow engine สำหรับ planning → execution → verification ของแต่ละ phase
+- Skills อยู่ที่ `gsd:*` (เช่น `gsd:plan-phase`, `gsd:execute-phase`, `gsd:discuss-phase`)
+- Artifacts เก็บที่ `.planning/phases/<phase-number>-<slug>/`
+- ไฟล์หลัก: `ROADMAP.md`, `STATE.md`, `PROJECT.md`, `REQUIREMENTS.md`
+
+### การ routing — Agent ทุกตัวต้องทำตามนี้
+
+```
+นายท่านพูด: "ถาม GSD", "ใช้ GSD", "run GSD", "/gsd-*"
+                    │
+                    ▼
+        ┌──────────────────────┐
+        │  มี .planning/ หรือไม่?  │
+        └─────┬────────────────┘
+              │
+     YES ─────┴───── NO
+      │               │
+      ▼               ▼
+ ดูว่านายท่าน    บอกนายท่านว่า
+ ต้องการอะไร:   ต้องรัน GSD
+      │          init ก่อน:
+      ▼          /gsd-new-project
+ ┌─────────────────────────────┐
+ │  Intent Detection:          │
+ │                             │
+ │  "plan" / "วางแผน"          │
+ │    → gsd:plan-phase <N>     │
+ │                             │
+ │  "execute" / "ทำ"           │
+ │    → gsd:execute-phase <N>  │
+ │                             │
+ │  "discuss" / "คุยก่อน"      │
+ │    → gsd:discuss-phase <N>  │
+ │                             │
+ │  "progress" / "สถานะ"       │
+ │    → gsd:progress           │
+ │                             │
+ │  "review" / "ตรวจ"          │
+ │    → gsd:code-review        │
+ │                             │
+ │  ไม่แน่ใจ                    │
+ │    → gsd:do "<freeform>"    │
+ └─────────────────────────────┘
+```
+
+### สิ่งที่ห้ามทำ (FORBIDDEN)
+
+| ❌ ห้าม | เหตุผล |
+|--------|--------|
+| ตอบเองว่า "GSD บอกว่า..." โดยไม่ได้รัน skill จริง | นี่คือ hallucination — นายท่านต้องการ output จาก GSD workflow จริง |
+| ใช้ "GSD-style reasoning" แทน GSD จริง | ถ้าไม่ได้รัน `gsd:*` skill = ไม่ใช่ GSD |
+| สร้าง PLAN.md เองโดยไม่ผ่าน planner agent | GSD plan ต้องมาจาก planner workflow |
+| Fabricate phase number, ROADMAP, STATE | ต้องอ่านจาก `.planning/` จริงเท่านั้น |
+
+### สิ่งที่ต้องทำ (MANDATORY)
+
+| ✅ ต้อง | วิธี |
+|--------|------|
+| รัน GSD skill จริง | `skill(name="gsd:plan-phase")` หรือ skill ที่ตรงกับ intent |
+| ตรวจ prerequisites ก่อน | `.planning/ROADMAP.md`, `STATE.md`, `PROJECT.md` — ถ้าขาดให้แจ้งนายท่าน |
+| เขียน artifacts ที่ถูกที่ | `.planning/phases/<N>-<slug>/` — ไม่ใช่ `scratch/` หรือ `src/docs/` |
+| Commit หลังสร้าง artifacts | `git add .planning/ && git commit` พร้อมข้อความ `docs(phase-N): <action>` |
+| รายงานผลให้นายท่าน | บอกว่า GSD รันแล้ว/ผลเป็นยังไง/มีปัญหาอะไร |
+
+### Manual GSD Procedure (กรณี gsd-sdk ไม่พร้อมใช้)
+
+เมื่อ `gsd-sdk` CLI ไม่มีในสภาพแวดล้อม (เช่น OpenCode session), Cipher จะรัน GSD workflow แบบ manual ตามโครงสร้างนี้:
+
+```
+Step 1: Read prerequisites
+  → .planning/ROADMAP.md (phase definition + UAT)
+  → .planning/STATE.md (current state)
+  → .planning/PROJECT.md (locked decisions)
+
+Step 2: Create phase directory (if not exists)
+  → .planning/phases/<NN>-<slug>/
+
+Step 3: Research (gsd:plan-phase step 5)
+  → Delegate to deepseek-coder as researcher
+  → Output: <NN>-RESEARCH.md
+
+Step 4: Plan (gsd:plan-phase step 8)
+  → Delegate to deepseek-coder as planner
+  → Output: <NN>-PLAN.md (or multiple PLAN files)
+
+Step 5: Verify (gsd:plan-phase step 10)
+  → Cipher reviews plan quality against ROADMAP UAT criteria
+  → If issues → revision loop (max 3)
+
+Step 6: Commit artifacts
+  → git add .planning/phases/<NN>-*/
+  → git commit -m "docs(phase-<N>): GSD <action>"
+
+Step 7: Report to นายท่าน
+  → Summary of plan + architecture + recommendations
+```
+
+### GSD Skill Quick Reference
+
+| Command | ใช้เมื่อ |
+|---------|---------|
+| `gsd:plan-phase <N>` | สร้าง PLAN.md สำหรับ phase N |
+| `gsd:execute-phase <N>` | รัน plan ทั้งหมดใน phase N |
+| `gsd:discuss-phase <N>` | ถามคำถามก่อนวางแผน phase N |
+| `gsd:code-review` | ตรวจ code ที่เปลี่ยนใน phase |
+| `gsd:progress` | ดูสถานะโปรเจกต์ |
+| `gsd:verify-work` | UAT validation หลัง execute |
+| `gsd:next` | ไปขั้นตอนถัดไปอัตโนมัติ |
+| `gsd:do "<text>"` | Route freeform text ไป GSD command ที่เหมาะสม |
+| `gsd:spec-phase <N>` | สร้าง SPEC.md ก่อน discuss |
+| `gsd:help` | ดูคำสั่งทั้งหมด |
+
+---
+
+*Constitution version: 1.3 — Last updated: 2026-05-04*
