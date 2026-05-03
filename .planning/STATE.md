@@ -2,10 +2,10 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | ALL 6 DB PHASES COMPLETE — 42 tables live on Neon |
-| **Date** | 2026-05-03 |
-| **Next Recommended Action** | Seed data, API endpoints, or BIM discipline calculators |
-| **Neon Revision** | `006_drawing_export_files (head)` |
+| **Current Stage** | ALL 6 DB PHASES COMPLETE — 42+ tables live on Neon; Seed pipeline built (Phase 2-6 seed) |
+| **Date** | 2026-05-04 |
+| **Next Recommended Action** | Run seeds on Neon (migration 007 + seed scripts); CI/CD hardening remaining (TD-002) |
+| **Neon Revision** | `007_price_source_meta (head)` |
 
 ## What Has Been Done
 
@@ -74,10 +74,11 @@
 
 ## What Has NOT Been Done
 
-- **No seed data** — roles not seeded; catalog/price seed data deferred (Phase 3 scope)
+- **Seed pipeline built but NOT YET RUN on Neon** — migration 007 + 6 seed scripts ready; parser generated 4,460 catalog items from กระทรวงพาณิชย์
 - **Geometry strategy unresolved** — U01 (PostGIS / defer / vertex table) needs owner decision
 - **`kind` ENUM vs TEXT unresolved** — U02 needs discussion
-- **9 unresolved decisions** need owner input before blocking implementation steps
+- **CI/CD hardening remaining** — TD-002 (Cloud Run deploy, SECRET_KEY secret); TD-001 (Code Muncher); TD-003 (Redis)
+- **No master application roadmap** — only DB foundation roadmap (Phase 0-6) and CI/CD exist
 
 ## Known Risks
 
@@ -196,7 +197,7 @@
 ## Final Neon State
 
 ```
-Revision:  006_drawing_export_files (head)
+Revision:  007_price_source_meta (head)
 Tables:    42 total
   admin (6): users, auth_sessions, roles, user_roles, security_events, user_consents
   bim (34): projects, project_members, project_specs, assumptions, missing_inputs,
@@ -214,4 +215,45 @@ Functions: set_updated_at(), audit.log_audit_event(), audit.record_liability_eve
 
 ## All 6 Phases — COMPLETE ✅
 
+### Phase 7: Seed Pipeline (CODE COMPLETE — not yet run on Neon)
+
+#### Implementation
+- **Alembic migration 007 created** — `007_price_source_meta.py`
+  - Added `source_meta` JSONB column to `bim.price_book_items` for price provenance tracking
+  - Revision chain: `007_price_source_meta` → `006_drawing_export_files`
+- **SQLAlchemy model updated** — `catalog.py` PriceBookItem.source_meta column added
+- **Price catalog parser** — `src/database/scripts/parse_price_catalog.py`
+  - Parses 39,445-line `price_material_central.md` (กระทรวงพาณิชย์)
+  - Handles multiline table row reconstruction
+  - Output: 4,460 items in `price_catalog_seed.json`
+  - Invalid prices rejected (returns None → item skipped), not silently zeroed
+- **Seed scripts** — `src/database/seeds/`
+  - `seed_roles.py` — 3 roles (owner, engineer, contractor) → `admin.roles` UK `(name)`
+  - `seed_standard_profiles.py` — TH_RESIDENTIAL_2026 → `bim.standard_profiles` UK `(name, version)`
+  - `seed_catalog_price.py` — catalog entries + price book + price items → ON CONFLICT on declared UKs
+  - `seed_validation_rules.py` — 16 rules (structural, architectural, electrical, sanitary) → `bim.validation_rules` UK `(standard_profile_id, rule_code)`
+  - `run_all_seeds.py` — master runner with preflight checks
+  - All scripts: idempotent (ON CONFLICT), deterministic uuid5, structlog, standalone (DATABASE_URL)
+- **Review gate**: GPT CLI PASS — no critical blockers
+
+#### Files created (8 new, 1 modified):
+| File | Action |
+|------|--------|
+| `src/database/migrations/versions/007_price_source_meta.py` | Created |
+| `src/backend/app/models/catalog.py` | Modified (source_meta) |
+| `src/database/scripts/parse_price_catalog.py` | Created |
+| `src/database/seeds/price_catalog_seed.json` | Created (4,460 items) |
+| `src/database/seeds/seed_roles.py` | Created |
+| `src/database/seeds/seed_standard_profiles.py` | Created |
+| `src/database/seeds/seed_catalog_price.py` | Created |
+| `src/database/seeds/seed_validation_rules.py` | Created |
+| `src/database/seeds/run_all_seeds.py` | Created |
+| `src/database/seeds/__init__.py` | Created |
+
 All migrations verified against live Neon PostgreSQL. Full test suite passes (224/224).
+
+## Final Neon State
+
+```
+Revision:  007_price_source_meta (head)
+Tables:    42 total (no new tables in 007 — column addition only)

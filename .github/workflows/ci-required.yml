@@ -69,7 +69,23 @@ jobs:
               - '.github/**'
 
   # ===========================================================================
-  # Job 2: Lint backend (if backend changed)
+  # Job 2: Validate GitHub Actions workflows with actionlint
+  # ===========================================================================
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download and run actionlint
+        shell: bash
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          ./actionlint -color
+
+  # ===========================================================================
+  # Job 3: Lint backend (if backend changed)
   # ===========================================================================
   lint-backend:
     needs: detect
@@ -121,10 +137,10 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: src/frontend/package.json
+          cache-dependency-path: src/frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Run ESLint
         run: npm run lint
@@ -215,10 +231,10 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: src/frontend/package.json
+          cache-dependency-path: src/frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Run vitest with coverage
         run: npm test
@@ -344,13 +360,13 @@ jobs:
 
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@v3
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
           sarif_file: trivy-backend-results.sarif
 
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@v3
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
           sarif_file: trivy-frontend-results.sarif
 
@@ -360,6 +376,7 @@ jobs:
   ci-pass:
     needs:
       - detect
+      - actionlint
       - lint-backend
       - lint-frontend
       - test-backend
@@ -373,6 +390,7 @@ jobs:
         run: |
           echo "=== CI Required Gate Summary ==="
           echo "detect: ${{ needs.detect.result }}"
+          echo "actionlint: ${{ needs.actionlint.result }}"
           echo "lint-backend: ${{ needs.lint-backend.result }}"
           echo "lint-frontend: ${{ needs.lint-frontend.result }}"
           echo "test-backend: ${{ needs.test-backend.result }}"
@@ -386,6 +404,7 @@ jobs:
           FAILED=0
           for RESULT in \
             "${{ needs.detect.result }}" \
+            "${{ needs.actionlint.result }}" \
             "${{ needs.lint-backend.result }}" \
             "${{ needs.lint-frontend.result }}" \
             "${{ needs.test-backend.result }}" \

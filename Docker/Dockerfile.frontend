@@ -19,8 +19,8 @@ WORKDIR /app
 # ---------------------------------------------------------------------------
 FROM base AS deps
 
-COPY src/frontend/package.json ./
-RUN npm install
+COPY src/frontend/package.json src/frontend/package-lock.json ./
+RUN npm ci
 
 # ---------------------------------------------------------------------------
 # Stage 2: development (hot-reload via Vite dev server)

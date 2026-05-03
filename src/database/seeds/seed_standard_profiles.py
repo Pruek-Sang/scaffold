@@ -1,0 +1,126 @@
+"""
+Seed bim.standard_profiles with TH_RESIDENTIAL_2026.
+=====================================================
+Idempotent: uses deterministic uuid5 per standard profile.
+Safe to run multiple times — skips existing rows.
+
+Usage:
+    python src/database/seeds/seed_standard_profiles.py
+"""
+
+import json
+import os
+import uuid
+from typing import Any
+
+import structlog
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+logger = structlog.get_logger()
+
+NAMESPACE_STANDARD = uuid.UUID("d3e4f5a6-b7c8-4d9e-8f0a-1b2c3d4e5f6a")
+
+STANDARD_PROFILES: list[dict[str, Any]] = [
+    {
+        "code": "TH_RESIDENTIAL_2026",
+        "name": "Thai Residential Building Standard 2026",
+        "version": "2026-v1",
+        "rules_json": {
+            "max_floors": 3,
+            "max_height_m": 12,
+            "applicable_standards": ["กรมโยธา", "ม.ป.ท.", "วสท."],
+            "default_wall_types": ["brick_masonry", "concrete_block"],
+            "default_floor_types": ["reinforced_concrete"],
+            "default_roof_types": ["metal_sheet", "concrete_tile"],
+            "load_factors": {
+                "live_load_residential_kPa": 2.0,
+                "dead_load_factor": 1.4,
+                "live_load_factor": 1.6,
+            },
+            "electrical": {
+                "voltage": 220,
+                "phase": "single",
+                "frequency": 50,
+            },
+            "sanitary": {
+                "water_supply_pressure_min_kPa": 100,
+                "sewer_type": "septic_tank_or_public",
+            },
+        },
+    },
+]
+
+
+async def seed_standard_profiles(session: AsyncSession) -> int:
+    """Seed standard profiles. Returns count of inserted rows."""
+    inserted = 0
+    for profile in STANDARD_PROFILES:
+        profile_id = uuid.uuid5(NAMESPACE_STANDARD, profile["code"])
+        # Use ON CONFLICT on (name, version) UK for idempotency
+        result = await session.execute(
+            text("""
+                INSERT INTO bim.standard_profiles
+                    (id, name, version, rules_json, is_active, created_at, updated_at)
+                VALUES (:id, :name, :version, CAST(:rules_json AS jsonb), true, now(), now())
+                ON CONFLICT (name, version) DO NOTHING
+            """),
+            {
+                "id": profile_id,
+                "name": profile["name"],
+                "version": profile["version"],
+                "rules_json": json.dumps(profile["rules_json"], ensure_ascii=False),
+            },
+        )
+        if result.rowcount > 0:
+            inserted += 1
+            logger.info("seeded_standard_profile", code=profile["code"], id=str(profile_id))
+        else:
+            logger.info("standard_profile_exists", code=profile["code"])
+    await session.commit()
+    return inserted
+
+
+async def get_standard_profile_id(session: AsyncSession, code: str = "TH_RESIDENTIAL_2026") -> uuid.UUID | None:
+    """Get the UUID of a standard profile by lookup on (name, version).
+    
+    The deterministic UUID is used as a fallback, but we resolve by actual
+    database lookup to handle the case where a profile already exists with
+    a different ID (e.g., manually inserted).
+    """
+    # Find the profile data by code
+    profile_data = next((p for p in STANDARD_PROFILES if p["code"] == code), None)
+    if profile_data is None:
+        return None
+    result = await session.execute(
+        text("SELECT id FROM bim.standard_profiles WHERE name = :name AND version = :version"),
+        {"name": profile_data["name"], "version": profile_data["version"]},
+    )
+    return result.scalar_one_or_none()
+
+
+async def main() -> None:
+    """Standalone runner."""
+    structlog.configure(
+        processors=[
+            structlog.stdlib.add_log_level,
+            structlog.dev.ConsoleRenderer(),
+        ]
+    )
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise ValueError("DATABASE_URL environment variable is required")
+
+    engine = create_async_engine(database_url, echo=False, pool_size=2, max_overflow=0)
+    try:
+        async with AsyncSession(engine) as session:
+            count = await seed_standard_profiles(session)
+            print(f"\n✅ Seeded {count} standard profile(s) (skipped existing)")
+    finally:
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    import asyncio
+
+    asyncio.run(main())

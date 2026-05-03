@@ -25,34 +25,41 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | 🟡 Active — CI usable, CD not production-complete |
+| **Status** | 🟡 Active — partially mitigated; CD path now isolated to SCAFFOLD registry |
 | **Source** | CI/CD implementation review after `ci-required.yml` and `ci-cd.yml` creation |
 | **Decision date** | 2026-05-03 |
-| **Affected files** | `.github/workflows/ci-required.yml`, `.github/workflows/ci-cd.yml`, `.github/workflows/ci.yml`, `src/frontend/package.json` |
+| **Affected files** | `.github/workflows/ci-required.yml`, `.github/workflows/ci-cd.yml`, `Docker/Dockerfile.frontend`, `src/frontend/package.json`, `src/frontend/package-lock.json` |
 | **Why deferred** | Current priority is to establish a working PR gate and deploy skeleton. Production deploy target and final release strategy are not decided yet. |
 | **Risk if ignored** | CI confusion, non-deterministic frontend installs, incomplete deploy automation, unsafe production schema rollout, and weaker supply-chain guarantees. |
+
+#### Completed / Mitigated Items
+
+- ✅ Legacy `.github/workflows/ci.yml` removed to prevent duplicate CI/CD runs and branch protection confusion.
+- ✅ `ci-cd.yml` no longer targets GHCR; Docker pushes now resolve to Google Artifact Registry repository `scaffold` only.
+- ✅ `ci-cd.yml` now includes a safety guard that fails before push if project, region, repository, or service image path does not match SCAFFOLD.
+- ✅ SCAFFOLD Artifact Registry repository exists at `asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold`.
+- ✅ `ci-required.yml` now includes an unconditional `actionlint` job wired into `ci-pass`.
+- ✅ Frontend dependency installation is deterministic via committed `src/frontend/package-lock.json` and `npm ci` in CI/CD and Docker builds.
+- ✅ SARIF uploads are fork-safe in PR workflows and explicitly non-PR-only in CD.
 
 #### Debt Items
 
 1. **Remove or disable legacy CI workflow**
-   - Old workflow still exists at `.github/workflows/ci.yml`.
-   - Risk: duplicate CI runs, branch protection confusion, and unclear required checks.
-   - Target fix: delete/disable old workflow after confirming `ci-required.yml` is the required PR gate.
+   - Status: ✅ Completed — `.github/workflows/ci.yml` was removed.
+   - Previous risk: duplicate CI runs, branch protection confusion, and unclear required checks.
 
 2. **Add GitHub Actions static validation**
-   - Current workflows do not run `actionlint`.
-   - Risk: YAML/expression mistakes only surface after push.
-   - Target fix: add an `actionlint` job to `ci-required.yml`.
+   - Status: ✅ Completed — `ci-required.yml` now runs `actionlint` on every PR/manual run and includes it in `ci-pass`.
+   - Previous risk: YAML/expression mistakes only surfaced after push.
 
 3. **Make frontend dependency installation deterministic**
-   - Current pipeline uses `npm install` because no `package-lock.json` is committed.
-   - Risk: CI can drift when transitive dependency versions change.
-   - Target fix: generate and commit `src/frontend/package-lock.json`, then switch CI/CD back to `npm ci`.
+   - Status: ✅ Completed — `src/frontend/package-lock.json` is committed, workflows use `npm ci`, and `Docker/Dockerfile.frontend` uses `npm ci`.
+   - Previous risk: CI could drift when transitive dependency versions changed.
 
 4. **Decide real deployment target**
-   - `ci-cd.yml` deploy job is currently a structured placeholder.
+   - `ci-cd.yml` now pushes images to SCAFFOLD's Google Artifact Registry repository, but deploy job is still a structured placeholder.
    - Risk: pipeline is CD-shaped but not actual continuous delivery.
-   - Target fix: choose one target: Cloud Run, VPS + Docker Compose, Kubernetes, or another platform.
+   - Target fix: implement Cloud Run deployment for `scaffold-gateway` and `scaffold-frontend` without touching existing `frontend`, `gateway`, `sigma-*`, `mozart-*`, or other services.
 
 5. **Add staging/production migration strategy**
    - CI validates Alembic migrations against a service container, but deploy does not yet run migrations against staging/production Neon.
@@ -70,12 +77,11 @@
    - Target fix: pin to a version tag or commit SHA during security hardening.
 
 8. **Make SARIF upload fork-safe**
-   - SARIF upload requires `security-events: write` and may fail on untrusted fork PRs.
-   - Risk: external PRs can fail for permission reasons unrelated to code quality.
-   - Target fix: guard SARIF upload with trusted-context conditions.
+   - Status: ✅ Completed — PR SARIF upload is guarded against forked PRs; CD SARIF upload is guarded as non-PR only.
+   - Previous risk: external PRs could fail for permission reasons unrelated to code quality.
 
 9. **Scan production images before publishing deployment tags**
-   - Current CD pushes images to GHCR before blocking Trivy scan.
+   - Current CD pushes images to SCAFFOLD's Google Artifact Registry before blocking Trivy scan.
    - Risk: vulnerable images can exist in registry even if deploy is stopped.
    - Target fix: scan local image before push or push quarantine tags first, then promote tags after scan passes.
 
@@ -90,6 +96,47 @@ Promote TD-002 to active implementation when either:
 - deploy target is selected, OR
 - first production/staging deployment is scheduled, OR
 - branch protection is being finalized for `main` / `develop`.
+
+---
+
+### TD-003: Redis / Queue / Cache Layer Deferred
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Deferred — not required for current BIM-native phase |
+| **Source** | Review of legacy CI Redis service and BIM-native roadmap needs |
+| **Decision date** | 2026-05-03 |
+| **Affected areas** | Backend cache, background jobs, realtime collaboration, RAG cache, CI service containers |
+| **Why deferred** | Current backend/API, database, CRUD, CI/CD, and early RAG planning do not require Redis. Adding it now would create unnecessary infrastructure, secrets, cost, and CI complexity. |
+| **Risk if ignored** | Low for current phase. Risk increases when long-running jobs, realtime collaboration, rate limiting, or high-volume RAG caching become active requirements. |
+| **What we use instead** | PostgreSQL/Neon for persistent state; GitHub Actions PostgreSQL service container for CI tests; no Redis service until a concrete runtime dependency exists. |
+
+#### Deferred Use Cases
+
+1. **RAG / LLM response cache**
+   - Useful when repeated prompt/context calls become expensive or slow.
+   - Not required while RAG service shape is still being designed.
+
+2. **Background job queue**
+   - Useful for drawing export, BOQ generation, batch calculations, OCR, and long-running pipeline runs.
+   - Not required until SCAFFOLD has worker services or async job execution.
+
+3. **Realtime collaboration / WebSocket presence**
+   - Useful for multi-user project editing, live design sessions, or room-level collaboration.
+   - Not required for current CRUD/API phase.
+
+4. **Rate limiting / distributed locks**
+   - Useful once public traffic, paid LLM calls, or concurrent design runs need protection.
+   - Not required before public production traffic.
+
+#### Promotion Trigger
+
+Promote TD-003 to active implementation when any of these become true:
+- a worker service is introduced,
+- RAG/LLM cache hit rate becomes a cost or latency bottleneck,
+- realtime collaboration is scheduled,
+- public API rate limiting becomes required,
+- design/export jobs need queue-backed status tracking.
 
 ---
 
