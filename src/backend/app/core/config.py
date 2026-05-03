@@ -4,7 +4,9 @@ Pydantic Settings with .env support
 
 Philosophy: All config via environment variables (12-Factor App)
 """
+import json
 from typing import List, Optional
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,8 +23,29 @@ class Settings(BaseSettings):
     # === Server ===
     HOST: str = "0.0.0.0"
     PORT: int = 8080
-    CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    CORS_ORIGINS: List[str] = ["*"]
     ALLOWED_HOSTS: List[str] = ["*"]
+
+    @field_validator("CORS_ORIGINS", "ALLOWED_HOSTS", mode="before")
+    @classmethod
+    def parse_csv_or_json(cls, v: object) -> List[str]:
+        """Accept comma-separated string OR JSON array from environment variables.
+
+        Examples (env var):
+            CORS_ORIGINS='["http://localhost:3000","https://app.example.com"]'
+            CORS_ORIGINS="http://localhost:3000,https://app.example.com"
+            CORS_ORIGINS="*"           → ["*"]
+        """
+        if isinstance(v, list):
+            return v
+        if isinstance(v, str):
+            v = v.strip()
+            if v.startswith("["):
+                return json.loads(v)
+            if "," in v:
+                return [s.strip() for s in v.split(",") if s.strip()]
+            return [v]
+        raise ValueError(f"Expected list or string, got {type(v)}")
 
     # === Security ===
     SECRET_KEY: str = "change-me-in-production"

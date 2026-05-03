@@ -38,7 +38,8 @@ class User(UUIDMixin, TimestampMixin, SQLAlchemyBase):
         back_populates="user", cascade="all, delete-orphan"
     )
     user_roles: Mapped[list["UserRole"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
+        back_populates="user", cascade="all, delete-orphan",
+        foreign_keys="[UserRole.user_id]",
     )
     security_events: Mapped[list["SecurityEvent"]] = relationship(  # noqa: F821
         back_populates="user", cascade="all, delete-orphan"
