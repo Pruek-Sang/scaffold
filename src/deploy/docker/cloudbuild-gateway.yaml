@@ -1,0 +1,64 @@
+# =============================================================================
+# Cloud Build — SCAFFOLD Gateway (FastAPI Backend)
+# =============================================================================
+# Usage:
+#   gcloud builds submit --config src/deploy/docker/cloudbuild-gateway.yaml \
+#     --project gen-lang-client-0658701327
+#
+# Prerequisites:
+#   - Cloud Build API enabled
+#   - Artifact Registry repo "scaffold" exists in asia-southeast1
+#   - Cloud Build service account has Artifact Registry Writer role
+# =============================================================================
+
+steps:
+  # ── Step 1: Build the production Docker image ──────────────────────────────
+  - name: "gcr.io/cloud-builders/docker"
+    id: "build-gateway"
+    args:
+      [
+        "build",
+        "-f",
+        "Docker/Dockerfile.backend",
+        "--target",
+        "production",
+        "-t",
+        "asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/gateway:${SHORT_SHA}",
+        "-t",
+        "asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/gateway:latest",
+        ".",
+      ]
+    timeout: "600s"
+
+  # ── Step 2: Push images to Artifact Registry ──────────────────────────────
+  - name: "gcr.io/cloud-builders/docker"
+    id: "push-gateway-sha"
+    args:
+      [
+        "push",
+        "asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/gateway:${SHORT_SHA}",
+      ]
+    waitFor: ["build-gateway"]
+    timeout: "300s"
+
+  - name: "gcr.io/cloud-builders/docker"
+    id: "push-gateway-latest"
+    args:
+      [
+        "push",
+        "asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/gateway:latest",
+      ]
+    waitFor: ["build-gateway"]
+    timeout: "300s"
+
+# ── Images produced by this build ──────────────────────────────────────────
+images:
+  - "asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/gateway:${SHORT_SHA}"
+  - "asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/gateway:latest"
+
+# ── Build options ──────────────────────────────────────────────────────────
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: "E2_HIGHCPU_8"
+
+timeout: "1200s"

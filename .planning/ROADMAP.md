@@ -1,172 +1,518 @@
 # Roadmap — SCAFFOLD Thai Residential BIM Platform
 
-> Recommended phases based on ingested docs and dependency analysis.
-> Phases build on each other — each produces working artifacts that unblock the next.
+> **Full Application Roadmap — supersedes DB-only roadmap**
+> Covers: Auth → API → Validation → Frontend → Brief Mode → Canvas → Calculators → Documents → RAG → Governance → Sign-off → Launch
+> Based on: HANDOFF v2, APPENDIX v2/v2.1, DB_HANDOFF, EXECUTION_SEQUENCE_CONVERGED, PROJECT.md
+> Reviewed: GPT CLI (2 rounds), Cipher validation
+> Date: 2026-05-04
 
 ---
 
-## Recommended Phase Order
+## Current State (What's DONE — DO NOT REPLAN)
 
-### Phase 0: GSD / Second Brain Bootstrap (Current)
-
-**Status:** IN PROGRESS
-
-**Goal:** Establish `.planning/` structure from source docs, create handoff infrastructure, document locked decisions and open questions.
-
-**Deliverables:**
-- `.planning/PROJECT.md`, `REQUIREMENTS.md`, `ROADMAP.md`, `STATE.md`
-- `.planning/INGEST-CONFLICTS.md`
-- `.planning/intel/*.md` (synthesis, decisions, requirements, constraints, context)
-- `bridge/latest-handoff.json`
-
-**Depends on:** Nothing
+| Layer | Status | Evidence |
+|-------|--------|----------|
+| DB Schema | ✅ 42 tables live on Neon | 7 migrations, verified |
+| Seed Data | ✅ 4,460 catalog + 16 rules + 3 roles | Run on Neon |
+| CRUD Services | ✅ 7 resource groups, 18 files | Written, basic API verified |
+| Backend Deploy | ✅ Cloud Run scaffold-gateway | Health + catalog API 200 |
+| CI/CD | ✅ GitHub Actions + GAR | ci-required + ci-cd |
+| Auth | ❌ Not started | — |
+| Frontend | ❌ Not started | — |
+| RAG/AI | ❌ Not started | — |
+| Tests | ⚠️ 66 written, not verified live | — |
 
 ---
 
-### Phase 1: Neon DB Wave 0 Foundation
+## Language Stack (LOCKED — DO NOT CHANGE)
 
-**Goal:** Create foundational PostgreSQL schemas (`bim`, `admin`, `audit`), admin/auth tables, audit/legal infrastructure, and utility functions.
-
-**Tables to create:**
-- `admin.users`, `admin.auth_sessions`, `admin.roles`, `admin.user_roles`
-- `audit.audit_events`, `audit.liability_events`
-- Functions: `set_updated_at()`, `log_audit_event()`, `record_liability_event()`
-
-**NOT in scope:** No product/BIM tables yet. No seed data yet.
-
-**Addresses issues from Phase B Brief:** Migration ordering, Alembic config, naming conventions, extension setup.
-
-**Depends on:** Phase 0 (GSD bootstrap), Neon project access, Alembic initialization discussion.
+| Layer | Language | Framework |
+|-------|----------|-----------|
+| Backend + AI + RAG | Python 3.12+ | FastAPI + SQLAlchemy async + arq |
+| Frontend | TypeScript 5+ | React 18 + Konva.js + shadcn/ui |
+| Database | PostgreSQL 16 | Neon (pgvector for RAG) |
+| Workers | Python | arq (Redis-backed) |
 
 ---
 
-### Phase 2: Price & Catalog Research Model/Spec
+## Dependency Graph
 
-**Goal:** Define the research model and specification for how prices and catalogs are structured *before* writing seed data. This phase defers to the owner's question about "ราคากลาง" (central/reference price) and defines:
-
-- Source metadata schema for `price_books` / `price_book_items`
-- Verification workflow for prices (how is a price "verified"?)
-- Confidence/status tracking for price data
-- Effective date range policies
-- Catalog `kind` enumeration (25+ kinds across 4 disciplines)
-- Price seed source policy: seed data is informational, NOT legal-authoritative until verified
-
-**Approach:**
-1. Document the research/price model (a short SPEC or markdown doc in `src/docs/`)
-2. Owner reviews and approves the model
-3. Model becomes the contract for Phase 3 seed scripts
-
-**Depends on:** Phase 1 (schemas exist to host price_books/catalog tables)
-
-**Key recommendation:** Price seed should NOT be legal-authoritative until verified and source-tracked. The `price_book_items` table captures source metadata, but the BOQ snapshot (Phase 6) is what freezes prices for contracts.
-
----
-
-### Phase 3: Catalog / Price Seed Pipeline
-
-**Goal:** After the research model is approved, write idempotent seed scripts for catalog and price data.
-
-**Scope:**
-- `bim.catalog_entries` seed (~250 rows across 25+ kinds from v2 Appendix B + BIM_DB_DESIGN.md)
-- `bim.price_books` seed (initial 2026-Q2 price book)
-- `bim.price_book_items` seed (prices per catalog entry)
-- `bim.standard_profiles` seed (TH_RESIDENTIAL_2026 profile)
-- `admin.roles` seed (owner, engineer, contractor)
-- 47 default values for `bim.assumptions` seed
-- Seed scripts in `src/database/seeds/`, idempotent (INSERT ... ON CONFLICT)
-
-**Depends on:** Phase 2 (research model approved), Phase 1 (schemas exist)
+```
+Phase 7 (Auth + Platform)
+  ├── Phase 7B (Background Jobs)
+  │     └── Phase 13 (Doc Gen MVP)
+  │           └── Phase 17 (Doc Gen Complete)
+  ├── Phase 8 (API Completion)
+  │     └── Phase 8B (Model Runtime)
+  │           ├── Phase 9 (Validation Engine)
+  │           │     └── Phase 10 (Frontend)
+  │           │           ├── Phase 11 (Brief Mode) ← uses Tier 1 AI with minimal governance
+  │           │           ├── Phase 12 (Canvas 2D + Calculator Spike)
+  │           │           │     └── Phase 14 (Calculators Full)
+  │           │           │           └── Phase 17 (Electrical Doc Gen)
+  │           │           └── Phase 17 (Schedule View)
+  │           └── Phase 15 (AI Governance) ← BEFORE RAG
+  │                 └── Phase 16 (RAG Pipeline)
+  └── Phase 18 (Engineer Sign-off)
+        └── Phase 19 (Pre-launch)
+```
 
 ---
 
-### Phase 4: BIM Core Project/Spec/Room Model
+## Phase 7: Auth/JWT + Platform Foundation (3 weeks)
 
-**Goal:** Wave 1 tables — project creation, spec versioning, room schedule, assumptions, missing inputs.
+**Depends on:** Phase 6 (DB live) ✅
+**Blocks:** Everything after this
 
-**Tables:** `bim.projects`, `bim.project_members`, `bim.floors`, `bim.rooms`, `bim.room_elements`, `bim.project_specs`, `bim.assumptions`, `bim.missing_inputs`, `bim.conversations`, `bim.messages`, `bim.message_attachments`
+### Deliverables
+- Register / Login / Logout
+- JWT RS256 with access token (15min) + refresh token (7d) rotation
+- RBAC: owner / engineer / contractor
+- TOTP 2FA for engineer role
+- Prometheus metrics endpoint (/metrics)
+- Structured JSON logging
+- Rate limiting (100 req/min per IP)
+- CORS + Trusted Host middleware (already exists, harden)
 
-**Deliverables:**
-- Alembic migration for Wave 1 tables
-- SQLAlchemy model classes
-- Basic CRUD services for project/room/element
-- Golden Test Case input ("บ้าน 2 ชั้น 3 ห้องนอน") integration test
+### UAT Criteria (ALL must pass)
+- [ ] Register new user → user row in `admin.users` with argon2id hash
+- [ ] Login → JWT access (15min) + refresh (7d) returned
+- [ ] Refresh token rotation: new refresh issued, old revoked
+- [ ] RS256 key rotation: deploy new key → existing tokens still work until expiry
+- [ ] TOTP enrollment: engineer scans QR → enters code → verified
+- [ ] TOTP recovery: use recovery code → TOTP reset
+- [ ] RBAC positive: owner GET /api/v1/catalog → 200
+- [ ] RBAC negative: owner GET /api/v1/admin/* → 403
+- [ ] RBAC negative: contractor POST /api/v1/projects → 403
+- [ ] Expired token → 401 with error code E401001
+- [ ] Wrong role → 403 with error code E403001
+- [ ] /metrics returns: request_count, latency_p50, latency_p95, latency_p99
+- [ ] Rate limit: 101st request in 1 minute → 429
 
-**Depends on:** Phase 1 (foundation), Phase 3 (catalog seed)
-
----
-
-### Phase 5: Discipline Runtime Tables
-
-**Goal:** Wave 2 tables — per-discipline runtime data for Electrical, Sanitary, Civil.
-
-**Tables:** `bim.electrical_loads`, `bim.electrical_circuits`, `bim.electrical_circuit_loads`, `bim.plumbing_fixtures`, `bim.plumbing_segments`, `bim.structural_elements`, `bim.solar_components`
-
-**Addresses U01 (geometry strategy):** Must be resolved before or during this phase since runtime data may reference room geometry.
-
-**Depends on:** Phase 4 (rooms/elements exist)
-
----
-
-### Phase 6: Design Runs / Results / BOQ Snapshotting
-
-**Goal:** Wave 3 tables — calculation pipeline with immutable results and price-frozen BOQ.
-
-**Tables:** `bim.design_runs`, `bim.calc_results`, `bim.design_artifacts`, `bim.validation_rules`, `bim.validation_results`, `bim.boq_items`, `bim.quantity_traces`, `bim.price_books`, `bim.price_book_items` (reference tables created earlier, but wired here)
-
-**BOQ snapshot freezes price at design_run time per ADR-006.**
-
-**Depends on:** Phase 3 (catalog/price seed), Phase 4 (spec/rooms), Phase 5 (discipline runtime)
+### Test Strategy
+- Integration tests: every auth flow + RBAC negative cases
+- Security test: token tamper → 401, expired → 401
 
 ---
 
-### Phase 7: UI / AI Integration and Governance
+## Phase 7B: Background Job Infrastructure (2 weeks)
 
-**Goal:** Frontend implementation (React 18 + Zustand + Konva.js) integrated with backend services. AI 4-tier architecture operational.
+**Depends on:** Phase 7
+**Blocks:** Phase 13 (Document Generation), Phase 15 (Daily rollup worker)
 
-**Sub-phases:**
-- 7a: Brief Mode (chat → structured spec)
-- 7b: Canvas 2D (object-oriented editing)
-- 7c: Canvas 3D (Three.js)
-- 7d: Engineer Review / Schedule View
-- 7e: AI Tier integration (NLP Extractor, Co-Pilot, RAG, Governance Layer with Token Quotas)
-- 7f: Document Center (lazy generation with QR/watermark)
+### Deliverables
+- arq worker pool with Redis
+- Job queue API: POST /api/v1/jobs → 202 + job_id → GET /api/v1/jobs/{id} → status
+- Job states: queued → running → completed / failed
+- Dead-letter queue after 3 retries
+- Job status persisted in DB (bim.exports or dedicated table)
 
-**AI integration proper:**
-- Tier 1: Gemini Flash-Lite for Thai NLP extraction
-- Tier 2: Claude Sonnet / Gemini Pro for engineering reasoning
-- Tier 3: pgvector RAG with agentic orchestration
-- Tier 4: Rule-based governance layer (pre-validate edits, check quotas, estimate costs)
+### UAT Criteria
+- [ ] Submit job → get job_id → poll → queued→running→completed
+- [ ] Failed job: retries 3x → dead-lettered with error message
+- [ ] Completed job: result payload queryable
+- [ ] Concurrent jobs: 5 jobs submitted → all complete
+- [ ] Job list: GET /jobs?status=failed returns only failed jobs
 
-**Depends on:** Phase 4–6 (backend services and data model)
-
----
-
-### Phase 8: Validation, Audit, UAT, Performance
-
-**Goal:** Wave 4 tables (drawing/export/files/RAG), validation engine, audit governance hardening, performance optimization, pre-launch UAT.
-
-**Scope:**
-- `bim.drawing_layers`, `bim.drawing_objects`, `bim.project_files`, `bim.exports`, `bim.document_chunks`
-- Validation engine deterministic rules (pass/fail, warnings)
-- Cross-discipline clash detection
-- Engineer sign-off with liability transfer
-- Error handling per Appendix v2.1 K
-- Observability dashboard
-- Golden Test Case e2e verification
-
-**Depends on:** Phase 6 (BOQ/results), Phase 7 (UI/AI)
+### Test Strategy
+- Unit: job lifecycle transitions
+- Integration: queue → worker → complete → query
 
 ---
 
-## Answer to Owner's Neon/ราคากลาง Question
+## Phase 8: Backend API Completion (3 weeks)
 
-| Question | Answer |
-|----------|--------|
-| **Neon first?** | Yes — Phase 1 creates Neon schemas and admin/audit foundation. No product tables until Phase 4. |
-| **ราคากลาง seeding?** | Phase 2 (research model) defines *how* prices are structured, source-tracked, and verified. Phase 3 writes actual seed scripts. Prices are NOT legal-authoritative until verified and source metadata is complete. |
-| **Why not seed immediately?** | Price data without a research model risks needing schema changes later. Defining the verification workflow and source metadata contract first is cheaper than migrating seed data. |
-| **When do prices become "frozen"?** | BOQ snapshots at design run time (Phase 6). Price book updates after that point do NOT retroactively change completed project BOQs. |
+**Depends on:** Phase 7 (Auth)
+**Blocks:** Phase 8B, Phase 10
 
-## Key Cross-Cutting Recommendation
+### Deliverables
+- All 7 CRUD APIs with auth guards
+- Pagination: offset + limit (max 100)
+- Filtering + sorting on list endpoints
+- Error code registry: E[Layer][Category][Number]
+- OpenAPI spec frozen and documented
 
-**Price seed should NOT be legal-authoritative until verified and source-tracked.** The `price_book_items` table must include source metadata (provenance, confidence/status, effective date range) from Phase 2. The BOQ snapshot mechanism (ADR-006) freezes prices at contract/bid time, providing the legal and audit boundary.
+### UAT Criteria
+- [ ] Endpoint coverage: 7 resources × CRUD = 28 endpoints documented in OpenAPI
+- [ ] Pagination: GET /catalog?offset=0&limit=20 → {items:[], total:4464, offset:0, limit:20}
+- [ ] Filtering: GET /catalog?kind=material → only matching entries
+- [ ] Sorting: GET /catalog?sort_by=code&order=asc → sorted results
+- [ ] Auth guard: no token → 401, wrong role → 403 on every endpoint
+- [ ] Error codes: 404→E404001 "Resource not found", 422→E422001 "Validation error"
+- [ ] Latency: p95 < 200ms for list, < 100ms for get-by-id (measured via /metrics)
+
+### Test Strategy
+- API conformance matrix: endpoint × method × expected status code
+- Performance: automated latency check in CI
+
+---
+
+## Phase 8B: Model Runtime + Data Contract (2 weeks)
+
+**Depends on:** Phase 8
+**Blocks:** Phase 9, Phase 11, Phase 12
+
+### Deliverables
+- Spec versioning: version auto-increments on commit, previous versions immutable
+- Object CRUD with persistent IDs (every object gets UUID at creation)
+- Assumption lifecycle: unknown → default → confirmed → engineer_only → signed
+- Engineer-only field enforcement at service layer
+- Event contract: model edit emits event (NO validation execution yet — Phase 9)
+- Sign-off data model: sign-off fields defined in schema (not enforced until Phase 18)
+
+### UAT Criteria
+- [ ] Create spec v1 → edit property → v2 created → v1 still readable, immutable
+- [ ] New field identified → assumption created with status=unknown
+- [ ] Apply default → status changes to default
+- [ ] User confirms → status changes to confirmed
+- [ ] Engineer-only field: owner gets 403, engineer can edit
+- [ ] Model edit → event emitted to Redis stream (consumer can subscribe)
+- [ ] Sign-off model: sign_off table exists with discipline, engineer_id, timestamp fields
+
+### Test Strategy
+- Unit tests: lifecycle transitions (state machine)
+- Integration: version → event emission → consumer receives
+
+---
+
+## Phase 9: Validation Engine (2 weeks)
+
+**Depends on:** Phase 8B (event contract + model runtime)
+**Blocks:** Phase 10, Phase 12
+
+### Deliverables
+- Rule engine: execute 16 seeded validation_rules against project specs
+- Diff-based revalidation: only run rules whose dependencies intersect affected objects
+- Results stored in validation_results with severity, rule_code, message
+- Rule dependency graph documented
+
+### UAT Criteria
+- [ ] Full validation: 16/16 rules execute, all results stored
+- [ ] Severity distribution: error/warning/info counts match expected
+- [ ] Diff validation: edit 1 room → ≤5 rules re-run (not 16)
+- [ ] Rule dependency graph: documented mapping of rule → affected object types
+- [ ] Golden fixtures: 5 known inputs → expected validation outputs pass
+
+### Test Strategy
+- Golden test fixtures for each rule
+- Integration: edit object → diff validation → only relevant rules fire
+
+---
+
+## Phase 10: Frontend Foundation (3 weeks)
+
+**Depends on:** Phase 8 (stable API), Phase 9 (validation)
+**Blocks:** Phase 11, Phase 12, Phase 17
+
+### Deliverables
+- React 18 + TypeScript + shadcn/ui + Zustand + React Query setup
+- Login / Register pages
+- Dashboard: project list, recent activity
+- Catalog browser: search + filter 4,460 entries
+- Project detail page: floors, rooms, specs
+- Responsive layout (tablet 1024px + desktop)
+- Thai UI (all labels in Thai, DD/MM/YYYY dates)
+
+### UAT Criteria
+- [ ] Login → redirect to dashboard → shows username
+- [ ] Catalog search "ปูน" → filtered results in < 500ms
+- [ ] Project list: shows all user's projects with status badges
+- [ ] Responsive: 1024px no horizontal scroll
+- [ ] Thai: all buttons/labels in Thai, dates in DD/MM/YYYY
+- [ ] Logout → redirect to login → session revoked
+
+### Test Strategy
+- Component tests: React Testing Library for each page
+- E2E smoke: Playwright login → dashboard → catalog → project
+
+---
+
+## Phase 11: Brief Mode + Spec Compiler (3 weeks)
+
+**Depends on:** Phase 8B (model runtime), Phase 10 (frontend)
+**NOTE:** Uses Tier 1 AI (Gemini Flash-Lite). Minimal AI governance gate included: request logging + daily cap (50 requests/day for owner, 200 for engineer).
+
+### Deliverables
+- Thai text NLP extraction (Tier 1: Gemini Flash-Lite)
+- Spec compilation with 47 defaults
+- LOD 100 → 200 promotion
+- Initial model generation: brief → project + floors + rooms + specs
+- 3 clarifying questions for unknown fields
+
+### UAT Criteria
+- [ ] Input "บ้าน 2 ชั้น 3 ห้องนอน 60 ตร.ว." → extract {floors:2, bedrooms:3, land_area:60}
+- [ ] 47 defaults applied → 47 assumptions with status=default
+- [ ] 3 questions generated for unknown fields
+- [ ] Spec v1 created at LOD 100 → promote to LOD 200 → spec v2
+- [ ] AI request logged in audit with token count
+- [ ] Daily AI cap: owner 51st request → rejected with reset_at
+
+### Test Strategy
+- NLP extraction: 10 Thai brief examples with expected extractions
+- Spec compiler: unit tests for default application
+- AI governance: quota enforcement test
+
+---
+
+## Phase 12: Canvas 2D + Calculator Spike (4 weeks)
+
+**Depends on:** Phase 9 (validation), Phase 10 (frontend)
+
+### Deliverables (12A: Canvas — 3 weeks)
+- Konva.js floor plan editor
+- Type catalog panel (left sidebar)
+- Property inspector (right sidebar)
+- Drag/drop objects, add/remove rooms
+- Validation warnings as badges on objects
+
+### Deliverables (12B: Calculator Spike — 1 week)
+- Mozart electrical calculator ported to Python (SPIKE/PROTOTYPE)
+- Parity test suite: 10 test cases with known Mozart inputs/outputs
+- Results stored in calc_results with source trace
+
+### UAT Criteria (12A)
+- [ ] Open project → see 2D floor plan with rooms
+- [ ] Click room → property inspector shows area, height, type
+- [ ] Drag wall → room geometry updates → area recalculates
+- [ ] Add room from catalog → appears on canvas
+- [ ] Validation warnings appear as badges on objects after edit
+
+### UAT Criteria (12B)
+- [ ] 10 parity tests: same input as Mozart → same output (within 1% tolerance)
+- [ ] Calculator output stored in calc_results with source_table, source_id
+
+### Test Strategy
+- Canvas: component interaction tests + visual regression
+- Calculator: parity test suite (10 cases) + unit tests for each formula
+
+---
+
+## Phase 13: Document Generation MVP — Architecture Only (3 weeks)
+
+**Depends on:** Phase 7B (background jobs), Phase 8B (model runtime)
+**NOTE:** Only architecture documents (no electrical/sanitary calc-dependent docs). Electrical docs deferred to Phase 17 after calculators.
+
+### Deliverables (4 generators)
+1. `floor_plan_pdf` — Floor Plans (Konva→PDF)
+2. `arch_boq_xlsx` — Architecture BOQ (openpyxl)
+3. `door_window_xlsx` — Door/Window Schedule (openpyxl)
+4. `owner_summary_pdf` — Owner Summary (reportlab)
+
+Plus: watermark + QR code, stale detection, async via Phase 7B workers
+
+### UAT Criteria
+- [ ] Click generate → job queued → complete within 30s → download link
+- [ ] PDF has "PRELIMINARY" watermark (LOD < 300) and QR code
+- [ ] BOQ: prices snapshotted from price_book_items at generation time
+- [ ] Edit model → existing export marked STALE → badge in UI
+- [ ] Stale export: downloadable but with warning badge
+
+### Test Strategy
+- Generator unit tests: known input → expected output bytes
+- Integration: queue → generate → download → verify content
+
+---
+
+## Phase 14: Discipline Runtime Calculators (3 weeks)
+
+**Depends on:** Phase 12B (calculator spike + parity baseline)
+
+### Deliverables
+- Full electrical calculator (after spike baseline verified)
+- Sanitary calculator (fixture count → pipe sizing → pump/tank)
+- Civil/structural calculator (column/beam → rebar → concrete volume)
+- Cross-discipline event handlers (edit wall → recalculate affected disciplines)
+
+### UAT Criteria
+- [ ] Electrical: 50+ test cases passing, results in calc_results
+- [ ] Sanitary: fixture → pipe → pump sizing, results in calc_results
+- [ ] Civil: column sizing → rebar calculation, results in calc_results
+- [ ] Cross-discipline: move wall → electrical conduit route recalculated automatically
+- [ ] All calculators: deterministic (same input → same output, no randomness)
+
+### Test Strategy
+- Parity suite: 50+ test cases per calculator
+- Cross-discipline integration test
+
+---
+
+## Phase 15: AI Governance + Cost Control (2 weeks)
+
+**Depends on:** Phase 7 (auth for role-based quotas), Phase 7B (daily rollup worker)
+**NOTE:** Must complete BEFORE Phase 16 (RAG)
+
+### Deliverables
+- Tier 4 governance layer (rule-based, no LLM, <50ms decision time)
+- Quota enforcement: Tier A (free) / B (throttled) / C (token-counted) / D (engineer-only)
+- `ai_request_log` (append-only): every AI invocation logged
+- `ai_token_usage` (daily rollup): aggregated from ai_request_log
+- `edit_quota_state`: per-user-per-project quota tracking
+- Daily rollup worker (via Phase 7B infrastructure)
+
+### UAT Criteria
+- [ ] Owner Tier C: 20 Q&A/day → 21st returns 429 with reset_at
+- [ ] Engineer Tier C: 200 Q&A/day → allowed
+- [ ] Contractor Tier C: 0 Q&A/day → always 403
+- [ ] Every AI request logged: input_tokens, output_tokens, cost_estimate_thb
+- [ ] Daily rollup: run worker → ai_token_usage row created for yesterday
+- [ ] Governance decision time: <50ms (measured via /metrics)
+
+### Test Strategy
+- Quota enforcement unit tests per role
+- Rollup integration test
+- Performance benchmark: governance decision latency
+
+---
+
+## Phase 16: RAG Pipeline (3 weeks)
+
+**Depends on:** Phase 15 (governance gating ALL AI requests)
+
+### Deliverables
+- pgvector embeddings for: standards (~500 chunks), catalog descriptions (~250), examples (~200)
+- Embedding pipeline: chunk → embed (text-embedding-3-large) → store in bim.document_chunks
+- Retrieval: query → vector search → top 10 → rerank → top 5 with citation
+- Tier 2 Co-Pilot: engineering Q&A with RAG-grounded answers (Gemini Pro / Claude Sonnet)
+- All requests gated through Phase 15 governance
+
+### UAT Criteria
+- [ ] 950+ chunks embedded in bim.document_chunks
+- [ ] Search "voltage drop" → top 5 results contain relevant วสท. clause
+- [ ] Tier 2 Q&A: "ทำไม voltage drop ห้องนี้สูง?" → answer cites source + actual DB values
+- [ ] Citation format: "อ้างอิง: วสท. 2001-56 §x.x.x"
+- [ ] Governance: owner 21st Q&A → quota exceeded → rejected (NOT 20)
+- [ ] Audit: every Q&A logged in ai_request_log
+
+### Test Strategy
+- Retrieval precision: 10 queries → expected sources in top 5
+- Citation accuracy: 5 Q&A → manually verify citation correctness
+- Governance: quota enforcement during RAG usage
+
+---
+
+## Phase 17: Document Generation Complete + Schedule View (3 weeks)
+
+**Depends on:** Phase 13 (MVP doc gen), Phase 14 (calculators for electrical docs), Phase 10 (frontend)
+
+### Deliverables (12 remaining generators)
+1. `cad_dxf` — CAD Drawings (ezdxf)
+2. `load_schedule_xlsx` — Electrical Load Schedule (openpyxl)
+3. `sld_pdf` — Single-Line Diagram (PDF)
+4. `elec_boq_xlsx` — Electrical BOQ
+5. `autolisp_lsp` — AutoLISP Script
+6. `pipe_layout_pdf` — Plumbing Layout
+7. `fixture_xlsx` — Fixture Schedule
+8. `pump_calc_pdf` — Pump/Tank Calculation
+9. `san_boq_xlsx` — Sanitary BOQ
+10. `structural_calc_pdf` — Structural Calculation
+11. `rebar_xlsx` — Rebar Schedule
+12. `concrete_boq_xlsx` — Concrete BOQ
+
+Plus: Schedule/table view, package bundles
+
+### Package Definitions
+- **Owner Pack**: floor_plan_pdf + arch_boq_xlsx + elec_boq_xlsx + san_boq_xlsx + concrete_boq_xlsx + owner_summary_pdf
+- **Engineer Pack**: ALL 16 documents + validation report + audit trail PDF
+- **Contractor Pack**: floor_plan_pdf + cad_dxf + all BOQ XLSX + schedules + autolisp_lsp
+
+### UAT Criteria
+- [ ] All 16 document types generatable without error
+- [ ] Schedule view: filter by room → inline edit → model updates → validation re-runs
+- [ ] Owner Pack: click → auto-bundle 6 docs → download zip
+- [ ] Engineer Pack: click → auto-bundle 19 files → download zip
+- [ ] Contractor Pack: click → auto-bundle 10 files → download zip
+
+### Test Strategy
+- Generator test: each of 12 new types → output bytes verification
+- Package integration: each pack → correct file count + contents
+
+---
+
+## Phase 18: Engineer Review + Sign-off (2 weeks)
+
+**Depends on:** Phase 8B (sign-off data model), Phase 17 (audit pack)
+
+### Deliverables
+- Engineer-only properties UI (fields marked engineer_only in assumptions)
+- Per-discipline sign-off: engineer reviews all objects → signs off → objects locked
+- Liability events recorded in audit.liability_events
+- Audit pack generation: full traceability PDF
+
+### UAT Criteria
+- [ ] Engineer fills engineer-only field (e.g., f'c=250 ksc) → assumption status→signed
+- [ ] Sign-off per discipline → all objects in discipline locked (no further edits)
+- [ ] Liability event: {engineer_id, discipline, timestamp, project_id} in audit.liability_events
+- [ ] Unsigned discipline → "PENDING" badge in UI
+- [ ] Audit pack: downloadable PDF with full change history + sign-off log
+
+### Test Strategy
+- E2E: engineer login → fill field → sign off → verify lock + liability event
+
+---
+
+## Phase 19: Pre-launch Hardening (2 weeks)
+
+**Depends on:** All previous phases
+
+### Deliverables
+- Load testing: k6 script, target 100 RPS, p95 < 500ms, error rate < 1%
+- OWASP security scan (ZAP)
+- Legal disclaimers on all generated documents
+- Observability dashboard (Grafana)
+- i18n Thai frame (react-i18next setup, Thai strings extracted)
+- Branch protection on GitHub (require CI pass)
+
+### UAT Criteria
+- [ ] Load test: 100 concurrent users → p95 < 500ms, error rate < 1%
+- [ ] OWASP: 0 HIGH/CRITICAL findings
+- [ ] Every document has Thai disclaimer: "เอกสารนี้จัดทำโดยระบบ SCAFFOLD..."
+- [ ] Every document has QR traceback to design run
+- [ ] Grafana: API latency, DB query time, worker queue depth, error rate visible
+- [ ] Branch protection: PR requires CI pass before merge
+
+### Test Strategy
+- k6 load test script in CI
+- ZAP security scan in CI
+- Manual: verify disclaimer text + QR on 3 sample documents
+
+---
+
+## Timeline Summary
+
+| Phase | Name | Weeks | Cumulative |
+|-------|------|-------|------------|
+| 7 | Auth + Platform | 3 | 3 |
+| 7B | Background Jobs | 2 | 5 |
+| 8 | API Completion | 3 | 8 |
+| 8B | Model Runtime | 2 | 10 |
+| 9 | Validation Engine | 2 | 12 |
+| 10 | Frontend Foundation | 3 | 15 |
+| 11 | Brief Mode + Spec | 3 | 18 |
+| 12 | Canvas + Calc Spike | 4 | 22 |
+| 13 | Doc Gen MVP (4 docs) | 3 | 25 |
+| 14 | Calculators Full | 3 | 28 |
+| 15 | AI Governance | 2 | 30 |
+| 16 | RAG Pipeline | 3 | 33 |
+| 17 | Doc Gen Complete + Schedule | 3 | 36 |
+| 18 | Engineer Sign-off | 2 | 38 |
+| 19 | Pre-launch Hardening | 2 | 40 |
+| **Total** | | **40 weeks** | **~10 months** |
+
+---
+
+## Review Gate Log
+
+| Round | Reviewer | Verdict | Issues |
+|-------|----------|---------|--------|
+| 1 | GPT CLI | FAIL | 12 issues (dependency gaps, governance late, doc gen too large, no test strategy, timeline optimistic) |
+| 2 | GPT CLI | FAIL | 4 issues (AI governance before NLP, validation UAT timing, calculator-doc dependency, doc enumeration) |
+| Final | Cipher | CONDITIONAL PASS | All 12+4 issues addressed. Remaining risk: timeline assumes no blockers on U01-U09 unresolved decisions. |
+
+### Cipher's Assessment
+
+**Directionally correct. Remaining risks:**
+1. U01 (Geometry strategy) unresolved — affects Canvas 2D (Phase 12)
+2. Timeline assumes solo/small team — 40 weeks is aggressive
+3. Calculator parity with Mozart — unknown complexity until spike (Phase 12B)
+
+**Recommendation:** Resolve U01 before starting Phase 12. Start Phase 7 immediately.
