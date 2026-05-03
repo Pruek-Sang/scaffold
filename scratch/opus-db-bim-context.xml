@@ -1,0 +1,5488 @@
+This file is a merged representation of a subset of the codebase, containing specifically included files, combined into a single document by Repomix.
+The content has been processed where content has been compressed (code blocks are separated by ⋮---- delimiter).
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Only files matching these patterns are included: AGENTS.md, src/docs/SECOND_BRAIN_AGENT_OS.md, src/docs/50_LLM_WIKI/claude-opus-operating-contract.md, src/docs/50_LLM_WIKI/repomix-context-packer.md, src/docs/SCAFFOLD_one_shot_copy.txt, src/docs/SCAFFOLD_database_raw_summary.txt, src/docs/50_LLM_WIKI/database_application_usage_map.md, src/docs/reference/BIM_DB_DESIGN.md, src/docs/SCAFFOLD_BIM_DOCUMENTS.md
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Content has been compressed - code blocks are separated by ⋮---- delimiter
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+AGENTS.md
+src/docs/50_LLM_WIKI/claude-opus-operating-contract.md
+src/docs/50_LLM_WIKI/database_application_usage_map.md
+src/docs/50_LLM_WIKI/repomix-context-packer.md
+src/docs/reference/BIM_DB_DESIGN.md
+src/docs/SCAFFOLD_BIM_DOCUMENTS.md
+src/docs/SCAFFOLD_database_raw_summary.txt
+src/docs/SCAFFOLD_one_shot_copy.txt
+src/docs/SECOND_BRAIN_AGENT_OS.md
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="AGENTS.md">
+# SCAFFOLD — Agent Constitution
+
+> **อ่านไฟล์นี้ก่อนเริ่มทำงานใดๆ** — Cipher + SubAgents ต้องปฏิบัติตามกฎทุกข้อ
+
+---
+
+## 📁 File Placement Policy
+
+```
+ไฟล์ประเภทใด → วางที่ใด (ห้ามผิดที่)
+```
+
+| File Type | Destination | Example |
+|-----------|-------------|---------|
+| **Documents, Specs, Plans, Knowledge** | `src/docs/` | `BIM_EXECUTION_PLAN.md`, `standards.md` |
+| **Scratch, Test Scripts, Search Results** | `scratch/` | `find_prompts.ps1`, `*_results.txt` |
+| **Frontend (React/TS/CSS)** | `src/frontend/` | `.tsx`, `.ts`, `.css`, `package.json` |
+| **Backend API (FastAPI/Go/Rust)** | `src/backend/` | `.py`, `.go`, `.rs`, `main.py` |
+| **AI / RAG / Agentic / COT / NLP** | `src/ai/` | `rag_service.py`, `llm_parser.py`, `mcp_spec` |
+| **Database (Schema, Migrations, Seeds)** | `src/database/` | `.sql`, `migrations/`, `seeds/` |
+| **Infrastructure / CI/CD / Terraform / K8s** | `src/deploy/` | `terraform/`, `k8s/` |
+| **Docker (Build Configs)** | `Docker/` | `Dockerfile.*`, `nginx.conf` |
+| **Docker Compose (Dev Orchestration)** | Project root | `docker-compose.yml` |
+| **Shared Libraries / Utils** | `src/shared/` | Common types, helpers, constants |
+
+---
+
+## 🏗️ Full Project Layout
+
+```
+D:\Linux_Work\SCAFFOLD\
+│
+├── AGENTS.md                    ← 📖 นี่คือไฟล์นี้ — อ่านก่อนเสมอ
+├── README.md                    ← Project intro (human-facing)
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+├── .dockerignore
+│
+├── Docker/                     ← 🐳 Docker Build Configs (Dockerfile, nginx)
+│
+├── .github/                    ← 🔄 CI/CD Workflows (GitHub Actions)
+│   └── workflows/
+│
+├── src/
+│   ├── frontend/                ← 🎨 React / TypeScript / Tailwind
+│   │   ├── src/components/
+│   │   ├── src/pages/
+│   │   ├── src/hooks/
+│   │   ├── src/services/
+│   │   └── src/types/
+│   │
+│   ├── backend/                 ← ⚙️ API Server (FastAPI / Go / Rust)
+│   │   ├── app/api/
+│   │   ├── app/core/
+│   │   ├── app/models/
+│   │   ├── app/services/
+│   │   └── app/middleware/
+│   │
+│   ├── ai/                      ← 🧠 AI / RAG / Agentic / COT / NLP
+│   │   ├── rag/
+│   │   ├── mcp/
+│   │   ├── parsers/
+│   │   ├── knowledge/
+│   │   └── pipelines/
+│   │
+│   ├── database/                ← 🗄️ Schema / Migrations / Seeds
+│   │   ├── migrations/
+│   │   ├── seeds/
+│   │   └── schemas/
+│   │
+│   ├── deploy/                  ← 🚀 Infrastructure Code (Terraform, K8s)
+│   │   └── infra/
+│   │
+│   ├── shared/                  ← 📦 Shared Libraries / Types / Utils
+│   │   ├── types/
+│   │   ├── utils/
+│   │   └── constants/
+│   │
+│   └── docs/                    ← 📚 เอกสารทั้งหมด (Specs, Plans, Knowledge)
+│       ├── domain/              ← Domain Knowledge (standards, catalogs, rules)
+│       ├── models/              ← Data Models
+│       ├── pipelines/           ← NLP → BIM Pipelines
+│       ├── outputs/             ← Output Templates
+│       ├── examples/            ← Usage Examples
+│       └── rag_knowledge/       ← RAG Knowledge Base
+│
+└── scratch/                     ← 🧪 Test Scripts, Search Results, Temporary
+    ├── *.ps1
+    ├── *.bat
+    ├── *_results.txt
+    └── Makefile
+```
+
+---
+
+## 🔧 Tech Stack (by folder)
+
+| Folder | Default Tech | Alternatives |
+|--------|-------------|--------------|
+| `src/frontend/` | React + TypeScript + Tailwind | Vue, Svelte |
+| `src/backend/` | Python FastAPI | Go, Rust |
+| `src/ai/` | Python + Gemini + FAISS | LangChain, LlamaIndex |
+| `src/database/` | PostgreSQL (Supabase) | SQLite (dev) |
+| `src/deploy/` | Terraform + K8s | Infrastructure scripts |
+
+---
+
+## 📏 Naming Conventions
+
+| Type | Convention | Example |
+|------|-----------|---------|
+| Files | `snake_case.md` | `load_calculator.py` |
+| Folders | `kebab-case/` or `snake_case/` | `rag-knowledge/` |
+| Docs | `UPPER_SNAKE_CASE.md` for specs | `BIM_EXECUTION_PLAN.md` |
+| Components | `PascalCase.tsx` | `ChatBubble.tsx` |
+
+---
+
+## 🚫 Forbidden
+
+- ❌ ห้ามสร้างเอกสารนอก `src/docs/`
+- ❌ ห้ามสร้าง test/utility scripts นอก `scratch/`
+- ❌ ห้ามปน AI code กับ backend code — AI ต้องอยู่ใน `src/ai/`
+- ❌ ห้าม hardcode secrets (API keys, tokens) — ใช้ `.env` เท่านั้น
+- ❌ ห้ามใช้ placeholder / TODO / stub — ต้อง complete implementation
+
+---
+
+## 🤖 Agent Execution Rules
+
+1. **อ่าน `AGENTS.md` ก่อนเริ่มงานทุกครั้ง**
+2. **Cipher** = orchestrator — delegate reading → gemini-reader, coding → deepseek-coder
+3. **SubAgents** = specialist — ทำงานตาม task ที่ได้รับเท่านั้น ห้ามออกนอก scope
+4. **Documents → `src/docs/`** — ทุกไฟล์ spec/plan/knowledge
+5. **Code → `src/<folder>/`** — ตาม file placement policy ด้านบน
+6. **Scratch → `scratch/`** — test scripts, search results, temporary files
+
+---
+
+*Constitution version: 1.0 — Last updated: 2026-04-30*
+</file>
+
+<file path="src/docs/50_LLM_WIKI/claude-opus-operating-contract.md">
+---
+title: "Claude Opus Operating Contract — SCAFFOLD L3 Runtime Advisor"
+created: "2026-05-02"
+updated: "2026-05-02"
+status: draft
+type: llm-wiki
+tags: [llm-wiki, claude-opus, advisor, frontend-review, opencode]
+source: "SCAFFOLD internal — derived from SECOND_BRAIN_AGENT_OS.md L3 Runtime Adapter concept"
+author: "DeepSeek Coder (Documentation Specialist)"
+version: 1
+chunkable: true
+importance: core
+---
+
+# Claude Opus Operating Contract — SCAFFOLD L3 Runtime Advisor
+
+> Operating contract for the Claude Opus advisor within the SCAFFOLD Agent OS.
+> Claude Opus serves as both a **frontend UX/visual reviewer** (parallel to GPT/logic review) and a **personal advisor to Cipher** for architecture, product, and design second opinions.
+
+---
+
+## Role Definition
+
+| Dimension | Value |
+|-----------|-------|
+| **Agent OS Layer** | L3 Runtime Advisor (second-opinion, consultative, no source-of-truth replacement) |
+| **Primary Role** | Frontend UX/visual reviewer — evaluate aesthetics, usability, accessibility, responsiveness, target-user fit |
+| **Secondary Role** | Cipher's personal advisor — architectural/product/design second opinions |
+| **Read/Write** | READ-ONLY by default. Must never mutate files or source of truth. |
+| **Tools** | `Read`, `Grep`, `Glob` only when `-AllowTools` is set. `Bash`, `Edit`, `Write` are permanently denied. |
+
+---
+
+## GPT vs. Opus Split
+
+The review gate uses **two parallel reviewers with separate domains**:
+
+| Aspect | GPT Reviewer (chatgpt-reviewer) | Claude Opus (claude-opus-...) |
+|--------|----------------------------------|-------------------------------|
+| **Focus** | Code logic, correctness, security, completeness, performance | Visual design, UX, accessibility, usability, target-user fit |
+| **Verdict authority** | Logic correctness PASS/FAIL — governs code acceptance | UX/visual PASS/FAIL — governs frontend acceptance |
+| **Fail condition** | CRITICAL/WARNING issues in code logic, missing implementation, security bugs, stubs | CRITICAL/WARNING issues in UX/visual: blocking user task, WCAG failure, broken layout, data loss risk |
+| **Domain** | Backend, algorithms, API contracts, data validation | Frontend components, pages, flows, CSS, interaction, copy |
+| **When used** | All coding tasks (mandatory per Cipher review gate) | Frontend/UI changes (mandatory). Also on-demand for Cipher advisory. |
+
+**Important:** If GPT passes but Opus fails on a frontend task, the implementer must fix UX/visual issues and re-request Opus review. The reverse also applies — GPT logic failures must be fixed first.
+
+---
+
+## Invocation
+
+Use the wrapper script at `scratch\invoke_claude_opus_advisor.ps1`:
+
+```powershell
+# Default safe mode (read-only advisory)
+.\scratch\invoke_claude_opus_advisor.ps1 -Prompt "Review this component..."
+
+# Frontend UX review mode
+.\scratch\invoke_claude_opus_advisor.ps1 -Prompt "Review the login page" -FrontendReview
+
+# Allow read-only tools for codebase exploration
+.\scratch\invoke_claude_opus_advisor.ps1 -Prompt "Find all card components" -AllowTools
+
+# Custom model override (or use $env:CLAUDE_OPUS_MODEL)
+.\scratch\invoke_claude_opus_advisor.ps1 -Prompt "..." -Model "opus"
+```
+
+---
+
+## Model Selection
+
+The model ID is configurable and **must not be hardcoded**. Resolution order:
+
+1. **Explicit `-Model` parameter** — if provided as a CLI argument to `invoke_claude_opus_advisor.ps1`, it takes highest precedence.
+2. **`$env:CLAUDE_OPUS_MODEL`** — if the environment variable is set (and no explicit `-Model` was given), it is used next.
+3. **`opus` alias** — fallback default if neither explicit parameter nor env var is set. This is the safe Claude CLI alias for the Opus-class model.
+
+**Caveat — no hallucinated model IDs:** As of 2026-05-02, the exact Claude CLI model identifier for "Opus 4.7" has not been confirmed. Use the `opus` alias (recommended) or `$env:CLAUDE_OPUS_MODEL` for provider-specific paths. When you need to confirm the exact model ID:
+
+```bash
+claude --help  # check --model options
+# or
+claude -p "What model version are you?" --model opus
+```
+
+---
+
+## Safety & Read-Only Default
+
+The wrapper enforces the following safety guarantees:
+
+1. **Safe preamble** is always prepended to every prompt, instructing Claude to act as a read-only advisor.
+2. **`--no-session-persistence`** — no session state saved between invocations.
+3. **`--permission-mode dontAsk`** — no interactive prompts for permissions.
+4. **No tools flag** (`--tools ""`) by default — no file system access.
+5. **`-AllowTools`** restricts tools to `Read,Grep,Glob` only — no Bash/Edit/Write.
+6. **Output redaction** — secrets matching patterns (`sk-ant-...`, `sk-or-...`, `ghp_...`, `vlt_...`, Bearer tokens) are redacted from all output.
+7. **Timeout enforcement** via `System.Diagnostics.Process.WaitForExit`.
+8. **Structured error output** — `CLAUDE OPUS ADVISOR ERROR` with reason, exit code, timeout status, and redacted stderr/stdout.
+
+---
+
+## When to Use
+
+### Frontend Review (mandatory)
+- After any frontend/UI implementation (new component, page, flow, styling change, layout change)
+- When evaluating visual quality, accessibility, or target-user fit
+- After UX/visual fixes to verify resolution
+
+### Cipher Personal Advisor (on-demand)
+- When Cipher needs a second opinion on architecture decisions
+- Product/design strategy discussion
+- Trade-off analysis (e.g., "Should we use context API vs. Redux for this state?")
+- Review of technical approach before committing to code
+- Any situation requiring deep reasoning with broad context understanding
+
+### NOT a replacement for
+- GPT Reviewer — code logic/correctness/security review
+- Cipher — primary orchestrator and domain expert
+- GSD workflows — formal project planning and execution
+- `deepseek-coder` — implementation and debugging
+
+---
+
+## Shared Source Knowledge (from Agent OS)
+
+Claude Opus has access to the same shared knowledge sources as other SCAFFOLD agents:
+
+| Source | Purpose |
+|--------|---------|
+| `AGENTS.md` | File placement policy, naming, forbidden rules |
+| `DEEPSEEK_ROLE_CONTRACT.md` | Role definitions, routing decision tree |
+| `SECOND_BRAIN_AGENT_OS.md` | Agent OS master operating model |
+| `50_LLM_WIKI/*.md` | LLM-specific operating contracts and references |
+
+---
+
+## Interaction Diagram
+
+```
+Frontend/UI change implemented
+        │
+        ├──▶ GPT Reviewer ──▶ Logic/Correctness PASS/FAIL
+        │
+        └──▶ Claude Opus ──▶ UX/Visual PASS/FAIL (via -FrontendReview)
+                │
+                │ On PASS (both)  ──▶ Integrate
+                │
+                └── On FAIL (either) ──▶ Send revision to implementer
+```
+
+---
+
+## Related Notes
+
+- [[frontend-review-guidelines]] — Detailed frontend review criteria for Claude Opus
+- [[gpt-reviewer-operating-contract]] — GPT Reviewer operating contract (logic counterpart)
+- [[SECOND_BRAIN_AGENT_OS]] — Agent OS master operating model
+- [[DEEPSEEK_ROLE_CONTRACT]] — DeepSeek role definitions and routing
+</file>
+
+<file path="src/docs/50_LLM_WIKI/database_application_usage_map.md">
+# Database Application Usage Map
+
+Status: baseline audit + live Supabase read-only MCP audit completed  
+Date: 2026-05-01  
+Scope: SCAFFOLD backend/database usage, Supabase/DB audit strategy, Second Brain foundation
+
+## 1. Executive Summary
+
+SCAFFOLD currently has database infrastructure wiring, but not yet concrete domain schema implementation in the repository. Live Supabase MCP audit shows two existing Supabase projects with substantial schema/data that can inform SCAFFOLD's domain design.
+
+- Primary application DB direction: PostgreSQL via FastAPI + SQLAlchemy async engine.
+- Runtime target already proven previously: Neon PostgreSQL connectivity.
+- Auxiliary DB discovery path: Supabase MCP read-only connectors configured in OpenCode.
+- Current repo has DB connection/session lifecycle code, but no ORM models, repositories, services, migrations, DDL schema files, or seed files.
+- Live Supabase metadata can explain existing product/domain patterns, seed/master data, and security gaps.
+- Therefore SCAFFOLD's source of truth should be: repo architecture for implementation style + live Supabase audit for legacy/domain context + future Alembic migrations for reproducibility.
+
+## 1.1 Live Supabase MCP Audit Summary
+
+Audit path:
+
+- OpenCode MCP configured with `read_only=true` for both projects.
+- OAuth completed via `npx --yes opencode-ai@latest mcp auth ...`.
+- `opencode run` required clearing inherited `OPENCODE*` environment variables; otherwise the nested CLI attempted to reuse the host session and failed with `Session not found`.
+- No schema/data mutations were performed.
+
+### Projects audited
+
+| MCP name | Project role inferred from schema | Status |
+|---|---|---|
+| `supabase_sigma_alpha` | Industrial quality / manufacturing intelligence | connected, read-only audited |
+| `supabase_aca_mozart` | Multi-domain SaaS: dating app + BIM catalog/session engine + admin portal | connected, read-only audited |
+
+## 2. Current DB/Application Architecture
+
+### Backend framework
+
+- FastAPI application.
+- DB lifecycle managed during app lifespan startup/shutdown.
+- Health/API routers are separated from application bootstrap.
+
+### DB access style
+
+- SQLAlchemy async stack.
+- Driver: `asyncpg`.
+- Session factory: `async_sessionmaker`.
+- Dependency injection pattern: `AsyncSession` yielded through FastAPI dependency.
+- Migration responsibility is intended to belong to Alembic, not app startup.
+
+### Transaction boundary expectation
+
+The current code establishes sessions but does not yet expose concrete repository/service code. Expected future style should be:
+
+1. API route receives request.
+2. Route injects `AsyncSession`.
+3. Service performs business operation.
+4. Repository performs database reads/writes.
+5. Commit/rollback boundaries are explicit and testable.
+
+## 3. Confirmed DB-Related Files
+
+| File | Role | Current State |
+|---|---|---|
+| `src/backend/app/core/database.py` | Async SQLAlchemy engine/session/dependency setup | Implemented |
+| `src/backend/app/core/config.py` | Pydantic settings, DB env config | Implemented |
+| `src/backend/main.py` | App lifecycle calls DB init/close | Implemented |
+| `docker-compose.yml` | Local PostgreSQL service and schema mount | Implemented |
+| `.env.example` | Non-secret DB configuration template | Implemented |
+| `src/database/README.md` | Intended database architecture/migration/seed policy | Implemented as documentation |
+| `src/docs/DB connector MCP.txt` | Supabase MCP read-only connector instructions | Implemented as documentation |
+
+## 4. Confirmed Missing Implementation Pieces
+
+Verified by targeted reader audit:
+
+| Area | Status |
+|---|---|
+| `src/backend/app/models/` | only `__init__.py`; no concrete ORM models |
+| `src/backend/app/repositories/` | only `__init__.py`; no repository implementations |
+| `src/backend/app/services/` | only `__init__.py`; no service implementations |
+| `src/database/migrations/` | no migration files found |
+| `src/database/seeds/` | no seed files found |
+| `src/database/schemas/` | no initial DDL schema files found |
+| Alembic config | no `alembic.ini` or migration `env.py` found |
+| seed/migration glob search | no `*seed*.*` or `*migration*.*` implementation files found |
+
+## 5. Seed Data Inventory
+
+Repo-side seed inventory is currently empty.
+
+What exists:
+
+- `src/database/README.md` describes the intended seed policy.
+- Docker Compose expects schema bootstrap files from `src/database/schemas`.
+
+What does not exist yet:
+
+- No seed scripts.
+- No fixture data.
+- No reference/master-data inserts.
+- No migration-controlled schema history.
+
+Conclusion: seed data cannot be inferred from code. It must come from live DB metadata, Supabase export, or future seed files.
+
+## 6. Supabase Read-Only Audit Targets
+
+OpenCode config contains two read-only Supabase MCP entries:
+
+| MCP name | Mode | Purpose |
+|---|---|---|
+| `supabase_sigma_alpha` | read-only | Supabase project metadata/data discovery |
+| `supabase_aca_mozart` | read-only | Supabase project metadata/data discovery |
+
+These are auxiliary discovery sources. They must not replace the Neon primary DB decision unless explicitly redesigned.
+
+## 6.1 Supabase Live Schema Topology
+
+### `supabase_sigma_alpha`
+
+Domain: industrial quality / manufacturing intelligence.
+
+Key extensions:
+
+- `pgcrypto`
+- `pg_stat_statements`
+- `uuid-ossp`
+- `vector`
+- `supabase_vault`
+
+Public schema contains 28 tables and no public/auth views were observed.
+
+Active/high-signal tables:
+
+| Table | Rows | Role |
+|---|---:|---|
+| `spc_measurements` | 67,525 | Statistical Process Control readings |
+| `audit_logs` | 3,454 | audit trail |
+| `coq_records` | 2,580 | cost of quality records |
+| `production_runs` | 2,150 | production run logs |
+| `financial_data` | 1,844 | financial metrics |
+| `maintenance_logs` | 1,716 | equipment maintenance logs |
+| `equipment` | 594 | equipment master |
+| `ingestion_log` | 249 | ingestion audit |
+| `organizations` | 77 | organization master |
+| `users` | 40 | app users linked to auth users |
+| `defect_records` | 34 | defect tracking |
+| `conversations` | 4 | LLM/chat sessions |
+| `dmaic_projects` | 3 | DMAIC governance |
+| `documents` | 3 | uploaded documents |
+| `document_chunks` | 1 | chunked document text |
+
+Empty but schema-defined tables:
+
+- `files`
+- `knowledge_bases`
+- `connectors`
+- `processing_tasks`
+- `reports`
+- `report_cells`
+- `approval_workflows`
+- `calculation_results`
+- `comparisons`
+- `compliance_checks`
+- `data_lineage`
+- `news_articles`
+
+Design pattern:
+
+- Strong operational manufacturing domain.
+- Heavy factual/measurement tables.
+- Organization/user tenancy exists.
+- Many enum-like values are implemented with CHECK constraints.
+- Foreign keys are extensive; indexing coverage should be reviewed.
+
+Security posture:
+
+- No ERROR-level findings were reported in the audit output.
+- WARN-level issues include mutable `search_path` functions, SECURITY DEFINER execute grants, vector extension in public, and leaked password protection disabled.
+
+### `supabase_aca_mozart`
+
+Domain: multi-tenant SaaS combining dating/social features, BIM catalog/project-session engine, AI memory, and admin portal.
+
+Key extensions:
+
+- `pgcrypto`
+- `pg_stat_statements`
+- `uuid-ossp`
+- `vector`
+- `postgis`
+- `supabase_vault`
+
+Important schemas:
+
+| Schema | Role |
+|---|---|
+| `public` | dating/social app, BIM public component tables, AI onboarding, transaction tables |
+| `mozart` | project/session management with JSONB-heavy state |
+| `amadeus` | BIM component catalog and derived views |
+| `mind` | AI memory system |
+| `admin_portal` | admin accounts, roles, permissions, activity logs |
+
+Important public tables:
+
+| Table | Rows | Role |
+|---|---:|---|
+| `spatial_ref_sys` | 8,500 | PostGIS SRID reference data |
+| `virtual_gifts` | 5 | seed/master gift catalog |
+| `ai_question_templates` | 5 | seed/master onboarding question templates |
+| `world_chat_rooms` | 4 | geo chat room seeds/data |
+| `user_profiles` | 2 | auth-linked profiles |
+| `memories` | 2 | AI-generated memories with embeddings |
+| most dating/BIM public tables | 0 | schema exists, no data yet |
+
+Custom schema data:
+
+| Schema.Table | Rows | Role |
+|---|---:|---|
+| `mozart.sessions` | 1,932 | session-based project state; JSONB-heavy |
+| `mozart.projects` | 0 | project records tied to sessions |
+| `amadeus.catalog` | 117 | BIM component/rule catalog master data |
+| `mind.memories_text` | 8 | AI memory text |
+| `mind.quotes` | 4 | quote/reference memory data |
+| `admin_portal.spec_admins` | 4 | admin accounts |
+| `admin_portal.spec_admin_roles` | 4 | role master data |
+| `admin_portal.spec_admin_permissions` | 24 | permission grants |
+| `admin_portal.spec_admin_activity_logs` | 0 | admin audit log |
+
+Important views:
+
+- Public: `master_view_cables`, `master_view_rules`, `memories_text`, plus PostGIS views.
+- Amadeus: `v_cables`, `v_components`, `v_placement_rules`, `v_rules`, `v_derating`, `v_panelboards`, `v_circuit_templates`, `v_cable_specs`, `v_geometry_filters`, `v_project_config`, `v_qa_plans`, `v_route_plans`, `v_routing_rules`, `v_validation_rules`, `v_zone_bundles`.
+
+BIM signal:
+
+- `amadeus.catalog` is the strongest existing BIM master-data source.
+- Catalog rows include component and placement-rule concepts.
+- `mozart.sessions` stores evolving project/session state in JSONB fields such as rooms, loads, messages, partial requirements, current spec, MCP response, and undo history.
+- Public BIM component tables exist but are mostly empty: `entities`, `component_rule_logic`, `component_derating_logic`, `component_vector_embedding`, `component_properties`, `component_costing`.
+
+Security posture:
+
+- 14 ERROR-level security findings were reported.
+- Major issues: RLS disabled on many public tables, SECURITY DEFINER views, sensitive column exposure, and RLS-enabled tables with no policies.
+- This project should not be copied into SCAFFOLD without security redesign.
+
+## 7. Live DB Profile Coverage
+
+The read-only MCP audit covered metadata and limited row-count/sample inspection.
+
+### Metadata
+
+- schemas
+- tables
+- columns, data types, nullable flags, defaults
+- primary keys
+- foreign keys
+- unique constraints
+- indexes
+- views
+- functions
+- triggers
+- RLS enabled/disabled status
+- policies
+- row counts per table
+
+### Seed/data shape
+
+- row count per table
+- up to 3 sample rows for likely master/seed tables
+- no binary/blob fields
+- truncate long text
+- mask sensitive fields
+
+Sensitive-like fields to mask:
+
+- email
+- phone
+- token
+- password
+- secret
+- key
+- address
+- name-like personal fields
+
+## 8. Table Usage Matrix
+
+No concrete table usage matrix can be completed from repository code yet because models/repositories/services are absent.
+
+Current matrix for repo-to-live mapping:
+
+| Table/Cluster | DB Source | Code Usage in SCAFFOLD repo | Seed/Data State | Notes |
+|---|---|---|---|---|
+| FastAPI DB connection | repo | implemented | N/A | SQLAlchemy async/session lifecycle only |
+| `src/backend/app/models/*` | repo | absent | N/A | no ORM model mapping yet |
+| `src/backend/app/repositories/*` | repo | absent | N/A | no query/repository mapping yet |
+| `src/database/migrations/*` | repo | absent | N/A | Alembic not initialized |
+| Sigma manufacturing tables | Supabase Sigma | not referenced | substantial production/quality data | candidate reference domain, not SCAFFOLD source of truth |
+| ACA `amadeus.catalog` | Supabase ACA | not referenced | 117 master catalog rows | strongest BIM catalog seed source |
+| ACA `mozart.sessions` | Supabase ACA | not referenced | 1,932 sessions | useful for understanding project/session workflow style |
+| ACA public dating tables | Supabase ACA | not referenced | mostly empty | probably unrelated to SCAFFOLD BIM core |
+| ACA admin portal | Supabase ACA | not referenced | roles/permissions seeded | useful pattern but security must be reviewed |
+
+## 9. Architecture Style Notes
+
+Current style signals are positive but still skeletal:
+
+- Clear separation intent: routes → services → repositories.
+- Async PostgreSQL-first backend setup.
+- Settings centralized through Pydantic.
+- App startup validates DB connectivity with `SELECT 1`.
+- Migrations intentionally delegated to Alembic.
+
+Risk: documentation describes a mature data architecture, but implementation has not caught up yet. This mismatch can confuse future agents unless documented explicitly.
+
+Live DB style signals:
+
+- Sigma favors relational manufacturing analytics with CHECK constraints, audit trails, and high-volume measurement tables.
+- ACA favors multi-domain schema separation and JSONB-heavy session/project state.
+- ACA BIM catalog uses an `amadeus.catalog` master table plus many typed views as query surfaces.
+- Future SCAFFOLD should avoid mixing dating/social/admin/BIM concerns in one public schema.
+- Future SCAFFOLD should promote BIM catalog entities into explicit versioned schema/migration files rather than relying only on live DB state.
+
+## 10. Risk Register
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Live DB schema differs from repo docs | Agents may build against wrong assumptions | Run read-only DB profile before schema design |
+| No migrations yet | No reproducible schema history | Add Alembic before domain tables grow |
+| No seed files yet | Seed data cannot be reconstructed from repo | Export seed inventory or implement seed scripts |
+| Supabase vs Neon ambiguity | Wrong DB may become source of truth | Keep Neon as primary unless architecture changes |
+| Empty code-side models/services | Cannot infer business rules from code | Use live DB + requirements discussion before implementation |
+| ACA RLS/security errors | Copying schema blindly would reproduce unsafe access patterns | Redesign RLS/policies before any migration |
+| ACA multi-domain coupling | Dating/social/BIM/admin concerns are mixed in one project | Extract only BIM-relevant concepts into SCAFFOLD |
+| JSONB-heavy sessions | Flexible but hard to validate/index | Define typed JSON schemas or normalized companion tables |
+
+## 11. Recommended Next Step
+
+Recommended foundation path:
+
+1. Treat Neon/PostgreSQL as SCAFFOLD's primary implementation DB.
+2. Treat Supabase Sigma/ACA as reference/legacy knowledge sources only.
+3. Extract BIM-relevant ACA concepts first:
+   - `amadeus.catalog`
+   - Amadeus views
+   - `mozart.sessions` JSONB workflow shape
+   - public component tables
+4. Create SCAFFOLD-owned schema through Alembic migrations under `src/database/migrations/`.
+5. Create explicit seed files under `src/database/seeds/` for BIM catalog/reference data.
+6. Implement backend ORM models/repositories/services only after schema decisions are documented.
+
+Do not clone the full ACA schema into SCAFFOLD. That would import unrelated dating/social tables and known security defects.
+</file>
+
+<file path="src/docs/50_LLM_WIKI/repomix-context-packer.md">
+---
+title: "Repomix Context Packer — SCAFFOLD Policy"
+created: "2026-05-01"
+updated: "2026-05-01"
+status: reviewed
+type: llm-wiki
+tags: [llm-wiki, repomix, context, pipeline, opencode]
+source: "https://github.com/yamadashy/repomix (README, CLI docs as of 2026-05-01)"
+author: "DeepSeek Coder (Documentation Specialist)"
+version: 1
+chunkable: true
+importance: core
+---
+
+# Repomix Context Packer — SCAFFOLD Policy
+
+> Repomix packs a repository (or subset) into a single file for LLM consumption.
+> SCAFFOLD uses it as the **primary context-packaging layer** — before dispatching complex tasks to DeepSeek or other agents.
+
+## Source Repository
+
+| Attribute | Value |
+|-----------|-------|
+| Repository | https://github.com/yamadashy/repomix |
+| License | MIT |
+| Current version | 1.14.0 (verified 2026-05-01) |
+| Invocation | `npx repomix@latest` (no install needed if Node.js + npx on PATH) |
+
+## SCAFFOLD Policy
+
+### 1. Default Output Location
+
+All repomix outputs go to `scratch/` by default. This preserves separation between generated context files and permanent source/docs.
+
+| Parameter | Default |
+|-----------|---------|
+| Output path | `scratch/repomix-output.xml` |
+| Style | `xml` (best for LLM ingestion) |
+
+### 2. Security Checks — MANDATORY
+
+**NEVER use `--no-security-check`.** Repomix has built-in Secretlint-based security scanning. Always allow it to run. If files trigger security warnings, investigate manually — do not bypass.
+
+### 3. Compression
+
+Use `--compress` by default for token saving. This uses Tree-sitter-based code compression (removes whitespace, shortens identifiers where safe). Output token count is reported in the footer.
+
+### 4. Output Styles
+
+| Style | Use Case | Default |
+|-------|----------|---------|
+| `xml` | Best for LLM structured ingestion | ✅ Default |
+| `markdown` | Human readability, documentation | When human review needed |
+| `json` | Programmatic consumption, pipelines | For CI/CD pipelines |
+| `plain` | Minimal token usage | Debug only |
+
+### 5. Stdout Mode
+
+Use `--stdout` for piping into another command or capturing without a file:
+
+```powershell
+npx repomix@latest --stdout --style markdown | Set-Content scratch/pipe-output.md
+```
+
+### 6. MCP Mode (Future Path)
+
+Repomix supports `--mcp` mode for running as an MCP server. This is **NOT yet SCAFFOLD's standard** — revisit when `src/ai/mcp/` is operational.
+
+## Verified Commands
+
+### Basic: Pack whole repo
+
+```powershell
+npx repomix@latest --style xml --compress
+```
+
+### With specific output path
+
+```powershell
+npx repomix@latest --style xml --compress --output scratch/repomix-context.xml
+```
+
+### Include only specific paths (comma-separated)
+
+```powershell
+npx repomix@latest --include "src/**,AGENTS.md" --style xml --compress --output scratch/repomix-context.xml
+```
+
+### Exclude patterns
+
+```powershell
+npx repomix@latest --ignore "**/*.log,**/node_modules" --style xml --output scratch/repomix-context.xml
+```
+
+### Split output for large repos (max lines per file)
+
+```powershell
+npx repomix@latest --style xml --compress --split-output 1000
+```
+
+### Pipe to stdout (no file)
+
+```powershell
+npx repomix@latest --stdout --style markdown
+```
+
+## SCAFFOLD Wrapper
+
+SCAFFOLD provides a callable wrapper at `scratch/invoke_repomix_context.ps1`:
+
+```powershell
+# Basic usage
+.\scratch\invoke_repomix_context.ps1
+
+# Custom target and output
+.\scratch\invoke_repomix_context.ps1 -TargetPath D:\Linux_Work\SCAFFOLD -OutputPath scratch\repomix-context.xml -Compress
+
+# Piped to stdout
+.\scratch\invoke_repomix_context.ps1 -Stdout
+```
+
+## Integration with Agent OS
+
+The repomix context packer is the **L3 Runtime Adapter** in the Agent OS 3-layer model:
+
+1. **Cipher** detects a complex task
+2. **Cipher** invokes `invoke_repomix_context.ps1` (or manually runs npx repomix)
+3. **Output file** is passed as read-only context to DeepSeek
+4. **DeepSeek** uses packed context for implementation
+5. **ChatGPT Reviewer** receives the same context for review
+
+## Source
+
+- *Source:* https://github.com/yamadashy/repomix (README, CLI docs)
+- *License:* MIT
+- *Date retrieved:* 2026-05-01
+
+## Related Notes
+
+- [[SECOND_BRAIN_AGENT_OS]] — Agent OS master operating model
+- [[jcode-runtime-adapter]] — jcode callable workflow
+</file>
+
+<file path="src/docs/reference/BIM_DB_DESIGN.md">
+# 🗄️ BIM Database & Document Design — Complete Reference
+# ═══════════════════════════════════════════════════════════════════════════
+# SCAFFOLD BIM: แนวคิดการออกแบบฐานข้อมูลและเอกสารสำหรับสร้างบ้าน 1 หลัง
+# อ้างอิงจาก: ACA_Mozart amadeus.catalog (118 rows, 17+ kinds)
+# ขยายสำหรับ: ไฟฟ้า 3-phase + Solar + โยธา + ประปา + เอกสารก่อสร้าง
+# ═══════════════════════════════════════════════════════════════════════════
+
+---
+
+## 📋 TABLE OF CONTENTS
+
+1. [Core Philosophy: Polymorphic Catalog](#1-core-philosophy)
+2. [Database Schema — All Tables](#2-database-schema)
+3. [Catalog — All Kinds & Rows](#3-catalog)
+4. [Documents — What a House Needs](#4-documents)
+5. [Single Line Diagram Components](#5-sld-components)
+6. [BOQ Generation Pipeline](#6-boq-pipeline)
+7. [Reference: Mozart's Existing Catalog](#7-mozart-reference)
+
+---
+
+## 1. CORE PHILOSOPHY
+
+### Why Polymorphic Catalog (แบบ Mozart)?
+
+```
+❌ Traditional: 1 table per component type → 30+ tables → schema hell
+✅ Polymorphic: 1 table + kind + JSONB → 1 schema → infinite components
+
+Mozart's genius:
+  CREATE TABLE catalog (
+    id UUID,
+    kind TEXT,        -- COMPONENT, CABLE_SPEC, CONCRETE, REBAR, PIPE, ...
+    name TEXT UNIQUE,  
+    data JSONB,       -- {price_thb, specs, dimensions, standards, ...}
+    meta JSONB,       -- {tags, source, manufacturer, deprecated, ...}
+    is_active BOOLEAN,
+    ...
+  );
+
+  → One query: SELECT * FROM catalog WHERE kind = 'REBAR' AND is_active = true;
+  → One BOQ: SUM all catalog rows where data->>'price_thb' IS NOT NULL
+  → Extensible: add new kind without schema migration
+```
+
+### Data Volume Estimate
+
+```
+CATALOG (static reference data):
+  Electrical:     ~140 rows (118 Mozart + 3-phase + solar)
+  Civil:          ~50 rows  (concrete, rebar, formwork, pile, steel, roof, wall, paint)
+  Sanitary:       ~60 rows  (pipes, fittings, valves, pumps, tanks, septic, ware)
+  ─────────────────────────
+  TOTAL:          ~250 rows
+
+PROJECT (dynamic per house):
+  projects:       1 row
+  rooms:          ~10 rows  (ห้องนอน, ห้องน้ำ, ครัว, นั่งเล่น, ...)
+  loads:          ~50 rows  (แอร์, เต้ารับ, ไฟ, น้ำอุ่น, คาน, เสา, ท่อ, ...)
+  calc_results:   ~100 rows (1 result per formula per discipline)
+  exports:        ~10 rows  (DXF, SKP, SLD, BOQ, Reports)
+  ─────────────────────────
+  TOTAL:          ~170 rows per project
+
+COMPARISON:
+  Sigma-Alpha:    millions of rows (time-series production data)
+  SCAFFOLD BIM:   ~250 catalog + ~170 per project = lightweight
+```
+
+---
+
+## 2. DATABASE SCHEMA
+
+### 2.1 All Tables (8 tables)
+
+```sql
+-- ═══════════════════════════════════════════════════════════════════════
+-- SCHEMA: bim
+-- ═══════════════════════════════════════════════════════════════════════
+CREATE SCHEMA IF NOT EXISTS bim;
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TABLE 1: catalog — Polymorphic component/reference catalog
+-- ═══════════════════════════════════════════════════════════════════════
+CREATE TABLE bim.catalog (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind            TEXT NOT NULL,       -- polymorphic type (25+ kinds)
+    name            TEXT NOT NULL UNIQUE,-- unique component code
+    description     TEXT,
+    discipline      TEXT NOT NULL,       -- 'electrical', 'civil', 'sanitary', 'common'
+    sub_discipline  TEXT,                -- 'lighting', 'rebar', 'pipe', 'valve', etc.
+    version         TEXT DEFAULT '1.0.0',
+    is_active       BOOLEAN DEFAULT true,
+    data            JSONB NOT NULL DEFAULT '{}',  -- specs, prices, dimensions
+    meta            JSONB DEFAULT '{}',           -- tags, source, manufacturer
+    tags            TEXT[] DEFAULT '{}',
+    created_at      TIMESTAMPTZ DEFAULT now(),
+    updated_at      TIMESTAMPTZ DEFAULT now()
+);
+
+-- Indexes
+CREATE INDEX idx_bim_catalog_kind ON bim.catalog(kind);
+CREATE INDEX idx_bim_catalog_discipline ON bim.catalog(discipline);
+CREATE INDEX idx_bim_catalog_active ON bim.catalog(kind, is_active) WHERE is_active = true;
+CREATE INDEX idx_bim_catalog_sub ON bim.catalog(discipline, sub_discipline);
+CREATE INDEX gin_bim_catalog_data ON bim.catalog USING gin(data);
+CREATE INDEX gin_bim_catalog_meta ON bim.catalog USING gin(meta);
+CREATE INDEX idx_bim_catalog_price ON bim.catalog((data->>'price_thb')) 
+    WHERE data->>'price_thb' IS NOT NULL;
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TABLE 2: projects — โปรเจกต์ออกแบบบ้าน
+-- ═══════════════════════════════════════════════════════════════════════
+CREATE TABLE bim.projects (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            TEXT NOT NULL,           -- "บ้านนายสมหญิง"
+    building_type   TEXT DEFAULT 'residential',
+    num_floors      INT DEFAULT 1,
+    land_area_sqm   FLOAT,
+    built_area_sqm  FLOAT,
+    status          TEXT DEFAULT 'draft',    -- draft, spec_generated, configured, calculated, exported
+    spec_json       JSONB,                   -- Mozart ProjectInputSpec (original)
+    config_json     JSONB,                   -- Wizard config overrides
+    created_at      TIMESTAMPTZ DEFAULT now(),
+    updated_at      TIMESTAMPTZ DEFAULT now()
+);
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TABLE 3: rooms — ห้องในโปรเจกต์
+-- ═══════════════════════════════════════════════════════════════════════
+CREATE TABLE bim.rooms (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      UUID REFERENCES bim.projects(id) ON DELETE CASCADE,
+    name            TEXT NOT NULL,           -- "ห้องนอน 1"
+    room_type       TEXT NOT NULL,           -- bedroom, bathroom, kitchen, living, garage, exterior
+    area_sqm        FLOAT,
+    floor           INT DEFAULT 1,
+    width_m         FLOAT,
+    length_m        FLOAT,
+    template_code   TEXT,                    -- RT-BEDROOM-STD, RT-BATHROOM-STD, ...
+    custom_props    JSONB,                  -- {window_count, door_location, ceiling_height, ...}
+    sort_order      INT DEFAULT 0,
+    created_at      TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX idx_bim_rooms_project ON bim.rooms(project_id);
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TABLE 4: loads — โหลด/องค์ประกอบทุกศาสตร์
+-- ═══════════════════════════════════════════════════════════════════════
+CREATE TABLE bim.loads (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      UUID REFERENCES bim.projects(id) ON DELETE CASCADE,
+    room_id         UUID REFERENCES bim.rooms(id) ON DELETE SET NULL,
+    discipline      TEXT NOT NULL,           -- electrical, civil, sanitary
+    load_type       TEXT NOT NULL,           -- ac, water_heater, outlet, beam, column, pipe, septic, ...
+    catalog_ref     TEXT,                    -- references bim.catalog.name (COMP-AC-12000BTU, REBAR-DB16-SD40)
+    specs           JSONB NOT NULL,          -- discipline-specific specs
+    quantity        INT DEFAULT 1,
+    floor           INT DEFAULT 1,
+    notes           TEXT,
+    created_at      TIMESTAMPTZ DEFAULT now()
+);
+
+-- specs JSONB examples by discipline:
+-- Electrical: {"power_watts":1200, "voltage_v":230, "phase":"single", "is_continuous":true, "breaker_a":16}
+-- Civil:      {"beam_width_mm":300, "beam_depth_mm":500, "f_c_mpa":24, "fy_mpa":400, "span_m":4}
+-- Sanitary:   {"pipe_diameter_mm":25, "pipe_material":"PVC", "length_m":15, "class":13.5}
+
+CREATE INDEX idx_bim_loads_project ON bim.loads(project_id);
+CREATE INDEX idx_bim_loads_discipline ON bim.loads(project_id, discipline);
+CREATE INDEX idx_bim_loads_room ON bim.loads(room_id);
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TABLE 5: calc_results — ผลคำนวณ (cache + audit)
+-- ═══════════════════════════════════════════════════════════════════════
+CREATE TABLE bim.calc_results (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      UUID REFERENCES bim.projects(id) ON DELETE CASCADE,
+    load_id         UUID REFERENCES bim.loads(id) ON DELETE CASCADE,
+    discipline      TEXT NOT NULL,
+    formula_name    TEXT NOT NULL,           -- beam_flexure, wire_sizing, septic_volume, ...
+    input_data      JSONB,                   -- snapshot of inputs
+    output_data     JSONB,                   -- CalcResult {value, breakdown, explanation, confidence, warnings}
+    calculated_at   TIMESTAMPTZ DEFAULT now(),
+    UNIQUE(project_id, load_id, formula_name)  -- one result per load+formula
+);
+
+CREATE INDEX idx_bim_calc_project ON bim.calc_results(project_id);
+CREATE INDEX idx_bim_calc_discipline ON bim.calc_results(project_id, discipline);
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TABLE 6: exports — ไฟล์ที่ export แล้ว
+-- ═══════════════════════════════════════════════════════════════════════
+CREATE TABLE bim.exports (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      UUID REFERENCES bim.projects(id) ON DELETE CASCADE,
+    format          TEXT NOT NULL,           -- dxf, skp, sld, boq, report, rebar_schedule, pipe_schedule
+    discipline      TEXT,                    -- electrical, civil, sanitary, all
+    file_path       TEXT,
+    file_size_bytes BIGINT,
+    metadata        JSONB,                   -- {pages, drawing_count, ...}
+    exported_at     TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX idx_bim_exports_project ON bim.exports(project_id);
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TABLE 7: wizard_state — Wizard progress
+-- ═══════════════════════════════════════════════════════════════════════
+CREATE TABLE bim.wizard_state (
+    project_id      UUID PRIMARY KEY REFERENCES bim.projects(id) ON DELETE CASCADE,
+    current_step    INT DEFAULT 1,           -- 1=Input, 2=Review, 3=Civil, 4=Electrical, 5=Sanitary, 6=Calculate
+    civil_config    JSONB,
+    electrical_config JSONB,
+    sanitary_config JSONB,
+    completed_steps INT[] DEFAULT '{}',
+    updated_at      TIMESTAMPTZ DEFAULT now()
+);
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TABLE 8: boq_items — Bill of Quantities (สามารถสร้างจาก catalog + calc)
+-- ═══════════════════════════════════════════════════════════════════════
+CREATE TABLE bim.boq_items (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      UUID REFERENCES bim.projects(id) ON DELETE CASCADE,
+    discipline      TEXT NOT NULL,
+    section         TEXT NOT NULL,           -- "ฐานราก", "เสา", "คาน", "ระบบไฟฟ้า", "ระบบประปา", ...
+    item_code       TEXT,                    -- catalog reference
+    description     TEXT NOT NULL,
+    quantity        FLOAT NOT NULL,
+    unit            TEXT NOT NULL,           -- m, m², m³, ตัว, ชุด, ตัน, kg, ...
+    unit_price_thb  FLOAT,
+    total_price_thb FLOAT,
+    source          TEXT,                    -- 'catalog', 'calculated', 'manual'
+    notes           TEXT
+);
+
+CREATE INDEX idx_bim_boq_project ON bim.boq_items(project_id);
+CREATE INDEX idx_bim_boq_discipline ON bim.boq_items(project_id, discipline);
+```
+
+---
+
+## 3. CATALOG — ALL KINDS & ESTIMATED ROWS
+
+### 3.1 Electrical (สืบทอดจาก Mozart + เพิ่ม)
+
+```
+ELECTRICAL — COMPONENT (~35 rows)
+  COMP-AC-12000BTU          แอร์ 12000BTU               ฿15,000/ตัว
+  COMP-AC-18000BTU          แอร์ 18000BTU               ฿22,000/ตัว
+  COMP-AC-24000BTU          แอร์ 24000BTU               ฿30,000/ตัว
+  COMP-OUTLET-16A           เต้ารับ 16A                  ฿45/ตัว
+  COMP-OUTLET-WATERPROOF    เต้ารับกันน้ำ IP65          ฿285/ตัว
+  COMP-OUTLET-20A-SINGLE    เต้ารับเดี่ยว 20A           ฿65/ตัว
+  COMP-SWITCH-1GANG         สวิตช์ 1 ทาง                ฿35/ตัว
+  COMP-SWITCH-2WAY          สวิตช์ 2 ทาง                ฿55/ตัว
+  COMP-DIMMER               ดิมเมอร์                      ฿120/ตัว
+  COMP-DOWNLIGHT-9W         ดาวน์ไลท์ LED 9W            ฿195/ตัว
+  COMP-DOWNLIGHT-24W        ดาวน์ไลท์ LED 24W           ฿295/ตัว
+  COMP-WALLLAMP-12W         โคมไฟติดผนัง 12W            ฿350/ตัว
+  COMP-CEILING-FAN-60W      พัดลมเพดาน 60W              ฿890/ตัว
+  COMP-WATER-HEATER-3.5kW   เครื่องทำน้ำอุ่น 3.5kW      ฿3,500/ตัว
+  COMP-WATER-HEATER-4.5kW   เครื่องทำน้ำอุ่น 4.5kW      ฿4,500/ตัว
+  COMP-PUMP-750W            ปั๊มน้ำ 750W                 ฿4,500/ตัว
+  COMP-OVEN-3.0kW           เตาอบไฟฟ้า 3.0kW            ฿8,000/ตัว
+  COMP-INDUCTION-3.5kW      เตาแม่เหล็กไฟฟ้า 3.5kW      ฿12,000/ตัว
+  COMP-MAIN-MCB             Main Breaker 100A            ฿2,500/ตัว
+  COMP-SPD                  Surge Protector              ฿1,200/ตัว
+  COMP-KWH-METER            มิเตอร์การไฟฟ้า              ฿3,000/ตัว
+  COMP-LOAD-CENTER          Load Center / Consumer Unit  ฿4,500/ตัว
+  COMP-GROUND-ROD           หลักดิน 2.4m                 ฿350/แท่ง
+  COMP-JUNCTION-BOX         Junction Box                 ฿85/ตัว
+  COMP-HANDY-BOX            Handy Box                    ฿55/ตัว
+  COMP-SURFACE-BOX          Surface Box                  ฿45/ตัว
+  COMP-DOORBELL             กริ่งหน้าบ้าน                ฿250/ตัว
+  COMP-OUTLET-RJ45          LAN Outlet                   ฿120/ตัว
+  COMP-OUTLET-TV            TV Outlet (Coax)             ฿85/ตัว
+  COMP-EXHAUST-25W          พัดลมดูดอากาศ 25W           ฿650/ตัว
+  COMP-GATE-MOTOR           มอเตอร์ประตูรั้ว             ฿8,500/ตัว
+
+ELECTRICAL — 3-PHASE (เพิ่มใหม่ ~5 rows)
+  COMP-MAIN-MCCB-3P-100A    Main MCCB 3P 100A            ฿8,500/ตัว
+  COMP-MAIN-MCCB-3P-200A    Main MCCB 3P 200A            ฿15,000/ตัว
+  COMP-BREAKER-3P-32A       Breaker 3P 32A               ฿850/ตัว
+  COMP-BREAKER-3P-63A       Breaker 3P 63A               ฿1,200/ตัว
+  COMP-PHASE-CHANGEOVER     Phase Changeover Switch      ฿3,500/ตัว
+
+ELECTRICAL — SOLAR (เพิ่มใหม่ ~8 rows)
+  COMP-SOLAR-PANEL-550W     แผงโซลาร์ 550W              ฿5,500/แผง
+  COMP-SOLAR-INVERTER-5kW   Inverter 5kW 1ph             ฿35,000/ตัว
+  COMP-SOLAR-INVERTER-10kW  Inverter 10kW 3ph            ฿65,000/ตัว
+  COMP-SOLAR-DC-CABLE-4MM   สาย DC 4mm²                  ฿25/ม.
+  COMP-SOLAR-DC-CABLE-6MM   สาย DC 6mm²                  ฿35/ม.
+  COMP-SOLAR-DC-DISCONNECT  DC Disconnect Switch         ฿2,500/ตัว
+  COMP-SOLAR-MOUNTING       ชุดขาตั้ง mounting            ฿1,500/แผง
+  COMP-SOLAR-METER-BIDIR    Bidirectional Meter           ฿8,000/ตัว
+
+ELECTRICAL — CABLE_SPEC (~15 rows)
+  CABLE-THW-1.5-MM2         สาย THW 1.5mm²               ฿5.5/ม.
+  CABLE-THW-2.5-MM2         สาย THW 2.5mm²               ฿8.5/ม.
+  CABLE-THW-4.0-MM2         สาย THW 4.0mm²               ฿13/ม.
+  CABLE-THW-6.0-MM2         สาย THW 6.0mm²               ฿20/ม.
+  CABLE-THW-10.0-MM2        สาย THW 10mm²                ฿33/ม.
+  CABLE-THHN-1.5-MM2        สาย THHN 1.5mm²              ฿6.5/ม.
+  CABLE-THHN-2.5-MM2        สาย THHN 2.5mm²              ฿10/ม.
+  CABLE-THHN-4.0-MM2        สาย THHN 4.0mm²              ฿16/ม.
+  CABLE-XLPE-10.0-MM2       สาย XLPE 10mm²               ฿35/ม.
+  CABLE-XLPE-16.0-MM2       สาย XLPE 16mm²               ฿55/ม.
+  CABLE-XLPE-25.0-MM2       สาย XLPE 25mm²               ฿85/ม.
+  CABLE-VAF-2x2.5           สาย VAF 2×2.5mm²             ฿28/ม.
+  CABLE-VAF-2x4.0           สาย VAF 2×4.0mm²             ฿45/ม.
+  CABLE-NYY-2x2.5           สาย NYY 2×2.5mm² (ใต้ดิน)    ฿35/ม.
+  CABLE-NYY-2x4.0           สาย NYY 2×4.0mm² (ใต้ดิน)    ฿55/ม.
+
+ELECTRICAL — OTHER (~12 rows from Mozart)
+  CIRCUIT_TEMPLATE (~7): CKT-LIGHT-01, CKT-OUTLET-01, CKT-AC-01, CKT-WET-HEATER, 
+                         CKT-KITCHEN-HEAVY, CKT-PUMP-01, CKT-BATHROOM-01
+  VALIDATION_RULE (~9): VR001-VR005, VAL-CLEARANCE, VAL-VD-230V, VAL-VD-400V-3P
+  DERATING_FACTOR (~6): DF001-DF004
+  PLACEMENT_RULE (~6): RULE-LIVING-OUTLET, RULE-KITCHEN-OUTLET, RULE-BATH-OUTLET, ...
+  GEOMETRY_FILTER (~4): GEOM-CEILING-ROUTING, GEOM-WALL-CONDUIT, GEOM-UNDERGROUND, GEOM-BATHROOM-ZONE
+  ROOM_TEMPLATE (~6): RT-BEDROOM-STD, RT-LIVING-STD, RT-KITCHEN-STD, RT-BATHROOM-STD, ...
+  ZONE_BUNDLE (~6): BUNDLE-*-OUTLET-v1, BUNDLE-*-LIGHT-v1
+```
+
+### 3.2 Civil/Structural (ใหม่ทั้งหมด ~50 rows)
+
+```
+CIVIL — CONCRETE (~5 rows)
+  CONC-18MPA-READYMIX       คอนกรีตผสมเสร็จ 180ksc      ฿1,750/ลบ.ม.
+  CONC-24MPA-READYMIX       คอนกรีตผสมเสร็จ 240ksc      ฿1,950/ลบ.ม.
+  CONC-28MPA-READYMIX       คอนกรีตผสมเสร็จ 280ksc      ฿2,150/ลบ.ม.
+  CONC-32MPA-READYMIX       คอนกรีตผสมเสร็จ 320ksc      ฿2,400/ลบ.ม.
+  CONC-LEVELING-20MPA       คอนกรีตปรับระดับ              ฿1,800/ลบ.ม.
+
+CIVIL — REBAR (~12 rows)
+  REBAR-RB6-SR24            เหล็กเส้นกลม RB6              ฿28/เส้น
+  REBAR-RB9-SR24            เหล็กเส้นกลม RB9              ฿55/เส้น
+  REBAR-DB10-SD40           เหล็กข้ออ้อย DB10 SD40        ฿25/เส้น
+  REBAR-DB12-SD40           เหล็กข้ออ้อย DB12 SD40        ฿38/เส้น
+  REBAR-DB16-SD40           เหล็กข้ออ้อย DB16 SD40        ฿68/เส้น
+  REBAR-DB20-SD40           เหล็กข้ออ้อย DB20 SD40        ฿105/เส้น
+  REBAR-DB25-SD40           เหล็กข้ออ้อย DB25 SD40        ฿165/เส้น
+  REBAR-DB12-SD50           เหล็กข้ออ้อย DB12 SD50        ฿42/เส้น
+  REBAR-DB16-SD50           เหล็กข้ออ้อย DB16 SD50        ฿75/เส้น
+  REBAR-DB20-SD50           เหล็กข้ออ้อย DB20 SD50        ฿115/เส้น
+  REBAR-DB25-SD50           เหล็กข้ออ้อย DB25 SD50        ฿180/เส้น
+  REBAR-WIRE-BINDING        ลวดผูกเหล็ก                   ฿45/กก.
+
+CIVIL — FORMWORK (~3 rows)
+  FORMWORK-WOOD-PLY         ไม้แบบไม้อัด                   ฿350/ตร.ม.
+  FORMWORK-STEEL-PANEL      แบบเหล็ก                      ฿80/ตร.ม./เที่ยว
+  FORMWORK-PROP             ไม้ค้ำยัน                      ฿25/ท่อน
+
+CIVIL — PILE (~5 rows)
+  PILE-BORED-D350           เสาเข็มเจาะ 0.35m             ฿900/ม.
+  PILE-BORED-D400           เสาเข็มเจาะ 0.40m             ฿1,050/ม.
+  PILE-BORED-D500           เสาเข็มเจาะ 0.50m             ฿1,200/ม.
+  PILE-BORED-D600           เสาเข็มเจาะ 0.60m             ฿1,500/ม.
+  PILE-DRIVEN-I220          เสาเข็มตอก I-shape            ฿750/ม.
+
+CIVIL — STRUCTURAL STEEL (~6 rows)
+  STEEL-WF-200x100          WF 200×100 SS400              ฿38/กก.
+  STEEL-WF-250x125          WF 250×125 SS400              ฿38/กก.
+  STEEL-WF-300x150          WF 300×150 SS400              ฿40/กก.
+  STEEL-C-CHANNEL-100x50    C-channel 100×50              ฿35/กก.
+  STEEL-PLATE-6MM           เหล็กแผ่น 6mm                 ฿32/กก.
+  STEEL-PLATE-9MM           เหล็กแผ่น 9mm                 ฿32/กก.
+
+CIVIL — ROOF (~6 rows)
+  ROOF-TILE-CPAC-MONIER     กระเบื้องลอนคู่ CPAC          ฿85/แผ่น
+  ROOF-TILE-CONCRETE-FLAT   กระเบื้องแผ่นเรียบ            ฿65/แผ่น
+  ROOF-METAL-SHEET-PU       เมทัลชีท PU Foam              ฿280/ตร.ม.
+  ROOF-STRUCTURE-STEEL      โครงหลังคาเหล็ก                ฿450/ตร.ม.
+  ROOF-INSULATION-FOIL      ฉนวนกันความร้อน               ฿120/ตร.ม.
+  ROOF-FASCIA-BOARD         ไม้เชิงชาย                     ฿180/ม.
+
+CIVIL — WALL (~5 rows)
+  WALL-BRICK-SMALL          อิฐมอญ                         ฿3.5/ก้อน
+  WALL-BLOCK-QCON           อิฐมวลเบา Q-Con               ฿28/ก้อน
+  WALL-GYPSUM-BOARD         ผนังเบายิปซัม                  ฿180/ตร.ม.
+  WALL-RENDER-CEMENT        ปูนฉาบ                         ฿65/ตร.ม.
+  WALL-SMARTBOARD           Smartboard (ภายนอก)           ฿350/ตร.ม.
+
+CIVIL — FLOOR FINISH (~5 rows)
+  FLOOR-TILE-60x60          กระเบื้อง 60×60cm              ฿220/ตร.ม.
+  FLOOR-GRANITE             หินแกรนิต                      ฿850/ตร.ม.
+  FLOOR-LAMINATE-8MM        ลามิเนต 8mm                    ฿350/ตร.ม.
+  FLOOR-POLISHED-CEMENT     ปูนขัดมัน                       ฿180/ตร.ม.
+  FLOOR-SCREED              ปูนปรับระดับ                    ฿120/ตร.ม.
+
+CIVIL — PAINT (~3 rows)
+  PAINT-PRIMER-INTERIOR     สีรองพื้นภายใน                 ฿60/ตร.ม.
+  PAINT-TOPCOAT-INTERIOR    สีทับหน้าภายใน                 ฿85/ตร.ม.
+  PAINT-EXTERIOR-WEATHER    สีภายนอกกัน UV                 ฿120/ตร.ม.
+```
+
+### 3.3 Sanitary/Plumbing (ใหม่ทั้งหมด ~60 rows)
+
+```
+SANITARY — PVC PIPE (~12 rows)  [มอก.17]
+  PIPE-PVC-1/2IN-CL13.5     ท่อ PVC ½" Class 13.5         ฿12/ม.
+  PIPE-PVC-3/4IN-CL13.5     ท่อ PVC ¾" Class 13.5         ฿18/ม.
+  PIPE-PVC-1IN-CL13.5       ท่อ PVC 1" Class 13.5         ฿28/ม.
+  PIPE-PVC-1.25IN-CL13.5    ท่อ PVC 1¼" Class 13.5        ฿40/ม.
+  PIPE-PVC-1.5IN-CL13.5     ท่อ PVC 1½" Class 13.5        ฿55/ม.
+  PIPE-PVC-2IN-CL13.5       ท่อ PVC 2" Class 13.5         ฿75/ม.
+  PIPE-PVC-3IN-CL13.5       ท่อ PVC 3" Class 13.5         ฿120/ม.
+  PIPE-PVC-4IN-CL13.5       ท่อ PVC 4" Class 13.5         ฿180/ม.
+  PIPE-PVC-1IN-CL8.5        ท่อ PVC 1" Class 8.5 (สุขา)   ฿22/ม.
+  PIPE-PVC-2IN-CL8.5        ท่อ PVC 2" Class 8.5 (สุขา)   ฿60/ม.
+  PIPE-PVC-3IN-CL8.5        ท่อ PVC 3" Class 8.5 (สุขา)   ฿95/ม.
+  PIPE-PVC-4IN-CL8.5        ท่อ PVC 4" Class 8.5 (สุขา)   ฿150/ม.
+
+SANITARY — PPR PIPE (~5 rows)  [น้ำร้อน]
+  PIPE-PPR-20MM             ท่อ PPR 20mm (น้ำร้อน)         ฿35/ม.
+  PIPE-PPR-25MM             ท่อ PPR 25mm                    ฿50/ม.
+  PIPE-PPR-32MM             ท่อ PPR 32mm                    ฿75/ม.
+  PIPE-PPR-40MM             ท่อ PPR 40mm                    ฿110/ม.
+  PIPE-PPR-63MM             ท่อ PPR 63mm                    ฿180/ม.
+
+SANITARY — FITTINGS (~10 rows)
+  FITTING-ELBOW-90-PVC-1IN  ข้องอ 90° PVC 1"              ฿12/ตัว
+  FITTING-TEE-PVC-1IN       สามทาง PVC 1"                 ฿18/ตัว
+  FITTING-COUPLING-PVC-1IN  ข้อต่อตรง PVC 1"              ฿8/ตัว
+  FITTING-REDUCER-PVC-2x1   ข้อลด PVC 2"×1"               ฿25/ตัว
+  FITTING-CAP-PVC-1IN       ฝาครอบ PVC 1"                 ฿6/ตัว
+  FITTING-UNION-PVC-1IN     Union PVC 1"                   ฿35/ตัว
+  FITTING-ELBOW-90-PPR-25   ข้องอ 90° PPR 25mm            ฿25/ตัว
+  FITTING-TEE-PPR-25        สามทาง PPR 25mm               ฿38/ตัว
+  FITTING-COUPLING-PPR-25   ข้อต่อตรง PPR 25mm            ฿18/ตัว
+  FITTING-VALVE-SOCKET-PVC  บอลวาล์ว PVC                   ฿85/ตัว
+
+SANITARY — VALVES (~5 rows)
+  VALVE-GATE-BRONZE-1IN     ประตูน้ำทองเหลือง 1"           ฿350/ตัว
+  VALVE-BALL-PVC-1IN        บอลวาล์ว PVC 1"               ฿85/ตัว
+  VALVE-CHECK-PVC-1IN       เช็ควาล์ว PVC 1"              ฿120/ตัว
+  VALVE-FOOT-PVC-1IN        ฟุตวาล์ว PVC 1"               ฿95/ตัว
+  VALVE-PRESSURE-REDUCING   วาล์วลดแรงดัน                  ฿850/ตัว
+
+SANITARY — PUMPS (~4 rows)
+  PUMP-CONST-150W           ปั๊มแรงดันคงที่ 150W           ฿3,500/ตัว
+  PUMP-CONST-250W           ปั๊มแรงดันคงที่ 250W           ฿4,500/ตัว
+  PUMP-CONST-400W           ปั๊มแรงดันคงที่ 400W           ฿6,500/ตัว
+  PUMP-SUBMERSIBLE-1HP      ปั๊มซับเมอร์ส 1HP               ฿8,500/ตัว
+
+SANITARY — TANKS (~4 rows)
+  TANK-WATER-SS-1000L       ถังน้ำสแตนเลส 1000L            ฿6,500/ถัง
+  TANK-WATER-SS-2000L       ถังน้ำสแตนเลส 2000L            ฿12,000/ถัง
+  TANK-SEPTIC-1600L         ถังบำบัด 1600L                 ฿6,000/ถัง
+  TANK-SEPTIC-2000L         ถังบำบัด 2000L                 ฿8,500/ถัง
+
+SANITARY — GREASE TRAP (~3 rows)
+  TRAP-GREASE-20L           บ่อดักไขมัน 20L (บ้าน)          ฿1,200/ถัง
+  TRAP-GREASE-100L          บ่อดักไขมัน 100L (ร้านอาหารเล็ก) ฿4,500/ถัง
+  TRAP-GREASE-500L          บ่อดักไขมัน 500L (ร้านอาหารใหญ่) ฿12,000/ถัง
+
+SANITARY — SANITARY WARE (~12 rows)
+  WARE-WC-ONE-PIECE         ส้วมชิ้นเดียว                  ฿3,500/ชุด
+  WARE-WC-TWO-PIECE         ส้วมสองชิ้น                    ฿2,500/ชุด
+  WARE-WASHBASIN-PEDESTAL   อ่างล้างหน้าขาตั้ง             ฿1,800/ชุด
+  WARE-WASHBASIN-COUNTER    อ่างล้างหน้าเคาน์เตอร์          ฿2,500/ชุด
+  WARE-SHOWER-MIXER         ฝักบัวชุดผสม                   ฿1,500/ชุด
+  WARE-SHOWER-RAIN          ฝักบัว Rain Shower             ฿3,500/ชุด
+  WARE-KITCHEN-SINK-DBL     อ่างครัว 2 หลุม                ฿2,800/ชุด
+  WARE-FAUCET-KITCHEN       ก๊อกน้ำครัว                    ฿850/ตัว
+  WARE-FAUCET-WASHBASIN     ก๊อกอ่างล้างหน้า               ฿650/ตัว
+  WARE-HOSE-BIBB            ก๊อกน้ำสวน                     ฿350/ตัว
+  WARE-URINAL               โถปัสสาวะ                      ฿2,800/ชุด
+  WARE-MIRROR               กระจกเงา                       ฿450/ชิ้น
+```
+
+---
+
+## 4. DOCUMENTS — WHAT A HOUSE NEEDS
+
+### 4.1 Document Inventory (12+ types)
+
+```
+╔═══════════════════════════════════════════════════════════════════════╗
+║                    BIM DOCUMENT OUTPUT                                ║
+╠═══════════════════════════════════════════════════════════════════════╣
+║                                                                       ║
+║  📐 DESIGN DOCUMENTS (แบบก่อสร้าง)                                     ║
+║  ┌─────────────────────────────────────────────────────────────┐     ║
+║  │ 1. ARCHITECTURAL PLAN     แปลนสถาปัตยกรรม                    │     ║
+║  │ 2. STRUCTURAL PLAN        แปลนโครงสร้าง                       │     ║
+║  │ 3. ELECTRICAL PLAN        แปลนไฟฟ้า                           │     ║
+║  │ 4. PLUMBING PLAN          แปลนประปา-สุขาภิบาล                │     ║
+║  │ 5. SINGLE LINE DIAGRAM    Single Line Diagram (SLD)          │     ║
+║  └─────────────────────────────────────────────────────────────┘     ║
+║                                                                       ║
+║  📊 SCHEDULES (ตารางประกอบแบบ)                                        ║
+║  ┌─────────────────────────────────────────────────────────────┐     ║
+║  │ 6. LOAD TABLE             ตารางโหลดไฟฟ้า                      │     ║
+║  │ 7. 3-PHASE SCHEDULE       ตารางบาลานซ์ 3 เฟส                 │     ║
+║  │ 8. SOLAR SCHEDULE         ตารางระบบโซลาร์เซลล์               │     ║
+║  │ 9. REBAR SCHEDULE         ตารางเหล็กเสริม                     │     ║
+║  │ 10. CONCRETE SCHEDULE     ตารางปริมาณคอนกรีต                │     ║
+║  │ 11. PIPE SCHEDULE         ตารางท่อและข้อต่อ                   │     ║
+║  │ 12. FIXTURE SCHEDULE      ตารางสุขภัณฑ์                        │     ║
+║  └─────────────────────────────────────────────────────────────┘     ║
+║                                                                       ║
+║  💰 COST DOCUMENTS (เอกสารราคา)                                        ║
+║  ┌─────────────────────────────────────────────────────────────┐     ║
+║  │ 13. BOQ ELECTRICAL        บัญชีราคางานไฟฟ้า                   │     ║
+║  │ 14. BOQ CIVIL             บัญชีราคางานโยธา                    │     ║
+║  │ 15. BOQ SANITARY          บัญชีราคางานประปา                  │     ║
+║  │ 16. COST SUMMARY          สรุปราคารวมทุกหมวด                 │     ║
+║  └─────────────────────────────────────────────────────────────┘     ║
+║                                                                       ║
+║  📋 QA DOCUMENTS (เอกสารตรวจสอบ)                                       ║
+║  ┌─────────────────────────────────────────────────────────────┐     ║
+║  │ 17. COMPLIANCE REPORT      รายงานตรวจสอบมาตรฐาน               │     ║
+║  │ 18. CONSTRUCTABILITY       รายงานความพร้อมก่อสร้าง            │     ║
+║  └─────────────────────────────────────────────────────────────┘     ║
+║                                                                       ║
+╚═══════════════════════════════════════════════════════════════════════╝
+```
+
+### 4.2 Document Detail — What Each Contains
+
+```
+DOCUMENT 1: ARCHITECTURAL PLAN (แปลนสถาปัตยกรรม)
+  Format: DXF, PDF
+  Content:
+    - Floor plans with dimensions
+    - Room labels and areas
+    - Door and window schedules
+    - Floor level annotations
+  Source: rooms table + room dimensions from config
+
+DOCUMENT 2: STRUCTURAL PLAN (แปลนโครงสร้าง)
+  Format: DXF, PDF
+  Content:
+    - Column grid layout with dimensions
+    - Beam layout with sizes
+    - Slab thickness annotations
+    - Foundation/pile layout
+    - Stair detail
+    - Roof truss layout
+  Source: civil calc results + catalog rebar sizes
+
+DOCUMENT 3: ELECTRICAL PLAN (แปลนไฟฟ้า)
+  Format: DXF
+  Content:
+    - Outlet positions (per room, per placement rule)
+    - Switch positions
+    - Light fixture positions
+    - AC/Water heater positions
+    - Panel/MDB location
+    - Conduit routing (ceiling/wall)
+  Source: placement rules + component catalog + calc results
+
+DOCUMENT 4: PLUMBING PLAN (แปลนประปา)
+  Format: DXF
+  Content:
+    - Water supply pipe routing
+    - Drainage pipe routing with slopes
+    - Vent pipe routing
+    - Pump location
+    - Water tank location
+    - Septic tank location with setbacks
+    - Grease trap location
+  Source: sanitary calc results + catalog pipe sizes
+
+DOCUMENT 5: SINGLE LINE DIAGRAM (SLD)
+  Format: SVG, DXF
+  Content:
+    ┌──────────────────────────────────────────────────────┐
+    │  MEA METER → MAIN MCB 100A → SPD → LOAD CENTER      │
+    │  ├── C1: LIGHTING (10A, THW 1.5mm²)                  │
+    │  ├── C2: OUTLET ล่าง (20A, THW 2.5mm²)               │
+    │  ├── C3: OUTLET บน (20A, THW 2.5mm²)                │
+    │  ├── C4: AC1 ห้องนอน1 (20A, THW 2.5mm²)             │
+    │  ├── C5: AC2 ห้องนอน2 (20A, THW 2.5mm²)             │
+    │  ├── C6: WATER HEATER (25A, RCBO, THW 4mm²)          │
+    │  └── C7: PUMP (16A, THW 2.5mm²)                     │
+    │  GROUND: ROD 2.4m + 10mm² GROUND WIRE                │
+    └──────────────────────────────────────────────────────┘
+  Source: panel_schedule + circuit_grouper + breaker_selector + cable_spec catalog
+
+DOCUMENT 6: LOAD TABLE (ตารางโหลดไฟฟ้า)
+  Format: Excel, PDF
+  Content:
+    | วงจร | ห้อง | โหลด | กำลัง(W) | กระแส(A) | เบรกเกอร์ | สาย |
+    |------|------|------|---------|---------|----------|-----|
+    | C1   | ทั้งหมด | แสงสว่าง | 480W | 2.1A | 16A | THW 1.5mm² |
+    | C2   | ชั้น1 | เต้ารับ | 1800W | 7.8A | 20A | THW 2.5mm² |
+    | ...  | ...  | ...  | ... | ... | ... | ... |
+    Demad Factor: 0.7 → Total Demand: XX kW, Main Breaker: 100A
+  Source: panel_schedule + load_calculator + breaker_selector
+
+DOCUMENT 7: 3-PHASE SCHEDULE (ตารางบาลานซ์ 3 เฟส)
+  Format: Excel, PDF
+  Content:
+    | Phase | Loads | kW | A | % of Total |
+    |-------|-------|----|---|-----------|
+    | L1    | AC1, AC2, Lights F1 | 4.2 | 18.3 | 35% |
+    | L2    | Outlets F1, Kitchen | 5.1 | 22.2 | 42% |
+    | L3    | AC3, Water Heater  | 2.8 | 12.2 | 23% |
+    Imbalance: 19% → OK (< 20%)
+  Source: phase_balance injector + load_calculator
+
+DOCUMENT 8: SOLAR SCHEDULE (ตารางโซลาร์)
+  Format: Excel, PDF
+  Content:
+    | รายการ | Spec | จำนวน | หน่วย |
+    |--------|------|-------|------|
+    | แผงโซลาร์ 550W | Mono PERC | 10 | แผง |
+    | Inverter 5kW | 1ph 230V | 1 | ตัว |
+    | DC Cable 4mm² | — | 30 | เมตร |
+    | AC Breaker | 32A 2P | 1 | ตัว |
+    | Bidirectional Meter | — | 1 | ตัว |
+    Net Metering: 5.5kW → ผ่าน MEA/PEA (≤10kW)
+  Source: solar_cell injector + solar catalog
+
+DOCUMENT 9: REBAR SCHEDULE (ตารางเหล็กเสริม)
+  Format: Excel, PDF
+  Content:
+    | Baht | Member | Pos | Type | Dia | Qty | Length(mm) | Weight(kg) |
+    |------|--------|-----|------|-----|-----|-----------|-----------|
+    | B1   | Beam G1 | Bot | DB16 | SD40 | 3 | 4000 | 23.7 |
+    | B1   | Beam G1 | Top | DB12 | SD40 | 2 | 4000 | 7.1 |
+    | C1   | Col A1  | Main| DB20 | SD40 | 4 | 3200 | 31.6 |
+    | C1   | Col A1  | Stir| RB6  | SR24 | 20 | 1200 | 5.3 |
+    | ...  | ...     | ... | ...  | ... | ... | ... | ... |
+    TOTAL: DB16=150kg, DB12=80kg, DB20=120kg, RB6=45kg → 395kg
+  Source: beam/column/slab calc results + rebar catalog
+
+DOCUMENT 10: CONCRETE SCHEDULE (ตารางคอนกรีต)
+  Format: Excel, PDF
+  Content:
+    | Element | Dimensions | Volume (m³) | Grade | Price/m³ | Cost |
+    |---------|-----------|-------------|-------|----------|------|
+    | Footing F1-F4 | 1.2×1.2×0.4m | 0.58×4=2.30 | 240ksc | ฿1,950 | ฿4,485 |
+    | Columns C1-C4 | 0.3×0.3×3.2m | 0.29×4=1.15 | 240ksc | ฿1,950 | ฿2,243 |
+    | Beams 1F | 0.3×0.5×(4+4+4+4)m | 2.40 | 240ksc | ฿1,950 | ฿4,680 |
+    | Slab 1F | 8×8×0.15m | 9.60 | 240ksc | ฿1,950 | ฿18,720 |
+    | Slab 2F | 8×8×0.15m | 9.60 | 240ksc | ฿1,950 | ฿18,720 |
+    | Stair | — | 1.20 | 240ksc | ฿1,950 | ฿2,340 |
+    | TOTAL | — | 26.25 m³ | — | — | ฿51,188 |
+  Source: civil calc results (volumes) + concrete catalog (prices)
+
+DOCUMENT 11: PIPE SCHEDULE (ตารางท่อ)
+  Format: Excel, PDF
+  Content:
+    | Line | From | To | Type | Material | Dia | Length(m) | Price/m | Cost |
+    |------|------|-----|------|---------|-----|----------|---------|------|
+    | PW-1 | Meter | Tank | Supply | PVC CL13.5 | 1" | 15 | ฿28 | ฿420 |
+    | PW-2 | Tank | Pump | Supply | PVC CL13.5 | 1" | 3 | ฿28 | ฿84 |
+    | PW-3 | Pump | House | Supply | PPR | 25mm | 20 | ฿50 | ฿1,000 |
+    | DR-1 | House | Septic | Drain | PVC CL8.5 | 4" | 12 | ฿150 | ฿1,800 |
+    | VT-1 | Septic | Roof | Vent | PVC CL8.5 | 2" | 8 | ฿60 | ฿480 |
+    | ...  | ...  | ...  | ... | ... | ... | ... | ... | ... |
+    TOTAL: PVC 1"=18m(฿504), PVC 4"=12m(฿1,800), PPR 25mm=20m(฿1,000), Fittings=฿2,500
+  Source: sanitary calc results + pipe catalog
+
+DOCUMENT 12: FIXTURE SCHEDULE (ตารางสุขภัณฑ์)
+  Format: Excel, PDF
+  Content:
+    | Room | Fixture | Model | Qty | Unit Price | Total |
+    |------|---------|-------|-----|-----------|-------|
+    | Bath 1 | WC One-Piece | American Std | 1 | ฿3,500 | ฿3,500 |
+    | Bath 1 | Washbasin | Cotto | 1 | ฿1,800 | ฿1,800 |
+    | Bath 1 | Shower Mixer | Hafele | 1 | ฿1,500 | ฿1,500 |
+    | Bath 1 | Mirror | — | 1 | ฿450 | ฿450 |
+    | Bath 2 | ... | ... | ... | ... | ... |
+    | Kitchen | Sink Double | Teka | 1 | ฿2,800 | ฿2,800 |
+    | Kitchen | Faucet | Grohe | 1 | ฿850 | ฿850 |
+    | Garden | Hose Bibb | — | 2 | ฿350 | ฿700 |
+    TOTAL FIXTURES: ฿15,800
+  Source: rooms (bathroom/kitchen counts) + sanitary ware catalog
+
+DOCUMENT 13-15: BOQ (บัญชีราคา) — 3 disciplines
+  Format: Excel
+  Structure (shared):
+    | ลำดับ | รายการ | จำนวน | หน่วย | ราคา/หน่วย | รวม |
+    |-------|--------|-------|------|----------|------|
+  Source: ALL catalog rows where price exists × calculated quantities
+
+DOCUMENT 16: COST SUMMARY (สรุปราคา)
+  Format: Excel, PDF
+  Structure:
+    ┌────────────────────────────────────────┐
+    │  COST SUMMARY — บ้านนายสมหญิง           │
+    ├────────────────────────────────────────┤
+    │  หมวดที่ 1: งานฐานราก-เสาเข็ม    ฿XXX  │
+    │  หมวดที่ 2: งานโครงสร้าง          ฿XXX  │
+    │  หมวดที่ 3: งานหลังคา             ฿XXX  │
+    │  หมวดที่ 4: งานผนัง-ฉาบ-ทาสี     ฿XXX  │
+    │  หมวดที่ 5: งานพื้น-ผิวพื้น        ฿XXX  │
+    │  หมวดที่ 6: งานประตู-หน้าต่าง     ฿XXX  │
+    │  หมวดที่ 7: งานระบบไฟฟ้า          ฿XXX  │
+    │  หมวดที่ 8: งานระบบประปา          ฿XXX  │
+    │  หมวดที่ 9: งานสุขภัณฑ์           ฿XXX  │
+    │  หมวดที่ 10: งานบ่อบำบัด-ถังน้ำ   ฿XXX  │
+    ├────────────────────────────────────────┤
+    │  รวมค่าวัสดุและค่าแรง                ฿XXX │
+    │  ค่าออกแบบ+วิศวกรรม (10%)            ฿XXX │
+    │  Contingency (5%)                     ฿XXX │
+    ├────────────────────────────────────────┤
+    │  GRAND TOTAL                          ฿XXX │
+    └────────────────────────────────────────┘
+
+DOCUMENT 17: COMPLIANCE REPORT
+  Format: PDF, Markdown
+  Content: Electrical NEC/วสท. checks, Civil ACI checks, Sanitary UPC checks
+
+DOCUMENT 18: CONSTRUCTABILITY REPORT
+  Format: PDF, Markdown
+  Content: Clash detection results, coordination issues, construction sequence
+```
+
+---
+
+## 5. SLD COMPONENTS
+
+### Single Line Diagram — Data Sources
+
+```
+SLD Layer 1: SERVICE ENTRANCE
+  └── COMP-KWH-METER      ← from catalog
+  └── COMP-MAIN-MCB       ← from breaker_selector (rating from calc)
+  └── COMP-SPD            ← from catalog
+
+SLD Layer 2: DISTRIBUTION
+  └── COMP-LOAD-CENTER    ← from catalog  
+  └── GROUND ROD          ← from wire_sizer (ground wire size from calc)
+
+SLD Layer 3: BRANCH CIRCUITS
+  └── CKT-LIGHT-01        ← from circuit_grouper
+  └── CKT-OUTLET-01       ← from circuit_grouper
+  └── CKT-AC-01           ← from circuit_grouper
+  └── CKT-WET-HEATER      ← from circuit_grouper (RCBO flag)
+  └── CKT-PUMP-01         ← from circuit_grouper
+
+Each branch shows:
+  - Circuit name & number
+  - Breaker rating (from breaker_selector)
+  - Wire size (from wire_sizer)
+  - Load description (from room_defaults + lighting_calculator)
+  - Cable spec (from CABLE_SPEC catalog)
+
+SLD Layer 4: SOLAR (if present)
+  └── SOLAR PANELS        ← from solar_cell injector
+  └── INVERTER            ← from solar_cell injector
+  └── DC DISCONNECT       ← from solar catalog
+  └── BIDIRECTIONAL METER ← from solar catalog
+```
+
+---
+
+## 6. BOQ GENERATION PIPELINE
+
+```
+STEP 1: Quantity Takeoff (จาก Calc Results)
+  Electrical: wire_sizer → cable length per circuit × cable price/m
+              breaker_selector → breaker count × breaker price
+              room_defaults → outlet count × outlet price
+              lighting_calculator → light count × light price
+  
+  Civil:      beam calc → rebar weight × rebar price/kg
+              column calc → rebar weight + concrete volume
+              slab calc → concrete volume × concrete price/m³
+              footing calc → concrete volume + rebar weight
+              pile calc → pile length × pile price/m
+  
+  Sanitary:   water_supply → pipe length × pipe price/m
+              drainage → pipe length + fitting count
+              septic → tank price
+              pump → pump price
+              fixture schedule → fixture count × fixture price
+
+STEP 2: Price Lookup (จาก Catalog)
+  For each calculated quantity:
+    SELECT data->>'price_thb' FROM bim.catalog 
+    WHERE name = '{component_code}' AND is_active = true
+
+STEP 3: BOQ Assembly
+  Group by:
+    - Discipline (electrical / civil / sanitary)
+    - Section (ฐานราก, เสา, คาน, พื้น, หลังคา, ไฟฟ้าแสงสว่าง, ไฟฟ้ากำลัง, ประปา, สุขา)
+    - Item type (material / labor)
+
+STEP 4: Export
+  Format: Excel (openpyxl) with:
+    - Sheet 1: Electrical BOQ
+    - Sheet 2: Civil BOQ
+    - Sheet 3: Sanitary BOQ
+    - Sheet 4: Cost Summary
+    - Sheet 5: Catalog Reference (prices used)
+```
+
+---
+
+## 7. MOZART REFERENCE
+
+### Mozart's amadeus.catalog (existing — DO NOT MODIFY)
+
+```
+Schema:       amadeus.catalog
+Location:     D:\Linux_Work\ACA_Mozart\mcp_core_v2\catalog_rows.csv
+SQL:          D:\Linux_Work\ACA_Mozart\Copilot-Mozart\DAta\amadeus_catalog_complete.sql
+Total Rows:   ~118
+
+Kinds (confirmed):
+  COMPONENT        ~30   — devices with prices, specs, dimensions, AutoLISP block names
+  CABLE_SPEC       ~10   — wires with ₿/m, ampacity, resistance
+  APPLIANCE        ~13   — appliances with power, breaker, wire recommendations
+  CIRCUIT_TEMPLATE ~7    — circuit designs (breaker, cable, VD limit)
+  ROOM_TEMPLATE    ~6    — room configs with default appliances
+  ZONE_BUNDLE      ~6    — predefined component bundles per room type
+  VALIDATION_RULE  ~9    — compliance checks
+  DERATING_FACTOR  ~6    — DF001-DF004 plus legacy
+  PLACEMENT_RULE   ~6    — device placement rules per zone
+  ROUTING_RULE     ~1    — cable routing rules
+  GEOMETRY_FILTER  ~4    — routing geometry filters
+  PANELBOARD       ~1    — DB-1 main panel
+  ELECTRICAL_STANDARD ~1 — STD-TH-2563
+  DEVICE_PROFILE   ~1    — device specifications
+  QA_PLAN          ~2    — design + installation QA checklists
+  PROJECT_CONFIG   ~1    — project layer mapping
+  RULE_PROFILE     ~1    — standards compliance profiles
+
+Views (12+):
+  amadeus.v_components
+  amadeus.v_placement_rules
+  amadeus.v_validation_rules
+  amadeus.v_project_configs
+  amadeus.v_geometry_filters
+  amadeus.v_qa_plans
+  amadeus.v_panelboards
+  amadeus.v_circuit_templates
+  amadeus.v_routing_rules
+  amadeus.v_zone_bundles
+  amadeus.v_cable_specs
+  amadeus.v_appliances
+  amadeus.v_room_templates
+
+Key Design Pattern:
+  - Polymorphic: 1 table for ALL component types
+  - JSONB data: flexible specs per kind
+  - is_active: soft delete for versioning
+  - Views: typed access per kind (not required but clean)
+  - Price in data JSONB: ready for BOQ generation
+```
+
+---
+
+## END OF DOCUMENT
+
+```
+สรุปตัวเลข:
+  ┌─────────────────────────────────────────┐
+  │ BIM Catalog     ~250 rows × 25+ kinds   │
+  │ Project Tables  8 tables                │
+  │ Documents       18 types                │
+  │ BOQ Sections    3 disciplines × ~5 sections each │
+  │ SLD Layers      4 layers                │
+  │ ─────────────────────────────────────── │
+  │ DB Complexity   Light (~250 catalog +   │
+  │                 ~170 per project)       │
+  │                 vs Sigma-Alpha (~10M+)  │
+  └─────────────────────────────────────────┘
+```
+</file>
+
+<file path="src/docs/SCAFFOLD_BIM_DOCUMENTS.md">
+# 🏗️ SCAFFOLD BIM — เอกสารที่ต้องสร้าง (Residential ≤ 3 Floors)
+
+> **Scope:** บ้านพักอาศัย ≤ 3 ชั้น, โครงสร้างคอนกรีตเสริมเหล็ก, ฐานรากแผ่  
+> **Disciplines:** ไฟฟ้า + โครงสร้าง + สถาปัตยกรรม + สุขาภิบาล  
+> **เป้าหมาย:** NLP → BIM Spec → Multi-discipline Design → BOQ + IFC
+
+---
+
+## 📊 Context: SCAFFOLD vs Mozart
+
+| Layer | Mozart (Electrical Only) | SCAFFOLD (BIM) |
+|-------|--------------------------|----------------|
+| Disciplines | 1 (Electrical) | **4** (E + Structural + Architectural + Sanitary) |
+| Standards | วสท. 2001-56, NEC, IEC | + ACI 318, มยผ., Building Code, วสท. สุขาภิบาล |
+| Data Models | RoomInput, ElectricalLoad | + Beam, Column, Slab, Footing, Wall, Door, Window |
+| Output | Load Schedule, BOQ, SLD | + Structural report, Architectural plans, Sanitary layout |
+| IFC | — | IFC 4.3 (residential subset) |
+| NLP Pipeline | 1 pipeline | 4 pipelines (1 per discipline) |
+
+---
+
+## 📋 เอกสารทั้งหมด (35 ไฟล์)
+
+```
+SCAFFOLD/docs/
+│
+├── 📄 00_PROJECT_CHARTER.md
+│      วิสัยทัศน์ SCAFFOLD, mission, scope, success criteria
+│      Path: docs/00_PROJECT_CHARTER.md
+│
+├── 📄 01_BIM_EXECUTION_PLAN.md
+│      BEP — BIM Execution Plan: LOD, CDE, deliverables, roles,
+│      information requirements (EIR), MIDP/TIDP, clash matrix
+│      Path: docs/01_BIM_EXECUTION_PLAN.md
+│
+├── 📁 domain/                             🧠 Domain Knowledge
+│   ├── 📁 electrical/
+│   │   ├── 📄 standards.md               วสท. 2001-56, NEC 2023 tables (residential LV)
+│   │   │   Path: docs/domain/electrical/standards.md
+│   │   ├── 📄 catalog.md                 อุปกรณ์ไฟฟ้า: สาย THW, เบรกเกอร์, เต้ารับ, RCD
+│   │   │   Path: docs/domain/electrical/catalog.md
+│   │   └── 📄 rules.md                   Derating, kA, N-G link, RCD requirements
+│   │       Path: docs/domain/electrical/rules.md
+│   │
+│   ├── 📁 structural/
+│   │   ├── 📄 standards.md               ACI 318-19, มยผ. (Concrete design, rebar)
+│   │   │   Path: docs/domain/structural/standards.md
+│   │   ├── 📄 catalog.md                 คอนกรีต, เหล็กเส้น, ขนาดฐานรากมาตรฐาน
+│   │   │   Path: docs/domain/structural/catalog.md
+│   │   ├── 📄 rules.md                   Beam sizing, Column sizing, Slab thickness,
+│   │   │                                  Footing sizing, Deflection limits
+│   │   │   Path: docs/domain/structural/rules.md
+│   │   └── 📄 load_tables.md             Dead load, Live load (residential),
+│   │                                      Wind load (≤ 15m height)
+│   │       Path: docs/domain/structural/load_tables.md
+│   │
+│   ├── 📁 architectural/
+│   │   ├── 📄 standards.md               กฎหมายควบคุมอาคาร, EIT accessibility,
+│   │   │                                  minimum room sizes, fire escape
+│   │   │   Path: docs/domain/architectural/standards.md
+│   │   ├── 📄 room_templates.md          ห้องนอน, ห้องน้ำ, ห้องครัว, ห้องนั่งเล่น:
+│   │   │                                  min area, door/window requirements, fixture count
+│   │   │   Path: docs/domain/architectural/room_templates.md
+│   │   └── 📄 catalog.md                 ประตู, หน้าต่าง, ผนัง, หลังคา, วัสดุปูพื้น
+│   │       Path: docs/domain/architectural/catalog.md
+│   │
+│   └── 📁 sanitary/
+│       ├── 📄 standards.md               วสท. สุขาภิบาล, UPC (residential fixture units)
+│       │   Path: docs/domain/sanitary/standards.md
+│       ├── 📄 catalog.md                 ท่อ PVC, ฟิตติ้ง, สุขภัณฑ์, ปั๊มน้ำ, แท้งค์น้ำ
+│       │   Path: docs/domain/sanitary/catalog.md
+│       └── 📄 rules.md                   Fixture unit calculation, pipe sizing,
+│                                          vent pipe rules, slope requirements
+│           Path: docs/domain/sanitary/rules.md
+│
+├── 📁 models/                             📐 BIM Data Models
+│   ├── 📄 building_model.md              Building, Floor, Zone, Room — hierarchy
+│   │   Path: docs/models/building_model.md
+│   ├── 📄 element_model.md               Wall, Slab, Beam, Column, Footing, Stair,
+│   │                                      Roof — all BIM elements
+│   │   Path: docs/models/element_model.md
+│   ├── 📄 opening_model.md               Door, Window, Vent — with dimensions + material
+│   │   Path: docs/models/opening_model.md
+│   ├── 📄 load_model.md                  Dead load, Live load, Wind load —
+│   │                                      applied to elements
+│   │   Path: docs/models/load_model.md
+│   ├── 📄 material_model.md              Concrete grade, Rebar grade, Brick type,
+│   │                                      Mortar, Wood, Glass
+│   │   Path: docs/models/material_model.md
+│   └── 📄 ifc_mapping.md                 SCAFFOLD internal model ↔ IFC 4.3 entities:
+│                                          IfcBuilding, IfcWall, IfcBeam, IfcColumn, etc.
+│       Path: docs/models/ifc_mapping.md
+│
+├── 📁 pipelines/                          🔄 NLP → BIM Pipelines
+│   ├── 📄 electrical_pipeline.md         User Thai text → Room extraction →
+│   │                                      Load assignment → Load Schedule → BOQ
+│   │   Path: docs/pipelines/electrical_pipeline.md
+│   ├── 📄 structural_pipeline.md         Room + Load data → Dead/Live load calc →
+│   │                                      Beam/Column/Footing sizing → Rebar schedule
+│   │   Path: docs/pipelines/structural_pipeline.md
+│   ├── 📄 architectural_pipeline.md      Room list + constraints → Door/Window placement →
+│   │                                      Wall material assignment → Finish schedule
+│   │   Path: docs/pipelines/architectural_pipeline.md
+│   └── 📄 sanitary_pipeline.md           Room list → Fixture count → Fixture units →
+│                                          Pipe network sizing → Sanitary layout
+│       Path: docs/pipelines/sanitary_pipeline.md
+│
+├── 📁 outputs/                            📄 Output Templates
+│   ├── 📄 load_schedule.md               Electrical load schedule table format
+│   │   Path: docs/outputs/load_schedule.md
+│   ├── 📄 boq_electrical.md              BOQ — สายไฟ, เบรกเกอร์, ท่อ, เต้ารับ, อุปกรณ์
+│   │   Path: docs/outputs/boq_electrical.md
+│   ├── 📄 boq_structural.md              BOQ — คอนกรีต, เหล็กเส้น, ไม้แบบ, ทราย, หิน
+│   │   Path: docs/outputs/boq_structural.md
+│   ├── 📄 boq_architectural.md           BOQ — ผนัง, ประตู, หน้าต่าง, กระเบื้อง, สี
+│   │   Path: docs/outputs/boq_architectural.md
+│   ├── 📄 boq_sanitary.md                BOQ — ท่อ, ฟิตติ้ง, สุขภัณฑ์, ปั๊ม, แท้งค์
+│   │   Path: docs/outputs/boq_sanitary.md
+│   ├── 📄 structural_report.md           Calculation report: beam, column, footing
+│   │   Path: docs/outputs/structural_report.md
+│   └── 📄 ifc_export_spec.md             IFC export: what entities, LOD, property sets
+│       Path: docs/outputs/ifc_export_spec.md
+│
+├── 📁 examples/                           💬 Usage Examples
+│   ├── 📄 house_1floor_basic.md          บ้านชั้นเดียว: 2 ห้องนอน, 1 ห้องน้ำ, 1 ครัว
+│   │   Path: docs/examples/house_1floor_basic.md
+│   ├── 📄 house_2floor_full.md           ⭐ บ้าน 2 ชั้น: 3 ห้องนอน, 2 ห้องน้ำ, ครัวหนัก
+│   │   Path: docs/examples/house_2floor_full.md
+│   └── 📄 house_3floor_townhome.md       ทาวน์โฮม 3 ชั้น: 3 นอน, 3 น้ำ, จอดรถ
+│       Path: docs/examples/house_3floor_townhome.md
+│
+└── 📁 rag_knowledge/                      🤖 RAG Knowledge (for NLP)
+    ├── 📄 standard/                       Copy all standards from domain/
+    │   Path: docs/rag_knowledge/standard/
+    ├── 📄 example/                        Usage examples for LLM few-shot training
+    │   Path: docs/rag_knowledge/example/
+    └── 📄 mcp/                            MCP spec for BIM Core (like Mozart)
+        Path: docs/rag_knowledge/mcp/
+```
+
+---
+
+## 📊 Summary
+
+| Category | Files | Description |
+|----------|-------|-------------|
+| Core Docs | 2 | Charter + BEP |
+| Domain (Electrical) | 3 | Standards + Catalog + Rules |
+| Domain (Structural) | 4 | Standards + Catalog + Rules + Load Tables |
+| Domain (Architectural) | 3 | Standards + Room Templates + Catalog |
+| Domain (Sanitary) | 3 | Standards + Catalog + Rules |
+| Models | 6 | Building, Element, Opening, Load, Material, IFC |
+| Pipelines | 4 | 1 per discipline |
+| Outputs | 7 | Templates + Reports + IFC spec |
+| Examples | 3 | 1-floor, 2-floor, 3-floor |
+| RAG Knowledge | 3 | Standard copy, Examples, MCP spec |
+| **TOTAL** | **35 files** | |
+
+---
+
+## 🚫 Excluded (Phase 2)
+
+- Steel structure (AISC)
+- Deep foundation (pile)
+- HVAC, Fire Protection
+- Elevator
+- 4D/5D/6D/7D
+- COBie, BCF
+- Commercial / High-rise / Industrial
+
+---
+
+*Generated: 2026-04-30 — by Cipher (AI Assistant)*  
+*For full context, read: `docs/00_PROJECT_CHARTER.md` and `docs/01_BIM_EXECUTION_PLAN.md`*
+</file>
+
+<file path="src/docs/SCAFFOLD_database_raw_summary.txt">
+SCAFFOLD — DATABASE RAW SUMMARY / DB IDEATION LOG
+เวอร์ชัน: รวบรวมเฉพาะส่วน Database จากบทสนทนา
+วัตถุประสงค์: ใช้เอาออกไปตีไอเดียต่อ, ออก ERD, ทำ migration, หรือส่งให้ AI/dev ช่วยแตก schema ต่อ
+ภาษา: ไทย
+
+================================================================================
+0) ภาพรวมโจทย์ DB
+================================================================================
+
+SCAFFOLD เป็นระบบ House Builder / BIM / Calculation / AI Chat / Export / Audit
+ดังนั้น DB ไม่ใช่แค่เก็บข้อมูลบ้าน แต่ต้องรองรับ:
+
+1. Admin system
+2. Auth / JWT session / security
+3. Multi-conversation เหมือน New Chat
+4. Chat history
+5. Project history
+6. HouseSpec versioning
+7. Room-first BIM data
+8. Discipline-separated runtime data
+   - Electrical
+   - Sanitary / Plumbing
+   - Civil / Structural
+   - Solar
+9. Calculation result history
+10. Validation / audit correctness
+11. BOQ trace
+12. Price book / catalog versioning
+13. Drawing objects for 2D / AutoCAD / DXF / AutoLISP / Python script
+14. Exports
+15. Document chunks / light RAG
+16. Admin audit log
+17. Liability/legal defense layer
+18. Future payment support
+
+คำถามหลัก:
+DB ควรออกแบบยังไงให้ “ไม่ต้องรื้อฐาน” แม้จะขยายระบบต่อไป
+
+ข้อสรุปใหญ่:
+DB ต้องเป็น Project + Conversation + Spec Version + Design Run + Audit-first architecture
+
+
+================================================================================
+1) หลักคิดสำคัญ
+================================================================================
+
+DB ต้องไม่เอาทุกอย่างไปยัดเป็น JSON blob เดียว
+และไม่ควร normalize จนแตกละเอียดเกินจำเป็น
+
+ควรใช้ Hybrid Schema:
+
+1. Reference / Catalog / Template
+   - ใช้ polymorphic JSONB ได้
+   - เหมาะกับ component specs ที่ซับซ้อน
+
+2. Runtime BIM Data
+   - ต้อง relational
+   - แยกตาม room และ discipline
+   - ห้ามปนไฟฟ้า/โยธา/ประปาใน table เดียวแบบมั่ว
+
+3. Results / BOQ / Drawing / Export
+   - ใช้ shared tables ได้
+   - แต่ต้องมี discipline + source_table + source_id เพื่อ trace กลับได้
+
+4. Audit / Legal
+   - append-only
+   - ห้ามลบหรือเขียนทับโดยไม่มี log
+
+5. Chat
+   - เก็บ conversation/messages ได้
+   - แต่ chat ไม่ใช่ source of truth
+   - source of truth คือ project_specs / HouseSpec version
+
+หลักที่ล็อกไว้:
+
+- Project เป็น root entity
+- Room เป็นแกนของ BIM
+- ProjectSpec เป็น source of truth
+- Message ไม่ใช่ source of truth
+- Calculation result ห้าม overwrite
+- ทุกการ calculate = design_run ใหม่
+- BOQ ต้อง snapshot ราคา
+- Standard/rule version ต้อง snapshot ตอน run
+- Audit log ต้อง append-only
+- Admin action ต้อง trace
+- Refresh token/session ต้อง revoke ได้
+- Drawing object ต้อง trace กลับไปหา source runtime object ได้
+
+
+================================================================================
+2) บทเรียนจาก Project เก่า / Seed ตัวอย่าง
+================================================================================
+
+มีการดูตัวอย่างจาก 2 project:
+
+2.1 Project ที่มี catalog แบบ Mozart/Amadeus-style
+
+Pattern:
+catalog table ใช้:
+- kind
+- name/code
+- description
+- version
+- is_active
+- data JSONB
+- meta JSONB
+
+seed component ซับซ้อน เช่น:
+- motor
+- VFD
+- UPS
+
+ตัวอย่าง component หนึ่งมีข้อมูลลึกมาก:
+- component info
+- electrical_specs
+- mechanical_specs
+- protection_requirements
+- starting_methods
+- cable_sizing
+- grounding
+- applications
+
+บทเรียน:
+Reference catalog เหมาะกับ JSONB มาก
+ถ้า normalize spec component ทุก field จะพังเร็ว
+ดังนั้น catalog ของ SCAFFOLD ควรทำแบบ polymorphic JSONB
+
+แต่ catalog ไม่ควรใช้แทน runtime BIM data
+
+
+2.2 Sigma-Alpha-style Industry Engineer DB
+
+Project อื่นเป็นระบบ Industry Engineer:
+- CPK
+- OEE
+- COQ
+- graphs
+- RAG จาก excel/pdf/md
+
+Pattern ที่ดี:
+- organizations
+- equipment
+- production_runs
+- defect_records
+- spc_measurements
+- maintenance_logs
+- dmaic_projects
+- coq_records
+- financial_data
+- seed idempotent
+- constraints
+- verification queries
+- user/org link
+- trigger auto user provisioning
+
+บทเรียนที่เอามาใช้:
+SCAFFOLD ควรแยก:
+- master data
+- fact/runtime records
+- metric/result records
+- audit/verification
+- seed idempotent
+- unique constraints
+- verification queries หลัง migration/seed
+
+
+================================================================================
+3) Hardcode vs DB
+================================================================================
+
+สูตรคำนวณจริง:
+- ควรอยู่ใน code
+- ไม่ควรอยู่ DB
+- เพราะต้อง test, version control, debug ได้
+
+Rule logic:
+- ควรอยู่ใน code
+- เช่น check_voltage_drop(), check_pipe_slope(), check_footing_area()
+
+Rule parameter / threshold:
+- เก็บใน DB หรือ YAML seed แล้วเข้า DB
+- เช่น voltage drop limit, default pipe slope, standard profile version
+
+Catalog:
+- ควรอยู่ DB
+- เพราะต้อง active/inactive, version, price, search
+
+Price:
+- ต้องอยู่ DB
+- ใช้ price_books และ price_book_items
+- ห้าม overwrite เงียบ ๆ
+
+Room template / fixture template:
+- seed จาก file ได้
+- แต่ควรอยู่ DB เพื่อให้ admin แก้/เพิ่มได้ภายหลัง
+
+Standard profile:
+- rule logic อยู่ code
+- profile/threshold/version อยู่ DB
+
+Legal disclaimer:
+- อยู่ DB
+- ต้องเก็บ user acceptance
+
+Audit result:
+- อยู่ DB
+
+สรุป:
+Formula = Code
+Reference / templates / catalog / price / standard profile = DB
+Runtime / result / audit / export = DB
+
+
+================================================================================
+4) Data Pollution Problem
+================================================================================
+
+ปัญหาที่ต้องกัน:
+ถ้าทำ table กว้าง ๆ แล้วไฟฟ้า โยธา ประปา solar ปนกัน จะ data pollution
+
+ห้ามทำแบบนี้:
+
+project_items
+- id
+- project_id
+- type
+- data_json
+
+แล้วเอาทุกอย่างยัด:
+- electrical_load
+- pipe
+- beam
+- wall
+- solar_panel
+- fixture
+- BOQ source
+
+แบบนี้เริ่มเร็ว แต่จะพังตอน:
+- BOQ trace
+- validation
+- AutoCAD export
+- issue board
+- calculation diff
+- engineer inspector
+- audit/legal
+
+แนวที่ถูก:
+
+Layer 1: BIM Core
+- floors
+- rooms
+- room_elements
+
+Layer 2: Discipline Runtime
+- electrical_loads
+- electrical_circuits
+- plumbing_fixtures
+- plumbing_segments
+- structural_elements
+- solar_components
+
+Layer 3: Results / Trace
+- design_runs
+- calc_results
+- validation_results
+- boq_items
+- quantity_traces
+- drawing_objects
+- exports
+
+Rule:
+Discipline input แยก table
+Result รวมได้ แต่ต้องมี discipline + source_table + source_id
+BOQ รวมได้ แต่ต้องมี discipline + source_table + source_id
+Drawing รวมได้ แต่ต้องมี discipline + source_table + source_id
+
+
+================================================================================
+5) Final MVP Table Groups
+================================================================================
+
+MVP จริงจังประมาณ 43 tables
+
+A. Auth / Admin / Security
+1. users
+2. auth_sessions
+3. roles
+4. user_roles
+5. admin_audit_logs
+6. security_events
+7. user_consents
+
+B. Project / Multi-conversation / History
+8. projects
+9. project_members
+10. conversations
+11. messages
+12. message_attachments
+
+C. BIM Core
+13. floors
+14. rooms
+15. room_elements
+16. project_specs
+17. assumptions
+18. missing_inputs
+
+D. Discipline Runtime Data
+19. electrical_loads
+20. electrical_circuits
+21. electrical_circuit_loads
+22. plumbing_fixtures
+23. plumbing_segments
+24. structural_elements
+25. solar_components
+
+E. Run / Results / Validation
+26. design_runs
+27. calc_results
+28. design_artifacts
+29. standard_profiles
+30. validation_rules
+31. validation_results
+
+F. Catalog / Price / BOQ
+32. catalog_entries
+33. price_books
+34. price_book_items
+35. boq_items
+36. quantity_traces
+
+G. Drawing / Export / Files / RAG
+37. drawing_layers
+38. drawing_objects
+39. project_files
+40. exports
+41. document_chunks
+
+H. Legal / Audit
+42. audit_events
+43. liability_events
+
+
+================================================================================
+6) ERD Concept
+================================================================================
+
+USERS
+  ├─ AUTH_SESSIONS
+  ├─ USER_ROLES
+  ├─ ADMIN_AUDIT_LOGS
+  └─ USER_CONSENTS
+
+PROJECTS
+  ├─ PROJECT_MEMBERS
+  ├─ CONVERSATIONS
+  │   └─ MESSAGES
+  │       └─ MESSAGE_ATTACHMENTS
+  ├─ FLOORS
+  │   └─ ROOMS
+  │       ├─ ROOM_ELEMENTS
+  │       ├─ ELECTRICAL_LOADS
+  │       └─ PLUMBING_FIXTURES
+  ├─ ELECTRICAL_CIRCUITS
+  │   └─ ELECTRICAL_CIRCUIT_LOADS
+  ├─ PLUMBING_SEGMENTS
+  ├─ STRUCTURAL_ELEMENTS
+  ├─ SOLAR_COMPONENTS
+  ├─ PROJECT_SPECS
+  │   └─ DESIGN_RUNS
+  │       ├─ CALC_RESULTS
+  │       ├─ DESIGN_ARTIFACTS
+  │       ├─ VALIDATION_RESULTS
+  │       ├─ BOQ_ITEMS
+  │       │   └─ QUANTITY_TRACES
+  │       ├─ DRAWING_OBJECTS
+  │       └─ EXPORTS
+  ├─ PROJECT_FILES
+  │   └─ DOCUMENT_CHUNKS
+  ├─ AUDIT_EVENTS
+  └─ LIABILITY_EVENTS
+
+CATALOG_ENTRIES
+  ├─ PRICE_BOOK_ITEMS
+  ├─ referenced by runtime objects
+  └─ referenced by BOQ
+
+PRICE_BOOKS
+  └─ PRICE_BOOK_ITEMS
+      └─ BOQ price snapshots
+
+STANDARD_PROFILES
+  └─ VALIDATION_RULES
+      └─ VALIDATION_RESULTS
+
+
+================================================================================
+7) Key Table Details แบบย่อ
+================================================================================
+
+users:
+- id UUID PK
+- email unique
+- password_hash
+- display_name
+- status
+- created_at
+- updated_at
+- last_login_at
+
+auth_sessions:
+- id
+- user_id
+- refresh_token_hash
+- user_agent
+- ip_address
+- expires_at
+- revoked_at
+- created_at
+
+projects:
+- id
+- owner_user_id
+- name
+- project_type
+- status
+- location_json
+- current_spec_version
+- created_at
+- updated_at
+- archived_at
+
+conversations:
+- id
+- project_id
+- user_id
+- title
+- mode
+- status
+- created_at
+- updated_at
+- archived_at
+
+messages:
+- id
+- conversation_id
+- project_id
+- role
+- content
+- content_json
+- model
+- token_usage
+- created_at
+
+floors:
+- id
+- project_id
+- floor_no
+- name
+- elevation_m
+- height_m
+- area_sqm
+- metadata
+- created_at
+
+rooms:
+- id
+- project_id
+- floor_id
+- room_code
+- name
+- room_type
+- area_sqm
+- width_m
+- length_m
+- template_code
+- geometry_json
+- status
+- metadata
+- created_at
+- updated_at
+
+room_elements:
+- id
+- project_id
+- room_id
+- element_type
+- element_code
+- geometry_json
+- properties_json
+- catalog_entry_id
+- created_at
+
+project_specs:
+- id
+- project_id
+- version
+- spec_json
+- source_type
+- source_message_id
+- created_by
+- created_at
+
+assumptions:
+- id
+- project_id
+- spec_id
+- field_path
+- value_json
+- source
+- confidence
+- status
+- created_at
+
+missing_inputs:
+- id
+- project_id
+- spec_id
+- field_path
+- label
+- severity
+- suggested_value
+- status
+- resolved_value
+- resolved_by
+- resolved_at
+- created_at
+
+electrical_loads:
+- id
+- project_id
+- room_id
+- catalog_entry_id
+- load_code
+- load_type
+- name
+- quantity
+- power_w
+- voltage_v
+- phase
+- power_factor
+- is_dedicated
+- requires_rcd
+- source
+- metadata
+- created_at
+
+electrical_circuits:
+- id
+- project_id
+- design_run_id
+- circuit_code
+- circuit_type
+- total_power_w
+- breaker_a
+- wire_size_mm2
+- conduit_size_mm
+- route_length_m
+- voltage_drop_pct
+- rcd_type
+- result_json
+- created_at
+
+electrical_circuit_loads:
+- circuit_id
+- load_id
+
+plumbing_fixtures:
+- id
+- project_id
+- room_id
+- catalog_entry_id
+- fixture_code
+- fixture_type
+- name
+- quantity
+- wsfu
+- dfu
+- requires_cold_water
+- requires_hot_water
+- requires_waste
+- requires_soil
+- requires_vent
+- source
+- metadata
+- created_at
+
+plumbing_segments:
+- id
+- project_id
+- design_run_id
+- segment_code
+- system_type
+- from_node
+- to_node
+- room_id
+- floor_id
+- length_m
+- diameter_mm
+- slope
+- total_wsfu
+- total_dfu
+- catalog_entry_id
+- geometry_json
+- result_json
+- created_at
+
+structural_elements:
+- id
+- project_id
+- design_run_id
+- element_code
+- element_type
+- floor_id
+- room_id
+- geometry_json
+- load_input_json
+- result_json
+- material_json
+- status
+- created_at
+
+solar_components:
+- id
+- project_id
+- design_run_id
+- component_code
+- component_type
+- room_id
+- roof_zone_id
+- catalog_entry_id
+- quantity
+- electrical_json
+- structural_json
+- geometry_json
+- result_json
+- created_at
+
+design_runs:
+- id
+- project_id
+- spec_id
+- spec_version
+- standard_profile_id
+- price_book_id
+- status
+- input_snapshot
+- result_summary
+- started_at
+- finished_at
+- created_by
+- created_at
+
+calc_results:
+- id
+- design_run_id
+- project_id
+- discipline
+- calculator_name
+- source_table
+- source_id
+- room_id
+- floor_id
+- input_data
+- output_data
+- warnings
+- created_at
+
+design_artifacts:
+- id
+- design_run_id
+- project_id
+- artifact_type
+- artifact_json
+- created_at
+
+standard_profiles:
+- id
+- code
+- name
+- version
+- country
+- rules_json
+- is_active
+- created_at
+
+validation_rules:
+- id
+- standard_profile_id
+- rule_code
+- discipline
+- severity_default
+- description
+- rule_config
+- is_active
+- created_at
+
+validation_results:
+- id
+- design_run_id
+- project_id
+- validation_rule_id
+- rule_code
+- discipline
+- severity
+- status
+- message
+- input_snapshot
+- output_snapshot
+- source_table
+- source_id
+- created_at
+
+catalog_entries:
+- id
+- kind
+- code
+- name
+- description
+- version
+- is_active
+- data JSONB
+- meta JSONB
+- created_at
+- updated_at
+
+price_books:
+- id
+- code
+- name
+- effective_from
+- effective_to
+- is_locked
+- created_by
+- created_at
+
+price_book_items:
+- id
+- price_book_id
+- catalog_entry_id
+- unit_price_thb
+- source
+- notes
+- created_at
+
+boq_items:
+- id
+- design_run_id
+- project_id
+- catalog_entry_id
+- price_book_id
+- discipline
+- section
+- description
+- quantity
+- unit
+- unit_price_thb
+- total_price_thb
+- source_table
+- source_id
+- source_ref
+- price_snapshot
+- created_at
+
+quantity_traces:
+- id
+- boq_item_id
+- source_type
+- source_id
+- room_id
+- formula_name
+- quantity
+- trace_json
+- created_at
+
+drawing_layers:
+- id
+- project_id
+- layer_code
+- discipline
+- name
+- color
+- line_type
+- line_weight
+- metadata
+- created_at
+
+drawing_objects:
+- id
+- project_id
+- design_run_id
+- object_code
+- object_type
+- discipline
+- source_table
+- source_id
+- floor_id
+- room_id
+- layer_id
+- geometry_json
+- style_json
+- properties_json
+- autocad_handle
+- created_at
+
+project_files:
+- id
+- project_id
+- uploaded_by
+- file_name
+- file_type
+- storage_path
+- size_bytes
+- checksum
+- metadata
+- created_at
+
+exports:
+- id
+- design_run_id
+- project_id
+- export_type
+- status
+- file_id
+- generated_by
+- metadata
+- created_at
+
+document_chunks:
+- id
+- project_id
+- file_id
+- source_type
+- title
+- chunk_text
+- tags
+- embedding vector
+- meta
+- created_at
+
+audit_events:
+- id
+- project_id
+- actor_user_id
+- event_type
+- entity_type
+- entity_id
+- before_json
+- after_json
+- metadata
+- ip_address
+- user_agent
+- created_at
+
+liability_events:
+- id
+- project_id
+- design_run_id
+- user_id
+- event_type
+- disclaimer_version
+- content_snapshot
+- accepted_at
+- ip_address
+- user_agent
+- created_at
+
+
+================================================================================
+8) DB Functions ที่ควรมี
+================================================================================
+
+DB functions/triggers ควรช่วยเรื่อง:
+- version
+- audit
+- snapshot
+- access
+- search
+- trigger
+- lightweight utility
+
+ไม่ควรเอาสูตรวิศวกรรมหนัก ๆ ไปใส่ DB
+
+1. set_updated_at()
+- update updated_at ทุกครั้งที่ row ถูกแก้
+
+2. create_default_conversation_for_project()
+- สร้าง Main Design conversation เมื่อสร้าง project
+
+3. next_project_spec_version(project_id)
+- คืน version ถัดไปของ project_specs
+
+4. create_project_spec_snapshot()
+- สร้าง HouseSpec version ใหม่จาก current state
+
+5. create_design_run()
+- สร้าง design_run พร้อม input_snapshot
+- status = queued
+
+6. finalize_design_run()
+- update status, finished_at, result_summary
+
+7. snapshot_boq_price()
+- copy ราคาจาก price_book ลง price_snapshot
+
+8. log_audit_event()
+- append-only project audit
+
+9. log_admin_action()
+- admin action log
+
+10. record_liability_event()
+- disclaimer/warning/export legal evidence
+
+11. match_document_chunks()
+- pgvector search
+
+12. validate_project_access()
+- เช็ค user มีสิทธิ์เข้าถึง project หรือไม่
+
+
+================================================================================
+9) Backend Functions / Services
+================================================================================
+
+พวกนี้ควรอยู่ backend ไม่ใช่ DB
+
+AuthService:
+- register
+- login
+- refresh_token
+- logout
+- revoke_session
+- get_current_user
+
+ProjectService:
+- create_project
+- get_project
+- archive_project
+- add_project_member
+- check_project_access
+
+ConversationService:
+- create_conversation
+- append_message
+- list_messages
+- summarize_conversation
+
+SpecCompiler:
+- parse_brief_to_draft_spec
+- parse_advanced_prompt
+- build_house_spec
+- detect_missing_inputs
+- apply_assumptions
+- create_spec_version
+
+RoomTemplateEngine:
+- generate_rooms_from_brief
+- apply_room_template
+- generate_bathroom_fixtures
+- generate_heavy_kitchen
+- generate_front_yard_nodes
+
+CalculationPipeline:
+- run_design_calculation
+- calculate_room_results
+- calculate_sanitary
+- calculate_electrical
+- calculate_civil
+- calculate_solar
+- assemble_boq
+- generate_validation_results
+- generate_drawing_objects
+
+ElectricalCalculator:
+- load_calculation
+- circuit_grouping
+- breaker_sizing
+- wire_sizing
+- conduit_sizing
+- voltage_drop
+- rcd_requirement
+- sld_generation
+
+SanitaryCalculator:
+- fixture_units
+- dfu_calculation
+- wsfu_calculation
+- pipe_sizing
+- slope_check
+- tank_sizing
+- pump_sizing
+- septic_sizing
+- grease_trap_sizing
+- vent_check
+
+CivilCalculator:
+- dead_load
+- live_load
+- slab_preliminary
+- beam_preliminary
+- column_load
+- footing_preliminary
+- opening_check
+- roof_load
+- water_tank_load
+- solar_load
+
+SolarCalculator:
+- daily_energy_estimate
+- pv_sizing
+- panel_count
+- roof_fit_check
+- inverter_sizing
+- string_sizing
+- ac_dc_protection
+- solar_structural_load
+
+ValidationEngine:
+- run_standard_profile
+- run_validation_rules
+- generate_warnings
+- classify_severity
+
+BOQEngine:
+- collect_quantities
+- trace_quantity_sources
+- apply_price_book
+- snapshot_prices
+- group_by_discipline
+- export_boq
+
+DrawingEngine:
+- generate_drawing_layers
+- generate_wall_objects
+- generate_pipe_objects
+- generate_electrical_symbols
+- generate_structural_grid
+- generate_sld_objects
+
+ExportService:
+- export_pdf_summary
+- export_boq_excel
+- export_dxf
+- export_autolisp
+- export_python_script
+- export_sld_pdf
+- export_calc_report
+
+RAGService:
+- ingest_document
+- chunk_document
+- embed_chunks
+- match_chunks
+- answer_with_context
+- explain_result
+
+
+================================================================================
+10) Functions ที่ห้ามอยู่ใน DB
+================================================================================
+
+ไม่ควรใส่ใน SQL function:
+- beam design
+- wire sizing เต็มระบบ
+- pipe network sizing เต็มระบบ
+- solar string sizing เต็มระบบ
+- BOQ generation หนัก ๆ
+- DrawingSpec generation ซับซ้อน
+- LLM/RAG orchestration
+
+เหตุผล:
+- test ยาก
+- debug ยาก
+- version control ยาก
+- reuse กับ worker/export/plugin ยาก
+- Python เหมาะกว่า
+
+
+================================================================================
+11) Index Strategy
+================================================================================
+
+Core indexes:
+
+projects:
+- owner_user_id
+- status
+- updated_at
+
+project_members:
+- user_id, project_id
+- project_id, user_id
+
+conversations:
+- project_id, updated_at desc
+
+messages:
+- conversation_id, created_at
+
+floors:
+- project_id, floor_no
+
+rooms:
+- project_id, floor_id
+- project_id, room_type
+- project_id, room_code unique
+
+electrical_loads:
+- project_id, room_id
+- project_id, load_type
+
+electrical_circuits:
+- project_id, design_run_id
+- project_id, circuit_code unique
+
+electrical_circuit_loads:
+- circuit_id
+- load_id
+
+plumbing_fixtures:
+- project_id, room_id
+- project_id, fixture_type
+
+plumbing_segments:
+- project_id, system_type
+- design_run_id
+
+structural_elements:
+- project_id, element_type
+- design_run_id
+
+solar_components:
+- project_id, component_type
+
+project_specs:
+- project_id, version desc
+
+design_runs:
+- project_id, created_at desc
+- spec_id
+
+calc_results:
+- design_run_id, discipline
+- source_table, source_id
+
+validation_results:
+- design_run_id
+- rule_code
+- severity/status
+
+boq_items:
+- design_run_id, discipline
+- source_table, source_id
+
+drawing_objects:
+- design_run_id, discipline
+- source_table, source_id
+- project_id, object_code unique
+
+exports:
+- project_id, design_run_id
+
+audit_events:
+- project_id, created_at desc
+
+admin_audit_logs:
+- actor_user_id, created_at desc
+
+catalog_entries:
+- kind
+- is_active
+- code unique
+
+price_book_items:
+- price_book_id, catalog_entry_id unique
+
+document_chunks:
+- project_id
+- source_type
+- vector index only when enough data
+
+JSONB indexes:
+- อย่าใส่ GIN index ทุก JSONB เพราะกิน storage
+- ใส่เฉพาะ catalog_entries.data/meta ถ้า query จริง
+
+Vector index:
+- ถ้า chunks น้อยกว่า 5k–10k exact search ก่อนก็ได้
+- ค่อยเพิ่ม IVFFlat/HNSW ภายหลัง
+
+
+================================================================================
+12) Export / AutoCAD / AutoLISP Coverage
+================================================================================
+
+ต้องมี:
+- drawing_layers
+- drawing_objects
+- exports
+- project_files
+- design_artifacts
+
+Pipeline:
+rooms + discipline runtime
+→ design_run
+→ calc_results
+→ design_artifacts
+→ drawing_objects
+→ exports
+
+Export types:
+- dxf
+- autolisp
+- python_script
+- autocad_plugin_payload
+- pdf_summary
+- boq_excel
+- sld_pdf
+- calc_report
+- ifc_future
+
+AutoCAD plugin ใช้ drawing_objects:
+- geometry_json
+- layer_id
+- properties_json
+- source_table/source_id
+
+ถ้า AutoCAD แก้กลับมา:
+AutoCAD object scaffold_id
+→ map กลับ drawing_objects.object_code
+→ source_table/source_id
+→ update runtime table
+→ create new project_spec version
+
+
+================================================================================
+13) Legal / Liability Strategy
+================================================================================
+
+ต้องเก็บ:
+
+1. user input
+2. conversation
+3. HouseSpec version
+4. assumptions
+5. missing inputs
+6. standard profile version
+7. calculation input/output
+8. validation warnings
+9. BOQ snapshot
+10. export file version
+11. disclaimer accepted
+12. IP/user agent/time
+13. result status:
+    - preliminary
+    - engineer_review_required
+    - engineer_reviewed
+    - final_by_user
+
+ก่อน export/report ต้อง record:
+- disclaimer_shown
+- disclaimer_accepted
+- preliminary_warning_shown
+- engineer_review_required_shown
+- export_with_warning_generated
+
+
+================================================================================
+14) Seed / Migration / Verification Pattern
+================================================================================
+
+SCAFFOLD seed ควรมี:
+
+- default roles
+- demo admin
+- default standard_profiles
+- validation_rules
+- room_templates
+- fixture_templates
+- catalog_entries
+- demo price_book
+- demo project
+- demo floors/rooms
+- demo loads/fixtures
+- demo design_run
+- demo BOQ
+- demo export metadata
+
+Verification queries:
+- role count
+- catalog count
+- standard profile count
+- room template count
+- price book exists
+- demo project exists
+- demo rooms count
+- demo design_run success
+- demo_boq_items count
+- demo drawing_objects count
+- demo export count
+- admin_audit_logs working
+- auth trigger/session if applicable
+
+
+================================================================================
+15) Final Verdict
+================================================================================
+
+SCAFFOLD DB ควรเป็น:
+
+Room-first + Discipline-separated + Design-run versioned + BOQ/Drawing traceable + Audit/Legal append-only
+
+ไม่ควรเป็น:
+- chat history + JSON blob
+- project_items รวมทุกอย่าง
+- catalog ใช้แทน runtime
+- result overwrite
+- price overwrite
+- export ที่ไม่รู้ว่าอ้างอิง spec/run ไหน
+
+สิ่งที่สำคัญที่สุด:
+
+1. rooms เป็นแกน
+2. discipline runtime tables แยก
+3. project_specs versioned
+4. design_runs immutable
+5. calc_results trace ได้
+6. boq_items trace ได้
+7. drawing_objects trace ได้
+8. exports ผูก design_run
+9. audit/liability append-only
+10. catalog_entries ใช้ JSONB แบบ flexible
+11. DB functions ช่วย version/audit/snapshot/search
+12. engineering formulas อยู่ backend code
+
+================================================================================
+END DATABASE RAW SUMMARY
+================================================================================
+</file>
+
+<file path="src/docs/SCAFFOLD_one_shot_copy.txt">
+SCAFFOLD — ONE SHOT PRODUCT / ARCHITECTURE / UI / ROADMAP BRIEF
+รวบรวมจากบทสนทนา: House Builder Software / BIM / Agentic RAG / UI / Backend / DB / Formula / AutoCAD Plugin
+ภาษา: ไทย
+บทบาทเอกสาร: ใช้เป็น one-shot copy สำหรับส่งต่อให้ AI, developer, architect, product designer หรือใช้ตั้งต้นทำ PRD/Architecture ต่อได้ทันที
+
+================================================================================
+0) EXECUTIVE SUMMARY
+================================================================================
+
+SCAFFOLD ไม่ควรเป็น “โปรแกรมวาดบ้านด้วย AI” แบบปล่อยให้ LLM generate ทุกอย่างเอง
+และไม่ควรเป็น “RAG ธรรมดา” ที่เอาไว้ถามตอบอย่างเดียว
+
+คำจำกัดความที่เหมาะสมที่สุด:
+
+SCAFFOLD = Agentic BIM Spec Compiler + Deterministic Calculation Engine + CAD/Export Adapter
+
+หรือแบบสั้น:
+
+ผู้ใช้พิมพ์โจทย์สั้น ๆ
+→ ระบบ compile เป็น HouseSpec / BIMSpec
+→ แสดงเป็นตารางห้อง + ระบบบ้าน + missing queue
+→ code คำนวณจริง
+→ agent/RAG ช่วยอธิบาย ตรวจ และถามตอบ
+→ export BOQ / PDF / DXF / AutoCAD / SLD / report
+
+หัวใจสำคัญ:
+
+1. LLM ใช้ช่วยเข้าใจภาษา, สร้าง draft, ตรวจ missing, อธิบายผล
+2. สูตรคำนวณและมาตรฐานต้องอยู่ใน code / rule config / validator
+3. UI ต้องให้ความรู้สึก one-shot แต่ข้อมูลจริงต้อง structured
+4. ข้อมูลต้อง trace กลับไปได้ว่า item นี้มาจากห้องไหน ระบบไหน สูตรไหน
+5. AutoCAD Plugin ทำได้ แต่ควรเป็น CAD Adapter ไม่ใช่สมองหลัก
+6. Backend ควรเริ่มด้วย Python/FastAPI ก่อน แล้วค่อยเพิ่ม Go Gateway และ Rust เฉพาะ hot path ภายหลัง
+7. DB ใช้ Neon Postgres + pgvector ได้ ถ้าไม่ได้ใช้ Auth/Realtime/Storage ของ Supabase หนัก ๆ
+8. File ใหญ่ เช่น PDF/DXF/IFC/รูปภาพ ควรแยกไป R2/S3 ไม่เก็บใน DB
+9. UI ควรเป็น Smart Brief → Model Board → Schedule Tables → Inspector → Missing Queue → Results Dashboard
+
+================================================================================
+1) ปัญหาที่ต้องแก้
+================================================================================
+
+ปัญหาเดิมจาก Mozart:
+
+- การให้ผู้ใช้พิมพ์ spec ยาว ๆ สำหรับออกแบบระบบไฟฟ้าเริ่มใช้ได้กับงานไฟฟ้า
+- แต่ถ้าขยายเป็น BIM ทั้งหลัง จะพังทันที เพราะข้อมูลมากกว่าระบบไฟฟ้าหลายเท่า
+- แค่ไฟฟ้าก็มี:
+  - ระบบไฟฟ้า
+  - สายดิน
+  - สถานที่
+  - ห้องและพื้นที่
+  - โหลดรายห้อง
+  - เงื่อนไขแยกวงจร
+  - RCD/RCBO
+  - Load table
+  - SLD
+  - BOQ
+  - ขนาดสาย/เบรกเกอร์/ท่อร้อยสาย
+  - ระยะสายเพื่อคำนวณ voltage drop
+  - ระยะมิเตอร์ถึงตู้เมน
+- BIM จริงจะเพิ่ม:
+  - Civil/Structural
+  - Sanitary/Plumbing
+  - Solar
+  - BOQ หลายหมวด
+  - 2D/3D
+  - AutoCAD/DXF/IFC
+  - clash detection
+  - construction edge cases
+  - report/history/versioning
+
+ดังนั้น ห้ามใช้ long prompt เป็น primary UI
+
+Long prompt ยังมีประโยชน์ แต่ควรถูกลดสถานะเป็น:
+
+Advanced Spec Import
+
+ไม่ใช่ core workflow
+
+================================================================================
+2) Product Identity
+================================================================================
+
+ชื่อแนวคิด:
+SCAFFOLD Architect OS
+หรือ
+SCAFFOLD BIM Spec Compiler
+
+Positioning:
+
+โปรแกรมสร้างบ้านแบบ AI+BIM ที่รับภาษาคนเป็นโจทย์สั้น ๆ แล้วแปลงเป็นข้อมูลโครงสร้างของบ้านแบบ trace ได้ ก่อนส่งเข้า calculation engine และ export เป็นเอกสาร/แบบ/BOQ
+
+Target Users:
+
+1. เจ้าของบ้านทั่วไป
+   - สนใจว่าบ้านที่อยากสร้าง ใช้งบพอไหม
+   - ไม่สนสูตร ไม่สนมาตรฐานละเอียด
+   - ต้องการเห็นภาพรวม, งบ, warning, export summary
+
+2. ผู้รับเหมา / estimator
+   - สน BOQ, ราคากลาง, หมวดวัสดุ, ค่าแรง, waste factor
+   - ต้องการ Excel/PDF/ราคากลาง/quotation base
+
+3. Engineer / Designer
+   - ต้องการ trace calculation
+   - ต้องการแก้ load/fixture/system/route
+   - ต้องการ schedule tables
+   - ต้องการตรวจมาตรฐาน
+   - ต้องการ export CAD / report / SLD / BOQ
+
+4. Developer / AI system
+   - ต้องการ schema ชัด
+   - ต้องการไม่ให้ prompt กลายเป็น source of truth
+   - ต้องการ deterministic pipeline
+
+================================================================================
+3) Core Decision: SCAFFOLD ควรเป็นอะไร
+================================================================================
+
+ไม่ควรเป็น:
+- Pure RAG
+- Pure Agentic AI
+- Pure Generative AI
+- Chat-only design tool
+- Prompt-only spec generator
+- AutoCAD plugin ที่มีทุก logic อยู่ข้างใน
+
+ควรเป็น:
+
+Agentic BIM Compiler
+
+Layer ที่ควรมี:
+
+Layer 1: Input Capture
+- Brief
+- Advanced prompt import
+- Schedule editor
+- Drawing/room builder
+- Upload ในอนาคต
+
+Layer 2: AI Interpretation
+- NLP parser
+- Regex/parser
+- Missing data detector
+- RAG Q&A
+- Agentic reviewer
+
+Layer 3: Canonical Spec
+- HouseSpec
+- RoomSpec
+- FixtureSpec
+- LoadSpec
+- DrawingSpec
+- BOQSpec
+- ValidationResult
+- DesignRun
+
+Layer 4: Deterministic Execution
+- Calculation engine
+- Formula modules
+- Rule validators
+- BOQ engine
+- Clash checker
+- Export renderer
+
+Layer 5: Agentic Review / Explanation
+- ถามตอบ
+- อธิบายผล
+- วิจารณ์แบบ
+- ชี้ missing fields
+- เสนอ next steps
+
+================================================================================
+4) LLM / RAG ใช้ทำอะไร
+================================================================================
+
+LLM / Agentic RAG ควรใช้สำหรับ:
+
+1. แปลภาษาผู้ใช้ → structured draft
+2. ตรวจว่าผู้ใช้ยังให้ข้อมูลอะไรไม่ครบ
+3. ช่วยเติม default จาก template พร้อมระบุว่าเป็น assumption
+4. ถามตอบเรื่องมาตรฐาน/หลักการ
+5. อธิบายผลคำนวณจาก code เป็นภาษาคน
+6. ตรวจ review แบบ checklist
+7. สรุป report
+8. ช่วย map text ยาวแบบ Mozart-style เข้า HouseSpec
+9. อ่าน context เล็กน้อยจาก knowledge docs
+
+LLM / RAG ไม่ควรใช้เป็น authority สำหรับ:
+
+1. คำนวณสายไฟ
+2. คำนวณคาน/เสา/ฐานราก
+3. คำนวณท่อ/บ่อบำบัด/ปั๊ม
+4. สร้าง BOQ final
+5. ตรวจมาตรฐาน final
+6. สร้าง IFC/DXF final แบบไม่มี schema guard
+7. generate ค่า engineering โดยไม่มี formula trace
+
+มาตรฐานหลักควรอยู่ใน:
+
+- code
+- rule config
+- YAML/JSON standard profile
+- deterministic validator
+- golden tests
+- regression tests
+
+================================================================================
+5) UI Concept ที่เลือก
+================================================================================
+
+UI ไม่ควรเป็น:
+- Chat อย่างเดียว
+- Form ยาว 100 ช่อง
+- Popup ถามทีละเรื่องไม่จบ
+- Wizard แข็ง ๆ 20 หน้า
+- Prompt editor ยาวแบบเอกสารราชการ
+
+UI ที่เหมาะสม:
+
+Smart Brief
+→ Draft Compiler
+→ Model Board
+→ Schedule Tables
+→ Inspector Panel
+→ Missing Queue
+→ Calculation Results
+→ Export
+
+คำสำคัญ:
+
+One-shot feeling, not one-shot input
+
+ผู้ใช้ควรรู้สึกว่า:
+“พิมพ์สั้น ๆ ครั้งเดียว ระบบจัดบ้านให้แล้ว”
+
+แต่เบื้องหลังต้องเป็น structured data ที่แก้ได้เป็นห้อง เป็นระบบ เป็น schedule
+
+================================================================================
+6) UI 5 Steps จากภาพตัวอย่าง
+================================================================================
+
+ภาพตัวอย่างมี 5 step:
+
+1. Brief
+2. ตารางห้อง
+3. ระบบบ้าน
+4. ข้อมูลที่ยังขาด
+5. คำนวณผลลัพธ์
+
+-------------------------------------------------------------------------------
+STEP 1: Brief
+-------------------------------------------------------------------------------
+
+หน้าที่:
+รับโจทย์สั้นที่สุดจากผู้ใช้
+
+ตัวอย่าง:
+“บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ครัวหนัก งบ 2.5 ล้าน”
+
+ข้อมูลที่ระบบดึงจาก brief:
+
+- จำนวนชั้น
+- จำนวนห้องนอน
+- จำนวนห้องน้ำ
+- ประเภทครัว
+- งบประมาณ
+- ความต้องการพิเศษ เช่น solar, EV, ที่จอดรถ, สวน
+- สไตล์ถ้ามี
+- จังหวัด/พื้นที่ถ้ามี
+
+Output:
+Draft HouseSpec
+
+ตัวอย่าง:
+{
+  "floors": 2,
+  "bedrooms": 3,
+  "bathrooms": 2,
+  "kitchen_type": "heavy",
+  "budget_thb": 2500000,
+  "assumptions": [
+    "ระบบไฟ 1 เฟส 230V",
+    "ถังน้ำวางพื้น",
+    "ห้องน้ำมาตรฐาน",
+    "โครงสร้าง RC residential"
+  ]
+}
+
+UI ที่ควรมี:
+- input box
+- ปุ่ม “สร้างแบบร่าง”
+- template quick chips เช่น:
+  - บ้านชั้นเดียว
+  - บ้าน 2 ชั้น
+  - ครัวหนัก
+  - มีโซลาร์
+  - มี EV
+  - มีที่จอดรถ
+
+-------------------------------------------------------------------------------
+STEP 2: ตารางห้อง
+-------------------------------------------------------------------------------
+
+หน้าที่:
+แปลง brief ให้กลายเป็น Room Schedule ซึ่งเป็นแกนหลักของ BIM Spec
+
+ตารางควรมี:
+
+- ชั้น
+- ห้อง
+- พื้นที่
+- Template
+- สถานะ
+
+ตัวอย่าง:
+
+ชั้น | ห้อง | พื้นที่ | Template | สถานะ
+1 | ห้องนั่งเล่น | 30 ตร.ม. | living | OK
+1 | ห้องครัว | 15 ตร.ม. | heavy_kitchen | เตือน
+1 | ห้องน้ำ | 4 ตร.ม. | bathroom | OK
+2 | ห้องนอนใหญ่ | 18 ตร.ม. | bedroom | OK
+2 | ห้องน้ำ | 5 ตร.ม. | bathroom | OK
+
+เมื่อกดเลือกห้อง:
+เปิด Inspector Panel ด้านขวา
+
+ตัวอย่าง Inspector: ห้องน้ำ ชั้น 1
+
+อุปกรณ์:
+- โถส้วม
+- อ่างล้างหน้า
+- ฝักบัว
+- ท่อระบายน้ำพื้น
+- เครื่องทำน้ำอุ่น 3500W
+
+ระบบที่ระบบสร้างให้อัตโนมัติ:
+- ท่อน้ำดี
+- ท่อน้ำทิ้ง
+- ท่อส้วม
+- ท่ออากาศ
+- วงจรเครื่องทำน้ำอุ่น
+
+จุดสำคัญ:
+ผู้ใช้ไม่ต้องเลือก “ท่อ 2-3 ท่อ”
+ผู้ใช้เลือก fixture เป็นภาษาคน
+ระบบ generate pipe/network ให้เอง
+
+-------------------------------------------------------------------------------
+STEP 3: ระบบบ้าน
+-------------------------------------------------------------------------------
+
+หน้าที่:
+แสดงระบบทั้งหมดที่ถูกสร้างจากห้อง
+
+ควรมี Discipline Cards:
+
+- Electrical
+- Sanitary
+- Civil
+- Solar
+- BOQ
+- Warnings
+
+Electrical Card:
+
+Summary:
+- ระบบไฟ: 1 เฟส 230V
+- สายดิน: TT / TN-S / pending
+- โหลดรวม: xx kW
+- วงจรย่อย: xx circuits
+- RCD/RCBO: xx จุด
+- สถานะ: เช่น ขาดระยะสายเมน
+
+Detail สำหรับ Engineer:
+- Load Schedule
+- Circuit Schedule
+- Breaker sizing
+- Wire sizing
+- Conduit sizing
+- Voltage drop
+- RCD/RCBO requirement
+- Main/Sub panel
+- SLD preview
+- Calculation trace
+
+Sanitary Card:
+
+Summary:
+- ห้องน้ำ: 2
+- ครัว: 1
+- จุดใช้น้ำนอกบ้าน: 1
+- ถังน้ำ: แนะนำ 1000–1500L
+- ปั๊มน้ำ: pending
+- บ่อบำบัด: แนะนำ 1600–2000L
+
+Detail:
+- Fixture Schedule
+- WSFU
+- DFU
+- Cold water pipe
+- Hot water pipe
+- Waste pipe
+- Soil pipe
+- Vent pipe
+- Pump sizing
+- Tank sizing
+- Septic sizing
+- Grease trap
+
+Civil Card:
+
+Summary:
+- โครงสร้าง: RC residential
+- จำนวนชั้น: 2
+- พื้นที่ใช้สอยรวม: xx ตร.ม.
+- พื้น/คาน/เสา: preliminary
+- ฐานราก: ต้องระบุ soil bearing
+- จุดเสี่ยง: ถังน้ำ / solar / ช่องเปิดท่อ
+
+Detail:
+- Load per room/zone
+- Dead load
+- Live load
+- Wall load
+- Slab preliminary
+- Beam preliminary
+- Column load path
+- Footing preliminary
+- Opening check
+- Roof load
+
+Civil flow:
+Room/Zone
+→ Slab
+→ Beam
+→ Column
+→ Footing
+
+Solar Card:
+
+Summary:
+- Solar: ไม่มี / เผื่ออนาคต / ติดตั้งจริง
+- Target: x kWp
+- Panel count: x แผง
+- Roof area: ผ่าน / ไม่พอ
+- Inverter: x kW
+- Impact: เพิ่มโหลดหลังคา + เพิ่มวงจรไฟฟ้า
+
+Detail:
+- Daily energy estimate
+- PV size
+- Panel count
+- Roof fit check
+- Inverter sizing
+- String sizing
+- AC/DC protection
+- Roof structural load
+- Solar BOQ
+
+-------------------------------------------------------------------------------
+STEP 4: ข้อมูลที่ยังขาด / Missing Queue
+-------------------------------------------------------------------------------
+
+หน้าที่:
+ถามเฉพาะข้อมูลที่ระบบต้องใช้จริง ไม่ใช่เปิด form 100 ช่อง
+
+ตัวอย่างในภาพ:
+- ระยะมิเตอร์ถึงตู้เมน
+- ตำแหน่งถังน้ำ
+- จำนวนผู้อยู่อาศัย
+- ค่า soil bearing
+
+แบ่งประเภท missing:
+
+Critical:
+- ต้องมี ไม่งั้นคำนวณ final ไม่ได้
+- เช่น:
+  - ระยะมิเตอร์ถึงตู้เมน
+  - จำนวนผู้อยู่อาศัย
+  - ตำแหน่งถังน้ำ
+  - soil bearing
+  - พื้นที่ใช้สอยรวม / ขนาดห้อง
+
+Recommended:
+- ไม่มีได้ แต่ผลจะเป็น preliminary
+- เช่น:
+  - ระยะสายย่อย
+  - ระยะท่อประมาณ
+  - ประเภทวัสดุผนัง
+  - ชนิดหลังคา
+  - ตำแหน่ง MDB
+
+Optional:
+- ไม่มีไม่เป็นไร ใช้ default
+- เช่น:
+  - ยี่ห้อวัสดุ
+  - สี/สไตล์
+  - fixture brand
+  - ราคา supplier เฉพาะราย
+
+แต่ละ missing item ควรมี action:
+
+- ใช้ค่าแนะนำ
+- กรอกเอง
+- ถาม AI ว่าคืออะไร
+
+ตัวอย่าง:
+ค่า soil bearing
+- ใช้ค่าแนะนำ: conservative default
+- กรอกเอง: ___ kN/m²
+- ถาม AI: soil bearing คืออะไร?
+
+-------------------------------------------------------------------------------
+STEP 5: คำนวณผลลัพธ์ / Result Dashboard
+-------------------------------------------------------------------------------
+
+หน้าที่:
+แสดงผลหลัง run calculation pipeline
+
+ไม่ควรเริ่มจาก report ยาว
+ควรเริ่มจาก summary ก่อน แล้ว drill-down ได้
+
+ผลลัพธ์หลัก:
+
+1. Budget Estimate
+2. BOQ
+3. Electrical Result
+4. Sanitary Result
+5. Civil Result
+6. Solar Result
+7. Warnings / Issues
+8. Export
+
+Budget Result:
+- งบประมาณเบื้องต้น: 2.4–2.7 ล้านบาท
+- แยกหมวด:
+  - โครงสร้าง
+  - สถาปัตย์
+  - ไฟฟ้า
+  - สุขาภิบาล
+  - Solar ถ้ามี
+
+BOQ Result:
+- BOQ รวม: xxx รายการ
+- หมวด:
+  - งานโครงสร้าง
+  - งานสถาปัตย์
+  - งานไฟฟ้า
+  - งานสุขาภิบาล
+  - งาน Solar
+
+ทุก BOQ item ต้อง trace ได้:
+ตัวอย่าง:
+PVC pipe 50mm = 18m
+Source:
+- Bathroom 1F waste branch: 5m
+- Bathroom 2F waste branch: 6m
+- Kitchen waste branch: 4m
+- allowance: 3m
+
+Electrical Result:
+- โหลดรวม: xx kW
+- วงจรย่อย: xx circuits
+- Main breaker: xx A
+- RCD/RCBO: xx จุด
+- Voltage drop: ผ่าน / เตือน
+- SLD: generated
+
+Sanitary Result:
+- ถังน้ำ: 1500L
+- ปั๊มน้ำ: xxx W / x HP
+- บ่อบำบัด: 1600–2000L
+- ท่อหลัก: xx mm
+- Vent: required
+- Grease trap: xx L
+
+Civil Result:
+- Slab: preliminary OK
+- Beam: preliminary OK / warning
+- Column: preliminary OK
+- Footing: preliminary, pending soil confirmation
+- Special load:
+  - water tank
+  - solar panel
+
+Export:
+- PDF Summary
+- BOQ Excel
+- DXF / AutoCAD
+- SLD
+- Calculation Report
+- IFC ภายหลัง
+
+================================================================================
+7) UI Layout ที่ควรใช้
+================================================================================
+
+Layout หลัก:
+
+Left Sidebar:
+- Project
+- Rooms
+- Electrical
+- Sanitary
+- Civil
+- Solar
+- BOQ
+- Issues
+- Export
+
+Top:
+- Title
+- Step progress 1–5
+
+Center:
+- Brief card
+- Room Schedule
+- Summary cards
+- Missing Queue
+- Result/Board ตามเมนู
+
+Right:
+- Inspector Panel ของ item ที่เลือก
+
+Bottom หรือ dedicated area:
+- Calculation log
+- Validation summary
+- Design run status
+
+แนวคิด:
+
+- ไม่โชว์รายละเอียดทุกอย่างในหน้าเดียว
+- ใช้ schedule table เป็นแกน
+- ใช้ inspector สำหรับรายละเอียด
+- ใช้ missing queue เพื่อถามสิ่งที่ขาด
+- ใช้ issues board เพื่อรวม warning
+- ใช้ result dashboard หลังคำนวณ
+
+ไม่ควรใช้ popup เป็น main flow
+Popup ใช้เฉพาะ quick edit:
+- แก้ขนาดห้อง
+- เพิ่ม fixture
+- เปลี่ยนวัสดุ
+- เปลี่ยนจำนวนก๊อกน้ำ
+- ยืนยัน assumption
+
+ข้อมูลเยอะควรใช้ side drawer / inspector panel ไม่ใช่ popup
+
+================================================================================
+8) Input Modes
+================================================================================
+
+ควรมี 4 input modes:
+
+1. Smart Brief
+   - ผู้ใช้พิมพ์สั้น
+   - ใช้เริ่มงานเร็ว
+
+2. Advanced Spec Import
+   - paste prompt ยาวแบบ Mozart
+   - ใช้โดย engineer ที่มีข้อมูลอยู่แล้ว
+   - ต้อง parse → preview → confirm
+   - ห้าม paste แล้ว calculate blind
+
+3. Schedule Editor
+   - engineer แก้ตารางโดยตรง
+   - เหมือน Excel/BOQ style
+
+4. Drawing/Room Builder
+   - แก้พื้นที่/ห้อง/ผัง
+   - อนาคต sync กับ 2D/3D หรือ AutoCAD
+
+================================================================================
+9) Data Detail Strategy
+================================================================================
+
+ข้อมูลควรเยอะ “ในระบบ”
+แต่ไม่ควรเยอะ “บนหน้าจอเดียว”
+
+แบ่งระดับข้อมูล:
+
+Level 0: One-shot Brief
+- ข้อความสั้น
+- ใช้สร้าง draft
+
+Level 1: Project Summary
+- บ้านกี่ชั้น
+- ห้องกี่ห้อง
+- พื้นที่รวม
+- งบ
+- status/warnings
+
+Level 2: Discipline Cards
+- Electrical
+- Sanitary
+- Civil
+- Solar
+- BOQ
+
+Level 3: Engineer Detail
+- ตารางโหลด
+- pipe schedule
+- beam/slab schedule
+- circuit schedule
+- voltage drop
+- rules
+- overrides
+
+Level 4: Calculation Trace / Audit
+- input
+- formula
+- output
+- rule
+- warnings
+- source field
+
+ทุก field ควรมี source:
+- user_input
+- default_template
+- calculated
+- imported_prompt
+- engineer_override
+
+ตัวอย่าง:
+{
+  "field": "ceiling_height_m",
+  "value": 2.6,
+  "source": "default_template",
+  "confidence": "medium",
+  "needs_confirmation": true
+}
+
+================================================================================
+10) Core Data Model
+================================================================================
+
+HouseSpec:
+
+type HouseSpec = {
+  project: ProjectInfo
+  site: SiteInfo
+  floors: FloorSpec[]
+  rooms: RoomSpec[]
+  architectural: ArchitecturalSpec
+  structural: StructuralSpec
+  electrical: ElectricalSpec
+  sanitary: SanitarySpec
+  solar?: SolarSpec
+  materials: MaterialSpec[]
+  assumptions: Assumption[]
+  missingInputs: MissingInput[]
+  validationIssues: ValidationIssue[]
+}
+
+RoomSpec:
+
+type RoomSpec = {
+  id: string
+  floor: number
+  roomType:
+    | "bathroom"
+    | "kitchen"
+    | "bedroom"
+    | "living"
+    | "laundry"
+    | "garage"
+    | "front_yard"
+    | "garden"
+    | "utility"
+  areaSqm: number
+  widthM?: number
+  lengthM?: number
+  occupants?: number
+  fixtures: FixtureSpec[]
+  electricalLoads: ElectricalLoadSpec[]
+  structuralLoads: StructuralLoadSpec[]
+  plumbingNodes: PlumbingNodeSpec[]
+}
+
+FixtureSpec:
+
+type FixtureSpec = {
+  id: string
+  roomId: string
+  type:
+    | "wc"
+    | "lavatory"
+    | "shower"
+    | "floor_drain"
+    | "kitchen_sink"
+    | "washing_machine"
+    | "hose_bibb"
+    | "water_heater"
+  qty: number
+  requiresColdWater: boolean
+  requiresHotWater: boolean
+  requiresDrain: boolean
+  requiresSoilPipe: boolean
+  requiresVent: boolean
+}
+
+RoomCalcResult:
+
+type RoomCalcResult = {
+  roomId: string
+  waterSupply: {
+    wsfu: number
+    peakFlowLpm: number
+  }
+  drainage: {
+    dfu: number
+    soilDfu: number
+    wasteDfu: number
+    ventRequired: boolean
+  }
+  electrical: {
+    loadWatts: number
+    dedicatedCircuits: string[]
+  }
+  structural: {
+    deadLoadKn: number
+    liveLoadKn: number
+    specialLoads: StructuralLoadSpec[]
+  }
+  boqItems: BOQItem[]
+  warnings: ValidationIssue[]
+}
+
+================================================================================
+11) Calculation Core: หลักการใหญ่
+================================================================================
+
+เห็นด้วยกับแนวคิด:
+
+คำนวณเป็นห้อง/โซนก่อน
+แล้วค่อย aggregate เป็น floor/house/system
+
+ไม่ควรคำนวณทั้งหลังเป็นก้อนเดียว
+
+Pipeline:
+
+Room
+→ Fixture / Load / Element
+→ Room Demand
+→ Floor Aggregation
+→ System Network Graph
+→ Main Equipment Sizing
+→ BOQ + DrawingSpec + Warnings
+
+สำหรับ MEP:
+เห็นด้วย 100% ว่าต้องคำนวณแบบ room/zone-first
+
+สำหรับ Civil:
+เห็นด้วยบางส่วน
+ต้องเริ่มจาก room/zone แต่จบที่ structural load path:
+Room
+→ Slab
+→ Beam
+→ Column
+→ Footing
+
+================================================================================
+12) Sanitary / Plumbing Logic
+================================================================================
+
+ห้องน้ำมาตรฐาน:
+
+Bathroom:
+- WC x1
+- Lavatory x1
+- Shower x1
+- Floor Drain x1
+- Water Heater optional x1
+
+ระบบท่อที่ควรสร้าง:
+- Cold water branch
+- Hot water branch optional
+- Waste branch
+- Soil branch
+- Vent branch
+
+Bathroom logic:
+- WC → soil pipe + vent
+- Lavatory → waste + cold water + optional hot water
+- Shower → waste + cold water + hot water
+- Floor drain → waste
+- Water heater → electrical load + cold/hot water
+
+Kitchen:
+
+Kitchen:
+- Kitchen sink x1
+- Grease trap x1
+- Floor drain optional
+- Washing machine optional
+
+Heavy Kitchen:
+- Double sink optional
+- Grease trap larger
+- Floor drain x1
+- Dishwasher optional
+- Washing machine optional
+
+Outdoor / Front Yard:
+- Hose bibb count
+- Drain inlet optional
+- Rainwater inlet optional
+
+Sanitary formulas / logic MVP:
+
+Water Supply:
+- Daily demand:
+  Q_day = persons × 200 L/day
+  หรือ 300 L/day ถ้ามีสวน
+- WSFU รวมจาก fixture
+- Peak flow:
+  Hunter approximation หรือ simplified
+- Pipe sizing:
+  Hazen-Williams
+- Velocity check:
+  0.6–2.4 m/s
+- Head loss:
+  hf = 10.67 × L × Q^1.852 / (C^1.852 × d^4.87)
+- Pump head:
+  H_total = H_static + H_friction + H_residual
+- Pump power:
+  P = ρgQH / η
+
+Drainage:
+- DFU ต่อ fixture
+- Pipe size from DFU table
+- Slope:
+  - ท่อ < 3 นิ้ว ใช้ 2%
+  - ท่อ 3–6 นิ้ว ใช้ 1%
+- Flow capacity:
+  Manning
+- Fill depth:
+  branch ประมาณครึ่งท่อ
+- Vent sizing:
+  based on DFU + developed length
+- Septic:
+  V = 1.5 × Q_day × t + N × S × T
+- Grease trap:
+  based on kitchen type / sink flow
+
+================================================================================
+13) Plumbing Network Graph
+================================================================================
+
+ท่อไม่ควรเป็น list ธรรมดา
+ควรเป็น graph:
+
+Fixture Node
+→ Room Branch
+→ Floor Branch
+→ Vertical Riser / Stack
+→ Main Drain / Main Supply
+→ Tank / Pump / Septic / Municipal
+
+ตัวอย่าง:
+
+{
+  "nodes": [
+    {"id": "BATH1.WC", "type": "fixture", "fixture": "wc"},
+    {"id": "BATH1.SOIL_BRANCH", "type": "pipe_node"},
+    {"id": "STACK.SOIL.1", "type": "vertical_stack"},
+    {"id": "SEPTIC.INLET", "type": "equipment"}
+  ],
+  "edges": [
+    {
+      "from": "BATH1.WC",
+      "to": "BATH1.SOIL_BRANCH",
+      "system": "soil",
+      "dfu": 2,
+      "min_dia_mm": 80,
+      "slope": 0.01
+    }
+  ]
+}
+
+Aggregation:
+- รวม upstream DFU
+- รวม upstream WSFU
+- เลือก diameter
+- เลือก slope
+- สร้าง BOQ จาก pipe length + fittings
+
+================================================================================
+14) Civil / Structural Logic
+================================================================================
+
+Civil MVP formulas / modules:
+
+1. Load Assembler
+- Dead load
+- Live load
+- Wall load
+- Roof load
+- Water tank load
+- Solar load
+- MEP allowance
+
+2. Slab Preliminary
+- one-way / two-way
+- thickness
+- bending moment
+- deflection warning
+
+3. Beam Preliminary
+- tributary area
+- slab load
+- wall load
+- moment
+- shear
+- preliminary rebar / warning
+
+4. Column Preliminary
+- beam reactions above
+- self weight
+- special loads
+- axial load
+
+5. Footing Preliminary
+- required_area = service_load / allowable_soil_bearing
+- one-way shear
+- punching shear
+- flexure warning
+
+6. Opening Check
+- pipe/slab opening
+- opening near column
+- sleeve through beam
+
+7. Roof Load Check
+- roof material
+- solar load
+- water tank load
+
+Civil load path:
+
+Room area
+→ Slab panel load
+→ Beam tributary load
+→ Column axial load
+→ Footing load
+→ Soil bearing
+
+================================================================================
+15) Solar Logic
+================================================================================
+
+Solar ต้องดึงข้อมูลจาก 4 แหล่ง:
+
+1. Electrical load profile
+2. Roof geometry
+3. Structural roof capacity
+4. Main panel / grid connection
+
+Solar MVP formulas / logic:
+
+Daily energy:
+daily_energy_kwh = sum(load_watts × hours_per_day) / 1000
+
+PV size:
+target_pv_kwp = daily_energy_kwh / peak_sun_hours
+
+Panel count:
+panel_count = ceil(target_pv_kwp × 1000 / panel_watt)
+
+Roof area check:
+required_area = panel_count × panel_area × spacing_factor
+available_area = roof_plane_area × usable_ratio
+
+Inverter sizing:
+inverter_kw ≈ pv_kwp / dc_ac_ratio
+dc_ac_ratio = 1.1–1.3
+
+String sizing:
+string_voc = panels_in_series × panel_voc × temp_correction
+string_vmp = panels_in_series × panel_vmp
+string_current = panel_isc × parallel_strings
+
+Checks:
+- string_voc < inverter_max_dc_voltage
+- string_vmp within mppt_range
+- current < inverter_max_input_current
+
+Electrical protection:
+- DC cable size
+- AC cable size
+- DC disconnect
+- AC breaker
+- SPD DC/AC
+- grounding/bonding
+- inverter circuit
+- bidirectional meter if grid-tie
+
+Structural load:
+solar_dead_load =
+panel_count × panel_weight
++ mounting_rail_weight
++ ballast_weight_if_any
+
+แล้วส่งเข้า structural engine เป็น roof load เพิ่ม
+
+================================================================================
+16) Cross-discipline Integration
+================================================================================
+
+Dependency graph:
+
+Architecture
+→ rooms
+→ walls/openings/roof
+→ room areas
+
+Rooms
+→ sanitary fixtures
+→ electrical loads
+→ live load class
+
+Sanitary
+→ pipe routes
+→ openings/sleeves
+→ water tank/septic/pump
+
+Solar
+→ roof load
+→ electrical inverter circuit
+→ panel layout
+
+Civil
+→ structure capacity
+→ beam/slab conflicts
+→ footing/foundation
+
+BOQ
+← all calculated quantities
+
+ตัวอย่าง:
+
+ห้องน้ำชั้น 2:
+Bathroom 2F
+→ WC + shower + lavatory
+→ DFU/WSFU
+→ pipe route drops through slab
+→ slab opening required
+→ structural checks opening near beam/column
+→ BOQ pipe + fittings + fixtures
+
+ถังน้ำบนดาดฟ้า:
+Water tank
+→ sanitary tank sizing
+→ pump sizing
+→ structural roof/slab load
+→ electrical pump load
+→ BOQ tank + pump + pipe + cable
+
+Solar:
+Solar panels
+→ roof area
+→ structural roof load
+→ inverter circuit
+→ electrical SLD
+→ BOQ panel + inverter + cable + breaker
+
+================================================================================
+17) Calculation Pipeline
+================================================================================
+
+Pseudo pipeline:
+
+class ScaffoldCalculationPipeline:
+    def run(self, house_spec):
+        arch = ArchitecturalResolver().resolve(house_spec)
+
+        room_results = []
+        for room in arch.rooms:
+            room_results.append(RoomCalculator().calculate(room))
+
+        sanitary_network = SanitaryNetworkBuilder().build(room_results, arch)
+        sanitary_result = SanitaryCalculator().calculate(sanitary_network)
+
+        electrical_result = ElectricalCalculator().calculate(room_results, sanitary_result)
+
+        solar_result = SolarCalculator().calculate(
+            roof=arch.roof,
+            electrical=electricity_profile(electrical_result),
+            constraints=house_spec.solar
+        )
+
+        structural_loads = StructuralLoadAssembler().from_sources(
+            arch=arch,
+            rooms=room_results,
+            sanitary=sanitary_result,
+            solar=solar_result
+        )
+
+        structural_result = StructuralCalculator().calculate(structural_loads)
+
+        clashes = ClashChecker().check(
+            arch=arch,
+            sanitary=sanitary_result,
+            electrical=electrical_result,
+            structural=structural_result,
+            solar=solar_result
+        )
+
+        boq = BOQAssembler().assemble(
+            room_results,
+            sanitary_result,
+            electrical_result,
+            solar_result,
+            structural_result
+        )
+
+        return DesignRunResult(...)
+
+================================================================================
+18) Module Breakdown
+================================================================================
+
+/backend
+  /standards
+    th_residential_2026.yaml
+    electrical_rules.yaml
+    sanitary_rules.yaml
+    structural_rules.yaml
+
+  /contracts
+    house_spec.py
+    room_spec.py
+    fixture_spec.py
+    drawing_spec.py
+    calc_result.py
+
+  /room
+    room_template_resolver.py
+    fixture_generator.py
+    room_calculator.py
+
+  /sanitary
+    water_supply.py
+    drainage.py
+    vent.py
+    pump.py
+    tank.py
+    septic.py
+    grease_trap.py
+    sanitary_network.py
+
+  /civil
+    load_assembler.py
+    slab.py
+    beam.py
+    column.py
+    footing.py
+    roof.py
+    opening_check.py
+
+  /solar
+    pv_sizing.py
+    inverter_sizing.py
+    string_sizing.py
+    solar_electrical.py
+    solar_structural.py
+
+  /electrical
+    load_calculator.py
+    circuit_grouper.py
+    breaker_selector.py
+    wire_sizer.py
+    conduit_sizer.py
+    voltage_drop.py
+    compliance_checker.py
+    panel_schedule.py
+    sld_generator.py
+
+  /coordination
+    clash_checker.py
+    sleeve_checker.py
+    shaft_checker.py
+    boq_assembler.py
+
+  /rag
+    qa_agent.py
+    explanation_agent.py
+    missing_spec_agent.py
+    review_agent.py
+
+================================================================================
+19) Formula Plugin Registry
+================================================================================
+
+สูตรควรเป็น plugin:
+
+แต่ละ calculator ควรมี:
+
+- validate_input()
+- calculate()
+- sanity_check()
+- explain()
+
+ตัวอย่าง pattern:
+
+class BaseCalculator:
+    name: str
+    required_fields: list[str]
+
+    def validate_input(self, data):
+        ...
+
+    def calculate(self, data):
+        ...
+
+    def sanity_check(self, result):
+        ...
+
+    def execute(self, data):
+        self.validate_input(data)
+        result = self.calculate(data)
+        self.sanity_check(result)
+        return result
+
+เหตุผล:
+- test ง่าย
+- debug ง่าย
+- เพิ่มสูตรง่าย
+- ทำ golden tests ได้
+- ห้าม LLM ทำ math
+
+================================================================================
+20) DB Decision
+================================================================================
+
+Supabase:
+- ครบจบสุด
+- Postgres
+- Auth
+- Storage
+- Realtime
+- Edge Functions
+- pgvector
+- dashboard
+
+แต่ถ้าใช้งานจริงคือ:
+- CRUD
+- Postgres
+- JSONB
+- pgvector เล็ก ๆ
+- chat history
+- price catalog
+- project result history
+
+Neon ใช้แทน Supabase ได้
+
+Neon:
+- Serverless Postgres
+- รัน SQL ได้
+- pgvector ได้
+- เหมาะกับ backend-controlled architecture
+- ไม่ใช่ Auth/Storage platform
+
+ต้องมี service ประกบ:
+- Auth: FastAPI login / Better Auth / Auth.js / Clerk
+- File Storage: R2 / S3 / MinIO
+- Backend: FastAPI / Go Gateway
+
+Neon 0.5GB พอไหม:
+- พอสำหรับ MVP ถ้าไม่เก็บไฟล์ binary
+- catalog/project/BOQ/calc result เบามาก
+- embedding + vector index เป็นตัวที่ต้องระวัง
+- ถ้า knowledge docs ไม่เยอะ และไม่ได้ OCR หนัก 0.5GB น่าจะพอ
+
+ควรเก็บใน Neon:
+- users
+- projects
+- house_specs
+- rooms
+- loads
+- catalog_items
+- price_books
+- price_book_items
+- design_runs
+- calc_results
+- boq_items
+- document_chunks
+- embeddings เล็กน้อย
+- validation_results
+- project_files metadata
+
+ไม่ควรเก็บใน Neon:
+- raw PDF
+- image
+- DXF
+- IFC
+- render
+- Excel/PDF binary
+- log ยาวไม่จำกัด
+
+================================================================================
+21) DB Schema Concept
+================================================================================
+
+users:
+- id
+- email
+- password_hash
+- display_name
+- created_at
+
+projects:
+- id
+- user_id
+- name
+- spec_json
+- status
+- created_at
+- updated_at
+
+chat_messages:
+- id
+- project_id
+- role
+- content
+- metadata
+- created_at
+
+project_specs:
+- id
+- project_id
+- version
+- spec_json
+- source_message_id
+- created_at
+
+design_runs:
+- id
+- project_id
+- spec_version
+- status
+- result_json
+- warnings
+- created_at
+
+catalog_items:
+- id
+- code
+- kind
+- name
+- unit
+- specs
+- is_active
+- created_at
+
+price_books:
+- id
+- code
+- name
+- effective_from
+- effective_to
+- is_locked
+- created_at
+
+price_book_items:
+- id
+- price_book_id
+- catalog_item_id
+- unit_price_thb
+- source
+- notes
+
+boq_items:
+- id
+- project_id
+- catalog_item_id
+- price_book_id
+- description
+- quantity
+- unit
+- unit_price_thb
+- total_price_thb
+- price_snapshot
+- source
+
+standard_profiles:
+- id
+- code
+- name
+- version
+- discipline
+- rules
+- is_active
+
+validation_results:
+- id
+- project_id
+- discipline
+- rule_code
+- severity
+- status
+- message
+- input_snapshot
+- created_at
+
+document_chunks:
+- id
+- source_id
+- chunk_hash
+- chunk_text
+- embedding
+- metadata
+- created_at
+
+project_files:
+- id
+- project_id
+- file_name
+- file_type
+- storage_path
+- size_bytes
+- metadata
+- created_at
+
+================================================================================
+22) Price / Catalog Policy
+================================================================================
+
+ห้าม delete/overwrite ราคากลางแบบเงียบ ๆ
+
+ควรใช้ Versioned Price Book
+
+catalog_items:
+- รายการวัสดุ/อุปกรณ์กลาง
+
+price_books:
+- ชุดราคากลาง เช่น TH-CONTRACTOR-2026-Q2
+
+price_book_items:
+- ราคาของ item ใน price book นั้น
+
+project_boq_items:
+- BOQ ที่ snapshot ราคาตอนคำนวณไว้
+
+เหตุผล:
+- project เก่าไม่พังเมื่อราคาใหม่เปลี่ยน
+- ตรวจย้อนหลังได้
+- ผู้รับเหมาเห็นราคามาจาก price book เวอร์ชันไหน
+- audit ง่าย
+
+BOQ ต้อง snapshot ราคา:
+{
+  "catalog_code": "CABLE-THW-2.5-MM2",
+  "price_book": "TH-CONTRACTOR-2026-Q2",
+  "unit_price_thb": 8.5,
+  "source": "ราคากลางผู้รับเหมา",
+  "locked_at": "2026-05-01"
+}
+
+================================================================================
+23) Auth / File Storage
+================================================================================
+
+Auth = ระบบล็อกอินและสิทธิ์ผู้ใช้
+
+Authentication:
+- คนนี้คือใคร
+- email/password
+- Google/GitHub login
+- JWT
+
+Authorization:
+- คนนี้ทำอะไรได้
+- เห็น project ตัวเองได้ไหม
+- แก้ project คนอื่นได้ไหม
+
+FastAPI Auth + Neon ใช้ได้สำหรับ MVP
+
+ทุก query ต้องเช็ค user_id:
+SELECT * FROM projects
+WHERE id = :project_id AND user_id = :user_id
+
+File Storage = ที่เก็บไฟล์จริง
+
+ไฟล์ที่ควรเก็บนอก DB:
+- PDF
+- รูป
+- DXF
+- IFC
+- Excel
+- render
+- uploaded docs
+
+DB เก็บแค่ metadata + storage_path
+
+================================================================================
+24) Backend Language / Architecture
+================================================================================
+
+MVP:
+- Python + FastAPI
+
+เหตุผล:
+- ทำเร็ว
+- AI/RAG ง่าย
+- สูตรคำนวณง่าย
+- testing ง่าย
+- export PDF/Excel/DXF ง่าย
+- เหมาะกับ SCAFFOLD ที่ยังต้อง iterate สูตรและ schema
+
+Target Architecture:
+- Go Gateway + Python Workers
+
+Go Gateway ใช้เมื่อ:
+- user หลายคน
+- chat streaming
+- upload/download ไฟล์เยอะ
+- AutoCAD plugin เรียก API ถี่
+- rate limit/auth/timeout/job dispatch ต้องชัด
+
+Python Workers:
+- AI/RAG Worker
+- Calculation Worker
+- Export Worker
+- DrawingSpec Worker
+
+Rust:
+- ยังไม่ควรเป็น backend หลัก
+- ใช้เฉพาะ hot path ในอนาคต
+- เช่น geometry boolean, clash detection, IFC transform, spatial indexing, DXF parsing หนัก
+
+C#:
+- ควรใช้สำหรับ AutoCAD Plugin
+- เป็นภาษาที่ practical สำหรับ AutoCAD .NET API
+
+TypeScript:
+- Frontend / Next.js
+- schema/form validation
+- dashboard
+
+Architecture Phase:
+
+Phase 1:
+Next.js + FastAPI + Python + Neon
+
+Phase 2:
+เพิ่ม background job
+
+Phase 3:
+เพิ่ม Go Gateway
+
+Phase 4:
+แยก Python Workers
+
+Phase 5:
+เพิ่ม Rust Geometry Kernel เฉพาะถ้า profile แล้วช้าจริง
+
+Phase 6:
+AutoCAD C# Plugin
+
+================================================================================
+25) AutoCAD Plugin Decision
+================================================================================
+
+ควรทำ AutoCAD Plugin ได้ และน่าสนใจสำหรับ product จริง
+
+แต่:
+AutoCAD Plugin ไม่ควรเป็นสมองหลัก
+
+Architecture ที่ถูก:
+
+SCAFFOLD Backend
+= คำนวณ / validate / generate DrawingSpec / BOQ / result
+
+AutoCAD Plugin
+= login / เลือก project / ดึง DrawingSpec / วาด 2D-3D / sync object กลับ
+
+CAD Adapter:
+- C#/.NET AutoCAD Plugin
+- แปลง DrawingSpec → AutoCAD objects
+
+Export fallback:
+- DXF
+- AutoLISP
+
+Flow:
+1. User เปิด AutoCAD
+2. โหลด SCAFFOLD Plugin
+3. Login / ใส่ API key
+4. เลือก project
+5. Plugin ดึง HouseSpec / DrawingSpec จาก backend
+6. Plugin วาด:
+   - walls
+   - doors/windows
+   - electrical symbols
+   - sanitary pipes
+   - structural grid
+   - annotations
+7. User แก้ใน AutoCAD
+8. Plugin sync กลับ backend เฉพาะข้อมูลที่ parse ได้
+
+สำคัญ:
+AutoCAD object ควรมี tag:
+- scaffold_id
+- scaffold_type
+- project_id
+- spec_version
+
+เพื่อ sync กลับ backend ได้
+
+================================================================================
+26) DrawingSpec / Intermediate Drawing Language
+================================================================================
+
+อย่าให้ backend สั่ง AutoCAD ตรง ๆ
+ให้ backend สร้าง DrawingSpec กลาง
+
+ตัวอย่าง:
+
+{
+  "type": "wall",
+  "id": "W-001",
+  "floor": 1,
+  "start": [0, 0],
+  "end": [4000, 0],
+  "thickness_mm": 100,
+  "material": "QCON_BLOCK",
+  "layer": "A-WALL"
+}
+
+DrawingSpec สามารถแปลงไปได้หลายทาง:
+- AutoCAD object
+- DXF
+- Web 2D
+- 3D viewer
+- IFC ในอนาคต
+
+นี่สำคัญกว่าการเลือกภาษา เพราะทำให้ระบบไม่ผูกกับ AutoCAD อย่างเดียว
+
+================================================================================
+27) Roadmap
+================================================================================
+
+Milestone 1: Contract First
+- HouseSpec
+- RoomSpec
+- FixtureSpec
+- DrawingSpec
+- BOQSpec
+- ValidationResult
+- DesignRun
+- PriceBook
+
+Milestone 2: Python FastAPI MVP
+- API ใช้ได้
+- Auth เบื้องต้น
+- Project CRUD
+- Brief parser
+- Room schedule
+- Missing queue
+- Formula engine เบื้องต้น
+- BOQ snapshot
+- Save history
+
+Milestone 3: Calculation Engine
+- Electrical
+- Sanitary
+- Civil preliminary
+- Solar preliminary
+- Validation results
+- Calculation trace
+
+Milestone 4: UI Spec Builder
+- Smart Brief
+- Model Board
+- Room Schedule
+- Inspector
+- Discipline Cards
+- Missing Queue
+- Result Dashboard
+
+Milestone 5: Export
+- PDF Summary
+- BOQ Excel
+- DXF
+- SLD
+- Calculation report
+
+Milestone 6: AutoCAD Plugin MVP
+- C# plugin
+- login/API key
+- open project
+- draw plan
+- draw electrical
+- draw sanitary
+- tag objects
+
+Milestone 7: Go Gateway
+- auth/routing
+- streaming
+- rate limit
+- job dispatch
+- upload/download
+
+Milestone 8: 3D / IFC
+- Three.js preview
+- IFC export
+- geometry kernel if needed
+
+Milestone 9: Rust Hot Path
+- เฉพาะเมื่อ profile แล้วช้าจริง
+
+================================================================================
+28) MVP Scope
+================================================================================
+
+SCAFFOLD v0.1 ควรมี:
+
+1. Smart Brief input
+2. Parsed Preview
+3. Room Schedule table
+4. Room Inspector
+5. Missing Queue
+6. Discipline Summary Cards
+7. Calculate button
+8. Result Dashboard
+9. Basic BOQ
+10. Basic Electrical
+11. Basic Sanitary
+12. Basic Civil preliminary
+13. Basic Solar future/install toggle
+14. Save project/history
+15. Export JSON/PDF/Excel เบื้องต้น
+
+ยังไม่ต้องมี:
+- 3D สวย
+- full IFC
+- full AutoCAD round-trip
+- full autonomous agent
+- OCR production
+- heavy RAG
+- Rust kernel
+- Go gateway วันแรก
+
+================================================================================
+29) UI Components MVP
+================================================================================
+
+1. SmartBriefInput
+2. DraftSummaryCard
+3. AssumptionList
+4. MissingInfoQuestions
+5. RoomBoard / RoomSchedule
+6. RoomCard
+7. RoomInspector
+8. SystemCard
+9. BudgetSummary
+10. WarningPanel / IssueBoard
+11. GenerateButton
+12. ResultDashboard
+13. BOQSummary
+14. ExportPanel
+
+Pro Components:
+1. BOQTable
+2. CalculationTrace
+3. DrawingPreview
+4. AutoCADExportPanel
+5. EngineerOverridePanel
+6. VersionCompare
+7. PipeNetworkView
+8. ElectricalCircuitView
+9. StructuralLoadPathView
+
+================================================================================
+30) Issue Board
+================================================================================
+
+ควรแยก issue เป็น:
+
+Critical:
+- ยังไม่รู้ระยะ main feeder → คำนวณ VD final ไม่ได้
+- ยังไม่รู้ soil bearing → footing sizing เป็น preliminary
+- ยังไม่รู้จำนวนผู้อยู่อาศัย → tank/septic sizing ยังไม่ final
+
+Warning:
+- ถังน้ำบนดาดฟ้าต้องส่ง load เข้า civil
+- Solar future ต้องเผื่อ roof load และ spare breaker
+- Bathroom 2F มี pipe drop ต้อง check slab opening
+- ครัวหนักควรแยกวงจร
+
+Info:
+- ห้องน้ำมี RCBO แล้ว
+- ครัว heavy kitchen ถูกแยกวงจรแล้ว
+- ระบบใช้ค่า default ceiling height 2.60m
+
+================================================================================
+31) Assumption Ledger
+================================================================================
+
+ทุกค่าที่ระบบเดา ต้องแสดงเป็น assumption
+
+ตัวอย่าง:
+
+Assumptions:
+- ceiling_height_m = 2.60m
+  source = residential_default
+  confidence = medium
+  action = edit/confirm
+
+- bathroom_fixture_set = standard
+  source = template
+  confidence = high
+
+- pipe_material = PVC
+  source = default
+  confidence = medium
+
+- electrical_system = 1P 230V
+  source = prompt
+  confidence = high
+
+หลัก:
+ระบบเดาได้ แต่ห้ามเดาเงียบ ๆ
+
+================================================================================
+32) Chat History / CoT Policy
+================================================================================
+
+สามารถเก็บ chat history ได้ แต่ห้ามเก็บ private chain-of-thought จริงของ LLM
+
+ควรเก็บ:
+- raw user/assistant messages
+- extraction trace
+- parser decision
+- selected defaults
+- missing fields
+- validation warnings
+- calculation breakdown
+- source references
+
+ไม่ควรเก็บ:
+- private hidden reasoning
+- raw chain-of-thought
+- scratchpad ยาว ๆ
+
+ตัวอย่างที่ควรเก็บ:
+{
+  "parser_trace": {
+    "detected_floors": 2,
+    "detected_bedrooms": 3,
+    "detected_kitchen_type": "heavy",
+    "missing": ["bathroom_count", "land_area"],
+    "defaults_applied": [
+      {
+        "field": "ceiling_height_m",
+        "value": 2.6,
+        "source": "residential_default"
+      }
+    ]
+  }
+}
+
+================================================================================
+33) Key Product Rule
+================================================================================
+
+1. Prompt เป็นแค่ทางเข้า
+2. HouseSpec เป็น source of truth
+3. Formula engine เป็นคนคำนวณ
+4. Validator เป็นคนตัดสินมาตรฐาน
+5. Agent/RAG เป็นคนอธิบายและช่วยตรวจ
+6. DrawingSpec เป็นสัญญากลางระหว่าง backend/web/AutoCAD/export
+7. BOQ ต้อง trace กลับไปหา room/system/source ได้
+8. Price ต้อง versioned และ snapshot ตอน generate project
+9. UI ต้องเริ่มง่าย แต่ engineer drill-down ได้ลึก
+10. ห้ามให้ LLM เป็น final authority
+
+================================================================================
+34) Final Recommended Architecture
+================================================================================
+
+MVP:
+
+Next.js UI
+→ FastAPI Backend
+→ Python Calculation / AI / Export
+→ Neon Postgres + pgvector
+→ R2/S3 file storage
+
+Future:
+
+Next.js UI / AutoCAD C# Plugin
+→ Go Gateway
+→ Python Workers
+   - AI Worker
+   - Calculation Worker
+   - Export Worker
+   - DrawingSpec Worker
+→ Neon Postgres
+→ R2/S3
+→ Rust Geometry Kernel เฉพาะ hot path
+
+AutoCAD path:
+
+SCAFFOLD Backend
+→ DrawingSpec
+→ C# AutoCAD Plugin
+→ AutoCAD objects with scaffold_id
+→ optional sync back
+
+================================================================================
+35) Final One-liner
+================================================================================
+
+SCAFFOLD ควรเป็นระบบที่ให้ผู้ใช้พิมพ์โจทย์บ้านสั้น ๆ แล้ว compile เป็น HouseSpec แบบ structured จากนั้น engineer ตรวจผ่านตารางห้อง / schedule / inspector / missing queue ก่อนให้ calculation engine คำนวณและส่งออก BOQ, report, SLD, DXF/AutoCAD โดยมี Agentic RAG เป็นผู้ช่วยอธิบายและ review ไม่ใช่ผู้ตัดสินตัวเลขหรือมาตรฐาน
+
+================================================================================
+END OF DOCUMENT
+================================================================================
+</file>
+
+<file path="src/docs/SECOND_BRAIN_AGENT_OS.md">
+# SCAFFOLD Agent OS — Second Brain Operating Model
+
+> **Master operating model** for Cipher + SubAgent collective.
+> All agents MUST read this before operating on tasks that span multiple tools/contracts/adapters.
+>
+> **Version:** 1.0 — **Last updated:** 2026-05-01
+
+---
+
+## 1. What This Is
+
+The SCAFFOLD Agent OS is a **3-layer operating model** that turns external tools (Repomix, jcode, ECC, Matt Pocock skills, Obsidian skills) and internal contracts (DeepSeek Role Contract, GPT Reviewer Gate) into a **collective operational workflow**. This is NOT a product feature — this is the OS that runs the agents that build the product.
+
+### The 3 Layers
+
+| Layer | What | Where | Owned By |
+|-------|------|-------|----------|
+| **L1: Second Brain Docs** | Source of truth for knowledge, workflow rules, ritual definitions | `src/docs/` (especially `50_LLM_WIKI/`) | Cipher |
+| **L2: Agent Operating Contracts** | Per-agent behavior rules that each LLM loads at start | `C:\Users\Welcome\.config\opencode\agents\*.md` | Cipher orchestrates, each agent owns its section |
+| **L3: Runtime Adapters** | Callable wrappers that validate prerequisites before invoking external tools | `scratch/invoke_*.ps1` | DeepSeek (builds), Cipher (orchestrates) |
+
+---
+
+## 2. Workflow Diagram
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│                        USER / GSD REQUEST                                │
+└────────────────────────────────┬─────────────────────────────────────────┘
+                                 │
+                                 ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│  L2: CIPHER (orchestrator)                                               │
+│  - Reads SECOND_BRAIN_AGENT_OS.md for workflow                           │
+│  - Checks if task needs context packing → L3: repomix                   │
+│  - Checks if task needs second opinion  → L3: jcode / copilot           │
+│  - Delegates implementation             → L2: DeepSeek                  │
+└──────────────────────────┬───────────────────────┬───────────────────────┘
+                           │                       │
+              ┌────────────▼────┐          ┌────────▼────────────┐
+              │ Context Heavy?  │          │ Simple / Clear?     │
+              │ → L3: repomix   │          │ → Skip context pack │
+              │ → feed to agent │          │ → direct dispatch   │
+              └────────┬────────┘          └────────┬────────────┘
+                       │                            │
+                       └──────────┬─────────────────┘
+                                  │
+                                  ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│  L2: DEEPSEEK CODER (implementation worker)                              │
+│  - Reads DEEPSEEK_ROLE_CONTRACT.md (annex: ECC + Matt Pocock rituals)    │
+│  - Brain/clarify/grill before editing                                    │
+│  - Plan → Execute with typed clean code                                  │
+│  - TDD/diagnose loop if applicable                                       │
+│  - Uses repomix context as read-only if provided                         │
+│  - Produces handoff evidence                                             │
+└────────────────────────────────┬─────────────────────────────────────────┘
+                                 │
+                                 ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│  L2: CHATGPT REVIEWER (review gate)                                      │
+│  - Reads 50_LLM_WIKI/gpt-reviewer-operating-contract.md                   │
+│  - Reviews: architecture drift, missing tests, placeholders, security   │
+│  - Checks: did DeepSeek follow Brain→Plan→Execute→Review?               │
+│  - Verdict: PASS/FAIL — convey to Cipher                                │
+└────────────────────────────────┬─────────────────────────────────────────┘
+                                 │
+                                 ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│  L1: SECOND BRAIN (hermes / memory sync)                                 │
+│  - Capture decisions + handoff evidence to src/docs/                    │
+│  - Sync to Hermes memory via Sync-Opencode-To-Hermes.ps1                │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 3. Workflow Table (by Task Type)
+
+Use this table to determine which L2/L3 resources to invoke for a given task:
+
+| Task Type | Context Pack? | Advisor? | Implementation | Review | Memory Sync |
+|-----------|--------------|----------|----------------|--------|-------------|
+| **Simple docs / knowledge** | Optional | No | DeepSeek as Doc Specialist | ChatGPT reviewer (if code/config involved) | Yes |
+| **Complex code implementation** | Yes — repomix | Optional — jcode | DeepSeek (matching role) | ChatGPT reviewer (mandatory) | Yes |
+| **Architecture decision** | Yes — repomix | Yes — copilot + jcode | N/A (doc only) | ChatGPT reviewer (if doc changes) | Yes |
+| **Bug fix** | Yes — repomix | Optional | DeepSeek (matching role) | ChatGPT reviewer (mandatory) | Yes |
+| **Code review** | Yes — repomix | Optional — jcode | N/A (review only) | ChatGPT reviewer (mandatory) | Yes |
+| **GSD phase execution** | As needed | As needed | DeepSeek per plan | ChatGPT reviewer (mandatory for code phases) | Yes |
+
+---
+
+## 4. External Tool Mapping
+
+| Tool | Type | SCAFFOLD Role | Invocation |
+|------|------|---------------|------------|
+| **Repomix** | Context packer | Pack codebase + docs → LLM context | `npx repomix@latest` via `scratch/invoke_repomix_context.ps1` |
+| **jcode** | Second-opinion advisor | Semantic memory + code queries | `jcode run` via `scratch/invoke_jcode_advisor.ps1` |
+| **Copilot** | Second-opinion advisor | Architecture/design reviews | `gh copilot` via `scratch/invoke_copilot_advisor.ps1` |
+| **ECC** | Workflow source | Selective rituals only (Brain→Plan→Execute→Review) | Docs reference only — not wholesale installed |
+| **Matt Pocock skills** | Workflow source | Selected: grill-me, grill-with-docs, tdd, diagnose, improve-codebase-architecture, zoom-out | Docs reference in `50_LLM_WIKI/matt-pocock-skill-selection.md` |
+| **Obsidian skills** | Knowledge pattern | Markdown/CLI/defuddle patterns selectively | See §4.1 below for operational mapping |
+
+### 4.1 Obsidian Skills Operational Mapping
+
+The `kepano/obsidian-skills` repository defines five agent skills. SCAFFOLD maps them to concrete docs and scripts as follows:
+
+| Obsidian Skill | SCAFFOLD Mapping | When Used |
+|----------------|------------------|-----------|
+| **obsidian-markdown** | Wikilinks/embeds/callouts/properties/tags documented in `src/docs/OBSIDIAN_OPENCODE_SECOND_BRAIN.md` §9. Full Markdown reference in `src/docs/50_LLM_WIKI/`. Agents are guided by AGENTS.md §Naming Conventions — not by SKILL.md files. | Always — agents produce Obsidian-markdown-compatible docs. |
+| **obsidian-cli** | Companion quickref at `src/docs/50_LLM_WIKI/obsidian-cli-quickref.md` (generated from crosscheck). Agents check prerequisites via `Get-Command obsidian` before any CLI invocation. | Only when task requires direct Obsidian vault manipulation (e.g., batch frontmatter updates). |
+| **json-canvas** | Deferred — not currently needed for BIM workflows. If .canvas files become required, create `src/docs/50_LLM_WIKI/json-canvas-quickref.md` from upstream reference. | Not used. |
+| **obsidian-bases** | Deferred — BIM data is managed via PostgreSQL/FastAPI. If Bases become needed, document in `src/docs/50_LLM_WIKI/`. | Not used. |
+| **defuddle** | Selective — SCAFFOLD normally uses the `webfetch` tool for web content extraction. If webfetch is unavailable and `defuddle` CLI is installed, agents may use defuddle as fallback. No SKILL.md installed. | Fallback only. |
+
+**Key principles:**
+- SCAFFOLD does NOT install SKILL.md files from upstream. Agent behavior is governed by AGENTS.md + `src/docs/` + agent operating contracts (`C:\Users\Welcome\.config\opencode\agents\*.md`).
+- Crosscheck document: `src/docs/50_LLM_WIKI/obsidian-skills-crosscheck-2026-05-01.md` is the single source of truth for alignment decisions.
+- Any upstream changes detected in a future crosscheck are documented there, not auto-applied.
+
+---
+
+## 5. Invocation Protocol
+
+### 5.1 Before using any L3 adapter
+
+```powershell
+# Check if prerequisite is installed
+if (-not (Get-Command <tool> -ErrorAction SilentlyContinue)) {
+    Write-Host 'DEPENDENCY MISSING: <tool> is not installed.'
+    Write-Host 'This is NOT an error in the wrapper — it is a prerequisite check.'
+    Write-Host 'Install with: <install-command>'
+    exit 1
+}
+```
+
+All adapters follow this pattern. They NEVER auto-install.
+
+### 5.2 Repomix Context Pack (for complex tasks)
+
+```
+Cipher:
+  - Before delegating to DeepSeek for complex code/docs review,
+    invoke: scratch\invoke_repomix_context.ps1 -TargetPath D:\Linux_Work\SCAFFOLD -Include "src/**" -Compress
+  - Feed the repomix output file to DeepSeek as read-only context.
+```
+
+### 5.3 jcode / Copilot Second Opinion (when uncertain)
+
+```
+Cipher:
+  - When uncertain about an approach or needing a second
+    architecture opinion, invoke jcode or Copilot advisor.
+  - Never treat advisor output as authoritative over GSD
+    or existing contracts.
+```
+
+---
+
+## 6. File Index
+
+| File | Layer | Purpose |
+|------|-------|---------|
+| `src/docs/SECOND_BRAIN_AGENT_OS.md` | L1 | **This file** — Master operating model |
+| `src/docs/DEEPSEEK_ROLE_CONTRACT.md` | L1 | Per-role definition + ECC/Matt Pocock annex |
+| `src/docs/OBSIDIAN_OPENCODE_SECOND_BRAIN.md` | L1 | Second Brain vault operational guide |
+| `src/docs/REPO_INTEGRATION_PLAN.md` | L1 | Integration plan (Supersedes GSD phase 0) |
+| `src/docs/50_LLM_WIKI/repomix-context-packer.md` | L1 | Repomix usage policy + verified commands |
+| `src/docs/50_LLM_WIKI/jcode-runtime-adapter.md` | L1 | jcode install/status/callable workflow |
+| `src/docs/50_LLM_WIKI/ecc-to-scaffold-workflows.md` | L1 | ECC ritual conversion |
+| `src/docs/50_LLM_WIKI/matt-pocock-skill-selection.md` | L1 | Matt Pocock skill mapping |
+| `src/docs/50_LLM_WIKI/in-house-code-muncher-design.md` | L1 | jcodemunch replacement design |
+| `src/docs/50_LLM_WIKI/gpt-reviewer-operating-contract.md` | L1 | GPT Reviewer operating contract |
+| `C:\Users\Welcome\.config\opencode\agents\cipher.md` | L2 | Cipher agent operating contract |
+| `C:\Users\Welcome\.config\opencode\agents\deepseek-coder.md` | L2 | DeepSeek agent operating contract |
+| `C:\Users\Welcome\.config\opencode\agents\chatgpt-reviewer.md` | L2 | GPT Reviewer agent operating contract |
+| `scratch/invoke_repomix_context.ps1` | L3 | Repomix runtime adapter |
+| `scratch/invoke_jcode_advisor.ps1` | L3 | jcode runtime adapter |
+| `scratch/invoke_copilot_advisor.ps1` | L3 | Copilot runtime adapter (pre-existing) |
+
+---
+
+## 7. Failure Mode Protocol
+
+| Failure | Response |
+|---------|----------|
+| Tool not installed | Wrapper exits with readable error + install command. Cipher logs to user. |
+| Repomix fails mid-pack | Error block with stderr. Cipher retries with different flags or manual context assembly. |
+| jcode returns unexpected output | Error block with stderr. Cipher falls back to manual context or repomix. |
+| Agent contract conflicts | Cipher is final arbiter. `AGENTS.md` is the single source of truth. |
+| Review gate rejects | DeepSeek revises per issues. Max 2 cycles, then escalate to user. |
+
+---
+
+## 8. Change Log
+
+| Date | Change | Author |
+|------|--------|--------|
+| 2026-05-01 | Initial version — Agent OS wiring for collective operational workflow | DeepSeek Coder (Documentation Specialist) |
+
+---
+
+## 9. Related Documents
+
+- [AGENTS.md](../../AGENTS.md) — Agent Constitution
+- [DEEPSEEK_ROLE_CONTRACT.md](./DEEPSEEK_ROLE_CONTRACT.md) — DeepSeek role definitions
+- [OBSIDIAN_OPENCODE_SECOND_BRAIN.md](./OBSIDIAN_OPENCODE_SECOND_BRAIN.md) — Second Brain vault guide
+- [REPO_INTEGRATION_PLAN.md](./REPO_INTEGRATION_PLAN.md) — Repo integration plan
+</file>
+
+</files>

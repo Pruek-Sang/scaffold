@@ -1,0 +1,134 @@
+"""
+Floor CRUD Routes — /api/v1/projects/{project_id}/floors
+===========================================================
+Nested under project. All routes verify the parent project exists.
+"""
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.models.bim_core import Floor, Project
+from app.repositories.base import BaseRepository
+from app.schemas.common import PaginationParams, PaginatedResponse
+from app.schemas.floor import FloorCreate, FloorRead, FloorUpdate
+
+router = APIRouter(
+    prefix="/projects/{project_id}/floors",
+    tags=["Floors"],
+)
+
+
+# ── Helpers ─────────────────────────────────────────────────────────
+
+async def _verify_project_exists(
+    project_id: uuid.UUID, db: AsyncSession
+) -> None:
+    """Raise 404 if the parent project does not exist."""
+    stmt = select(Project).where(Project.id == project_id)
+    result = await db.execute(stmt)
+    if result.scalars().first() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+
+
+async def _verify_floor_belongs_to_project(
+    floor_id: uuid.UUID, project_id: uuid.UUID, db: AsyncSession
+) -> Floor:
+    """Fetch floor and verify it belongs to the given project. Raises 404."""
+    stmt = select(Floor).where(
+        Floor.id == floor_id,
+        Floor.project_id == project_id,
+    )
+    result = await db.execute(stmt)
+    floor = result.scalars().first()
+    if floor is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Floor not found for this project",
+        )
+    return floor
+
+
+# ── Routes ──────────────────────────────────────────────────────────
+
+@router.post("", response_model=FloorRead, status_code=201)
+async def create_floor(
+    project_id: uuid.UUID,
+    payload: FloorCreate,
+    db: AsyncSession = Depends(get_db),
+) -> Floor:
+    await _verify_project_exists(project_id, db)
+    repo = BaseRepository(Floor, db)
+    return await repo.create(project_id=project_id, **payload.model_dump())
+
+
+@router.get("", response_model=PaginatedResponse[FloorRead])
+async def list_floors(
+    project_id: uuid.UUID,
+    pagination: PaginationParams = Depends(),
+    db: AsyncSession = Depends(get_db),
+) -> PaginatedResponse[FloorRead]:
+    await _verify_project_exists(project_id, db)
+    repo = BaseRepository(Floor, db)
+    # Filtered count + rows
+    count_stmt = (
+        select(func.count())
+        .select_from(Floor)
+        .where(Floor.project_id == project_id)
+    )
+    count_result = await db.execute(count_stmt)
+    total: int = count_result.scalar_one()
+
+    stmt = (
+        select(Floor)
+        .where(Floor.project_id == project_id)
+        .offset(pagination.offset)
+        .limit(pagination.limit)
+    )
+    result = await db.execute(stmt)
+    items = result.scalars().all()
+
+    return PaginatedResponse(
+        items=items, total=total,
+        offset=pagination.offset, limit=pagination.limit,
+    )
+
+
+@router.get("/{floor_id}", response_model=FloorRead)
+async def get_floor(
+    project_id: uuid.UUID,
+    floor_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> Floor:
+    return await _verify_floor_belongs_to_project(floor_id, project_id, db)
+
+
+@router.patch("/{floor_id}", response_model=FloorRead)
+async def update_floor(
+    project_id: uuid.UUID,
+    floor_id: uuid.UUID,
+    payload: FloorUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> Floor:
+    floor = await _verify_floor_belongs_to_project(floor_id, project_id, db)
+    repo = BaseRepository(Floor, db)
+    data = payload.model_dump(exclude_unset=True)
+    return await repo.update(floor, **data)
+
+
+@router.delete("/{floor_id}", status_code=204)
+async def delete_floor(
+    project_id: uuid.UUID,
+    floor_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    floor = await _verify_floor_belongs_to_project(floor_id, project_id, db)
+    repo = BaseRepository(Floor, db)
+    await repo.delete(floor)

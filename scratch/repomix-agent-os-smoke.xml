@@ -1,0 +1,227 @@
+This file is a merged representation of a subset of the codebase, containing specifically included files, combined into a single document by Repomix.
+The content has been processed where content has been compressed (code blocks are separated by ⋮---- delimiter).
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Only files matching these patterns are included: AGENTS.md, src/docs/README.md
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Content has been compressed - code blocks are separated by ⋮---- delimiter
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+AGENTS.md
+src/docs/README.md
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="AGENTS.md">
+# SCAFFOLD — Agent Constitution
+
+> **อ่านไฟล์นี้ก่อนเริ่มทำงานใดๆ** — Cipher + SubAgents ต้องปฏิบัติตามกฎทุกข้อ
+
+---
+
+## 📁 File Placement Policy
+
+```
+ไฟล์ประเภทใด → วางที่ใด (ห้ามผิดที่)
+```
+
+| File Type | Destination | Example |
+|-----------|-------------|---------|
+| **Documents, Specs, Plans, Knowledge** | `src/docs/` | `BIM_EXECUTION_PLAN.md`, `standards.md` |
+| **Scratch, Test Scripts, Search Results** | `scratch/` | `find_prompts.ps1`, `*_results.txt` |
+| **Frontend (React/TS/CSS)** | `src/frontend/` | `.tsx`, `.ts`, `.css`, `package.json` |
+| **Backend API (FastAPI/Go/Rust)** | `src/backend/` | `.py`, `.go`, `.rs`, `main.py` |
+| **AI / RAG / Agentic / COT / NLP** | `src/ai/` | `rag_service.py`, `llm_parser.py`, `mcp_spec` |
+| **Database (Schema, Migrations, Seeds)** | `src/database/` | `.sql`, `migrations/`, `seeds/` |
+| **Infrastructure / CI/CD / Terraform / K8s** | `src/deploy/` | `terraform/`, `k8s/` |
+| **Docker (Build Configs)** | `Docker/` | `Dockerfile.*`, `nginx.conf` |
+| **Docker Compose (Dev Orchestration)** | Project root | `docker-compose.yml` |
+| **Shared Libraries / Utils** | `src/shared/` | Common types, helpers, constants |
+
+---
+
+## 🏗️ Full Project Layout
+
+```
+D:\Linux_Work\SCAFFOLD\
+│
+├── AGENTS.md                    ← 📖 นี่คือไฟล์นี้ — อ่านก่อนเสมอ
+├── README.md                    ← Project intro (human-facing)
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+├── .dockerignore
+│
+├── Docker/                     ← 🐳 Docker Build Configs (Dockerfile, nginx)
+│
+├── .github/                    ← 🔄 CI/CD Workflows (GitHub Actions)
+│   └── workflows/
+│
+├── src/
+│   ├── frontend/                ← 🎨 React / TypeScript / Tailwind
+│   │   ├── src/components/
+│   │   ├── src/pages/
+│   │   ├── src/hooks/
+│   │   ├── src/services/
+│   │   └── src/types/
+│   │
+│   ├── backend/                 ← ⚙️ API Server (FastAPI / Go / Rust)
+│   │   ├── app/api/
+│   │   ├── app/core/
+│   │   ├── app/models/
+│   │   ├── app/services/
+│   │   └── app/middleware/
+│   │
+│   ├── ai/                      ← 🧠 AI / RAG / Agentic / COT / NLP
+│   │   ├── rag/
+│   │   ├── mcp/
+│   │   ├── parsers/
+│   │   ├── knowledge/
+│   │   └── pipelines/
+│   │
+│   ├── database/                ← 🗄️ Schema / Migrations / Seeds
+│   │   ├── migrations/
+│   │   ├── seeds/
+│   │   └── schemas/
+│   │
+│   ├── deploy/                  ← 🚀 Infrastructure Code (Terraform, K8s)
+│   │   └── infra/
+│   │
+│   ├── shared/                  ← 📦 Shared Libraries / Types / Utils
+│   │   ├── types/
+│   │   ├── utils/
+│   │   └── constants/
+│   │
+│   └── docs/                    ← 📚 เอกสารทั้งหมด (Specs, Plans, Knowledge)
+│       ├── domain/              ← Domain Knowledge (standards, catalogs, rules)
+│       ├── models/              ← Data Models
+│       ├── pipelines/           ← NLP → BIM Pipelines
+│       ├── outputs/             ← Output Templates
+│       ├── examples/            ← Usage Examples
+│       └── rag_knowledge/       ← RAG Knowledge Base
+│
+└── scratch/                     ← 🧪 Test Scripts, Search Results, Temporary
+    ├── *.ps1
+    ├── *.bat
+    ├── *_results.txt
+    └── Makefile
+```
+
+---
+
+## 🔧 Tech Stack (by folder)
+
+| Folder | Default Tech | Alternatives |
+|--------|-------------|--------------|
+| `src/frontend/` | React + TypeScript + Tailwind | Vue, Svelte |
+| `src/backend/` | Python FastAPI | Go, Rust |
+| `src/ai/` | Python + Gemini + FAISS | LangChain, LlamaIndex |
+| `src/database/` | PostgreSQL (Supabase) | SQLite (dev) |
+| `src/deploy/` | Terraform + K8s | Infrastructure scripts |
+
+---
+
+## 📏 Naming Conventions
+
+| Type | Convention | Example |
+|------|-----------|---------|
+| Files | `snake_case.md` | `load_calculator.py` |
+| Folders | `kebab-case/` or `snake_case/` | `rag-knowledge/` |
+| Docs | `UPPER_SNAKE_CASE.md` for specs | `BIM_EXECUTION_PLAN.md` |
+| Components | `PascalCase.tsx` | `ChatBubble.tsx` |
+
+---
+
+## 🚫 Forbidden
+
+- ❌ ห้ามสร้างเอกสารนอก `src/docs/`
+- ❌ ห้ามสร้าง test/utility scripts นอก `scratch/`
+- ❌ ห้ามปน AI code กับ backend code — AI ต้องอยู่ใน `src/ai/`
+- ❌ ห้าม hardcode secrets (API keys, tokens) — ใช้ `.env` เท่านั้น
+- ❌ ห้ามใช้ placeholder / TODO / stub — ต้อง complete implementation
+
+---
+
+## 🤖 Agent Execution Rules
+
+1. **อ่าน `AGENTS.md` ก่อนเริ่มงานทุกครั้ง**
+2. **Cipher** = orchestrator — delegate reading → gemini-reader, coding → deepseek-coder
+3. **SubAgents** = specialist — ทำงานตาม task ที่ได้รับเท่านั้น ห้ามออกนอก scope
+4. **Documents → `src/docs/`** — ทุกไฟล์ spec/plan/knowledge
+5. **Code → `src/<folder>/`** — ตาม file placement policy ด้านบน
+6. **Scratch → `scratch/`** — test scripts, search results, temporary files
+
+---
+
+*Constitution version: 1.0 — Last updated: 2026-04-30*
+</file>
+
+<file path="src/docs/README.md">
+# docs/ — Architecture Decision Records & Design Docs
+
+## What Goes Here?
+- **ADR** (Architecture Decision Records) — Why we chose X over Y
+- **API Contracts** — OpenAPI/Swagger specifications
+- **Data Models** — Entity-Relationship Diagrams (ERD)
+- **Sequence Diagrams** — Complex flows (e.g., auth, payment)
+- **Runbooks** — Operational procedures (incident response, deployment)
+
+## ADR Template
+```markdown
+# ADR-001: Use PostgreSQL over MongoDB
+
+## Status
+Accepted (2026-04-29)
+
+## Context
+We need a primary database for the electrical design system...
+
+## Decision
+Use PostgreSQL 16 with async SQLAlchemy...
+
+## Consequences
+- ✅ ACID compliance for financial calculations
+- ✅ JSON support for flexible schema
+- ❌ Requires migration management (Alembic)
+```
+</file>
+
+</files>

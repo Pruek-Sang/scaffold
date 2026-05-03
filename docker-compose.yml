@@ -1,0 +1,141 @@
+# =============================================================================
+# docker-compose.yml — Local Development Orchestration
+# Philosophy: One command to rule them all (`docker-compose up`)
+#
+# Prerequisites:
+#   Create a .env file (copy from .env.example) with at minimum:
+#     DATABASE_URL=postgresql+asyncpg://user:password@database:5432/dbname
+#     DATABASE_USER=your_user
+#     DATABASE_PASSWORD=your_password
+#     DATABASE_NAME=your_db
+# =============================================================================
+
+version: "3.9"
+
+services:
+  # ===========================================================================
+  # Frontend — React/Vue/Angular SPA
+  # ===========================================================================
+  frontend:
+    build:
+      context: .
+      dockerfile: Docker/Dockerfile.frontend
+      target: development
+    container_name: scaffold-frontend
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./src/frontend/src:/app/src
+      - ./src/frontend/public:/app/public
+    environment:
+      - NODE_ENV=development
+      - VITE_API_URL=http://localhost:8080
+      - VITE_WS_URL=ws://localhost:8080
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - scaffold-net
+
+  # ===========================================================================
+  # Backend — FastAPI / Express / Go API Server
+  # ===========================================================================
+  backend:
+    build:
+      context: .
+      dockerfile: Docker/Dockerfile.backend
+      target: development
+    container_name: scaffold-backend
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./src/backend:/app
+    environment:
+      - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required — set it in .env}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - VECTOR_DB_URL=${VECTOR_DB_URL:-http://vectordb:6333}
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      - scaffold-net
+
+  # ===========================================================================
+  # Database — PostgreSQL (Primary)
+  # ===========================================================================
+  database:
+    image: postgres:16-alpine
+    container_name: scaffold-database
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:?DATABASE_USER is required — set it in .env}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD is required — set it in .env}
+      POSTGRES_DB: ${DATABASE_NAME:?DATABASE_NAME is required — set it in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./src/database/schemas:/docker-entrypoint-initdb.d
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${DATABASE_USER} -d ${DATABASE_NAME}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - scaffold-net
+
+  # ===========================================================================
+  # Redis — Cache & Session Store
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: scaffold-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - scaffold-net
+
+  # ===========================================================================
+  # Vector DB — ChromaDB / Qdrant (for RAG/AI workloads)
+  # ===========================================================================
+  vectordb:
+    image: chromadb/chroma:latest
+    container_name: scaffold-vectordb
+    ports:
+      - "6333:8000"
+    volumes:
+      - chroma-data:/chroma/chroma
+    networks:
+      - scaffold-net
+
+# =============================================================================
+# Volumes
+# =============================================================================
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+  chroma-data:
+    driver: local
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  scaffold-net:
+    driver: bridge
+    name: scaffold-net

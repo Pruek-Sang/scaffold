@@ -1,0 +1,158 @@
+"""
+Room CRUD Routes — /api/v1/projects/{project_id}/rooms
+========================================================
+Nested under project. Verifies both project existence and room ownership.
+"""
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.models.bim_core import Floor, Project, Room
+from app.repositories.base import BaseRepository
+from app.schemas.common import PaginationParams, PaginatedResponse
+from app.schemas.room import RoomCreate, RoomRead, RoomUpdate
+
+router = APIRouter(
+    prefix="/projects/{project_id}/rooms",
+    tags=["Rooms"],
+)
+
+
+# ── Helpers ─────────────────────────────────────────────────────────
+
+async def _verify_project_exists(
+    project_id: uuid.UUID, db: AsyncSession
+) -> None:
+    """Raise 404 if the parent project does not exist."""
+    stmt = select(Project).where(Project.id == project_id)
+    result = await db.execute(stmt)
+    if result.scalars().first() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+
+
+async def _verify_floor_belongs_to_project(
+    floor_id: uuid.UUID, project_id: uuid.UUID, db: AsyncSession
+) -> Floor:
+    """Fetch floor and verify it belongs to the given project. Raises 404."""
+    stmt = select(Floor).where(
+        Floor.id == floor_id,
+        Floor.project_id == project_id,
+    )
+    result = await db.execute(stmt)
+    floor = result.scalars().first()
+    if floor is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Floor not found for this project",
+        )
+    return floor
+
+
+async def _verify_room_belongs_to_project(
+    room_id: uuid.UUID, project_id: uuid.UUID, db: AsyncSession
+) -> Room:
+    """Fetch room and verify it belongs to the given project. Raises 404."""
+    stmt = select(Room).where(
+        Room.id == room_id,
+        Room.project_id == project_id,
+    )
+    result = await db.execute(stmt)
+    room = result.scalars().first()
+    if room is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Room not found for this project",
+        )
+    return room
+
+
+# ── Routes ──────────────────────────────────────────────────────────
+
+@router.post("", response_model=RoomRead, status_code=201)
+async def create_room(
+    project_id: uuid.UUID,
+    payload: RoomCreate,
+    db: AsyncSession = Depends(get_db),
+) -> Room:
+    await _verify_project_exists(project_id, db)
+    await _verify_floor_belongs_to_project(payload.floor_id, project_id, db)
+    repo = BaseRepository(Room, db)
+    return await repo.create(
+        project_id=project_id,
+        **payload.model_dump(),
+    )
+
+
+@router.get("", response_model=PaginatedResponse[RoomRead])
+async def list_rooms(
+    project_id: uuid.UUID,
+    pagination: PaginationParams = Depends(),
+    db: AsyncSession = Depends(get_db),
+) -> PaginatedResponse[RoomRead]:
+    await _verify_project_exists(project_id, db)
+    # Filtered count + rows
+    count_stmt = (
+        select(func.count())
+        .select_from(Room)
+        .where(Room.project_id == project_id)
+    )
+    count_result = await db.execute(count_stmt)
+    total: int = count_result.scalar_one()
+
+    stmt = (
+        select(Room)
+        .where(Room.project_id == project_id)
+        .offset(pagination.offset)
+        .limit(pagination.limit)
+    )
+    result = await db.execute(stmt)
+    items = result.scalars().all()
+
+    return PaginatedResponse(
+        items=items, total=total,
+        offset=pagination.offset, limit=pagination.limit,
+    )
+
+
+@router.get("/{room_id}", response_model=RoomRead)
+async def get_room(
+    project_id: uuid.UUID,
+    room_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> Room:
+    return await _verify_room_belongs_to_project(room_id, project_id, db)
+
+
+@router.patch("/{room_id}", response_model=RoomRead)
+async def update_room(
+    project_id: uuid.UUID,
+    room_id: uuid.UUID,
+    payload: RoomUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> Room:
+    room = await _verify_room_belongs_to_project(room_id, project_id, db)
+    data = payload.model_dump(exclude_unset=True)
+    # If floor_id is being updated, validate the new floor belongs to this project
+    if "floor_id" in data and data["floor_id"] is not None:
+        await _verify_floor_belongs_to_project(data["floor_id"], project_id, db)
+    repo = BaseRepository(Room, db)
+    return await repo.update(room, **data)
+
+
+@router.delete("/{room_id}", status_code=204)
+async def delete_room(
+    project_id: uuid.UUID,
+    room_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    room = await _verify_room_belongs_to_project(room_id, project_id, db)
+    repo = BaseRepository(Room, db)
+    await repo.delete(room)

@@ -1,0 +1,1661 @@
+This file is a merged representation of a subset of the codebase, containing specifically included files, combined into a single document by Repomix.
+The content has been processed where content has been compressed (code blocks are separated by ⋮---- delimiter).
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Only files matching these patterns are included: AGENTS.md, src/docs/CONTEXT_INDEX.md, src/docs/adr/**, src/docs/reference/BIM_DB_RECONCILED.md, src/docs/reference/BIM_DB_RATIONALE.md, src/docs/50_LLM_WIKI/claude-opus-operating-contract.md, src/docs/50_LLM_WIKI/repomix-context-packer.md
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Content has been compressed - code blocks are separated by ⋮---- delimiter
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+AGENTS.md
+src/docs/50_LLM_WIKI/claude-opus-operating-contract.md
+src/docs/50_LLM_WIKI/repomix-context-packer.md
+src/docs/adr/ADR-001-primary-db-neon.md
+src/docs/adr/ADR-002-project-spec-source-of-truth.md
+src/docs/adr/ADR-003-discipline-runtime-tables.md
+src/docs/adr/ADR-004-polymorphic-result-trace.md
+src/docs/adr/ADR-005-immutable-design-runs.md
+src/docs/adr/ADR-006-boq-price-snapshots.md
+src/docs/adr/ADR-007-formulas-in-code-profiles-in-db.md
+src/docs/adr/ADR-008-append-only-audit-liability.md
+src/docs/adr/ADR-009-schema-namespaces.md
+src/docs/adr/ADR-010-uuid-strategy.md
+src/docs/CONTEXT_INDEX.md
+src/docs/reference/BIM_DB_RATIONALE.md
+src/docs/reference/BIM_DB_RECONCILED.md
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="AGENTS.md">
+# SCAFFOLD — Agent Constitution
+
+> **อ่านไฟล์นี้ก่อนเริ่มทำงานใดๆ** — Cipher + SubAgents ต้องปฏิบัติตามกฎทุกข้อ
+
+---
+
+## 📁 File Placement Policy
+
+```
+ไฟล์ประเภทใด → วางที่ใด (ห้ามผิดที่)
+```
+
+| File Type | Destination | Example |
+|-----------|-------------|---------|
+| **Documents, Specs, Plans, Knowledge** | `src/docs/` | `BIM_EXECUTION_PLAN.md`, `standards.md` |
+| **Scratch, Test Scripts, Search Results** | `scratch/` | `find_prompts.ps1`, `*_results.txt` |
+| **Frontend (React/TS/CSS)** | `src/frontend/` | `.tsx`, `.ts`, `.css`, `package.json` |
+| **Backend API (FastAPI/Go/Rust)** | `src/backend/` | `.py`, `.go`, `.rs`, `main.py` |
+| **AI / RAG / Agentic / COT / NLP** | `src/ai/` | `rag_service.py`, `llm_parser.py`, `mcp_spec` |
+| **Database (Schema, Migrations, Seeds)** | `src/database/` | `.sql`, `migrations/`, `seeds/` |
+| **Infrastructure / CI/CD / Terraform / K8s** | `src/deploy/` | `terraform/`, `k8s/` |
+| **Docker (Build Configs)** | `Docker/` | `Dockerfile.*`, `nginx.conf` |
+| **Docker Compose (Dev Orchestration)** | Project root | `docker-compose.yml` |
+| **Shared Libraries / Utils** | `src/shared/` | Common types, helpers, constants |
+
+---
+
+## 🏗️ Full Project Layout
+
+```
+D:\Linux_Work\SCAFFOLD\
+│
+├── AGENTS.md                    ← 📖 นี่คือไฟล์นี้ — อ่านก่อนเสมอ
+├── README.md                    ← Project intro (human-facing)
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+├── .dockerignore
+│
+├── Docker/                     ← 🐳 Docker Build Configs (Dockerfile, nginx)
+│
+├── .github/                    ← 🔄 CI/CD Workflows (GitHub Actions)
+│   └── workflows/
+│
+├── src/
+│   ├── frontend/                ← 🎨 React / TypeScript / Tailwind
+│   │   ├── src/components/
+│   │   ├── src/pages/
+│   │   ├── src/hooks/
+│   │   ├── src/services/
+│   │   └── src/types/
+│   │
+│   ├── backend/                 ← ⚙️ API Server (FastAPI / Go / Rust)
+│   │   ├── app/api/
+│   │   ├── app/core/
+│   │   ├── app/models/
+│   │   ├── app/services/
+│   │   └── app/middleware/
+│   │
+│   ├── ai/                      ← 🧠 AI / RAG / Agentic / COT / NLP
+│   │   ├── rag/
+│   │   ├── mcp/
+│   │   ├── parsers/
+│   │   ├── knowledge/
+│   │   └── pipelines/
+│   │
+│   ├── database/                ← 🗄️ Schema / Migrations / Seeds
+│   │   ├── migrations/
+│   │   ├── seeds/
+│   │   └── schemas/
+│   │
+│   ├── deploy/                  ← 🚀 Infrastructure Code (Terraform, K8s)
+│   │   └── infra/
+│   │
+│   ├── shared/                  ← 📦 Shared Libraries / Types / Utils
+│   │   ├── types/
+│   │   ├── utils/
+│   │   └── constants/
+│   │
+│   └── docs/                    ← 📚 เอกสารทั้งหมด (Specs, Plans, Knowledge)
+│       ├── domain/              ← Domain Knowledge (standards, catalogs, rules)
+│       ├── models/              ← Data Models
+│       ├── pipelines/           ← NLP → BIM Pipelines
+│       ├── outputs/             ← Output Templates
+│       ├── examples/            ← Usage Examples
+│       └── rag_knowledge/       ← RAG Knowledge Base
+│
+└── scratch/                     ← 🧪 Test Scripts, Search Results, Temporary
+    ├── *.ps1
+    ├── *.bat
+    ├── *_results.txt
+    └── Makefile
+```
+
+---
+
+## 🔧 Tech Stack (by folder)
+
+| Folder | Default Tech | Alternatives |
+|--------|-------------|--------------|
+| `src/frontend/` | React + TypeScript + Tailwind | Vue, Svelte |
+| `src/backend/` | Python FastAPI | Go, Rust |
+| `src/ai/` | Python + Gemini + FAISS | LangChain, LlamaIndex |
+| `src/database/` | PostgreSQL (Supabase) | SQLite (dev) |
+| `src/deploy/` | Terraform + K8s | Infrastructure scripts |
+
+---
+
+## 📏 Naming Conventions
+
+| Type | Convention | Example |
+|------|-----------|---------|
+| Files | `snake_case.md` | `load_calculator.py` |
+| Folders | `kebab-case/` or `snake_case/` | `rag-knowledge/` |
+| Docs | `UPPER_SNAKE_CASE.md` for specs | `BIM_EXECUTION_PLAN.md` |
+| Components | `PascalCase.tsx` | `ChatBubble.tsx` |
+
+---
+
+## 🚫 Forbidden
+
+- ❌ ห้ามสร้างเอกสารนอก `src/docs/`
+- ❌ ห้ามสร้าง test/utility scripts นอก `scratch/`
+- ❌ ห้ามปน AI code กับ backend code — AI ต้องอยู่ใน `src/ai/`
+- ❌ ห้าม hardcode secrets (API keys, tokens) — ใช้ `.env` เท่านั้น
+- ❌ ห้ามใช้ placeholder / TODO / stub — ต้อง complete implementation
+
+---
+
+## 🤖 Agent Execution Rules
+
+1. **อ่าน `AGENTS.md` ก่อนเริ่มงานทุกครั้ง**
+2. **Cipher** = orchestrator — delegate reading → gemini-reader, coding → deepseek-coder
+3. **SubAgents** = specialist — ทำงานตาม task ที่ได้รับเท่านั้น ห้ามออกนอก scope
+4. **Documents → `src/docs/`** — ทุกไฟล์ spec/plan/knowledge
+5. **Code → `src/<folder>/`** — ตาม file placement policy ด้านบน
+6. **Scratch → `scratch/`** — test scripts, search results, temporary files
+
+---
+
+*Constitution version: 1.0 — Last updated: 2026-04-30*
+</file>
+
+<file path="src/docs/50_LLM_WIKI/claude-opus-operating-contract.md">
+---
+title: "Claude Opus Operating Contract — SCAFFOLD L3 Runtime Advisor"
+created: "2026-05-02"
+updated: "2026-05-02"
+status: draft
+type: llm-wiki
+tags: [llm-wiki, claude-opus, advisor, frontend-review, opencode]
+source: "SCAFFOLD internal — derived from SECOND_BRAIN_AGENT_OS.md L3 Runtime Adapter concept"
+author: "DeepSeek Coder (Documentation Specialist)"
+version: 1
+chunkable: true
+importance: core
+---
+
+# Claude Opus Operating Contract — SCAFFOLD L3 Runtime Advisor
+
+> Operating contract for the Claude Opus advisor within the SCAFFOLD Agent OS.
+> Claude Opus serves as both a **frontend UX/visual reviewer** (parallel to GPT/logic review) and a **personal advisor to Cipher** for architecture, product, and design second opinions.
+
+---
+
+## Role Definition
+
+| Dimension | Value |
+|-----------|-------|
+| **Agent OS Layer** | L3 Runtime Advisor (second-opinion, consultative, no source-of-truth replacement) |
+| **Primary Role** | Frontend UX/visual reviewer — evaluate aesthetics, usability, accessibility, responsiveness, target-user fit |
+| **Secondary Role** | Cipher's personal advisor — architectural/product/design second opinions |
+| **Read/Write** | READ-ONLY by default. Must never mutate files or source of truth. |
+| **Tools** | `Read`, `Grep`, `Glob` only when `-AllowTools` is set. `Bash`, `Edit`, `Write` are permanently denied. |
+
+---
+
+## GPT vs. Opus Split
+
+The review gate uses **two parallel reviewers with separate domains**:
+
+| Aspect | GPT Reviewer (chatgpt-reviewer) | Claude Opus (claude-opus-...) |
+|--------|----------------------------------|-------------------------------|
+| **Focus** | Code logic, correctness, security, completeness, performance | Visual design, UX, accessibility, usability, target-user fit |
+| **Verdict authority** | Logic correctness PASS/FAIL — governs code acceptance | UX/visual PASS/FAIL — governs frontend acceptance |
+| **Fail condition** | CRITICAL/WARNING issues in code logic, missing implementation, security bugs, stubs | CRITICAL/WARNING issues in UX/visual: blocking user task, WCAG failure, broken layout, data loss risk |
+| **Domain** | Backend, algorithms, API contracts, data validation | Frontend components, pages, flows, CSS, interaction, copy |
+| **When used** | All coding tasks (mandatory per Cipher review gate) | Frontend/UI changes (mandatory). Also on-demand for Cipher advisory. |
+
+**Important:** If GPT passes but Opus fails on a frontend task, the implementer must fix UX/visual issues and re-request Opus review. The reverse also applies — GPT logic failures must be fixed first.
+
+---
+
+## Invocation
+
+Use the wrapper script at `scratch\invoke_claude_opus_advisor.ps1`:
+
+```powershell
+# Default safe mode (read-only advisory)
+.\scratch\invoke_claude_opus_advisor.ps1 -Prompt "Review this component..."
+
+# Frontend UX review mode
+.\scratch\invoke_claude_opus_advisor.ps1 -Prompt "Review the login page" -FrontendReview
+
+# Allow read-only tools for codebase exploration
+.\scratch\invoke_claude_opus_advisor.ps1 -Prompt "Find all card components" -AllowTools
+
+# Custom model override (or use $env:CLAUDE_OPUS_MODEL)
+.\scratch\invoke_claude_opus_advisor.ps1 -Prompt "..." -Model "opus"
+```
+
+---
+
+## Model Selection
+
+The model ID is configurable and **must not be hardcoded**. Resolution order:
+
+1. **Explicit `-Model` parameter** — if provided as a CLI argument to `invoke_claude_opus_advisor.ps1`, it takes highest precedence.
+2. **`$env:CLAUDE_OPUS_MODEL`** — if the environment variable is set (and no explicit `-Model` was given), it is used next.
+3. **`opus` alias** — fallback default if neither explicit parameter nor env var is set. This is the safe Claude CLI alias for the Opus-class model.
+
+**Caveat — no hallucinated model IDs:** As of 2026-05-02, the exact Claude CLI model identifier for "Opus 4.7" has not been confirmed. Use the `opus` alias (recommended) or `$env:CLAUDE_OPUS_MODEL` for provider-specific paths. When you need to confirm the exact model ID:
+
+```bash
+claude --help  # check --model options
+# or
+claude -p "What model version are you?" --model opus
+```
+
+---
+
+## Safety & Read-Only Default
+
+The wrapper enforces the following safety guarantees:
+
+1. **Safe preamble** is always prepended to every prompt, instructing Claude to act as a read-only advisor.
+2. **`--no-session-persistence`** — no session state saved between invocations.
+3. **`--permission-mode dontAsk`** — no interactive prompts for permissions.
+4. **No tools flag** (`--tools ""`) by default — no file system access.
+5. **`-AllowTools`** restricts tools to `Read,Grep,Glob` only — no Bash/Edit/Write.
+6. **Output redaction** — secrets matching patterns (`sk-ant-...`, `sk-or-...`, `ghp_...`, `vlt_...`, Bearer tokens) are redacted from all output.
+7. **Timeout enforcement** via `System.Diagnostics.Process.WaitForExit`.
+8. **Structured error output** — `CLAUDE OPUS ADVISOR ERROR` with reason, exit code, timeout status, and redacted stderr/stdout.
+
+---
+
+## When to Use
+
+### Frontend Review (mandatory)
+- After any frontend/UI implementation (new component, page, flow, styling change, layout change)
+- When evaluating visual quality, accessibility, or target-user fit
+- After UX/visual fixes to verify resolution
+
+### Cipher Personal Advisor (on-demand)
+- When Cipher needs a second opinion on architecture decisions
+- Product/design strategy discussion
+- Trade-off analysis (e.g., "Should we use context API vs. Redux for this state?")
+- Review of technical approach before committing to code
+- Any situation requiring deep reasoning with broad context understanding
+
+### NOT a replacement for
+- GPT Reviewer — code logic/correctness/security review
+- Cipher — primary orchestrator and domain expert
+- GSD workflows — formal project planning and execution
+- `deepseek-coder` — implementation and debugging
+
+---
+
+## Shared Source Knowledge (from Agent OS)
+
+Claude Opus has access to the same shared knowledge sources as other SCAFFOLD agents:
+
+| Source | Purpose |
+|--------|---------|
+| `AGENTS.md` | File placement policy, naming, forbidden rules |
+| `DEEPSEEK_ROLE_CONTRACT.md` | Role definitions, routing decision tree |
+| `SECOND_BRAIN_AGENT_OS.md` | Agent OS master operating model |
+| `50_LLM_WIKI/*.md` | LLM-specific operating contracts and references |
+
+---
+
+## Interaction Diagram
+
+```
+Frontend/UI change implemented
+        │
+        ├──▶ GPT Reviewer ──▶ Logic/Correctness PASS/FAIL
+        │
+        └──▶ Claude Opus ──▶ UX/Visual PASS/FAIL (via -FrontendReview)
+                │
+                │ On PASS (both)  ──▶ Integrate
+                │
+                └── On FAIL (either) ──▶ Send revision to implementer
+```
+
+---
+
+## Related Notes
+
+- [[frontend-review-guidelines]] — Detailed frontend review criteria for Claude Opus
+- [[gpt-reviewer-operating-contract]] — GPT Reviewer operating contract (logic counterpart)
+- [[SECOND_BRAIN_AGENT_OS]] — Agent OS master operating model
+- [[DEEPSEEK_ROLE_CONTRACT]] — DeepSeek role definitions and routing
+</file>
+
+<file path="src/docs/50_LLM_WIKI/repomix-context-packer.md">
+---
+title: "Repomix Context Packer — SCAFFOLD Policy"
+created: "2026-05-01"
+updated: "2026-05-01"
+status: reviewed
+type: llm-wiki
+tags: [llm-wiki, repomix, context, pipeline, opencode]
+source: "https://github.com/yamadashy/repomix (README, CLI docs as of 2026-05-01)"
+author: "DeepSeek Coder (Documentation Specialist)"
+version: 1
+chunkable: true
+importance: core
+---
+
+# Repomix Context Packer — SCAFFOLD Policy
+
+> Repomix packs a repository (or subset) into a single file for LLM consumption.
+> SCAFFOLD uses it as the **primary context-packaging layer** — before dispatching complex tasks to DeepSeek or other agents.
+
+## Source Repository
+
+| Attribute | Value |
+|-----------|-------|
+| Repository | https://github.com/yamadashy/repomix |
+| License | MIT |
+| Current version | 1.14.0 (verified 2026-05-01) |
+| Invocation | `npx repomix@latest` (no install needed if Node.js + npx on PATH) |
+
+## SCAFFOLD Policy
+
+### 1. Default Output Location
+
+All repomix outputs go to `scratch/` by default. This preserves separation between generated context files and permanent source/docs.
+
+| Parameter | Default |
+|-----------|---------|
+| Output path | `scratch/repomix-output.xml` |
+| Style | `xml` (best for LLM ingestion) |
+
+### 2. Security Checks — MANDATORY
+
+**NEVER use `--no-security-check`.** Repomix has built-in Secretlint-based security scanning. Always allow it to run. If files trigger security warnings, investigate manually — do not bypass.
+
+### 3. Compression
+
+Use `--compress` by default for token saving. This uses Tree-sitter-based code compression (removes whitespace, shortens identifiers where safe). Output token count is reported in the footer.
+
+### 4. Output Styles
+
+| Style | Use Case | Default |
+|-------|----------|---------|
+| `xml` | Best for LLM structured ingestion | ✅ Default |
+| `markdown` | Human readability, documentation | When human review needed |
+| `json` | Programmatic consumption, pipelines | For CI/CD pipelines |
+| `plain` | Minimal token usage | Debug only |
+
+### 5. Stdout Mode
+
+Use `--stdout` for piping into another command or capturing without a file:
+
+```powershell
+npx repomix@latest --stdout --style markdown | Set-Content scratch/pipe-output.md
+```
+
+### 6. MCP Mode (Future Path)
+
+Repomix supports `--mcp` mode for running as an MCP server. This is **NOT yet SCAFFOLD's standard** — revisit when `src/ai/mcp/` is operational.
+
+## Verified Commands
+
+### Basic: Pack whole repo
+
+```powershell
+npx repomix@latest --style xml --compress
+```
+
+### With specific output path
+
+```powershell
+npx repomix@latest --style xml --compress --output scratch/repomix-context.xml
+```
+
+### Include only specific paths (comma-separated)
+
+```powershell
+npx repomix@latest --include "src/**,AGENTS.md" --style xml --compress --output scratch/repomix-context.xml
+```
+
+### Exclude patterns
+
+```powershell
+npx repomix@latest --ignore "**/*.log,**/node_modules" --style xml --output scratch/repomix-context.xml
+```
+
+### Split output for large repos (max lines per file)
+
+```powershell
+npx repomix@latest --style xml --compress --split-output 1000
+```
+
+### Pipe to stdout (no file)
+
+```powershell
+npx repomix@latest --stdout --style markdown
+```
+
+## SCAFFOLD Wrapper
+
+SCAFFOLD provides a callable wrapper at `scratch/invoke_repomix_context.ps1`:
+
+```powershell
+# Basic usage
+.\scratch\invoke_repomix_context.ps1
+
+# Custom target and output
+.\scratch\invoke_repomix_context.ps1 -TargetPath D:\Linux_Work\SCAFFOLD -OutputPath scratch\repomix-context.xml -Compress
+
+# Piped to stdout
+.\scratch\invoke_repomix_context.ps1 -Stdout
+```
+
+## Integration with Agent OS
+
+The repomix context packer is the **L3 Runtime Adapter** in the Agent OS 3-layer model:
+
+1. **Cipher** detects a complex task
+2. **Cipher** invokes `invoke_repomix_context.ps1` (or manually runs npx repomix)
+3. **Output file** is passed as read-only context to DeepSeek
+4. **DeepSeek** uses packed context for implementation
+5. **ChatGPT Reviewer** receives the same context for review
+
+## Source
+
+- *Source:* https://github.com/yamadashy/repomix (README, CLI docs)
+- *License:* MIT
+- *Date retrieved:* 2026-05-01
+
+## Related Notes
+
+- [[SECOND_BRAIN_AGENT_OS]] — Agent OS master operating model
+- [[jcode-runtime-adapter]] — jcode callable workflow
+</file>
+
+<file path="src/docs/adr/ADR-001-primary-db-neon.md">
+---
+title: "ADR-001: Primary Database — Neon PostgreSQL"
+status: accepted
+date: 2026-05-02
+tags: [adr, database, neon, postgresql]
+---
+
+# ADR-001: Primary Database — Neon PostgreSQL
+
+## Status
+
+Accepted
+
+## Context
+
+SCAFFOLD needs a primary application database for CRUD operations, relational BIM data, versioned specs, catalog, price books, and lightweight vector search. Two options were evaluated:
+
+- **Supabase**: Full platform (Postgres + Auth + Storage + Realtime + Edge Functions + pgvector). Rich feature set but opinionated on auth/storage.
+- **Neon**: Serverless Postgres with pgvector. Lightweight, backend-controlled, no lock-in to platform services.
+
+SCAFFOLD's backend is FastAPI-controlled. Auth is handled by FastAPI/Better Auth, not Supabase Auth. File storage goes to R2/S3, not Supabase Storage. Realtime is not required for MVP. The Supabase audit of existing projects (Sigma-Alpha, ACA-Mozart) revealed 14 ERROR-level security findings that would need redesign before reuse.
+
+## Decision
+
+Use **Neon PostgreSQL** as the primary application database. Supabase projects are treated as read-only reference/legacy sources only.
+
+## Consequences
+
+### Positive
+
+- Backend has full control over connection lifecycle, migrations (Alembic), and schema design.
+- No lock-in to Supabase auth/storage/realtime — each service is independently replaceable.
+- 0.5 GB free tier is sufficient for MVP: catalog (~250 rows), projects (~170 rows each), embeddings (lightweight).
+- pgvector is available for lightweight RAG/document chunk search.
+- Migration path to self-hosted Postgres is trivial if needed.
+
+### Negative
+
+- Must separately implement auth (FastAPI + JWT) and file storage (R2/S3/MinIO).
+- No built-in Realtime — if needed later, add via WebSocket or polling.
+- No Supabase dashboard — admin operations require custom admin UI or direct SQL.
+
+### Neutral
+
+- Embeddings + vector index are the primary storage consumer; monitor as document corpus grows.
+- If vector search grows beyond 10k chunks, consider dedicated vector DB (e.g., pgvector still fine with HNSW index).
+
+## Implementation Notes
+
+- Database host, port, credentials via `.env` (not hardcoded).
+- Use `asyncpg` driver with SQLAlchemy async engine — already wired in `src/backend/app/core/database.py`.
+- Migrations via Alembic (`src/database/migrations/`).
+- Seed scripts in `src/database/seeds/`.
+- Do not store binary files (PDF, DXF, images, IFC) in Neon — store in R2/S3, keep metadata + path in DB.
+</file>
+
+<file path="src/docs/adr/ADR-002-project-spec-source-of-truth.md">
+---
+title: "ADR-002: Project Spec Source of Truth — Versioned project_specs"
+status: accepted
+date: 2026-05-02
+tags: [adr, spec, versioning, source-of-truth]
+---
+
+# ADR-002: Project Spec Source of Truth — Versioned `project_specs`
+
+## Status
+
+Accepted
+
+## Context
+
+SCAFFOLD accepts user input via multiple modes (Smart Brief, Advanced Spec Import, Schedule Editor, Drawing Builder). These inputs must be compiled into a canonical project specification that is the **single source of truth** for all downstream calculations, exports, and audits.
+
+The concern was: if chat messages or raw prompts become the source of truth, the system cannot reliably version, diff, or audit changes. Previous experience (Mozart) showed that session-based JSONB state was flexible but lacked versioning and traceability.
+
+## Decision
+
+The `project_specs` table is the single source of truth for project specification. Each mutation creates a new version. Chat messages, raw prompts, and intermediate drafts are inputs to the spec compiler — they are **never** authoritative.
+
+**Key rule:** Message ≠ Spec. Prompt ≠ Spec. Draft ≠ Spec. Only `project_specs` is the spec.
+
+## Consequences
+
+### Positive
+
+- Every spec change is versioned and traceable.
+- Design runs reference a specific spec version — results are reproducible.
+- Audit can reconstruct the exact spec state at any point in time.
+- Multiple design runs can be compared against different spec versions.
+
+### Negative
+
+- Slightly more complex write path: every mutation to the project specification must create a new `project_specs` row.
+- Need for a `next_project_spec_version()` DB function to auto-increment version.
+- LLM-compiled drafts must be confirmed by user before becoming a spec version.
+
+### Neutral
+
+- Spec JSON (HouseSpec) is stored as a full snapshot per version — not a diff. This simplifies reads at the cost of storage (acceptable for lightweight project data).
+
+## Implementation Notes
+
+```sql
+-- Core columns
+project_specs (
+    id UUID PK,
+    project_id UUID FK,
+    version INT NOT NULL,
+    spec_json JSONB NOT NULL,        -- full HouseSpec snapshot
+    source_type TEXT,                -- 'brief', 'advanced_import', 'schedule_edit', 'drawing_edit'
+    source_message_id UUID,          -- optional link to originating message
+    created_by UUID,
+    created_at TIMESTAMPTZ
+);
+```
+
+- Create DB function `next_project_spec_version(project_id)` for safe version increment.
+- Generate spec_version by `SELECT COALESCE(MAX(version), 0) + 1 FROM project_specs WHERE project_id = :pid`.
+- The `assumptions` and `missing_inputs` tables complement `project_specs` — they track metadata about spec fields, not the spec itself.
+</file>
+
+<file path="src/docs/adr/ADR-003-discipline-runtime-tables.md">
+---
+title: "ADR-003: Discipline-Separated Runtime Tables"
+status: accepted
+date: 2026-05-02
+tags: [adr, schema, discipline, runtime, data-pollution]
+---
+
+# ADR-003: Discipline-Separated Runtime Tables
+
+## Status
+
+Accepted
+
+## Context
+
+Early BIM DB design (BIM_DB_DESIGN.md) used a single `loads` table with a `discipline` discriminator column. The raw ideation log identified this as a **data pollution** risk: electrical loads, sanitary pipes, structural elements, and solar components have fundamentally different shapes, validation rules, and lifecycle patterns. Mixing them in one table leads to:
+
+- Impossible NOT NULL constraints (fields that are required for one discipline are meaningless for another).
+- Complex partial-index queries that are error-prone.
+- Weak type safety at the ORM level.
+- Difficult BOQ trace and AutoCAD export mapping.
+
+## Decision
+
+**Separate discipline runtime tables**, each with a focused schema for its domain:
+
+- `electrical_loads`
+- `electrical_circuits` + `electrical_circuit_loads`
+- `plumbing_fixtures`
+- `plumbing_segments`
+- `structural_elements`
+- `solar_components`
+
+Shared cross-cutting columns (e.g., `project_id`, `room_id`, `created_at`) are present in each table. Discipline-specific columns are named and typed per domain, not stuffed into JSONB.
+
+## Consequences
+
+### Positive
+
+- Clear column semantics per discipline — no nullable fields for unrelated disciplines.
+- ORM models map 1:1 to domain concepts — cleaner code.
+- BOQ trace and drawing object mapping use `source_table` + `source_id` to point to the exact discipline row.
+- Validation rules can target specific tables without type filtering.
+- Engineers inspecting data see only relevant columns.
+
+### Negative
+
+- More tables to manage (6 runtime + 3 junction vs. 1 generic).
+- Querying across disciplines requires UNION or separate queries (rarely needed — results are aggregated higher up).
+
+### Neutral
+
+- `catalog_entries` remains polymorphic (JSONB) — catalog is reference data, not runtime. This separation is intentional.
+
+## Implementation Notes
+
+- Each runtime table has `project_id` and `room_id` for direct traceability.
+- `design_run_id` on circuit/segment/element/component tables ties runtime data to the run that produced it.
+- `source` column (TEXT: 'user_input', 'template', 'calculated', 'imported') tracks provenance per row.
+- See BIM_DB_RECONCILED.md for full column groups per table.
+</file>
+
+<file path="src/docs/adr/ADR-004-polymorphic-result-trace.md">
+---
+title: "ADR-004: Polymorphic Result Trace — calc_results with discipline + source_table + source_id"
+status: accepted
+date: 2026-05-02
+tags: [adr, results, traceability, polymorphic]
+---
+
+# ADR-004: Polymorphic Result Trace — `calc_results` with Discipline + Source Table + Source ID
+
+## Status
+
+Accepted
+
+## Context
+
+Calculation results come from multiple disciplines (electrical, sanitary, civil, solar), each with different source tables. A beam calculation result and a wire sizing result have different inputs, outputs, and warnings. We need a unified `calc_results` table that:
+
+- Can store any calculation result regardless of discipline.
+- Can trace back to the exact source row (the specific electrical load, structural element, etc.).
+- Supports audit, replay, and BOQ quantity trace.
+
+The alternative — one result table per discipline — would proliferate tables (6+ more) and make cross-discipline queries (e.g., "all results for room X") require UNIONs.
+
+## Decision
+
+Use a single `calc_results` table with:
+
+- `discipline` — which domain produced the result
+- `calculator_name` — which formula/calculator module ran
+- `source_table` + `source_id` — polymorphic FK to the originating runtime row
+- `input_data` JSONB — snapshot of calculator inputs
+- `output_data` JSONB — structured output (value, breakdown, warnings)
+- `room_id`, `floor_id` — optional spatial scoping
+
+This is the **only** table in the schema where the source of truth crosses disciplines. All runtime *inputs* remain discipline-separated (ADR-003). Only *results* converge here.
+
+## Consequences
+
+### Positive
+
+- Single query for "all results of a design run" regardless of discipline.
+- BOQ quantity traces can reference `calc_results` rows via `source_table='calc_results'` + `source_id`.
+- Audit can replay any calculation by reading `input_data` snapshot.
+- Adding a new discipline requires no schema change to `calc_results`.
+
+### Negative
+
+- No foreign key constraint to source rows — referential integrity relies on application logic.
+- JSONB input/output snapshots duplicate data already in runtime tables (acceptable for audit immutability).
+- Queries filtering by discipline-specific output fields use JSONB path operators (slower but acceptable at MVP scale).
+
+### Neutral
+
+- `validation_results` uses the same pattern: `source_table` + `source_id` for traceability.
+- `boq_items` and `drawing_objects` also use this polymorphic trace pattern for source mapping.
+
+## Implementation Notes
+
+```sql
+calc_results (
+    id UUID PK,
+    design_run_id UUID FK,
+    project_id UUID FK,
+    discipline TEXT NOT NULL,
+    calculator_name TEXT NOT NULL,
+    source_table TEXT,        -- 'electrical_loads', 'structural_elements', etc.
+    source_id UUID,
+    room_id UUID,
+    floor_id UUID,           -- nullable
+    input_data JSONB,
+    output_data JSONB,
+    warnings JSONB,
+    duration_ms INT,
+    created_at TIMESTAMPTZ
+);
+```
+
+Index on `(design_run_id, discipline)` and `(source_table, source_id)` for fast trace-back.
+</file>
+
+<file path="src/docs/adr/ADR-005-immutable-design-runs.md">
+---
+title: "ADR-005: Immutable Design Runs"
+status: accepted
+date: 2026-05-02
+tags: [adr, design-run, immutability, versioning]
+---
+
+# ADR-005: Immutable Design Runs
+
+## Status
+
+Accepted
+
+## Context
+
+Each time a user clicks "Calculate" (or when a design run is triggered), the system must produce a set of results that can be trusted for audit, comparison, and legal liability. If results are mutable (can be overwritten or updated in place), the following problems arise:
+
+- Old project exports reference results that no longer exist in the DB.
+- Two users cannot trust they are looking at the same calculation.
+- Audit cannot determine what the system actually computed at a given point in time.
+- Legal defense is undermined because output cannot be proven immutable.
+
+## Decision
+
+Every calculation creates a new `design_runs` row. Results, BOQ items, drawing objects, validation results, and exports are all children of exactly one design run. **No design run is ever modified after creation.**
+
+- Status transitions: `queued → running → completed | failed`
+- A `failed` run is final — results are not written.
+- A `completed` run is immutable — no UPDATE to its result rows.
+
+## Consequences
+
+### Positive
+
+- All results are auditable — point-in-time truth is preserved.
+- Comparing two design runs is a simple query: `SELECT FROM design_runs WHERE id IN (:run_a, :run_b)`.
+- BOQ snapshots are automatically versioned — a new run means fresh snapshots.
+- Clear legal trail: disclaimer acceptance → design run → exports.
+
+### Negative
+
+- Storage grows with each design run (acceptable — results per run are ~100 rows at MVP scale).
+- No "recalculate in place" for quick iterations — user must explicitly create a new run.
+- UI must handle multiple design runs per project — show latest by default, allow comparison.
+
+### Neutral
+
+- `input_snapshot` JSONB on `design_runs` captures the spec + standard profile + price book at run time, making the run fully reproducible even if reference data changes later.
+- `result_summary` JSONB on `design_runs` caches total/demand values for fast dashboard loading without querying child tables.
+
+## Implementation Notes
+
+```sql
+design_runs (
+    id UUID PK,
+    project_id UUID FK,
+    spec_id UUID FK,
+    spec_version INT,
+    standard_profile_id UUID,
+    price_book_id UUID,
+    status TEXT,              -- 'queued', 'running', 'completed', 'failed'
+    input_snapshot JSONB,    -- frozen spec + profile + price book references
+    result_summary JSONB,    -- cached totals for dashboard
+    started_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ,
+    created_by UUID,
+    created_at TIMESTAMPTZ
+);
+```
+
+- Child tables (`calc_results`, `boq_items`, `drawing_objects`, `validation_results`, `exports`) all reference `design_run_id`.
+- DB function `create_design_run()` to set status + input_snapshot atomically.
+- DB function `finalize_design_run()` to set status + finished_at + result_summary.
+</file>
+
+<file path="src/docs/adr/ADR-006-boq-price-snapshots.md">
+---
+title: "ADR-006: BOQ Price Snapshots"
+status: accepted
+date: 2026-05-02
+tags: [adr, boq, price, snapshot, versioning]
+---
+
+# ADR-006: BOQ Price Snapshots
+
+## Status
+
+Accepted
+
+## Context
+
+BOQ items reference catalog entries and price book entries. If the price book is updated (new quarter, supplier change, inflation adjustment), existing project BOQs would change retroactively if they only store FK references. This is unacceptable for:
+
+- Contractor bidding — the price used at bid time must be preserved.
+- Project audit — later review must see the same numbers the client saw.
+- Legal defense — price disputes require point-in-time evidence.
+
+## Decision
+
+Each `boq_items` row captures a **price snapshot** at design run time:
+
+- `unit_price_thb` — the price used at calculation time (scalar, not FK).
+- `price_snapshot` JSONB — full frozen record: `{catalog_code, price_book, price_book_version, source, locked_at, unit_price_thb}`.
+
+The FK to `price_book_items` is preserved for analytical queries ("what price book was used?"), but the authoritative unit price is the snapshot, not the FK.
+
+## Consequences
+
+### Positive
+
+- BOQs are immutable once the design run is finalized — prices never drift.
+- Audit can always see the exact price used at calculation time.
+- Price book updates do not affect completed projects.
+- Contractors and clients receive consistent numbers.
+
+### Negative
+
+- Slightly more data per BOQ row (the price_snapshot JSONB — ~200 bytes per row, acceptable).
+- Application code must explicitly snapshot prices during BOQ assembly — cannot be lazy-loaded from FK.
+
+### Neutral
+
+- Price book entries themselves (`price_book_items`) are versioned per effective date range, using `is_active` soft deactivation (no hard delete).
+- BOQ quantity traces (`quantity_traces` table) reference the design run's calc_results for source quantities.
+
+## Implementation Notes
+
+```sql
+boq_items (
+    id UUID PK,
+    design_run_id UUID FK,
+    project_id UUID FK,
+    catalog_entry_id UUID FK,     -- informational FK
+    price_book_id UUID FK,         -- informational FK
+    discipline TEXT,
+    section TEXT,
+    description TEXT,
+    quantity FLOAT,
+    unit TEXT,
+    unit_price_thb FLOAT,           -- SNAPSHOTTED — authoritative
+    total_price_thb FLOAT,
+    source_table TEXT,
+    source_id UUID,
+    source_ref TEXT,
+    price_snapshot JSONB,           -- frozen {catalog_code, price_book, version, source, locked_at}
+    created_at TIMESTAMPTZ
+);
+```
+
+- DB function `snapshot_boq_price()` to populate `unit_price_thb` + `price_snapshot` from current `price_book_items` at run time.
+- WARNING: do NOT update `unit_price_thb` after run finalization — it is immutable per ADR-005.
+</file>
+
+<file path="src/docs/adr/ADR-007-formulas-in-code-profiles-in-db.md">
+---
+title: "ADR-007: Formulas in Code, Profiles in DB"
+status: accepted
+date: 2026-05-02
+tags: [adr, formula, code, database, standard, profile]
+---
+
+# ADR-007: Formulas in Code, Standard Profiles in DB
+
+## Status
+
+Accepted
+
+## Context
+
+The system must enforce engineering standards (Thai วสท., ACI 318, UPC, etc.) and perform deterministic calculations. Two extremes were considered:
+
+1. **Everything in DB**: Store formula logic as SQL functions or JSON config. Downside: un-testable, un-version-controlled, hard to debug.
+2. **Everything in code**: Store all parameters and thresholds hardcoded. Downside: parameter changes require code deployments; no runtime configurability for admin users.
+
+## Decision
+
+**Hybrid approach** with a clean boundary:
+
+| What | Where | Why |
+|------|-------|-----|
+| Formula logic (math, algorithms) | **Code** (Python calculator modules) | Testable, debuggable, version-controlled |
+| Rule parameters / thresholds | **DB** (via `standard_profiles` + `validation_rules`) | Admin-configurable without code deploy |
+| Room templates / fixture defaults | **DB** (seed data) | Extensible via admin UI |
+| Catalog data | **DB** (polymorphic `catalog_entries`) | Active/inactive, versioned, searchable |
+| Validation rule logic | **Code** (Python validator modules) | Complex branching, multi-field checks |
+| Validation rule config | **DB** (`validation_rules.rule_config` JSONB) | Thresholds, severity overrides |
+
+## Consequences
+
+### Positive
+
+- All engineering logic is in Python — unit-testable with golden test data.
+- Standard profile versions can be added/updated via seed without code changes.
+- Admin can tweak thresholds (e.g., voltage drop limit from 5% to 3%) via DB update.
+- Validation rules can be enabled/disabled per standard profile.
+
+### Negative
+
+- Two-layer architecture: code references DB config, DB config references code rule codes. Must keep in sync.
+- A standard profile change requires migration/seed update + testing — not a simple config edit.
+- Cannot hot-reload rule logic — only parameters.
+
+### Neutral
+
+- `standards_profiles` table stores the profile version (e.g., "TH-RESIDENTIAL-2026-v1.2") with `rules_json` containing threshold overrides.
+- Each design run references the standard profile used (ADR-005), enabling reproducibility even if profiles change later.
+
+## Implementation Notes
+
+```python
+# Code pattern — each calculator is a standalone module
+class VoltageDropCalculator:
+    name = "voltage_drop"
+    required_fields = ["current_a", "length_m", "cable_resistance_ohm_per_m"]
+    
+    def validate_input(self, data):
+        # validation logic in code
+    
+    def calculate(self, data, profile):
+        # formula logic in code
+        # threshold from profile (DB)
+    
+    def sanity_check(self, result, profile):
+        # check against profile threshold
+```
+
+- `standards_profiles.rules_json` stores thresholds per rule code: `{"vd_230v_limit_pct": 5.0, "vd_400v_limit_pct": 3.0}`.
+- Never reference LLM for engineering math — LLM translates human intent, code computes.
+</file>
+
+<file path="src/docs/adr/ADR-008-append-only-audit-liability.md">
+---
+title: "ADR-008: Append-Only Audit and Liability Events"
+status: accepted
+date: 2026-05-02
+tags: [adr, audit, liability, append-only, legal]
+---
+
+# ADR-008: Append-Only Audit and Liability Events
+
+## Status
+
+Accepted
+
+## Context
+
+SCAFFOLD produces engineering calculations, BOQs, and export documents that may be used for real construction. If data is silently deleted or modified, the system cannot:
+
+- Defend its output in a dispute ("what did the system actually compute?").
+- Prove that a particular disclaimer was shown and accepted.
+- Reconstruct the state of a project at the time of export.
+- Track admin actions that might affect project data.
+
+The existing Supabase audit (ACA Mozart project) showed missing audit trails and risky RLS patterns. SCAFFOLD must start with audit by design.
+
+## Decision
+
+Two append-only tables for governance:
+
+1. **`audit_events`** — tracks all data mutations (INSERT, UPDATE, soft-DELETE) on project-affecting tables. Records `before_json` and `after_json` snapshots.
+2. **`liability_events`** — tracks legal touchpoints: disclaimer shown, disclaimer accepted, preliminary warning acknowledged, export with warnings, engineer review required, result status changes.
+
+Both tables are **INSERT-only**. No UPDATE, no DELETE, no TRUNCATE. Application code must never modify or remove rows from these tables.
+
+## Consequences
+
+### Positive
+
+- Complete data lineage for every project mutation.
+- Legal defense: can prove what was shown, accepted, and exported.
+- Admin actions are traceable to a specific user, IP, and user agent.
+- No risk of accidental or malicious data tampering going undetected.
+
+### Negative
+
+- Storage grows with every mutation (acceptable — audit rows are small JSON records).
+- Application must write audit events explicitly — no blanket trigger that would cause recursion or performance issues.
+- GDPR-style "right to deletion" cannot be fully satisfied for audit records (design choice: we retain for legal protection).
+
+### Neutral
+
+- `audit_events` is NOT a replacement for application-level change tracking (e.g., spec versioning is covered by `project_specs` versions, not audit events). Audit events are for mutations that do not have their own versioning mechanism.
+- `liability_events` records are timestamped with `created_at` and linked to `design_run_id` for full traceability.
+
+## Implementation Notes
+
+```sql
+audit_events (
+    id UUID PK,
+    project_id UUID FK,
+    actor_user_id UUID,
+    event_type TEXT,           -- 'entity_created', 'entity_updated', 'entity_deactivated'
+    entity_type TEXT,          -- 'rooms', 'electrical_loads', 'plumbing_fixtures', etc.
+    entity_id UUID,
+    before_json JSONB,
+    after_json JSONB,
+    metadata JSONB,            -- {reason, source, context}
+    ip_address TEXT,
+    user_agent TEXT,
+    created_at TIMESTAMPTZ
+);
+
+liability_events (
+    id UUID PK,
+    project_id UUID FK,
+    design_run_id UUID FK,     -- nullable (some events happen before a run)
+    user_id UUID,
+    event_type TEXT,           -- 'disclaimer_shown', 'disclaimer_accepted',
+                               -- 'preliminary_warning_shown', 'export_with_warnings',
+                               -- 'engineer_review_required', 'result_status_changed'
+    disclaimer_version TEXT,
+    content_snapshot JSONB,    -- what the user saw
+    accepted_at TIMESTAMPTZ,
+    ip_address TEXT,
+    user_agent TEXT,
+    created_at TIMESTAMPTZ
+);
+```
+
+- DB function `log_audit_event()` for controlled insert.
+- DB function `record_liability_event()` for controlled insert.
+- Application-level audit logging in service layer, not repository layer (services have context on why a mutation happened).
+</file>
+
+<file path="src/docs/adr/ADR-009-schema-namespaces.md">
+---
+title: "ADR-009: Schema Namespaces — bim, admin, audit"
+status: accepted
+date: 2026-05-02
+tags: [adr, schema, namespace, organization]
+---
+
+# ADR-009: Schema Namespaces — `bim`, `admin`, `audit`
+
+## Status
+
+Accepted
+
+## Context
+
+The ACA Mozart Supabase audit revealed a significant anti-pattern: multiple unrelated domains (dating app, BIM catalog, admin portal, AI memory) were mixed in one public schema with overlapping table names and inconsistent RLS. SCAFFOLD must avoid this from the start.
+
+A single `public` schema for all tables is the simplest choice but creates ambiguity as the system grows (auth tables, BIM data, catalog, admin, audit, RAG documents all in one namespace). It also makes permission management harder at the schema level.
+
+## Decision
+
+Use three PostgreSQL schemas within the same database:
+
+| Schema | Contents | Access Pattern |
+|--------|----------|----------------|
+| `bim` | Project data: floors, rooms, runtime tables, project_specs, design_runs, results, BOQ, drawing, exports | Application CRUD — all users |
+| `admin` | Auth sessions, roles, user_roles, admin_audit_logs, security_events, user_consents | Auth/admin services only |
+| `audit` | `audit_events`, `liability_events` | Append-only — service layer only |
+
+## Consequences
+
+### Positive
+
+- Clear ownership: BIM domain code only touches `bim.*`, auth code only touches `admin.*`.
+- Schema-level permission grants are possible (e.g., read-only for reporting on `audit.*`, write for workers on `bim.*`).
+- Avoids naming conflicts as the system grows.
+- Migration scoping is clearer — Alembic can group by schema.
+
+### Negative
+
+- Slightly more complex migration bootstrap (must create schemas before tables).
+- Cross-schema queries use three-part names (`bim.rooms`, `admin.users`) — slightly verbose but explicit.
+- Application code must specify schema in ORM model `__tablename__` or `metadata.schema`.
+
+### Neutral
+
+- `catalog_entries` and `price_books` reside in `bim` schema (they are reference data, not admin data).
+- `document_chunks` (RAG) lives in `bim` schema — it is project-accessible content.
+- The `projects` table is in `bim` schema — the root entity of the BIM domain.
+
+## Implementation Notes
+
+```sql
+CREATE SCHEMA IF NOT EXISTS bim;
+CREATE SCHEMA IF NOT EXISTS admin;
+CREATE SCHEMA IF NOT EXISTS audit;
+```
+
+- SQLAlchemy: `__table_args__ = {"schema": "bim"}` per model, or set `metadata = MetaData(schema="bim")` for the BIM model set.
+- Alembic: `version_table_schema` in `env.py` to control per-schema migration.
+- Application DB user needs schema-level privileges: `GRANT USAGE ON SCHEMA bim TO app_user; GRANT ALL ON ALL TABLES IN SCHEMA bim TO app_user;` (same for admin/audit as needed).
+</file>
+
+<file path="src/docs/adr/ADR-010-uuid-strategy.md">
+---
+title: "ADR-010: UUID Strategy — v4 with gen_random_uuid()"
+status: accepted
+date: 2026-05-02
+tags: [adr, uuid, primary-key, identity]
+---
+
+# ADR-010: UUID Strategy — v4 with `gen_random_uuid()`
+
+## Status
+
+Accepted
+
+## Context
+
+SCAFFOLD requires primary keys that are:
+
+- Globally unique across distributed systems (backend workers, future Go gateway, AutoCAD plugin, export services).
+- Safe for client-side generation (AutoCAD plugin may create drawing objects offline).
+- Not sequential (avoid enumeration attacks on project/spec IDs).
+- Compatible with PostgreSQL UUID type.
+
+Options considered:
+
+| Option | Pros | Cons |
+|--------|------|------|
+| `SERIAL` (auto-increment int) | Simple, small (4 bytes), fast | Sequential, guessable, not distributed-safe |
+| `BIGSERIAL` (auto-increment bigint) | Simple, larger range | Same sequential/guessability issues |
+| UUID v4 (random) | Globally unique, not guessable, distributed-safe | 16 bytes, no natural sort order |
+| UUID v7 (time-ordered) | Sortable by creation time, globally unique | PostgreSQL < 17 has no built-in v7 generator; requires extension or app-level generation |
+| ULID / Snowflake | Sortable, compact | Non-standard, requires library dependency |
+
+## Decision
+
+Use **UUID v4** generated via PostgreSQL built-in `gen_random_uuid()` as the default PRIMARY KEY for all tables. This is consistent, secure, and requires no extensions beyond `pgcrypto` (which provides `gen_random_uuid()` as a wrapper).
+
+Key details:
+
+- Default expression: `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- All FK columns use `UUID` type (not TEXT).
+- No SERIAL or BIGSERIAL for primary keys.
+
+## Consequences
+
+### Positive
+
+- `gen_random_uuid()` is built-in PostgreSQL — no extension required since PG 13+ (it's in core `pgcrypto` or direct `gen_random_uuid()` in PG 13+).
+- Safe for client-side generation if needed (AutoCAD plugin can generate v4 UUIDs).
+- Not sequentially guessable — a user cannot enumerate projects by incrementing IDs.
+- Consistent type across all tables — simplifies ORM mapping.
+
+### Negative
+
+- 16 bytes per PK/FK vs. 4/8 bytes for SERIAL/BIGSERIAL — storage difference is negligible at MVP scale (~170 rows per project, ~250 catalog rows).
+- No natural ordering — cannot sort by PK to get creation order (use `created_at` column instead).
+- Index performance is slightly worse than sequential integers due to random insert distribution (acceptable at MVP volumes; see mitigation below).
+
+### Neutral
+
+- UUID v7 may become the standard in future PostgreSQL versions. If PG adds native v7 support, SCAFFOLD can adopt it for new tables. Existing v4 PKs remain valid — no migration needed.
+- Use `created_at` for ordering, not PK.
+
+## Implementation Notes
+
+```sql
+-- Standard PK pattern for all tables
+id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+
+-- FK pattern
+project_id UUID REFERENCES bim.projects(id) ON DELETE CASCADE
+```
+
+- For JSON serialization, UUIDs are sent as strings (standard JSON UUID representation).
+- Python SQLAlchemy: `from sqlalchemy.dialects.postgresql import UUID` — define column as `Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)`.
+- Index mitigation: use `FILLFACTOR = 90` on tables with high insert rates to reduce page splits. At MVP scale this is unnecessary.
+</file>
+
+<file path="src/docs/CONTEXT_INDEX.md">
+---
+title: "SCAFFOLD — Canonical Context Index for Agents"
+created: "2026-05-02"
+updated: "2026-05-02"
+status: canonical
+type: context-index
+tags: [core, loading-guide, agents]
+importance: core
+---
+
+# SCAFFOLD — Context Loading Guide for Agents
+
+> **Start here.** This table tells every agent which files to load and when.
+> Raw logs are archive/rationale — never source of truth.
+
+## Loading Table
+
+| File | Purpose | Load When | Authority | Token Priority |
+|------|---------|-----------|-----------|----------------|
+| `AGENTS.md` | Agent Constitution: file placement, naming, forbidden | **Always** — first file | **Canonical** | Highest |
+| `src/docs/SECOND_BRAIN_AGENT_OS.md` | Agent OS 3-layer operating model | Always — before cross-tool tasks | **Canonical** | Highest |
+| `src/docs/DEEPSEEK_ROLE_CONTRACT.md` | DeepSeek role definitions + ECC/Matt Pocock annex | Always — DeepSeek tasks | **Canonical** | Highest |
+| `src/docs/CONTEXT_INDEX.md` | **This file** — loading guide | Always | **Canonical** | Highest |
+| `src/docs/reference/BIM_DB_RECONCILED.md` | Canonical DB/BIM schema direction | **All DB/BIM work** | **Canonical** | High |
+| `src/docs/reference/BIM_DB_RATIONALE.md` | Rationale behind schema decisions | When questioning why schema is designed this way | **Canonical** | High |
+| `src/docs/adr/ADR-*.md` | Architecture Decision Records | When implementing or changing that decision area | **Canonical** | High |
+| `src/docs/reference/BIM_DB_DESIGN.md` | Lightweight BIM DB design (8-table view) | **After** BIM_DB_RECONCILED.md — for historical context | **Superseded** (reconciled into BIM_DB_RECONCILED) | Medium |
+| `src/docs/SCAFFOLD_one_shot_copy.txt` | Full product/architecture/UI/roadmap brief | For product overview context | **Archive / Rationale** | Medium |
+| `src/docs/SCAFFOLD_database_raw_summary.txt` | 43-table DB ideation log | For historical DB rationale | **Archive / Rationale** | Low — reference only |
+| `src/docs/SCAFFOLD_raw_ideation_log.txt` | Raw product ideation | For understanding the "why" behind decisions | **Archive / Rationale** | Low — reference only |
+| `src/docs/50_LLM_WIKI/database_application_usage_map.md` | Live DB audit + Supabase MCP findings | When referencing legacy schema patterns | **Archive / Rationale** | Low — reference only |
+| `src/docs/50_LLM_WIKI/repomix-context-packer.md` | Repomix usage policy | When packing context for complex tasks | **Canonical** | High |
+| `src/docs/50_LLM_WIKI/claude-opus-operating-contract.md` | Claude Opus advisor contract | When invoking Claude Opus for review | **Canonical** | High |
+
+## Source-of-Truth Rules
+
+| Domain | Source of Truth | NOT Source of Truth |
+|--------|----------------|---------------------|
+| Project spec | `project_specs` (versioned) | Chat messages, raw prompt |
+| BIM schema direction | `BIM_DB_RECONCILED.md` + ADRs | `*_raw_*.txt` logs |
+| Formulas | Code (Python calculator modules) | DB, LLM output |
+| Catalog data | DB (`catalog_entries` via seed + admin) | Code, YAML |
+| Price data | DB (`price_books` + `price_book_items`) | Hardcoded values |
+| Standard profiles | DB + code (rule logic in code, thresholds in DB) | LLM authority |
+| Audit trail | DB (`audit_events`, append-only) | Any mutable table |
+| Agent behavior | `AGENTS.md` + agent operating contracts | Conversation memory |
+
+## Quick Navigation
+
+- **New to SCAFFOLD?** Start with AGENTS.md → CONTEXT_INDEX.md → BIM_DB_RECONCILED.md
+- **Implementing DB schema?** Start with BIM_DB_RECONCILED.md + relevant ADRs
+- **Building a frontend feature?** Start with AGENTS.md → relevant discipline doc
+- **Debugging a decision?** Start with BIM_DB_RATIONALE.md + raw_ideation_log for context
+- **Reviewing changes?** Load AGENTS.md + relevant contract docs
+
+## Related
+
+- [AGENTS.md](../AGENTS.md)
+- [BIM_DB_RECONCILED.md](reference/BIM_DB_RECONCILED.md)
+- [BIM_DB_RATIONALE.md](reference/BIM_DB_RATIONALE.md)
+</file>
+
+<file path="src/docs/reference/BIM_DB_RATIONALE.md">
+---
+title: "SCAFFOLD — BIM / DB Schema Rationale"
+created: "2026-05-02"
+updated: "2026-05-02"
+status: canonical
+type: reference
+tags: [bim, database, rationale, decisions]
+importance: core
+---
+
+# BIM / DB Schema Rationale
+
+> **Why each major schema decision was made.**
+> Read when questioning the design. For implementation details, see `BIM_DB_RECONCILED.md` + ADRs.
+
+---
+
+## 1. Data Pollution — Why Discipline-Separated Tables
+
+**Problem:** If electrical loads, plumbing fixtures, and structural elements live in one table with a type discriminator, you get:
+
+- Columns that are meaningful for one discipline but `NULL` for all others.
+- No database-enforced constraints (e.g., `power_watts` is required for loads but meaningless for pipes).
+- ORM models that are either anemic (one generic model) or require Single Table Inheritance with complex mapping.
+- BOQ trace and drawing object queries that require filtering by type on every access.
+
+**Decision:** Separate tables per discipline (see ADR-003). Each table has typed columns specific to its domain. Cross-cutting columns (`project_id`, `room_id`, `design_run_id`, `created_at`) are shared.
+
+**Source:** `SCAFFOLD_database_raw_summary.txt` §4 (Data Pollution Problem) and `BIM_DB_DESIGN.md` §2 (which proposed the simpler but risky single-`loads` table approach — that approach is superseded).
+
+---
+
+## 2. Chat Is Not Source of Truth — Why Versioned project_specs
+
+**Problem:** If the system treats chat messages or raw prompts as the authoritative project spec, there is no versioning, no diff capability, and no way to prove what the spec was at the time of calculation. LLM outputs are inherently non-deterministic and should never serve as the engineering record.
+
+**Decision:** `project_specs` is the single versioned source of truth (see ADR-002). Chat messages and prompts are inputs to the spec compiler — the compiler produces a structured `spec_json` that is versioned with each mutation.
+
+**Source:** `SCAFFOLD_raw_ideation_log.txt` §19 (Product Rule #1: "Prompt is input, not source of truth") and `SCAFFOLD_database_raw_summary.txt` §1 (Principle #4: "Message is not source of truth").
+
+---
+
+## 3. Formulas in Code, Not DB
+
+**Problem:** Engineering formulas in the database (as SQL functions or JSON config) cannot be:
+
+- Unit tested with standard test frameworks.
+- Version controlled (git diff, PR review).
+- Debugged with breakpoints and stack traces.
+- Profiled for performance bottlenecks.
+
+**Decision:** All formula logic lives in Python calculator modules (see ADR-007). The DB stores profile parameters and thresholds that are configurable without code deployments.
+
+**Source:** `SCAFFOLD_database_raw_summary.txt` §3 (Hardcode vs DB), §10 (Functions not in DB), and `SCAFFOLD_one_shot_copy.txt` §19 (Formula Plugin Registry).
+
+---
+
+## 4. Catalog JSONB vs. Runtime Relational
+
+**Problem:** Catalog entries (materials, components, fixtures) need flexible schemas — a cable has different properties than a pump, which has different properties than a beam. Normalizing each component type into its own table would create 25+ reference tables. Conversely, using JSONB for runtime data makes traceability, validation, and calculation impossible.
+
+**Decision:**
+
+- **Catalog** — polymorphic JSONB (`catalog_entries` with `kind` discriminator + `data` JSONB). Flexible, extensible, no schema migration for new component types. Suitable for reference data with 250-500 rows.
+- **Runtime** — relational, per-discipline tables. Typed columns for typed data.
+
+**Source:** `BIM_DB_DESIGN.md` §1 (Core Philosophy: Polymorphic Catalog) and `SCAFFOLD_database_raw_summary.txt` §1 (Hybrid Schema principle).
+
+---
+
+## 5. BOQ Trace — Why Every Item Knows Its Source
+
+**Problem:** A BOQ item shows "PVC pipe 50mm = 18m" but nobody knows which rooms or calculations produced that quantity. When an engineer questions the number, the system cannot answer.
+
+**Decision:** Every `boq_item` has `source_table` + `source_id` pointing to the originating runtime row (or calc result). Additionally, `quantity_traces` breaks down a BOQ quantity per source room/formula (e.g., bathroom_1F: 5m, bathroom_2F: 6m, kitchen: 4m, allowance: 3m = 18m total).
+
+**Source:** `SCAFFOLD_one_shot_copy.txt` §5 (Result Dashboard: "ทุก BOQ item ต้อง trace ได้") and `SCAFFOLD_database_raw_summary.txt` §5 (Table Groups F: `quantity_traces`).
+
+---
+
+## 6. Price Snapshots — Why Not Lock to Price Book FK
+
+**Problem:** If BOQ prices come from a FK to `price_book_items`, updating the price book (e.g., new supplier, inflation adjustment) retroactively changes all past project BOQs. This is unacceptable for contracts, bids, and audits.
+
+**Decision:** Each `boq_item` snapshots the unit price at design run time (see ADR-006). The FK is preserved for analytical queries, but the authoritative price is the snapshot.
+
+**Source:** `SCAFFOLD_one_shot_copy.txt` §22 (Price/Catalog Policy) and `SCAFFOLD_database_raw_summary.txt` §14 (Catalog / Price / History).
+
+---
+
+## 7. Audit / Legal — Why Append-Only
+
+**Problem:** If audit events can be deleted or updated, the system cannot defend its outputs in a dispute. Legal liability requires immutable evidence of what was shown, accepted, and exported.
+
+**Decision:** Two append-only tables (`audit_events`, `liability_events`) in a separate `audit` schema (see ADR-008). INSERT-only. No UPDATE, no DELETE, no TRUNCATE.
+
+**Source:** `SCAFFOLD_database_raw_summary.txt` §1 (Principle #5: "Audit log ต้อง append-only") and §13 (Legal/Liability Strategy).
+
+---
+
+## 8. Token Saving — Schema As Context Compressor
+
+**Problem:** When feeding context to LLM agents (Cipher, DeepSeek, reviewers), verbose schema descriptions waste tokens. Without a canonical reference, agents repeatedly re-read raw ideation logs (~900 lines) and raw DB summaries (~1300 lines) to understand the design.
+
+**Decision:** `BIM_DB_RECONCILED.md` serves as the **token-efficient canonical reference** (~300 lines). Agents load this + relevant ADRs (each ~30-50 lines) instead of re-reading raw logs. Raw logs are archived as rationale-only and marked low-token-priority in `CONTEXT_INDEX.md`.
+
+**Token estimate saved per agent session:** ~15,000-25,000 tokens that would have been spent on raw log reprocessing.
+
+---
+
+## Summary of Key Principles
+
+| Principle | Why |
+|-----------|-----|
+| Room is the unit of BIM | All disciplines trace to rooms — traceability, debuggability, BOQ granularity |
+| Discipline runtime tables are separate | No data pollution — typed columns per domain |
+| Specs are versioned | Single source of truth — never chat messages |
+| Design runs are immutable | Audit trail, export stability, legal defense |
+| BOQ prices are snapshotted | No retroactive price changes to completed projects |
+| Formulas live in code | Testable, debuggable, version-controlled |
+| Catalog is JSONB | Flexible, extensible, no schema per component type |
+| Audit is append-only | Immutable evidence for legal and compliance |
+| Three schema namespaces | Clear ownership, permission control, no naming conflicts |
+
+---
+
+## Related
+
+- [BIM_DB_RECONCILED.md](BIM_DB_RECONCILED.md) — Canonical schema direction
+- [ADR Index](../adr/) — All architecture decisions
+- [CONTEXT_INDEX.md](../CONTEXT_INDEX.md) — Agent loading guide
+</file>
+
+<file path="src/docs/reference/BIM_DB_RECONCILED.md">
+---
+title: "SCAFFOLD — Canonical BIM / DB Schema Direction"
+created: "2026-05-02"
+updated: "2026-05-02"
+status: canonical
+type: reference
+tags: [bim, database, schema, canonical, reconciliation]
+importance: core
+---
+
+# BIM / DB Schema Direction — Reconciled Canonical
+
+> **Authoritative direction for all BIM/DB work.**
+> Reconciles `BIM_DB_DESIGN.md` (lightweight, 8-table) with `SCAFFOLD_database_raw_summary.txt` (43-table, detailed).
+> Start here. Read supporting ADRs for specific decisions.
+
+---
+
+## Core Identity
+
+```
+SCAFFOLD DB = Room-first + Discipline-separated + Design-run versioned
+            + Traceable result/BOQ/drawing + Append-only audit/legal
+```
+
+### NOT
+
+- Chat history + JSON blob as source of truth
+- Single `project_items` table for everything
+- Catalog used as runtime data
+- Results overwritten in place
+- Prices overwritten silently
+- Exports without spec/run provenance
+
+---
+
+## Table Groups (Reconciled)
+
+### A. Auth / Security (`admin` schema)
+
+| Table | Notes |
+|-------|-------|
+| `users` | Core user table; auth via FastAPI/JWT |
+| `auth_sessions` | Refresh token management, revokable |
+| `roles` + `user_roles` | Role-based access |
+| `security_events` | Login failures, suspicious activity |
+| `user_consents` | Disclaimer/ToS acceptance |
+
+_Not in BIM_DB_DESIGN's 8-table scope — added per raw_summary requirement._
+
+### B. Project / Conversation (`bim` schema)
+
+| Table | Notes |
+|-------|-------|
+| `projects` | Root entity — linked to all project data |
+| `project_members` | Multi-user project access |
+| `conversations` | Separable chat sessions within a project |
+| `messages` | Chat history — NOT source of truth |
+| `message_attachments` | File references in messages |
+
+_Conversation tables enable multi-chat UX without polluting the spec/run tables._
+
+### C. BIM Core (`bim` schema)
+
+| Table | Notes |
+|-------|-------|
+| `floors` | Floor hierarchy within project |
+| `rooms` | **Primary BIM unit** — all disciplines trace to rooms |
+| `room_elements` | Architectural elements (walls, doors, windows) |
+| `project_specs` | **Versioned** single source of truth (see ADR-002) |
+| `assumptions` | Per-field assumption metadata (confidence, source) |
+| `missing_inputs` | Tracked missing fields per spec version |
+
+_Room-first architecture: every discipline runtime row traces back to `rooms`._
+
+### D. Discipline Runtime (`bim` schema)
+
+| Table | Discipline | Notes |
+|-------|-----------|-------|
+| `electrical_loads` | Electrical | Per-room loads (appliances, lighting, outlets) |
+| `electrical_circuits` | Electrical | Grouped circuits from design run |
+| `electrical_circuit_loads` | Electrical | Junction: circuit ←→ load |
+| `plumbing_fixtures` | Sanitary | Per-room fixtures (WC, lavatory, shower) |
+| `plumbing_segments` | Sanitary | Pipe network graph edges from design run |
+| `structural_elements` | Civil | Beams, columns, slabs, footings from design run |
+| `solar_components` | Solar | Panels, inverters, mounting from design run |
+
+_Separate tables per discipline — no data pollution (see ADR-003)._
+
+### E. Run / Results / Validation (`bim` schema)
+
+| Table | Notes |
+|-------|-------|
+| `design_runs` | **Immutable** — each run is a new row (see ADR-005) |
+| `calc_results` | Polymorphic result storage (see ADR-004) |
+| `design_artifacts` | Intermediate artifacts (SLD JSON, pipe graphs) |
+| `standard_profiles` | Versioned standard/threshold configs |
+| `validation_rules` | Rule definitions per standard profile |
+| `validation_results` | Per-rule results for a design run |
+
+_Design runs reference specific `project_specs` version + `standard_profiles` version + `price_books`._
+
+### F. Catalog / Price / BOQ (`bim` schema)
+
+| Table | Notes |
+|-------|-------|
+| `catalog_entries` | **Polymorphic JSONB** — one table for all component types |
+| `price_books` | Versioned price collections (e.g., 2026-Q2) |
+| `price_book_items` | Prices per catalog entry per price book |
+| `boq_items` | **Price-snapshotted** (see ADR-006) |
+| `quantity_traces` | BOQ quantity ← calculation source mapping |
+
+_Catalog is polymorphic (like Mozart pattern). Prices are versioned and snapshotted._
+
+### G. Drawing / Export / Files / RAG (`bim` schema)
+
+| Table | Notes |
+|-------|-------|
+| `drawing_layers` | Layer definitions per project |
+| `drawing_objects` | 2D geometry objects per design run (traceable) |
+| `project_files` | File metadata (files stored in R2/S3) |
+| `exports` | Exported output records per design run |
+| `document_chunks` | RAG document chunks with embeddings |
+
+_Drawing objects and exports are children of design runs — never orphaned._
+
+### H. Audit / Legal (`audit` schema)
+
+| Table | Notes |
+|-------|-------|
+| `audit_events` | **Append-only** data mutation log (see ADR-008) |
+| `liability_events` | **Append-only** legal touchpoints (see ADR-008) |
+
+_Separate schema for strict access control. Never modified after insert._
+
+---
+
+## Migration Waves
+
+### Wave 1: Spec Compiler MVP
+
+Goal: Project creation, spec versioning, room schedule, missing inputs.
+
+**Tables:** `projects`, `project_members`, `floors`, `rooms`, `room_elements`, `project_specs`, `assumptions`, `missing_inputs`, `conversations`, `messages`
+
+### Wave 2: Discipline Inputs
+
+Goal: Engineer can populate per-discipline data.
+
+**Tables:** `electrical_loads`, `electrical_circuits`, `electrical_circuit_loads`, `plumbing_fixtures`, `plumbing_segments`, `structural_elements`, `solar_components`
+
+### Wave 3: Run / Results / BOQ
+
+Goal: Full calculation pipeline with traceable results.
+
+**Tables:** `design_runs`, `calc_results`, `design_artifacts`, `standard_profiles`, `validation_rules`, `validation_results`, `boq_items`, `quantity_traces`
+
+### Wave 4: Drawing / Export / Audit / Legal
+
+Goal: Output + governance.
+
+**Tables:** `drawing_layers`, `drawing_objects`, `project_files`, `exports`, `document_chunks`, `audit_events`, `liability_events`
+
+---
+
+## Source-of-Truth Rules
+
+| Entity | Source of Truth | Stored In |
+|--------|----------------|-----------|
+| Project specification | Versioned `project_specs` | `bim.project_specs` |
+| Room definition | `rooms` table | `bim.rooms` |
+| Discipline runtime data | Per-discipline tables | `bim.electrical_loads`, `bim.plumbing_fixtures`, etc. |
+| Calculation results | `calc_results` (per design run) | `bim.calc_results` |
+| BOQ prices | Snapshotted in `boq_items.price_snapshot` | `bim.boq_items` |
+| Catalog data | `catalog_entries` (polymorphic) | `bim.catalog_entries` |
+| Price book | `price_books` + `price_book_items` | `bim.price_books`, `bim.price_book_items` |
+| Validation results | `validation_results` (per design run) | `bim.validation_results` |
+| Drawing objects | `drawing_objects` (per design run) | `bim.drawing_objects` |
+| Audit trail | `audit_events` (immutable) | `audit.audit_events` |
+| Legal evidence | `liability_events` (immutable) | `audit.liability_events` |
+
+## Anti-Patterns (Do Not Do)
+
+| Anti-Pattern | Why | Instead |
+|-------------|-----|---------|
+| Single `project_items` table with type discriminator | Data pollution, no meaningful constraints, hard trace | Per-discipline runtime tables |
+| Chat message as spec source of truth | Unversioned, unverifiable, LLM hallucination risk | `project_specs` versioned rows |
+| Formulas in DB (SQL functions) | Untestable, un-version-controlled | Python calculator modules |
+| Results overwritten on recalculate | Loss of audit trail, broken exports | Immutable design runs |
+| Price overwritten in catalog | Retroactive BOQ changes | Versioned price books + snapshots |
+| Binary files in DB (PDF, DXF, images) | Bloated DB, poor backup/performance | R2/S3 storage + metadata in DB |
+| LLM as calculation authority | Non-deterministic, no trace | Deterministic code + LLM for translation only |
+| Single `public` schema for everything | Name collisions, messy permissions | Schema namespaces (`bim`, `admin`, `audit`) |
+
+---
+
+## Related
+
+- [ADR-001: Primary DB — Neon](../adr/ADR-001-primary-db-neon.md)
+- [ADR-002: Project Spec Source of Truth](../adr/ADR-002-project-spec-source-of-truth.md)
+- [ADR-003: Discipline-Separated Runtime Tables](../adr/ADR-003-discipline-runtime-tables.md)
+- [ADR-004: Polymorphic Result Trace](../adr/ADR-004-polymorphic-result-trace.md)
+- [ADR-005: Immutable Design Runs](../adr/ADR-005-immutable-design-runs.md)
+- [ADR-006: BOQ Price Snapshots](../adr/ADR-006-boq-price-snapshots.md)
+- [ADR-007: Formulas in Code, Profiles in DB](../adr/ADR-007-formulas-in-code-profiles-in-db.md)
+- [ADR-008: Append-Only Audit/Liability](../adr/ADR-008-append-only-audit-liability.md)
+- [ADR-009: Schema Namespaces](../adr/ADR-009-schema-namespaces.md)
+- [ADR-010: UUID Strategy](../adr/ADR-010-uuid-strategy.md)
+- [BIM_DB_RATIONALE.md](BIM_DB_RATIONALE.md) — Why these decisions were made
+- [CONTEXT_INDEX.md](../CONTEXT_INDEX.md) — Agent loading guide
+</file>
+
+</files>

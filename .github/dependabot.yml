@@ -1,0 +1,126 @@
+# =============================================================================
+# Dependabot Configuration — Auto-PR for Dependency Updates
+# Keeps all packages up-to-date without manual intervention
+# =============================================================================
+
+version: 2
+updates:
+  # ===========================================================================
+  # Backend — Python (pip)
+  # ===========================================================================
+  - package-ecosystem: "pip"
+    directory: "/src/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Bangkok"
+    target-branch: "develop"
+    labels:
+      - "dependencies"
+      - "python"
+      - "backend"
+    assignees:
+      - "elcomemaster"
+    reviewers:
+      - "elcomemaster"
+    # Security updates get priority (daily check)
+    open-pull-requests-limit: 10
+    # Group all minor/patch updates into one PR to reduce noise
+    groups:
+      python-packages:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    # Major version updates get individual PRs for careful review
+    versioning-strategy: increase-if-necessary
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+      include: "scope"
+
+  # ===========================================================================
+  # Frontend — JavaScript/TypeScript (npm)
+  # ===========================================================================
+  - package-ecosystem: "npm"
+    directory: "/src/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Bangkok"
+    target-branch: "develop"
+    labels:
+      - "dependencies"
+      - "javascript"
+      - "frontend"
+    assignees:
+      - "elcomemaster"
+    reviewers:
+      - "elcomemaster"
+    open-pull-requests-limit: 10
+    groups:
+      react-core:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react*"
+      dev-tools:
+        patterns:
+          - "vite"
+          - "vitest"
+          - "eslint*"
+          - "prettier"
+          - "typescript*"
+          - "@playwright*"
+      testing:
+        patterns:
+          - "@testing-library*"
+          - "jsdom"
+    versioning-strategy: increase-if-necessary
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+      include: "scope"
+
+  # ===========================================================================
+  # GitHub Actions — CI/CD Workflows
+  # ===========================================================================
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Bangkok"
+    target-branch: "develop"
+    labels:
+      - "dependencies"
+      - "ci-cd"
+    assignees:
+      - "elcomemaster"
+    commit-message:
+      prefix: "chore(ci)"
+      include: "scope"
+
+  # ===========================================================================
+  # Docker — Base Images
+  # ===========================================================================
+  - package-ecosystem: "docker"
+    directory: "/src/deploy/docker"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Bangkok"
+    target-branch: "develop"
+    labels:
+      - "dependencies"
+      - "docker"
+    assignees:
+      - "elcomemaster"
+    commit-message:
+      prefix: "chore(docker)"
+      include: "scope"

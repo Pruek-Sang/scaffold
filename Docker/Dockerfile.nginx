@@ -1,0 +1,23 @@
+# =============================================================================
+# Dockerfile.nginx — Standalone nginx sidecar (optional)
+# Use when frontend assets are served separately from the main nginx config.
+# Typically, use Dockerfile.frontend (production stage) instead.
+#
+# Build with project root as context:
+#   docker build -f Docker/Dockerfile.nginx -t scaffold-nginx .
+# =============================================================================
+
+FROM nginx:1.27-alpine
+
+# Remove default site config
+RUN rm -rf /etc/nginx/conf.d/default.conf
+
+# Copy custom nginx config (from project root context)
+COPY Docker/nginx.conf /etc/nginx/conf.d/default.conf
+
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget -qO- http://localhost:80/ || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

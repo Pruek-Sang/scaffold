@@ -1,0 +1,116 @@
+"""
+SQLAlchemy Declarative Models — SCAFFOLD
+=========================================
+All models inherit from SQLAlchemyBase (declarative base).
+Alembic env.py imports this module to populate target_metadata for
+autogeneration.
+
+Import order matters:
+  1. Base (declarative base)
+  2. Admin models (users, roles, auth_sessions, user_roles)
+  3. Audit models (audit_events, liability_events)
+  4. Catalog/Price/Standard models (Wave 1 — global reference data)
+  5. BIM Core/Chat models (Phase 3 — project-scoped data)
+  6. Discipline Runtime models (Phase 4 — discipline runtime tables)
+  7. Run/Results/BOQ models (Phase 5 — design runs, results, BOQ)
+  8. Drawing/Export/Files models (Phase 6 — drawing, export, files)
+  9. Admin Security models (Phase 6 — security events, user consents)
+"""
+
+from app.models.base import SQLAlchemyBase
+from app.models.admin import User, Role, UserRole, AuthSession  # noqa: F401
+from app.models.audit import AuditEvent, LiabilityEvent  # noqa: F401
+from app.models.catalog import (  # noqa: F401
+    CatalogEntry,
+    PriceBook,
+    PriceBookItem,
+    StandardProfile,
+    ValidationRule,
+)
+from app.models.bim_core import (  # noqa: F401
+    Project,
+    ProjectMember,
+    ProjectSpec,
+    Assumption,
+    MissingInput,
+    Floor,
+    Room,
+    RoomElement,
+    Conversation,
+    Message,
+    MessageAttachment,
+)
+from app.models.discipline import (  # noqa: F401
+    ElectricalLoad,
+    ElectricalCircuit,
+    ElectricalCircuitLoad,
+    PlumbingFixture,
+    PlumbingSegment,
+    StructuralElement,
+    SolarComponent,
+)
+from app.models.run_results import (  # noqa: F401
+    DesignRun,
+    CalcResult,
+    ValidationResult,
+    DesignArtifact,
+    BOQItem,
+    QuantityTrace,
+)
+from app.models.drawing_export import (  # noqa: F401
+    DrawingLayer,
+    DrawingObject,
+    ProjectFile,
+    Export,
+    DocumentChunk,
+)
+from app.models.admin_security import (  # noqa: F401
+    SecurityEvent,
+    UserConsent,
+)
+
+__all__ = [
+    "SQLAlchemyBase",
+    "User",
+    "Role",
+    "UserRole",
+    "AuthSession",
+    "AuditEvent",
+    "LiabilityEvent",
+    "CatalogEntry",
+    "PriceBook",
+    "PriceBookItem",
+    "StandardProfile",
+    "ValidationRule",
+    "Project",
+    "ProjectMember",
+    "ProjectSpec",
+    "Assumption",
+    "MissingInput",
+    "Floor",
+    "Room",
+    "RoomElement",
+    "Conversation",
+    "Message",
+    "MessageAttachment",
+    "ElectricalLoad",
+    "ElectricalCircuit",
+    "ElectricalCircuitLoad",
+    "PlumbingFixture",
+    "PlumbingSegment",
+    "StructuralElement",
+    "SolarComponent",
+    "DesignRun",
+    "CalcResult",
+    "ValidationResult",
+    "DesignArtifact",
+    "BOQItem",
+    "QuantityTrace",
+    "DrawingLayer",
+    "DrawingObject",
+    "ProjectFile",
+    "Export",
+    "DocumentChunk",
+    "SecurityEvent",
+    "UserConsent",
+]

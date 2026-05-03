@@ -1,0 +1,96 @@
+# =============================================================================
+# .pre-commit-config.yaml — Git Hooks for Code Quality
+# Prevents bad code from ever being committed
+# =============================================================================
+#
+# Quick Start:
+#   pip install pre-commit
+#   pre-commit install          # Install git hooks
+#   pre-commit run --all-files  # Run on all files
+#
+# This runs AUTOMATICALLY on every `git commit`.
+# If any check fails, the commit is BLOCKED.
+
+repos:
+  # ===========================================================================
+  # Python Checks
+  # ===========================================================================
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.0
+    hooks:
+      - id: ruff
+        args: [--fix, --exit-non-zero-on-fix]
+        files: ^src/backend/
+      - id: ruff-format
+        files: ^src/backend/
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.13.0
+    hooks:
+      - id: mypy
+        files: ^src/backend/
+        args: [--ignore-missing-imports, --strict]
+        additional_dependencies:
+          - pydantic>=2.10.0
+          - fastapi>=0.115.0
+
+  # ===========================================================================
+  # JavaScript/TypeScript Checks
+  # ===========================================================================
+  - repo: https://github.com/pre-commit/mirrors-prettier
+    rev: v3.4.0
+    hooks:
+      - id: prettier
+        files: ^src/frontend/src/.*\.(ts|tsx|js|jsx|json|css|md)$
+        args: [--write]
+
+  - repo: https://github.com/pre-commit/mirrors-eslint
+    rev: v9.0.0
+    hooks:
+      - id: eslint
+        files: ^src/frontend/src/.*\.(ts|tsx|js|jsx)$
+        args: [--fix, --max-warnings=0]
+
+  # ===========================================================================
+  # General Checks (All Files)
+  # ===========================================================================
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      # Prevent committing secrets (API keys, passwords)
+      - id: detect-private-key
+      - id: detect-aws-credentials
+        args: [--allow-missing-credentials]
+
+      # Prevent common mistakes
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-json
+      - id: check-toml
+
+      # Prevent large files in git (>500KB)
+      - id: check-added-large-files
+        args: [--maxkb=500]
+
+      # Prevent merge conflict markers
+      - id: check-merge-conflict
+
+      # Prevent trailing whitespace
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+
+      # Ensure files end with newline
+      - id: end-of-file-fixer
+
+      # Prevent committing .env files
+      - id: forbid-new-submodules
+
+  # ===========================================================================
+  # Docker Checks
+  # ===========================================================================
+  - repo: https://github.com/hadolint/hadolint
+    rev: v2.12.0
+    hooks:
+      - id: hadolint
+        files: ^src/deploy/docker/.*Dockerfile.*$
+        args: [--failure-threshold=error]

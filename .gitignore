@@ -1,0 +1,71 @@
+# =============================================================================
+# .gitignore — World-Class Monorepo Ignore Rules
+# =============================================================================
+
+# === Dependencies ===
+node_modules/
+.pnp/
+.pnp.js
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+build/
+*.whl
+
+# === Virtual Environments ===
+venv/
+.venv/
+env/
+.env
+.env.local
+.env.*.local
+
+# === IDE & Editor ===
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.sonarlint/
+
+# === Build & Cache ===
+*.log
+*.tsbuildinfo
+.next/
+.cache/
+.turbo/
+coverage/
+.nyc_output/
+
+# === Docker ===
+docker-compose.override.yml
+
+# === Database ===
+*.db
+*.sqlite
+*.sqlite3
+migrations/versions/*.pyc
+
+# === Secrets (CRITICAL) ===
+*.pem
+*.key
+*.crt
+credentials.json
+service-account.json
+secrets.yaml
+secrets.yml
+
+# === Terraform ===
+.terraform/
+*.tfstate
+*.tfstate.backup
+.terraform.lock.hcl
+
+# === Testing ===
+.pytest_cache/
+htmlcov/
+.tox/

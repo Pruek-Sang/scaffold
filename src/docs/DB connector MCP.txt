@@ -1,0 +1,89 @@
+DB 
+
+Sigma-Alpha
+
+1. Configure MCP
+Set up your MCP client.
+Details:
+Add this configuration to ~/.config/opencode/opencode.json:
+After adding the configuration, run the following command to authenticate:
+This will open your browser to complete the OAuth authentication flow.
+Need help?View OpenCode docs
+Code:
+File: Code
+```
+1{
+2  "$schema": "https://opencode.ai/config.json",
+3  "mcp": {
+4    "supabase": {
+5      "type": "remote",
+6      "url": "https://mcp.supabase.com/mcp?project_ref=tukacpddwgoqhoeksznp&read_only=true",
+7      "enabled": true
+8    }
+9  }
+10}
+```
+
+File: Code
+```
+opencode mcp auth supabase
+```
+
+2. Install Agent Skills (Optional)
+Agent Skills give AI coding tools ready-made instructions, scripts, and resources for working with Supabase more accurately and efficiently.
+Details:
+npx skills add supabase/agent-skills
+Code:
+File: Code
+```
+npx skills add supabase/agent-skills
+```
+
+
+
+
+
+
+
+
+
+------------------------------------------------------------------------
+ACA-Mozart
+
+1. Configure MCP
+Set up your MCP client.
+Details:
+Add this configuration to ~/.config/opencode/opencode.json:
+After adding the configuration, run the following command to authenticate:
+This will open your browser to complete the OAuth authentication flow.
+Need help?View OpenCode docs
+Code:
+File: Code
+```
+1{
+2  "$schema": "https://opencode.ai/config.json",
+3  "mcp": {
+4    "supabase": {
+5      "type": "remote",
+6      "url": "https://mcp.supabase.com/mcp?project_ref=evxxthyikxodtsxynjmq&read_only=true",
+7      "enabled": true
+8    }
+9  }
+10}
+```
+
+File: Code
+```
+opencode mcp auth supabase
+```
+
+2. Install Agent Skills (Optional)
+Agent Skills give AI coding tools ready-made instructions, scripts, and resources for working with Supabase more accurately and efficiently.
+Details:
+npx skills add supabase/agent-skills
+Code:
+File: Code
+```
+npx skills add supabase/agent-skills
+```
+

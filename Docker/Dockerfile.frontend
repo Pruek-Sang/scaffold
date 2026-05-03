@@ -1,0 +1,56 @@
+# =============================================================================
+# Dockerfile.frontend — SCAFFOLD Frontend (React / Vite / TypeScript)
+# Multi-stage: development | build | production (nginx)
+#
+# Build from project root (context = .):
+#   Development: docker build -f Docker/Dockerfile.frontend --target development .
+#   Production:  docker build -f Docker/Dockerfile.frontend --target production .
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Stage 0: Node base image
+# ---------------------------------------------------------------------------
+FROM node:20-alpine AS base
+
+WORKDIR /app
+
+# ---------------------------------------------------------------------------
+# Stage 1: dependencies
+# ---------------------------------------------------------------------------
+FROM base AS deps
+
+COPY src/frontend/package.json ./
+RUN npm install
+
+# ---------------------------------------------------------------------------
+# Stage 2: development (hot-reload via Vite dev server)
+# ---------------------------------------------------------------------------
+FROM deps AS development
+
+EXPOSE 3000
+
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+
+# ---------------------------------------------------------------------------
+# Stage 3: build (production bundle)
+# ---------------------------------------------------------------------------
+FROM deps AS build
+
+COPY src/frontend/ .
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Stage 4: production (nginx serving static assets)
+# ---------------------------------------------------------------------------
+FROM nginx:1.27-alpine AS production
+
+RUN rm -rf /etc/nginx/conf.d/default.conf
+COPY Docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget -qO- http://localhost:80/ || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

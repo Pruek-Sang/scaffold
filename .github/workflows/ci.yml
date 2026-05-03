@@ -1,0 +1,190 @@
+# =============================================================================
+# CI/CD Pipeline — GitHub Actions (World-Class Standard)
+# =============================================================================
+
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:  # Manual trigger
+
+# Cancel redundant runs
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Local-only test credentials — not real secrets.
+# These are ephemeral per-run database instances used only within this CI job.
+env:
+  CI_DB_USER: postgres
+  CI_DB_PASSWORD: postgres
+  CI_DB_NAME: scaffold_ci
+
+jobs:
+  # ===========================================================================
+  # 1. LINT & FORMAT — Fast fail for style issues
+  # ===========================================================================
+  lint:
+    name: Lint & Format
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: src/backend/requirements.txt
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: src/frontend/package.json
+
+      - name: Install Python deps
+        run: pip install ruff mypy
+
+      - name: Lint Backend (Python)
+        run: |
+          cd src/backend
+          ruff check app/ --output-format=github
+          mypy app/ --ignore-missing-imports
+
+      - name: Install Frontend deps
+        run: cd src/frontend && npm install
+
+      - name: Lint Frontend (TypeScript)
+        run: cd src/frontend && npx eslint src/ --max-warnings 0
+
+  # ===========================================================================
+  # 2. TEST — Unit + Integration Tests
+  # ===========================================================================
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: lint
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ${{ env.CI_DB_USER }}
+          POSTGRES_PASSWORD: ${{ env.CI_DB_PASSWORD }}
+          POSTGRES_DB: ${{ env.CI_DB_NAME }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: src/backend/requirements.txt
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: src/frontend/package.json
+
+      - name: Install Backend deps
+        run: |
+          cd src/backend
+          pip install -r requirements.txt
+          pip install pytest pytest-cov pytest-asyncio
+
+      - name: Run Alembic Migrations
+        env:
+          DATABASE_URL: postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@localhost:5432/${{ env.CI_DB_NAME }}
+        run: |
+          cd src/database/migrations
+          pip install -r ../../backend/requirements.txt
+          alembic upgrade head
+
+      - name: Run Backend Tests
+        env:
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@localhost:5432/${{ env.CI_DB_NAME }}
+          REDIS_URL: redis://localhost:6379/0
+          ENVIRONMENT: test
+        run: |
+          cd src/backend
+          pytest tests/ -v --cov=app --cov-report=xml --cov-report=term
+
+      - name: Install Frontend deps
+        run: cd src/frontend && npm install
+
+      - name: Run Frontend Tests
+        run: cd src/frontend && npm test -- --coverage
+
+      - name: Upload Coverage
+        uses: codecov/codecov-action@v4
+        with:
+          files: src/backend/coverage.xml,src/frontend/coverage/coverage-final.json
+          flags: unittests
+          fail_ci_if_error: false
+
+  # ===========================================================================
+  # 3. BUILD — Docker image build (verify Dockerfiles compile)
+  # ===========================================================================
+  build:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Backend Image (development stage)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Docker/Dockerfile.backend
+          target: development
+          push: false
+          load: true
+          tags: scaffold-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build Frontend Image (development stage)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Docker/Dockerfile.frontend
+          target: development
+          push: false
+          load: true
+          tags: scaffold-frontend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan Images (Trivy)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: scaffold-backend:ci
+          format: table
+          exit-code: 0
+          severity: HIGH,CRITICAL

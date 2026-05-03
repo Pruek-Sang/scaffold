@@ -1,0 +1,80 @@
+# =============================================================================
+# .dockerignore — Exclude files from Docker build context
+# CRITICAL: Reduces build context size by 90%+ (from GB to MB)
+# Without this, Docker sends EVERYTHING to the daemon before building
+# =============================================================================
+
+# === Git ===
+.git/
+.gitignore
+.gitattributes
+
+# === Dependencies (installed inside container) ===
+node_modules/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+htmlcov/
+.tox/
+
+# === Virtual Environments ===
+venv/
+.venv/
+env/
+my_env/
+
+# === IDE ===
+.vscode/
+.idea/
+*.swp
+*.swo
+.sonarlint/
+
+# === Build Artifacts ===
+dist/
+build/
+*.whl
+.next/
+.cache/
+.turbo/
+
+# === Environment (injected via docker-compose or K8s) ===
+.env
+.env.*
+!.env.example
+
+# === Logs ===
+*.log
+logs/
+
+# === OS ===
+.DS_Store
+Thumbs.db
+
+# === Database ===
+*.db
+*.sqlite
+*.sqlite3
+
+# === Secrets (NEVER in container!) ===
+*.pem
+*.key
+credentials.json
+service-account.json
+secrets.yaml
+
+# === Docker (avoid recursive copy) ===
+docker-compose.override.yml
+Dockerfile*
+.dockerignore
+
+# === Tests & Docs (not needed at runtime) ===
+tests/
+docs/
+*.md
+!README.md
+
+# === CI/CD ===
+.github/

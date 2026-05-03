@@ -1,0 +1,523 @@
+SCAFFOLD — SPECIAL STANDARDS HANDBOOK v0.1
+เล่มพิเศษ: มาตรฐานการก่อสร้าง / ไฟฟ้า / โยธา / ประปา / BIM / การทำงานร่วมกัน
+
+สำคัญ:
+- เอกสารนี้เป็น implementation guide สำหรับ SCAFFOLD
+- ไม่ใช่สำเนามาตรฐานฉบับเต็ม
+- มาตรฐานจำนวนมากมีลิขสิทธิ์ ต้องซื้อ/อ้างอิงจากหน่วยงานเจ้าของมาตรฐาน
+- ระบบควรเก็บเฉพาะ rule profile / threshold / checklist ที่ได้รับอนุญาต
+- งาน final ต้องให้ผู้มีใบอนุญาตตรวจ/รับรอง
+
+================================================================================
+0) STANDARD STRATEGY
+================================================================================
+
+SCAFFOLD ต้องแยก 3 ชั้น:
+
+1. Standard Source
+- เอกสารมาตรฐานจริง
+- กฎหมาย
+- คู่มือหน่วยงาน
+- วสท.
+- กรมโยธาธิการ
+- การไฟฟ้า
+- ISO
+- manufacturer
+
+2. Standard Profile
+- rule code
+- threshold
+- default value
+- version
+- effective date
+
+3. Validation Engine
+- code function ที่ตรวจจริง
+- output validation_results
+- trace input/output
+
+ห้าม:
+- ฝังมาตรฐานเป็น prompt อย่างเดียว
+- ให้ LLM ตัดสินว่าผ่าน/ไม่ผ่าน final
+- ใช้มาตรฐานไม่ระบุ version
+
+================================================================================
+1) ELECTRICAL STANDARDS — IMPLEMENTATION AREAS
+================================================================================
+
+Possible Thai references:
+- มาตรฐานการติดตั้งทางไฟฟ้าสำหรับประเทศไทย วสท.
+- ข้อกำหนดของ MEA/PEA
+- IEC-based rules
+- EV charger installation standards
+- Solar PV / battery storage standards
+
+Electrical rule groups:
+
+1. Service and Supply
+- 1P/3P
+- voltage
+- main breaker
+- meter distance
+- service entrance
+
+2. Earthing System
+- TT / TN-S / TN-C-S
+- grounding conductor
+- earth electrode
+- bonding
+
+3. Circuit Separation
+- lighting
+- socket
+- kitchen heavy load
+- AC
+- water heater
+- pump
+- EV
+- solar inverter
+
+4. RCD / RCBO
+- bathroom
+- water heater
+- socket
+- outdoor
+- EV
+- wet area
+
+5. Wire and Cable
+- conductor material
+- insulation type
+- installation method
+- ampacity
+- derating
+- grouping
+- ambient temperature
+
+6. Voltage Drop
+- main feeder
+- branch circuit
+- final circuit
+- route length required
+
+7. Conduit
+- fill ratio
+- conduit size
+- number of conductors
+- separation from plumbing/heat
+
+8. Panel / SLD
+- panel schedule
+- circuit numbering
+- spare capacity
+- labeling
+
+9. Solar / PV
+- DC side protection
+- AC side breaker
+- SPD
+- disconnect
+- grounding
+- inverter
+- string sizing
+- grid tie rules
+
+10. Documentation
+- load table
+- circuit schedule
+- SLD
+- cable schedule
+- protection schedule
+- warning list
+
+Electrical warning examples:
+- route length missing → voltage drop preliminary
+- bathroom water heater without RCBO → critical
+- kitchen heavy load on general socket → warning/critical
+- solar installed but roof load not sent to civil → critical
+- EV future but no spare capacity → warning
+
+================================================================================
+2) CIVIL / STRUCTURAL STANDARDS — IMPLEMENTATION AREAS
+================================================================================
+
+Possible references:
+- พระราชบัญญัติควบคุมอาคาร
+- กฎกระทรวงที่เกี่ยวข้อง
+- มาตรฐานวิชาชีพวิศวกรรมโยธา
+- มาตรฐานคอนกรีตเสริมเหล็ก
+- soil/geotechnical data
+- local authority requirements
+
+Civil rule groups:
+
+1. Building Geometry
+- floor height
+- stair basics
+- opening
+- room height
+- setbacks where applicable
+- building usage classification
+
+2. Load Classification
+- dead load
+- live load by room type
+- roof load
+- wall load
+- water tank load
+- solar load
+- future extension reserve
+
+3. Slab
+- slab span
+- thickness preliminary
+- load
+- deflection warning
+
+4. Beam
+- span
+- tributary load
+- wall load
+- moment/shear preliminary
+- long span warning
+
+5. Column
+- axial load
+- load accumulation by floor
+- special loads
+
+6. Footing
+- allowable soil bearing
+- footing area
+- soil data missing warning
+- settlement/geotechnical warning
+
+7. Openings and Sleeves
+- pipe through slab
+- pipe near beam
+- sleeve through beam
+- opening near column
+- wet area drop
+
+8. Roof
+- roof material load
+- solar load
+- water tank if roof
+- wind uplift warning
+
+9. Future Extension
+- reserve load
+- column/footing reserve
+- spare structural zone
+- warning if no reserve
+
+Civil warning examples:
+- soil bearing missing → footing preliminary only
+- water tank on roof → engineer review required
+- solar retrofit on existing roof → engineer review required
+- large opening near beam/column → critical
+- long beam span without structural model → warning
+- third floor future extension but no reserve → warning
+
+================================================================================
+3) SANITARY / PLUMBING STANDARDS — IMPLEMENTATION AREAS
+================================================================================
+
+Possible references:
+- local plumbing/sanitary practice
+- building control requirements
+- manufacturer data
+- engineering handbook
+- wastewater authority/local rules
+
+Sanitary rule groups:
+
+1. Fixture Requirements
+- bathroom standard fixtures
+- kitchen sink
+- floor drain
+- hose bibb
+- washing machine
+- water heater
+
+2. Water Supply
+- WSFU
+- peak demand
+- pipe size
+- velocity
+- pressure loss
+- tank size
+- pump size
+
+3. Drainage
+- DFU
+- soil/waste separation
+- pipe slope
+- minimum diameter
+- cleanout
+- branch/main drain
+
+4. Venting
+- vent required
+- vent size
+- vent length
+- stack connection
+
+5. Septic / Wastewater
+- occupant count
+- retention
+- septic size
+- grease trap
+- kitchen heavy load
+
+6. Rainwater
+- roof area
+- rainfall intensity
+- gutter/downspout
+- stormwater route
+
+7. Coordination
+- pipe shaft
+- pipe drop
+- slab opening
+- beam sleeve
+- ceiling void
+
+Sanitary warning examples:
+- occupant count missing → tank/septic preliminary
+- bathroom 2F no pipe shaft → warning
+- kitchen heavy but no grease trap → warning/critical
+- pipe route crosses beam → critical
+- pump head missing vertical info → preliminary
+- roof drain missing rainfall profile → preliminary
+
+================================================================================
+4) BIM / INFORMATION MANAGEMENT STANDARDS
+================================================================================
+
+ISO 19650-style implementation should cover:
+
+1. Naming Convention
+- project code
+- floor code
+- room code
+- object code
+- drawing layer code
+- revision code
+
+2. Information Containers
+- HouseSpec
+- RoomSpec
+- DrawingSpec
+- BOQSpec
+- ValidationResult
+- DesignRun
+
+3. Versioning
+- spec_version
+- design_run_id
+- export_id
+- revision status
+
+4. Metadata
+- author
+- date
+- discipline
+- status
+- source
+- confidence
+- approval
+
+5. Status Codes
+- draft
+- preliminary
+- for_review
+- approved
+- rejected
+- superseded
+
+6. Discipline Coordination
+- Architecture
+- Electrical
+- Sanitary
+- Civil
+- Solar
+- BOQ
+
+7. Common Data Environment-like Behavior
+- single project root
+- controlled versions
+- traceable exports
+- immutable design runs
+- audit logs
+- file metadata
+- approval workflow later
+
+8. Clash / Coordination
+- pipe vs beam
+- conduit vs plumbing
+- tank vs structure
+- solar vs roof
+- electrical panel location
+- wet shaft alignment
+
+================================================================================
+5) CROSS-DISCIPLINE COORDINATION CHECKLIST
+================================================================================
+
+Bathroom 2F:
+- fixture schedule exists
+- water supply pipe exists
+- waste/soil/vent path exists
+- pipe drop/shaft exists
+- slab opening checked
+- electrical water heater circuit exists
+- RCBO/RCD required
+- BOQ trace exists
+
+Kitchen Heavy:
+- sink exists
+- grease trap exists
+- heavy electrical circuit exists
+- outlet circuit separated
+- drainage path exists
+- ventilation/exhaust noted
+- BOQ trace exists
+
+Water Tank:
+- tank size calculated
+- tank location known
+- pump size calculated
+- structural load sent to civil
+- electrical pump load sent to electrical
+- BOQ generated
+
+Solar:
+- target kWp known
+- roof area checked
+- structural load sent to civil
+- inverter circuit sent to electrical
+- protection devices listed
+- BOQ generated
+- future expansion noted
+
+Future Extension:
+- structural reserve
+- electrical spare capacity
+- plumbing spare route
+- roof/solar reserve
+- drawing note
+- warning if preliminary
+
+================================================================================
+6) STANDARD PROFILE DATA STRUCTURE
+================================================================================
+
+Example only:
+
+{
+  "code": "TH_RESIDENTIAL_PRELIMINARY_2026",
+  "version": "0.1",
+  "country": "TH",
+  "disciplines": {
+    "electrical": {
+      "voltage_drop_limits": {
+        "branch_pct": 3,
+        "total_pct": 5
+      },
+      "rcd_required": {
+        "bathroom": true,
+        "water_heater": true,
+        "socket": true
+      }
+    },
+    "sanitary": {
+      "default_water_demand_l_per_person_day": 200,
+      "default_reserve_days": 1,
+      "pipe_velocity_min_m_s": 0.6,
+      "pipe_velocity_max_m_s": 2.4
+    },
+    "civil": {
+      "default_concrete_unit_weight_kN_m3": 24,
+      "requires_soil_bearing_for_footing": true,
+      "water_tank_roof_requires_engineer_review": true
+    },
+    "bim": {
+      "require_object_code": true,
+      "require_source_trace": true,
+      "require_revision": true
+    }
+  }
+}
+
+ค่าข้างต้นเป็น example profile เท่านั้น ต้อง verify กับมาตรฐานจริงก่อน production
+
+================================================================================
+7) DOCUMENTATION STANDARDS
+================================================================================
+
+Every calculation report must include:
+- input data
+- assumptions
+- formulas
+- standard profile
+- design run id
+- output
+- validation status
+- warnings
+- limitations
+
+Every drawing/export must include:
+- project_id
+- spec_version
+- design_run_id
+- revision
+- generated_at
+- status
+- disclaimer
+- author/system
+
+Every BOQ must include:
+- price book version
+- quantity trace
+- unit
+- unit price
+- source object
+- discipline
+- date
+
+================================================================================
+8) LEGAL / PROFESSIONAL CAUTION
+================================================================================
+
+SCAFFOLD should show:
+- This is preliminary design support
+- Must be reviewed by licensed engineer/architect where required
+- Local regulations may vary by jurisdiction
+- Soil, site, utility, and authority requirements must be verified
+- Generated drawings are not final construction drawings unless reviewed/approved
+
+Record:
+- disclaimer shown
+- disclaimer accepted
+- export generated
+- warnings at export time
+
+================================================================================
+9) WHAT NOT TO DO
+================================================================================
+
+Do not:
+- let LLM decide pass/fail final
+- hide assumptions
+- export final-looking drawings without watermark
+- overwrite calculation result
+- overwrite price
+- ignore standard version
+- use one JSON blob for all BIM data
+- skip source trace
+- copy copyrighted standard tables into app without license
+
+================================================================================
+END SPECIAL STANDARDS HANDBOOK v0.1
+================================================================================

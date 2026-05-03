@@ -1,0 +1,9 @@
+{
+  "baseTheme": "moonstone",
+  "accentColor": "#6a0dad",
+  "cssTheme": "",
+  "enabledCssSnippets": [],
+  "showViewHeader": true,
+  "nativeMenus": true,
+  "translucency": false
+}

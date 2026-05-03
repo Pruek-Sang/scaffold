@@ -1,0 +1,154 @@
+"""
+RoomElement CRUD Routes — /api/v1/rooms/{room_id}/elements
+=============================================================
+Nested under room (which is implicitly within a project). Room existence
+is verified; project_id ownership is confirmed via Room.project_id.
+"""
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.models.bim_core import Room, RoomElement
+from app.repositories.base import BaseRepository
+from app.schemas.common import PaginationParams, PaginatedResponse
+from app.schemas.element import (
+    RoomElementCreate,
+    RoomElementRead,
+    RoomElementUpdate,
+)
+
+router = APIRouter(
+    prefix="/rooms/{room_id}/elements",
+    tags=["Room Elements"],
+)
+
+
+# ── Helpers ─────────────────────────────────────────────────────────
+
+async def _verify_room_exists(room_id: uuid.UUID, db: AsyncSession) -> Room:
+    stmt = select(Room).where(Room.id == room_id)
+    result = await db.execute(stmt)
+    room = result.scalars().first()
+    if room is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Room not found",
+        )
+    return room
+
+
+# ── Routes ──────────────────────────────────────────────────────────
+
+@router.post("", response_model=RoomElementRead, status_code=201)
+async def create_element(
+    room_id: uuid.UUID,
+    payload: RoomElementCreate,
+    db: AsyncSession = Depends(get_db),
+) -> RoomElement:
+    await _verify_room_exists(room_id, db)
+    repo = BaseRepository(RoomElement, db)
+    return await repo.create(room_id=room_id, **payload.model_dump())
+
+
+@router.get("", response_model=PaginatedResponse[RoomElementRead])
+async def list_elements(
+    room_id: uuid.UUID,
+    pagination: PaginationParams = Depends(),
+    db: AsyncSession = Depends(get_db),
+) -> PaginatedResponse[RoomElementRead]:
+    await _verify_room_exists(room_id, db)
+
+    count_stmt = (
+        select(func.count())
+        .select_from(RoomElement)
+        .where(RoomElement.room_id == room_id)
+    )
+    count_result = await db.execute(count_stmt)
+    total: int = count_result.scalar_one()
+
+    stmt = (
+        select(RoomElement)
+        .where(RoomElement.room_id == room_id)
+        .offset(pagination.offset)
+        .limit(pagination.limit)
+    )
+    result = await db.execute(stmt)
+    items = result.scalars().all()
+
+    return PaginatedResponse(
+        items=items, total=total,
+        offset=pagination.offset, limit=pagination.limit,
+    )
+
+
+@router.get("/{element_id}", response_model=RoomElementRead)
+async def get_element(
+    room_id: uuid.UUID,
+    element_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> RoomElement:
+    await _verify_room_exists(room_id, db)
+    repo = BaseRepository(RoomElement, db)
+    stmt = select(RoomElement).where(
+        RoomElement.id == element_id,
+        RoomElement.room_id == room_id,
+    )
+    result = await db.execute(stmt)
+    element = result.scalars().first()
+    if element is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Element not found in this room",
+        )
+    return element
+
+
+@router.patch("/{element_id}", response_model=RoomElementRead)
+async def update_element(
+    room_id: uuid.UUID,
+    element_id: uuid.UUID,
+    payload: RoomElementUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> RoomElement:
+    await _verify_room_exists(room_id, db)
+    repo = BaseRepository(RoomElement, db)
+    stmt = select(RoomElement).where(
+        RoomElement.id == element_id,
+        RoomElement.room_id == room_id,
+    )
+    result = await db.execute(stmt)
+    element = result.scalars().first()
+    if element is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Element not found in this room",
+        )
+    data = payload.model_dump(exclude_unset=True)
+    return await repo.update(element, **data)
+
+
+@router.delete("/{element_id}", status_code=204)
+async def delete_element(
+    room_id: uuid.UUID,
+    element_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    await _verify_room_exists(room_id, db)
+    repo = BaseRepository(RoomElement, db)
+    stmt = select(RoomElement).where(
+        RoomElement.id == element_id,
+        RoomElement.room_id == room_id,
+    )
+    result = await db.execute(stmt)
+    element = result.scalars().first()
+    if element is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Element not found in this room",
+        )
+    await repo.delete(element)

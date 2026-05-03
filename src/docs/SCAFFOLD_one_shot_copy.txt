@@ -1,0 +1,2020 @@
+SCAFFOLD — ONE SHOT PRODUCT / ARCHITECTURE / UI / ROADMAP BRIEF
+รวบรวมจากบทสนทนา: House Builder Software / BIM / Agentic RAG / UI / Backend / DB / Formula / AutoCAD Plugin
+ภาษา: ไทย
+บทบาทเอกสาร: ใช้เป็น one-shot copy สำหรับส่งต่อให้ AI, developer, architect, product designer หรือใช้ตั้งต้นทำ PRD/Architecture ต่อได้ทันที
+
+================================================================================
+0) EXECUTIVE SUMMARY
+================================================================================
+
+SCAFFOLD ไม่ควรเป็น “โปรแกรมวาดบ้านด้วย AI” แบบปล่อยให้ LLM generate ทุกอย่างเอง
+และไม่ควรเป็น “RAG ธรรมดา” ที่เอาไว้ถามตอบอย่างเดียว
+
+คำจำกัดความที่เหมาะสมที่สุด:
+
+SCAFFOLD = Agentic BIM Spec Compiler + Deterministic Calculation Engine + CAD/Export Adapter
+
+หรือแบบสั้น:
+
+ผู้ใช้พิมพ์โจทย์สั้น ๆ
+→ ระบบ compile เป็น HouseSpec / BIMSpec
+→ แสดงเป็นตารางห้อง + ระบบบ้าน + missing queue
+→ code คำนวณจริง
+→ agent/RAG ช่วยอธิบาย ตรวจ และถามตอบ
+→ export BOQ / PDF / DXF / AutoCAD / SLD / report
+
+หัวใจสำคัญ:
+
+1. LLM ใช้ช่วยเข้าใจภาษา, สร้าง draft, ตรวจ missing, อธิบายผล
+2. สูตรคำนวณและมาตรฐานต้องอยู่ใน code / rule config / validator
+3. UI ต้องให้ความรู้สึก one-shot แต่ข้อมูลจริงต้อง structured
+4. ข้อมูลต้อง trace กลับไปได้ว่า item นี้มาจากห้องไหน ระบบไหน สูตรไหน
+5. AutoCAD Plugin ทำได้ แต่ควรเป็น CAD Adapter ไม่ใช่สมองหลัก
+6. Backend ควรเริ่มด้วย Python/FastAPI ก่อน แล้วค่อยเพิ่ม Go Gateway และ Rust เฉพาะ hot path ภายหลัง
+7. DB ใช้ Neon Postgres + pgvector ได้ ถ้าไม่ได้ใช้ Auth/Realtime/Storage ของ Supabase หนัก ๆ
+8. File ใหญ่ เช่น PDF/DXF/IFC/รูปภาพ ควรแยกไป R2/S3 ไม่เก็บใน DB
+9. UI ควรเป็น Smart Brief → Model Board → Schedule Tables → Inspector → Missing Queue → Results Dashboard
+
+================================================================================
+1) ปัญหาที่ต้องแก้
+================================================================================
+
+ปัญหาเดิมจาก Mozart:
+
+- การให้ผู้ใช้พิมพ์ spec ยาว ๆ สำหรับออกแบบระบบไฟฟ้าเริ่มใช้ได้กับงานไฟฟ้า
+- แต่ถ้าขยายเป็น BIM ทั้งหลัง จะพังทันที เพราะข้อมูลมากกว่าระบบไฟฟ้าหลายเท่า
+- แค่ไฟฟ้าก็มี:
+  - ระบบไฟฟ้า
+  - สายดิน
+  - สถานที่
+  - ห้องและพื้นที่
+  - โหลดรายห้อง
+  - เงื่อนไขแยกวงจร
+  - RCD/RCBO
+  - Load table
+  - SLD
+  - BOQ
+  - ขนาดสาย/เบรกเกอร์/ท่อร้อยสาย
+  - ระยะสายเพื่อคำนวณ voltage drop
+  - ระยะมิเตอร์ถึงตู้เมน
+- BIM จริงจะเพิ่ม:
+  - Civil/Structural
+  - Sanitary/Plumbing
+  - Solar
+  - BOQ หลายหมวด
+  - 2D/3D
+  - AutoCAD/DXF/IFC
+  - clash detection
+  - construction edge cases
+  - report/history/versioning
+
+ดังนั้น ห้ามใช้ long prompt เป็น primary UI
+
+Long prompt ยังมีประโยชน์ แต่ควรถูกลดสถานะเป็น:
+
+Advanced Spec Import
+
+ไม่ใช่ core workflow
+
+================================================================================
+2) Product Identity
+================================================================================
+
+ชื่อแนวคิด:
+SCAFFOLD Architect OS
+หรือ
+SCAFFOLD BIM Spec Compiler
+
+Positioning:
+
+โปรแกรมสร้างบ้านแบบ AI+BIM ที่รับภาษาคนเป็นโจทย์สั้น ๆ แล้วแปลงเป็นข้อมูลโครงสร้างของบ้านแบบ trace ได้ ก่อนส่งเข้า calculation engine และ export เป็นเอกสาร/แบบ/BOQ
+
+Target Users:
+
+1. เจ้าของบ้านทั่วไป
+   - สนใจว่าบ้านที่อยากสร้าง ใช้งบพอไหม
+   - ไม่สนสูตร ไม่สนมาตรฐานละเอียด
+   - ต้องการเห็นภาพรวม, งบ, warning, export summary
+
+2. ผู้รับเหมา / estimator
+   - สน BOQ, ราคากลาง, หมวดวัสดุ, ค่าแรง, waste factor
+   - ต้องการ Excel/PDF/ราคากลาง/quotation base
+
+3. Engineer / Designer
+   - ต้องการ trace calculation
+   - ต้องการแก้ load/fixture/system/route
+   - ต้องการ schedule tables
+   - ต้องการตรวจมาตรฐาน
+   - ต้องการ export CAD / report / SLD / BOQ
+
+4. Developer / AI system
+   - ต้องการ schema ชัด
+   - ต้องการไม่ให้ prompt กลายเป็น source of truth
+   - ต้องการ deterministic pipeline
+
+================================================================================
+3) Core Decision: SCAFFOLD ควรเป็นอะไร
+================================================================================
+
+ไม่ควรเป็น:
+- Pure RAG
+- Pure Agentic AI
+- Pure Generative AI
+- Chat-only design tool
+- Prompt-only spec generator
+- AutoCAD plugin ที่มีทุก logic อยู่ข้างใน
+
+ควรเป็น:
+
+Agentic BIM Compiler
+
+Layer ที่ควรมี:
+
+Layer 1: Input Capture
+- Brief
+- Advanced prompt import
+- Schedule editor
+- Drawing/room builder
+- Upload ในอนาคต
+
+Layer 2: AI Interpretation
+- NLP parser
+- Regex/parser
+- Missing data detector
+- RAG Q&A
+- Agentic reviewer
+
+Layer 3: Canonical Spec
+- HouseSpec
+- RoomSpec
+- FixtureSpec
+- LoadSpec
+- DrawingSpec
+- BOQSpec
+- ValidationResult
+- DesignRun
+
+Layer 4: Deterministic Execution
+- Calculation engine
+- Formula modules
+- Rule validators
+- BOQ engine
+- Clash checker
+- Export renderer
+
+Layer 5: Agentic Review / Explanation
+- ถามตอบ
+- อธิบายผล
+- วิจารณ์แบบ
+- ชี้ missing fields
+- เสนอ next steps
+
+================================================================================
+4) LLM / RAG ใช้ทำอะไร
+================================================================================
+
+LLM / Agentic RAG ควรใช้สำหรับ:
+
+1. แปลภาษาผู้ใช้ → structured draft
+2. ตรวจว่าผู้ใช้ยังให้ข้อมูลอะไรไม่ครบ
+3. ช่วยเติม default จาก template พร้อมระบุว่าเป็น assumption
+4. ถามตอบเรื่องมาตรฐาน/หลักการ
+5. อธิบายผลคำนวณจาก code เป็นภาษาคน
+6. ตรวจ review แบบ checklist
+7. สรุป report
+8. ช่วย map text ยาวแบบ Mozart-style เข้า HouseSpec
+9. อ่าน context เล็กน้อยจาก knowledge docs
+
+LLM / RAG ไม่ควรใช้เป็น authority สำหรับ:
+
+1. คำนวณสายไฟ
+2. คำนวณคาน/เสา/ฐานราก
+3. คำนวณท่อ/บ่อบำบัด/ปั๊ม
+4. สร้าง BOQ final
+5. ตรวจมาตรฐาน final
+6. สร้าง IFC/DXF final แบบไม่มี schema guard
+7. generate ค่า engineering โดยไม่มี formula trace
+
+มาตรฐานหลักควรอยู่ใน:
+
+- code
+- rule config
+- YAML/JSON standard profile
+- deterministic validator
+- golden tests
+- regression tests
+
+================================================================================
+5) UI Concept ที่เลือก
+================================================================================
+
+UI ไม่ควรเป็น:
+- Chat อย่างเดียว
+- Form ยาว 100 ช่อง
+- Popup ถามทีละเรื่องไม่จบ
+- Wizard แข็ง ๆ 20 หน้า
+- Prompt editor ยาวแบบเอกสารราชการ
+
+UI ที่เหมาะสม:
+
+Smart Brief
+→ Draft Compiler
+→ Model Board
+→ Schedule Tables
+→ Inspector Panel
+→ Missing Queue
+→ Calculation Results
+→ Export
+
+คำสำคัญ:
+
+One-shot feeling, not one-shot input
+
+ผู้ใช้ควรรู้สึกว่า:
+“พิมพ์สั้น ๆ ครั้งเดียว ระบบจัดบ้านให้แล้ว”
+
+แต่เบื้องหลังต้องเป็น structured data ที่แก้ได้เป็นห้อง เป็นระบบ เป็น schedule
+
+================================================================================
+6) UI 5 Steps จากภาพตัวอย่าง
+================================================================================
+
+ภาพตัวอย่างมี 5 step:
+
+1. Brief
+2. ตารางห้อง
+3. ระบบบ้าน
+4. ข้อมูลที่ยังขาด
+5. คำนวณผลลัพธ์
+
+-------------------------------------------------------------------------------
+STEP 1: Brief
+-------------------------------------------------------------------------------
+
+หน้าที่:
+รับโจทย์สั้นที่สุดจากผู้ใช้
+
+ตัวอย่าง:
+“บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ครัวหนัก งบ 2.5 ล้าน”
+
+ข้อมูลที่ระบบดึงจาก brief:
+
+- จำนวนชั้น
+- จำนวนห้องนอน
+- จำนวนห้องน้ำ
+- ประเภทครัว
+- งบประมาณ
+- ความต้องการพิเศษ เช่น solar, EV, ที่จอดรถ, สวน
+- สไตล์ถ้ามี
+- จังหวัด/พื้นที่ถ้ามี
+
+Output:
+Draft HouseSpec
+
+ตัวอย่าง:
+{
+  "floors": 2,
+  "bedrooms": 3,
+  "bathrooms": 2,
+  "kitchen_type": "heavy",
+  "budget_thb": 2500000,
+  "assumptions": [
+    "ระบบไฟ 1 เฟส 230V",
+    "ถังน้ำวางพื้น",
+    "ห้องน้ำมาตรฐาน",
+    "โครงสร้าง RC residential"
+  ]
+}
+
+UI ที่ควรมี:
+- input box
+- ปุ่ม “สร้างแบบร่าง”
+- template quick chips เช่น:
+  - บ้านชั้นเดียว
+  - บ้าน 2 ชั้น
+  - ครัวหนัก
+  - มีโซลาร์
+  - มี EV
+  - มีที่จอดรถ
+
+-------------------------------------------------------------------------------
+STEP 2: ตารางห้อง
+-------------------------------------------------------------------------------
+
+หน้าที่:
+แปลง brief ให้กลายเป็น Room Schedule ซึ่งเป็นแกนหลักของ BIM Spec
+
+ตารางควรมี:
+
+- ชั้น
+- ห้อง
+- พื้นที่
+- Template
+- สถานะ
+
+ตัวอย่าง:
+
+ชั้น | ห้อง | พื้นที่ | Template | สถานะ
+1 | ห้องนั่งเล่น | 30 ตร.ม. | living | OK
+1 | ห้องครัว | 15 ตร.ม. | heavy_kitchen | เตือน
+1 | ห้องน้ำ | 4 ตร.ม. | bathroom | OK
+2 | ห้องนอนใหญ่ | 18 ตร.ม. | bedroom | OK
+2 | ห้องน้ำ | 5 ตร.ม. | bathroom | OK
+
+เมื่อกดเลือกห้อง:
+เปิด Inspector Panel ด้านขวา
+
+ตัวอย่าง Inspector: ห้องน้ำ ชั้น 1
+
+อุปกรณ์:
+- โถส้วม
+- อ่างล้างหน้า
+- ฝักบัว
+- ท่อระบายน้ำพื้น
+- เครื่องทำน้ำอุ่น 3500W
+
+ระบบที่ระบบสร้างให้อัตโนมัติ:
+- ท่อน้ำดี
+- ท่อน้ำทิ้ง
+- ท่อส้วม
+- ท่ออากาศ
+- วงจรเครื่องทำน้ำอุ่น
+
+จุดสำคัญ:
+ผู้ใช้ไม่ต้องเลือก “ท่อ 2-3 ท่อ”
+ผู้ใช้เลือก fixture เป็นภาษาคน
+ระบบ generate pipe/network ให้เอง
+
+-------------------------------------------------------------------------------
+STEP 3: ระบบบ้าน
+-------------------------------------------------------------------------------
+
+หน้าที่:
+แสดงระบบทั้งหมดที่ถูกสร้างจากห้อง
+
+ควรมี Discipline Cards:
+
+- Electrical
+- Sanitary
+- Civil
+- Solar
+- BOQ
+- Warnings
+
+Electrical Card:
+
+Summary:
+- ระบบไฟ: 1 เฟส 230V
+- สายดิน: TT / TN-S / pending
+- โหลดรวม: xx kW
+- วงจรย่อย: xx circuits
+- RCD/RCBO: xx จุด
+- สถานะ: เช่น ขาดระยะสายเมน
+
+Detail สำหรับ Engineer:
+- Load Schedule
+- Circuit Schedule
+- Breaker sizing
+- Wire sizing
+- Conduit sizing
+- Voltage drop
+- RCD/RCBO requirement
+- Main/Sub panel
+- SLD preview
+- Calculation trace
+
+Sanitary Card:
+
+Summary:
+- ห้องน้ำ: 2
+- ครัว: 1
+- จุดใช้น้ำนอกบ้าน: 1
+- ถังน้ำ: แนะนำ 1000–1500L
+- ปั๊มน้ำ: pending
+- บ่อบำบัด: แนะนำ 1600–2000L
+
+Detail:
+- Fixture Schedule
+- WSFU
+- DFU
+- Cold water pipe
+- Hot water pipe
+- Waste pipe
+- Soil pipe
+- Vent pipe
+- Pump sizing
+- Tank sizing
+- Septic sizing
+- Grease trap
+
+Civil Card:
+
+Summary:
+- โครงสร้าง: RC residential
+- จำนวนชั้น: 2
+- พื้นที่ใช้สอยรวม: xx ตร.ม.
+- พื้น/คาน/เสา: preliminary
+- ฐานราก: ต้องระบุ soil bearing
+- จุดเสี่ยง: ถังน้ำ / solar / ช่องเปิดท่อ
+
+Detail:
+- Load per room/zone
+- Dead load
+- Live load
+- Wall load
+- Slab preliminary
+- Beam preliminary
+- Column load path
+- Footing preliminary
+- Opening check
+- Roof load
+
+Civil flow:
+Room/Zone
+→ Slab
+→ Beam
+→ Column
+→ Footing
+
+Solar Card:
+
+Summary:
+- Solar: ไม่มี / เผื่ออนาคต / ติดตั้งจริง
+- Target: x kWp
+- Panel count: x แผง
+- Roof area: ผ่าน / ไม่พอ
+- Inverter: x kW
+- Impact: เพิ่มโหลดหลังคา + เพิ่มวงจรไฟฟ้า
+
+Detail:
+- Daily energy estimate
+- PV size
+- Panel count
+- Roof fit check
+- Inverter sizing
+- String sizing
+- AC/DC protection
+- Roof structural load
+- Solar BOQ
+
+-------------------------------------------------------------------------------
+STEP 4: ข้อมูลที่ยังขาด / Missing Queue
+-------------------------------------------------------------------------------
+
+หน้าที่:
+ถามเฉพาะข้อมูลที่ระบบต้องใช้จริง ไม่ใช่เปิด form 100 ช่อง
+
+ตัวอย่างในภาพ:
+- ระยะมิเตอร์ถึงตู้เมน
+- ตำแหน่งถังน้ำ
+- จำนวนผู้อยู่อาศัย
+- ค่า soil bearing
+
+แบ่งประเภท missing:
+
+Critical:
+- ต้องมี ไม่งั้นคำนวณ final ไม่ได้
+- เช่น:
+  - ระยะมิเตอร์ถึงตู้เมน
+  - จำนวนผู้อยู่อาศัย
+  - ตำแหน่งถังน้ำ
+  - soil bearing
+  - พื้นที่ใช้สอยรวม / ขนาดห้อง
+
+Recommended:
+- ไม่มีได้ แต่ผลจะเป็น preliminary
+- เช่น:
+  - ระยะสายย่อย
+  - ระยะท่อประมาณ
+  - ประเภทวัสดุผนัง
+  - ชนิดหลังคา
+  - ตำแหน่ง MDB
+
+Optional:
+- ไม่มีไม่เป็นไร ใช้ default
+- เช่น:
+  - ยี่ห้อวัสดุ
+  - สี/สไตล์
+  - fixture brand
+  - ราคา supplier เฉพาะราย
+
+แต่ละ missing item ควรมี action:
+
+- ใช้ค่าแนะนำ
+- กรอกเอง
+- ถาม AI ว่าคืออะไร
+
+ตัวอย่าง:
+ค่า soil bearing
+- ใช้ค่าแนะนำ: conservative default
+- กรอกเอง: ___ kN/m²
+- ถาม AI: soil bearing คืออะไร?
+
+-------------------------------------------------------------------------------
+STEP 5: คำนวณผลลัพธ์ / Result Dashboard
+-------------------------------------------------------------------------------
+
+หน้าที่:
+แสดงผลหลัง run calculation pipeline
+
+ไม่ควรเริ่มจาก report ยาว
+ควรเริ่มจาก summary ก่อน แล้ว drill-down ได้
+
+ผลลัพธ์หลัก:
+
+1. Budget Estimate
+2. BOQ
+3. Electrical Result
+4. Sanitary Result
+5. Civil Result
+6. Solar Result
+7. Warnings / Issues
+8. Export
+
+Budget Result:
+- งบประมาณเบื้องต้น: 2.4–2.7 ล้านบาท
+- แยกหมวด:
+  - โครงสร้าง
+  - สถาปัตย์
+  - ไฟฟ้า
+  - สุขาภิบาล
+  - Solar ถ้ามี
+
+BOQ Result:
+- BOQ รวม: xxx รายการ
+- หมวด:
+  - งานโครงสร้าง
+  - งานสถาปัตย์
+  - งานไฟฟ้า
+  - งานสุขาภิบาล
+  - งาน Solar
+
+ทุก BOQ item ต้อง trace ได้:
+ตัวอย่าง:
+PVC pipe 50mm = 18m
+Source:
+- Bathroom 1F waste branch: 5m
+- Bathroom 2F waste branch: 6m
+- Kitchen waste branch: 4m
+- allowance: 3m
+
+Electrical Result:
+- โหลดรวม: xx kW
+- วงจรย่อย: xx circuits
+- Main breaker: xx A
+- RCD/RCBO: xx จุด
+- Voltage drop: ผ่าน / เตือน
+- SLD: generated
+
+Sanitary Result:
+- ถังน้ำ: 1500L
+- ปั๊มน้ำ: xxx W / x HP
+- บ่อบำบัด: 1600–2000L
+- ท่อหลัก: xx mm
+- Vent: required
+- Grease trap: xx L
+
+Civil Result:
+- Slab: preliminary OK
+- Beam: preliminary OK / warning
+- Column: preliminary OK
+- Footing: preliminary, pending soil confirmation
+- Special load:
+  - water tank
+  - solar panel
+
+Export:
+- PDF Summary
+- BOQ Excel
+- DXF / AutoCAD
+- SLD
+- Calculation Report
+- IFC ภายหลัง
+
+================================================================================
+7) UI Layout ที่ควรใช้
+================================================================================
+
+Layout หลัก:
+
+Left Sidebar:
+- Project
+- Rooms
+- Electrical
+- Sanitary
+- Civil
+- Solar
+- BOQ
+- Issues
+- Export
+
+Top:
+- Title
+- Step progress 1–5
+
+Center:
+- Brief card
+- Room Schedule
+- Summary cards
+- Missing Queue
+- Result/Board ตามเมนู
+
+Right:
+- Inspector Panel ของ item ที่เลือก
+
+Bottom หรือ dedicated area:
+- Calculation log
+- Validation summary
+- Design run status
+
+แนวคิด:
+
+- ไม่โชว์รายละเอียดทุกอย่างในหน้าเดียว
+- ใช้ schedule table เป็นแกน
+- ใช้ inspector สำหรับรายละเอียด
+- ใช้ missing queue เพื่อถามสิ่งที่ขาด
+- ใช้ issues board เพื่อรวม warning
+- ใช้ result dashboard หลังคำนวณ
+
+ไม่ควรใช้ popup เป็น main flow
+Popup ใช้เฉพาะ quick edit:
+- แก้ขนาดห้อง
+- เพิ่ม fixture
+- เปลี่ยนวัสดุ
+- เปลี่ยนจำนวนก๊อกน้ำ
+- ยืนยัน assumption
+
+ข้อมูลเยอะควรใช้ side drawer / inspector panel ไม่ใช่ popup
+
+================================================================================
+8) Input Modes
+================================================================================
+
+ควรมี 4 input modes:
+
+1. Smart Brief
+   - ผู้ใช้พิมพ์สั้น
+   - ใช้เริ่มงานเร็ว
+
+2. Advanced Spec Import
+   - paste prompt ยาวแบบ Mozart
+   - ใช้โดย engineer ที่มีข้อมูลอยู่แล้ว
+   - ต้อง parse → preview → confirm
+   - ห้าม paste แล้ว calculate blind
+
+3. Schedule Editor
+   - engineer แก้ตารางโดยตรง
+   - เหมือน Excel/BOQ style
+
+4. Drawing/Room Builder
+   - แก้พื้นที่/ห้อง/ผัง
+   - อนาคต sync กับ 2D/3D หรือ AutoCAD
+
+================================================================================
+9) Data Detail Strategy
+================================================================================
+
+ข้อมูลควรเยอะ “ในระบบ”
+แต่ไม่ควรเยอะ “บนหน้าจอเดียว”
+
+แบ่งระดับข้อมูล:
+
+Level 0: One-shot Brief
+- ข้อความสั้น
+- ใช้สร้าง draft
+
+Level 1: Project Summary
+- บ้านกี่ชั้น
+- ห้องกี่ห้อง
+- พื้นที่รวม
+- งบ
+- status/warnings
+
+Level 2: Discipline Cards
+- Electrical
+- Sanitary
+- Civil
+- Solar
+- BOQ
+
+Level 3: Engineer Detail
+- ตารางโหลด
+- pipe schedule
+- beam/slab schedule
+- circuit schedule
+- voltage drop
+- rules
+- overrides
+
+Level 4: Calculation Trace / Audit
+- input
+- formula
+- output
+- rule
+- warnings
+- source field
+
+ทุก field ควรมี source:
+- user_input
+- default_template
+- calculated
+- imported_prompt
+- engineer_override
+
+ตัวอย่าง:
+{
+  "field": "ceiling_height_m",
+  "value": 2.6,
+  "source": "default_template",
+  "confidence": "medium",
+  "needs_confirmation": true
+}
+
+================================================================================
+10) Core Data Model
+================================================================================
+
+HouseSpec:
+
+type HouseSpec = {
+  project: ProjectInfo
+  site: SiteInfo
+  floors: FloorSpec[]
+  rooms: RoomSpec[]
+  architectural: ArchitecturalSpec
+  structural: StructuralSpec
+  electrical: ElectricalSpec
+  sanitary: SanitarySpec
+  solar?: SolarSpec
+  materials: MaterialSpec[]
+  assumptions: Assumption[]
+  missingInputs: MissingInput[]
+  validationIssues: ValidationIssue[]
+}
+
+RoomSpec:
+
+type RoomSpec = {
+  id: string
+  floor: number
+  roomType:
+    | "bathroom"
+    | "kitchen"
+    | "bedroom"
+    | "living"
+    | "laundry"
+    | "garage"
+    | "front_yard"
+    | "garden"
+    | "utility"
+  areaSqm: number
+  widthM?: number
+  lengthM?: number
+  occupants?: number
+  fixtures: FixtureSpec[]
+  electricalLoads: ElectricalLoadSpec[]
+  structuralLoads: StructuralLoadSpec[]
+  plumbingNodes: PlumbingNodeSpec[]
+}
+
+FixtureSpec:
+
+type FixtureSpec = {
+  id: string
+  roomId: string
+  type:
+    | "wc"
+    | "lavatory"
+    | "shower"
+    | "floor_drain"
+    | "kitchen_sink"
+    | "washing_machine"
+    | "hose_bibb"
+    | "water_heater"
+  qty: number
+  requiresColdWater: boolean
+  requiresHotWater: boolean
+  requiresDrain: boolean
+  requiresSoilPipe: boolean
+  requiresVent: boolean
+}
+
+RoomCalcResult:
+
+type RoomCalcResult = {
+  roomId: string
+  waterSupply: {
+    wsfu: number
+    peakFlowLpm: number
+  }
+  drainage: {
+    dfu: number
+    soilDfu: number
+    wasteDfu: number
+    ventRequired: boolean
+  }
+  electrical: {
+    loadWatts: number
+    dedicatedCircuits: string[]
+  }
+  structural: {
+    deadLoadKn: number
+    liveLoadKn: number
+    specialLoads: StructuralLoadSpec[]
+  }
+  boqItems: BOQItem[]
+  warnings: ValidationIssue[]
+}
+
+================================================================================
+11) Calculation Core: หลักการใหญ่
+================================================================================
+
+เห็นด้วยกับแนวคิด:
+
+คำนวณเป็นห้อง/โซนก่อน
+แล้วค่อย aggregate เป็น floor/house/system
+
+ไม่ควรคำนวณทั้งหลังเป็นก้อนเดียว
+
+Pipeline:
+
+Room
+→ Fixture / Load / Element
+→ Room Demand
+→ Floor Aggregation
+→ System Network Graph
+→ Main Equipment Sizing
+→ BOQ + DrawingSpec + Warnings
+
+สำหรับ MEP:
+เห็นด้วย 100% ว่าต้องคำนวณแบบ room/zone-first
+
+สำหรับ Civil:
+เห็นด้วยบางส่วน
+ต้องเริ่มจาก room/zone แต่จบที่ structural load path:
+Room
+→ Slab
+→ Beam
+→ Column
+→ Footing
+
+================================================================================
+12) Sanitary / Plumbing Logic
+================================================================================
+
+ห้องน้ำมาตรฐาน:
+
+Bathroom:
+- WC x1
+- Lavatory x1
+- Shower x1
+- Floor Drain x1
+- Water Heater optional x1
+
+ระบบท่อที่ควรสร้าง:
+- Cold water branch
+- Hot water branch optional
+- Waste branch
+- Soil branch
+- Vent branch
+
+Bathroom logic:
+- WC → soil pipe + vent
+- Lavatory → waste + cold water + optional hot water
+- Shower → waste + cold water + hot water
+- Floor drain → waste
+- Water heater → electrical load + cold/hot water
+
+Kitchen:
+
+Kitchen:
+- Kitchen sink x1
+- Grease trap x1
+- Floor drain optional
+- Washing machine optional
+
+Heavy Kitchen:
+- Double sink optional
+- Grease trap larger
+- Floor drain x1
+- Dishwasher optional
+- Washing machine optional
+
+Outdoor / Front Yard:
+- Hose bibb count
+- Drain inlet optional
+- Rainwater inlet optional
+
+Sanitary formulas / logic MVP:
+
+Water Supply:
+- Daily demand:
+  Q_day = persons × 200 L/day
+  หรือ 300 L/day ถ้ามีสวน
+- WSFU รวมจาก fixture
+- Peak flow:
+  Hunter approximation หรือ simplified
+- Pipe sizing:
+  Hazen-Williams
+- Velocity check:
+  0.6–2.4 m/s
+- Head loss:
+  hf = 10.67 × L × Q^1.852 / (C^1.852 × d^4.87)
+- Pump head:
+  H_total = H_static + H_friction + H_residual
+- Pump power:
+  P = ρgQH / η
+
+Drainage:
+- DFU ต่อ fixture
+- Pipe size from DFU table
+- Slope:
+  - ท่อ < 3 นิ้ว ใช้ 2%
+  - ท่อ 3–6 นิ้ว ใช้ 1%
+- Flow capacity:
+  Manning
+- Fill depth:
+  branch ประมาณครึ่งท่อ
+- Vent sizing:
+  based on DFU + developed length
+- Septic:
+  V = 1.5 × Q_day × t + N × S × T
+- Grease trap:
+  based on kitchen type / sink flow
+
+================================================================================
+13) Plumbing Network Graph
+================================================================================
+
+ท่อไม่ควรเป็น list ธรรมดา
+ควรเป็น graph:
+
+Fixture Node
+→ Room Branch
+→ Floor Branch
+→ Vertical Riser / Stack
+→ Main Drain / Main Supply
+→ Tank / Pump / Septic / Municipal
+
+ตัวอย่าง:
+
+{
+  "nodes": [
+    {"id": "BATH1.WC", "type": "fixture", "fixture": "wc"},
+    {"id": "BATH1.SOIL_BRANCH", "type": "pipe_node"},
+    {"id": "STACK.SOIL.1", "type": "vertical_stack"},
+    {"id": "SEPTIC.INLET", "type": "equipment"}
+  ],
+  "edges": [
+    {
+      "from": "BATH1.WC",
+      "to": "BATH1.SOIL_BRANCH",
+      "system": "soil",
+      "dfu": 2,
+      "min_dia_mm": 80,
+      "slope": 0.01
+    }
+  ]
+}
+
+Aggregation:
+- รวม upstream DFU
+- รวม upstream WSFU
+- เลือก diameter
+- เลือก slope
+- สร้าง BOQ จาก pipe length + fittings
+
+================================================================================
+14) Civil / Structural Logic
+================================================================================
+
+Civil MVP formulas / modules:
+
+1. Load Assembler
+- Dead load
+- Live load
+- Wall load
+- Roof load
+- Water tank load
+- Solar load
+- MEP allowance
+
+2. Slab Preliminary
+- one-way / two-way
+- thickness
+- bending moment
+- deflection warning
+
+3. Beam Preliminary
+- tributary area
+- slab load
+- wall load
+- moment
+- shear
+- preliminary rebar / warning
+
+4. Column Preliminary
+- beam reactions above
+- self weight
+- special loads
+- axial load
+
+5. Footing Preliminary
+- required_area = service_load / allowable_soil_bearing
+- one-way shear
+- punching shear
+- flexure warning
+
+6. Opening Check
+- pipe/slab opening
+- opening near column
+- sleeve through beam
+
+7. Roof Load Check
+- roof material
+- solar load
+- water tank load
+
+Civil load path:
+
+Room area
+→ Slab panel load
+→ Beam tributary load
+→ Column axial load
+→ Footing load
+→ Soil bearing
+
+================================================================================
+15) Solar Logic
+================================================================================
+
+Solar ต้องดึงข้อมูลจาก 4 แหล่ง:
+
+1. Electrical load profile
+2. Roof geometry
+3. Structural roof capacity
+4. Main panel / grid connection
+
+Solar MVP formulas / logic:
+
+Daily energy:
+daily_energy_kwh = sum(load_watts × hours_per_day) / 1000
+
+PV size:
+target_pv_kwp = daily_energy_kwh / peak_sun_hours
+
+Panel count:
+panel_count = ceil(target_pv_kwp × 1000 / panel_watt)
+
+Roof area check:
+required_area = panel_count × panel_area × spacing_factor
+available_area = roof_plane_area × usable_ratio
+
+Inverter sizing:
+inverter_kw ≈ pv_kwp / dc_ac_ratio
+dc_ac_ratio = 1.1–1.3
+
+String sizing:
+string_voc = panels_in_series × panel_voc × temp_correction
+string_vmp = panels_in_series × panel_vmp
+string_current = panel_isc × parallel_strings
+
+Checks:
+- string_voc < inverter_max_dc_voltage
+- string_vmp within mppt_range
+- current < inverter_max_input_current
+
+Electrical protection:
+- DC cable size
+- AC cable size
+- DC disconnect
+- AC breaker
+- SPD DC/AC
+- grounding/bonding
+- inverter circuit
+- bidirectional meter if grid-tie
+
+Structural load:
+solar_dead_load =
+panel_count × panel_weight
++ mounting_rail_weight
++ ballast_weight_if_any
+
+แล้วส่งเข้า structural engine เป็น roof load เพิ่ม
+
+================================================================================
+16) Cross-discipline Integration
+================================================================================
+
+Dependency graph:
+
+Architecture
+→ rooms
+→ walls/openings/roof
+→ room areas
+
+Rooms
+→ sanitary fixtures
+→ electrical loads
+→ live load class
+
+Sanitary
+→ pipe routes
+→ openings/sleeves
+→ water tank/septic/pump
+
+Solar
+→ roof load
+→ electrical inverter circuit
+→ panel layout
+
+Civil
+→ structure capacity
+→ beam/slab conflicts
+→ footing/foundation
+
+BOQ
+← all calculated quantities
+
+ตัวอย่าง:
+
+ห้องน้ำชั้น 2:
+Bathroom 2F
+→ WC + shower + lavatory
+→ DFU/WSFU
+→ pipe route drops through slab
+→ slab opening required
+→ structural checks opening near beam/column
+→ BOQ pipe + fittings + fixtures
+
+ถังน้ำบนดาดฟ้า:
+Water tank
+→ sanitary tank sizing
+→ pump sizing
+→ structural roof/slab load
+→ electrical pump load
+→ BOQ tank + pump + pipe + cable
+
+Solar:
+Solar panels
+→ roof area
+→ structural roof load
+→ inverter circuit
+→ electrical SLD
+→ BOQ panel + inverter + cable + breaker
+
+================================================================================
+17) Calculation Pipeline
+================================================================================
+
+Pseudo pipeline:
+
+class ScaffoldCalculationPipeline:
+    def run(self, house_spec):
+        arch = ArchitecturalResolver().resolve(house_spec)
+
+        room_results = []
+        for room in arch.rooms:
+            room_results.append(RoomCalculator().calculate(room))
+
+        sanitary_network = SanitaryNetworkBuilder().build(room_results, arch)
+        sanitary_result = SanitaryCalculator().calculate(sanitary_network)
+
+        electrical_result = ElectricalCalculator().calculate(room_results, sanitary_result)
+
+        solar_result = SolarCalculator().calculate(
+            roof=arch.roof,
+            electrical=electricity_profile(electrical_result),
+            constraints=house_spec.solar
+        )
+
+        structural_loads = StructuralLoadAssembler().from_sources(
+            arch=arch,
+            rooms=room_results,
+            sanitary=sanitary_result,
+            solar=solar_result
+        )
+
+        structural_result = StructuralCalculator().calculate(structural_loads)
+
+        clashes = ClashChecker().check(
+            arch=arch,
+            sanitary=sanitary_result,
+            electrical=electrical_result,
+            structural=structural_result,
+            solar=solar_result
+        )
+
+        boq = BOQAssembler().assemble(
+            room_results,
+            sanitary_result,
+            electrical_result,
+            solar_result,
+            structural_result
+        )
+
+        return DesignRunResult(...)
+
+================================================================================
+18) Module Breakdown
+================================================================================
+
+/backend
+  /standards
+    th_residential_2026.yaml
+    electrical_rules.yaml
+    sanitary_rules.yaml
+    structural_rules.yaml
+
+  /contracts
+    house_spec.py
+    room_spec.py
+    fixture_spec.py
+    drawing_spec.py
+    calc_result.py
+
+  /room
+    room_template_resolver.py
+    fixture_generator.py
+    room_calculator.py
+
+  /sanitary
+    water_supply.py
+    drainage.py
+    vent.py
+    pump.py
+    tank.py
+    septic.py
+    grease_trap.py
+    sanitary_network.py
+
+  /civil
+    load_assembler.py
+    slab.py
+    beam.py
+    column.py
+    footing.py
+    roof.py
+    opening_check.py
+
+  /solar
+    pv_sizing.py
+    inverter_sizing.py
+    string_sizing.py
+    solar_electrical.py
+    solar_structural.py
+
+  /electrical
+    load_calculator.py
+    circuit_grouper.py
+    breaker_selector.py
+    wire_sizer.py
+    conduit_sizer.py
+    voltage_drop.py
+    compliance_checker.py
+    panel_schedule.py
+    sld_generator.py
+
+  /coordination
+    clash_checker.py
+    sleeve_checker.py
+    shaft_checker.py
+    boq_assembler.py
+
+  /rag
+    qa_agent.py
+    explanation_agent.py
+    missing_spec_agent.py
+    review_agent.py
+
+================================================================================
+19) Formula Plugin Registry
+================================================================================
+
+สูตรควรเป็น plugin:
+
+แต่ละ calculator ควรมี:
+
+- validate_input()
+- calculate()
+- sanity_check()
+- explain()
+
+ตัวอย่าง pattern:
+
+class BaseCalculator:
+    name: str
+    required_fields: list[str]
+
+    def validate_input(self, data):
+        ...
+
+    def calculate(self, data):
+        ...
+
+    def sanity_check(self, result):
+        ...
+
+    def execute(self, data):
+        self.validate_input(data)
+        result = self.calculate(data)
+        self.sanity_check(result)
+        return result
+
+เหตุผล:
+- test ง่าย
+- debug ง่าย
+- เพิ่มสูตรง่าย
+- ทำ golden tests ได้
+- ห้าม LLM ทำ math
+
+================================================================================
+20) DB Decision
+================================================================================
+
+Supabase:
+- ครบจบสุด
+- Postgres
+- Auth
+- Storage
+- Realtime
+- Edge Functions
+- pgvector
+- dashboard
+
+แต่ถ้าใช้งานจริงคือ:
+- CRUD
+- Postgres
+- JSONB
+- pgvector เล็ก ๆ
+- chat history
+- price catalog
+- project result history
+
+Neon ใช้แทน Supabase ได้
+
+Neon:
+- Serverless Postgres
+- รัน SQL ได้
+- pgvector ได้
+- เหมาะกับ backend-controlled architecture
+- ไม่ใช่ Auth/Storage platform
+
+ต้องมี service ประกบ:
+- Auth: FastAPI login / Better Auth / Auth.js / Clerk
+- File Storage: R2 / S3 / MinIO
+- Backend: FastAPI / Go Gateway
+
+Neon 0.5GB พอไหม:
+- พอสำหรับ MVP ถ้าไม่เก็บไฟล์ binary
+- catalog/project/BOQ/calc result เบามาก
+- embedding + vector index เป็นตัวที่ต้องระวัง
+- ถ้า knowledge docs ไม่เยอะ และไม่ได้ OCR หนัก 0.5GB น่าจะพอ
+
+ควรเก็บใน Neon:
+- users
+- projects
+- house_specs
+- rooms
+- loads
+- catalog_items
+- price_books
+- price_book_items
+- design_runs
+- calc_results
+- boq_items
+- document_chunks
+- embeddings เล็กน้อย
+- validation_results
+- project_files metadata
+
+ไม่ควรเก็บใน Neon:
+- raw PDF
+- image
+- DXF
+- IFC
+- render
+- Excel/PDF binary
+- log ยาวไม่จำกัด
+
+================================================================================
+21) DB Schema Concept
+================================================================================
+
+users:
+- id
+- email
+- password_hash
+- display_name
+- created_at
+
+projects:
+- id
+- user_id
+- name
+- spec_json
+- status
+- created_at
+- updated_at
+
+chat_messages:
+- id
+- project_id
+- role
+- content
+- metadata
+- created_at
+
+project_specs:
+- id
+- project_id
+- version
+- spec_json
+- source_message_id
+- created_at
+
+design_runs:
+- id
+- project_id
+- spec_version
+- status
+- result_json
+- warnings
+- created_at
+
+catalog_items:
+- id
+- code
+- kind
+- name
+- unit
+- specs
+- is_active
+- created_at
+
+price_books:
+- id
+- code
+- name
+- effective_from
+- effective_to
+- is_locked
+- created_at
+
+price_book_items:
+- id
+- price_book_id
+- catalog_item_id
+- unit_price_thb
+- source
+- notes
+
+boq_items:
+- id
+- project_id
+- catalog_item_id
+- price_book_id
+- description
+- quantity
+- unit
+- unit_price_thb
+- total_price_thb
+- price_snapshot
+- source
+
+standard_profiles:
+- id
+- code
+- name
+- version
+- discipline
+- rules
+- is_active
+
+validation_results:
+- id
+- project_id
+- discipline
+- rule_code
+- severity
+- status
+- message
+- input_snapshot
+- created_at
+
+document_chunks:
+- id
+- source_id
+- chunk_hash
+- chunk_text
+- embedding
+- metadata
+- created_at
+
+project_files:
+- id
+- project_id
+- file_name
+- file_type
+- storage_path
+- size_bytes
+- metadata
+- created_at
+
+================================================================================
+22) Price / Catalog Policy
+================================================================================
+
+ห้าม delete/overwrite ราคากลางแบบเงียบ ๆ
+
+ควรใช้ Versioned Price Book
+
+catalog_items:
+- รายการวัสดุ/อุปกรณ์กลาง
+
+price_books:
+- ชุดราคากลาง เช่น TH-CONTRACTOR-2026-Q2
+
+price_book_items:
+- ราคาของ item ใน price book นั้น
+
+project_boq_items:
+- BOQ ที่ snapshot ราคาตอนคำนวณไว้
+
+เหตุผล:
+- project เก่าไม่พังเมื่อราคาใหม่เปลี่ยน
+- ตรวจย้อนหลังได้
+- ผู้รับเหมาเห็นราคามาจาก price book เวอร์ชันไหน
+- audit ง่าย
+
+BOQ ต้อง snapshot ราคา:
+{
+  "catalog_code": "CABLE-THW-2.5-MM2",
+  "price_book": "TH-CONTRACTOR-2026-Q2",
+  "unit_price_thb": 8.5,
+  "source": "ราคากลางผู้รับเหมา",
+  "locked_at": "2026-05-01"
+}
+
+================================================================================
+23) Auth / File Storage
+================================================================================
+
+Auth = ระบบล็อกอินและสิทธิ์ผู้ใช้
+
+Authentication:
+- คนนี้คือใคร
+- email/password
+- Google/GitHub login
+- JWT
+
+Authorization:
+- คนนี้ทำอะไรได้
+- เห็น project ตัวเองได้ไหม
+- แก้ project คนอื่นได้ไหม
+
+FastAPI Auth + Neon ใช้ได้สำหรับ MVP
+
+ทุก query ต้องเช็ค user_id:
+SELECT * FROM projects
+WHERE id = :project_id AND user_id = :user_id
+
+File Storage = ที่เก็บไฟล์จริง
+
+ไฟล์ที่ควรเก็บนอก DB:
+- PDF
+- รูป
+- DXF
+- IFC
+- Excel
+- render
+- uploaded docs
+
+DB เก็บแค่ metadata + storage_path
+
+================================================================================
+24) Backend Language / Architecture
+================================================================================
+
+MVP:
+- Python + FastAPI
+
+เหตุผล:
+- ทำเร็ว
+- AI/RAG ง่าย
+- สูตรคำนวณง่าย
+- testing ง่าย
+- export PDF/Excel/DXF ง่าย
+- เหมาะกับ SCAFFOLD ที่ยังต้อง iterate สูตรและ schema
+
+Target Architecture:
+- Go Gateway + Python Workers
+
+Go Gateway ใช้เมื่อ:
+- user หลายคน
+- chat streaming
+- upload/download ไฟล์เยอะ
+- AutoCAD plugin เรียก API ถี่
+- rate limit/auth/timeout/job dispatch ต้องชัด
+
+Python Workers:
+- AI/RAG Worker
+- Calculation Worker
+- Export Worker
+- DrawingSpec Worker
+
+Rust:
+- ยังไม่ควรเป็น backend หลัก
+- ใช้เฉพาะ hot path ในอนาคต
+- เช่น geometry boolean, clash detection, IFC transform, spatial indexing, DXF parsing หนัก
+
+C#:
+- ควรใช้สำหรับ AutoCAD Plugin
+- เป็นภาษาที่ practical สำหรับ AutoCAD .NET API
+
+TypeScript:
+- Frontend / Next.js
+- schema/form validation
+- dashboard
+
+Architecture Phase:
+
+Phase 1:
+Next.js + FastAPI + Python + Neon
+
+Phase 2:
+เพิ่ม background job
+
+Phase 3:
+เพิ่ม Go Gateway
+
+Phase 4:
+แยก Python Workers
+
+Phase 5:
+เพิ่ม Rust Geometry Kernel เฉพาะถ้า profile แล้วช้าจริง
+
+Phase 6:
+AutoCAD C# Plugin
+
+================================================================================
+25) AutoCAD Plugin Decision
+================================================================================
+
+ควรทำ AutoCAD Plugin ได้ และน่าสนใจสำหรับ product จริง
+
+แต่:
+AutoCAD Plugin ไม่ควรเป็นสมองหลัก
+
+Architecture ที่ถูก:
+
+SCAFFOLD Backend
+= คำนวณ / validate / generate DrawingSpec / BOQ / result
+
+AutoCAD Plugin
+= login / เลือก project / ดึง DrawingSpec / วาด 2D-3D / sync object กลับ
+
+CAD Adapter:
+- C#/.NET AutoCAD Plugin
+- แปลง DrawingSpec → AutoCAD objects
+
+Export fallback:
+- DXF
+- AutoLISP
+
+Flow:
+1. User เปิด AutoCAD
+2. โหลด SCAFFOLD Plugin
+3. Login / ใส่ API key
+4. เลือก project
+5. Plugin ดึง HouseSpec / DrawingSpec จาก backend
+6. Plugin วาด:
+   - walls
+   - doors/windows
+   - electrical symbols
+   - sanitary pipes
+   - structural grid
+   - annotations
+7. User แก้ใน AutoCAD
+8. Plugin sync กลับ backend เฉพาะข้อมูลที่ parse ได้
+
+สำคัญ:
+AutoCAD object ควรมี tag:
+- scaffold_id
+- scaffold_type
+- project_id
+- spec_version
+
+เพื่อ sync กลับ backend ได้
+
+================================================================================
+26) DrawingSpec / Intermediate Drawing Language
+================================================================================
+
+อย่าให้ backend สั่ง AutoCAD ตรง ๆ
+ให้ backend สร้าง DrawingSpec กลาง
+
+ตัวอย่าง:
+
+{
+  "type": "wall",
+  "id": "W-001",
+  "floor": 1,
+  "start": [0, 0],
+  "end": [4000, 0],
+  "thickness_mm": 100,
+  "material": "QCON_BLOCK",
+  "layer": "A-WALL"
+}
+
+DrawingSpec สามารถแปลงไปได้หลายทาง:
+- AutoCAD object
+- DXF
+- Web 2D
+- 3D viewer
+- IFC ในอนาคต
+
+นี่สำคัญกว่าการเลือกภาษา เพราะทำให้ระบบไม่ผูกกับ AutoCAD อย่างเดียว
+
+================================================================================
+27) Roadmap
+================================================================================
+
+Milestone 1: Contract First
+- HouseSpec
+- RoomSpec
+- FixtureSpec
+- DrawingSpec
+- BOQSpec
+- ValidationResult
+- DesignRun
+- PriceBook
+
+Milestone 2: Python FastAPI MVP
+- API ใช้ได้
+- Auth เบื้องต้น
+- Project CRUD
+- Brief parser
+- Room schedule
+- Missing queue
+- Formula engine เบื้องต้น
+- BOQ snapshot
+- Save history
+
+Milestone 3: Calculation Engine
+- Electrical
+- Sanitary
+- Civil preliminary
+- Solar preliminary
+- Validation results
+- Calculation trace
+
+Milestone 4: UI Spec Builder
+- Smart Brief
+- Model Board
+- Room Schedule
+- Inspector
+- Discipline Cards
+- Missing Queue
+- Result Dashboard
+
+Milestone 5: Export
+- PDF Summary
+- BOQ Excel
+- DXF
+- SLD
+- Calculation report
+
+Milestone 6: AutoCAD Plugin MVP
+- C# plugin
+- login/API key
+- open project
+- draw plan
+- draw electrical
+- draw sanitary
+- tag objects
+
+Milestone 7: Go Gateway
+- auth/routing
+- streaming
+- rate limit
+- job dispatch
+- upload/download
+
+Milestone 8: 3D / IFC
+- Three.js preview
+- IFC export
+- geometry kernel if needed
+
+Milestone 9: Rust Hot Path
+- เฉพาะเมื่อ profile แล้วช้าจริง
+
+================================================================================
+28) MVP Scope
+================================================================================
+
+SCAFFOLD v0.1 ควรมี:
+
+1. Smart Brief input
+2. Parsed Preview
+3. Room Schedule table
+4. Room Inspector
+5. Missing Queue
+6. Discipline Summary Cards
+7. Calculate button
+8. Result Dashboard
+9. Basic BOQ
+10. Basic Electrical
+11. Basic Sanitary
+12. Basic Civil preliminary
+13. Basic Solar future/install toggle
+14. Save project/history
+15. Export JSON/PDF/Excel เบื้องต้น
+
+ยังไม่ต้องมี:
+- 3D สวย
+- full IFC
+- full AutoCAD round-trip
+- full autonomous agent
+- OCR production
+- heavy RAG
+- Rust kernel
+- Go gateway วันแรก
+
+================================================================================
+29) UI Components MVP
+================================================================================
+
+1. SmartBriefInput
+2. DraftSummaryCard
+3. AssumptionList
+4. MissingInfoQuestions
+5. RoomBoard / RoomSchedule
+6. RoomCard
+7. RoomInspector
+8. SystemCard
+9. BudgetSummary
+10. WarningPanel / IssueBoard
+11. GenerateButton
+12. ResultDashboard
+13. BOQSummary
+14. ExportPanel
+
+Pro Components:
+1. BOQTable
+2. CalculationTrace
+3. DrawingPreview
+4. AutoCADExportPanel
+5. EngineerOverridePanel
+6. VersionCompare
+7. PipeNetworkView
+8. ElectricalCircuitView
+9. StructuralLoadPathView
+
+================================================================================
+30) Issue Board
+================================================================================
+
+ควรแยก issue เป็น:
+
+Critical:
+- ยังไม่รู้ระยะ main feeder → คำนวณ VD final ไม่ได้
+- ยังไม่รู้ soil bearing → footing sizing เป็น preliminary
+- ยังไม่รู้จำนวนผู้อยู่อาศัย → tank/septic sizing ยังไม่ final
+
+Warning:
+- ถังน้ำบนดาดฟ้าต้องส่ง load เข้า civil
+- Solar future ต้องเผื่อ roof load และ spare breaker
+- Bathroom 2F มี pipe drop ต้อง check slab opening
+- ครัวหนักควรแยกวงจร
+
+Info:
+- ห้องน้ำมี RCBO แล้ว
+- ครัว heavy kitchen ถูกแยกวงจรแล้ว
+- ระบบใช้ค่า default ceiling height 2.60m
+
+================================================================================
+31) Assumption Ledger
+================================================================================
+
+ทุกค่าที่ระบบเดา ต้องแสดงเป็น assumption
+
+ตัวอย่าง:
+
+Assumptions:
+- ceiling_height_m = 2.60m
+  source = residential_default
+  confidence = medium
+  action = edit/confirm
+
+- bathroom_fixture_set = standard
+  source = template
+  confidence = high
+
+- pipe_material = PVC
+  source = default
+  confidence = medium
+
+- electrical_system = 1P 230V
+  source = prompt
+  confidence = high
+
+หลัก:
+ระบบเดาได้ แต่ห้ามเดาเงียบ ๆ
+
+================================================================================
+32) Chat History / CoT Policy
+================================================================================
+
+สามารถเก็บ chat history ได้ แต่ห้ามเก็บ private chain-of-thought จริงของ LLM
+
+ควรเก็บ:
+- raw user/assistant messages
+- extraction trace
+- parser decision
+- selected defaults
+- missing fields
+- validation warnings
+- calculation breakdown
+- source references
+
+ไม่ควรเก็บ:
+- private hidden reasoning
+- raw chain-of-thought
+- scratchpad ยาว ๆ
+
+ตัวอย่างที่ควรเก็บ:
+{
+  "parser_trace": {
+    "detected_floors": 2,
+    "detected_bedrooms": 3,
+    "detected_kitchen_type": "heavy",
+    "missing": ["bathroom_count", "land_area"],
+    "defaults_applied": [
+      {
+        "field": "ceiling_height_m",
+        "value": 2.6,
+        "source": "residential_default"
+      }
+    ]
+  }
+}
+
+================================================================================
+33) Key Product Rule
+================================================================================
+
+1. Prompt เป็นแค่ทางเข้า
+2. HouseSpec เป็น source of truth
+3. Formula engine เป็นคนคำนวณ
+4. Validator เป็นคนตัดสินมาตรฐาน
+5. Agent/RAG เป็นคนอธิบายและช่วยตรวจ
+6. DrawingSpec เป็นสัญญากลางระหว่าง backend/web/AutoCAD/export
+7. BOQ ต้อง trace กลับไปหา room/system/source ได้
+8. Price ต้อง versioned และ snapshot ตอน generate project
+9. UI ต้องเริ่มง่าย แต่ engineer drill-down ได้ลึก
+10. ห้ามให้ LLM เป็น final authority
+
+================================================================================
+34) Final Recommended Architecture
+================================================================================
+
+MVP:
+
+Next.js UI
+→ FastAPI Backend
+→ Python Calculation / AI / Export
+→ Neon Postgres + pgvector
+→ R2/S3 file storage
+
+Future:
+
+Next.js UI / AutoCAD C# Plugin
+→ Go Gateway
+→ Python Workers
+   - AI Worker
+   - Calculation Worker
+   - Export Worker
+   - DrawingSpec Worker
+→ Neon Postgres
+→ R2/S3
+→ Rust Geometry Kernel เฉพาะ hot path
+
+AutoCAD path:
+
+SCAFFOLD Backend
+→ DrawingSpec
+→ C# AutoCAD Plugin
+→ AutoCAD objects with scaffold_id
+→ optional sync back
+
+================================================================================
+35) Final One-liner
+================================================================================
+
+SCAFFOLD ควรเป็นระบบที่ให้ผู้ใช้พิมพ์โจทย์บ้านสั้น ๆ แล้ว compile เป็น HouseSpec แบบ structured จากนั้น engineer ตรวจผ่านตารางห้อง / schedule / inspector / missing queue ก่อนให้ calculation engine คำนวณและส่งออก BOQ, report, SLD, DXF/AutoCAD โดยมี Agentic RAG เป็นผู้ช่วยอธิบายและ review ไม่ใช่ผู้ตัดสินตัวเลขหรือมาตรฐาน
+
+================================================================================
+END OF DOCUMENT
+================================================================================

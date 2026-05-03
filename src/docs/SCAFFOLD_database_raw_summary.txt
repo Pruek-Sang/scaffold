@@ -1,0 +1,1338 @@
+SCAFFOLD — DATABASE RAW SUMMARY / DB IDEATION LOG
+เวอร์ชัน: รวบรวมเฉพาะส่วน Database จากบทสนทนา
+วัตถุประสงค์: ใช้เอาออกไปตีไอเดียต่อ, ออก ERD, ทำ migration, หรือส่งให้ AI/dev ช่วยแตก schema ต่อ
+ภาษา: ไทย
+
+================================================================================
+0) ภาพรวมโจทย์ DB
+================================================================================
+
+SCAFFOLD เป็นระบบ House Builder / BIM / Calculation / AI Chat / Export / Audit
+ดังนั้น DB ไม่ใช่แค่เก็บข้อมูลบ้าน แต่ต้องรองรับ:
+
+1. Admin system
+2. Auth / JWT session / security
+3. Multi-conversation เหมือน New Chat
+4. Chat history
+5. Project history
+6. HouseSpec versioning
+7. Room-first BIM data
+8. Discipline-separated runtime data
+   - Electrical
+   - Sanitary / Plumbing
+   - Civil / Structural
+   - Solar
+9. Calculation result history
+10. Validation / audit correctness
+11. BOQ trace
+12. Price book / catalog versioning
+13. Drawing objects for 2D / AutoCAD / DXF / AutoLISP / Python script
+14. Exports
+15. Document chunks / light RAG
+16. Admin audit log
+17. Liability/legal defense layer
+18. Future payment support
+
+คำถามหลัก:
+DB ควรออกแบบยังไงให้ “ไม่ต้องรื้อฐาน” แม้จะขยายระบบต่อไป
+
+ข้อสรุปใหญ่:
+DB ต้องเป็น Project + Conversation + Spec Version + Design Run + Audit-first architecture
+
+
+================================================================================
+1) หลักคิดสำคัญ
+================================================================================
+
+DB ต้องไม่เอาทุกอย่างไปยัดเป็น JSON blob เดียว
+และไม่ควร normalize จนแตกละเอียดเกินจำเป็น
+
+ควรใช้ Hybrid Schema:
+
+1. Reference / Catalog / Template
+   - ใช้ polymorphic JSONB ได้
+   - เหมาะกับ component specs ที่ซับซ้อน
+
+2. Runtime BIM Data
+   - ต้อง relational
+   - แยกตาม room และ discipline
+   - ห้ามปนไฟฟ้า/โยธา/ประปาใน table เดียวแบบมั่ว
+
+3. Results / BOQ / Drawing / Export
+   - ใช้ shared tables ได้
+   - แต่ต้องมี discipline + source_table + source_id เพื่อ trace กลับได้
+
+4. Audit / Legal
+   - append-only
+   - ห้ามลบหรือเขียนทับโดยไม่มี log
+
+5. Chat
+   - เก็บ conversation/messages ได้
+   - แต่ chat ไม่ใช่ source of truth
+   - source of truth คือ project_specs / HouseSpec version
+
+หลักที่ล็อกไว้:
+
+- Project เป็น root entity
+- Room เป็นแกนของ BIM
+- ProjectSpec เป็น source of truth
+- Message ไม่ใช่ source of truth
+- Calculation result ห้าม overwrite
+- ทุกการ calculate = design_run ใหม่
+- BOQ ต้อง snapshot ราคา
+- Standard/rule version ต้อง snapshot ตอน run
+- Audit log ต้อง append-only
+- Admin action ต้อง trace
+- Refresh token/session ต้อง revoke ได้
+- Drawing object ต้อง trace กลับไปหา source runtime object ได้
+
+
+================================================================================
+2) บทเรียนจาก Project เก่า / Seed ตัวอย่าง
+================================================================================
+
+มีการดูตัวอย่างจาก 2 project:
+
+2.1 Project ที่มี catalog แบบ Mozart/Amadeus-style
+
+Pattern:
+catalog table ใช้:
+- kind
+- name/code
+- description
+- version
+- is_active
+- data JSONB
+- meta JSONB
+
+seed component ซับซ้อน เช่น:
+- motor
+- VFD
+- UPS
+
+ตัวอย่าง component หนึ่งมีข้อมูลลึกมาก:
+- component info
+- electrical_specs
+- mechanical_specs
+- protection_requirements
+- starting_methods
+- cable_sizing
+- grounding
+- applications
+
+บทเรียน:
+Reference catalog เหมาะกับ JSONB มาก
+ถ้า normalize spec component ทุก field จะพังเร็ว
+ดังนั้น catalog ของ SCAFFOLD ควรทำแบบ polymorphic JSONB
+
+แต่ catalog ไม่ควรใช้แทน runtime BIM data
+
+
+2.2 Sigma-Alpha-style Industry Engineer DB
+
+Project อื่นเป็นระบบ Industry Engineer:
+- CPK
+- OEE
+- COQ
+- graphs
+- RAG จาก excel/pdf/md
+
+Pattern ที่ดี:
+- organizations
+- equipment
+- production_runs
+- defect_records
+- spc_measurements
+- maintenance_logs
+- dmaic_projects
+- coq_records
+- financial_data
+- seed idempotent
+- constraints
+- verification queries
+- user/org link
+- trigger auto user provisioning
+
+บทเรียนที่เอามาใช้:
+SCAFFOLD ควรแยก:
+- master data
+- fact/runtime records
+- metric/result records
+- audit/verification
+- seed idempotent
+- unique constraints
+- verification queries หลัง migration/seed
+
+
+================================================================================
+3) Hardcode vs DB
+================================================================================
+
+สูตรคำนวณจริง:
+- ควรอยู่ใน code
+- ไม่ควรอยู่ DB
+- เพราะต้อง test, version control, debug ได้
+
+Rule logic:
+- ควรอยู่ใน code
+- เช่น check_voltage_drop(), check_pipe_slope(), check_footing_area()
+
+Rule parameter / threshold:
+- เก็บใน DB หรือ YAML seed แล้วเข้า DB
+- เช่น voltage drop limit, default pipe slope, standard profile version
+
+Catalog:
+- ควรอยู่ DB
+- เพราะต้อง active/inactive, version, price, search
+
+Price:
+- ต้องอยู่ DB
+- ใช้ price_books และ price_book_items
+- ห้าม overwrite เงียบ ๆ
+
+Room template / fixture template:
+- seed จาก file ได้
+- แต่ควรอยู่ DB เพื่อให้ admin แก้/เพิ่มได้ภายหลัง
+
+Standard profile:
+- rule logic อยู่ code
+- profile/threshold/version อยู่ DB
+
+Legal disclaimer:
+- อยู่ DB
+- ต้องเก็บ user acceptance
+
+Audit result:
+- อยู่ DB
+
+สรุป:
+Formula = Code
+Reference / templates / catalog / price / standard profile = DB
+Runtime / result / audit / export = DB
+
+
+================================================================================
+4) Data Pollution Problem
+================================================================================
+
+ปัญหาที่ต้องกัน:
+ถ้าทำ table กว้าง ๆ แล้วไฟฟ้า โยธา ประปา solar ปนกัน จะ data pollution
+
+ห้ามทำแบบนี้:
+
+project_items
+- id
+- project_id
+- type
+- data_json
+
+แล้วเอาทุกอย่างยัด:
+- electrical_load
+- pipe
+- beam
+- wall
+- solar_panel
+- fixture
+- BOQ source
+
+แบบนี้เริ่มเร็ว แต่จะพังตอน:
+- BOQ trace
+- validation
+- AutoCAD export
+- issue board
+- calculation diff
+- engineer inspector
+- audit/legal
+
+แนวที่ถูก:
+
+Layer 1: BIM Core
+- floors
+- rooms
+- room_elements
+
+Layer 2: Discipline Runtime
+- electrical_loads
+- electrical_circuits
+- plumbing_fixtures
+- plumbing_segments
+- structural_elements
+- solar_components
+
+Layer 3: Results / Trace
+- design_runs
+- calc_results
+- validation_results
+- boq_items
+- quantity_traces
+- drawing_objects
+- exports
+
+Rule:
+Discipline input แยก table
+Result รวมได้ แต่ต้องมี discipline + source_table + source_id
+BOQ รวมได้ แต่ต้องมี discipline + source_table + source_id
+Drawing รวมได้ แต่ต้องมี discipline + source_table + source_id
+
+
+================================================================================
+5) Final MVP Table Groups
+================================================================================
+
+MVP จริงจังประมาณ 43 tables
+
+A. Auth / Admin / Security
+1. users
+2. auth_sessions
+3. roles
+4. user_roles
+5. admin_audit_logs
+6. security_events
+7. user_consents
+
+B. Project / Multi-conversation / History
+8. projects
+9. project_members
+10. conversations
+11. messages
+12. message_attachments
+
+C. BIM Core
+13. floors
+14. rooms
+15. room_elements
+16. project_specs
+17. assumptions
+18. missing_inputs
+
+D. Discipline Runtime Data
+19. electrical_loads
+20. electrical_circuits
+21. electrical_circuit_loads
+22. plumbing_fixtures
+23. plumbing_segments
+24. structural_elements
+25. solar_components
+
+E. Run / Results / Validation
+26. design_runs
+27. calc_results
+28. design_artifacts
+29. standard_profiles
+30. validation_rules
+31. validation_results
+
+F. Catalog / Price / BOQ
+32. catalog_entries
+33. price_books
+34. price_book_items
+35. boq_items
+36. quantity_traces
+
+G. Drawing / Export / Files / RAG
+37. drawing_layers
+38. drawing_objects
+39. project_files
+40. exports
+41. document_chunks
+
+H. Legal / Audit
+42. audit_events
+43. liability_events
+
+
+================================================================================
+6) ERD Concept
+================================================================================
+
+USERS
+  ├─ AUTH_SESSIONS
+  ├─ USER_ROLES
+  ├─ ADMIN_AUDIT_LOGS
+  └─ USER_CONSENTS
+
+PROJECTS
+  ├─ PROJECT_MEMBERS
+  ├─ CONVERSATIONS
+  │   └─ MESSAGES
+  │       └─ MESSAGE_ATTACHMENTS
+  ├─ FLOORS
+  │   └─ ROOMS
+  │       ├─ ROOM_ELEMENTS
+  │       ├─ ELECTRICAL_LOADS
+  │       └─ PLUMBING_FIXTURES
+  ├─ ELECTRICAL_CIRCUITS
+  │   └─ ELECTRICAL_CIRCUIT_LOADS
+  ├─ PLUMBING_SEGMENTS
+  ├─ STRUCTURAL_ELEMENTS
+  ├─ SOLAR_COMPONENTS
+  ├─ PROJECT_SPECS
+  │   └─ DESIGN_RUNS
+  │       ├─ CALC_RESULTS
+  │       ├─ DESIGN_ARTIFACTS
+  │       ├─ VALIDATION_RESULTS
+  │       ├─ BOQ_ITEMS
+  │       │   └─ QUANTITY_TRACES
+  │       ├─ DRAWING_OBJECTS
+  │       └─ EXPORTS
+  ├─ PROJECT_FILES
+  │   └─ DOCUMENT_CHUNKS
+  ├─ AUDIT_EVENTS
+  └─ LIABILITY_EVENTS
+
+CATALOG_ENTRIES
+  ├─ PRICE_BOOK_ITEMS
+  ├─ referenced by runtime objects
+  └─ referenced by BOQ
+
+PRICE_BOOKS
+  └─ PRICE_BOOK_ITEMS
+      └─ BOQ price snapshots
+
+STANDARD_PROFILES
+  └─ VALIDATION_RULES
+      └─ VALIDATION_RESULTS
+
+
+================================================================================
+7) Key Table Details แบบย่อ
+================================================================================
+
+users:
+- id UUID PK
+- email unique
+- password_hash
+- display_name
+- status
+- created_at
+- updated_at
+- last_login_at
+
+auth_sessions:
+- id
+- user_id
+- refresh_token_hash
+- user_agent
+- ip_address
+- expires_at
+- revoked_at
+- created_at
+
+projects:
+- id
+- owner_user_id
+- name
+- project_type
+- status
+- location_json
+- current_spec_version
+- created_at
+- updated_at
+- archived_at
+
+conversations:
+- id
+- project_id
+- user_id
+- title
+- mode
+- status
+- created_at
+- updated_at
+- archived_at
+
+messages:
+- id
+- conversation_id
+- project_id
+- role
+- content
+- content_json
+- model
+- token_usage
+- created_at
+
+floors:
+- id
+- project_id
+- floor_no
+- name
+- elevation_m
+- height_m
+- area_sqm
+- metadata
+- created_at
+
+rooms:
+- id
+- project_id
+- floor_id
+- room_code
+- name
+- room_type
+- area_sqm
+- width_m
+- length_m
+- template_code
+- geometry_json
+- status
+- metadata
+- created_at
+- updated_at
+
+room_elements:
+- id
+- project_id
+- room_id
+- element_type
+- element_code
+- geometry_json
+- properties_json
+- catalog_entry_id
+- created_at
+
+project_specs:
+- id
+- project_id
+- version
+- spec_json
+- source_type
+- source_message_id
+- created_by
+- created_at
+
+assumptions:
+- id
+- project_id
+- spec_id
+- field_path
+- value_json
+- source
+- confidence
+- status
+- created_at
+
+missing_inputs:
+- id
+- project_id
+- spec_id
+- field_path
+- label
+- severity
+- suggested_value
+- status
+- resolved_value
+- resolved_by
+- resolved_at
+- created_at
+
+electrical_loads:
+- id
+- project_id
+- room_id
+- catalog_entry_id
+- load_code
+- load_type
+- name
+- quantity
+- power_w
+- voltage_v
+- phase
+- power_factor
+- is_dedicated
+- requires_rcd
+- source
+- metadata
+- created_at
+
+electrical_circuits:
+- id
+- project_id
+- design_run_id
+- circuit_code
+- circuit_type
+- total_power_w
+- breaker_a
+- wire_size_mm2
+- conduit_size_mm
+- route_length_m
+- voltage_drop_pct
+- rcd_type
+- result_json
+- created_at
+
+electrical_circuit_loads:
+- circuit_id
+- load_id
+
+plumbing_fixtures:
+- id
+- project_id
+- room_id
+- catalog_entry_id
+- fixture_code
+- fixture_type
+- name
+- quantity
+- wsfu
+- dfu
+- requires_cold_water
+- requires_hot_water
+- requires_waste
+- requires_soil
+- requires_vent
+- source
+- metadata
+- created_at
+
+plumbing_segments:
+- id
+- project_id
+- design_run_id
+- segment_code
+- system_type
+- from_node
+- to_node
+- room_id
+- floor_id
+- length_m
+- diameter_mm
+- slope
+- total_wsfu
+- total_dfu
+- catalog_entry_id
+- geometry_json
+- result_json
+- created_at
+
+structural_elements:
+- id
+- project_id
+- design_run_id
+- element_code
+- element_type
+- floor_id
+- room_id
+- geometry_json
+- load_input_json
+- result_json
+- material_json
+- status
+- created_at
+
+solar_components:
+- id
+- project_id
+- design_run_id
+- component_code
+- component_type
+- room_id
+- roof_zone_id
+- catalog_entry_id
+- quantity
+- electrical_json
+- structural_json
+- geometry_json
+- result_json
+- created_at
+
+design_runs:
+- id
+- project_id
+- spec_id
+- spec_version
+- standard_profile_id
+- price_book_id
+- status
+- input_snapshot
+- result_summary
+- started_at
+- finished_at
+- created_by
+- created_at
+
+calc_results:
+- id
+- design_run_id
+- project_id
+- discipline
+- calculator_name
+- source_table
+- source_id
+- room_id
+- floor_id
+- input_data
+- output_data
+- warnings
+- created_at
+
+design_artifacts:
+- id
+- design_run_id
+- project_id
+- artifact_type
+- artifact_json
+- created_at
+
+standard_profiles:
+- id
+- code
+- name
+- version
+- country
+- rules_json
+- is_active
+- created_at
+
+validation_rules:
+- id
+- standard_profile_id
+- rule_code
+- discipline
+- severity_default
+- description
+- rule_config
+- is_active
+- created_at
+
+validation_results:
+- id
+- design_run_id
+- project_id
+- validation_rule_id
+- rule_code
+- discipline
+- severity
+- status
+- message
+- input_snapshot
+- output_snapshot
+- source_table
+- source_id
+- created_at
+
+catalog_entries:
+- id
+- kind
+- code
+- name
+- description
+- version
+- is_active
+- data JSONB
+- meta JSONB
+- created_at
+- updated_at
+
+price_books:
+- id
+- code
+- name
+- effective_from
+- effective_to
+- is_locked
+- created_by
+- created_at
+
+price_book_items:
+- id
+- price_book_id
+- catalog_entry_id
+- unit_price_thb
+- source
+- notes
+- created_at
+
+boq_items:
+- id
+- design_run_id
+- project_id
+- catalog_entry_id
+- price_book_id
+- discipline
+- section
+- description
+- quantity
+- unit
+- unit_price_thb
+- total_price_thb
+- source_table
+- source_id
+- source_ref
+- price_snapshot
+- created_at
+
+quantity_traces:
+- id
+- boq_item_id
+- source_type
+- source_id
+- room_id
+- formula_name
+- quantity
+- trace_json
+- created_at
+
+drawing_layers:
+- id
+- project_id
+- layer_code
+- discipline
+- name
+- color
+- line_type
+- line_weight
+- metadata
+- created_at
+
+drawing_objects:
+- id
+- project_id
+- design_run_id
+- object_code
+- object_type
+- discipline
+- source_table
+- source_id
+- floor_id
+- room_id
+- layer_id
+- geometry_json
+- style_json
+- properties_json
+- autocad_handle
+- created_at
+
+project_files:
+- id
+- project_id
+- uploaded_by
+- file_name
+- file_type
+- storage_path
+- size_bytes
+- checksum
+- metadata
+- created_at
+
+exports:
+- id
+- design_run_id
+- project_id
+- export_type
+- status
+- file_id
+- generated_by
+- metadata
+- created_at
+
+document_chunks:
+- id
+- project_id
+- file_id
+- source_type
+- title
+- chunk_text
+- tags
+- embedding vector
+- meta
+- created_at
+
+audit_events:
+- id
+- project_id
+- actor_user_id
+- event_type
+- entity_type
+- entity_id
+- before_json
+- after_json
+- metadata
+- ip_address
+- user_agent
+- created_at
+
+liability_events:
+- id
+- project_id
+- design_run_id
+- user_id
+- event_type
+- disclaimer_version
+- content_snapshot
+- accepted_at
+- ip_address
+- user_agent
+- created_at
+
+
+================================================================================
+8) DB Functions ที่ควรมี
+================================================================================
+
+DB functions/triggers ควรช่วยเรื่อง:
+- version
+- audit
+- snapshot
+- access
+- search
+- trigger
+- lightweight utility
+
+ไม่ควรเอาสูตรวิศวกรรมหนัก ๆ ไปใส่ DB
+
+1. set_updated_at()
+- update updated_at ทุกครั้งที่ row ถูกแก้
+
+2. create_default_conversation_for_project()
+- สร้าง Main Design conversation เมื่อสร้าง project
+
+3. next_project_spec_version(project_id)
+- คืน version ถัดไปของ project_specs
+
+4. create_project_spec_snapshot()
+- สร้าง HouseSpec version ใหม่จาก current state
+
+5. create_design_run()
+- สร้าง design_run พร้อม input_snapshot
+- status = queued
+
+6. finalize_design_run()
+- update status, finished_at, result_summary
+
+7. snapshot_boq_price()
+- copy ราคาจาก price_book ลง price_snapshot
+
+8. log_audit_event()
+- append-only project audit
+
+9. log_admin_action()
+- admin action log
+
+10. record_liability_event()
+- disclaimer/warning/export legal evidence
+
+11. match_document_chunks()
+- pgvector search
+
+12. validate_project_access()
+- เช็ค user มีสิทธิ์เข้าถึง project หรือไม่
+
+
+================================================================================
+9) Backend Functions / Services
+================================================================================
+
+พวกนี้ควรอยู่ backend ไม่ใช่ DB
+
+AuthService:
+- register
+- login
+- refresh_token
+- logout
+- revoke_session
+- get_current_user
+
+ProjectService:
+- create_project
+- get_project
+- archive_project
+- add_project_member
+- check_project_access
+
+ConversationService:
+- create_conversation
+- append_message
+- list_messages
+- summarize_conversation
+
+SpecCompiler:
+- parse_brief_to_draft_spec
+- parse_advanced_prompt
+- build_house_spec
+- detect_missing_inputs
+- apply_assumptions
+- create_spec_version
+
+RoomTemplateEngine:
+- generate_rooms_from_brief
+- apply_room_template
+- generate_bathroom_fixtures
+- generate_heavy_kitchen
+- generate_front_yard_nodes
+
+CalculationPipeline:
+- run_design_calculation
+- calculate_room_results
+- calculate_sanitary
+- calculate_electrical
+- calculate_civil
+- calculate_solar
+- assemble_boq
+- generate_validation_results
+- generate_drawing_objects
+
+ElectricalCalculator:
+- load_calculation
+- circuit_grouping
+- breaker_sizing
+- wire_sizing
+- conduit_sizing
+- voltage_drop
+- rcd_requirement
+- sld_generation
+
+SanitaryCalculator:
+- fixture_units
+- dfu_calculation
+- wsfu_calculation
+- pipe_sizing
+- slope_check
+- tank_sizing
+- pump_sizing
+- septic_sizing
+- grease_trap_sizing
+- vent_check
+
+CivilCalculator:
+- dead_load
+- live_load
+- slab_preliminary
+- beam_preliminary
+- column_load
+- footing_preliminary
+- opening_check
+- roof_load
+- water_tank_load
+- solar_load
+
+SolarCalculator:
+- daily_energy_estimate
+- pv_sizing
+- panel_count
+- roof_fit_check
+- inverter_sizing
+- string_sizing
+- ac_dc_protection
+- solar_structural_load
+
+ValidationEngine:
+- run_standard_profile
+- run_validation_rules
+- generate_warnings
+- classify_severity
+
+BOQEngine:
+- collect_quantities
+- trace_quantity_sources
+- apply_price_book
+- snapshot_prices
+- group_by_discipline
+- export_boq
+
+DrawingEngine:
+- generate_drawing_layers
+- generate_wall_objects
+- generate_pipe_objects
+- generate_electrical_symbols
+- generate_structural_grid
+- generate_sld_objects
+
+ExportService:
+- export_pdf_summary
+- export_boq_excel
+- export_dxf
+- export_autolisp
+- export_python_script
+- export_sld_pdf
+- export_calc_report
+
+RAGService:
+- ingest_document
+- chunk_document
+- embed_chunks
+- match_chunks
+- answer_with_context
+- explain_result
+
+
+================================================================================
+10) Functions ที่ห้ามอยู่ใน DB
+================================================================================
+
+ไม่ควรใส่ใน SQL function:
+- beam design
+- wire sizing เต็มระบบ
+- pipe network sizing เต็มระบบ
+- solar string sizing เต็มระบบ
+- BOQ generation หนัก ๆ
+- DrawingSpec generation ซับซ้อน
+- LLM/RAG orchestration
+
+เหตุผล:
+- test ยาก
+- debug ยาก
+- version control ยาก
+- reuse กับ worker/export/plugin ยาก
+- Python เหมาะกว่า
+
+
+================================================================================
+11) Index Strategy
+================================================================================
+
+Core indexes:
+
+projects:
+- owner_user_id
+- status
+- updated_at
+
+project_members:
+- user_id, project_id
+- project_id, user_id
+
+conversations:
+- project_id, updated_at desc
+
+messages:
+- conversation_id, created_at
+
+floors:
+- project_id, floor_no
+
+rooms:
+- project_id, floor_id
+- project_id, room_type
+- project_id, room_code unique
+
+electrical_loads:
+- project_id, room_id
+- project_id, load_type
+
+electrical_circuits:
+- project_id, design_run_id
+- project_id, circuit_code unique
+
+electrical_circuit_loads:
+- circuit_id
+- load_id
+
+plumbing_fixtures:
+- project_id, room_id
+- project_id, fixture_type
+
+plumbing_segments:
+- project_id, system_type
+- design_run_id
+
+structural_elements:
+- project_id, element_type
+- design_run_id
+
+solar_components:
+- project_id, component_type
+
+project_specs:
+- project_id, version desc
+
+design_runs:
+- project_id, created_at desc
+- spec_id
+
+calc_results:
+- design_run_id, discipline
+- source_table, source_id
+
+validation_results:
+- design_run_id
+- rule_code
+- severity/status
+
+boq_items:
+- design_run_id, discipline
+- source_table, source_id
+
+drawing_objects:
+- design_run_id, discipline
+- source_table, source_id
+- project_id, object_code unique
+
+exports:
+- project_id, design_run_id
+
+audit_events:
+- project_id, created_at desc
+
+admin_audit_logs:
+- actor_user_id, created_at desc
+
+catalog_entries:
+- kind
+- is_active
+- code unique
+
+price_book_items:
+- price_book_id, catalog_entry_id unique
+
+document_chunks:
+- project_id
+- source_type
+- vector index only when enough data
+
+JSONB indexes:
+- อย่าใส่ GIN index ทุก JSONB เพราะกิน storage
+- ใส่เฉพาะ catalog_entries.data/meta ถ้า query จริง
+
+Vector index:
+- ถ้า chunks น้อยกว่า 5k–10k exact search ก่อนก็ได้
+- ค่อยเพิ่ม IVFFlat/HNSW ภายหลัง
+
+
+================================================================================
+12) Export / AutoCAD / AutoLISP Coverage
+================================================================================
+
+ต้องมี:
+- drawing_layers
+- drawing_objects
+- exports
+- project_files
+- design_artifacts
+
+Pipeline:
+rooms + discipline runtime
+→ design_run
+→ calc_results
+→ design_artifacts
+→ drawing_objects
+→ exports
+
+Export types:
+- dxf
+- autolisp
+- python_script
+- autocad_plugin_payload
+- pdf_summary
+- boq_excel
+- sld_pdf
+- calc_report
+- ifc_future
+
+AutoCAD plugin ใช้ drawing_objects:
+- geometry_json
+- layer_id
+- properties_json
+- source_table/source_id
+
+ถ้า AutoCAD แก้กลับมา:
+AutoCAD object scaffold_id
+→ map กลับ drawing_objects.object_code
+→ source_table/source_id
+→ update runtime table
+→ create new project_spec version
+
+
+================================================================================
+13) Legal / Liability Strategy
+================================================================================
+
+ต้องเก็บ:
+
+1. user input
+2. conversation
+3. HouseSpec version
+4. assumptions
+5. missing inputs
+6. standard profile version
+7. calculation input/output
+8. validation warnings
+9. BOQ snapshot
+10. export file version
+11. disclaimer accepted
+12. IP/user agent/time
+13. result status:
+    - preliminary
+    - engineer_review_required
+    - engineer_reviewed
+    - final_by_user
+
+ก่อน export/report ต้อง record:
+- disclaimer_shown
+- disclaimer_accepted
+- preliminary_warning_shown
+- engineer_review_required_shown
+- export_with_warning_generated
+
+
+================================================================================
+14) Seed / Migration / Verification Pattern
+================================================================================
+
+SCAFFOLD seed ควรมี:
+
+- default roles
+- demo admin
+- default standard_profiles
+- validation_rules
+- room_templates
+- fixture_templates
+- catalog_entries
+- demo price_book
+- demo project
+- demo floors/rooms
+- demo loads/fixtures
+- demo design_run
+- demo BOQ
+- demo export metadata
+
+Verification queries:
+- role count
+- catalog count
+- standard profile count
+- room template count
+- price book exists
+- demo project exists
+- demo rooms count
+- demo design_run success
+- demo_boq_items count
+- demo drawing_objects count
+- demo export count
+- admin_audit_logs working
+- auth trigger/session if applicable
+
+
+================================================================================
+15) Final Verdict
+================================================================================
+
+SCAFFOLD DB ควรเป็น:
+
+Room-first + Discipline-separated + Design-run versioned + BOQ/Drawing traceable + Audit/Legal append-only
+
+ไม่ควรเป็น:
+- chat history + JSON blob
+- project_items รวมทุกอย่าง
+- catalog ใช้แทน runtime
+- result overwrite
+- price overwrite
+- export ที่ไม่รู้ว่าอ้างอิง spec/run ไหน
+
+สิ่งที่สำคัญที่สุด:
+
+1. rooms เป็นแกน
+2. discipline runtime tables แยก
+3. project_specs versioned
+4. design_runs immutable
+5. calc_results trace ได้
+6. boq_items trace ได้
+7. drawing_objects trace ได้
+8. exports ผูก design_run
+9. audit/liability append-only
+10. catalog_entries ใช้ JSONB แบบ flexible
+11. DB functions ช่วย version/audit/snapshot/search
+12. engineering formulas อยู่ backend code
+
+================================================================================
+END DATABASE RAW SUMMARY
+================================================================================

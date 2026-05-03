@@ -1,0 +1,71 @@
+# GSD ingest manifest for SCAFFOLD BIM Native source-of-truth bootstrap
+# Scope intentionally limited: BIM Native series + canonical DB/ADR docs only.
+# Generated for /gsd-ingest-docs --mode new.
+
+docs:
+  - path: src/docs/SCAFFOLD_BIM_NATIVE_SOURCE_OF_TRUTH.md
+    type: SPEC
+    precedence: 100
+  - path: src/docs/SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md
+    type: PRD
+    precedence: 90
+  - path: src/docs/SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md
+    type: SPEC
+    precedence: 80
+  - path: src/docs/SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1.md
+    type: SPEC
+    precedence: 80
+  - path: src/docs/SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md
+    type: SPEC
+    precedence: 70
+  - path: src/docs/reference/BIM_DB_RECONCILED.md
+    type: SPEC
+    precedence: 85
+  - path: src/docs/reference/PHASE_B_SQL_DISCUSSION_BRIEF.md
+    type: SPEC
+    precedence: 75
+  - path: src/docs/reference/BIM_DB_RATIONALE.md
+    type: DOC
+    precedence: 50
+  - path: src/docs/adr/ADR-001-primary-db-neon.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-002-project-spec-source-of-truth.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-003-discipline-runtime-tables.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-004-polymorphic-result-trace.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-005-immutable-design-runs.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-006-boq-price-snapshots.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-007-formulas-in-code-profiles-in-db.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-008-append-only-audit-liability.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-009-schema-namespaces.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-010-uuid-strategy.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-011-room-as-primary-bim-unit.md
+    type: ADR
+    precedence: 100
+  - path: src/docs/adr/ADR-012-catalog-polymorphism-jsonb.md
+    type: ADR
+    precedence: 100
+
+excluded:
+  - path: src/docs/SCAFFOLD_BIM_NATIVE_HANDOFF_v2  edit .md
+    reason: duplicate working copy of SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md; do not ingest as source-of-truth
+  - path: src/docs/SCAFFOLD_BIM_NATIVE_HANDOFF.md
+    reason: v1 archive/rationale only; superseded by v2

@@ -1,0 +1,915 @@
+SCAFFOLD — RAW IDEATION LOG / IDEA BREAKDOWN
+เวอร์ชัน: ข้อมูลดิบจากบทสนทนาเพื่อเอาไป “ตีไอเดียให้แตก”
+รูปแบบ: ไม่ใช่ PRD สำเร็จ ไม่ใช่ Architecture Spec ขั้นสุดท้าย แต่เป็น raw thinking board จากสิ่งที่คุยกัน
+ภาษา: ไทย
+
+================================================================================
+0) จุดเริ่มต้นของโจทย์
+================================================================================
+
+โจทย์ตั้งต้น:
+อยากสร้าง “House Building Program/Software” หรือโปรแกรมสร้างบ้าน
+แต่ยังไม่แน่ใจว่าควรทำอะไรบ้าง ฟีเจอร์ควรเป็นอะไร และทำให้ unique/powerful ยังไง
+
+แนวคิดแรก:
+- ไม่ใช่แค่โปรแกรมวาดรูปบ้าน
+- อยากให้เป็นระบบที่ช่วยออกแบบบ้านจริง
+- อาจมี AI ช่วย generate
+- อาจมี 3D
+- อาจมี RAG
+- อาจมี Agent
+- อาจใช้ความรู้จาก Mozart เดิม
+- อาจขยายไปเป็น BIM
+
+บริบทจาก Mozart:
+Mozart เดิมเป็นระบบ AI/RAG สำหรับไฟฟ้า
+ทำงานประมาณ:
+User พิมพ์ภาษาไทย
+→ RAG/Mozart extract
+→ MCP Core คำนวณไฟฟ้า
+→ output load schedule, breaker, wire, BOQ, SLD, AutoLISP
+
+แต่ Mozart มีปัญหา:
+- การพิมพ์ spec ยาวมาก
+- ถ้าผู้ใช้ต้องระบุทุกอย่างเอง จะลำบาก
+- แค่ไฟฟ้าก็เยอะแล้ว
+- ถ้าเป็นบ้านทั้งหลังจะหนักกว่าเดิมมาก
+- การแก้ซ้ำ ๆ ทำให้ doom
+- RAG/LLM ช่วยได้ แต่ถ้าให้มันถือ correctness ทั้งหมดจะเสี่ยง
+
+
+================================================================================
+1) Product Direction แรก: SCAFFOLD ควรเป็นอะไร?
+================================================================================
+
+คำถามหลัก:
+SCAFFOLD ควรเป็นอะไร?
+
+ตัวเลือกที่คุย:
+1. RAG ธรรมดา
+2. Agentic AI
+3. Agentic RAG
+4. Generative AI เต็มตัว
+5. BIM compiler + calculation engine
+6. Hybrid architecture
+
+ข้อสรุปดิบ:
+- RAG ธรรมดาไม่พอ เพราะตอบคำถามได้ แต่ไม่ควรเป็นตัวสร้างบ้านทั้งหลัง
+- Agentic AI เต็มตัวน่ากลัว เพราะ output ไม่ deterministic
+- Generative AI ครบจบเหมาะกับ concept image / report draft แต่ไม่ควรเป็น source of truth
+- Agentic RAG ควรมี แต่ใช้เป็น review / explanation / Q&A layer
+- สูตรคำนวณ มาตรฐาน BOQ และ validation ต้องอยู่ใน code
+- SCAFFOLD ควรเป็นเหมือน compiler:
+  Human intent / prompt / files / wizard
+  → canonical spec
+  → validation
+  → deterministic calculation
+  → export
+
+นิยามที่เริ่มนิ่ง:
+SCAFFOLD = Agentic BIM Spec Compiler + Deterministic Calculation Engine + CAD/Export Adapter
+
+หรืออีกแบบ:
+SCAFFOLD ไม่ใช่ AI ที่ “วาดบ้านเอง”
+แต่เป็นระบบที่ “compile ความต้องการของคนให้เป็น BIM Spec ที่ตรวจสอบได้”
+
+
+================================================================================
+2) ความกังวลเรื่อง Input: Prompt ยาวเกินไป
+================================================================================
+
+ปัญหาที่นายท่านชี้:
+ถ้าจะให้คนพิมพ์เพื่อสร้างบ้านทั้งหลัง มันต้องเป็น spec ยาวกว่า 1 หน้า A4
+แค่ Mozart ไฟฟ้าก็ต้องระบุ:
+- ระบบไฟฟ้า
+- สายดิน
+- สถานที่
+- รายการห้อง
+- โหลดแต่ละห้อง
+- เครื่องใช้ไฟฟ้า
+- เงื่อนไขแยกวงจร
+- RCBO/RCD
+- ขนาดสาย
+- เบรกเกอร์
+- ท่อร้อยสาย
+- voltage drop
+- ระยะมิเตอร์ถึงตู้เมน
+- ระยะสายย่อย
+- safety condition
+- BOQ
+- SLD
+
+พอเป็น BIM จะยิ่งมี:
+- Civil
+- Sanitary
+- Solar
+- Architecture
+- BOQ หลายหมวด
+- Drawing/2D/3D
+- AutoCAD/DXF/IFC
+- validation
+- edge cases
+- clash
+- report
+
+ข้อสรุปดิบ:
+- Long prompt ใช้ได้กับงานไฟฟ้าบางระดับ
+- แต่ไม่ควรเป็น UI หลักของ BIM
+- ควรเก็บ Mozart-style prompt เป็น “Advanced Spec Import”
+- ไม่ใช่ primary workflow
+- ควรมีวิธีใหม่ที่ดีกว่า long prompt
+
+
+================================================================================
+3) UI Direction: One-shot feeling, not one-shot input
+================================================================================
+
+แนวคิดสำคัญ:
+ผู้ใช้ควรรู้สึกว่า one-shot
+แต่ backend ไม่ควรพึ่ง prompt เดียว
+
+One-shot feeling คือ:
+ผู้ใช้พิมพ์สั้น ๆ:
+“บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ครัวหนัก งบ 2.5 ล้าน”
+แล้วระบบสร้าง draft ให้
+
+แต่หลังจากนั้น ไม่ใช่ให้ผู้ใช้พิมพ์ prompt ต่อ
+ต้องแปลงเป็น structured UI:
+- ตารางห้อง
+- ระบบบ้าน
+- missing data
+- inspector
+- result dashboard
+
+แนวคิด UI ที่คุย:
+1. Smart Brief
+2. Draft Summary
+3. Model Board
+4. Room Schedule
+5. Inspector Panel
+6. Missing Queue
+7. Discipline Cards
+8. Result Dashboard
+
+คำที่เริ่มใช้:
+Spec Builder
+Model Board
+Schedule-first BIM UI
+
+ข้อสรุปดิบ:
+- UI ไม่ควรเป็น chat ล้วน
+- UI ไม่ควรเป็น form ยาว
+- UI ไม่ควรเป็น popup ถามไม่จบ
+- UI ควรเริ่มจาก brief แล้วแตกเป็น schedule/table/card
+- Engineer ควรได้ตารางและ inspector
+- User ทั่วไปควรเห็นแค่บ้าน งบ warning และ export
+
+
+================================================================================
+4) UI 5 Steps จากภาพตัวอย่าง
+================================================================================
+
+ภาพที่ generate อธิบาย UI มี 5 step:
+
+1. Brief
+2. ตารางห้อง
+3. ระบบบ้าน
+4. ข้อมูลที่ยังขาด
+5. คำนวณผลลัพธ์
+
+ความหมายของแต่ละ step:
+
+STEP 1: Brief
+- รับโจทย์สั้น
+- เช่น “บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ครัวหนัก งบ 2.5 ล้าน”
+- ระบบ extract floors, bedrooms, bathrooms, kitchen type, budget, special needs
+- output เป็น Draft HouseSpec
+
+STEP 2: ตารางห้อง
+- แสดงห้องที่ระบบสร้าง
+- column เช่น ชั้น, ห้อง, พื้นที่, template, สถานะ
+- ห้องเป็น unit หลักของ BIM
+- ทุกระบบจะ trace กลับมาหาห้องได้
+- กดห้องแล้วเปิด inspector
+
+STEP 3: ระบบบ้าน
+- แสดง Electrical / Sanitary / Civil / Solar / BOQ cards
+- แต่ละ card มี summary
+- กดเข้าไปเห็น detail
+- เช่น electrical เห็น load/circuit/wire/breaker/VD
+- sanitary เห็น fixture/pipe/tank/pump/septic
+- civil เห็น slab/beam/column/footing/load path
+- solar เห็น panel/inverter/roof load/electrical integration
+
+STEP 4: ข้อมูลที่ยังขาด
+- Missing Queue
+- ไม่ถามทุกอย่าง
+- ถามเฉพาะ blocker
+- เช่น ระยะมิเตอร์ถึงตู้เมน, จำนวนผู้อยู่อาศัย, ตำแหน่งถังน้ำ, soil bearing
+- แต่ละ item มี “ใช้ค่าแนะนำ”, “กรอกเอง”, “ถาม AI ว่าคืออะไร”
+
+STEP 5: คำนวณผลลัพธ์
+- result dashboard
+- budget
+- BOQ
+- electrical result
+- sanitary result
+- civil result
+- solar result
+- warnings/issues
+- export PDF/Excel/DXF/AutoCAD/SLD/report
+
+
+================================================================================
+5) ตัวอย่าง Use Case จาก Mozart ที่เอามาเทียบ
+================================================================================
+
+ตัวอย่างไฟฟ้า:
+“ช่วยออกแบบระบบไฟฟ้าสำหรับบ้านพักอาศัย 2 ชั้น ตามมาตรฐานไทย วสท.”
+
+ข้อมูลมี:
+- ระบบไฟฟ้า 1 เฟส 230V
+- ระบบสายดิน TT
+- สถานที่ กรุงเทพฯ
+- ห้องนั่งเล่น 30 ตร.ม.
+- ห้องครัว 15 ตร.ม.
+- ห้องน้ำ 4 ตร.ม.
+- ห้องนอนใหญ่ 18 ตร.ม.
+- ห้องนอนเล็ก 12 ตร.ม.
+- ห้องน้ำ 5 ตร.ม.
+- โหลดแอร์
+- เต้ารับ
+- induction
+- microwave
+- rice cooker
+- refrigerator
+- water heater
+- เงื่อนไขแยกวงจร
+- RCD/RCBO
+- วสท.
+- output สายไฟ เบรกเกอร์ ท่อร้อยสาย โหลดรวม วงจรย่อย
+
+Insight จาก use case นี้:
+- นี่เป็น prompt ระดับกลางถึงสูงสำหรับไฟฟ้า
+- แต่ยังไม่ใช่ระดับสูงสุด เพราะขาด:
+  - ความยาวสายเมน
+  - ความยาวสายย่อย
+  - voltage drop distance
+  - ระยะมิเตอร์ถึงบ้าน
+  - จำนวนไฟ
+  - จำนวนเต้ารับละเอียด
+  - routing
+  - panel location
+- ถ้าเพิ่ม Civil/Sanitary/Solar เข้าไป prompt จะยาวจนใช้งานไม่ได้
+
+ข้อสรุป:
+- แบบเดิมง่ายสำหรับไฟฟ้า
+- แต่ BIM ต้องใช้วิธีอื่น
+- วิธีที่ดีกว่าคือ prompt → structured tables
+
+
+================================================================================
+6) UI สำหรับ Engineer vs User ทั่วไป
+================================================================================
+
+Assumption:
+ถ้าเป็น user ทั่วไป เขาไม่ได้สนสูตร
+เขาสน:
+- บ้านที่จะสร้างเป็นยังไง
+- งบพอไหม
+- มี warning อะไร
+- export ได้ไหม
+
+แต่ถ้า Engineer ใช้:
+ต้องเห็นรายละเอียดมากพอ
+
+แนวคิด:
+UI ควรมีหลาย mode
+
+Easy Mode:
+- brief
+- budget
+- room summary
+- warnings
+- export
+
+Contractor Mode:
+- BOQ
+- ราคากลาง
+- วัสดุ
+- ค่าแรง
+- waste factor
+
+Engineer Mode:
+- load schedule
+- pipe schedule
+- circuit schedule
+- beam/slab preliminary
+- formula trace
+- override
+- validation
+- assumptions
+- missing critical fields
+
+หลัก:
+ข้อมูลละเอียดได้ แต่ต้องไม่โชว์ทั้งหมดในหน้าแรก
+ใช้ progressive disclosure
+
+
+================================================================================
+7) Room-first / Zone-first Calculation
+================================================================================
+
+แนวคิดที่เห็นด้วย:
+ต้องคำนวณเป็นห้อง/โซนก่อน แล้วค่อยรวมเป็นบ้าน
+
+ไม่ควร:
+บ้านทั้งหลัง → คำนวณทุกระบบทีเดียว
+
+ควร:
+Room
+→ Fixture / Load / Element
+→ Room demand
+→ Floor aggregation
+→ System graph
+→ Main equipment sizing
+→ BOQ / DrawingSpec / Warnings
+
+สำหรับ MEP:
+เห็นด้วย 100%
+
+สำหรับ Civil:
+ต้องเริ่มจาก room/zone แต่จบที่ load path:
+Room area
+→ Slab
+→ Beam
+→ Column
+→ Footing
+
+เหตุผล:
+- trace ง่าย
+- debug ง่าย
+- BOQ บอก source ได้
+- engineer รู้ว่าท่อ/สาย/โหลดมาจากห้องไหน
+- clash detection ทำง่ายขึ้น
+
+
+================================================================================
+8) Sanitary / Plumbing Idea ดิบ
+================================================================================
+
+ห้องน้ำควร generate:
+- WC
+- Lavatory
+- Shower
+- Floor drain
+- Water heater optional
+
+ระบบที่สร้าง:
+- Cold water
+- Hot water optional
+- Waste pipe
+- Soil pipe
+- Vent pipe
+
+ไม่ควรให้ user เลือกจำนวนท่อเอง
+ควรให้ user เลือก fixture
+แล้วระบบ generate pipe system
+
+Kitchen:
+- Sink
+- Grease trap
+- Floor drain optional
+- Washing machine optional
+- Dishwasher optional
+- Heavy kitchen preset
+
+Front yard/garden:
+- Hose bibb count
+- Drain inlet count
+- Rainwater inlet count
+
+Sanitary formulas ที่คุย:
+- WSFU
+- DFU
+- Hazen-Williams
+- pipe sizing
+- slope
+- Manning
+- pump head
+- pump power
+- water tank sizing
+- septic sizing
+- grease trap sizing
+- vent sizing
+
+Pipe network ควรเป็น graph:
+Fixture
+→ Room branch
+→ Floor branch
+→ Stack/riser
+→ Main
+→ Tank/pump/septic/municipal
+
+
+================================================================================
+9) Civil Idea ดิบ
+================================================================================
+
+Civil ต้องไม่ใช่แค่ sum ห้อง
+ต้องคิด load path
+
+Modules ที่ควรมี:
+- load assembler
+- slab
+- beam
+- column
+- footing
+- roof
+- opening check
+- water tank load
+- solar load
+
+Loads:
+- dead load
+- live load
+- wall load
+- roof load
+- water tank
+- solar panel
+- MEP allowance
+
+ถังน้ำ:
+- 1L = 1kg
+- tank load ส่งเข้า structural
+- ถ้าวางดาดฟ้า ต้อง warning
+
+Solar:
+- ส่ง roof load เข้า civil
+
+Pipe openings:
+- ห้องน้ำชั้น 2 ต้องมี pipe drop
+- อาจต้อง check slab opening / beam sleeve
+
+
+================================================================================
+10) Solar Idea ดิบ
+================================================================================
+
+Solar ต้องผูก 4 ระบบ:
+1. Electrical load profile
+2. Roof geometry
+3. Structural capacity
+4. Main panel/grid connection
+
+Solar MVP:
+- daily energy estimate
+- target kWp
+- panel count
+- roof area check
+- inverter sizing
+- string sizing
+- AC/DC protection
+- grounding
+- SPD
+- DC disconnect
+- bidirectional meter
+- roof structural load
+- BOQ solar
+
+Solar future mode:
+- ยังไม่ติดจริง
+- แต่ต้องเผื่อ:
+  - roof load
+  - spare breaker
+  - conduit route
+  - inverter location
+  - structural warning
+
+
+================================================================================
+11) Cross-discipline Cases ที่คุย
+================================================================================
+
+ตัวอย่างที่ต้องมีใน issue board:
+- ท่อชนคาน
+- slab opening ใกล้เสา
+- ceiling void ไม่พอ
+- water tank บน roof
+- electrical room
+- septic setback
+- trench coordination
+- floor-to-floor height
+- pump vibration
+- MEP shaft
+- solar roof load
+- EV charger load
+- bathroom pipe drop
+- kitchen grease trap
+
+แนวคิด:
+Agent/RAG ช่วยอธิบายได้
+แต่ deterministic checker ต้องเป็นคน flag issue
+
+Issue Board:
+Critical / Warning / Info
+
+
+================================================================================
+12) Formula / Standard Philosophy
+================================================================================
+
+แนวทางที่เลือก:
+มาตรฐานไม่ควรเป็น RAG authority
+ควรอยู่ใน:
+- code
+- formula modules
+- rule config
+- YAML/JSON standard profiles
+- validators
+- tests
+
+RAG ใช้ตอบคำถามและอธิบาย
+ไม่ใช่ตัดสิน correctness
+
+Formula engine ต้อง:
+- validate input
+- calculate
+- sanity check
+- return breakdown
+- return warnings
+- be testable
+
+ห้ามให้ LLM ทำ math
+
+
+================================================================================
+13) DB Discussion ดิบ
+================================================================================
+
+เริ่มคุยจาก Supabase:
+Supabase ครบจบสุด:
+- Postgres
+- Auth
+- Storage
+- Realtime
+- Edge Functions
+- pgvector
+- dashboard
+
+แต่ use case จริงอาจไม่ใช้:
+- realtime
+- functions
+- storage หนัก
+- auth ของ Supabase โดยตรง
+
+ใช้หลัก ๆ:
+- CRUD
+- Postgres
+- pgvector
+- component catalog
+- price
+- history
+- chat
+- result
+
+คำถาม:
+Neon แทนได้ไหม?
+
+คำตอบ:
+ถ้าใช้ Supabase เป็น DB หลัก + pgvector เป็นหลัก
+Neon แทนได้
+
+Neon:
+- Postgres จริง
+- SQL ได้
+- pgvector ได้
+- เหมาะกับ backend-controlled architecture
+- ไม่ใช่ Auth/Storage platform
+
+ต้องเสริม:
+- FastAPI Auth / Better Auth / Clerk / Auth.js
+- R2/S3 สำหรับ file storage
+
+0.5GB พอไหม?
+- ถ้าเก็บ catalog/price/project/BOQ/result พอ
+- ตัวหนักคือ embeddings + vector index
+- แต่ถ้า knowledge docs ไม่เยอะ ไม่ OCR หนัก ก็พอสำหรับ MVP
+
+ห้ามเก็บไฟล์ binary ใน DB:
+- PDF
+- image
+- DXF
+- IFC
+- render
+- Excel
+
+
+================================================================================
+14) Catalog / Price / History
+================================================================================
+
+Mozart เดิม DB ใช้เก็บ component/price ที่อาจ delete/writeทับ
+
+SCAFFOLD ควรดีกว่า:
+- ไม่ hard delete catalog
+- ใช้ is_active=false
+- price ไม่ overwrite ถ้า locked แล้ว
+- ใช้ versioned price book
+- BOQ ต้อง snapshot ราคา
+
+เหตุผล:
+- ราคากลางสำหรับผู้รับเหมาต้อง trace ได้
+- project เก่าต้องไม่เปลี่ยนราคาเมื่อ catalog update
+- audit ง่าย
+
+Tables ที่คิด:
+- catalog_items
+- price_books
+- price_book_items
+- boq_items with price_snapshot
+
+Chat history:
+- เก็บได้
+- แต่ไม่เก็บ chain-of-thought จริง
+- เก็บ parser trace / extraction trace / missing fields / defaults / calculation breakdown
+
+
+================================================================================
+15) Backend Language Discussion ดิบ
+================================================================================
+
+เริ่มจาก:
+FastAPI + Python ง่ายเร็ว
+
+กังวล:
+เอกสารเยอะ ผลลัพธ์เยอะ
+ควรใช้ Go+Python หรือ Rust+Go+Python ไหม?
+
+ข้อสรุป:
+- เริ่ม Python/FastAPI ก่อน
+- Go Gateway ดีในระยะถัดไป
+- Rust ยังไม่ควรเป็น backend หลัก
+- Rust ใช้เฉพาะ hot path เช่น geometry/clash/IFC/DXF parsing
+- C# สำคัญถ้าทำ AutoCAD Plugin
+- TypeScript ใช้ UI
+
+Target:
+Phase 1: Python FastAPI modular monolith
+Phase 2: background jobs
+Phase 3: Go Gateway
+Phase 4: Python Workers
+Phase 5: Rust geometry kernel เฉพาะจำเป็น
+
+เหตุผล:
+ปัญหาแรกไม่ใช่ CPU speed
+แต่เป็น:
+- schema
+- correctness
+- formula
+- UI
+- export
+- job orchestration
+- data traceability
+
+
+================================================================================
+16) AutoCAD Plugin Discussion ดิบ
+================================================================================
+
+Idea:
+ทำเป็น plugin/extension ภายนอกเข้า AutoCAD
+
+เห็นด้วย:
+AutoCAD plugin เป็นทางที่ดีสำหรับสายก่อสร้างจริง
+
+แต่:
+ห้ามให้ plugin เป็นสมองหลัก
+
+ควรแยก:
+
+SCAFFOLD Backend:
+- calculation
+- validation
+- BOQ
+- DrawingSpec
+- export
+
+AutoCAD Plugin:
+- login/API key
+- open project
+- fetch DrawingSpec
+- draw 2D
+- draw electrical
+- draw sanitary
+- tag objects
+- sync back
+
+ภาษาที่เหมาะ:
+C#/.NET AutoCAD Plugin
+
+Fallback:
+DXF / AutoLISP export
+
+DrawingSpec:
+ต้องเป็น intermediate language
+ไม่ใช่ backend สั่ง AutoCAD ตรง ๆ
+
+ตัวอย่าง object:
+wall W-001
+start/end/thickness/material/layer/floor
+
+AutoCAD object ต้องมี scaffold_id เพื่อ round-trip
+
+
+================================================================================
+17) Drawing / 2D / 3D Discussion
+================================================================================
+
+ไม่ควรเริ่มจาก 3D สวย
+ควรเริ่มจาก 2D / DrawingSpec ก่อน
+
+เหตุผล:
+- 3D complexity สูง
+- roof/stair/opening/clash/material ยาก
+- ถ้า spec ไม่ถูก 3D สวยก็ไร้ค่า
+
+MVP:
+- Room schedule
+- DrawingSpec
+- DXF/AutoLISP
+- AutoCAD plugin วาด 2D
+
+ต่อมา:
+- Web 3D preview ด้วย Three.js
+- IFC export
+- Rust geometry kernel ถ้าจำเป็น
+
+
+================================================================================
+18) Raw UI Alternative ที่ดีกว่า Long Prompt
+================================================================================
+
+วิธีที่ดีกว่า:
+Schedule-first BIM UI
+
+แทน:
+Prompt ยาว
+
+ใช้:
+- Room Schedule
+- Fixture Schedule
+- Load Schedule
+- Circuit Schedule
+- Pipe Schedule
+- Structural Element Schedule
+- BOQ Schedule
+- Issue Schedule
+
+Engineer คุ้นกับ schedule/table
+backend ได้ structured data
+user ไม่ต้องอ่าน prompt ยาว
+
+Model Board:
+Left nav
+Center schedule/table
+Right inspector
+Bottom/status missing/issues
+
+นี่คือแนวที่ดีกว่า wizard ยาวและ prompt ยาว
+
+
+================================================================================
+19) Product Rule ดิบ
+================================================================================
+
+กฎที่ตกผลึก:
+
+1. Prompt เป็น input ไม่ใช่ source of truth
+2. HouseSpec เป็น source of truth
+3. Calculation อยู่ใน code
+4. RAG ใช้ถามตอบและอธิบาย
+5. UI ต้อง one-shot feeling
+6. Detail ต้องอยู่ใน schedule/inspector ไม่ใช่ prompt
+7. BOQ ต้อง trace source ได้
+8. Price ต้อง versioned
+9. Missing inputs ต้องแยก critical/recommended/optional
+10. AutoCAD plugin เป็น adapter ไม่ใช่ brain
+11. DrawingSpec เป็น contract กลาง
+12. Engineer ต้อง drill-down ได้
+13. User ทั่วไปต้องไม่เจอศัพท์วิศวกรรมเร็วเกินไป
+
+
+================================================================================
+20) MVP Raw Scope
+================================================================================
+
+ถ้าจะเริ่มเร็ว:
+
+1. Smart Brief
+2. Draft parser
+3. Room Schedule
+4. Room Inspector
+5. Missing Queue
+6. Discipline Cards:
+   - Electrical
+   - Sanitary
+   - Civil
+   - Solar
+7. Basic calculation engine:
+   - room-based
+   - sanitary fixtures
+   - electrical loads
+   - civil preliminary
+   - solar preliminary
+8. BOQ snapshot
+9. Result dashboard
+10. Export basic:
+   - PDF summary
+   - BOQ Excel
+   - JSON
+   - DXF later
+11. DB:
+   - Neon
+   - price book
+   - project history
+12. RAG:
+   - light Q&A/explanation only
+
+ยังไม่ทำ:
+- full 3D
+- full AutoCAD round-trip
+- full IFC
+- heavy OCR
+- heavy RAG
+- Rust
+- Go gateway day one
+
+
+================================================================================
+21) Raw Questions ที่ยังต้องตีต่อ
+================================================================================
+
+ยังมีคำถามที่ควรแตกต่อ:
+
+1. HouseSpec schema ควรหน้าตาจริงเป็นอย่างไร?
+2. Room templates ต้องมีกี่ประเภท?
+3. Bathroom standard fixture template ควรมีอะไรบ้าง?
+4. Heavy kitchen template ควร generate อะไร?
+5. Sanitary pipe network graph จะออกแบบ class ยังไง?
+6. Civil preliminary ต้องลึกระดับไหนถึงไม่หลอกผู้ใช้?
+7. Solar future mode กับ install mode แยก schema ยังไง?
+8. BOQ source trace format ควรเก็บอย่างไร?
+9. DrawingSpec v0.1 ควรวาดอะไรได้ก่อน?
+10. AutoCAD plugin MVP command ควรมีอะไร?
+11. Engineer override จะป้องกัน input พังยังไง?
+12. Standard profile config ควรเป็น YAML หรือ DB?
+13. Missing Queue rules จะ generate จาก schema ยังไง?
+14. RAG Agent จะอ่านจากอะไรบ้างถ้าไม่ใช้เอกสารหนัก?
+15. จะทำ golden tests สำหรับสูตรอย่างไร?
+16. จะทำ versioned design run ยังไง?
+17. จะทำ UI ให้เหมือน one-shot แต่ไม่มั่วอย่างไร?
+18. จะทำให้คนทั่วไปและ engineer ใช้ UI เดียวกันได้ไหม?
+19. จะทำระบบ warning severity อย่างไร?
+20. จะจัด roadmap 30/60/90 วันอย่างไร?
+
+
+================================================================================
+22) Raw Final Direction
+================================================================================
+
+สิ่งที่น่าจะถูกที่สุดตอนนี้:
+
+SCAFFOLD = Spec Builder + Calculation Engine + Agentic Reviewer + CAD Adapter
+
+Primary UX:
+Smart Brief
+→ Model Board
+→ Room Schedule
+→ Inspector
+→ Missing Queue
+→ Calculate
+→ Results/Export
+
+Primary Backend:
+Python FastAPI
+→ Neon Postgres
+→ R2/S3
+→ Light pgvector
+→ Formula/Validator modules
+
+Future:
+Go Gateway
+C# AutoCAD Plugin
+Rust Geometry Kernel เฉพาะจุด
+
+Primary Philosophy:
+AI ช่วยให้เริ่มง่าย
+แต่ code ทำให้ถูก
+UI ทำให้ไม่งง
+DB ทำให้ trace ได้
+CAD adapter ทำให้ใช้กับงานจริงได้
+
+================================================================================
+END RAW IDEATION LOG
+================================================================================
