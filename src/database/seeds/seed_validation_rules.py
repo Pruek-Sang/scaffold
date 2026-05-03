@@ -232,10 +232,10 @@ async def seed_validation_rules(session: AsyncSession) -> int:
             text("""
                 INSERT INTO bim.validation_rules
                     (id, standard_profile_id, rule_code, description, severity,
-                     rule_config, is_active, created_at)
+                     rule_config, is_active)
                 VALUES
                     (:id, :standard_profile_id, :rule_code, :description, :severity,
-                     CAST(:rule_config AS jsonb), true, now())
+                     CAST(:rule_config AS jsonb), true)
                 ON CONFLICT (standard_profile_id, rule_code) DO NOTHING
             """),
             {
