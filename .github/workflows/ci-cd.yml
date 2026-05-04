@@ -140,7 +140,7 @@ jobs:
           fail_ci_if_error: false
 
       - name: Backend test gate passed
-        run: echo "✅ Backend tests passed for ${{ needs.setup.outputs.environment }} deploy."
+        run: echo "[PASS] Backend tests passed for ${{ needs.setup.outputs.environment }} deploy."
 
   # ===========================================================================
   # Job 2b: Frontend Test Gate (DISABLED — no frontend until Phase 10+)
@@ -151,7 +151,7 @@ jobs:
     timeout-minutes: 1
     steps:
       - name: Frontend gate (placeholder — activate at Phase 10+)
-        run: echo "⏭️  SKIPPED: Frontend not implemented yet (Phase 10+). No-op gate passes."
+        run: echo "[SKIPPED] Frontend not implemented yet (Phase 10+). No-op gate passes."
 
   # ===========================================================================
   # Job 3: Build & push Docker images to Google Artifact Registry
@@ -229,7 +229,7 @@ jobs:
 
       # --- Frontend image (SKIP — Phase 10+) ---
       - name: Skip frontend build (Phase 10+)
-        run: echo "⏭️  SKIPPED: Frontend image not implemented yet (Phase 10+)."
+        run: echo "[SKIPPED] Frontend image not implemented yet (Phase 10+)."
 
       # RAG image is reserved (no Dockerfile exists yet). Add here when ready.
       # Build step: Docker/Dockerfile.rag -> ${{ vars.SCAFFOLD_RAG_SERVICE }} image.

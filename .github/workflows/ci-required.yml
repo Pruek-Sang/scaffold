@@ -331,7 +331,7 @@ jobs:
           tags: scaffold-backend:ci
 
       - name: Build frontend image (skip — Phase 10+)
-        run: echo "⏭️  SKIPPED: Frontend image not implemented yet (Phase 10+)."
+        run: echo "[SKIPPED] Frontend image not implemented yet (Phase 10+)."
 
       - name: Run Trivy vulnerability scanner (backend)
         uses: aquasecurity/trivy-action@master
@@ -394,7 +394,7 @@ jobs:
             fi
           done
           if [ "$FAILED" -eq 0 ]; then
-            echo "✅ All required checks passed."
+            echo "[PASS] All required checks passed."
           else
             echo "❌ One or more required checks failed."
             exit 1
