@@ -14,11 +14,11 @@ import logging
 import uuid
 from typing import Any, Callable
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.constants import E401001, E401002, E403001
+from app.auth.constants import E401001, E401002
 from app.auth.errors import raise_forbidden, raise_unauthorized
 from app.auth.jwt import decode_access_token
 from app.core.database import get_db

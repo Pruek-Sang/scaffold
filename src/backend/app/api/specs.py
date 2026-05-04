@@ -25,7 +25,7 @@ from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.spec import ProjectSpecCreate, ProjectSpecRead, ProjectSpecUpdate
 from app.schemas.filters import SpecFilterParams, SpecSortParams
-from app.auth.dependencies import get_current_user, require_role
+from app.auth.dependencies import require_role
 
 router = APIRouter(
     prefix="/projects/{project_id}/specs",
@@ -128,7 +128,6 @@ async def get_spec(
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
     await _verify_project_exists(project_id, db)
-    repo = BaseRepository(ProjectSpec, db)
     stmt = select(ProjectSpec).where(
         ProjectSpec.id == spec_id,
         ProjectSpec.project_id == project_id,

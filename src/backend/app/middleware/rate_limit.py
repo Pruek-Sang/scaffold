@@ -13,9 +13,7 @@ Usage in routes:
 
 from __future__ import annotations
 
-from typing import Any
-
-from fastapi import Request, Response
+from fastapi import Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
