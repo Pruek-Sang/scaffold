@@ -13,6 +13,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.models.admin import User
 from app.models.catalog import CatalogEntry
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
@@ -21,6 +22,7 @@ from app.schemas.catalog import (
     CatalogEntryRead,
     CatalogEntryUpdate,
 )
+from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(prefix="/catalog", tags=["Catalog"])
 
@@ -31,6 +33,7 @@ router = APIRouter(prefix="/catalog", tags=["Catalog"])
 async def create_catalog_entry(
     payload: CatalogEntryCreate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> CatalogEntry:
     repo = BaseRepository(CatalogEntry, db)
     return await repo.create(**payload.model_dump())
@@ -41,6 +44,7 @@ async def list_catalog_entries(
     kind: Optional[str] = Query(default=None, description="Filter by entry kind"),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[CatalogEntryRead]:
     repo = BaseRepository(CatalogEntry, db)
 
@@ -72,6 +76,7 @@ async def list_catalog_entries(
 async def get_catalog_entry(
     entry_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> CatalogEntry:
     repo = BaseRepository(CatalogEntry, db)
     entry = await repo.get_by_id(entry_id)
@@ -88,6 +93,7 @@ async def update_catalog_entry(
     entry_id: uuid.UUID,
     payload: CatalogEntryUpdate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> CatalogEntry:
     repo = BaseRepository(CatalogEntry, db)
     entry = await repo.get_by_id(entry_id)
@@ -104,6 +110,7 @@ async def update_catalog_entry(
 async def delete_catalog_entry(
     entry_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> None:
     repo = BaseRepository(CatalogEntry, db)
     entry = await repo.get_by_id(entry_id)

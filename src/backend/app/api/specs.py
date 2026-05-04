@@ -19,10 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import get_db
+from app.models.admin import User
 from app.models.bim_core import Project, ProjectSpec
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.spec import ProjectSpecCreate, ProjectSpecRead, ProjectSpecUpdate
+from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(
     prefix="/projects/{project_id}/specs",
@@ -67,6 +69,7 @@ async def create_spec(
     project_id: uuid.UUID,
     payload: ProjectSpecCreate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
     await _verify_project_exists(project_id, db)
     repo = BaseRepository(ProjectSpec, db)
@@ -94,6 +97,7 @@ async def list_specs(
     project_id: uuid.UUID,
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ProjectSpecRead]:
     await _verify_project_exists(project_id, db)
 
@@ -126,6 +130,7 @@ async def get_spec(
     project_id: uuid.UUID,
     spec_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
     await _verify_project_exists(project_id, db)
     repo = BaseRepository(ProjectSpec, db)
@@ -149,6 +154,7 @@ async def update_spec_status(
     spec_id: uuid.UUID,
     payload: ProjectSpecUpdate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
     await _verify_project_exists(project_id, db)
     repo = BaseRepository(ProjectSpec, db)

@@ -1,6 +1,6 @@
 """
 Room CRUD Routes — /api/v1/projects/{project_id}/rooms
-========================================================
+=======================================================
 Nested under project. Verifies both project existence and room ownership.
 """
 from __future__ import annotations
@@ -12,10 +12,12 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.models.admin import User
 from app.models.bim_core import Floor, Project, Room
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.room import RoomCreate, RoomRead, RoomUpdate
+from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(
     prefix="/projects/{project_id}/rooms",
@@ -81,6 +83,7 @@ async def create_room(
     project_id: uuid.UUID,
     payload: RoomCreate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Room:
     await _verify_project_exists(project_id, db)
     await _verify_floor_belongs_to_project(payload.floor_id, project_id, db)
@@ -96,6 +99,7 @@ async def list_rooms(
     project_id: uuid.UUID,
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[RoomRead]:
     await _verify_project_exists(project_id, db)
     # Filtered count + rows
@@ -127,6 +131,7 @@ async def get_room(
     project_id: uuid.UUID,
     room_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Room:
     return await _verify_room_belongs_to_project(room_id, project_id, db)
 
@@ -137,6 +142,7 @@ async def update_room(
     room_id: uuid.UUID,
     payload: RoomUpdate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Room:
     room = await _verify_room_belongs_to_project(room_id, project_id, db)
     data = payload.model_dump(exclude_unset=True)
@@ -152,6 +158,7 @@ async def delete_room(
     project_id: uuid.UUID,
     room_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> None:
     room = await _verify_room_belongs_to_project(room_id, project_id, db)
     repo = BaseRepository(Room, db)

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import get_db
+from app.models.admin import User
 from app.models.bim_core import Conversation, Message, Project
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
@@ -31,6 +32,7 @@ from app.schemas.conversation import (
     MessageCreate,
     MessageRead,
 )
+from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(tags=["Conversations"])
 
@@ -87,6 +89,7 @@ async def create_conversation(
     project_id: uuid.UUID,
     payload: ConversationCreate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Conversation:
     await _verify_project_exists(project_id, db)
     repo = BaseRepository(Conversation, db)
@@ -116,6 +119,7 @@ async def list_conversations(
     project_id: uuid.UUID,
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ConversationRead]:
     await _verify_project_exists(project_id, db)
 
@@ -151,6 +155,7 @@ async def get_conversation(
     project_id: uuid.UUID,
     conv_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Conversation:
     await _verify_project_exists(project_id, db)
     conv = await _verify_conversation_exists(conv_id, db)
@@ -171,6 +176,7 @@ async def update_conversation(
     conv_id: uuid.UUID,
     payload: ConversationUpdate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Conversation:
     await _verify_project_exists(project_id, db)
     conv = await _verify_conversation_exists(conv_id, db)
@@ -192,6 +198,7 @@ async def delete_conversation(
     project_id: uuid.UUID,
     conv_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> None:
     await _verify_project_exists(project_id, db)
     conv = await _verify_conversation_exists(conv_id, db)
@@ -215,6 +222,7 @@ async def send_message(
     conv_id: uuid.UUID,
     payload: MessageCreate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Message:
     await _verify_conversation_exists(conv_id, db)
     repo = BaseRepository(Message, db)
@@ -232,6 +240,7 @@ async def list_messages(
     conv_id: uuid.UUID,
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[MessageRead]:
     await _verify_conversation_exists(conv_id, db)
 

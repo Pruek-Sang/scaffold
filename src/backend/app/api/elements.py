@@ -13,6 +13,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.models.admin import User
 from app.models.bim_core import Room, RoomElement
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
@@ -21,6 +22,7 @@ from app.schemas.element import (
     RoomElementRead,
     RoomElementUpdate,
 )
+from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(
     prefix="/rooms/{room_id}/elements",
@@ -49,6 +51,7 @@ async def create_element(
     room_id: uuid.UUID,
     payload: RoomElementCreate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> RoomElement:
     await _verify_room_exists(room_id, db)
     repo = BaseRepository(RoomElement, db)
@@ -60,6 +63,7 @@ async def list_elements(
     room_id: uuid.UUID,
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[RoomElementRead]:
     await _verify_room_exists(room_id, db)
 
@@ -91,6 +95,7 @@ async def get_element(
     room_id: uuid.UUID,
     element_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> RoomElement:
     await _verify_room_exists(room_id, db)
     repo = BaseRepository(RoomElement, db)
@@ -114,6 +119,7 @@ async def update_element(
     element_id: uuid.UUID,
     payload: RoomElementUpdate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> RoomElement:
     await _verify_room_exists(room_id, db)
     repo = BaseRepository(RoomElement, db)
@@ -137,6 +143,7 @@ async def delete_element(
     room_id: uuid.UUID,
     element_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> None:
     await _verify_room_exists(room_id, db)
     repo = BaseRepository(RoomElement, db)

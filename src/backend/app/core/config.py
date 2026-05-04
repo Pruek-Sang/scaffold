@@ -6,7 +6,7 @@ Philosophy: All config via environment variables (12-Factor App)
 """
 import json
 from typing import List, Optional
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -109,6 +109,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_REQUESTS: int = 100
     RATE_LIMIT_WINDOW_SECONDS: int = 60
+    TRUSTED_PROXY_IPS: list[str] = Field(
+        default_factory=list,
+        description="Trusted reverse proxy IPs for X-Forwarded-For header",
+    )
 
     # === Monitoring ===
     PROMETHEUS_ENABLED: bool = True

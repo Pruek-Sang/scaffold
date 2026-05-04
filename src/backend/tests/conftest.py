@@ -212,3 +212,132 @@ async def async_client(
     # Restore originals
     db_module._engine = original_engine
     db_module.get_db = original_get_db
+
+
+# ---------------------------------------------------------------------------
+# Auth test fixtures (Phase 7 — Waves 2-5)
+# ---------------------------------------------------------------------------
+
+
+async def create_test_user(
+    db: AsyncSession,
+    email: str,
+    password: str,
+    role_name: str = "Project Owner",
+) -> dict[str, Any]:
+    """Create a user with hashed password and assigned role.
+
+    Returns dict with 'id', 'email', 'password', 'display_name'.
+
+    The caller is responsible for cleanup.
+    """
+    from app.auth.password import hash_password
+    from app.models.admin import Role, User, UserRole
+    from sqlalchemy import select
+
+    password_hash = hash_password(password)
+    user = User(
+        email=email,
+        password_hash=password_hash,
+        display_name=f"Test {email.split('@')[0]}",
+        is_active=True,
+        is_superuser=False,
+    )
+    db.add(user)
+    await db.flush()
+
+    # Look up role
+    stmt = select(Role).where(Role.name == role_name)
+    result = await db.execute(stmt)
+    role = result.scalars().first()
+
+    if role:
+        user_role = UserRole(user_id=user.id, role_id=role.id)
+        db.add(user_role)
+
+    await db.commit()
+    await db.refresh(user)
+
+    return {
+        "id": user.id,
+        "email": user.email,
+        "password": password,
+        "display_name": user.display_name,
+    }
+
+
+async def auth_headers(db: AsyncSession, user_id: uuid.UUID) -> dict[str, str]:
+    """Create a valid JWT access token for the given user.
+
+    Returns {'Authorization': 'Bearer <token>'} dict for httpx requests.
+    """
+    from app.auth.jwt import create_access_token
+    from app.models.admin import User, UserRole
+    from sqlalchemy import select
+    from sqlalchemy.orm import joinedload
+
+    stmt = (
+        select(User)
+        .where(User.id == user_id)
+        .options(joinedload(User.user_roles).joinedload(UserRole.role))
+    )
+    result = await db.execute(stmt)
+    user = result.unique().scalars().first()
+
+    role_names: list[str] = []
+    if user:
+        role_names = [ur.role.name for ur in user.user_roles if ur.role]
+
+    token = create_access_token(
+        user_id=str(user_id),
+        role_names=role_names,
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def get_auth_client(
+    test_engine: AsyncEngine,
+    token_headers: dict[str, str] | None = None,
+) -> AsyncClient:
+    """Create an httpx AsyncClient with optional auth headers.
+
+    Usage:
+        client = await get_auth_client(test_engine, token_headers)
+    """
+    from app.core import database as db_module
+    from app.main import create_application
+
+    original_engine = db_module._engine
+    db_module._engine = test_engine
+
+    original_get_db = db_module.get_db
+
+    async def _patched_get_db() -> AsyncIterator[AsyncSession]:
+        factory = async_sessionmaker(
+            bind=test_engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autoflush=False,
+        )
+        async with factory() as session:
+            try:
+                yield session
+            finally:
+                await session.close()
+
+    db_module.get_db = _patched_get_db
+
+    app = create_application()
+
+    headers: dict[str, str] = {}
+    if token_headers:
+        headers.update(token_headers)
+
+    client = AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers=headers,
+    )
+
+    # Store originals for potential restore (not needed for test scope)
+    return client

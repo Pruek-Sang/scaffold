@@ -12,10 +12,12 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.models.admin import User
 from app.models.bim_core import Floor, Project
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.floor import FloorCreate, FloorRead, FloorUpdate
+from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(
     prefix="/projects/{project_id}/floors",
@@ -63,6 +65,7 @@ async def create_floor(
     project_id: uuid.UUID,
     payload: FloorCreate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Floor:
     await _verify_project_exists(project_id, db)
     repo = BaseRepository(Floor, db)
@@ -74,6 +77,7 @@ async def list_floors(
     project_id: uuid.UUID,
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[FloorRead]:
     await _verify_project_exists(project_id, db)
     repo = BaseRepository(Floor, db)
@@ -106,6 +110,7 @@ async def get_floor(
     project_id: uuid.UUID,
     floor_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Floor:
     return await _verify_floor_belongs_to_project(floor_id, project_id, db)
 
@@ -116,6 +121,7 @@ async def update_floor(
     floor_id: uuid.UUID,
     payload: FloorUpdate,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Floor:
     floor = await _verify_floor_belongs_to_project(floor_id, project_id, db)
     repo = BaseRepository(Floor, db)
@@ -128,6 +134,7 @@ async def delete_floor(
     project_id: uuid.UUID,
     floor_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> None:
     floor = await _verify_floor_belongs_to_project(floor_id, project_id, db)
     repo = BaseRepository(Floor, db)

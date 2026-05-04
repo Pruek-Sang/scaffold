@@ -59,6 +59,25 @@ class AuthSessionRepository(BaseRepository[AuthSession]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_hash_for_update(self, token_hash: str) -> Optional[AuthSession]:
+        """Fetch a non-revoked, non-expired session by refresh token hash
+        with row-level locking (FOR UPDATE) to prevent concurrent refresh races.
+
+        Use this in the refresh flow to ensure only one request can rotate
+        a given token at a time.
+        """
+        stmt = (
+            select(AuthSession)
+            .where(
+                AuthSession.refresh_token_hash == token_hash,
+                AuthSession.is_revoked.is_(False),
+                AuthSession.expires_at > func.now(),
+            )
+            .with_for_update(True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_revoked_by_hash(self, token_hash: str) -> Optional[AuthSession]:
         """Fetch a revoked session by refresh token hash (for reuse detection)."""
         stmt = select(AuthSession).where(
@@ -69,7 +88,7 @@ class AuthSessionRepository(BaseRepository[AuthSession]):
         return result.scalars().first()
 
     async def revoke(self, session_id: uuid.UUID) -> None:
-        """Mark a session as revoked."""
+        """Mark a session as revoked and commit."""
         stmt = (
             update(AuthSession)
             .where(AuthSession.id == session_id)
@@ -77,6 +96,44 @@ class AuthSessionRepository(BaseRepository[AuthSession]):
         )
         await self.db.execute(stmt)
         await self.db.commit()
+
+    async def revoke_without_commit(self, session_id: uuid.UUID) -> None:
+        """Mark a session as revoked WITHOUT committing.
+
+        Use this inside atomic multi-step flows (e.g., refresh rotation)
+        where the caller controls the final commit.
+        """
+        stmt = (
+            update(AuthSession)
+            .where(AuthSession.id == session_id)
+            .values(is_revoked=True)
+        )
+        await self.db.execute(stmt)
+
+    async def create_session_without_commit(
+        self,
+        user_id: uuid.UUID,
+        token_hash: str,
+        ip_address: Optional[str],
+        user_agent: Optional[str],
+        expires_at: datetime,
+    ) -> AuthSession:
+        """Create a new auth session WITHOUT committing.
+
+        Use this inside atomic multi-step flows where the caller
+        controls the final commit.
+        """
+        session = AuthSession(
+            user_id=user_id,
+            refresh_token_hash=token_hash,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            expires_at=expires_at,
+        )
+        self.db.add(session)
+        await self.db.flush()
+        await self.db.refresh(session)
+        return session
 
     async def revoke_all_for_user(self, user_id: uuid.UUID) -> int:
         """Revoke all active sessions for a user. Returns count of revoked sessions."""

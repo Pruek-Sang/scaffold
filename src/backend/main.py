@@ -12,19 +12,45 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
 
 from app.core.config import settings
 from app.api import router as api_router
 from app.api.health import router as health_router
+from app.middleware.rate_limit import limiter
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan: initialise resources on startup, tear down on shutdown."""
     from app.core.database import init_db, close_db
+
+    # ── Structured logging setup ────────────────────────────────────────
+    import structlog
+
+    structlog.configure(
+        processors=[
+            structlog.stdlib.filter_by_level,
+            structlog.stdlib.add_logger_name,
+            structlog.stdlib.add_log_level,
+            structlog.stdlib.PositionalArgumentsFormatter(),
+            structlog.processors.TimeStamper(fmt="iso"),
+            structlog.processors.StackInfoRenderer(),
+            structlog.processors.format_exc_info,
+            structlog.processors.UnicodeDecoder(),
+            structlog.processors.JSONRenderer(),
+        ],
+        wrapper_class=structlog.stdlib.BoundLogger,
+        context_class=dict,
+        logger_factory=structlog.PrintLoggerFactory(),
+        cache_logger_on_first_use=True,
+    )
 
     # ── Startup ─────────────────────────────────────────────────────────
     async with init_db():
@@ -46,6 +72,11 @@ def create_application() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # === Rate Limiting (slowapi, in-memory — Redis deferred to TD-004) ===
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_middleware(SlowAPIMiddleware)
+
     # === Security Middleware ===
     app.add_middleware(
         CORSMiddleware,
@@ -58,6 +89,11 @@ def create_application() -> FastAPI:
         TrustedHostMiddleware,
         allowed_hosts=settings.ALLOWED_HOSTS,
     )
+
+    # === Prometheus Metrics ===
+    if settings.PROMETHEUS_ENABLED:
+        from app.middleware.prometheus import setup_metrics
+        setup_metrics(app)
 
     # === Include API Routes ===
     app.include_router(api_router, prefix="/api/v1")
