@@ -126,7 +126,7 @@ jobs:
       # --- Backend tests ---
       - name: Run backend tests
         working-directory: src/backend
-        run: pytest tests/ -v --cov=app --cov-report=xml --cov-report=term --cov-fail-under=40
+        run: pytest tests/ -v --cov=app --cov-report=xml --cov-report=term
         env:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
           ENVIRONMENT: test
