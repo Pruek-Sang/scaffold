@@ -1,0 +1,36 @@
+Review these two Python files for a price catalog parser and database seeder.
+
+FILES TO REVIEW:
+1. src/database/scripts/parse_price_catalog_v2.py (798 lines)
+2. src/database/seeds/seed_catalog_price_v2.py (281 lines)
+
+## ORIGINAL REQUIREMENTS
+1. Parse price_material_central.md (39,445 line OCR document) that contains BOTH pipe-delimited tables AND raw text code-name-price-unit sequences
+2. Classify items by discipline using 4-digit code prefix mapping (critical: 20xx codes = electrical, 0514/0515/0524 = electrical)
+3. Content-based electrical fallback: if item name contains Thai electrical terms AND prefix not in map
+4. Deduplication by code, prefer table version over raw text
+5. UPSERT seed into bim.catalog_entries (fix discipline for existing items) and bim.price_book_items
+6. Deterministic UUID5 generation for idempotent seeding
+7. Output: price_catalog_seed_v2.json
+
+## DOMAIN CONTEXT
+- Thai construction material price catalog from Ministry of Commerce
+- OCR data has garbled Thai characters (encoding issues from PDF extraction)
+- DB schema: bim.catalog_entries(code UNIQUE, kind, discipline, name, unit, manufacturer), bim.price_book_items(price_book_id, catalog_entry_id, unit_price NUMERIC(12,2))
+- Existing v1 seed has 4,460 items but electrical discipline was empty due to 2-digit prefix classification bug
+- Parser v2 output: 4,462 items with electrical=430, architectural=3,756, civil=203, sanitary=73
+
+## REVIEW CRITERIA
+1. Completeness: Does the parser handle BOTH table and raw text formats?
+2. Logic Correctness: Is the 4-digit prefix classification correct? Are electrical codes (2001-2007, 0514, 0515, 0524) classified as electrical?
+3. Robustness: Input validation on prices, codes, deduplication
+4. Performance: Batch processing, no O(n^2) patterns
+5. DB Safety: UPSERT correctness, ON CONFLICT behavior, transaction handling
+
+## OUTPUT FORMAT
+VERDICT: PASS|FAIL
+ISSUES FOUND:
+- [CRITICAL|WARNING|INFO] file:line - description - suggested fix
+RECOMMENDATIONS:
+- recommendation
+SUMMARY: one paragraph
