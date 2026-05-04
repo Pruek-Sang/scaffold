@@ -49,8 +49,32 @@ class Settings(BaseSettings):
 
     # === Security ===
     SECRET_KEY: str = "change-me-in-production"
-    JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+
+    # === Auth / JWT ===
+    JWT_PRIVATE_KEY_PATH: str = "/etc/secrets/jwt/private.pem"
+    JWT_PUBLIC_KEY_PATH: str = "/etc/secrets/jwt/public.pem"
+    JWT_ALGORITHM: str = "RS256"
+    JWT_KID: str = "v1"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # === TOTP ===
+    TOTP_ISSUER_NAME: str = "SCAFFOLD"
+    TOTP_SECRET_ENCRYPTION_KEY: str = ""  # Fernet key; derive from SECRET_KEY if empty
+
+    # === Cookie ===
+    COOKIE_REFRESH_NAME: str = "refresh_token"
+    COOKIE_PATH: str = "/api/v1/auth"
+    COOKIE_SAME_SITE: str = "lax"
+    COOKIE_SECURE: bool = True
+
+    # === Rate Limiting (slowapi in-memory — Redis upgrade deferred to TD-004) ===
+    RATE_LIMIT_GLOBAL_MAX: int = 100
+    RATE_LIMIT_GLOBAL_WINDOW: str = "100/minute"
+    RATE_LIMIT_LOGIN_MAX: int = 5
+    RATE_LIMIT_LOGIN_WINDOW_SECONDS: int = 900
+    RATE_LIMIT_REFRESH_MAX: int = 20
+    RATE_LIMIT_REFRESH_WINDOW_SECONDS: int = 3600
 
     # === Database (Neon Serverless PostgreSQL) ===
     # ⚠️  DATABASE_URL default is a placeholder — always override via .env with real Neon URL

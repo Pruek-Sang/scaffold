@@ -33,6 +33,11 @@ class User(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     is_superuser: Mapped[bool] = mapped_column(Boolean, server_default="false", nullable=False)
     # email_verified_at deferred per user decision — not included in Wave 0
 
+    # TOTP 2FA (Phase 7)
+    totp_secret: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, server_default="false", nullable=False)
+    totp_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # Relationships
     auth_sessions: Mapped[list["AuthSession"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
@@ -130,6 +135,9 @@ class AuthSession(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     ip_address: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
     user_agent: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_revoked: Mapped[bool] = mapped_column(Boolean, server_default="false", nullable=False)
+    # TOTP 2FA session flag (in-DB; Redis deferred per TD-004)
+    is_2fa_verified: Mapped[bool] = mapped_column(Boolean, server_default="false", nullable=False)
+    twofactor_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
@@ -139,3 +147,32 @@ class AuthSession(UUIDMixin, TimestampMixin, SQLAlchemyBase):
 
     def __repr__(self) -> str:
         return f"<AuthSession id={self.id} user_id={self.user_id}>"
+
+
+class TOTPRecoveryCode(UUIDMixin, SQLAlchemyBase):
+    """One-time recovery codes for TOTP loss.
+
+    code_hash stores SHA-256 of the recovery code (not plaintext).
+    used_at is NULL when the code is still valid.
+    """
+
+    __tablename__ = "totp_recovery_codes"
+    __table_args__ = {"schema": "admin"}
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("admin.users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    code_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<TOTPRecoveryCode id={self.id} "
+            f"user_id={self.user_id} "
+            f"used={'yes' if self.used_at else 'no'}>"
+        )

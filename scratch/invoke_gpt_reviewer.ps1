@@ -72,7 +72,8 @@ if ([string]::IsNullOrWhiteSpace($body)) {
 # Prepare the codex command
 # --------------------------------------------------------------------------------
 $cmd = if ($ReviewMode) { "review" } else { "exec" }
-$skipGit = if ($ReviewMode -or $SkipGitRepoCheck) { "--skip-git-repo-check" } else { "" }
+# --skip-git-repo-check only valid for 'exec', not 'review'
+$skipGit = if ((-not $ReviewMode) -and $SkipGitRepoCheck) { "--skip-git-repo-check" } else { "" }
 
 # Wrap prompt as system instruction for reviewer behavior
 $systemPrefix = @"

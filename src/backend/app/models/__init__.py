@@ -18,7 +18,7 @@ Import order matters:
 """
 
 from app.models.base import SQLAlchemyBase
-from app.models.admin import User, Role, UserRole, AuthSession  # noqa: F401
+from app.models.admin import User, Role, UserRole, AuthSession, TOTPRecoveryCode  # noqa: F401
 from app.models.audit import AuditEvent, LiabilityEvent  # noqa: F401
 from app.models.catalog import (  # noqa: F401
     CatalogEntry,
@@ -75,6 +75,7 @@ __all__ = [
     "Role",
     "UserRole",
     "AuthSession",
+    "TOTPRecoveryCode",
     "AuditEvent",
     "LiabilityEvent",
     "CatalogEntry",
