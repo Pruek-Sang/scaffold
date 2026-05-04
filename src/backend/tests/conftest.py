@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import (
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
-PROJECT_ROOT = Path(__file__).resolve().parents[2]  # tests/conftest.py → backend/ → SCAFFOLD root
+PROJECT_ROOT = Path(__file__).resolve().parents[3]  # tests/conftest.py → backend/ → src/ → SCAFFOLD root
 MIGRATIONS_ROOT = PROJECT_ROOT / "src" / "database" / "migrations"
 
 # ---------------------------------------------------------------------------
@@ -177,7 +177,7 @@ async def async_client(
     """
     # Late imports to avoid triggering app-level engine creation at import time
     from app.core import database as db_module
-    from app.main import create_application
+    from main import create_application
 
     # Patch the engine so the app uses our test engine
     original_engine = db_module._engine
@@ -305,7 +305,7 @@ async def get_auth_client(
         client = await get_auth_client(test_engine, token_headers)
     """
     from app.core import database as db_module
-    from app.main import create_application
+    from main import create_application
 
     original_engine = db_module._engine
     db_module._engine = test_engine
