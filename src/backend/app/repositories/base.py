@@ -39,7 +39,7 @@ class BaseRepository(Generic[ModelType]):
 
     async def get_by_id(self, id: uuid.UUID) -> Optional[ModelType]:
         """Fetch a single record by UUID primary key."""
-        stmt = select(self.model).where(self.model.id == id)  # type: ignore[arg-type]
+        stmt = select(self.model).where(self.model.id == id)  # type: ignore[arg-type, attr-defined]
         result = await self.db.execute(stmt)
         return result.scalars().first()
 

@@ -41,7 +41,7 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             v = v.strip()
             if v.startswith("["):
-                return json.loads(v)
+                return json.loads(v)  # type: ignore[no-any-return]
             if "," in v:
                 return [s.strip() for s in v.split(",") if s.strip()]
             return [v]

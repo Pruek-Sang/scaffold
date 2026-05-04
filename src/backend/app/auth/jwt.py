@@ -132,12 +132,13 @@ def create_access_token(
         "kid": settings.JWT_KID,
     }
     assert _private_key is not None, "JWT private key not loaded"
-    return jwt.encode(
+    token: str = jwt.encode(
         payload,
         _private_key,
         algorithm=settings.JWT_ALGORITHM,
         headers={"kid": settings.JWT_KID},
     )
+    return token
 
 
 def decode_access_token(token: str) -> Optional[dict]:
@@ -158,7 +159,7 @@ def decode_access_token(token: str) -> Optional[dict]:
         if key is None:
             continue
         try:
-            payload = jwt.decode(
+            payload: dict[str, Any] = jwt.decode(
                 token,
                 key,
                 algorithms=[settings.JWT_ALGORITHM],
