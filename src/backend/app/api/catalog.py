@@ -21,7 +21,7 @@ from app.schemas.catalog import (
     CatalogEntryUpdate,
 )
 from app.schemas.filters import CatalogFilterParams, CatalogSortParams
-from app.auth.dependencies import get_current_user, require_role
+from app.auth.dependencies import require_role
 
 router = APIRouter(prefix="/catalog", tags=["Catalog"])
 

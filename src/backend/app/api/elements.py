@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -23,7 +23,7 @@ from app.schemas.element import (
     RoomElementUpdate,
 )
 from app.schemas.filters import ElementFilterParams, ElementSortParams
-from app.auth.dependencies import get_current_user, require_role
+from app.auth.dependencies import require_role
 
 router = APIRouter(
     prefix="/rooms/{room_id}/elements",
@@ -96,7 +96,6 @@ async def get_element(
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> RoomElement:
     await _verify_room_exists(room_id, db)
-    repo = BaseRepository(RoomElement, db)
     stmt = select(RoomElement).where(
         RoomElement.id == element_id,
         RoomElement.room_id == room_id,

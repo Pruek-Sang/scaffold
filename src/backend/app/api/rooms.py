@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -18,7 +18,7 @@ from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.room import RoomCreate, RoomRead, RoomUpdate
 from app.schemas.filters import RoomFilterParams, RoomSortParams
-from app.auth.dependencies import get_current_user, require_role
+from app.auth.dependencies import require_role
 
 router = APIRouter(
     prefix="/projects/{project_id}/rooms",

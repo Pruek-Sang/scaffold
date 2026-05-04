@@ -17,7 +17,7 @@ from app.services.base import BaseService
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.schemas.filters import ProjectFilterParams, ProjectSortParams
-from app.auth.dependencies import get_current_user, require_role
+from app.auth.dependencies import require_role
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 

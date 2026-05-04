@@ -33,7 +33,7 @@ from app.schemas.conversation import (
     MessageRead,
 )
 from app.schemas.filters import ConversationFilterParams, ConversationSortParams
-from app.auth.dependencies import get_current_user, require_role
+from app.auth.dependencies import require_role
 
 router = APIRouter(tags=["Conversations"])
 
