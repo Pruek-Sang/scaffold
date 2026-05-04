@@ -22,9 +22,8 @@ Design:
     delete-orphan" where the DB FK is ON DELETE CASCADE.
 """
 import uuid
-from datetime import datetime
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Optional
 
 from sqlalchemy import (
     ForeignKey,
@@ -32,9 +31,8 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
-    func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from typing import TYPE_CHECKING

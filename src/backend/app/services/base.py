@@ -16,7 +16,7 @@ Usage:
 from __future__ import annotations
 
 import uuid
-from typing import Generic, Optional, Sequence, TypeVar
+from typing import Generic, Sequence, TypeVar
 
 from fastapi import HTTPException, status
 

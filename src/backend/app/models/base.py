@@ -7,7 +7,7 @@ Common mixins (TimestampMixin, UUIDMixin) provide reuse for Wave 0+ tables.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, func
+from sqlalchemy import DateTime, func
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 

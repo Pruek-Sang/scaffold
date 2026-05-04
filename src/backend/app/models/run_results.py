@@ -35,7 +35,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import SQLAlchemyBase, TimestampMixin, UUIDMixin
+from app.models.base import SQLAlchemyBase, UUIDMixin
 
 
 class DesignRun(UUIDMixin, SQLAlchemyBase):

@@ -21,21 +21,18 @@ from app.auth.constants import (
     E401003,
     E401004,
     E401005,
-    E403001,
 )
-from app.auth.errors import raise_forbidden, raise_rate_limited, raise_unauthorized
+from app.auth.errors import raise_unauthorized
 from app.auth.jwt import create_access_token
 from app.auth.password import hash_password, verify_password
 from app.core.config import settings
-from app.models.admin import AuthSession, Role, User, UserRole, TOTPRecoveryCode
+from app.models.admin import AuthSession, Role, User, UserRole
 from app.repositories.auth import AuthSessionRepository, UserRepository
 from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
     SessionListResponse,
     SessionResponse,
-    TokenResponse,
-    RefreshResponse,
 )
 
 logger = logging.getLogger("scaffold.services.auth")
