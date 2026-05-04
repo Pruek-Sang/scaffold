@@ -102,10 +102,14 @@ async def test_session(test_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
 
 @pytest_asyncio.fixture(scope="module")
 async def auto_apply_migrations() -> AsyncIterator[None]:
-    """Module-scoped fixture that runs Alembic ``upgrade head`` before
-    the module's tests and ``downgrade base`` after.
+    """Module-scoped fixture that ensures migrations are at head.
 
-    Uses the synchronous psycopg2 driver because Alembic runs synchronously.
+    UPGRADE ONLY — does NOT downgrade after tests. Downgrading would
+    destroy the database, which is unacceptable when running against
+    a shared/test/production environment.
+    
+    This fixture is a no-op when running against a database that already
+    has all migrations applied (idempotent upgrade).
     """
     sync_url = _make_sync_url(TEST_DATABASE_URL)
 
@@ -117,11 +121,11 @@ async def auto_apply_migrations() -> AsyncIterator[None]:
     cfg.set_main_option("script_location", str(MIGRATIONS_ROOT))
     cfg.set_main_option("sqlalchemy.url", sync_url)
 
-    # Upgrade to head
+    # Upgrade to head (idempotent — no-op if already at head)
     command.upgrade(cfg, "head")
     yield
-    # Downgrade to base after module
-    command.downgrade(cfg, "base")
+    # NO DOWNGRADE — do not destroy the database
+    # Tests are responsible for their own cleanup
 
 
 # ---------------------------------------------------------------------------
