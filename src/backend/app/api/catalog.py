@@ -6,10 +6,8 @@ Global (not project-scoped). Supports filtering by kind.
 from __future__ import annotations
 
 import uuid
-from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, func
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -22,6 +20,7 @@ from app.schemas.catalog import (
     CatalogEntryRead,
     CatalogEntryUpdate,
 )
+from app.schemas.filters import CatalogFilterParams, CatalogSortParams
 from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(prefix="/catalog", tags=["Catalog"])
@@ -41,31 +40,21 @@ async def create_catalog_entry(
 
 @router.get("", response_model=PaginatedResponse[CatalogEntryRead])
 async def list_catalog_entries(
-    kind: Optional[str] = Query(default=None, description="Filter by entry kind"),
+    filters: CatalogFilterParams = Depends(),
+    sort: CatalogSortParams = Depends(),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[CatalogEntryRead]:
     repo = BaseRepository(CatalogEntry, db)
-
-    # Build filtered query
-    base_filter = []
-    if kind is not None:
-        base_filter.append(CatalogEntry.kind == kind)
-
-    count_stmt = select(func.count()).select_from(CatalogEntry)
-    if base_filter:
-        count_stmt = count_stmt.where(*base_filter)
-    count_result = await db.execute(count_stmt)
-    total: int = count_result.scalar_one()
-
-    stmt = select(CatalogEntry)
-    if base_filter:
-        stmt = stmt.where(*base_filter)
-    stmt = stmt.offset(pagination.offset).limit(pagination.limit)
-    result = await db.execute(stmt)
-    items = result.scalars().all()
-
+    filter_dict = filters.model_dump(exclude_none=True)
+    items, total = await repo.get_multi_filtered(
+        offset=pagination.offset,
+        limit=pagination.limit,
+        filters=filter_dict if filter_dict else None,
+        sort_by=sort.sort_by,
+        order=sort.order,
+    )
     return PaginatedResponse(
         items=items, total=total,
         offset=pagination.offset, limit=pagination.limit,

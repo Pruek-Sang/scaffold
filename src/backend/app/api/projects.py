@@ -16,6 +16,7 @@ from app.repositories.base import BaseRepository
 from app.services.base import BaseService
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.schemas.filters import ProjectFilterParams, ProjectSortParams
 from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
@@ -46,12 +47,20 @@ async def create_project(
 
 @router.get("", response_model=PaginatedResponse[ProjectRead])
 async def list_projects(
+    filters: ProjectFilterParams = Depends(),
+    sort: ProjectSortParams = Depends(),
     pagination: PaginationParams = Depends(),
-    service: BaseService[Project, ProjectCreate, ProjectUpdate] = Depends(_get_service),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ProjectRead]:
-    items, total = await service.get_multi(
-        offset=pagination.offset, limit=pagination.limit
+    repo = BaseRepository(Project, db)
+    filter_dict = filters.model_dump(exclude_none=True)
+    items, total = await repo.get_multi_filtered(
+        offset=pagination.offset,
+        limit=pagination.limit,
+        filters=filter_dict if filter_dict else None,
+        sort_by=sort.sort_by,
+        order=sort.order,
     )
     return PaginatedResponse(
         items=items, total=total,

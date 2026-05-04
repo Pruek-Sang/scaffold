@@ -22,6 +22,7 @@ from app.schemas.element import (
     RoomElementRead,
     RoomElementUpdate,
 )
+from app.schemas.filters import ElementFilterParams, ElementSortParams
 from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(
@@ -61,29 +62,26 @@ async def create_element(
 @router.get("", response_model=PaginatedResponse[RoomElementRead])
 async def list_elements(
     room_id: uuid.UUID,
+    filters: ElementFilterParams = Depends(),
+    sort: ElementSortParams = Depends(),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[RoomElementRead]:
     await _verify_room_exists(room_id, db)
-
-    count_stmt = (
-        select(func.count())
-        .select_from(RoomElement)
-        .where(RoomElement.room_id == room_id)
+    repo = BaseRepository(RoomElement, db)
+    # Build filter dict: include room_id and map kind → element_type
+    filter_dict = filters.model_dump(exclude_none=True)
+    filter_dict["room_id"] = str(room_id)
+    if "kind" in filter_dict:
+        filter_dict["element_type"] = filter_dict.pop("kind")
+    items, total = await repo.get_multi_filtered(
+        offset=pagination.offset,
+        limit=pagination.limit,
+        filters=filter_dict,
+        sort_by=sort.sort_by,
+        order=sort.order,
     )
-    count_result = await db.execute(count_stmt)
-    total: int = count_result.scalar_one()
-
-    stmt = (
-        select(RoomElement)
-        .where(RoomElement.room_id == room_id)
-        .offset(pagination.offset)
-        .limit(pagination.limit)
-    )
-    result = await db.execute(stmt)
-    items = result.scalars().all()
-
     return PaginatedResponse(
         items=items, total=total,
         offset=pagination.offset, limit=pagination.limit,

@@ -17,6 +17,7 @@ from app.models.bim_core import Floor, Project
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.floor import FloorCreate, FloorRead, FloorUpdate
+from app.schemas.filters import FloorFilterParams, FloorSortParams
 from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(
@@ -75,30 +76,24 @@ async def create_floor(
 @router.get("", response_model=PaginatedResponse[FloorRead])
 async def list_floors(
     project_id: uuid.UUID,
+    filters: FloorFilterParams = Depends(),
+    sort: FloorSortParams = Depends(),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[FloorRead]:
     await _verify_project_exists(project_id, db)
     repo = BaseRepository(Floor, db)
-    # Filtered count + rows
-    count_stmt = (
-        select(func.count())
-        .select_from(Floor)
-        .where(Floor.project_id == project_id)
+    # Include project_id filter in addition to any query-param filters
+    filter_dict = filters.model_dump(exclude_none=True)
+    filter_dict["project_id"] = str(project_id)
+    items, total = await repo.get_multi_filtered(
+        offset=pagination.offset,
+        limit=pagination.limit,
+        filters=filter_dict,
+        sort_by=sort.sort_by,
+        order=sort.order,
     )
-    count_result = await db.execute(count_stmt)
-    total: int = count_result.scalar_one()
-
-    stmt = (
-        select(Floor)
-        .where(Floor.project_id == project_id)
-        .offset(pagination.offset)
-        .limit(pagination.limit)
-    )
-    result = await db.execute(stmt)
-    items = result.scalars().all()
-
     return PaginatedResponse(
         items=items, total=total,
         offset=pagination.offset, limit=pagination.limit,

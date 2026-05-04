@@ -32,6 +32,7 @@ from app.schemas.conversation import (
     MessageCreate,
     MessageRead,
 )
+from app.schemas.filters import ConversationFilterParams, ConversationSortParams
 from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(tags=["Conversations"])
@@ -117,30 +118,24 @@ async def create_conversation(
 )
 async def list_conversations(
     project_id: uuid.UUID,
+    filters: ConversationFilterParams = Depends(),
+    sort: ConversationSortParams = Depends(),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ConversationRead]:
     await _verify_project_exists(project_id, db)
-
-    count_stmt = (
-        select(func.count())
-        .select_from(Conversation)
-        .where(Conversation.project_id == project_id)
+    repo = BaseRepository(Conversation, db)
+    # Include project_id filter in addition to any query-param filters
+    filter_dict = filters.model_dump(exclude_none=True)
+    filter_dict["project_id"] = str(project_id)
+    items, total = await repo.get_multi_filtered(
+        offset=pagination.offset,
+        limit=pagination.limit,
+        filters=filter_dict,
+        sort_by=sort.sort_by,
+        order=sort.order,
     )
-    count_result = await db.execute(count_stmt)
-    total: int = count_result.scalar_one()
-
-    stmt = (
-        select(Conversation)
-        .where(Conversation.project_id == project_id)
-        .order_by(Conversation.created_at.desc())
-        .offset(pagination.offset)
-        .limit(pagination.limit)
-    )
-    result = await db.execute(stmt)
-    items = result.scalars().all()
-
     return PaginatedResponse(
         items=items, total=total,
         offset=pagination.offset, limit=pagination.limit,

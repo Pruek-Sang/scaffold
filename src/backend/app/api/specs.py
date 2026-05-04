@@ -24,6 +24,7 @@ from app.models.bim_core import Project, ProjectSpec
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.spec import ProjectSpecCreate, ProjectSpecRead, ProjectSpecUpdate
+from app.schemas.filters import SpecFilterParams, SpecSortParams
 from app.auth.dependencies import get_current_user, require_role
 
 router = APIRouter(
@@ -95,30 +96,24 @@ async def create_spec(
 @router.get("", response_model=PaginatedResponse[ProjectSpecRead])
 async def list_specs(
     project_id: uuid.UUID,
+    filters: SpecFilterParams = Depends(),
+    sort: SpecSortParams = Depends(),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ProjectSpecRead]:
     await _verify_project_exists(project_id, db)
-
-    count_stmt = (
-        select(func.count())
-        .select_from(ProjectSpec)
-        .where(ProjectSpec.project_id == project_id)
+    repo = BaseRepository(ProjectSpec, db)
+    # Include project_id filter in addition to any query-param filters
+    filter_dict = filters.model_dump(exclude_none=True)
+    filter_dict["project_id"] = str(project_id)
+    items, total = await repo.get_multi_filtered(
+        offset=pagination.offset,
+        limit=pagination.limit,
+        filters=filter_dict,
+        sort_by=sort.sort_by,
+        order=sort.order,
     )
-    count_result = await db.execute(count_stmt)
-    total: int = count_result.scalar_one()
-
-    stmt = (
-        select(ProjectSpec)
-        .where(ProjectSpec.project_id == project_id)
-        .order_by(ProjectSpec.version.desc())
-        .offset(pagination.offset)
-        .limit(pagination.limit)
-    )
-    result = await db.execute(stmt)
-    items = result.scalars().all()
-
     return PaginatedResponse(
         items=items, total=total,
         offset=pagination.offset, limit=pagination.limit,
