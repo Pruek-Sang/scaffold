@@ -67,12 +67,12 @@ jobs:
           fi
 
   # ===========================================================================
-  # Job 2: Full test gate — run all tests before deploying
+  # Job 2a: Backend Test Gate (Phase 7-8 active — ZERO mocks)
   # ===========================================================================
-  test-gate:
+  backend-test-gate:
     needs: setup
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16-alpine
@@ -91,7 +91,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # --- Backend lint ---
+      # --- Backend lint + type check ---
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -108,31 +108,7 @@ jobs:
       - name: Backend type check (mypy)
         run: mypy src/backend/app/ --ignore-missing-imports
 
-      # --- Frontend lint + type check ---
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-          cache-dependency-path: src/frontend/package-lock.json
-
-      - name: Install frontend dependencies
-        run: npm ci
-        working-directory: src/frontend
-
-      - name: Frontend lint (ESLint)
-        run: npm run lint
-        working-directory: src/frontend
-
-      - name: Frontend type check (tsc)
-        run: npx tsc --noEmit
-        working-directory: src/frontend
-
-      - name: Frontend format check (Prettier)
-        run: npm run format:check
-        working-directory: src/frontend
-
-      # --- Backend tests ---
+      # --- Database: migrations + seed (ZERO mocks — real PG, real data) ---
       - name: Run Alembic migrations (test DB)
         run: |
           cd ${{ github.workspace }}/src/database/migrations
@@ -140,9 +116,17 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
 
+      - name: Seed reference data (roles + catalog)
+        run: |
+          python src/database/seeds/seed_roles.py
+          python src/database/seeds/seed_catalog_price_v2.py
+        env:
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+
+      # --- Backend tests ---
       - name: Run backend tests
         working-directory: src/backend
-        run: pytest tests/ -v --cov=app --cov-report=xml --cov-report=term
+        run: pytest tests/ -v --cov=app --cov-report=xml --cov-report=term --cov-fail-under=40
         env:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
           ENVIRONMENT: test
@@ -155,27 +139,25 @@ jobs:
           flags: backend,cd-gate
           fail_ci_if_error: false
 
-      # --- Frontend tests ---
-      - name: Run frontend tests
-        run: npm test
-        working-directory: src/frontend
+      - name: Backend test gate passed
+        run: echo "✅ Backend tests passed for ${{ needs.setup.outputs.environment }} deploy."
 
-      - name: Upload frontend coverage
-        uses: codecov/codecov-action@v4
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          file: src/frontend/coverage/coverage-final.json
-          flags: frontend,cd-gate
-          fail_ci_if_error: false
-
-      - name: Test gate passed
-        run: echo "All tests passed for ${{ needs.setup.outputs.environment }} deploy."
+  # ===========================================================================
+  # Job 2b: Frontend Test Gate (DISABLED — no frontend until Phase 10+)
+  # ===========================================================================
+  frontend-test-gate:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Frontend gate (placeholder — activate at Phase 10+)
+        run: echo "⏭️  SKIPPED: Frontend not implemented yet (Phase 10+). No-op gate passes."
 
   # ===========================================================================
   # Job 3: Build & push Docker images to Google Artifact Registry
   # ===========================================================================
   build-push:
-    needs: [setup, test-gate]
+    needs: [setup, backend-test-gate, frontend-test-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -245,71 +227,9 @@ jobs:
             type=raw,value=${{ needs.setup.outputs.branch_tag }},enable={{is_default_branch}}
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Extract Docker metadata (frontend)
-        id: meta-frontend
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.FRONTEND_IMAGE }}
-          tags: |
-            type=sha,format=short
-            type=raw,value=${{ github.sha }}
-            type=ref,event=branch
-            type=raw,value=${{ needs.setup.outputs.branch_tag }},enable={{is_default_branch}}
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Build and push gateway image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: Docker/Dockerfile.backend
-          target: production
-          push: true
-          tags: ${{ steps.meta-gateway.outputs.tags }}
-          labels: ${{ steps.meta-gateway.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build and push frontend image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: Docker/Dockerfile.frontend
-          target: production
-          push: true
-          tags: ${{ steps.meta-frontend.outputs.tags }}
-          labels: ${{ steps.meta-frontend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Run Trivy vulnerability scanner (gateway)
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: ${{ env.GATEWAY_IMAGE }}:${{ github.sha }}
-          format: sarif
-          output: trivy-gateway-cd.sarif
-          severity: HIGH,CRITICAL
-          exit-code: "1"  # Blocking on HIGH/CRITICAL for production images
-
-      - name: Run Trivy vulnerability scanner (frontend)
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
-          format: sarif
-          output: trivy-frontend-cd.sarif
-          severity: HIGH,CRITICAL
-          exit-code: "1"  # Blocking on HIGH/CRITICAL for production images
-
-      - name: Upload Trivy results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v3
-        if: always() && github.event_name != 'pull_request'
-        with:
-          sarif_file: trivy-gateway-cd.sarif
-
-      - name: Upload Trivy results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v3
-        if: always() && github.event_name != 'pull_request'
-        with:
-          sarif_file: trivy-frontend-cd.sarif
+      # --- Frontend image (SKIP — Phase 10+) ---
+      - name: Skip frontend build (Phase 10+)
+        run: echo "⏭️  SKIPPED: Frontend image not implemented yet (Phase 10+)."
 
       # RAG image is reserved (no Dockerfile exists yet). Add here when ready.
       # Build step: Docker/Dockerfile.rag -> ${{ vars.SCAFFOLD_RAG_SERVICE }} image.

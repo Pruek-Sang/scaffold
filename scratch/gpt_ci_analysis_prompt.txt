@@ -1,0 +1,79 @@
+## COMPREHENSIVE CI/CD ANALYSIS — SCAFFOLD Phase 7→8W3 Backend/Database Layer
+
+You have access to ALL files in this repository at D:/Linux_Work/SCAFFOLD. Read the files you need to answer.
+
+### BACKGROUND
+
+SCAFFOLD is a BIM-native Thai residential platform (≤3 floors). We are at:
+- **Phase 7**: Auth/Session/Rate-Limit — COMPLETE, deployed to Cloud Run
+- **Phase 8 Wave 1-3**: Error codes, Filter/Sort, OpenAPI freeze — COMPLETE, deployed
+- **Phase 8 Wave 4**: Integration tests — PENDING
+- **Phase 8 Wave 5**: Harden — PENDING
+- **Phase 8B**: Model Runtime — PENDING
+- **Frontend**: Phase 10+ (not started)
+- **RAG/AI**: Phase 12+ (not started)
+
+### INCIDENT CONTEXT
+Yesterday: local pytest ran `auto_apply_migrations` fixture (from conftest.py) against production Neon → `downgrade base` wiped all 43 tables. Fixed by: upgrade-only fixture + re-run migrations + re-seed.
+
+### CURRENT CI STATE (ci-cd.yml)
+
+The CD pipeline has ONE monolithic `test-gate` job that runs:
+1. Backend ruff ✅ PASS (after 3 rounds of lint fixes — 24 F401 errors fixed)
+2. Backend mypy ✅ PASS (64 errors → 0 after fixes + pyproject.toml baseline)
+3. Frontend eslint ❌ FAIL — `No files matching pattern 'src/'` (no frontend code)
+4. Frontend tsc ❌ FAIL — blocked
+5. Frontend prettier ❌ FAIL — blocked
+6. Alembic migrations ⏸️ NEVER RUNS (blocked by frontend)
+7. Backend pytest ⏸️ NEVER RUNS (blocked by frontend)
+8. Docker build ⏸️ NEVER RUNS
+
+**Problem**: Frontend steps fail → entire job fails → backend tests never execute → no verification of Phase 7-8 database integrity.
+
+### GEMINI READER AUDIT FINDINGS
+Files: `.github/workflows/ci-required.yml`, `.github/workflows/ci-cd.yml`
+
+- ❌ CRITICAL: ci-required.yml Trivy `exit-code: "0"` allows HIGH/CRITICAL CVEs to pass
+- ❌ WARNING: Codecov `fail_ci_if_error: false` hides coverage gaps
+- ❌ WARNING: ci-cd.yml deploy job is PLACEHOLDER
+- ✅ PASS: Uses real PostgreSQL service container (no mock/fake DB)
+- ✅ PASS: No hardcoded secrets
+- ✅ PASS: ci-required.yml already has good job splitting with path-filter
+
+### TECH DEBT CONCERN
+The user does NOT want tech debt in the backend/database layer. They want CI to verify:
+- Database migrations work (alembic upgrade head on ephemeral PG)
+- Backend tests pass (Phase 7 UAT tests, Phase 8W4 tests)
+- No mock/fake/bypass patterns
+
+### QUESTIONS FOR GPT CLI
+
+1. **What should pass CI right now** for backend/database Phase 7→8W3?
+2. **What should WAIT** (frontend, RAG, Phase 8B, deploy)?
+3. **Is there any mock/fake/bypass** in the CI workflows that needs fixing?
+4. **Exact minimal changes** needed to ci-cd.yml to unblock backend verification?
+5. **ci-required.yml** — any changes needed or is it already good?
+6. **How should seed data work** in CI? (ephemeral PG starts empty → needs roles + catalog seed before pytest)
+7. **What is the complete priority-ordered action plan** to get a clean CI?
+
+### FILES TO EXAMINE (you can read ALL of these)
+- .github/workflows/ci-cd.yml
+- .github/workflows/ci-required.yml
+- src/backend/tests/conftest.py
+- src/backend/tests/api/test_auth.py (existing tests)
+- src/database/seeds/seed_roles.py
+- src/database/seeds/seed_catalog_price_v2.py
+- Docker/Dockerfile.backend
+- Docker/Dockerfile.frontend
+- pyproject.toml
+
+### OUTPUT FORMAT
+VERDICT: PASS|FAIL
+CRITICAL ISSUES:
+- issue
+WARNINGS:
+- issue
+RECOMMENDATIONS (priority order):
+1. ...
+2. ...
+SUMMARY: one paragraph

@@ -330,15 +330,8 @@ jobs:
           load: true
           tags: scaffold-backend:ci
 
-      - name: Build frontend image (development target)
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: Docker/Dockerfile.frontend
-          target: development
-          push: false
-          load: true
-          tags: scaffold-frontend:ci
+      - name: Build frontend image (skip — Phase 10+)
+        run: echo "⏭️  SKIPPED: Frontend image not implemented yet (Phase 10+)."
 
       - name: Run Trivy vulnerability scanner (backend)
         uses: aquasecurity/trivy-action@master
@@ -347,28 +340,13 @@ jobs:
           format: sarif
           output: trivy-backend-results.sarif
           severity: HIGH,CRITICAL
-          exit-code: "0"
-
-      - name: Run Trivy vulnerability scanner (frontend)
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: scaffold-frontend:ci
-          format: sarif
-          output: trivy-frontend-results.sarif
-          severity: HIGH,CRITICAL
-          exit-code: "0"
+          exit-code: "1"
 
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@v3
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
           sarif_file: trivy-backend-results.sarif
-
-      - name: Upload Trivy results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v3
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        with:
-          sarif_file: trivy-frontend-results.sarif
 
   # ===========================================================================
   # Final required check — gates PR merge
