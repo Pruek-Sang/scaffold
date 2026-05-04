@@ -80,7 +80,7 @@ def create_application() -> FastAPI:
 
     # === Rate Limiting (slowapi, in-memory — Redis deferred to TD-004) ===
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
     app.add_middleware(SlowAPIMiddleware)
 
     # === Security Middleware ===
@@ -108,10 +108,10 @@ def create_application() -> FastAPI:
     # Handlers wrap standard errors with canonical error codes for
     # consistent machine-readable API responses.
     app.add_exception_handler(
-        StarletteHTTPException, http_exception_handler,
+        StarletteHTTPException, http_exception_handler,  # type: ignore[arg-type]
     )
     app.add_exception_handler(
-        RequestValidationError, validation_exception_handler,
+        RequestValidationError, validation_exception_handler,  # type: ignore[arg-type]
     )
 
     # === Health Check Endpoints (K8s Probes) ===

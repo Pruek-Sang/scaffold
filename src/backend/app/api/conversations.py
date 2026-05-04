@@ -137,7 +137,7 @@ async def list_conversations(
         order=sort.order,
     )
     return PaginatedResponse(
-        items=items, total=total,
+        items=items, total=total,  # type: ignore[arg-type]
         offset=pagination.offset, limit=pagination.limit,
     )
 
@@ -258,6 +258,6 @@ async def list_messages(
     items = result.scalars().all()
 
     return PaginatedResponse(
-        items=items, total=total,
+        items=items, total=total,  # type: ignore[arg-type]
         offset=pagination.offset, limit=pagination.limit,
     )

@@ -115,7 +115,7 @@ async def list_specs(
         order=sort.order,
     )
     return PaginatedResponse(
-        items=items, total=total,
+        items=items, total=total,  # type: ignore[arg-type]
         offset=pagination.offset, limit=pagination.limit,
     )
 
