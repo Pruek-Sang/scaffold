@@ -1,0 +1,50 @@
+# XFail Budget — SCAFFOLD Per-Phase Ratchet
+# ============================================
+# CI enforcement: backend-test-gate counts xfail markers and fails if
+# current count exceeds the phase budget defined here.
+#
+# Policy: src/docs/testing/xfail-policy.md
+# Registry: src/docs/tech-debt/TECH_DEBT_REGISTRY.md (TD-005 through TD-009)
+
+current_phase: "8-wave-4"
+
+budgets:
+  8-wave-4:
+    max_xfail: 40
+    description: "Triage complete — 40 xfail markers applied. Fix cheap + reduce to 30 by Wave 4 exit"
+
+  8-wave-5:
+    max_xfail: 10
+    description: "N+1 audit + CI drift; absorb pool-race fix"
+
+  8b:
+    max_xfail: 5
+    description: "Close XF-PHASE8B; only XF-LEGACY remnants"
+
+  9:
+    max_xfail: 0
+    description: "Hard zero — no backend xfail enters Phase 10"
+
+  10-plus:
+    max_xfail: 0
+    description: "Frontend has its own ratchet starting from 0"
+
+# Current xfail count by reason code (update when markers change)
+current_counts:
+  XF-POOL-RACE: 4
+  XF-PG-TRIGGER: 4
+  XF-AUTH-STATE: 12
+  XF-SQL-BUG: 0
+  XF-PHASE8B: 0
+  XF-LEGACY: 20
+  total: 40
+
+# Target after Wave 4 triage + fix-now pass
+target_after_triage:
+  XF-POOL-RACE: 4
+  XF-PG-TRIGGER: 4
+  XF-AUTH-STATE: 12
+  XF-SQL-BUG: 0
+  XF-PHASE8B: 0
+  XF-LEGACY: 10
+  total: 30

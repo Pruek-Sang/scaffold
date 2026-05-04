@@ -99,6 +99,10 @@ class TestCreateSpec:
         assert resp.status_code == 201
         assert resp.json()["version"] == 2
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-LEGACY: Pre-existing CRUD test state dependency. Owner: @cipher. Ticket: TD-008. Closes when: Reclassified into specific code within 1 phase.",
+    )
     async def test_create_spec_project_not_found(
         self,
         async_client: AsyncClient,

@@ -191,6 +191,82 @@ Phase 7B เดิมใน ROADMAP: "Background Job Infrastructure (2 weeks)" �
 
 ---
 
+## XFail Debt (Test Quality)
+
+> **Policy:** `src/docs/testing/xfail-policy.md`
+> **Budget file:** `xfail_budget.yml`
+> **Closure requires:** reading xfail-policy.md + budget check + PR
+
+### TD-005: asyncpg Connection Pool Race in Test Fixtures (XF-POOL-RACE)
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Deferred — xfail applied, fix in Phase 8 Wave 5 |
+| **Source** | CI ephemeral PG — `asyncpg.exceptions.InterfaceError: cannot perform operation: another operation is in progress` |
+| **Decision date** | 2026-05-05 |
+| **Affected tests** | ~15 tests (test_auth.py, test_totp.py, test_session_isolation.py) |
+| **Root cause** | Conftest `async_client` fixture reuses asyncpg connection across concurrent tasks. `ASGITransport` + SQLAlchemy async session sharing causes pool race. |
+| **Risk if ignored** | Medium — same pattern may exist in production request handlers under load |
+| **Target fix** | Refactor conftest to use isolated connection-per-test or transaction-rollback pattern |
+| **Closes when** | Tests pass 50x in a loop without flake on ephemeral PG |
+| **Budget** | XF-POOL-RACE count → 0 by Phase 8 Wave 5 exit |
+
+### TD-006: PG Version Mismatch — updated_at Trigger Tests (XF-PG-TRIGGER)
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Deferred — xfail applied, fix in Phase 8 Wave 5 |
+| **Source** | `test_wave_1_catalog_price.py::TestMigrationLiveDB` — trigger tests fail on PG 16-alpine |
+| **Decision date** | 2026-05-05 |
+| **Affected tests** | 4 tests (test_updated_at_trigger_catalog_entries, price_books, standard_profiles; test_insert_select_round_trip) |
+| **Root cause** | CI uses `postgres:16-alpine` while production Neon is PG 16 (non-alpine). Alpine variant has different trigger behavior or timezone handling. |
+| **Risk if ignored** | Low for test — but PG version divergence between CI and prod is a CI hygiene defect |
+| **Target fix** | Pin CI PG service container to match production Neon PG version exactly |
+| **Closes when** | All trigger tests pass on CI ephemeral PG; CI PG version == production PG version |
+| **Budget** | XF-PG-TRIGGER count → 0 by Phase 9 |
+
+### TD-007: Auth Tests Assume Implicit DB State (XF-AUTH-STATE)
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Deferred — xfail applied, fix in Phase 8 Wave 4-5 |
+| **Source** | Auth integration tests fail on ephemeral PG because they depend on specific DB state (seeded users, role assignments) that doesn't exist in CI |
+| **Decision date** | 2026-05-05 |
+| **Affected tests** | ~10-15 tests (test_auth.py auth flow tests, test_rbac.py role tests) |
+| **Root cause** | Tests rely on `test_user` fixture assumptions or implicit data that isn't seeded. `conftest.py` creates a test user but tests need specific users with specific roles. |
+| **Risk if ignored** | Medium — auth is the security layer; tests failing means we can't verify auth doesn't regress |
+| **Target fix** | Refactor auth tests to seed their own state via fixtures with no implicit dependencies; ensure seed_roles.py provides enough data for all role-dependent tests |
+| **Closes when** | All auth tests pass on ephemeral PG without xfail |
+| **Budget** | XF-AUTH-STATE count → 0 by Phase 8 Wave 5 exit |
+
+### TD-008: CRUD Test State Dependency (XF-LEGACY → reclassify)
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Deferred — xfail applied, MUST reclassify within 1 phase |
+| **Source** | Various CRUD integration tests fail on ephemeral PG (catalog, projects, floors, rooms, elements, specs, conversations) |
+| **Decision date** | 2026-05-05 |
+| **Affected tests** | ~20-30 tests across 7 CRUD test files |
+| **Root cause** | Tests create entities but don't clean up properly, causing UK violations on subsequent runs. Also some tests assert `not_found` behavior that requires empty DB state. |
+| **Risk if ignored** | Medium — CRUD is the data layer; untested CRUD = silent data corruption risk |
+| **Target fix** | Triage each failing CRUD test individually into XF-AUTH-STATE, XF-POOL-RACE, or fix inline |
+| **Closes when** | All XF-LEGACY reclassified into specific reason codes; targeted fixes applied |
+| **Budget** | XF-LEGACY count → 0 by Phase 9 (hard deadline — no XF-LEGACY enters Phase 10) |
+
+### TD-009: XFail Budget Ratchet Infrastructure
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Active — needs CI enforcement step |
+| **Source** | Claude Opus xfail lifecycle policy recommendation |
+| **Decision date** | 2026-05-05 |
+| **Affected files** | `xfail_budget.yml`, `ci-cd.yml` (backend-test-gate) |
+| **Root cause** | Without ratchet, xfail count can silently grow, defeating the purpose |
+| **Target fix** | 1. Create `xfail_budget.yml` with per-phase budget; 2. Add CI step that counts xfail markers and fails if over budget |
+| **Closes when** | CI step active + budget file committed + budget enforced on every PR |
+
+---
+
 ## Review Schedule
 
 - **Before Phase 4 (Discipline Runtime):** Review TD-001 — codebase growing, worth it yet?

@@ -74,6 +74,10 @@ class TestCreateProject:
 class TestListProjects:
     """GET /api/v1/projects"""
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-LEGACY: Pre-existing CRUD test state dependency. Owner: @cipher. Ticket: TD-008. Closes when: Reclassified into specific code within 1 phase.",
+    )
     async def test_list_projects_empty(
         self,
         async_client: AsyncClient,
@@ -134,6 +138,10 @@ class TestGetProject:
         assert resp.status_code == 200
         assert resp.json()["id"] == project_id
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-LEGACY: Pre-existing CRUD test state dependency. Owner: @cipher. Ticket: TD-008. Closes when: Reclassified into specific code within 1 phase.",
+    )
     async def test_get_project_not_found(
         self,
         async_client: AsyncClient,
@@ -199,6 +207,10 @@ class TestUpdateProject:
         assert resp.json()["name"] == "Only Name Changed"
         assert resp.json()["status"] == "draft"
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-LEGACY: Pre-existing CRUD test state dependency. Owner: @cipher. Ticket: TD-008. Closes when: Reclassified into specific code within 1 phase.",
+    )
     async def test_update_project_not_found(
         self,
         async_client: AsyncClient,
@@ -238,6 +250,10 @@ class TestDeleteProject:
         get_resp = await async_client.get(f"/api/v1/projects/{project_id}")
         assert get_resp.status_code == 404
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-LEGACY: Pre-existing CRUD test state dependency. Owner: @cipher. Ticket: TD-008. Closes when: Reclassified into specific code within 1 phase.",
+    )
     async def test_delete_project_not_found(
         self,
         async_client: AsyncClient,

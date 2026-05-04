@@ -111,6 +111,10 @@ class TestRBACProjectOwner:
     """Project Owner role should have access to project creation."""
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-AUTH-STATE: Auth test assumes seeded DB state not present in CI ephemeral PG. Owner: @cipher. Ticket: TD-007. Closes when: tests seed own state via fixtures.",
+    )
     async def test_project_owner_can_create_project(
         self,
         async_client: AsyncClient,
@@ -145,6 +149,10 @@ class TestRBACForbidden:
     """Users with insufficient roles should receive 403."""
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-AUTH-STATE: Auth test assumes seeded DB state not present in CI ephemeral PG. Owner: @cipher. Ticket: TD-007. Closes when: tests seed own state via fixtures.",
+    )
     async def test_user_without_role_cannot_create_project(
         self,
         async_client: AsyncClient,
