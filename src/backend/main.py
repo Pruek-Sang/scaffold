@@ -16,13 +16,19 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
 from app.api import router as api_router
 from app.api.health import router as health_router
+from app.errors.handlers import (
+    http_exception_handler,
+    validation_exception_handler,
+)
 from app.middleware.rate_limit import limiter
 
 
@@ -97,6 +103,16 @@ def create_application() -> FastAPI:
 
     # === Include API Routes ===
     app.include_router(api_router, prefix="/api/v1")
+
+    # === Structured Error Handling ===
+    # Handlers wrap standard errors with canonical error codes for
+    # consistent machine-readable API responses.
+    app.add_exception_handler(
+        StarletteHTTPException, http_exception_handler,
+    )
+    app.add_exception_handler(
+        RequestValidationError, validation_exception_handler,
+    )
 
     # === Health Check Endpoints (K8s Probes) ===
     # /health        → Liveness  (is process alive?)

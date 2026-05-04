@@ -17,7 +17,7 @@ T = TypeVar("T")
 class PaginationParams(BaseModel):
     """Standard pagination query parameters."""
     offset: int = Field(default=0, ge=0, description="Number of records to skip")
-    limit: int = Field(default=100, ge=1, le=1000, description="Max records to return")
+    limit: int = Field(default=100, ge=1, le=100, description="Max records to return")
 
 
 class PaginatedResponse(BaseModel, Generic[T]):
