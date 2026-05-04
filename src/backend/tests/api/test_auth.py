@@ -494,3 +494,152 @@ class TestRateLimit:
         finally:
             for email in created_emails:
                 await _cleanup_user(test_session, email)
+
+
+# ---------------------------------------------------------------------------
+# GSD Category 3: Null / Error Handling
+# ---------------------------------------------------------------------------
+
+
+class TestAuthErrorHandling:
+    """Input validation and error handling for auth endpoints."""
+
+    @skip_no_db
+    async def test_register_missing_email_returns_422(
+        self,
+        async_client: AsyncClient,
+        test_session: AsyncSession,
+    ) -> None:
+        """POST /auth/register with no email → 422."""
+        try:
+            payload = {
+                "password": "SecurePass123!",
+                "display_name": "No Email Test",
+            }
+            resp = await async_client.post("/api/v1/auth/register", json=payload)
+            assert resp.status_code == 422
+        finally:
+            pass  # No user created, nothing to clean up
+
+    @skip_no_db
+    async def test_register_empty_password_returns_422(
+        self,
+        async_client: AsyncClient,
+        test_session: AsyncSession,
+    ) -> None:
+        """POST /auth/register with empty password → 422."""
+        try:
+            email = _unique_email("test_null_empty_pw")
+            payload = {
+                "email": email,
+                "password": "",
+                "display_name": "Empty Pw Test",
+            }
+            resp = await async_client.post("/api/v1/auth/register", json=payload)
+            assert resp.status_code == 422
+        finally:
+            pass  # No user created, nothing to clean up
+
+    @skip_no_db
+    async def test_register_wrong_type_email_returns_422(
+        self,
+        async_client: AsyncClient,
+        test_session: AsyncSession,
+    ) -> None:
+        """POST /auth/register with integer email → 422 (type mismatch)."""
+        try:
+            payload = {
+                "email": 12345,
+                "password": "SecurePass123!",
+                "display_name": "Bad Email Test",
+            }
+            resp = await async_client.post("/api/v1/auth/register", json=payload)
+            # Either 422 (Pydantic validation) or 400
+            assert resp.status_code in (400, 422)
+        finally:
+            pass  # No user created, nothing to clean up
+
+    @skip_no_db
+    async def test_login_wrong_password_returns_401(
+        self,
+        async_client: AsyncClient,
+        test_session: AsyncSession,
+    ) -> None:
+        """POST /auth/login with wrong password → 401."""
+        email = _unique_email("test_null_wrong_pw")
+        password = "CorrectPass123!"
+        user_data: dict[str, Any] | None = None
+
+        try:
+            from app.services.auth import AuthService
+            from app.schemas.auth import RegisterRequest
+
+            service = AuthService(test_session)
+            user = await service.register(
+                RegisterRequest(email=email, password=password, display_name="Wrong Pw Test")
+            )
+            user_data = {"id": user.id, "email": email}
+
+            # Login with wrong password
+            resp = await async_client.post(
+                "/api/v1/auth/login",
+                json={"email": email, "password": "WrongPassword999!"},
+            )
+            assert resp.status_code == 401
+        finally:
+            if user_data:
+                await _cleanup_user(test_session, user_data["email"])
+
+    @skip_no_db
+    async def test_login_nonexistent_email_returns_401(
+        self,
+        async_client: AsyncClient,
+        test_session: AsyncSession,
+    ) -> None:
+        """POST /auth/login with email that doesn't exist → 401."""
+        try:
+            resp = await async_client.post(
+                "/api/v1/auth/login",
+                json={
+                    "email": "nonexistent_abcdef@scaffold-test.dev",
+                    "password": "SomePass123!",
+                },
+            )
+            assert resp.status_code == 401
+        finally:
+            pass  # No user created, nothing to clean up
+
+
+# ---------------------------------------------------------------------------
+# GSD Category 4: Auth Expired Mid-Flow
+# ---------------------------------------------------------------------------
+
+
+class TestExpiredTokenMidFlow:
+    """Expired JWT token rejected by non-auth routes."""
+
+    @skip_no_db
+    async def test_expired_token_catalog_returns_401(
+        self,
+        async_client: AsyncClient,
+    ) -> None:
+        """GET /api/v1/catalog with expired JWT → 401 with E401001.
+
+        Proves the require_role dependency chain works for non-auth routes.
+        """
+        from app.auth.jwt import create_access_token
+
+        expired_token = create_access_token(
+            user_id=str(uuid.uuid4()),
+            role_names=["Project Owner"],
+            expires_in_minutes=-1,
+        )
+
+        resp = await async_client.get(
+            "/api/v1/catalog",
+            headers={"Authorization": f"Bearer {expired_token}"},
+        )
+        assert resp.status_code == 401
+        detail = resp.json().get("detail", {})
+        if isinstance(detail, dict):
+            assert detail.get("code") == "E401001"
