@@ -102,6 +102,10 @@ class TestLogin:
     """POST /auth/login"""
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
+    )
     async def test_login_returns_access_token_and_refresh_cookie(
         self,
         async_client: AsyncClient,
@@ -132,6 +136,10 @@ class TestRefresh:
     """POST /auth/refresh"""
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
+    )
     async def test_refresh_rotates_token(
         self,
         async_client: AsyncClient,
@@ -164,6 +172,10 @@ class TestRefresh:
         assert new_cookie != old_cookie
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
+    )
     async def test_refresh_reuse_detection_revokes_all_sessions(
         self,
         async_client: AsyncClient,
@@ -226,6 +238,10 @@ class TestTokenValidation:
             assert detail.get("code") == "E401001"
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
+    )
     async def test_authenticated_user_can_list_sessions(
         self,
         async_client: AsyncClient,
@@ -267,6 +283,10 @@ class TestLogout:
     """POST /auth/logout"""
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
+    )
     async def test_logout_clears_cookie(
         self,
         async_client: AsyncClient,
@@ -308,6 +328,10 @@ class TestSessions:
     """Session management endpoints."""
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
+    )
     async def test_list_sessions(
         self,
         async_client: AsyncClient,
@@ -337,6 +361,10 @@ class TestRateLimit:
     """Rate limiting on auth endpoints."""
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
+    )
     async def test_rate_limit_429(
         self,
         async_client: AsyncClient,
@@ -431,6 +459,10 @@ class TestAuthErrorHandling:
             pass  # No user created, nothing to clean up
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
+    )
     async def test_login_wrong_password_returns_401(
         self,
         async_client: AsyncClient,

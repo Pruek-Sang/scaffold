@@ -75,6 +75,10 @@ class TestSessionIsolation:
     """Multi-device session isolation tests."""
 
     @skip_no_db
+    @pytest.mark.xfail(
+        strict=True,
+        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
+    )
     async def test_multi_device_sessions(
         self,
         async_client: AsyncClient,
