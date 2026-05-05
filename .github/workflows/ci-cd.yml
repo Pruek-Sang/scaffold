@@ -11,12 +11,12 @@ name: CD Deploy
 
 on:
   push:
-    branches: [main, develop]
+    branches: [develop]  # develop = staging, no CI gate required
   workflow_dispatch:
   workflow_run:
     workflows: ["CI Required"]
     types: [completed]
-    branches: [main]
+    branches: [main]  # main = production, only after CI Required passes
 
 concurrency:
   group: cd-deploy-${{ github.ref }}

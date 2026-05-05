@@ -12,6 +12,8 @@ name: CI Required
 on:
   pull_request:
     branches: [main, develop]
+  push:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
