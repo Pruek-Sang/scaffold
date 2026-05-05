@@ -68,8 +68,8 @@ async def test_engine() -> AsyncIterator[AsyncEngine]:
         TEST_DATABASE_URL,
         echo=False,
         future=True,
-        pool_size=2,
-        max_overflow=0,
+        pool_size=10,
+        max_overflow=5,
     )
     yield engine
     await engine.dispose()
@@ -172,33 +172,25 @@ async def test_user(test_session: AsyncSession) -> dict[str, Any]:
 async def async_client(
     test_engine: AsyncEngine,
 ) -> AsyncIterator[AsyncClient]:
-    """Function-scoped httpx.AsyncClient with FRESH engine per test.
+    """Function-scoped httpx.AsyncClient that talks to the FastAPI app
+    via ASGITransport (no server required).
 
-    Creates a NEW engine for each test to prevent asyncpg pool races.
-    Patches app.core.database to use the fresh engine during the test.
+    Overrides the database engine so the app uses the test engine.
+    Uses pool_size=10 test_engine for all fixtures + app under test.
     """
     # Late imports to avoid triggering app-level engine creation at import time
     from app.core import database as db_module
     from main import create_application
 
-    # Create a fresh engine for this test (prevents pool race)
-    fresh_engine = create_async_engine(
-        TEST_DATABASE_URL,
-        echo=False,
-        future=True,
-        pool_size=2,
-        max_overflow=0,
-    )
-
-    # Patch the engine
+    # Patch the engine so the app uses our test engine
     original_engine = db_module._engine
-    db_module._engine = fresh_engine
+    db_module._engine = test_engine
 
-    # Patch get_db to use the fresh engine
+    # Patch get_db to use a session from the test engine
     original_get_db = db_module.get_db
 
     factory = async_sessionmaker(
-        bind=fresh_engine,
+        bind=test_engine,
         class_=AsyncSession,
         expire_on_commit=False,
         autoflush=False,
@@ -224,9 +216,6 @@ async def async_client(
     # Restore originals
     db_module._engine = original_engine
     db_module.get_db = original_get_db
-
-    # Dispose fresh engine
-    await fresh_engine.dispose()
 
 
 # ---------------------------------------------------------------------------
