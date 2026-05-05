@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # ── Conversation ────────────────────────────────────────────────────
@@ -58,5 +58,16 @@ class MessageRead(BaseModel):
     author_id: Optional[uuid.UUID]
     role: str
     content: str
-    message_metadata: dict[str, Any] = Field(alias="metadata")
+    message_metadata: dict[str, Any] = Field(default_factory=dict, alias="metadata")
     created_at: datetime
+
+    @field_validator("message_metadata", mode="before")
+    @classmethod
+    def _ensure_dict(cls, v: Any) -> dict[str, Any]:
+        """SQLAlchemy JSONB may return MetaData() wrapper instead of plain dict."""
+        if v is None:
+            return {}
+        if isinstance(v, dict):
+            return v
+        # Handle SQLAlchemy MetaData / MutableDict wrappers
+        return dict(v) if hasattr(v, "__iter__") else {}

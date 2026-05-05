@@ -258,6 +258,7 @@ async def list_messages(
     items = result.scalars().all()
 
     return PaginatedResponse(
-        items=items, total=total,  # type: ignore[arg-type]
+        items=[MessageRead.model_validate(item, from_attributes=True) for item in items],
+        total=total,
         offset=pagination.offset, limit=pagination.limit,
     )
