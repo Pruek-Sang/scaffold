@@ -61,9 +61,6 @@ def _unique_email(prefix: str = "test_auth") -> str:
 class TestRegister:
     """POST /auth/register"""
 
-    async def _cleanup(self, db: AsyncSession, email: str) -> None:
-        await _cleanup_user(db, email)
-
     @skip_no_db
     async def test_register_creates_user_with_argon2id_hash(
         self,
@@ -77,35 +74,28 @@ class TestRegister:
             "password": "SecurePass123!",
             "display_name": "Hash Test User",
         }
-        try:
-            resp = await async_client.post("/api/v1/auth/register", json=payload)
-            assert resp.status_code == 201
-            data = resp.json()
-            assert data["email"] == email
-            assert data["display_name"] == "Hash Test User"
-            assert "id" in data
+        resp = await async_client.post("/api/v1/auth/register", json=payload)
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["email"] == email
+        assert data["display_name"] == "Hash Test User"
+        assert "id" in data
 
-            # Verify hash in DB
-            from app.models.admin import User
-            from sqlalchemy import select
+        # Verify hash in DB
+        from app.models.admin import User
+        from sqlalchemy import select
 
-            stmt = select(User).where(User.email == email)
-            result = await test_session.execute(stmt)
-            user = result.scalars().first()
-            assert user is not None
-            assert user.password_hash.startswith("$argon2id$")
-        finally:
-            await self._cleanup(test_session, email)
+        stmt = select(User).where(User.email == email)
+        result = await test_session.execute(stmt)
+        user = result.scalars().first()
+        assert user is not None
+        assert user.password_hash.startswith("$argon2id$")
 
 
 class TestLogin:
     """POST /auth/login"""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_login_returns_access_token_and_refresh_cookie(
         self,
         async_client: AsyncClient,
@@ -136,10 +126,6 @@ class TestRefresh:
     """POST /auth/refresh"""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_refresh_rotates_token(
         self,
         async_client: AsyncClient,
@@ -172,10 +158,6 @@ class TestRefresh:
         assert new_cookie != old_cookie
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_refresh_reuse_detection_revokes_all_sessions(
         self,
         async_client: AsyncClient,
@@ -238,10 +220,6 @@ class TestTokenValidation:
             assert detail.get("code") == "E401001"
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_authenticated_user_can_list_sessions(
         self,
         async_client: AsyncClient,
@@ -283,10 +261,6 @@ class TestLogout:
     """POST /auth/logout"""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_logout_clears_cookie(
         self,
         async_client: AsyncClient,
@@ -328,10 +302,6 @@ class TestSessions:
     """Session management endpoints."""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_list_sessions(
         self,
         async_client: AsyncClient,
@@ -361,10 +331,6 @@ class TestRateLimit:
     """Rate limiting on auth endpoints."""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_rate_limit_429(
         self,
         async_client: AsyncClient,
@@ -372,27 +338,21 @@ class TestRateLimit:
         auth_user: dict[str, Any],
     ) -> None:
         """Sending many requests should eventually return 429."""
-        created_emails: list[str] = []
-        try:
-            # Hit the register endpoint rapidly (rate limit is 5/min)
-            responses_429 = 0
-            for i in range(15):
-                email = _unique_email(f"test_auth_rl_{i}")
-                created_emails.append(email)
-                payload = {
-                    "email": email,
-                    "password": "RateLimitTest123!",
-                    "display_name": f"RL Test {i}",
-                }
-                resp = await async_client.post("/api/v1/auth/register", json=payload)
-                if resp.status_code == 429:
-                    responses_429 += 1
+        # Hit the register endpoint rapidly (rate limit is 5/min)
+        responses_429 = 0
+        for i in range(15):
+            email = _unique_email(f"test_auth_rl_{i}")
+            payload = {
+                "email": email,
+                "password": "RateLimitTest123!",
+                "display_name": f"RL Test {i}",
+            }
+            resp = await async_client.post("/api/v1/auth/register", json=payload)
+            if resp.status_code == 429:
+                responses_429 += 1
 
-            # At least some requests should be rate-limited
-            assert responses_429 > 0, "Expected at least one 429 response"
-        finally:
-            for email in created_emails:
-                await _cleanup_user(test_session, email)
+        # At least some requests should be rate-limited
+        assert responses_429 > 0, "Expected at least one 429 response"
 
 
 # ---------------------------------------------------------------------------
@@ -410,15 +370,12 @@ class TestAuthErrorHandling:
         test_session: AsyncSession,
     ) -> None:
         """POST /auth/register with no email → 422."""
-        try:
-            payload = {
-                "password": "SecurePass123!",
-                "display_name": "No Email Test",
-            }
-            resp = await async_client.post("/api/v1/auth/register", json=payload)
-            assert resp.status_code == 422
-        finally:
-            pass  # No user created, nothing to clean up
+        payload = {
+            "password": "SecurePass123!",
+            "display_name": "No Email Test",
+        }
+        resp = await async_client.post("/api/v1/auth/register", json=payload)
+        assert resp.status_code == 422
 
     @skip_no_db
     async def test_register_empty_password_returns_422(
@@ -427,17 +384,14 @@ class TestAuthErrorHandling:
         test_session: AsyncSession,
     ) -> None:
         """POST /auth/register with empty password → 422."""
-        try:
-            email = _unique_email("test_null_empty_pw")
-            payload = {
-                "email": email,
-                "password": "",
-                "display_name": "Empty Pw Test",
-            }
-            resp = await async_client.post("/api/v1/auth/register", json=payload)
-            assert resp.status_code == 422
-        finally:
-            pass  # No user created, nothing to clean up
+        email = _unique_email("test_null_empty_pw")
+        payload = {
+            "email": email,
+            "password": "",
+            "display_name": "Empty Pw Test",
+        }
+        resp = await async_client.post("/api/v1/auth/register", json=payload)
+        assert resp.status_code == 422
 
     @skip_no_db
     async def test_register_wrong_type_email_returns_422(
@@ -446,23 +400,16 @@ class TestAuthErrorHandling:
         test_session: AsyncSession,
     ) -> None:
         """POST /auth/register with integer email → 422 (type mismatch)."""
-        try:
-            payload = {
-                "email": 12345,
-                "password": "SecurePass123!",
-                "display_name": "Bad Email Test",
-            }
-            resp = await async_client.post("/api/v1/auth/register", json=payload)
-            # Either 422 (Pydantic validation) or 400
-            assert resp.status_code in (400, 422)
-        finally:
-            pass  # No user created, nothing to clean up
+        payload = {
+            "email": 12345,
+            "password": "SecurePass123!",
+            "display_name": "Bad Email Test",
+        }
+        resp = await async_client.post("/api/v1/auth/register", json=payload)
+        # Either 422 (Pydantic validation) or 400
+        assert resp.status_code in (400, 422)
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_login_wrong_password_returns_401(
         self,
         async_client: AsyncClient,
@@ -483,17 +430,14 @@ class TestAuthErrorHandling:
         test_session: AsyncSession,
     ) -> None:
         """POST /auth/login with email that doesn't exist → 401."""
-        try:
-            resp = await async_client.post(
-                "/api/v1/auth/login",
-                json={
-                    "email": "nonexistent_abcdef@scaffold-test.dev",
-                    "password": "SomePass123!",
-                },
-            )
-            assert resp.status_code == 401
-        finally:
-            pass  # No user created, nothing to clean up
+        resp = await async_client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "nonexistent_abcdef@scaffold-test.dev",
+                "password": "SomePass123!",
+            },
+        )
+        assert resp.status_code == 401
 
 
 # ---------------------------------------------------------------------------

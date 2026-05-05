@@ -73,7 +73,7 @@ class AuthSessionRepository(BaseRepository[AuthSession]):
                 AuthSession.is_revoked.is_(False),
                 AuthSession.expires_at > func.now(),
             )
-            .with_for_update(True)
+            .with_for_update()
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()

@@ -1,18 +1,27 @@
 """
 Shared pytest fixtures for API integration tests.
 
-Provides:
-  - test_engine: Async SQLAlchemy engine pointed at the CI/local test DB.
-  - test_session: AsyncSession for direct DB operations in tests.
-  - test_user: A User record in admin.users (required by projects.owner_id FK).
-  - async_client: httpx.AsyncClient wrapping the FastAPI app via ASGITransport.
-  - auto_apply_migrations: Module-scoped fixture that runs Alembic upgrade head
-    before tests in a module, then downgrades to base after.
+ISOLATION MODEL
+===============
+Each test gets its own sessions (no sharing between test code and app under
+test). Connections are created fresh via NullPool (no connection reuse across
+pytest-asyncio event loops). test_session auto-rollbacks on teardown.
 
-Pattern:
-  - Each test creates its own data and cleans up after itself.
-  - The conftest ensures a test user exists (needed by all project-scoped routes).
-  - DATABASE_URL is read from env var, falling back to a local CI default.
+Root causes addressed:
+  1. "Event loop is closed" — NullPool avoids stale connections across
+     pytest-asyncio's per-test event loops.
+  2. "another operation is in progress" — separate sessions for test code
+     and app under test (asyncpg doesn't support concurrent ops on one conn).
+  3. Data leaking between tests — test_session auto-rollbacks.
+  4. Pool exhaustion — NullPool means no pool to exhaust.
+
+Provides:
+  - test_engine: Session-scoped async engine with NullPool.
+  - test_session: Function-scoped AsyncSession with auto-rollback.
+  - async_client: httpx.AsyncClient with app using SEPARATE sessions.
+  - auth_user: Test user in its own committed session (visible to app).
+  - auth_headers_fixture: JWT headers (pure CPU, no DB).
+  - auto_apply_migrations: Module-scoped Alembic upgrade head.
 """
 from __future__ import annotations
 
@@ -25,18 +34,44 @@ from typing import Any, AsyncIterator
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
+
+
+# ---------------------------------------------------------------------------
+# Rate limiter reset (autouse — clears slowapi in-memory state between tests)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    """Clear slowapi's in-memory rate limit storage between tests.
+
+    Without this, sequential tests that hit /auth/login exhaust the 5/min
+    limit and subsequent tests get 429 instead of the expected status code.
+    """
+    try:
+        from app.middleware.rate_limit import limiter
+
+        storage = getattr(limiter, "_storage", None)
+        if storage and hasattr(storage, "storage"):
+            storage.storage.clear()
+        # Also try the reset() method if available
+        if hasattr(limiter, "reset"):
+            limiter.reset()
+    except ImportError:
+        pass
+    yield
 
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
-PROJECT_ROOT = Path(__file__).resolve().parents[3]  # tests/conftest.py → backend/ → src/ → SCAFFOLD root
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 MIGRATIONS_ROOT = PROJECT_ROOT / "src" / "database" / "migrations"
 
 # ---------------------------------------------------------------------------
@@ -54,44 +89,59 @@ def _make_sync_url(async_url: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Engine & session fixtures (function-scoped for test isolation)
+# Session factory helper
+# ---------------------------------------------------------------------------
+def _make_session_factory(bind: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """Create a standard session factory for tests."""
+    return async_sessionmaker(
+        bind=bind,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Engine fixture (session-scoped, NullPool — no stale connections)
 # ---------------------------------------------------------------------------
 
 
 @pytest_asyncio.fixture(scope="session")
 async def test_engine() -> AsyncIterator[AsyncEngine]:
-    """Session-scoped async engine.
+    """Session-scoped async engine with NullPool.
 
-    Created once per test session and disposed at session teardown.
+    NullPool ensures every connect() creates a fresh connection and every
+    close() actually closes it. This eliminates stale-connection bugs when
+    pytest-asyncio creates a new event loop per test.
     """
     engine = create_async_engine(
         TEST_DATABASE_URL,
         echo=False,
         future=True,
-        pool_size=10,
-        max_overflow=5,
+        poolclass=NullPool,  # No pooling — fresh connection each time
     )
     yield engine
     await engine.dispose()
 
 
+# ---------------------------------------------------------------------------
+# test_session — auto-rollback, for test assertions only
+# ---------------------------------------------------------------------------
+
+
 @pytest_asyncio.fixture
 async def test_session(test_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
-    """Function-scoped async session.
+    """Function-scoped session for test assertions. Auto-rollbacks on teardown.
 
-    Each test gets a fresh session.  The caller is responsible for
-    committing or rolling back — we close the session at the end.
+    This session is separate from the one used by async_client's app.
+    Data committed by the app via async_client will be visible here (same DB).
     """
-    factory = async_sessionmaker(
-        bind=test_engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-        autoflush=False,
-    )
+    factory = _make_session_factory(test_engine)
     async with factory() as session:
         try:
             yield session
         finally:
+            await session.rollback()
             await session.close()
 
 
@@ -104,10 +154,7 @@ async def test_session(test_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
 async def auto_apply_migrations() -> AsyncIterator[None]:
     """Module-scoped fixture that ensures migrations are at head.
 
-    UPGRADE ONLY — does NOT downgrade after tests. Downgrading would
-    destroy the database, which is unacceptable when running against
-    a shared/test/production environment.
-    
+    UPGRADE ONLY — does NOT downgrade after tests.
     This fixture is a no-op when running against a database that already
     has all migrations applied (idempotent upgrade).
     """
@@ -125,46 +172,40 @@ async def auto_apply_migrations() -> AsyncIterator[None]:
     command.upgrade(cfg, "head")
     yield
     # NO DOWNGRADE — do not destroy the database
-    # Tests are responsible for their own cleanup
 
 
 # ---------------------------------------------------------------------------
-# Test user fixture
+# Test user fixture (uses test_session — auto-rollback, no manual cleanup)
 # ---------------------------------------------------------------------------
-
-_TEST_USER_EMAIL = "test-integration@scaffold.dev"
-_TEST_USER_PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$test"  # placeholder hash
 
 
 @pytest_asyncio.fixture
 async def test_user(test_session: AsyncSession) -> dict[str, Any]:
     """Create a test user in admin.users and return its id + email.
 
-    Cleans up after itself by deleting the user on teardown.
+    Auto-rolled-back by test_session teardown. No manual cleanup needed.
+    Uses a unique email per test invocation.
     """
     from app.models.admin import User
 
+    unique_email = f"test-integration-{uuid.uuid4().hex[:8]}@scaffold.dev"
     user = User(
-        email=_TEST_USER_EMAIL,
-        password_hash=_TEST_USER_PASSWORD_HASH,
+        email=unique_email,
+        password_hash="$argon2id$v=19$m=65536,t=3,p=4$test",
         display_name="Test Integration User",
         is_active=True,
         is_superuser=False,
     )
     test_session.add(user)
-    await test_session.commit()
-    await test_session.refresh(user)
+    await test_session.flush()
     user_id: uuid.UUID = user.id
 
-    yield {"id": user_id, "email": _TEST_USER_EMAIL}
-
-    # Cleanup
-    await test_session.delete(user)
-    await test_session.commit()
+    yield {"id": user_id, "email": unique_email}
+    # No cleanup — rollback handles it
 
 
 # ---------------------------------------------------------------------------
-# HTTP client fixture
+# HTTP client fixture — SEPARATE sessions for app (no sharing)
 # ---------------------------------------------------------------------------
 
 
@@ -175,10 +216,10 @@ async def async_client(
     """Function-scoped httpx.AsyncClient that talks to the FastAPI app
     via ASGITransport (no server required).
 
-    Overrides the database engine so the app uses the test engine.
-    Uses pool_size=10 test_engine for all fixtures + app under test.
+    The app's get_db dependency creates a FRESH session per request (not
+    shared with test_session). This avoids asyncpg's "another operation is
+    in progress" error — asyncpg connections cannot be used concurrently.
     """
-    # Late imports to avoid triggering app-level engine creation at import time
     from app.core import database as db_module
     from main import create_application
 
@@ -186,15 +227,9 @@ async def async_client(
     original_engine = db_module._engine
     db_module._engine = test_engine
 
-    # Patch get_db to use a session from the test engine
+    # Patch get_db to create fresh sessions per request
     original_get_db = db_module.get_db
-
-    factory = async_sessionmaker(
-        bind=test_engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-        autoflush=False,
-    )
+    factory = _make_session_factory(test_engine)
 
     async def _patched_get_db() -> AsyncIterator[AsyncSession]:
         async with factory() as session:
@@ -219,7 +254,7 @@ async def async_client(
 
 
 # ---------------------------------------------------------------------------
-# Auth test fixtures (Phase 7 — Waves 2-5)
+# Auth test fixtures
 # ---------------------------------------------------------------------------
 
 
@@ -232,7 +267,6 @@ async def create_test_user(
     """Create a user with hashed password and assigned role.
 
     Returns dict with 'id', 'email', 'password', 'display_name'.
-
     The caller is responsible for cleanup.
     """
     from app.auth.password import hash_password
@@ -250,7 +284,6 @@ async def create_test_user(
     db.add(user)
     await db.flush()
 
-    # Look up role
     stmt = select(Role).where(Role.name == role_name)
     result = await db.execute(stmt)
     role = result.scalars().first()
@@ -299,7 +332,8 @@ async def auth_headers(db: AsyncSession, user_id: uuid.UUID) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-# ── Fixture-based auth helpers (TD-007) ────────────────────────────────
+# ── Fixture-based auth helpers ─────────────────────────────────────────
+
 
 _AUTH_USER_PASSWORD = "AuthTest123!"
 
@@ -308,13 +342,9 @@ _AUTH_USER_PASSWORD = "AuthTest123!"
 async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
     """Create a fully-seeded auth test user with Project Owner role.
 
-    Uses its own isolated session to avoid pool races.
-    Uses explicit try/finally instead of yield-inside-async-with to
-    prevent event loop mismatch (RuntimeError: Task got Future attached
-    to a different loop).
-
-    Returns dict with id, email, password (plaintext for login), display_name.
-    Cleans up after itself via fixture teardown.
+    Uses its OWN session (separate from test_session and async_client).
+    Commits the user so it's visible to the app via async_client.
+    Cleans up by deleting the user on teardown.
     """
     import uuid as _uuid
     from app.auth.password import hash_password
@@ -324,12 +354,7 @@ async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
     email = f"auth-test-{_uuid.uuid4().hex[:8]}@scaffold-test.dev"
     password = _AUTH_USER_PASSWORD
 
-    factory = async_sessionmaker(
-        bind=test_engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-        autoflush=False,
-    )
+    factory = _make_session_factory(test_engine)
 
     user_data: dict[str, Any] = {}
     user_id: Any = None
@@ -352,15 +377,12 @@ async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
             result = await session.execute(stmt)
             role = result.scalars().first()
 
+            role_names: list[str] = []
             if role:
                 user_role = UserRole(user_id=user.id, role_id=role.id)
                 session.add(user_role)
-
-            # Capture role names before closing session
-            role_names: list[str] = []
-            if role:
                 role_names = [role.name]
-            
+
             await session.commit()
             await session.refresh(user)
 
@@ -377,8 +399,7 @@ async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
     finally:
         if user_id is not None:
             async with factory() as session:
-                from sqlalchemy import select as sqla_select
-                stmt = sqla_select(User).where(User.id == user_id)
+                stmt = select(User).where(User.id == user_id)
                 result = await session.execute(stmt)
                 u = result.scalars().first()
                 if u:
@@ -391,15 +412,14 @@ async def auth_headers_fixture(
     auth_user: dict[str, Any],
 ) -> dict[str, str]:
     """Return Authorization header dict for the auth_user.
-    
+
     PURE CPU — no DB access. Uses role_names pre-captured by auth_user fixture.
-    This avoids asyncpg pool races with the app under test.
     """
     from app.auth.jwt import create_access_token
-    
+
     user_id = auth_user["id"]
     role_names: list[str] = auth_user.get("role_names", [])
-    
+
     token = create_access_token(
         user_id=str(user_id),
         role_names=role_names,
@@ -423,14 +443,9 @@ async def get_auth_client(
     db_module._engine = test_engine
 
     original_get_db = db_module.get_db
+    factory = _make_session_factory(test_engine)
 
     async def _patched_get_db() -> AsyncIterator[AsyncSession]:
-        factory = async_sessionmaker(
-            bind=test_engine,
-            class_=AsyncSession,
-            expire_on_commit=False,
-            autoflush=False,
-        )
         async with factory() as session:
             try:
                 yield session
@@ -451,5 +466,4 @@ async def get_auth_client(
         headers=headers,
     )
 
-    # Store originals for potential restore (not needed for test scope)
     return client

@@ -79,35 +79,45 @@ class TestRBACProjectOwner:
     """Project Owner role should have access to project creation."""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_project_owner_can_create_project(
         self,
         async_client: AsyncClient,
+        auth_user: dict[str, Any],
         auth_headers_fixture: dict[str, str],
     ) -> None:
         """User with 'Project Owner' role → POST /projects → 201."""
         resp = await async_client.post(
             "/api/v1/projects",
             headers=auth_headers_fixture,
-            json={"name": f"Test Project {uuid.uuid4().hex[:6]}", "description": "RBAC test"},
+            json={
+                "name": f"Test Project {uuid.uuid4().hex[:6]}",
+                "code": f"RBAC-{uuid.uuid4().hex[:4]}",
+                "description": "RBAC test",
+                "owner_id": str(auth_user["id"]),
+            },
         )
         assert resp.status_code == 201
         data = resp.json()
         assert "id" in data
         assert data["name"] is not None
 
+        # Cleanup: delete project before auth_user teardown tries to delete user
+        # (RESTRICT FK on projects.owner_id → admin.users.id)
+        project_id = data["id"]
+        try:
+            del_resp = await async_client.delete(
+                f"/api/v1/projects/{project_id}",
+                headers=auth_headers_fixture,
+            )
+            # Best-effort cleanup — 200/204/404 all acceptable
+        except Exception:
+            pass  # If delete fails, auth_user cleanup will handle FK cascade
+
 
 class TestRBACForbidden:
     """Users with insufficient roles should receive 403."""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_user_without_role_cannot_create_project(
         self,
         async_client: AsyncClient,
@@ -127,44 +137,38 @@ class TestRBACForbidden:
 
         email = f"test_rbac_norole_{uuid.uuid4().hex[:8]}@scaffold-test.dev"
         password = "RbacPass123!"
-        user_id: Any = None
-
+        # Create user WITHOUT any role assignment in its own session
+        # Uses an isolated factory to avoid tying User creation to the test_session
+        # (the test_session already has an auth_user with Project Owner role)
         factory = async_sessionmaker(
             bind=test_engine,
             class_=AsyncSession,
             expire_on_commit=False,
             autoflush=False,
         )
-
-        try:
-            # Create user WITHOUT any role assignment in its own session
-            async with factory() as session:
-                user = User(
-                    email=email,
-                    password_hash=hash_password(password),
-                    display_name=f"RBAC NoRole {email[:12]}",
-                    is_active=True,
-                    is_superuser=False,
-                )
-                session.add(user)
-                await session.commit()
-                await session.refresh(user)
-                user_id = user.id
-
-            token = await _login_and_get_token(async_client, email, password)
-
-            resp = await async_client.post(
-                "/api/v1/projects",
-                headers={"Authorization": f"Bearer {token}"},
-                json={"name": f"Test Project {uuid.uuid4().hex[:6]}", "description": "Should fail"},
+        async with factory() as session:
+            user = User(
+                email=email,
+                password_hash=hash_password(password),
+                display_name=f"RBAC NoRole {email[:12]}",
+                is_active=True,
+                is_superuser=False,
             )
-            assert resp.status_code == 403, f"Expected 403, got {resp.status_code}: {resp.text}"
-            detail = resp.json().get("detail", {})
-            if isinstance(detail, dict):
-                assert detail.get("code") == "E403001"
-        finally:
-            if user_id is not None:
-                await _cleanup_user_by_email(email, test_engine)
+            session.add(user)
+            await session.commit()
+            await session.refresh(user)
+
+        token = await _login_and_get_token(async_client, email, password)
+
+        resp = await async_client.post(
+            "/api/v1/projects",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"name": f"Test Project {uuid.uuid4().hex[:6]}", "description": "Should fail"},
+        )
+        assert resp.status_code == 403, f"Expected 403, got {resp.status_code}: {resp.text}"
+        detail = resp.json().get("detail", {})
+        if isinstance(detail, dict):
+            assert detail.get("code") == "E403001"
 
 
 class TestRBACCatalogUnauthenticated:

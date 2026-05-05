@@ -85,10 +85,6 @@ class TestTOTPEnroll:
     """POST /auth/totp/enroll"""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_totp_enroll_returns_qr_code(
         self,
         async_client: AsyncClient,
@@ -107,7 +103,9 @@ class TestTOTPEnroll:
         assert "secret" in data
         assert len(data["secret"]) > 10
         assert "provisioning_uri" in data
-        assert auth_user["email"] in data["provisioning_uri"]
+        # Email may be URL-encoded in the otpauth URI (@ → %40)
+        from urllib.parse import unquote
+        assert auth_user["email"] in unquote(data["provisioning_uri"])
         assert "qr_code" in data
         assert data["qr_code"].startswith("data:image/png;base64,")
 
@@ -116,10 +114,6 @@ class TestTOTPVerify:
     """POST /auth/totp/verify"""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_totp_verify_activates_and_returns_recovery_codes(
         self,
         async_client: AsyncClient,
@@ -165,10 +159,6 @@ class TestTOTPRecovery:
     """POST /auth/totp/recover"""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg pool race on ephemeral CI PG. Owner: @cipher. Ticket: TD-005. Closes when: conftest fixture isolation resolved.",
-    )
     async def test_totp_recovery_resets_totp(
         self,
         async_client: AsyncClient,
