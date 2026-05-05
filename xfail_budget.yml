@@ -36,8 +36,9 @@ current_counts:
   XF-AUTH-STATE: 0
   XF-SQL-BUG: 0
   XF-PHASE8B: 0
-  XF-LEGACY: 20
+  XF-LEGACY: 20    # NOTE: all in skipped modules (not real debt)
   total: 38
+  running_total: 18  # only XF-POOL-RACE + XF-PG-TRIGGER actually execute
 
 # Target after Wave 4 triage + fix-now pass
 target_after_triage:
