@@ -98,16 +98,19 @@ class BaseRepository(Generic[ModelType]):
         ``filters`` is a ``{column_name: value}`` dict.  ``None`` values
         are silently skipped.
 
-        * String values → ILIKE substring match (case-insensitive).
+        * String values on string columns → ILIKE substring match (case-insensitive).
+        * String values on non-string columns (UUID, int, etc.) → exact equality.
         * Non-string values → exact equality match.
         """
+        from sqlalchemy import String
+
         for field, value in filters.items():
             if value is None:
                 continue
             column = getattr(self.model, field, None)
             if column is None:
                 continue
-            if isinstance(value, str):
+            if isinstance(value, str) and isinstance(column.type, String):
                 stmt = stmt.where(column.ilike(f"%{value}%"))
             else:
                 stmt = stmt.where(column == value)

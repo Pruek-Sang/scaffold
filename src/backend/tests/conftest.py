@@ -427,6 +427,58 @@ async def auth_headers_fixture(
     return {"Authorization": f"Bearer {token}"}
 
 
+# ── CRUD Factory fixtures (API-driven, auto-cleanup) ───────────────────
+
+
+@pytest_asyncio.fixture
+async def project_factory(
+    async_client: AsyncClient,
+    auth_headers_fixture: dict[str, str],
+    auth_user: dict[str, Any],
+) -> AsyncIterator[Any]:
+    """Create projects via API. Track IDs and delete on teardown.
+
+    Usage:
+        proj = await project_factory(name="My Project", code="PRJ-001")
+        proj_id = proj["id"]
+
+    The created project is automatically deleted during fixture teardown
+    (before auth_user teardown, preventing FK violations).
+    """
+    import uuid as _uuid
+
+    created_ids: list[str] = []
+
+    async def _create(**overrides: Any) -> dict:
+        payload = {
+            "name": overrides.pop("name", f"proj-{_uuid.uuid4().hex[:8]}"),
+            "code": overrides.pop("code", f"P-{_uuid.uuid4().hex[:6]}"),
+            "owner_id": overrides.pop("owner_id", str(auth_user["id"])),
+            **overrides,
+        }
+        resp = await async_client.post(
+            "/api/v1/projects",
+            json=payload,
+            headers=auth_headers_fixture,
+        )
+        assert resp.status_code in (200, 201), f"Create project failed: {resp.status_code} {resp.text[:300]}"
+        body = resp.json()
+        created_ids.append(body["id"])
+        return body
+
+    yield _create
+
+    # Teardown: delete in reverse order
+    for pid in reversed(created_ids):
+        try:
+            await async_client.delete(
+                f"/api/v1/projects/{pid}",
+                headers=auth_headers_fixture,
+            )
+        except Exception:
+            pass  # Best-effort on ephemeral CI DB
+
+
 async def get_auth_client(
     test_engine: AsyncEngine,
     token_headers: dict[str, str] | None = None,

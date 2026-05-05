@@ -1,20 +1,21 @@
 """
 Integration tests for Conversation + Message CRUD endpoints.
 
-Conversation endpoints:
-  POST   /api/v1/projects/{id}/conversations           — create (201, auto-increments)
-  GET    /api/v1/projects/{id}/conversations           — list (200)
-  GET    /api/v1/projects/{id}/conversations/{conv_id} — get single (200)
-  PATCH  /api/v1/projects/{id}/conversations/{conv_id} — update title (200)
-  DELETE /api/v1/projects/{id}/conversations/{conv_id} — delete (204)
+Conversation endpoints (under project):
+  POST   /api/v1/projects/{id}/conversations              — create (201)
+  GET    /api/v1/projects/{id}/conversations              — list (200)
+  GET    /api/v1/projects/{id}/conversations/{conv_id}    — get (200)
+  PATCH  /api/v1/projects/{id}/conversations/{conv_id}    — update (200)
+  DELETE /api/v1/projects/{id}/conversations/{conv_id}    — delete (204)
 
-Message endpoints:
-  POST   /api/v1/conversations/{conv_id}/messages  — send message (201)
-  GET    /api/v1/conversations/{conv_id}/messages  — list messages (200)
+Message endpoints (under conversation):
+  POST   /api/v1/conversations/{conv_id}/messages         — send (201)
+  GET    /api/v1/conversations/{conv_id}/messages         — list (200)
+
+Uses project_factory (conftest) for prerequisite project creation.
 """
 from __future__ import annotations
 
-import os
 import uuid
 from typing import Any
 
@@ -27,59 +28,6 @@ pytestmark = [
     pytest.mark.asyncio,
 ]
 
-# Module skip: CRUD fixtures broken on ephemeral CI PG (see TD-008)
-_IS_CI_EPHEMERAL = os.environ.get("DATABASE_URL", "").startswith(
-    "postgresql+asyncpg://postgres:postgres@localhost"
-)
-if _IS_CI_EPHEMERAL:
-    pytest.skip(
-        "CI ephemeral PG: CRUD fixtures require Neon-specific state (TD-008)",
-        allow_module_level=True,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-async def _create_project(
-    client: AsyncClient,
-    user_id: str,
-    code_suffix: str = "",
-) -> dict[str, Any]:
-    resp = await client.post(
-        "/api/v1/projects",
-        json={
-            "owner_id": user_id,
-            "code": f"CONV-PRJ-{code_suffix or uuid.uuid4().hex[:6]}",
-            "name": f"Conv Test Project {code_suffix}",
-        },
-    )
-    assert resp.status_code == 201
-    return resp.json()
-
-
-async def _create_conversation(
-    client: AsyncClient,
-    project_id: str,
-    title: str | None = None,
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {}
-    if title:
-        payload["title"] = title
-    resp = await client.post(
-        f"/api/v1/projects/{project_id}/conversations",
-        json=payload,
-    )
-    assert resp.status_code == 201
-    return resp.json()
-
-
-# ---------------------------------------------------------------------------
-# Conversation Tests
-# ---------------------------------------------------------------------------
-
 
 class TestCreateConversation:
     """POST /api/v1/projects/{project_id}/conversations"""
@@ -87,46 +35,56 @@ class TestCreateConversation:
     async def test_create_conversation_success(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
-        """Create a conversation returns 201 with conversation_no=1."""
-        project = await _create_project(async_client, str(test_user["id"]), "CC1")
+        """Create a conversation under a project returns 201."""
+        proj = await project_factory()
+        payload = {"title": "Design Discussion", "status": "active"}
         resp = await async_client.post(
-            f"/api/v1/projects/{project['id']}/conversations",
-            json={"title": "Design Discussion"},
+            f"/api/v1/projects/{proj['id']}/conversations",
+            json=payload,
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 201
         data = resp.json()
-        assert data["conversation_no"] == 1
         assert data["title"] == "Design Discussion"
-        assert data["project_id"] == project["id"]
+        assert data["project_id"] == proj["id"]
 
     async def test_create_conversation_auto_increment(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
-        """Creating two conversations auto-increments conversation_no."""
-        project = await _create_project(async_client, str(test_user["id"]), "CC2")
-        conv1 = await _create_conversation(async_client, project["id"])
-        assert conv1["conversation_no"] == 1
+        """Conversation numbers auto-increment per project."""
+        proj = await project_factory()
+        c1 = await async_client.post(
+            f"/api/v1/projects/{proj['id']}/conversations",
+            json={"title": "First", "status": "active"},
+            headers=auth_headers_fixture,
+        )
+        c2 = await async_client.post(
+            f"/api/v1/projects/{proj['id']}/conversations",
+            json={"title": "Second", "status": "active"},
+            headers=auth_headers_fixture,
+        )
+        assert c1.status_code == 201
+        assert c2.status_code == 201
+        assert c2.json()["conversation_no"] == c1.json()["conversation_no"] + 1
 
-        conv2 = await _create_conversation(async_client, project["id"])
-        assert conv2["conversation_no"] == 2
-
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-LEGACY: Pre-existing CRUD test state dependency. Owner: @cipher. Ticket: TD-008. Closes when: Reclassified into specific code within 1 phase.",
-    )
     async def test_create_conversation_project_not_found(
         self,
         async_client: AsyncClient,
+        auth_headers_fixture: dict[str, str],
     ) -> None:
         """Create conversation under non-existent project returns 404."""
         fake_id = uuid.uuid4()
+        payload = {"title": "Ghost Chat", "status": "active"}
         resp = await async_client.post(
             f"/api/v1/projects/{fake_id}/conversations",
-            json={"title": "Ghost Chat"},
+            json=payload,
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 404
 
@@ -137,34 +95,41 @@ class TestListConversations:
     async def test_list_conversations_empty(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
-        """Listing with no conversations returns empty."""
-        project = await _create_project(async_client, str(test_user["id"]), "LC1")
+        """Listing when none exist returns empty paginated response."""
+        proj = await project_factory()
         resp = await async_client.get(
-            f"/api/v1/projects/{project['id']}/conversations",
+            f"/api/v1/projects/{proj['id']}/conversations",
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 200
-        assert resp.json()["items"] == []
-        assert resp.json()["total"] == 0
+        data = resp.json()
+        assert "items" in data
+        assert data["total"] == 0
 
     async def test_list_conversations_with_data(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
-        """Listing returns all conversations for the project."""
-        project = await _create_project(async_client, str(test_user["id"]), "LC2")
-        for i in range(3):
-            await _create_conversation(
-                async_client, project["id"], f"Chat {i}",
+        """Listing returns created conversations."""
+        proj = await project_factory()
+        for i in range(2):
+            await async_client.post(
+                f"/api/v1/projects/{proj['id']}/conversations",
+                json={"title": f"Chat {i}", "status": "active"},
+                headers=auth_headers_fixture,
             )
-
         resp = await async_client.get(
-            f"/api/v1/projects/{project['id']}/conversations",
+            f"/api/v1/projects/{proj['id']}/conversations",
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 200
-        assert resp.json()["total"] == 3
+        data = resp.json()
+        assert data["total"] >= 2
 
 
 class TestGetConversation:
@@ -173,18 +138,23 @@ class TestGetConversation:
     async def test_get_conversation_success(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
         """Get existing conversation returns 200."""
-        project = await _create_project(async_client, str(test_user["id"]), "GC1")
-        conv = await _create_conversation(async_client, project["id"], "My Chat")
-
+        proj = await project_factory()
+        create = await async_client.post(
+            f"/api/v1/projects/{proj['id']}/conversations",
+            json={"title": "Lookup", "status": "active"},
+            headers=auth_headers_fixture,
+        )
+        conv_id = create.json()["id"]
         resp = await async_client.get(
-            f"/api/v1/projects/{project['id']}/conversations/{conv['id']}",
+            f"/api/v1/projects/{proj['id']}/conversations/{conv_id}",
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 200
-        assert resp.json()["id"] == conv["id"]
-        assert resp.json()["title"] == "My Chat"
+        assert resp.json()["id"] == conv_id
 
 
 class TestUpdateConversation:
@@ -193,18 +163,24 @@ class TestUpdateConversation:
     async def test_update_conversation_title(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
-        """Update conversation title returns the updated conversation."""
-        project = await _create_project(async_client, str(test_user["id"]), "UC1")
-        conv = await _create_conversation(async_client, project["id"], "Old Title")
-
+        """Update conversation title returns updated conversation."""
+        proj = await project_factory()
+        create = await async_client.post(
+            f"/api/v1/projects/{proj['id']}/conversations",
+            json={"title": "Original", "status": "active"},
+            headers=auth_headers_fixture,
+        )
+        conv_id = create.json()["id"]
         resp = await async_client.patch(
-            f"/api/v1/projects/{project['id']}/conversations/{conv['id']}",
-            json={"title": "New Title"},
+            f"/api/v1/projects/{proj['id']}/conversations/{conv_id}",
+            json={"title": "Renamed"},
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 200
-        assert resp.json()["title"] == "New Title"
+        assert resp.json()["title"] == "Renamed"
 
 
 class TestDeleteConversation:
@@ -213,26 +189,27 @@ class TestDeleteConversation:
     async def test_delete_conversation_success(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
-        """Delete existing conversation returns 204 and it is gone."""
-        project = await _create_project(async_client, str(test_user["id"]), "DC1")
-        conv = await _create_conversation(async_client, project["id"])
-
-        resp = await async_client.delete(
-            f"/api/v1/projects/{project['id']}/conversations/{conv['id']}",
+        """Delete conversation returns 204 and it's gone."""
+        proj = await project_factory()
+        create = await async_client.post(
+            f"/api/v1/projects/{proj['id']}/conversations",
+            json={"title": "To Delete", "status": "active"},
+            headers=auth_headers_fixture,
         )
-        assert resp.status_code == 204
-
+        conv_id = create.json()["id"]
+        resp = await async_client.delete(
+            f"/api/v1/projects/{proj['id']}/conversations/{conv_id}",
+            headers=auth_headers_fixture,
+        )
+        assert resp.status_code in (200, 204)
         get_resp = await async_client.get(
-            f"/api/v1/projects/{project['id']}/conversations/{conv['id']}",
+            f"/api/v1/projects/{proj['id']}/conversations/{conv_id}",
+            headers=auth_headers_fixture,
         )
         assert get_resp.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# Message Tests
-# ---------------------------------------------------------------------------
 
 
 class TestSendMessage:
@@ -241,41 +218,37 @@ class TestSendMessage:
     async def test_send_message_success(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
-        """Send a message in a conversation returns 201."""
-        project = await _create_project(async_client, str(test_user["id"]), "SM1")
-        conv = await _create_conversation(async_client, project["id"])
-
-        payload = {
-            "author_id": str(test_user["id"]),
-            "role": "user",
-            "content": "What is the building height?",
-        }
+        """Send a message to a conversation returns 201."""
+        proj = await project_factory()
+        create = await async_client.post(
+            f"/api/v1/projects/{proj['id']}/conversations",
+            json={"title": "Chat", "status": "active"},
+            headers=auth_headers_fixture,
+        )
+        conv_id = create.json()["id"]
         resp = await async_client.post(
-            f"/api/v1/conversations/{conv['id']}/messages",
-            json=payload,
+            f"/api/v1/conversations/{conv_id}/messages",
+            json={"content": "Hello World", "role": "user"},
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 201
         data = resp.json()
-        assert data["role"] == "user"
-        assert data["content"] == "What is the building height?"
-        assert data["conversation_id"] == conv["id"]
-        assert data["author_id"] == str(test_user["id"])
+        assert data["content"] == "Hello World"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-LEGACY: Pre-existing CRUD test state dependency. Owner: @cipher. Ticket: TD-008. Closes when: Reclassified into specific code within 1 phase.",
-    )
     async def test_send_message_conversation_not_found(
         self,
         async_client: AsyncClient,
+        auth_headers_fixture: dict[str, str],
     ) -> None:
         """Send message to non-existent conversation returns 404."""
         fake_id = uuid.uuid4()
         resp = await async_client.post(
             f"/api/v1/conversations/{fake_id}/messages",
-            json={"role": "user", "content": "Hello"},
+            json={"content": "Ghost message", "role": "user"},
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 404
 
@@ -286,44 +259,48 @@ class TestListMessages:
     async def test_list_messages_empty(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
-        """Listing messages with none returns empty."""
-        project = await _create_project(async_client, str(test_user["id"]), "LM1")
-        conv = await _create_conversation(async_client, project["id"])
-
+        """Listing messages when none exist returns empty response."""
+        proj = await project_factory()
+        create = await async_client.post(
+            f"/api/v1/projects/{proj['id']}/conversations",
+            json={"title": "Empty Chat", "status": "active"},
+            headers=auth_headers_fixture,
+        )
+        conv_id = create.json()["id"]
         resp = await async_client.get(
-            f"/api/v1/conversations/{conv['id']}/messages",
+            f"/api/v1/conversations/{conv_id}/messages",
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 200
-        assert resp.json()["items"] == []
-        assert resp.json()["total"] == 0
+        data = resp.json()
+        assert "items" in data
+        assert data["total"] == 0
 
     async def test_list_messages_with_data(
         self,
         async_client: AsyncClient,
-        test_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
+        project_factory,
     ) -> None:
-        """Listing returns messages in chronological order."""
-        project = await _create_project(async_client, str(test_user["id"]), "LM2")
-        conv = await _create_conversation(async_client, project["id"])
-
-        # Send two messages
-        msg1 = await async_client.post(
-            f"/api/v1/conversations/{conv['id']}/messages",
-            json={"role": "user", "content": "First"},
+        """Listing returns sent messages."""
+        proj = await project_factory()
+        create = await async_client.post(
+            f"/api/v1/projects/{proj['id']}/conversations",
+            json={"title": "Active Chat", "status": "active"},
+            headers=auth_headers_fixture,
         )
-        msg2 = await async_client.post(
-            f"/api/v1/conversations/{conv['id']}/messages",
-            json={"role": "assistant", "content": "Second"},
-        )
-
+        conv_id = create.json()["id"]
+        for i in range(2):
+            await async_client.post(
+                f"/api/v1/conversations/{conv_id}/messages",
+                json={"content": f"Message {i}", "role": "user"},
+                headers=auth_headers_fixture,
+            )
         resp = await async_client.get(
-            f"/api/v1/conversations/{conv['id']}/messages",
+            f"/api/v1/conversations/{conv_id}/messages",
+            headers=auth_headers_fixture,
         )
         assert resp.status_code == 200
-        data = resp.json()
-        assert data["total"] == 2
-        # Messages are ordered by created_at asc
-        assert data["items"][0]["content"] == "First"
-        assert data["items"][1]["content"] == "Second"

@@ -9,15 +9,14 @@ Endpoints:
   DELETE /api/v1/projects/{id}     — delete (204)
 
 All tests use auth_headers_fixture for authentication.
-project_factory fixture creates test data via API and cleans up.
+project_factory fixture (in conftest) creates test data via API and cleans up.
 """
 from __future__ import annotations
 
 import uuid
-from typing import Any, AsyncIterator
+from typing import Any
 
 import pytest
-import pytest_asyncio
 from httpx import AsyncClient
 
 
@@ -25,48 +24,6 @@ pytestmark = [
     pytest.mark.usefixtures("auto_apply_migrations"),
     pytest.mark.asyncio,
 ]
-
-
-# ── Factory fixture — creates projects via API, cleans up ────────────────
-
-
-@pytest_asyncio.fixture
-async def project_factory(
-    async_client: AsyncClient,
-    auth_headers_fixture: dict[str, str],
-    auth_user: dict[str, Any],
-) -> AsyncIterator[Any]:
-    """Create projects via API. Track IDs and delete on teardown."""
-    created_ids: list[str] = []
-
-    async def _create(**overrides: Any) -> dict:
-        payload = {
-            "name": overrides.pop("name", f"proj-{uuid.uuid4().hex[:8]}"),
-            "code": overrides.pop("code", f"PRJ-{uuid.uuid4().hex[:4]}"),
-            "owner_id": overrides.pop("owner_id", str(auth_user["id"])),
-            **overrides,
-        }
-        resp = await async_client.post(
-            "/api/v1/projects",
-            json=payload,
-            headers=auth_headers_fixture,
-        )
-        assert resp.status_code in (200, 201), f"Create project failed: {resp.status_code} {resp.text[:300]}"
-        body = resp.json()
-        created_ids.append(body["id"])
-        return body
-
-    yield _create
-
-    # Teardown: delete in reverse order (FK safety)
-    for pid in reversed(created_ids):
-        try:
-            await async_client.delete(
-                f"/api/v1/projects/{pid}",
-                headers=auth_headers_fixture,
-            )
-        except Exception:
-            pass  # Ephemeral CI DB — not critical
 
 
 # ── Tests ────────────────────────────────────────────────────────────────
