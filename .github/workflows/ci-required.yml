@@ -91,7 +91,9 @@ jobs:
   # ===========================================================================
   lint-backend:
     needs: detect
-    if: needs.detect.outputs.backend == 'true'
+    if: |
+      github.event_name == 'push' ||
+      needs.detect.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -174,7 +176,10 @@ jobs:
   # ===========================================================================
   test-backend:
     needs: [detect]
-    if: needs.detect.outputs.backend == 'true' || needs.detect.outputs.database == 'true'
+    if: |
+      github.event_name == 'push' ||
+      needs.detect.outputs.backend == 'true' ||
+      needs.detect.outputs.database == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -290,7 +295,9 @@ jobs:
   # ===========================================================================
   check-migrations:
     needs: detect
-    if: needs.detect.outputs.database == 'true'
+    if: |
+      github.event_name == 'push' ||
+      needs.detect.outputs.database == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -348,7 +355,11 @@ jobs:
   # ===========================================================================
   build-verify:
     needs: [detect]
-    if: needs.detect.outputs.backend == 'true' || needs.detect.outputs.frontend == 'true' || needs.detect.outputs.infra == 'true'
+    if: |
+      github.event_name == 'push' ||
+      needs.detect.outputs.backend == 'true' ||
+      needs.detect.outputs.frontend == 'true' ||
+      needs.detect.outputs.infra == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -438,3 +449,4 @@ jobs:
             echo "❌ One or more required checks failed."
             exit 1
           fi
+
