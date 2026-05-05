@@ -264,38 +264,35 @@ class TestLogout:
     async def test_logout_clears_cookie(
         self,
         async_client: AsyncClient,
-        test_session: AsyncSession,
         auth_user: dict[str, Any],
-        auth_headers_fixture: dict[str, str],
     ) -> None:
         """Logout clears the refresh cookie and revokes the session."""
-        # Login first to get refresh cookie
+        from app.core.config import settings
+
+        # Login first to get access token + refresh cookie
         login_resp = await async_client.post(
             "/api/v1/auth/login",
             json={"email": auth_user["email"], "password": auth_user["password"]},
         )
         assert login_resp.status_code == 200
+        access_token = login_resp.json()["access_token"]
+        old_refresh = login_resp.cookies.get(settings.COOKIE_REFRESH_NAME, "")
+        assert old_refresh != "", "Login should set refresh cookie"
 
-        # Logout with auth header from fixture
+        # Logout using the SAME access token from login
         logout_resp = await async_client.post(
             "/api/v1/auth/logout",
-            headers=auth_headers_fixture,
+            headers={"Authorization": f"Bearer {access_token}"},
             cookies=login_resp.cookies,
         )
         assert logout_resp.status_code == 200
         assert logout_resp.json()["message"] == "Logged out successfully"
 
-        # Verify the session was revoked in DB
-        from app.models.admin import AuthSession
-        from sqlalchemy import select
-
-        stmt = select(AuthSession).where(
-            AuthSession.user_id == auth_user["id"],
-            AuthSession.is_revoked.is_(True),
-        )
-        result = await test_session.execute(stmt)
-        revoked_sessions = result.scalars().all()
-        assert len(revoked_sessions) >= 1
+        # Verify: old refresh token is rejected (session revoked)
+        async_client.cookies.set(settings.COOKIE_REFRESH_NAME, old_refresh, domain="test")
+        reuse_resp = await async_client.post("/api/v1/auth/refresh")
+        async_client.cookies.clear()
+        assert reuse_resp.status_code == 401, f"Expected 401 after logout, got {reuse_resp.status_code}"
 
 
 class TestSessions:
