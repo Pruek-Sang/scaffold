@@ -367,6 +367,11 @@ async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
                 user_role = UserRole(user_id=user.id, role_id=role.id)
                 session.add(user_role)
 
+            # Capture role names before closing session
+            role_names: list[str] = []
+            if role:
+                role_names = [role.name]
+            
             await session.commit()
             await session.refresh(user)
 
@@ -375,6 +380,7 @@ async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
                 "email": email,
                 "password": password,
                 "display_name": user.display_name,
+                "role_names": role_names,
             }
             user_id = user.id
 
@@ -393,45 +399,23 @@ async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
 
 @pytest_asyncio.fixture
 async def auth_headers_fixture(
-    test_engine: AsyncEngine,
     auth_user: dict[str, Any],
 ) -> dict[str, str]:
     """Return Authorization header dict for the auth_user.
-
-    Uses its own isolated session (from test_engine) to avoid pool races.
+    
+    PURE CPU — no DB access. Uses role_names pre-captured by auth_user fixture.
+    This avoids asyncpg pool races with the app under test.
     """
     from app.auth.jwt import create_access_token
-    from app.models.admin import User, UserRole
-    from sqlalchemy import select
-    from sqlalchemy.orm import joinedload
-
+    
     user_id = auth_user["id"]
-
-    factory = async_sessionmaker(
-        bind=test_engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-        autoflush=False,
+    role_names: list[str] = auth_user.get("role_names", [])
+    
+    token = create_access_token(
+        user_id=str(user_id),
+        role_names=role_names,
     )
-
-    async with factory() as session:
-        stmt = (
-            select(User)
-            .where(User.id == user_id)
-            .options(joinedload(User.user_roles).joinedload(UserRole.role))
-        )
-        result = await session.execute(stmt)
-        user = result.unique().scalars().first()
-
-        role_names: list[str] = []
-        if user:
-            role_names = [ur.role.name for ur in user.user_roles if ur.role]
-
-        token = create_access_token(
-            user_id=str(user_id),
-            role_names=role_names,
-        )
-        return {"Authorization": f"Bearer {token}"}
+    return {"Authorization": f"Bearer {token}"}
 
 
 async def get_auth_client(
