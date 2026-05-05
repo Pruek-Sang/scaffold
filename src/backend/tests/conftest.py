@@ -172,31 +172,39 @@ async def test_user(test_session: AsyncSession) -> dict[str, Any]:
 async def async_client(
     test_engine: AsyncEngine,
 ) -> AsyncIterator[AsyncClient]:
-    """Function-scoped httpx.AsyncClient that talks to the FastAPI app
-    via ASGITransport (no server required).
+    """Function-scoped httpx.AsyncClient with FRESH engine per test.
 
-    Overrides the database engine so the app uses the test engine.
-    This is done by monkey-patching ``app.core.database.get_engine`` and
-    ``app.core.database.get_db``.
+    Creates a NEW engine for each test to prevent asyncpg pool races.
+    Patches app.core.database to use the fresh engine during the test.
     """
     # Late imports to avoid triggering app-level engine creation at import time
     from app.core import database as db_module
     from main import create_application
 
-    # Patch the engine so the app uses our test engine
-    original_engine = db_module._engine
-    db_module._engine = test_engine
+    # Create a fresh engine for this test (prevents pool race)
+    fresh_engine = create_async_engine(
+        TEST_DATABASE_URL,
+        echo=False,
+        future=True,
+        pool_size=2,
+        max_overflow=0,
+    )
 
-    # Patch get_db to use a session from the test engine
+    # Patch the engine
+    original_engine = db_module._engine
+    db_module._engine = fresh_engine
+
+    # Patch get_db to use the fresh engine
     original_get_db = db_module.get_db
 
+    factory = async_sessionmaker(
+        bind=fresh_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+
     async def _patched_get_db() -> AsyncIterator[AsyncSession]:
-        factory = async_sessionmaker(
-            bind=test_engine,
-            class_=AsyncSession,
-            expire_on_commit=False,
-            autoflush=False,
-        )
         async with factory() as session:
             try:
                 yield session
@@ -216,6 +224,9 @@ async def async_client(
     # Restore originals
     db_module._engine = original_engine
     db_module.get_db = original_get_db
+
+    # Dispose fresh engine
+    await fresh_engine.dispose()
 
 
 # ---------------------------------------------------------------------------
@@ -305,45 +316,113 @@ _AUTH_USER_PASSWORD = "AuthTest123!"
 
 
 @pytest_asyncio.fixture
-async def auth_user(test_session: AsyncSession) -> dict[str, Any]:
+async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
     """Create a fully-seeded auth test user with Project Owner role.
 
+    Uses its own isolated session to avoid pool races.
     Returns dict with id, email, password (plaintext for login), display_name.
     Cleans up after itself via fixture teardown.
     """
     import uuid as _uuid
+    from app.auth.password import hash_password
+    from app.models.admin import Role, User, UserRole
+    from sqlalchemy import select
 
     email = f"auth-test-{_uuid.uuid4().hex[:8]}@scaffold-test.dev"
     password = _AUTH_USER_PASSWORD
 
-    result = await create_test_user(
-        test_session,
-        email=email,
-        password=password,
-        role_name="Project Owner",
+    factory = async_sessionmaker(
+        bind=test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
     )
 
-    yield result
+    async with factory() as session:
+        # Create user with real argon2id hash
+        user = User(
+            email=email,
+            password_hash=hash_password(password),
+            display_name=f"Auth Test {email[:12]}",
+            is_active=True,
+            is_superuser=False,
+        )
+        session.add(user)
+        await session.flush()
 
-    # Cleanup
-    from app.models.admin import User
+        # Look up Project Owner role
+        stmt = select(Role).where(Role.name == "Project Owner")
+        result = await session.execute(stmt)
+        role = result.scalars().first()
 
-    user_obj = await test_session.get(User, result["id"])
-    if user_obj:
-        await test_session.delete(user_obj)
-        await test_session.commit()
+        if role:
+            user_role = UserRole(user_id=user.id, role_id=role.id)
+            session.add(user_role)
+
+        await session.commit()
+        await session.refresh(user)
+
+        user_data = {
+            "id": user.id,
+            "email": email,
+            "password": password,
+            "display_name": user.display_name,
+        }
+
+    yield user_data
+
+    # Cleanup in separate session
+    async with factory() as session:
+        from sqlalchemy import select as sqla_select
+        stmt = sqla_select(User).where(User.id == user_data["id"])
+        result = await session.execute(stmt)
+        u = result.scalars().first()
+        if u:
+            await session.delete(u)
+            await session.commit()
 
 
 @pytest_asyncio.fixture
 async def auth_headers_fixture(
-    test_session: AsyncSession,
+    test_engine: AsyncEngine,
     auth_user: dict[str, Any],
 ) -> dict[str, str]:
     """Return Authorization header dict for the auth_user.
 
-    Logs in via auth_headers helper to get a real JWT token.
+    Uses its own isolated session (from test_engine) to avoid pool races.
     """
-    return await auth_headers(test_session, auth_user["id"])
+    from app.auth.jwt import create_access_token
+    from app.models.admin import User, UserRole
+    from sqlalchemy import select
+    from sqlalchemy.orm import joinedload
+
+    user_id = auth_user["id"]
+
+    factory = async_sessionmaker(
+        bind=test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+
+    async with factory() as session:
+        stmt = (
+            select(User)
+            .where(User.id == user_id)
+            .options(joinedload(User.user_roles).joinedload(UserRole.role))
+        )
+        result = await session.execute(stmt)
+        user = result.unique().scalars().first()
+
+        role_names: list[str] = []
+        if user:
+            role_names = [ur.role.name for ur in user.user_roles if ur.role]
+
+        token = create_access_token(
+            user_id=str(user_id),
+            role_names=role_names,
+        )
+        return {"Authorization": f"Bearer {token}"}
 
 
 async def get_auth_client(

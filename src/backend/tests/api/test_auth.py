@@ -101,10 +101,6 @@ class TestRegister:
 class TestLogin:
     """POST /auth/login"""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_login_returns_access_token_and_refresh_cookie(
         self,
@@ -135,10 +131,6 @@ class TestLogin:
 class TestRefresh:
     """POST /auth/refresh"""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_refresh_rotates_token(
         self,
@@ -171,10 +163,6 @@ class TestRefresh:
         old_cookie = cookies.get(settings.COOKIE_REFRESH_NAME, "")
         assert new_cookie != old_cookie
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_refresh_reuse_detection_revokes_all_sessions(
         self,
@@ -237,10 +225,6 @@ class TestTokenValidation:
         if isinstance(detail, dict):
             assert detail.get("code") == "E401001"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_authenticated_user_can_list_sessions(
         self,
@@ -255,10 +239,6 @@ class TestTokenValidation:
         # Should succeed (any authenticated user can list own sessions)
         assert resp.status_code == 200
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_invalid_jwt_returns_401_E401002(
         self,
@@ -286,10 +266,6 @@ class TestTokenValidation:
 class TestLogout:
     """POST /auth/logout"""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_logout_clears_cookie(
         self,
@@ -331,10 +307,6 @@ class TestLogout:
 class TestSessions:
     """Session management endpoints."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_list_sessions(
         self,
@@ -364,10 +336,6 @@ class TestSessions:
 class TestRateLimit:
     """Rate limiting on auth endpoints."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_rate_limit_429(
         self,
@@ -462,10 +430,6 @@ class TestAuthErrorHandling:
         finally:
             pass  # No user created, nothing to clean up
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_login_wrong_password_returns_401(
         self,
@@ -480,10 +444,6 @@ class TestAuthErrorHandling:
         )
         assert resp.status_code == 401
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_login_nonexistent_email_returns_401(
         self,

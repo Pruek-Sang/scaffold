@@ -110,10 +110,6 @@ async def _login_and_get_token(
 class TestRBACProjectOwner:
     """Project Owner role should have access to project creation."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_project_owner_can_create_project(
         self,
@@ -136,10 +132,6 @@ class TestRBACProjectOwner:
 class TestRBACForbidden:
     """Users with insufficient roles should receive 403."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-POOL-RACE: asyncpg connection reused across tasks. Owner: @cipher. Ticket: TD-005. Closes when: conftest uses transaction-rollback fixture.",
-    )
     @skip_no_db
     async def test_user_without_role_cannot_create_project(
         self,
