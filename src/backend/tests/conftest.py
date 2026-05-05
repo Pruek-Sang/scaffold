@@ -299,6 +299,53 @@ async def auth_headers(db: AsyncSession, user_id: uuid.UUID) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+# ── Fixture-based auth helpers (TD-007) ────────────────────────────────
+
+_AUTH_USER_PASSWORD = "AuthTest123!"
+
+
+@pytest_asyncio.fixture
+async def auth_user(test_session: AsyncSession) -> dict[str, Any]:
+    """Create a fully-seeded auth test user with Project Owner role.
+
+    Returns dict with id, email, password (plaintext for login), display_name.
+    Cleans up after itself via fixture teardown.
+    """
+    import uuid as _uuid
+
+    email = f"auth-test-{_uuid.uuid4().hex[:8]}@scaffold-test.dev"
+    password = _AUTH_USER_PASSWORD
+
+    result = await create_test_user(
+        test_session,
+        email=email,
+        password=password,
+        role_name="Project Owner",
+    )
+
+    yield result
+
+    # Cleanup
+    from app.models.admin import User
+
+    user_obj = await test_session.get(User, result["id"])
+    if user_obj:
+        await test_session.delete(user_obj)
+        await test_session.commit()
+
+
+@pytest_asyncio.fixture
+async def auth_headers_fixture(
+    test_session: AsyncSession,
+    auth_user: dict[str, Any],
+) -> dict[str, str]:
+    """Return Authorization header dict for the auth_user.
+
+    Logs in via auth_headers helper to get a real JWT token.
+    """
+    return await auth_headers(test_session, auth_user["id"])
+
+
 async def get_auth_client(
     test_engine: AsyncEngine,
     token_headers: dict[str, str] | None = None,

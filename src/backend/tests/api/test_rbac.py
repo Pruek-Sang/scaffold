@@ -111,48 +111,28 @@ class TestRBACProjectOwner:
     """Project Owner role should have access to project creation."""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-AUTH-STATE: Auth test assumes seeded DB state not present in CI ephemeral PG. Owner: @cipher. Ticket: TD-007. Closes when: tests seed own state via fixtures.",
-    )
     async def test_project_owner_can_create_project(
         self,
         async_client: AsyncClient,
-        test_session: AsyncSession,
+        auth_user: dict[str, Any],
+        auth_headers_fixture: dict[str, str],
     ) -> None:
         """User with 'Project Owner' role → POST /projects → 201."""
-        email = _unique_email("test_rbac_po_create")
-        password = "RbacPass123!"
-        user_data: dict[str, Any] | None = None
-
-        try:
-            user_data = await _create_user_with_role(
-                test_session, email, password, "Project Owner"
-            )
-            token = await _login_and_get_token(async_client, email, password)
-
-            resp = await async_client.post(
-                "/api/v1/projects",
-                headers={"Authorization": f"Bearer {token}"},
-                json={"name": f"Test Project {uuid.uuid4().hex[:6]}", "description": "RBAC test"},
-            )
-            assert resp.status_code == 201
-            data = resp.json()
-            assert "id" in data
-            assert data["name"] is not None
-        finally:
-            if user_data:
-                await _cleanup_user(test_session, user_data["email"])
+        resp = await async_client.post(
+            "/api/v1/projects",
+            headers=auth_headers_fixture,
+            json={"name": f"Test Project {uuid.uuid4().hex[:6]}", "description": "RBAC test"},
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert "id" in data
+        assert data["name"] is not None
 
 
 class TestRBACForbidden:
     """Users with insufficient roles should receive 403."""
 
     @skip_no_db
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-AUTH-STATE: Auth test assumes seeded DB state not present in CI ephemeral PG. Owner: @cipher. Ticket: TD-007. Closes when: tests seed own state via fixtures.",
-    )
     async def test_user_without_role_cannot_create_project(
         self,
         async_client: AsyncClient,
