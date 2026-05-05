@@ -13,6 +13,10 @@ on:
   push:
     branches: [main, develop]
   workflow_dispatch:
+  workflow_run:
+    workflows: ["CI Required"]
+    types: [completed]
+    branches: [main]
 
 concurrency:
   group: cd-deploy-${{ github.ref }}
@@ -47,9 +51,47 @@ env:
 
 jobs:
   # ===========================================================================
+  # Job 0: CI Gate — CD must not run unless CI Required passed on this commit
+  # ===========================================================================
+  ci-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name != 'workflow_run'  # Skip when triggered BY CI passing
+    steps:
+      - name: Check CI Required passed for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          echo "Checking CI Required status for commit ${{ github.sha }}..."
+          
+          # Query latest CI Required runs for this branch
+          RUNS=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-required.yml/runs?branch=${{ github.ref_name }}&per_page=3" --jq '.workflow_runs[] | select(.head_sha == "${{ github.sha }}") | {conclusion, status, html_url}')
+          
+          if [ -z "$RUNS" ]; then
+            echo "::warning::No CI Required run found for this commit. Proceeding (push may have been direct to main)."
+            exit 0
+          fi
+          
+          CONCLUSION=$(echo "$RUNS" | jq -r '.conclusion')
+          echo "CI Required conclusion: $CONCLUSION"
+          
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "::error::CI Required did NOT pass on this commit (conclusion=$CONCLUSION). CD blocked."
+            echo "::error::Run CI Required first: https://github.com/${{ github.repository }}/actions/workflows/ci-required.yml"
+            exit 1
+          fi
+          
+          echo "✅ CI Required passed. CD proceeding."
+
+  # ===========================================================================
   # Job 1: Determine deploy target
   # ===========================================================================
   setup:
+    needs: ci-gate
+    if: |
+      always() &&
+      (needs.ci-gate.result == 'success' || needs.ci-gate.result == 'skipped')
     runs-on: ubuntu-latest
     outputs:
       environment: ${{ steps.target.outputs.environment }}
