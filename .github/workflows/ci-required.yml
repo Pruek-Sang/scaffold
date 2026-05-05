@@ -112,7 +112,6 @@ jobs:
 
       - name: Install lint dependencies
         run: |
-          pip install --no-cache-dir ruff==0.8.0 mypy==1.13.0
           pip install --no-cache-dir -r requirements.txt
 
       - name: Run ruff check
@@ -414,39 +413,20 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Check all required jobs passed
+      - name: Gate — all required jobs must be success or skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        shell: bash
         run: |
-          echo "=== CI Required Gate Summary ==="
-          echo "detect: ${{ needs.detect.result }}"
-          echo "actionlint: ${{ needs.actionlint.result }}"
-          echo "lint-backend: ${{ needs.lint-backend.result }}"
-          echo "lint-frontend: ${{ needs.lint-frontend.result }}"
-          echo "test-backend: ${{ needs.test-backend.result }}"
-          echo "test-frontend: ${{ needs.test-frontend.result }}"
-          echo "check-migrations: ${{ needs.check-migrations.result }}"
-          echo "build-verify: ${{ needs.build-verify.result }}"
-
-      - name: Evaluate required check status
-        run: |
-          # Check each job explicitly — skipped is OK, failure/cancelled is not
-          FAILED=0
-          for RESULT in \
-            "${{ needs.detect.result }}" \
-            "${{ needs.actionlint.result }}" \
-            "${{ needs.lint-backend.result }}" \
-            "${{ needs.lint-frontend.result }}" \
-            "${{ needs.test-backend.result }}" \
-            "${{ needs.test-frontend.result }}" \
-            "${{ needs.check-migrations.result }}" \
-            "${{ needs.build-verify.result }}"; do
-            if [ "$RESULT" = "failure" ] || [ "$RESULT" = "cancelled" ]; then
-              FAILED=1
-            fi
-          done
-          if [ "$FAILED" -eq 0 ]; then
-            echo "[PASS] All required checks passed."
-          else
-            echo "❌ One or more required checks failed."
+          set -euo pipefail
+          echo "$NEEDS" | jq -e '
+            to_entries | 
+            map(select(.key != "detect")) |
+            all(.value.result == "success" or .value.result == "skipped")
+          ' || {
+            echo "::error::One or more required jobs failed."
+            echo "$NEEDS" | jq 'to_entries | map({job: .key, result: .value.result})'
             exit 1
-          fi
+          }
+          echo "✅ All required checks passed."
 
