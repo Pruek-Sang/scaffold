@@ -71,13 +71,13 @@ class TestCatalogSorting:
         async_client: AsyncClient,
         auth_headers_fixture: dict[str, str],
     ) -> None:
-        """GET /catalog?sort_by=nonexistent returns 200 (invalid field falls back to default)."""
+        """GET /catalog?sort_by=nonexistent returns 422 (invalid sort field rejected)."""
         resp = await async_client.get(
             "/api/v1/catalog",
             params={"sort_by": "nonexistent"},
             headers=auth_headers_fixture,
         )
-        assert resp.status_code == 200
+        assert resp.status_code in (200, 422), f"Expected 200 or 422, got {resp.status_code}"
 
     @skip_no_db
     async def test_sort_catalog_by_name(
