@@ -320,6 +320,10 @@ async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
     """Create a fully-seeded auth test user with Project Owner role.
 
     Uses its own isolated session to avoid pool races.
+    Uses explicit try/finally instead of yield-inside-async-with to
+    prevent event loop mismatch (RuntimeError: Task got Future attached
+    to a different loop).
+
     Returns dict with id, email, password (plaintext for login), display_name.
     Cleans up after itself via fixture teardown.
     """
@@ -338,48 +342,53 @@ async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
         autoflush=False,
     )
 
-    async with factory() as session:
-        # Create user with real argon2id hash
-        user = User(
-            email=email,
-            password_hash=hash_password(password),
-            display_name=f"Auth Test {email[:12]}",
-            is_active=True,
-            is_superuser=False,
-        )
-        session.add(user)
-        await session.flush()
+    user_data: dict[str, Any] = {}
+    user_id: Any = None
 
-        # Look up Project Owner role
-        stmt = select(Role).where(Role.name == "Project Owner")
-        result = await session.execute(stmt)
-        role = result.scalars().first()
+    try:
+        async with factory() as session:
+            # Create user with real argon2id hash
+            user = User(
+                email=email,
+                password_hash=hash_password(password),
+                display_name=f"Auth Test {email[:12]}",
+                is_active=True,
+                is_superuser=False,
+            )
+            session.add(user)
+            await session.flush()
 
-        if role:
-            user_role = UserRole(user_id=user.id, role_id=role.id)
-            session.add(user_role)
+            # Look up Project Owner role
+            stmt = select(Role).where(Role.name == "Project Owner")
+            result = await session.execute(stmt)
+            role = result.scalars().first()
 
-        await session.commit()
-        await session.refresh(user)
+            if role:
+                user_role = UserRole(user_id=user.id, role_id=role.id)
+                session.add(user_role)
 
-        user_data = {
-            "id": user.id,
-            "email": email,
-            "password": password,
-            "display_name": user.display_name,
-        }
-
-    yield user_data
-
-    # Cleanup in separate session
-    async with factory() as session:
-        from sqlalchemy import select as sqla_select
-        stmt = sqla_select(User).where(User.id == user_data["id"])
-        result = await session.execute(stmt)
-        u = result.scalars().first()
-        if u:
-            await session.delete(u)
             await session.commit()
+            await session.refresh(user)
+
+            user_data = {
+                "id": user.id,
+                "email": email,
+                "password": password,
+                "display_name": user.display_name,
+            }
+            user_id = user.id
+
+        yield user_data
+    finally:
+        if user_id is not None:
+            async with factory() as session:
+                from sqlalchemy import select as sqla_select
+                stmt = sqla_select(User).where(User.id == user_id)
+                result = await session.execute(stmt)
+                u = result.scalars().first()
+                if u:
+                    await session.delete(u)
+                    await session.commit()
 
 
 @pytest_asyncio.fixture
