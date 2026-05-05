@@ -31,13 +31,13 @@ budgets:
 
 # Current xfail count by reason code (update when markers change)
 current_counts:
-  XF-POOL-RACE: 4
+  XF-POOL-RACE: 16
   XF-PG-TRIGGER: 4
   XF-AUTH-STATE: 0
   XF-SQL-BUG: 0
   XF-PHASE8B: 0
   XF-LEGACY: 20
-  total: 28
+  total: 40
 
 # Target after Wave 4 triage + fix-now pass
 target_after_triage:
