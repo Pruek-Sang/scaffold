@@ -26,6 +26,7 @@ concurrency:
 permissions:
   contents: read
   security-events: write
+  actions: read
 
 # ---------------------------------------------------------------------------
 # Environment
@@ -46,6 +47,7 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      ai: ${{ steps.filter.outputs.ai }}
       database: ${{ steps.filter.outputs.database }}
       infra: ${{ steps.filter.outputs.infra }}
     steps:
@@ -62,6 +64,9 @@ jobs:
               - 'src/shared/**'
             frontend:
               - 'src/frontend/**'
+              - 'src/shared/**'
+            ai:
+              - 'src/ai/**'
               - 'src/shared/**'
             database:
               - 'src/database/**'
@@ -112,7 +117,7 @@ jobs:
 
       - name: Install lint dependencies
         run: |
-          pip install --no-cache-dir -r requirements.txt
+          pip install -r requirements.txt
 
       - name: Run ruff check
         run: ruff check app/ --output-format=github
@@ -210,7 +215,7 @@ jobs:
           cache-dependency-path: src/backend/requirements.txt
 
       - name: Install dependencies
-        run: pip install --no-cache-dir -r requirements.txt
+        run: pip install -r requirements.txt
 
       - name: Run Alembic migrations
         run: |
@@ -327,7 +332,7 @@ jobs:
 
       - name: Install dependencies
         # alembic + psycopg2 are in requirements.txt; install all to satisfy model imports
-        run: pip install --no-cache-dir -r src/backend/requirements.txt
+        run: pip install -r src/backend/requirements.txt
 
       - name: Verify migrations upgrade cleanly
         run: |
@@ -379,11 +384,18 @@ jobs:
           load: true
           tags: scaffold-backend:ci
 
-      - name: Build frontend image (skip — Phase 10+)
-        run: echo "[SKIPPED] Frontend image not implemented yet (Phase 10+)."
+      - name: Build frontend image (production target)
+        if: github.event_name == 'push' || needs.detect.outputs.frontend == 'true' || needs.detect.outputs.infra == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Docker/Dockerfile.frontend
+          target: production
+          push: false
+          load: true
+          tags: scaffold-frontend:ci
 
-      - name: Run Trivy vulnerability scanner (backend — advisory)
-        continue-on-error: true
+      - name: Run Trivy vulnerability scanner (backend — blocking)
         uses: aquasecurity/trivy-action@master
         with:
           image-ref: scaffold-backend:ci

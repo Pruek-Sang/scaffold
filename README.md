@@ -13,15 +13,18 @@
 SCAFFOLD/
 │
 ├── src/                          # 📦 Source Code (Monorepo)
-│   ├── frontend/                 # 🎨 Client Application
-│   ├── backend/                  # ⚙️  API Server
+│   ├── frontend/                 # 🎨 Client Application (React/TS)
+│   ├── backend/                  # ⚙️  API Server (FastAPI/Python)
+│   ├── ai/                       # 🧠 AI / RAG / Agentic / NLP
 │   ├── database/                 # 🗄️  Schema, Migrations, Seeds
-│   └── deploy/                   # 🚀  Docker, K8s, Terraform, CI/CD
+│   ├── deploy/                   # 🚀  Docker, K8s, Terraform, CI/CD
+│   ├── shared/                   # 📦 Common types, utils, constants
+│   └── docs/                     # 📚 Specs, ADRs, knowledge, policies
 │
 ├── .github/workflows/            # 🔄 CI/CD Pipelines
-├── docs/                         # 📚 Architecture Decision Records (ADR)
+├── Docker/                       # 🐳 Docker build configs
 ├── docker-compose.yml            # 🐳 Local Dev Orchestration
-├── Makefile                      # 🔧 Unified Command Interface
+├── .pre-commit-config.yaml       # 🪝 Git hooks (ruff, mypy, prettier, eslint)
 └── .gitignore                    # 🛡️ Security-first ignore rules
 ```
 
@@ -79,11 +82,30 @@ database/
 ### 🚀 `src/deploy/` — Infrastructure & DevOps
 ```
 deploy/
-├── docker/                  # Multi-stage Dockerfiles
+├── docker/                  # Multi-stage Dockerfiles (symlinked from Docker/)
 ├── kubernetes/              # K8s manifests (Deployment, Service, Ingress)
 ├── configs/                 # Environment-specific configs (.env.*)
 ├── scripts/                 # Deploy/bootstrap scripts
-└── terraform/               # Infrastructure as Code (IaC)
+├── terraform/               # Infrastructure as Code (IaC)
+└── test/                    # Deploy-gate integration tests
+```
+
+### 🧠 `src/ai/` — AI / RAG / Agentic Layer
+```
+ai/
+├── rag/                     # Retrieval-Augmented Generation pipelines
+├── mcp/                     # Model Context Protocol implementations
+├── parsers/                 # LLM output parsers and structured extraction
+├── knowledge/               # Knowledge base management
+└── pipelines/               # Multi-step AI pipelines (COT, agentic flows)
+```
+
+### 📦 `src/shared/` — Shared Types & Utilities
+```
+shared/
+├── types/                   # Cross-layer type definitions
+├── utils/                   # Pure utility functions (no I/O)
+└── constants/               # Shared constants and enums
 ```
 
 ---
@@ -116,7 +138,9 @@ make deploy
 |-------|-----------|-----------|
 | **Frontend** | React 19 + TypeScript + Vite | Industry standard, type safety |
 | **Backend** | Python 3.12 + FastAPI | High performance, async, auto-docs |
+| **AI / RAG** | Python + FAISS / Chroma | Embedding search, RAG pipelines |
 | **Database** | PostgreSQL 16 | ACID compliance, JSON support |
+| **Shared** | Python + TypeScript types | Cross-layer contracts |
 | **Cache** | Redis 7 | Session store, rate limiting |
 | **Vector DB** | ChromaDB / Qdrant | RAG/AI embeddings |
 | **Container** | Docker + docker-compose | Reproducible environments |
@@ -137,6 +161,22 @@ make deploy
 6. **Test-Driven** — Unit → Integration → E2E pyramid
 
 ---
+
+## 🔄 CI/CD Gating Model
+
+SCAFFOLD uses a two-workflow CI-before-CD model:
+
+| Workflow | Trigger | Gate |
+|----------|---------|------|
+| `ci-required.yml` | PR to `main`/`develop`, push to `main` | **Required check** — blocks PR merge |
+| `ci-cd.yml` | `workflow_run` after CI passes on `main`, push to `develop` | `ci-gate` job queries CI status; deploy only if CI passed |
+
+**Enforcement:**
+1. **PR branch** (main): CI must pass before merge. `ci-required.yml` runs on PR — the `ci-pass` job is set as a required check in branch protection rules.
+2. **Main branch** (production CD): `ci-cd.yml` is triggered via `workflow_run` on "CI Required" completion with `types: [completed]`. The `ci-gate` job verifies `workflow_run.conclusion == "success"` before proceeding.
+3. **Develop branch** (staging CD): Push triggers CD directly (CI ran on the PR that merged to develop).
+
+This ensures **no deployment reaches production without passing the full CI suite first.**
 
 ## 🔒 Security
 
