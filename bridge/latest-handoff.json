@@ -1,68 +1,55 @@
 ﻿{
     "schema_version":  "1.0",
-    "task_id":  "phase2-6-seed-pipeline",
+    "task_id":  "fix-phase9-validation",
     "source_agent":  "deepseek-coder",
     "stage":  "quality_gate_passed",
-    "timestamp_utc":  "2026-05-03T18:18:53.1821724Z",
+    "timestamp_utc":  "2026-05-10T20:09:10.9853091Z",
     "status":  "pass",
     "blockers":  [
 
                  ],
     "warnings":  [
-
+                     {
+                         "type":  "complexity",
+                         "message":  "Function exceeds 50 lines (complexity warning)",
+                         "file":  "D:\\Linux_Work\\SCAFFOLD\\src\\backend\\app\\services\\validation\\engine.py",
+                         "line":  480
+                     },
+                     {
+                         "type":  "complexity",
+                         "message":  "Function exceeds 50 lines (complexity warning)",
+                         "file":  "D:\\Linux_Work\\SCAFFOLD\\src\\backend\\app\\services\\validation\\engine.py",
+                         "line":  480
+                     },
+                     {
+                         "type":  "complexity",
+                         "message":  "Function exceeds 50 lines (complexity warning)",
+                         "file":  "D:\\Linux_Work\\SCAFFOLD\\src\\backend\\app\\services\\validation\\engine.py",
+                         "line":  480
+                     }
                  ],
     "evidence":  [
                      {
                          "type":  "gate_output",
-                         "content":  "Checked 11 files, found 0 blockers, 0 warnings",
-                         "timestamp":  "2026-05-03T18:18:53.1672065Z"
+                         "content":  "Checked 3 files, found 0 blockers, 3 warnings",
+                         "timestamp":  "2026-05-10T20:09:10.9695766Z"
                      }
                  ],
     "files":  [
                   {
-                      "path":  ".github\\workflows\\ci-cd.yml",
+                      "path":  "src\\backend\\app\\services\\validation\\handlers.py",
                       "action":  "modified",
-                      "size_bytes":  16104
+                      "size_bytes":  7963
                   },
                   {
-                      "path":  ".github\\workflows\\ci-required.yml",
+                      "path":  "src\\backend\\app\\services\\validation\\engine.py",
                       "action":  "modified",
-                      "size_bytes":  15041
+                      "size_bytes":  17127
                   },
                   {
-                      "path":  "Docker\\Dockerfile.frontend",
+                      "path":  "src\\backend\\app\\api\\validation.py",
                       "action":  "modified",
-                      "size_bytes":  2119
-                  },
-                  {
-                      "path":  "bridge\\latest-handoff.json",
-                      "action":  "modified",
-                      "size_bytes":  2140
-                  },
-                  {
-                      "path":  "src\\backend\\app\\models\\catalog.py",
-                      "action":  "modified",
-                      "size_bytes":  8910
-                  },
-                  {
-                      "path":  "src\\docs\\tech-debt\\TECH_DEBT_REGISTRY.md",
-                      "action":  "modified",
-                      "size_bytes":  8453
-                  },
-                  {
-                      "path":  "src\\database\\migrations\\versions\\007_price_source_meta.py",
-                      "action":  "modified",
-                      "size_bytes":  1131
-                  },
-                  {
-                      "path":  "src\\docs\\price_material_central.md",
-                      "action":  "modified",
-                      "size_bytes":  2429862
-                  },
-                  {
-                      "path":  "src\\frontend\\package-lock.json",
-                      "action":  "modified",
-                      "size_bytes":  166611
+                      "size_bytes":  9535
                   }
               ],
     "next_actions":  [

@@ -31,14 +31,14 @@ budgets:
 
 # Current xfail count by reason code (update when markers change)
 current_counts:
-  XF-POOL-RACE: 0     # FIXED: NullPool + separate sessions (root cause fix)
-  XF-PG-TRIGGER: 4    # PG version mismatch — infra issue
-  XF-AUTH-STATE: 0
+  XF-POOL-RACE: 0     # CLOSED: NullPool + separate sessions (root cause fix)
+  XF-PG-TRIGGER: 4    # OPEN: PG version mismatch — infra issue (actual count matches)
+  XF-AUTH-STATE: 0    # CLOSED by TD-007
   XF-SQL-BUG: 0
   XF-PHASE8B: 0
-  XF-LEGACY: 20       # NOTE: all in skipped modules (not real debt)
-  total: 24
-  running_total: 4    # only XF-PG-TRIGGER actually executes
+  XF-LEGACY: 0        # No actual markers in code — was a planned budget
+  total: 4
+  running_total: 4
 
 # Target after Wave 4 triage + fix-now pass
 target_after_triage:

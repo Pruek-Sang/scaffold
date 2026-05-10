@@ -35,8 +35,10 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Optional
 
+import sqlalchemy as sa
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
@@ -185,6 +187,9 @@ class ProjectSpec(UUIDMixin, SQLAlchemyBase):
         nullable=True,
         index=True,
     )
+    is_latest: Mapped[bool] = mapped_column(
+        Boolean, server_default=sa.text("true"), nullable=False, default=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -195,6 +200,9 @@ class ProjectSpec(UUIDMixin, SQLAlchemyBase):
         back_populates="project_spec", cascade="all, delete-orphan"
     )
     missing_inputs: Mapped[list["MissingInput"]] = relationship(
+        back_populates="project_spec", cascade="all, delete-orphan"
+    )
+    sign_offs: Mapped[list["SignOff"]] = relationship(
         back_populates="project_spec", cascade="all, delete-orphan"
     )
 
@@ -227,6 +235,9 @@ class Assumption(UUIDMixin, SQLAlchemyBase):
         Numeric(3, 2), nullable=True
     )
     source: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), server_default="unknown", nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -277,6 +288,58 @@ class MissingInput(UUIDMixin, SQLAlchemyBase):
         return (
             f"<MissingInput id={self.id} "
             f"field_path={self.field_path} severity={self.severity}>"
+        )
+
+
+class SignOff(UUIDMixin, TimestampMixin, SQLAlchemyBase):
+    """
+    Engineer sign-off on specific spec fields.
+
+    Records field-level sign-off by discipline engineers. Used in Phase 18
+    to lock signed fields against further edits. Each sign-off is unique
+    per (project_spec_id, field_path, role_at_signing).
+
+    Schema: bim.sign_offs
+    """
+    __tablename__ = "sign_offs"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_spec_id", "field_path", "role_at_signing",
+            name="uq_bim_sign_offs_spec_field_role",
+        ),
+        Index("ix_bim_sign_offs_spec_field", "project_spec_id", "field_path"),
+        {"schema": "bim"},
+    )
+
+    project_spec_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.project_specs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    field_path: Mapped[str] = mapped_column(Text, nullable=False)
+    signed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("admin.users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    role_at_signing: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), server_default="pending", nullable=False
+    )
+    signed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    # Relationships
+    project_spec: Mapped["ProjectSpec"] = relationship(
+        back_populates="sign_offs"
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<SignOff id={self.id} "
+            f"field_path={self.field_path} status={self.status}>"
         )
 
 

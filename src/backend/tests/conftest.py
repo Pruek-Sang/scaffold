@@ -34,6 +34,7 @@ from typing import Any, AsyncIterator
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -338,8 +339,52 @@ async def auth_headers(db: AsyncSession, user_id: uuid.UUID) -> dict[str, str]:
 _AUTH_USER_PASSWORD = "AuthTest123!"
 
 
+@pytest_asyncio.fixture(scope="session", autouse=True)
+async def seed_roles(test_engine: AsyncEngine) -> AsyncIterator[list[dict[str, Any]]]:
+    """Seed essential roles into admin.roles if they don't exist.
+
+    Session-scoped + autouse — runs ONCE per test session (not per function).
+    Uses savepoints for atomic upsert: if a role already exists (concurrent
+    test or prior run), catches IntegrityError and reselects instead of
+    raising. Commits roles so they are visible to the app and other fixtures.
+
+    Creates: Project Owner, Engineer, Contractor (matching Phase 7 RBAC roles).
+    """
+    from app.models.admin import Role
+    from sqlalchemy import select
+
+    roles_to_seed = [
+        {"name": "Project Owner", "description": "Project owner — full CRUD on own projects"},
+        {"name": "Engineer", "description": "Licensed engineer — can fill engineer-only fields and sign off"},
+        {"name": "Contractor", "description": "Contractor — read-only access to assigned projects"},
+    ]
+
+    factory = _make_session_factory(test_engine)
+    created_roles: list[dict[str, Any]] = []
+
+    async with factory() as session:
+        for role_data in roles_to_seed:
+            try:
+                async with session.begin_nested():  # savepoint — isolates each insert
+                    role = Role(**role_data)
+                    session.add(role)
+                    await session.flush()
+                    created_roles.append({"id": role.id, "name": role.name})
+            except IntegrityError:
+                # Savepoint auto-rolled back — safe to reselect outside
+                stmt = select(Role).where(Role.name == role_data["name"])
+                result = await session.execute(stmt)
+                existing = result.scalars().first()
+                if existing:
+                    created_roles.append({"id": existing.id, "name": existing.name})
+        await session.commit()
+
+    yield created_roles
+    # No cleanup — roles are reference data, safe to leave
+
+
 @pytest_asyncio.fixture
-async def auth_user(test_engine: AsyncEngine) -> dict[str, Any]:
+async def auth_user(test_engine: AsyncEngine, seed_roles: list[dict[str, Any]]) -> dict[str, Any]:
     """Create a fully-seeded auth test user with Project Owner role.
 
     Uses its OWN session (separate from test_session and async_client).

@@ -1,22 +1,23 @@
 """
 ProjectSpec CRUD Routes — /api/v1/projects/{project_id}/specs
 ===============================================================
-Versioned BIM spec with auto-incrementing version numbers.
+Versioned BIM spec with service-layer business rules.
 
-Business rules:
-  - Each new spec version gets version = max(version) + 1 for the project.
-  - If no prior version exists, version starts at 1.
-  - The project must exist (404 if not).
+Business rules (delegated to SpecService):
+  - Spec version creation with is_latest management
+  - Immutability: only is_latest=True specs can be updated
+  - Engineer-only field enforcement on spec_json changes
+  - Event emission (SPEC_CREATED, SPEC_UPDATED, SPEC_FINALIZED)
+  - Finalization endpoint (POST /{spec_id}/finalize)
 """
+
 from __future__ import annotations
 
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from sqlalchemy.exc import IntegrityError
 
 from app.core.database import get_db
 from app.models.admin import User
@@ -26,6 +27,7 @@ from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.spec import ProjectSpecCreate, ProjectSpecRead, ProjectSpecUpdate
 from app.schemas.filters import SpecFilterParams, SpecSortParams
 from app.auth.dependencies import require_role
+from app.services.spec_service import SpecService
 
 router = APIRouter(
     prefix="/projects/{project_id}/specs",
@@ -38,6 +40,7 @@ router = APIRouter(
 async def _verify_project_exists(
     project_id: uuid.UUID, db: AsyncSession
 ) -> None:
+    """Verify project exists, raise 404 if not."""
     stmt = select(Project).where(Project.id == project_id)
     result = await db.execute(stmt)
     if result.scalars().first() is None:
@@ -45,22 +48,6 @@ async def _verify_project_exists(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
         )
-
-
-async def _get_next_version(
-    project_id: uuid.UUID, db: AsyncSession
-) -> int:
-    """Return the next version number for a project's specs.
-
-    Retries once on IntegrityError to guard against concurrent inserts.
-    """
-    stmt = (
-        select(func.coalesce(func.max(ProjectSpec.version), 0))
-        .where(ProjectSpec.project_id == project_id)
-    )
-    result = await db.execute(stmt)
-    max_version: int = result.scalar_one()
-    return max_version + 1
 
 
 # ── Routes ──────────────────────────────────────────────────────────
@@ -72,24 +59,18 @@ async def create_spec(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
-    await _verify_project_exists(project_id, db)
-    repo = BaseRepository(ProjectSpec, db)
-    # Retry loop: allocate version → INSERT; on IntegrityError, rollback
-    # and retry once with a fresh version number.
-    for _attempt in range(2):
-        version = await _get_next_version(project_id, db)
-        try:
-            return await repo.create(
-                project_id=project_id,
-                version=version,
-                **payload.model_dump(),
-            )
-        except IntegrityError:
-            await db.rollback()
-    # Should not reach here under normal concurrency, but guard anyway
-    raise HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail="Could not allocate spec version — please retry",
+    """Create a new spec version.
+
+    Delegates to SpecService which handles:
+    - is_latest management (marks prior versions as not latest)
+    - Version auto-increment with retry on IntegrityError
+    - Event emission (SPEC_CREATED)
+    """
+    service = SpecService(db)
+    return await service.create_spec(
+        project_id=project_id,
+        current_user=current_user,
+        **payload.model_dump(),
     )
 
 
@@ -102,9 +83,9 @@ async def list_specs(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ProjectSpecRead]:
+    """List spec versions for a project with filtering, sorting, pagination."""
     await _verify_project_exists(project_id, db)
     repo = BaseRepository(ProjectSpec, db)
-    # Include project_id filter in addition to any query-param filters
     filter_dict = filters.model_dump(exclude_none=True)
     filter_dict["project_id"] = str(project_id)
     items, total = await repo.get_multi_filtered(
@@ -127,6 +108,7 @@ async def get_spec(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
+    """Get a specific spec version by ID."""
     await _verify_project_exists(project_id, db)
     stmt = select(ProjectSpec).where(
         ProjectSpec.id == spec_id,
@@ -150,18 +132,37 @@ async def update_spec_status(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
-    await _verify_project_exists(project_id, db)
-    repo = BaseRepository(ProjectSpec, db)
-    stmt = select(ProjectSpec).where(
-        ProjectSpec.id == spec_id,
-        ProjectSpec.project_id == project_id,
-    )
-    result = await db.execute(stmt)
-    spec = result.scalars().first()
-    if spec is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Spec version not found in this project",
-        )
+    """Update a spec version.
+
+    Delegates to SpecService which enforces:
+    - Immutability: only is_latest=True specs can be updated
+    - Engineer-only field checks on spec_json changes
+    - Event emission (SPEC_UPDATED)
+    """
+    service = SpecService(db)
     data = payload.model_dump(exclude_unset=True)
-    return await repo.update(spec, **data)
+    return await service.update_spec(
+        project_id=project_id,
+        spec_id=spec_id,
+        data=data,
+        current_user=current_user,
+    )
+
+
+@router.post("/{spec_id}/finalize", response_model=ProjectSpecRead)
+async def finalize_spec(
+    project_id: uuid.UUID,
+    spec_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer")),
+) -> ProjectSpec:
+    """Finalize a spec version (status = 'finalized', immutable forever).
+
+    Only Project Owner or Design Engineer can finalize.
+    """
+    service = SpecService(db)
+    return await service.finalize_spec(
+        project_id=project_id,
+        spec_id=spec_id,
+        current_user=current_user,
+    )

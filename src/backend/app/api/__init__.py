@@ -14,11 +14,14 @@ from app.api.elements import router as elements_router
 from app.api.specs import router as specs_router
 from app.api.catalog import router as catalog_router
 from app.api.conversations import router as conversations_router
+from app.api.assumptions import router as assumptions_router
+from app.api.sign_offs import router as sign_offs_router
 from app.api.me import router as me_router
 from app.api.project_surface import router as project_surface_router
 from app.api.auth import router as auth_router
 from app.api.sessions import router as sessions_router
 from app.api.totp import router as totp_router
+from app.api.validation import router as validation_router
 
 router = APIRouter()
 
@@ -35,6 +38,8 @@ router.include_router(floors_router)
 router.include_router(rooms_router)
 router.include_router(elements_router)
 router.include_router(specs_router)
+router.include_router(assumptions_router)
+router.include_router(sign_offs_router)
 router.include_router(catalog_router)
 router.include_router(conversations_router)
 router.include_router(me_router)
@@ -44,3 +49,6 @@ router.include_router(project_surface_router)
 router.include_router(auth_router)
 router.include_router(sessions_router)
 router.include_router(totp_router)
+
+# ── Validation router ────────────────────────────────────────────────
+router.include_router(validation_router)

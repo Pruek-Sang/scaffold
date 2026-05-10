@@ -19,7 +19,8 @@ class ProjectSpecCreate(BaseModel):
     spec_json: dict[str, Any]
     source_type: Optional[str] = None
     source_message_id: Optional[uuid.UUID] = None
-    created_by: Optional[uuid.UUID] = None
+    # NOTE: created_by is NOT exposed here — the service layer always
+    # sets it from the authenticated current_user.id.
 
 
 class ProjectSpecRead(BaseModel):
@@ -30,6 +31,7 @@ class ProjectSpecRead(BaseModel):
     project_id: uuid.UUID
     version: int
     status: str
+    is_latest: bool
     spec_json: dict[str, Any]
     source_type: Optional[str]
     source_message_id: Optional[uuid.UUID]
@@ -38,5 +40,11 @@ class ProjectSpecRead(BaseModel):
 
 
 class ProjectSpecUpdate(BaseModel):
-    """Payload for updating a spec version's status (e.g. draft → approved)."""
+    """Payload for updating a spec version.
+
+    Supports status transitions (e.g. draft → approved) and spec_json
+    content updates. Engineer-only field checks are enforced in the
+    service layer.
+    """
     status: Optional[str] = Field(default=None, max_length=20)
+    spec_json: Optional[dict[str, Any]] = Field(default=None)

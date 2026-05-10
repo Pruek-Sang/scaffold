@@ -192,6 +192,25 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
           ENVIRONMENT: test
 
+      - name: XFail budget check
+        if: always()
+        shell: bash
+        run: |
+          ACTUAL=$(grep -r "@pytest.mark.xfail" src/backend/tests/ --include="*.py" | wc -l)
+          BUDGET=$(python3 -c "
+          import yaml
+          with open('xfail_budget.yml') as f:
+              data = yaml.safe_load(f)
+          phase = data['current_phase']
+          print(data['budgets'][phase]['max_xfail'])
+          ")
+          echo "XFail count: $ACTUAL / Budget: $BUDGET"
+          if [ "$ACTUAL" -gt "$BUDGET" ]; then
+            echo "::error::XFail budget exceeded: $ACTUAL > $BUDGET"
+            exit 1
+          fi
+          echo "✅ Within budget"
+
       - name: Upload backend coverage
         uses: codecov/codecov-action@v4
         with:
