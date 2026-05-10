@@ -116,7 +116,7 @@ jobs:
       - name: Determine deploy target
         id: target
         run: |
-          # shellcheck disable=SC2193  # GitHub Actions expands ${{ }} at runtime
+          # shellcheck disable=SC2193  # GitHub Actions expands GHA vars at runtime
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             {
               echo "environment=production"
