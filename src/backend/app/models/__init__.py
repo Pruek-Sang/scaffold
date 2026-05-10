@@ -68,6 +68,17 @@ from app.models.admin_security import (  # noqa: F401
     SecurityEvent,
     UserConsent,
 )
+from app.models.ops_security import (  # noqa: F401
+    AllowedOrigin,
+    ApprovalRequest,
+    CSRFToken,
+    JobQueueEntry,
+    RateLimitBucket,
+    RateLimitEvent,
+    RealtimeConnection,
+    ReviewTask,
+    UploadPolicy,
+)
 
 __all__ = [
     "SQLAlchemyBase",
@@ -114,4 +125,13 @@ __all__ = [
     "DocumentChunk",
     "SecurityEvent",
     "UserConsent",
+    "AllowedOrigin",
+    "ApprovalRequest",
+    "CSRFToken",
+    "JobQueueEntry",
+    "RateLimitBucket",
+    "RateLimitEvent",
+    "RealtimeConnection",
+    "ReviewTask",
+    "UploadPolicy",
 ]
