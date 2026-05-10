@@ -34,6 +34,11 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  fetchCommandSurfaceSnapshot,
+  type CommandSurfaceSnapshot,
+} from "./services/scaffoldApi";
+
 type AppPage =
   | "command"
   | "brief"
@@ -867,15 +872,81 @@ function PageContent({ activePage }: { activePage: AppPage }) {
 }
 
 function CommandCenterPage() {
+  const [snapshot, setSnapshot] = useState<CommandSurfaceSnapshot | null>(null);
+  const [apiState, setApiState] = useState<"mock" | "loading" | "live" | "error">(
+    "mock",
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setApiState("loading");
+
+    fetchCommandSurfaceSnapshot(controller.signal)
+      .then((nextSnapshot) => {
+        if (!nextSnapshot) {
+          setApiState("mock");
+          return;
+        }
+        setSnapshot(nextSnapshot);
+        setApiState("live");
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+        setApiState("error");
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  const activeMetrics = useMemo<Metric[]>(() => {
+    if (!snapshot) {
+      return commandMetrics;
+    }
+
+    return [
+      {
+        label: "Project status",
+        value: snapshot.projectStatus,
+        detail: "Loaded from backend project API",
+        tone: "pass",
+      },
+      {
+        label: "Conversations",
+        value: String(snapshot.conversationCount),
+        detail: "Project-scoped brief and review threads",
+        tone: "info",
+      },
+      {
+        label: "Open validation",
+        value: String(snapshot.validationIssueCount),
+        detail: "Validation rows returned for this project",
+        tone: snapshot.validationIssueCount > 0 ? "warn" : "pass",
+      },
+      {
+        label: "Review tasks",
+        value: String(snapshot.reviewTaskCount),
+        detail: `${snapshot.exportCount} exports available`,
+        tone: snapshot.reviewTaskCount > 0 ? "review" : "pass",
+      },
+    ];
+  }, [snapshot]);
+
+  const runtimeLabel =
+    apiState === "live" ? "Live API" : apiState === "error" ? "API fallback" : "Static mock";
+  const runtimeTone: GateTone =
+    apiState === "live" ? "pass" : apiState === "error" ? "warn" : "info";
+
   return (
     <div className="command-grid">
       <section className="panel phase-panel">
         <div className="panel-heading">
           <div>
             <p className="eyebrow">Active phase</p>
-            <h2>Initial BIM review</h2>
+            <h2>{snapshot?.projectName ?? "Initial BIM review"}</h2>
           </div>
-          <StatusBadge tone="review" label="Review" />
+          <StatusBadge tone={runtimeTone} label={runtimeLabel} />
         </div>
         <div className="phase-track" aria-label="Phase progress">
           {["Brief", "Parser", "BIM", "Validate", "Engineer", "Docs"].map(
@@ -891,7 +962,7 @@ function CommandCenterPage() {
           )}
         </div>
         <div className="metrics-grid">
-          {commandMetrics.map((metric) => (
+          {activeMetrics.map((metric) => (
             <MetricCard key={metric.label} metric={metric} />
           ))}
         </div>

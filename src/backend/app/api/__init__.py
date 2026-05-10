@@ -14,6 +14,8 @@ from app.api.elements import router as elements_router
 from app.api.specs import router as specs_router
 from app.api.catalog import router as catalog_router
 from app.api.conversations import router as conversations_router
+from app.api.me import router as me_router
+from app.api.project_surface import router as project_surface_router
 from app.api.auth import router as auth_router
 from app.api.sessions import router as sessions_router
 from app.api.totp import router as totp_router
@@ -35,6 +37,8 @@ router.include_router(elements_router)
 router.include_router(specs_router)
 router.include_router(catalog_router)
 router.include_router(conversations_router)
+router.include_router(me_router)
+router.include_router(project_surface_router)
 
 # ── Auth routers ─────────────────────────────────────────────────────
 router.include_router(auth_router)
