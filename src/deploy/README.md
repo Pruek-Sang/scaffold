@@ -4,7 +4,7 @@
 
 ```
 deploy/
-├── docker/                  # Multi-stage Dockerfiles
+├── docker/                  # Multi-stage Dockerfiles (reference; actual files in Docker/)
 │   ├── Dockerfile.frontend   # Frontend build (Node → Nginx)
 │   └── Dockerfile.backend    # Backend build (Python → Slim Image)
 ├── kubernetes/              # Production K8s manifests

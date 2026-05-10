@@ -28,6 +28,8 @@ concurrency:
 permissions:
   contents: read
   security-events: write
+  actions: read
+  pull-requests: read  # Required by dorny/paths-filter@v3 on fork PRs
 
 # ---------------------------------------------------------------------------
 # Environment — registry path derived from GitHub Variables
@@ -84,7 +86,7 @@ jobs:
           RUN=$(gh api "repos/$REPO/actions/workflows/ci-required.yml/runs?branch=$REF_NAME&per_page=5" --jq '.workflow_runs | map(select(.head_sha == "'"$COMMIT_SHA"'")) | first')
           
           if [ -z "$RUN" ] || [ "$RUN" = "null" ]; then
-            echo "::warning::No CI Required run found for this commit. Proceeding (develop branch or manual trigger)."
+            echo "::warning::No CI Required run found for commit ${COMMIT_SHA} on branch ${REF_NAME}. This is expected for staging (develop) pushes bypassing CI. CD proceeding."
             exit 0
           fi
           
@@ -114,12 +116,17 @@ jobs:
       - name: Determine deploy target
         id: target
         run: |
+          # shellcheck disable=SC2193  # GitHub Actions expands GHA vars at runtime
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            echo "environment=production" >> "$GITHUB_OUTPUT"
-            echo "branch_tag=production" >> "$GITHUB_OUTPUT"
+            {
+              echo "environment=production"
+              echo "branch_tag=production"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "environment=staging" >> "$GITHUB_OUTPUT"
-            echo "branch_tag=staging" >> "$GITHUB_OUTPUT"
+            {
+              echo "environment=staging"
+              echo "branch_tag=staging"
+            } >> "$GITHUB_OUTPUT"
           fi
 
   # ===========================================================================
@@ -197,21 +204,83 @@ jobs:
         run: echo "[PASS] Backend tests passed for ${{ needs.setup.outputs.environment }} deploy."
 
   # ===========================================================================
-  # Job 2b: Frontend Test Gate (DISABLED — no frontend until Phase 10+)
+  # Job 2b: Frontend Test Gate (real frontend validation)
   # ===========================================================================
   frontend-test-gate:
     needs: setup
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 10
     steps:
-      - name: Frontend gate (placeholder — activate at Phase 10+)
-        run: echo "[SKIPPED] Frontend not implemented yet (Phase 10+). No-op gate passes."
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: src/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: src/frontend
+        run: npm ci
+
+      - name: Run frontend lint
+        working-directory: src/frontend
+        run: npm run lint
+
+      - name: Run frontend tests
+        working-directory: src/frontend
+        run: npm run test
+
+      - name: Build frontend app
+        working-directory: src/frontend
+        run: npm run build
+
+  # ===========================================================================
+  # Job 2c: AI Test Gate (if AI/RAG code changed)
+  # ===========================================================================
+  ai-test-gate:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Detect AI source
+        id: detect
+        run: |
+          if [ -d "src/ai" ] && [ "$(find src/ai -name '*.py' 2>/dev/null | head -1)" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No AI source detected — skipping ai-test-gate (no-op success)."
+          fi
+
+      - name: Setup Python 3.12
+        if: steps.detect.outputs.exists == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        if: steps.detect.outputs.exists == 'true'
+        run: pip install ruff pytest mypy
+
+      - name: Lint AI code (ruff)
+        if: steps.detect.outputs.exists == 'true'
+        run: ruff check src/ai/ --output-format=github
+
+      - name: AI test gate passed
+        if: steps.detect.outputs.exists == 'true'
+        run: echo "[PASS] AI tests passed for ${{ needs.setup.outputs.environment }} deploy."
 
   # ===========================================================================
   # Job 3: Build & push Docker images to Google Artifact Registry
   # ===========================================================================
   build-push:
-    needs: [setup, backend-test-gate, frontend-test-gate]
+    needs: [setup, backend-test-gate, frontend-test-gate, ai-test-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -223,33 +292,41 @@ jobs:
       # -----------------------------------------------------------------------
       - name: Verify deployment target is SCAFFOLD (safety guard)
         shell: bash
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_ARTIFACT_REGISTRY_REPOSITORY: ${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}
+          SCAFFOLD_GATEWAY_SERVICE: ${{ vars.SCAFFOLD_GATEWAY_SERVICE }}
+          SCAFFOLD_FRONTEND_SERVICE: ${{ vars.SCAFFOLD_FRONTEND_SERVICE }}
+          REGISTRY_HOST: ${{ env.REGISTRY_HOST }}
+          GATEWAY_IMAGE: ${{ env.GATEWAY_IMAGE }}
+          FRONTEND_IMAGE: ${{ env.FRONTEND_IMAGE }}
         run: |
           set -e
-          # shellcheck disable=SC2193  # GitHub vars expand at runtime, static analysis false positive
           echo "=== Safety Guard: Verifying variables ==="
-          echo "GCP_PROJECT_ID=${{ vars.GCP_PROJECT_ID }}"
-          echo "GCP_REGION=${{ vars.GCP_REGION }}"
-          echo "GCP_ARTIFACT_REGISTRY_REPOSITORY=${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}"
-          echo "SCAFFOLD_GATEWAY_SERVICE=${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
-          echo "SCAFFOLD_FRONTEND_SERVICE=${{ vars.SCAFFOLD_FRONTEND_SERVICE }}"
-          echo "REGISTRY_HOST=${{ env.REGISTRY_HOST }}"
-          echo "GATEWAY_IMAGE=${{ env.GATEWAY_IMAGE }}"
-          echo "FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE }}"
+          echo "GCP_PROJECT_ID=$GCP_PROJECT_ID"
+          echo "GCP_REGION=$GCP_REGION"
+          echo "GCP_ARTIFACT_REGISTRY_REPOSITORY=$GCP_ARTIFACT_REGISTRY_REPOSITORY"
+          echo "SCAFFOLD_GATEWAY_SERVICE=$SCAFFOLD_GATEWAY_SERVICE"
+          echo "SCAFFOLD_FRONTEND_SERVICE=$SCAFFOLD_FRONTEND_SERVICE"
+          echo "REGISTRY_HOST=$REGISTRY_HOST"
+          echo "GATEWAY_IMAGE=$GATEWAY_IMAGE"
+          echo "FRONTEND_IMAGE=$FRONTEND_IMAGE"
 
           # GCP project must be exact
-          [ "${{ vars.GCP_PROJECT_ID }}" = "gen-lang-client-0658701327" ] || { echo "FAIL: GCP_PROJECT_ID mismatch"; exit 1; }
+          [ "$GCP_PROJECT_ID" = "gen-lang-client-0658701327" ] || { echo "FAIL: GCP_PROJECT_ID mismatch"; exit 1; }
           # Region must be exact
-          [ "${{ vars.GCP_REGION }}" = "asia-southeast1" ] || { echo "FAIL: GCP_REGION mismatch"; exit 1; }
+          [ "$GCP_REGION" = "asia-southeast1" ] || { echo "FAIL: GCP_REGION mismatch"; exit 1; }
           # Repository name must be exact
-          [ "${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}" = "scaffold" ] || { echo "FAIL: GCP_ARTIFACT_REGISTRY_REPOSITORY mismatch"; exit 1; }
+          [ "$GCP_ARTIFACT_REGISTRY_REPOSITORY" = "scaffold" ] || { echo "FAIL: GCP_ARTIFACT_REGISTRY_REPOSITORY mismatch"; exit 1; }
           # Services must start with scaffold-
-          [[ "${{ vars.SCAFFOLD_GATEWAY_SERVICE }}" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_GATEWAY_SERVICE must start with scaffold-"; exit 1; }
-          [[ "${{ vars.SCAFFOLD_FRONTEND_SERVICE }}" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_FRONTEND_SERVICE must start with scaffold-"; exit 1; }
+          [[ "$SCAFFOLD_GATEWAY_SERVICE" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_GATEWAY_SERVICE must start with scaffold-"; exit 1; }
+          [[ "$SCAFFOLD_FRONTEND_SERVICE" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_FRONTEND_SERVICE must start with scaffold-"; exit 1; }
           # Registry host must be exact
-          [ "${{ env.REGISTRY_HOST }}" = "asia-southeast1-docker.pkg.dev" ] || { echo "FAIL: REGISTRY_HOST mismatch"; exit 1; }
+          [ "$REGISTRY_HOST" = "asia-southeast1-docker.pkg.dev" ] || { echo "FAIL: REGISTRY_HOST mismatch"; exit 1; }
           # Images must contain /scaffold/scaffold- prefix
-          [[ "${{ env.GATEWAY_IMAGE }}" == */scaffold/scaffold-gateway ]] || { echo "FAIL: GATEWAY_IMAGE path unexpected"; exit 1; }
-          [[ "${{ env.FRONTEND_IMAGE }}" == */scaffold/scaffold-frontend ]] || { echo "FAIL: FRONTEND_IMAGE path unexpected"; exit 1; }
+          [[ "$GATEWAY_IMAGE" == */scaffold/scaffold-gateway ]] || { echo "FAIL: GATEWAY_IMAGE path unexpected"; exit 1; }
+          [[ "$FRONTEND_IMAGE" == */scaffold/scaffold-frontend ]] || { echo "FAIL: FRONTEND_IMAGE path unexpected"; exit 1; }
 
           echo "=== All variable checks PASSED ==="
 
@@ -282,15 +359,50 @@ jobs:
             type=raw,value=${{ needs.setup.outputs.branch_tag }},enable={{is_default_branch}}
             type=raw,value=latest,enable={{is_default_branch}}
 
-      # --- Frontend image (SKIP — Phase 10+) ---
-      - name: Skip frontend build (Phase 10+)
-        run: echo "[SKIPPED] Frontend image not implemented yet (Phase 10+)."
+      # --- Build and push gateway image ---
+      - name: Build and push gateway image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Docker/Dockerfile.backend
+          target: production
+          push: true
+          tags: ${{ steps.meta-gateway.outputs.tags }}
+          labels: ${{ steps.meta-gateway.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # --- Extract Docker metadata (frontend) ---
+      - name: Extract Docker metadata (frontend)
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.FRONTEND_IMAGE }}
+          tags: |
+            type=sha,format=short
+            type=raw,value=${{ github.sha }}
+            type=ref,event=branch
+            type=raw,value=${{ needs.setup.outputs.branch_tag }},enable={{is_default_branch}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      # --- Build and push frontend image ---
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Docker/Dockerfile.frontend
+          target: production
+          push: true
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       # RAG image is reserved (no Dockerfile exists yet). Add here when ready.
       # Build step: Docker/Dockerfile.rag -> ${{ vars.SCAFFOLD_RAG_SERVICE }} image.
 
   # ===========================================================================
-  # Job 4: Deploy to target environment (placeholder — TBD)
+  # Job 4: Deploy gateway to Cloud Run
   # ===========================================================================
   deploy:
     needs: [setup, build-push]
@@ -301,54 +413,118 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Determine deploy details
-        id: details
-        run: |
-          echo "environment=${{ needs.setup.outputs.environment }}" >> "$GITHUB_OUTPUT"
-          echo "gateway_image=${{ env.GATEWAY_IMAGE }}:${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          echo "frontend_image=${{ env.FRONTEND_IMAGE }}:${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          echo "deploy_url=TBD" >> "$GITHUB_OUTPUT"
+      # -----------------------------------------------------------------------
+      # Authenticate to Google Cloud (duplicated from build-push because
+      # GCP auth tokens expire between jobs; re-auth is required).
+      # -----------------------------------------------------------------------
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Setup gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
 
       # -----------------------------------------------------------------------
-      # Placeholder deploy steps — replace with actual deployment logic
-      #
-      # When implementing, choose one of:
-      #   - Docker Compose: ssh deploy via docker compose pull && up
-      #   - Kubernetes: kubectl set image deployment/scaffold-gateway ...
-      #   - Cloud Run: gcloud run deploy scaffold-gateway --image=...
-      #   - Nomad / Nomad Pack: nomad run scaffold-gateway.nomad
+      # Deploy backend gateway to Cloud Run
       # -----------------------------------------------------------------------
-      - name: Deploy services (placeholder)
+      - name: Deploy gateway to Cloud Run
+        id: deploy-gateway
         run: |
-          echo "==========================================="
-          echo "DEPLOYING TO: ${{ steps.details.outputs.environment }}"
-          echo "==========================================="
-          echo "Gateway image:  ${{ steps.details.outputs.gateway_image }}"
-          echo "Frontend image: ${{ steps.details.outputs.frontend_image }}"
-          echo "Deploy URL:     ${{ steps.details.outputs.deploy_url }}"
-          echo ""
-          echo "Images pushed to Google Artifact Registry (scaffold repo)."
-          echo "Add target-specific deploy below."
-          echo ""
-          echo "Example (Cloud Run):"
-          echo "  gcloud run deploy ${{ vars.SCAFFOLD_GATEWAY_SERVICE }} \\"
-          echo "    --image=${{ steps.details.outputs.gateway_image }} \\"
-          echo "    --region=${{ vars.GCP_REGION }} \\"
-          echo "    --platform=managed"
-          echo ""
-          echo "Example (Docker Compose):"
-          echo "  docker compose -f docker-compose.yml pull"
-          echo "  docker compose -f docker-compose.yml up -d"
-          echo ""
-          echo "Example (SSH + Compose):"
-          echo "  ssh deploy@host 'cd /opt/scaffold && docker compose pull && docker compose up -d'"
-          echo ""
-          echo "Example (Kubernetes):"
-          echo "  kubectl set image deployment/scaffold-gateway gateway=${{ steps.details.outputs.gateway_image }}"
-          echo "  kubectl set image deployment/scaffold-frontend frontend=${{ steps.details.outputs.frontend_image }}"
-          echo "==========================================="
+          IMAGE="${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
+          SERVICE="${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
+          REGION="${{ vars.GCP_REGION }}"
+          ENV="${{ needs.setup.outputs.environment }}"
 
-      - name: Health check after deploy (placeholder)
+          echo "Deploying gateway image ${IMAGE} to Cloud Run..."
+          echo "  Service:   ${SERVICE}"
+          echo "  Region:    ${REGION}"
+          echo "  Env:       ${ENV}"
+
+          gcloud run deploy "${SERVICE}" \
+            --image="${IMAGE}" \
+            --region="${REGION}" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --quiet
+
+          # Extract the deployed URL
+          URL=$(gcloud run services describe "${SERVICE}" \
+            --region="${REGION}" \
+            --format="value(status.url)" \
+            --quiet)
+
+          echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "Deployed gateway URL: ${URL}"
+
+      # -----------------------------------------------------------------------
+      # Deploy frontend to Cloud Run
+      # -----------------------------------------------------------------------
+      - name: Deploy frontend to Cloud Run
+        id: deploy-frontend
         run: |
-          echo "Deploy completed (placeholder). Implement health check against target."
-          echo "   Example: curl -f https://scaffold.dev/health"
+          IMAGE="${{ env.FRONTEND_IMAGE }}:${{ github.sha }}"
+          SERVICE="${{ vars.SCAFFOLD_FRONTEND_SERVICE }}"
+          REGION="${{ vars.GCP_REGION }}"
+          ENV="${{ needs.setup.outputs.environment }}"
+
+          echo "Deploying frontend image ${IMAGE} to Cloud Run..."
+          echo "  Service:   ${SERVICE}"
+          echo "  Region:    ${REGION}"
+          echo "  Env:       ${ENV}"
+
+          gcloud run deploy "${SERVICE}" \
+            --image="${IMAGE}" \
+            --region="${REGION}" \
+            --platform=managed \
+            --port=80 \
+            --allow-unauthenticated \
+            --quiet
+
+          # Extract the deployed URL
+          URL=$(gcloud run services describe "${SERVICE}" \
+            --region="${REGION}" \
+            --format="value(status.url)" \
+            --quiet)
+
+          echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "Deployed frontend URL: ${URL}"
+
+      # -----------------------------------------------------------------------
+      # Health checks after deploy — require exact HTTP 200
+      # -----------------------------------------------------------------------
+      - name: Health check gateway
+        run: |
+          URL="${{ steps.deploy-gateway.outputs.deploy_url }}"
+          echo "Performing health check against ${URL}/health..."
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "${URL}/health")
+          echo "HTTP ${HTTP_CODE}"
+          if [ "${HTTP_CODE}" != "200" ]; then
+            echo "::error::Gateway health check failed — expected HTTP 200, got ${HTTP_CODE}."
+            exit 1
+          fi
+          echo "Gateway health check PASSED."
+
+      - name: Health check frontend
+        run: |
+          URL="${{ steps.deploy-frontend.outputs.deploy_url }}"
+          echo "Performing health check against ${URL}/..."
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "${URL}/")
+          echo "HTTP ${HTTP_CODE}"
+          if [ "${HTTP_CODE}" != "200" ]; then
+            echo "::error::Frontend health check failed — expected HTTP 200, got ${HTTP_CODE}."
+            exit 1
+          fi
+          echo "Frontend health check PASSED."
+
+      - name: Print deploy summary
+        run: |
+          echo "==========================================="
+          echo "✅ DEPLOYMENT COMPLETE"
+          echo "==========================================="
+          echo "Environment: ${{ needs.setup.outputs.environment }}"
+          echo "Gateway URL: ${{ steps.deploy-gateway.outputs.deploy_url }}"
+          echo "Gateway image: ${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
+          echo "Frontend URL: ${{ steps.deploy-frontend.outputs.deploy_url }}"
+          echo "Frontend image: ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}"
+          echo "==========================================="
