@@ -29,6 +29,7 @@ permissions:
   contents: read
   security-events: write
   actions: read
+  pull-requests: read  # Required by dorny/paths-filter@v3 on fork PRs
 
 # ---------------------------------------------------------------------------
 # Environment — registry path derived from GitHub Variables
@@ -115,12 +116,17 @@ jobs:
       - name: Determine deploy target
         id: target
         run: |
+          # shellcheck disable=SC2193  # GitHub Actions expands ${{ }} at runtime
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            echo "environment=production" >> "$GITHUB_OUTPUT"
-            echo "branch_tag=production" >> "$GITHUB_OUTPUT"
+            {
+              echo "environment=production"
+              echo "branch_tag=production"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "environment=staging" >> "$GITHUB_OUTPUT"
-            echo "branch_tag=staging" >> "$GITHUB_OUTPUT"
+            {
+              echo "environment=staging"
+              echo "branch_tag=staging"
+            } >> "$GITHUB_OUTPUT"
           fi
 
   # ===========================================================================

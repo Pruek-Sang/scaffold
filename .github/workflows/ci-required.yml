@@ -27,6 +27,7 @@ permissions:
   contents: read
   security-events: write
   actions: read
+  pull-requests: read  # Required by dorny/paths-filter@v3 on fork PRs
 
 # ---------------------------------------------------------------------------
 # Environment
