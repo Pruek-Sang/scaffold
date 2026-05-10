@@ -7,6 +7,7 @@ from typing import Sequence, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import Select, desc, func, select
+from sqlalchemy.sql import Subquery
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_role
@@ -39,7 +40,8 @@ async def _paginate(
     db: AsyncSession,
     params: PaginationParams,
 ) -> tuple[Sequence[T], int]:
-    count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
+    subq: Subquery = stmt.order_by(None).subquery()  # type: ignore[arg-type]
+    count_stmt = select(func.count()).select_from(subq)
     count_result = await db.execute(count_stmt)
     total = count_result.scalar_one()
 

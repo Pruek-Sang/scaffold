@@ -11,6 +11,7 @@ Project-scoped tables in the `bim` schema:
   - Floor               — Floor hierarchy
   - Room                — Primary BIM unit (ADR-011)
   - RoomElement         — Architectural elements
+  - DefaultValue        — Reference table of all smart defaults (Phase 11)
   - Conversation        — Chat sessions
   - Message             — Chat messages (NOT source of truth per ADR-002)
   - MessageAttachment   — File references
@@ -23,6 +24,8 @@ Design:
   - project_specs is the canonical source of truth (ADR-002). Assumptions
     and missing_inputs are documentation/audit child tables.
   - Rooms have both floor_id and project_id for query flexibility (ADR-011).
+  - DefaultValue (Phase 11) is a global reference table listing ALL default
+    values for Thai residential BIM with standard citations.
 
 References:
   - ADR-001: UUID PKs via gen_random_uuid()
@@ -173,6 +176,9 @@ class ProjectSpec(UUIDMixin, SQLAlchemyBase):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(
         String(20), server_default="draft", nullable=False
+    )
+    lod_level: Mapped[Optional[int]] = mapped_column(
+        Integer, server_default=sa.text("100"), nullable=True
     )
     spec_json: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=func.cast("{}", JSONB)
@@ -429,6 +435,9 @@ class Room(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     sort_order: Mapped[int] = mapped_column(
         Integer, server_default="0", nullable=False
     )
+    lod_level_override: Mapped[Optional[int]] = mapped_column(
+        Integer, nullable=True
+    )
 
     # Relationships
     floor: Mapped["Floor"] = relationship(back_populates="rooms")
@@ -599,4 +608,73 @@ class MessageAttachment(UUIDMixin, SQLAlchemyBase):
         return (
             f"<MessageAttachment id={self.id} "
             f"file_name={self.file_name} message_id={self.message_id}>"
+        )
+
+
+class DefaultValue(SQLAlchemyBase):
+    """
+    Global reference table of BIM smart defaults (Phase 11).
+
+    Every row is a single default value for a spec_json key path, sourced
+    from a specific Thai standard (วสท., มยผ., มอก., พ.ร.บ.ควบคุมอาคาร,
+    DEDE, EGAT, etc.). This is the single source of truth for Brief Mode's
+    smart defaults — the app reads from here rather than hardcoding constants.
+
+    Only row-level changes (INSERT/UPDATE/DELETE) are permitted; the table
+    must never be dropped in production after initial seed.
+
+    Schema: bim.default_values
+    """
+    __tablename__ = "default_values"
+    __table_args__ = (
+        UniqueConstraint(
+            "key", name="uq_bim_default_values_key"
+        ),
+        {"schema": "bim"},
+    )
+
+    key: Mapped[str] = mapped_column(
+        String(200), nullable=False, index=True
+    )
+    default_value: Mapped[str] = mapped_column(
+        String(500), nullable=False
+    )
+    unit: Mapped[Optional[str]] = mapped_column(
+        String(50), nullable=True
+    )
+    data_type: Mapped[str] = mapped_column(
+        String(20), nullable=False
+    )
+    discipline: Mapped[str] = mapped_column(
+        String(30), nullable=False, index=True
+    )
+    subcategory: Mapped[Optional[str]] = mapped_column(
+        String(50), nullable=True
+    )
+    source_standard: Mapped[Optional[str]] = mapped_column(
+        String(200), nullable=True
+    )
+    source_article: Mapped[Optional[str]] = mapped_column(
+        String(200), nullable=True
+    )
+    applicability: Mapped[str] = mapped_column(
+        String(50), server_default="always", nullable=False
+    )
+    confidence: Mapped[str] = mapped_column(
+        String(10), server_default="medium", nullable=False
+    )
+    notes_th: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    is_engineer_only: Mapped[bool] = mapped_column(
+        Boolean, server_default=sa.text("false"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<DefaultValue key={self.key} "
+            f"value={self.default_value} discipline={self.discipline}>"
         )

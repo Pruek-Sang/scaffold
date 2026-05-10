@@ -58,6 +58,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         cache_logger_on_first_use=True,
     )
 
+    # ── Event subscriptions ─────────────────────────────────────────────
+    from app.services.events import (
+        EventBus,
+        OBJECT_CREATED,
+        OBJECT_DELETED,
+        OBJECT_UPDATED,
+        SPEC_UPDATED,
+    )
+    from app.services.validation.handlers import (
+        handle_object_changed,
+        handle_spec_updated,
+    )
+
+    EventBus.subscribe(SPEC_UPDATED, handle_spec_updated)
+    EventBus.subscribe(OBJECT_CREATED, handle_object_changed)
+    EventBus.subscribe(OBJECT_UPDATED, handle_object_changed)
+    EventBus.subscribe(OBJECT_DELETED, handle_object_changed)
+
     # ── Startup ─────────────────────────────────────────────────────────
     async with init_db():
         yield
