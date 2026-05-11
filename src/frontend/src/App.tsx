@@ -39,7 +39,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, type FormEvent, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   Navigate,
@@ -52,7 +52,18 @@ import {
   useSearchParams,
 } from "react-router-dom";
 
-import CanvasPage from "./components/Canvas2D/CanvasPage";
+const LazyCanvasPage = lazy(() => import("./components/Canvas2D/CanvasPage"));
+
+class CanvasErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state: { hasError: boolean } = { hasError: false };
+  static getDerivedStateFromError = () => ({ hasError: true });
+  render() {
+    if (this.state.hasError) {
+      return <FullPageStatus label="ไม่สามารถโหลด Canvas ได้ กรุณารีเฟรช" />;
+    }
+    return this.props.children;
+  }
+}
 import {
   fetchAiQuota,
   fetchCatalogEntries,
@@ -1053,7 +1064,13 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
     case "catalog":
       return <CatalogPage />;
     case "canvas":
-      return <CanvasPage />;
+      return (
+        <CanvasErrorBoundary>
+          <Suspense fallback={<FullPageStatus label="กำลังโหลด Canvas" />}>
+            <LazyCanvasPage />
+          </Suspense>
+        </CanvasErrorBoundary>
+      );
     case "command":
       return <CommandCenterPage />;
     case "dashboard":
@@ -2060,8 +2077,6 @@ function BriefPage() {
     </div>
   );
 }
-
-// CanvasPage is now imported from ./components/Canvas2D/CanvasPage
 
 function WorkflowPage() {
   return (

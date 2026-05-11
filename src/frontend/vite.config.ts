@@ -13,6 +13,19 @@ export default defineConfig(({ mode }) => ({
           },
         }
       : undefined,
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-react": ["react", "react-dom", "react-router-dom"],
+          "vendor-konva": ["konva", "react-konva"],
+          "vendor-query": ["@tanstack/react-query"],
+          "vendor-ui": ["lucide-react", "@radix-ui/react-tooltip"],
+          "vendor-state": ["zustand"],
+        },
+      },
+    },
+  },
   test: {
     coverage: {
       exclude: [
