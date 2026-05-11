@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import math
 
-from app.services.calculators.constants import AMPIREITY_TABLE
+from app.services.calculators.constants import AMPACITY_TABLE
 
 logger = logging.getLogger("scaffold.calculators.wire_sizer")
 
@@ -107,22 +107,22 @@ def select_wire_size(
         adjusted,
     )
 
-    for size_mm2 in sorted(AMPIREITY_TABLE.keys()):
-        if AMPIREITY_TABLE[size_mm2] >= adjusted:
+    for size_mm2 in sorted(AMPACITY_TABLE.keys()):
+        if AMPACITY_TABLE[size_mm2] >= adjusted:
             logger.debug(
                 "Selected wire %s mm² (ampacity=%s A) for load=%s A",
                 size_mm2,
-                AMPIREITY_TABLE[size_mm2],
+                AMPACITY_TABLE[size_mm2],
                 load_current_a,
             )
-            return (size_mm2, AMPIREITY_TABLE[size_mm2])
+            return (size_mm2, AMPACITY_TABLE[size_mm2])
 
     # Exceeds largest wire in table — return largest with warning
-    largest = max(AMPIREITY_TABLE.keys())
+    largest = max(AMPACITY_TABLE.keys())
     logger.warning(
         "Load current %s A exceeds largest wire %s mm² (ampacity=%s A)",
         load_current_a,
         largest,
-        AMPIREITY_TABLE[largest],
+        AMPACITY_TABLE[largest],
     )
-    return (largest, AMPIREITY_TABLE[largest])
+    return (largest, AMPACITY_TABLE[largest])

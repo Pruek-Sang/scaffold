@@ -187,6 +187,27 @@ class TestDCVoltageDrop:
         with pytest.raises(ValueError, match="must be non-negative"):
             dc_voltage_drop(-1.0, 20.0, 4.0)
 
+    def test_percentage_with_system_voltage(self) -> None:
+        """VD% calculated when system_voltage_v provided."""
+        result = dc_voltage_drop(10.0, 20.0, 4.0, system_voltage_v=370.0)
+        assert result["vd_pct"] > 0.0
+        assert result["system_voltage_v"] == 370.0
+        # VD ≈ 1.724V, system = 370V → ~0.47%
+        assert result["vd_pct"] < 1.0
+
+    def test_percentage_exceeds_3pct_warning(self) -> None:
+        """Warning when VD exceeds 3% of system voltage."""
+        # Use very long cable to force high VD%
+        result = dc_voltage_drop(20.0, 50.0, 2.5, system_voltage_v=48.0)
+        assert result["vd_pct"] > 3.0
+        assert "warning" in result
+        assert "3%" in result["warning"]
+
+    def test_no_system_voltage_no_warning(self) -> None:
+        """Without system voltage, generic warning only for high VD."""
+        result = dc_voltage_drop(10.0, 20.0, 4.0, system_voltage_v=0.0)
+        assert result["vd_pct"] == 0.0
+
 
 class TestSolarStructuralLoad:
     """Tests for solar_structural_load function."""

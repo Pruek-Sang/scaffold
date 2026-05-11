@@ -13,7 +13,7 @@ from __future__ import annotations
 # ── Ampacity Table ─────────────────────────────────────────────────────────
 # มอก. 11 Table 2 — Copper THW in conduit at 30°C ambient
 # Key: wire cross-section (mm²), Value: maximum current (A)
-AMPIREITY_TABLE: dict[float, float] = {
+AMPACITY_TABLE: dict[float, float] = {
     1.5: 15.0,
     2.5: 20.0,
     4.0: 27.0,

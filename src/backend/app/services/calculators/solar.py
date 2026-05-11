@@ -318,29 +318,36 @@ def mppt_check(
 
 
 def dc_voltage_drop(
-    current_a: float, length_m: float, wire_size_mm2: float
+    current_a: float,
+    length_m: float,
+    wire_size_mm2: float,
+    system_voltage_v: float = 0.0,
 ) -> dict:
     """Calculate DC voltage drop for solar array wiring.
 
     Formula:
-        VD = 2 × I × L × R
-        Where R is in Ω/m
+        VD = 2 × I × L × ρ / A
+        Where ρ = 0.01724 Ω·mm²/m (copper at 20°C), A = wire cross-section
 
     Args:
         current_a: DC current in amperes. Must be non-negative.
         length_m: One-way cable length in meters. Must be non-negative.
         wire_size_mm2: Wire cross-section in mm². Must be positive.
+        system_voltage_v: DC system voltage in volts for percentage calculation.
+            Default 0.0 (skip % calculation). Must be non-negative.
+            For solar strings, use Voc_string = panels_series × panel_voc.
 
     Returns:
         Dict with keys:
         - vd_v: Voltage drop in V
-        - vd_pct: Voltage drop as percentage
+        - vd_pct: Voltage drop as percentage (0.0 if system_voltage_v is 0)
+        - system_voltage_v: System voltage used for % calc
         - warning: Warning if VD exceeds 3%
 
     Raises:
         ValueError: If any parameter is invalid.
 
-    อ้างอิง: DEDE คู่มือออกแบบ
+    อ้างอิง: DEDE คู่มือออกแบบ, มอก. 11
     """
     if current_a < 0:
         raise ValueError("Current must be non-negative")
@@ -348,6 +355,8 @@ def dc_voltage_drop(
         raise ValueError("Length must be non-negative")
     if wire_size_mm2 <= 0:
         raise ValueError("Wire size must be positive")
+    if system_voltage_v < 0:
+        raise ValueError("System voltage must be non-negative")
 
     # DC resistance for copper: R = ρ × L / A
     # Using ρ = 0.01724 Ω·mm²/m at 20°C (copper)
@@ -356,19 +365,27 @@ def dc_voltage_drop(
     r_total = 2.0 * length_m * rho_copper / wire_size_mm2
     vd_v = current_a * r_total
 
-    # Assume system voltage = panel Voc × panels for rough %
-    # But we don't have panel count here, so just report VD in V and %
-    # % is relative to a nominal 48V DC bus for estimation
-    # Actually for % we need system voltage — make it optional
+    # Calculate percentage if system voltage provided
     vd_pct = 0.0
+    if system_voltage_v > 0:
+        vd_pct = (vd_v / system_voltage_v) * 100.0
+
     result: dict = {
         "vd_v": round(vd_v, 3),
+        "vd_pct": round(vd_pct, 2),
+        "system_voltage_v": system_voltage_v,
     }
 
-    if vd_v > 0.5:
+    # Warn if VD > 3% of system voltage
+    if vd_pct > 3.0 and system_voltage_v > 0:
+        result["warning"] = (
+            f"DC voltage drop {vd_pct:.1f}% ({vd_v:.2f}V) exceeds 3% limit — "
+            "upsizing cable recommended per DEDE guidelines"
+        )
+    elif vd_v > 0.5 and system_voltage_v == 0:
         result["warning"] = (
             f"DC voltage drop {vd_v:.2f}V detected — "
-            "consider upsizing cable if > 3% of system voltage"
+            "provide system_voltage_v for percentage check"
         )
 
     return result

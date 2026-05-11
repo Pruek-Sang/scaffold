@@ -13,7 +13,7 @@ import math
 
 import pytest
 
-from app.services.calculators.constants import AMPIREITY_TABLE, CONTINUOUS_LOAD_FACTOR
+from app.services.calculators.constants import AMPACITY_TABLE, CONTINUOUS_LOAD_FACTOR
 from app.services.calculators.wire_sizer import calculate_load_current, select_wire_size
 
 
@@ -117,8 +117,8 @@ class TestSelectWireSize:
 
     def test_overflow_returns_largest(self) -> None:
         """300 A → largest wire (120 mm², ampacity 245 A)."""
-        largest = max(AMPIREITY_TABLE.keys())
-        largest_amp = AMPIREITY_TABLE[largest]
+        largest = max(AMPACITY_TABLE.keys())
+        largest_amp = AMPACITY_TABLE[largest]
         size, ampacity = select_wire_size(300.0)
         assert size == largest
         assert ampacity == largest_amp
