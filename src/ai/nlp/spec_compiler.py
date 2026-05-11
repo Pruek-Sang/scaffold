@@ -212,6 +212,9 @@ class SpecCompiler:
         for section in sorted(_SPEC_ONLY_SECTION_KEYS):
             spec[section] = self._compile_section_defaults(section)
 
+        # ── Bangkok foundation / bearing warnings ────────────────────────
+        spec["warnings"] = self._compile_warnings(mapping)
+
         return spec
 
     # ------------------------------------------------------------------
@@ -311,6 +314,68 @@ class SpecCompiler:
         return {
             leaf: dict(entry) for leaf, entry in sorted(section_defaults.items())
         }
+
+    def _compile_warnings(self, mapping: dict[str, Any]) -> list[dict[str, Any]]:
+        """Emit validation warnings based on mapping values.
+
+        Current rules:
+        - If ``civil.foundation.type_default`` is ``spread_footing`` and
+          the site is in a known soft-clay zone (Bangkok), emit a warning
+          recommending pile foundation.
+
+        Args:
+            mapping: The mapping dict from ``BriefMappingResult``.
+
+        Returns:
+            List of warning dicts with ``field``, ``severity``, ``message`` keys.
+        """
+        warnings: list[dict[str, Any]] = []
+
+        # Check foundation risk: if no geotechnical info → warn
+        civil_defaults = self._defaults.get("civil", {})
+        foundation_type = civil_defaults.get("foundation.type_default", {})
+        foundation_note = civil_defaults.get("foundation.type_note", {})
+        bearing_note = civil_defaults.get("soil.bearing_note", {})
+
+        if foundation_type.get("value") == "spread_footing":
+            warnings.append({
+                "field": "civil.foundation.type_default",
+                "severity": "caution",
+                "message": (
+                    "spread_footing assumed. ดินกรุงเทพเป็น soft clay "
+                    "(วสท. 1008-38 §4.2) ต้องมี soil report ก่อนออกแบบฐานราก. "
+                    "แนะนํา pile foundation หรือ consult วิศวกรโยธา"
+                ),
+            })
+
+        # Also check the foundation type_note from migration 018
+        if foundation_note:
+            note_value = foundation_note.get("value", "")
+            if note_value == "requires_geotechnical_design":
+                warnings.append({
+                    "field": "civil.foundation.type_note",
+                    "severity": "caution",
+                    "message": (
+                        "คำเตือน: ดินกรุงเทพเป็น soft clay ต้องมี soil report "
+                        "ก่อนออกแบบฐานราก (วสท. 1008-38 §4.2). "
+                        "Bangkok soft clay commonly requires pile foundation."
+                    ),
+                })
+
+        if bearing_note:
+            bearing_value = bearing_note.get("value", "")
+            if bearing_value == "requires_site_investigation":
+                warnings.append({
+                    "field": "civil.soil.bearing_note",
+                    "severity": "caution",
+                    "message": (
+                        "ค่า bearing capacity 80 kPa เป็น assumption สำหรับ Bangkok เท่านั้น. "
+                        "ห้ามใช้ค่าดังกล่าวในแบบก่อสร้างโดยไม่มีการทดสอบดินจริง "
+                        "(วสท. มาตรฐานดิน)"
+                    ),
+                })
+
+        return warnings
 
     def get_missing_field_keys(self, spec: dict[str, Any]) -> list[str]:
         """Return all field paths whose source is ``"missing"``.

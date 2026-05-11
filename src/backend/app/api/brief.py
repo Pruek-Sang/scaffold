@@ -155,11 +155,31 @@ async def create_brief_turn(
         input_type=payload.input.type,
     )
 
-    # ── Step 3: Merge turn into conversation state ─────────────────────
-    state.merge_turn(result)
+    # ── Step 3: Check for correction flow ──────────────────────────────
+    # If user confirms or rejects a pending correction, handle that first
+    correction_response: str | None = None
+    if state.pending_correction is not None:
+        try:
+            correction_response = state.apply_correction(payload.input.content)
+        except ValueError:
+            pass  # No pending correction — continue normal flow
+
+    # ── Step 4: Merge turn into conversation state ─────────────────────
+    if correction_response is None:
+        # Normal merge
+        state.merge_turn(result)
+
+        # If there's a previous value being changed, propose correction
+        correction_prompt = state.propose_correction(
+            result.mapping, payload.input.content
+        )
+        if correction_prompt is not None:
+            # Override the normal response text with the correction prompt
+            correction_response = correction_prompt
+
     state.conversation_id = conversation.id
 
-    # ── Step 4: RAG search (same as before) ────────────────────────────
+    # ── Step 5: RAG search (same as before) ────────────────────────────
     rag_result = await RagService(db).search(
         payload.input.content,
         top_k=5,
@@ -168,9 +188,14 @@ async def create_brief_turn(
         user_id=current_user.id,
         embedding_mode="none",
     )
-    response_text = _compose_response_text(state.unresolved, len(rag_result.hits))
 
-    # ── Step 5: Save mapping_run with updated state ────────────────────
+    # If we have a correction response (prompt or confirmation), use it instead
+    if correction_response is not None:
+        response_text = correction_response
+    else:
+        response_text = _compose_response_text(state.unresolved, len(rag_result.hits))
+
+    # ── Step 6: Save mapping_run with updated state ────────────────────
     mapping_json = state_to_mapping_json(state)
     mapping_run = BriefMappingRun(
         project_id=project_id,
@@ -184,7 +209,7 @@ async def create_brief_turn(
     db.add(mapping_run)
     await db.flush()
 
-    # ── Step 6: Auto-generate spec if ready ────────────────────────────
+    # ── Step 7: Auto-generate spec if ready ────────────────────────────
     spec_generated = False
     spec_id: uuid.UUID | None = None
 
@@ -224,7 +249,7 @@ async def create_brief_turn(
             # Link the mapping run to the generated spec
             mapping_run.resulting_project_spec_id = spec_id
 
-    # ── Step 7: Save assistant message ─────────────────────────────────
+    # ── Step 8: Save assistant message ─────────────────────────────────
     assistant_message = Message(
         conversation_id=conversation.id,
         author_id=None,

@@ -287,6 +287,7 @@ def _deep_copy_mapping(mapping: dict[str, Any]) -> dict[str, Any]:
         "source": dict(mapping.get("source", {})),
         "program": dict(mapping.get("program", {})),
         "site": dict(mapping.get("site", {})),
+        "engineering": dict(mapping.get("engineering", {})),
         "catalog": dict(mapping.get("catalog", {})),
         "defaults": dict(mapping.get("defaults", {})),
     }

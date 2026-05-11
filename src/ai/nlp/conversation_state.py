@@ -29,7 +29,7 @@ _CRITICAL_READY_FIELDS: list[tuple[str, str]] = [
 ]
 
 # Fields that the user can provide in a turn (merged sections)
-_MERGE_SECTIONS: list[str] = ["program", "site", "catalog"]
+_MERGE_SECTIONS: list[str] = ["program", "site", "catalog", "engineering"]
 
 
 # ===================================================================
@@ -45,6 +45,10 @@ class ConversationState:
     using a first-wins strategy — once a value is set, later turns cannot
     override it.  ``unresolved`` is recalculated after each merge.
 
+    Supports a correction flow where users can change an already-set field:
+    ``propose_correction()`` detects the change and asks for confirmation;
+    ``apply_correction()`` commits or discards it based on user response.
+
     Attributes:
         conversation_id: The DB conversation UUID (``None`` before first turn).
         project_id: The project UUID.
@@ -54,6 +58,9 @@ class ConversationState:
         confidence: Per-field confidence dict.
         turn_count: Number of turns merged so far.
         is_ready: ``True`` when all critical fields are resolved.
+        pending_correction: A proposed field change awaiting user confirmation,
+            or ``None`` if no correction is pending. Each entry has ``field``,
+            ``old_value``, ``new_value``, and ``source_text`` keys.
     """
 
     conversation_id: uuid.UUID | None
@@ -63,6 +70,8 @@ class ConversationState:
     confidence: dict[str, float] = field(default_factory=dict)
     turn_count: int = 0
     is_ready: bool = False
+    # NEW: pending correction that needs user confirmation
+    pending_correction: dict[str, Any] | None = None
 
     def merge_turn(self, result: BriefMappingResult) -> None:
         """Merge a new turn's ``BriefMappingResult`` into accumulated state.
@@ -139,6 +148,98 @@ class ConversationState:
                 return False
         return True
 
+    def propose_correction(self, new_mapping: dict[str, Any], source_text: str) -> dict[str, Any] | None:
+        """Detect if a new turn changes an existing field and propose a correction.
+
+        Compares the new mapping against the current ``merged_mapping``.
+        If a field that was previously set (non-``None``) has a different
+        value in the new mapping, stores the change as ``pending_correction``
+        and returns a confirmation prompt.
+
+        Args:
+            new_mapping: The mapping dict from the latest ``BriefMappingResult``.
+            source_text: The raw user input that triggered the change, used
+                for the confirmation prompt.
+
+        Returns:
+            A confirmation prompt string (e.g. ``"ตรวจพบการแก้ไข: ..."``)
+            if a correction was detected, or ``None`` if no correction needed.
+        """
+        for section in _MERGE_SECTIONS:
+            new_section = new_mapping.get(section, {})
+            merged_section = self.merged_mapping.get(section, {})
+            for key, new_value in new_section.items():
+                old_value = merged_section.get(key)
+                if old_value is not None and new_value is not None and new_value != old_value:
+                    self.pending_correction = {
+                        "field": f"{section}.{key}",
+                        "old_value": old_value,
+                        "new_value": new_value,
+                        "source_text": source_text,
+                    }
+                    field_label = key.replace("_", " ")
+                    if isinstance(old_value, float):
+                        old_display = f"{old_value:.1f}"
+                        new_display = f"{new_value:.1f}"
+                    else:
+                        old_display = str(old_value)
+                        new_display = str(new_value)
+                    return (
+                        f"ตรวจพบการแก้ไข: {field_label} จาก {old_display} → {new_display} "
+                        f"ยืนยันไหมคะ? (พิมพ์ 'ใช่' เพื่อยืนยัน)"
+                    )
+        self.pending_correction = None
+        return None
+
+    def apply_correction(self, user_response: str) -> str:
+        """Apply or discard the pending correction based on user response.
+
+        Args:
+            user_response: The user's confirmation text. Positive responses
+                (``"ใช่"``, ``"yes"``, ``"ok"``, ``"ยืนยัน"``, ``"confirm"``)
+                apply the change; negative responses (``"ไม่"``, ``"no"``,
+                ``"cancel"``) discard it.
+
+        Returns:
+            A status message indicating what happened.
+
+        Raises:
+            ValueError: If there is no pending correction.
+        """
+        if self.pending_correction is None:
+            raise ValueError("No pending correction to apply")
+
+        response_lower = user_response.strip().lower()
+        positive = {"ใช่", "yes", "ok", "okay", "ยืนยัน", "confirm", "y", "yeah"}
+        negative = {"ไม่", "no", "cancel", "n", "nah", "ไม่ใช่", "nope"}
+
+        if response_lower in positive:
+            # Apply the correction
+            field_path = self.pending_correction["field"]
+            section_name, key = field_path.split(".", 1)
+            if section_name in self.merged_mapping:
+                self.merged_mapping[section_name][key] = self.pending_correction["new_value"]
+            self.pending_correction = None
+            self._recalculate_after_correction()
+            return f"แก้ไข {field_path} เรียบร้อยแล้วค่ะ"
+
+        if response_lower in negative:
+            self.pending_correction = None
+            return "ยกเลิกการแก้ไขแล้วค่ะ"
+
+        # Ambiguous response — keep pending, ask again
+        return (
+            f"ไม่เข้าใจ '{user_response}' กรุณาตอบ 'ใช่' หรือ 'ไม่' "
+            "เพื่อยืนยันการแก้ไข"
+        )
+
+    def _recalculate_after_correction(self) -> None:
+        """Recalculate unresolved fields and is_ready after applying a correction."""
+        from src.ai.rag.brief_contract import _unresolved_fields
+
+        self.unresolved = _unresolved_fields(self.merged_mapping)
+        self.is_ready = self._check_ready()
+
 
 # ===================================================================
 # Module-level helpers
@@ -169,6 +270,16 @@ def _empty_mapping() -> dict[str, Any]:
             "plot_depth_m": None,
         },
         "catalog": {},
+        "engineering": {
+            "floor_to_floor_m": None,
+            "ceiling_height_m": None,
+            "wall_exterior_mm": None,
+            "wall_interior_mm": None,
+            "water_tank_l": None,
+            "septic_l": None,
+            "pump_head_m": None,
+            "soil_bearing_kpa": None,
+        },
     }
 
 
@@ -235,6 +346,9 @@ def state_from_mapping_run(run: object) -> ConversationState:
         uuid.UUID(conv_id_str) if conv_id_str else None
     )
 
+    # Restore pending_correction if present (CRITICAL-2 fix)
+    pending_correction: dict[str, Any] | None = state_data.get("pending_correction")
+
     state = ConversationState(
         conversation_id=conversation_id,
         project_id=project_id,
@@ -243,6 +357,7 @@ def state_from_mapping_run(run: object) -> ConversationState:
         confidence=confidence,
         turn_count=turn_count,
         is_ready=False,
+        pending_correction=pending_correction,
     )
     state.is_ready = state._check_ready()
     return state
@@ -261,11 +376,14 @@ def state_to_mapping_json(state: ConversationState) -> dict[str, Any]:
         A dict suitable for ``BriefMappingRun.mapping_json``.
     """
     result = copy.deepcopy(state.merged_mapping)
-    result["__conversation_state"] = {
+    state_dict: dict[str, Any] = {
         "conversation_id": str(state.conversation_id) if state.conversation_id else None,
         "unresolved": list(state.unresolved),
         "confidence": dict(state.confidence),
         "turn_count": state.turn_count,
         "is_ready": state.is_ready,
     }
+    if state.pending_correction is not None:
+        state_dict["pending_correction"] = dict(state.pending_correction)
+    result["__conversation_state"] = state_dict
     return result
