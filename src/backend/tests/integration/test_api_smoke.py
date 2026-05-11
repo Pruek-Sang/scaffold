@@ -73,7 +73,7 @@ class TestAPISmoke:
     """Contract smoke tests for every API endpoint group."""
 
     @pytest.fixture(autouse=True)
-    async def _setup(self, auth_headers_fixture: dict[str, str]) -> None:
+    def _setup(self, auth_headers_fixture: dict[str, str]) -> None:
         """Use the conftest auth fixture (DB-seeded user + pure-CPU JWT)."""
         self._access_token: str = auth_headers_fixture["Authorization"].removeprefix("Bearer ")
         self._auth_headers: dict[str, str] = auth_headers_fixture
