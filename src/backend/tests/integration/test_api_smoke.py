@@ -14,9 +14,7 @@ import uuid
 from typing import Any
 
 import pytest
-import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
 
 pytestmark = [
@@ -75,13 +73,10 @@ class TestAPISmoke:
     """Contract smoke tests for every API endpoint group."""
 
     @pytest.fixture(autouse=True)
-    async def _setup(self, async_client: AsyncClient) -> None:
-        """Register+login once per test function and store auth context."""
-        self._access_token: str
-        self._auth_headers: dict[str, str]
-        token, headers = await _auth_register_login(async_client)
-        self._access_token = token
-        self._auth_headers = headers
+    async def _setup(self, auth_headers_fixture: dict[str, str]) -> None:
+        """Use the conftest auth fixture (DB-seeded user + pure-CPU JWT)."""
+        self._access_token: str = auth_headers_fixture["Authorization"].removeprefix("Bearer ")
+        self._auth_headers: dict[str, str] = auth_headers_fixture
 
     # ── Auth endpoints ──────────────────────────────────────────────
 
