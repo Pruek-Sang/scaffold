@@ -1,0 +1,122 @@
+{
+  "schema_version": "1.0.0",
+  "policy": {
+    "catalog_role": "controlled site constraint keys for AI mapping and validation prompts",
+    "forbidden": [
+      "treat inferred site constraint as surveyed fact",
+      "use orientation without user confirmation"
+    ]
+  },
+  "site_constraints": [
+    {
+      "key": "narrow_front_plot",
+      "label_th": "ที่ดินหน้าแคบ",
+      "trigger_phrases_th": [
+        "หน้าแคบ",
+        "ที่ดินแคบ",
+        "หน้ากว้างน้อย"
+      ],
+      "design_implications": [
+        "compact_frontage",
+        "vertical_planning",
+        "light_well_or_courtyard_consideration"
+      ],
+      "must_ask": [
+        "plot_width",
+        "plot_depth"
+      ]
+    },
+    {
+      "key": "deep_plot",
+      "label_th": "ที่ดินลึก",
+      "trigger_phrases_th": [
+        "ที่ลึก",
+        "ลึกมาก",
+        "หน้ากว้างน้อยแต่ลึก"
+      ],
+      "design_implications": [
+        "zoning_front_to_back",
+        "ventilation_path_review",
+        "central_light_strategy"
+      ],
+      "must_ask": [
+        "plot_width",
+        "plot_depth",
+        "road_side"
+      ]
+    },
+    {
+      "key": "corner_plot",
+      "label_th": "ที่ดินหัวมุม",
+      "trigger_phrases_th": [
+        "หัวมุม",
+        "ติดถนนสองด้าน"
+      ],
+      "design_implications": [
+        "dual_frontage",
+        "privacy_control",
+        "access_point_review"
+      ],
+      "must_ask": [
+        "road_sides",
+        "main_access_side"
+      ]
+    },
+    {
+      "key": "west_facing_road",
+      "label_th": "ถนน/หน้าบ้านทิศตะวันตก",
+      "trigger_phrases_th": [
+        "หน้าบ้านทิศตะวันตก",
+        "แดดบ่าย",
+        "บ้านหันตะวันตก"
+      ],
+      "design_implications": [
+        "afternoon_sun_control",
+        "west_shading",
+        "opening_control"
+      ],
+      "must_ask": [
+        "road_orientation",
+        "north_direction"
+      ]
+    },
+    {
+      "key": "flood_risk_area",
+      "label_th": "พื้นที่เสี่ยงน้ำท่วม",
+      "trigger_phrases_th": [
+        "น้ำท่วม",
+        "พื้นที่ต่ำ",
+        "เคยท่วม"
+      ],
+      "design_implications": [
+        "floor_level_review",
+        "drainage_review",
+        "material_and_service_placement_review"
+      ],
+      "must_ask": [
+        "flood_history",
+        "target_floor_level",
+        "local_drainage_condition"
+      ],
+      "requires_engineer_or_local_review": true
+    },
+    {
+      "key": "parking_required",
+      "label_th": "ต้องการที่จอดรถ",
+      "trigger_phrases_th": [
+        "จอดรถ",
+        "รถสองคัน",
+        "โรงรถ"
+      ],
+      "design_implications": [
+        "front_setback_pressure",
+        "driveway_access",
+        "structure_and_roof_review"
+      ],
+      "must_ask": [
+        "parking_count",
+        "car_size_or_type"
+      ]
+    }
+  ]
+}

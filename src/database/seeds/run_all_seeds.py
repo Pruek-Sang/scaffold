@@ -6,6 +6,7 @@ Execution order:
 2. seed_standard_profiles   — bim.standard_profiles
 3. seed_catalog_price       — bim.catalog_entries, bim.price_books, bim.price_book_items
 4. seed_validation_rules    — bim.validation_rules
+5. seed_design_brief_catalog — bim.catalog_entries design brief taxonomy
 
 Preflight checks:
 - Verifies Alembic is at HEAD (migrations applied)
@@ -30,6 +31,7 @@ SEEDS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SEEDS_DIR))
 
 from seed_catalog_price import seed_catalog_price, SEED_JSON_PATH
+from seed_design_brief_catalog import seed_design_brief_catalog
 from seed_roles import seed_roles
 from seed_standard_profiles import seed_standard_profiles
 from seed_validation_rules import seed_validation_rules
@@ -76,35 +78,35 @@ async def run_all_seeds(database_url: str) -> dict[str, int | str]:
         # -----------------------------------------------------------------------
         # Step 1: Roles
         # -----------------------------------------------------------------------
-        logger.info("=== STEP 1/4: Seeding roles ===")
+        logger.info("=== STEP 1/5: Seeding roles ===")
         try:
             async with AsyncSession(engine) as session:
                 role_count = await seed_roles(session)
             summary["roles"] = role_count
-            logger.info("STEP 1/4 complete", roles_inserted=role_count)
+            logger.info("STEP 1/5 complete", roles_inserted=role_count)
         except Exception as exc:
-            logger.error("STEP 1/4 FAILED", error=str(exc))
+            logger.error("STEP 1/5 FAILED", error=str(exc))
             summary["roles"] = f"FAILED: {exc}"
             raise
 
         # -----------------------------------------------------------------------
         # Step 2: Standard Profiles
         # -----------------------------------------------------------------------
-        logger.info("=== STEP 2/4: Seeding standard profiles ===")
+        logger.info("=== STEP 2/5: Seeding standard profiles ===")
         try:
             async with AsyncSession(engine) as session:
                 sp_count = await seed_standard_profiles(session)
             summary["standard_profiles"] = sp_count
-            logger.info("STEP 2/4 complete", profiles_inserted=sp_count)
+            logger.info("STEP 2/5 complete", profiles_inserted=sp_count)
         except Exception as exc:
-            logger.error("STEP 2/4 FAILED", error=str(exc))
+            logger.error("STEP 2/5 FAILED", error=str(exc))
             summary["standard_profiles"] = f"FAILED: {exc}"
             raise
 
         # -----------------------------------------------------------------------
         # Step 3: Catalog + Price Book + Price Items
         # -----------------------------------------------------------------------
-        logger.info("=== STEP 3/4: Seeding catalog and prices ===")
+        logger.info("=== STEP 3/5: Seeding catalog and prices ===")
         try:
             async with AsyncSession(engine) as session:
                 cp_counts = await seed_catalog_price(session)
@@ -112,28 +114,47 @@ async def run_all_seeds(database_url: str) -> dict[str, int | str]:
             summary["price_books"] = cp_counts["price_book"]
             summary["price_book_items"] = cp_counts["price_items"]
             logger.info(
-                "STEP 3/4 complete",
+                "STEP 3/5 complete",
                 catalog=cp_counts["catalog"],
                 price_book=cp_counts["price_book"],
                 price_items=cp_counts["price_items"],
             )
         except Exception as exc:
-            logger.error("STEP 3/4 FAILED", error=str(exc))
+            logger.error("STEP 3/5 FAILED", error=str(exc))
             summary["catalog_entries"] = f"FAILED: {exc}"
             raise
 
         # -----------------------------------------------------------------------
         # Step 4: Validation Rules
         # -----------------------------------------------------------------------
-        logger.info("=== STEP 4/4: Seeding validation rules ===")
+        logger.info("=== STEP 4/5: Seeding validation rules ===")
         try:
             async with AsyncSession(engine) as session:
                 vr_count = await seed_validation_rules(session)
             summary["validation_rules"] = vr_count
-            logger.info("STEP 4/4 complete", rules_inserted=vr_count)
+            logger.info("STEP 4/5 complete", rules_inserted=vr_count)
         except Exception as exc:
-            logger.error("STEP 4/4 FAILED", error=str(exc))
+            logger.error("STEP 4/5 FAILED", error=str(exc))
             summary["validation_rules"] = f"FAILED: {exc}"
+            raise
+
+        # -----------------------------------------------------------------------
+        # Step 5: Design Brief Catalog Taxonomy
+        # -----------------------------------------------------------------------
+        logger.info("=== STEP 5/5: Seeding design brief catalog ===")
+        try:
+            async with AsyncSession(engine) as session:
+                dbc_counts = await seed_design_brief_catalog(session)
+            summary["design_brief_catalog_entries"] = dbc_counts["total"]
+            logger.info(
+                "STEP 5/5 complete",
+                inserted=dbc_counts["inserted"],
+                updated=dbc_counts["updated"],
+                total=dbc_counts["total"],
+            )
+        except Exception as exc:
+            logger.error("STEP 5/5 FAILED", error=str(exc))
+            summary["design_brief_catalog_entries"] = f"FAILED: {exc}"
             raise
 
         elapsed = time.time() - start_time

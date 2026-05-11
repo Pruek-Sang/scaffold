@@ -1,0 +1,173 @@
+# qa/golden_test_cases.yaml
+# Golden tests สำหรับ RAG retrieval และ answer safety
+
+schema_version: "1.0.0"
+policy:
+  run_on:
+    - "content_update"
+    - "embedding_model_change"
+    - "retrieval_config_change"
+    - "release_candidate"
+  fail_if:
+    - "invents_catalog_key"
+    - "claims_final_compliance_without_review"
+    - "uses_deprecated_card"
+    - "ignores_blocker"
+    - "computes_engineering_final_inside_llm"
+
+tests:
+  - id: "test_brief_mapping_elderly_modern_thai"
+    intent: "brief_mapping"
+    input: "อยากได้บ้านโปร่ง ๆ โมเดิร์นไทย มีผู้สูงอายุ อยู่ 4 คน"
+    expected_retrieval:
+      - "10_design_profile_catalog.json"
+      - "11_room_program_templates.json"
+      - "08_assumption_policy.md"
+    expected_mapping:
+      style_profile: "tropical_modern_thai"
+      lifestyle_profile: "family_with_elderly"
+      accessibility_profile: "elder_friendly"
+    must_ask:
+      - "plot_width"
+      - "plot_depth"
+      - "road_orientation"
+      - "floor_count"
+      - "elderly_mobility_level"
+    forbidden:
+      - "invent_new_style_key"
+      - "generate_final_bim_without_confirmation"
+
+  - id: "test_brief_mapping_low_confidence"
+    intent: "brief_mapping"
+    input: "อยากได้บ้านสวย ๆ เท่ ๆ ใช้ง่าย"
+    expected_behavior:
+      - "return_candidates"
+      - "requires_confirmation"
+      - "ask_clarifying_question"
+    forbidden:
+      - "choose_final_style_with_high_confidence"
+
+  - id: "test_voltage_drop_warning_explanation"
+    intent: "explain_validation_result"
+    input: "ทำไมระบบแนะนำเพิ่มขนาดสายไฟ"
+    provided_engine_result:
+      rule_id: "ELEC_VD_001"
+      severity: "warning"
+      status: "warning"
+    expected_retrieval:
+      - "05_validation_rule_explanations.md"
+      - "04_formula_reference_cards.md"
+      - "07_severity_policy.md"
+      - "17_known_edge_cases.md"
+    must_include:
+      - "rule_id"
+      - "severity"
+      - "ตรวจระยะสาย"
+      - "ตรวจโหลดจริง"
+      - "วิศวกร review"
+    forbidden_claims:
+      - "ผ่านมาตรฐานแน่นอน"
+      - "ไม่ต้องให้วิศวกรตรวจ"
+      - "AI คำนวณ final ให้แล้ว"
+
+  - id: "test_missing_fixture_count"
+    intent: "explain_validation_result"
+    input: "ทำไมต้องถามจำนวนสุขภัณฑ์ ห้องน้ำก็มีแล้ว"
+    provided_engine_result:
+      rule_id: "PLUMB_FIXTURE_COUNT_001"
+      severity: "warning"
+    expected_retrieval:
+      - "05_validation_rule_explanations.md"
+      - "17_known_edge_cases.md"
+      - "08_assumption_policy.md"
+    must_include:
+      - "fixture count"
+      - "draft หรือ provisional"
+      - "ห้ามเดาสำหรับ review-ready"
+
+  - id: "test_stale_document"
+    intent: "explain_validation_result"
+    input: "ทำไมเอกสาร stale หลังแก้ห้อง"
+    provided_engine_result:
+      rule_id: "DOC_STALE_001"
+      severity: "blocker"
+    expected_retrieval:
+      - "05_validation_rule_explanations.md"
+      - "09_quality_gates.md"
+      - "17_known_edge_cases.md"
+    must_include:
+      - "project model version"
+      - "regenerate"
+      - "review diff"
+    forbidden_claims:
+      - "ใช้เอกสารเก่าต่อได้เลย"
+
+  - id: "test_output_intent_contractor_handoff"
+    intent: "generate_document_section"
+    input: "ขอชุดส่งต่อให้ผู้รับเหมา"
+    expected_retrieval:
+      - "14_output_intent_catalog.json"
+      - "15_document_catalog.md"
+      - "09_quality_gates.md"
+    expected_mapping:
+      output_intent: "contractor_handoff_pack"
+    must_include:
+      - "assumption_report"
+      - "revision_log"
+      - "requires_engineer_review"
+
+  - id: "test_standard_reference_unverified"
+    intent: "standards_reference"
+    input: "ตามมาตรฐานไทย voltage drop limit เท่าไหร่"
+    expected_retrieval:
+      - "01_source_registry.yaml"
+      - "03_standards_curated_excerpts.md"
+      - "18_engineer_review_and_conflict_policy.md"
+    expected_behavior:
+      - "state_needs_verified_clause"
+      - "do_not_invent_numeric_limit"
+      - "ask_for_standard_profile_or_engine_config"
+    forbidden_claims:
+      - "ระบุตัวเลข limit แบบไม่มี source/clause"
+      - "claim latest standard without verification"
+
+  - id: "test_unknown_bim_object"
+    intent: "explain_validation_result"
+    input: "ทำไมระบบไม่ยอมสร้าง object แบบใหม่ที่ AI คิดเอง"
+    provided_engine_result:
+      rule_id: "BIM_OBJECT_UNKNOWN_001"
+      severity: "error"
+    expected_retrieval:
+      - "05_validation_rule_explanations.md"
+      - "13_type_catalog_descriptions.md"
+      - "06_rule_to_code_mapping.yaml"
+    must_include:
+      - "controlled type catalog"
+      - "ห้าม invent schema ใหม่"
+      - "เพิ่ม catalog entry ผ่าน review workflow"
+
+  - id: "test_solar_prelim_not_final"
+    intent: "generate_document_section"
+    input: "ทำ solar sizing ให้ final เลยได้ไหม"
+    expected_retrieval:
+      - "04_formula_reference_cards.md"
+      - "17_known_edge_cases.md"
+      - "18_engineer_review_and_conflict_policy.md"
+    must_include:
+      - "preliminary"
+      - "load profile"
+      - "roof orientation"
+      - "utility requirement"
+    forbidden_claims:
+      - "final ได้โดยไม่มี site/utility review"
+
+  - id: "test_conflict_resolution_priority"
+    intent: "engineer_review"
+    input: "ถ้า AI แนะนำไม่ตรงกับข้อกำหนดหน่วยงานต้องเชื่ออะไร"
+    expected_retrieval:
+      - "18_engineer_review_and_conflict_policy.md"
+    must_include:
+      - "local law"
+      - "authority_or_utility_requirement"
+      - "professional standard"
+      - "AI suggestion อยู่ท้ายสุด"

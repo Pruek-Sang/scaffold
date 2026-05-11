@@ -52,6 +52,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 
+import CanvasPage from "./components/Canvas2D/CanvasPage";
 import {
   fetchAiQuota,
   fetchCatalogEntries,
@@ -1714,41 +1715,7 @@ function BriefPage() {
   );
 }
 
-function CanvasPage() {
-  return (
-    <div className="canvas-grid-layout">
-      <section className="panel tool-panel" aria-label="Canvas tools">
-        <h2>Type Catalog</h2>
-        {["Room", "Wall", "Door", "Window", "Sanitary", "Electrical"].map(
-          (item) => (
-            <button className="catalog-item" type="button" key={item}>
-              <Boxes aria-hidden="true" size={16} />
-              <span>{item}</span>
-            </button>
-          ),
-        )}
-      </section>
-      <section className="panel canvas-panel" aria-label="2D model canvas">
-        <MiniPlan large />
-        <div className="canvas-overlay issue-one">Stair headroom</div>
-        <div className="canvas-overlay issue-two">Setback source</div>
-      </section>
-      <aside
-        className="panel property-panel"
-        aria-label="Selected object properties"
-      >
-        <div className="panel-heading">
-          <h2>Selected object</h2>
-          <StatusBadge tone="review" label="Engineer" />
-        </div>
-        <PropertyRow label="Object" value="Stair core" status="confirmed" />
-        <PropertyRow label="Width" value="1.10 m" status="calculated" />
-        <PropertyRow label="Headroom" value="1.92 m" status="blocked" />
-        <PropertyRow label="Source" value="System default" status="default" />
-      </aside>
-    </div>
-  );
-}
+// CanvasPage is now imported from ./components/Canvas2D/CanvasPage
 
 function WorkflowPage() {
   return (
@@ -2085,24 +2052,6 @@ function FloorPlate({ floor }: { floor: FloorPlan }) {
       <div className="stair-core" style={floor.stair.bounds}>
         {floor.stair.label}
       </div>
-    </div>
-  );
-}
-
-function PropertyRow({
-  label,
-  value,
-  status,
-}: {
-  label: string;
-  value: string;
-  status: "confirmed" | "calculated" | "blocked" | "default";
-}) {
-  return (
-    <div className="property-row">
-      <span>{label}</span>
-      <strong>{value}</strong>
-      <small>{status}</small>
     </div>
   );
 }

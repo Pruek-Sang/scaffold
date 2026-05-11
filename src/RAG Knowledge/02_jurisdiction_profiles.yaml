@@ -1,0 +1,71 @@
+# 02_jurisdiction_profiles.yaml
+# Jurisdiction profiles สำหรับเลือกบริบทมาตรฐาน/กฎหมาย/หน่วยงานที่เกี่ยวข้อง
+# ห้ามถือว่า profile นี้ทำให้ระบบผ่านกฎหมายโดยอัตโนมัติ
+
+schema_version: "1.0.0"
+policy:
+  default_jurisdiction: "th_residential_lowrise_unverified"
+  must_ask_if_missing:
+    - "country"
+    - "province_or_area"
+    - "service_area_for_electrical_utility"
+    - "building_type"
+    - "floor_count"
+  forbidden:
+    - "apply local numeric code without source/version/reviewer"
+    - "claim permit-ready without local authority review"
+
+profiles:
+  - jurisdiction_id: "th_residential_lowrise_unverified"
+    label_th: "ประเทศไทย / บ้านพักอาศัยแนวราบ / ยังไม่ล็อกพื้นที่"
+    country: "TH"
+    project_type: "residential_lowrise"
+    status: "draft_needs_local_review"
+    applicable_source_families:
+      - "thai_building_control_law_family"
+      - "eit_electrical_installation_th_2564"
+      - "utility_provider_requirements_th"
+      - "manufacturer_specification_family"
+    required_context_before_validation:
+      - "province_or_local_authority"
+      - "utility_service_area: MEA_or_PEA_or_other"
+      - "building_height_or_floor_count"
+      - "occupancy_type"
+      - "plot_dimensions"
+      - "road_orientation"
+    allowed_actions:
+      - "preliminary_brief_mapping"
+      - "draft_document_generation"
+      - "explain_missing_inputs"
+      - "engineer_review_checklist"
+    forbidden_actions:
+      - "final_permit_compliance_claim"
+      - "final_electrical_certification"
+      - "final_structural_certification"
+    human_review_required: True
+    notes:
+      - "ใช้สำหรับ MVP เพื่อไม่ให้ระบบ default ไปใช้ข้อกำหนดพื้นที่ผิด"
+      - "ต้องแยก MEA/PEA หรือพื้นที่บริการอื่นเมื่อเข้าสู่ electrical package จริง"
+
+  - jurisdiction_id: "global_bim_information_management"
+    label_th: "Global BIM / Information Management"
+    country: "global"
+    project_type: "bim_information_management"
+    status: "general_reference"
+    applicable_source_families:
+      - "building_smart_ifc_4_3_2"
+      - "iso_19650_1_2018"
+    required_context_before_validation:
+      - "target_export_format"
+      - "information_delivery_stage"
+      - "model_detail_level_policy"
+    allowed_actions:
+      - "explain_ifc_terms"
+      - "document_versioning_guidance"
+      - "handoff_package_structure"
+      - "bim_object_catalog_mapping"
+    forbidden_actions:
+      - "claim_native_ifc_compliance_without_exporter_tests"
+    human_review_required: False
+    notes:
+      - "ใช้เป็น reference สำหรับ terminology และข้อมูลส่งต่อ ไม่ใช่ตัว validate กฎหมายไทย"

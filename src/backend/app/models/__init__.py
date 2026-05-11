@@ -31,6 +31,7 @@ from app.models.bim_core import (  # noqa: F401
     Project,
     ProjectMember,
     ProjectSpec,
+    BriefMappingRun,
     Assumption,
     MissingInput,
     SignOff,
@@ -86,6 +87,7 @@ from app.models.ai_governance import (  # noqa: F401
     AiTokenUsage,
     EditQuotaState,
 )
+from app.models.rag import RagSource, RagChunk, RagRetrievalLog  # noqa: F401
 
 __all__ = [
     "SQLAlchemyBase",
@@ -104,6 +106,7 @@ __all__ = [
     "Project",
     "ProjectMember",
     "ProjectSpec",
+    "BriefMappingRun",
     "Assumption",
     "MissingInput",
     "SignOff",
@@ -146,4 +149,7 @@ __all__ = [
     "AiRequestLog",
     "AiTokenUsage",
     "EditQuotaState",
+    "RagSource",
+    "RagChunk",
+    "RagRetrievalLog",
 ]

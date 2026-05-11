@@ -1,0 +1,174 @@
+"""
+Pipe Layout PDF Generator
+===========================
+Generates a PDF showing sanitary/plumbing pipe routing layout with:
+  - Fixture point locations
+  - Pipe runs
+  - Waste/vent stack positions
+  - Pump room detail
+
+อ้างอิง: วสท. มาตรฐานระบบประปาและสุขาภิบาล
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import math
+from typing import Any
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.units import mm
+from reportlab.pdfgen import canvas as pdf_canvas
+
+from app.services.generators.base import (
+    BaseGenerator,
+    GeneratorInput,
+    GeneratorResult,
+)
+
+logger = logging.getLogger("scaffold.generators.pipe_layout")
+
+
+class PipeLayoutGenerator(BaseGenerator):
+    """Generate pipe layout PDF."""
+
+    def document_code(self) -> str:
+        return "PIPE-LAYOUT"
+
+    def document_name(self) -> str:
+        return "Pipe Layout (แผนที่ท่อสุขาภิบาล)"
+
+    def file_format(self) -> str:
+        return "pdf"
+
+    async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
+        """Generate pipe layout PDF."""
+        buf = io.BytesIO()
+        w, h = landscape(A4)
+        is_prelim = self.is_preliminary(input_data.spec_json)
+        c = pdf_canvas.Canvas(buf, pagesize=landscape(A4))
+
+        # Dark background
+        c.setFillColorRGB(0.03, 0.04, 0.05)
+        c.rect(0, 0, w, h, fill=1)
+
+        # Title
+        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFont("Helvetica-Bold", 18)
+        c.drawCentredString(w / 2, h - 30, "Pipe Layout — Sanitary/Plumbing")
+
+        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.setFont("Helvetica", 10)
+        c.drawCentredString(w / 2, h - 45,
+                            f"Project: {input_data.project_name}")
+
+        # Sanitary data
+        sanitary_data = input_data.calc_results.get("sanitary", {})
+
+        if isinstance(sanitary_data, dict):
+            fixture_count = sanitary_data.get("fixture_count", 0)
+            dfu = sanitary_data.get("dfu_total", 0)
+            daily_demand = sanitary_data.get("daily_demand_l", 0)
+
+        # ── Summary Table ──────────────────────────────────────────────
+        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFont("Helvetica-Bold", 12)
+        c.drawString(30, h - 80, "System Summary")
+
+        summary_items = [
+            ("Fixture Count", f"{fixture_count}" if 'fixture_count' in dir() else "?"),
+            ("Total DFU", f"{dfu:.1f}" if 'dfu' in dir() else "?"),
+            ("Daily Demand", f"{daily_demand:.0f} L/day" if 'daily_demand' in dir() else "?"),
+        ]
+
+        y_pos = h - 100
+        for label, value in summary_items:
+            c.setFillColorRGB(0.93, 0.95, 0.97)
+            c.setFont("Helvetica", 9)
+            c.drawString(30, y_pos, label)
+            c.setFillColorRGB(0.55, 0.58, 0.64)
+            c.drawString(200, y_pos, value)
+            y_pos -= 16
+
+        # ── Simplified Layout Diagram ──────────────────────────────────
+        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFont("Helvetica-Bold", 12)
+        c.drawString(30, h - 180, "Schematic Pipe Routing")
+
+        # Zone boxes
+        zones = [
+            ("2F Bathroom", 100, h - 230, 180, 100, (0.10, 0.23, 0.23)),
+            ("1F Bathroom", 100, h - 360, 180, 100, (0.10, 0.23, 0.23)),
+            ("Kitchen", 350, h - 300, 180, 80, (0.23, 0.14, 0.07)),
+            ("Water Tank", 600, h - 220, 160, 100, (0.12, 0.16, 0.23)),
+            ("Septic Tank", 600, h - 380, 160, 80, (0.16, 0.10, 0.05)),
+        ]
+
+        for zone_name, zx, zy, zw, zh, zcolor in zones:
+            c.setFillColorRGB(*zcolor)
+            c.setStrokeColorRGB(0.93, 0.95, 0.97)
+            c.setLineWidth(1)
+            c.rect(zx, zy, zw, zh, fill=1, stroke=1)
+            c.setFillColorRGB(0.93, 0.95, 0.97)
+            c.setFont("Helvetica", 8)
+            c.drawCentredString(zx + zw / 2, zy + zh / 2 - 3, zone_name)
+
+        # Pipe lines (simple schematic)
+        c.setStrokeColorRGB(0.22, 0.74, 0.72)
+        c.setLineWidth(2)
+        # Cold water main
+        c.line(280, h - 280, 600, h - 270)  # Tank to fixtures
+        c.line(200, h - 280, 280, h - 280)
+        c.line(350, h - 300, 350, h - 280)
+        # Waste lines
+        c.setStrokeColorRGB(0.95, 0.44, 0.33)
+        c.setLineWidth(2)
+        c.line(280, h - 330, 280, h - 460)
+        c.line(280, h - 460, 600, h - 460)
+        c.line(440, h - 380, 440, h - 460)
+
+        # Legend
+        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFont("Helvetica-Bold", 10)
+        c.drawString(30, 80, "Legend")
+        c.setStrokeColorRGB(0.22, 0.74, 0.72)
+        c.setLineWidth(2)
+        c.line(30, 65, 80, 65)
+        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.setFont("Helvetica", 8)
+        c.drawString(90, 62, "Cold Water Supply")
+        c.setStrokeColorRGB(0.95, 0.44, 0.33)
+        c.line(30, 45, 80, 45)
+        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.drawString(90, 42, "Waste / Vent")
+
+        # PRELIMINARY watermark when LOD < 300
+        if is_prelim:
+            c.saveState()
+            c.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
+            c.setFont("Helvetica-Bold", 72)
+            c.translate(w / 2, h / 2)
+            c.rotate(45)
+            c.drawCentredString(0, 0, "PRELIMINARY")
+            c.restoreState()
+
+        # Disclaimer
+        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.setFont("Helvetica", 6)
+        c.drawString(30, 20, self.get_disclaimer())
+
+        c.save()
+        buf.seek(0)
+        content = buf.getvalue()
+
+        return GeneratorResult(
+            document_code=self.document_code(),
+            document_name=self.document_name(),
+            file_format="pdf",
+            content=content,
+            file_size_bytes=len(content),
+            metadata={"fixture_count": fixture_count} if 'fixture_count' in dir() else {},
+        )

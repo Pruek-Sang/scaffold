@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     LLM_MODEL_NAME: str = "gemini-2.5-flash-lite"
     LLM_MAX_TOKENS: int = 8192
     LLM_TEMPERATURE: float = 0.0
+    RAG_KNOWLEDGE_ROOT: str = "src/RAG Knowledge"
+    RAG_EMBEDDING_MODEL: str = "gemini-embedding-2"
+    RAG_EMBEDDING_DIM: int = 768
 
     # === MCP Core ===
     MCP_CORE_URL: str = "http://localhost:5001"

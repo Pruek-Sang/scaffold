@@ -1,0 +1,132 @@
+# 01_source_registry.yaml
+# Source registry สำหรับ RAG Knowledge Pack
+# หลัก: ไฟล์นี้เก็บ metadata ของ source เท่านั้น ไม่ใช่เนื้อหามาตรฐานฉบับเต็ม
+# WARNING: มาตรฐาน/กฎหมาย/ข้อกำหนดงานก่อสร้างต้องตรวจฉบับล่าสุดและสิทธิ์ใช้งานก่อนนำไปใช้จริง
+
+schema_version: "1.0.0"
+registry_policy:
+  purpose: "track source provenance, license status, version, allowed ingestion scope"
+  forbidden:
+    - "dump copyrighted standards into RAG without permission"
+    - "use unverified source as final compliance basis"
+    - "store numeric engineering limits without clause/version/reviewer"
+  required_for_verified_card:
+    - source_id
+    - source_title
+    - publisher_or_owner
+    - version_or_effective_date
+    - clause_or_section_ref_if_specific
+    - review_status
+    - allowed_use
+
+sources:
+  - source_id: "eit_electrical_installation_th_2564"
+    source_title: "มาตรฐานการติดตั้งทางไฟฟ้าสำหรับประเทศไทย พ.ศ. 2564"
+    publisher_or_owner: "วิศวกรรมสถานแห่งประเทศไทย ในพระบรมราชูปถัมภ์ (EIT)"
+    jurisdiction: "TH"
+    discipline: "electrical"
+    source_type: "professional_standard_book"
+    known_public_reference: "EIT public table of contents / book listing"
+    allowed_ingestion:
+      - "curated_summary"
+      - "clause_reference"
+      - "engineer_reviewed_interpretation"
+      - "terminology_reference_if_allowed"
+    forbidden_ingestion:
+      - "full_text_dump_without_license"
+      - "verbatim_long_excerpt_without_permission"
+      - "numeric_limit_as_final_rule_without_clause_and_reviewer"
+    review_status: "needs_license_check"
+    confidence_level: "medium"
+    notes:
+      - "ใช้เป็น source family ได้ แต่เนื้อหาที่ใส่ใน RAG ต้อง curated และตรวจสิทธิ์ก่อน"
+      - "ถ้าต้องใช้ตัวเลข rule จริง ต้องผูกกับ clause/table และให้วิศวกรไฟฟ้า review"
+
+  - source_id: "building_smart_ifc_4_3_2"
+    source_title: "Industry Foundation Classes (IFC) 4.3.2.0 / ISO 16739-1:2024"
+    publisher_or_owner: "buildingSMART International / ISO"
+    jurisdiction: "global"
+    discipline: "bim"
+    source_type: "open_bim_standard_reference"
+    allowed_ingestion:
+      - "schema_reference"
+      - "concept_summary"
+      - "link_to_official_docs"
+      - "entity_mapping_guidance"
+    forbidden_ingestion:
+      - "claim complete IFC exporter compliance without implementation tests"
+    review_status: "source_verified_for_general_reference"
+    confidence_level: "high"
+    notes:
+      - "ใช้สำหรับ BIM object/export terminology และ information exchange explanation"
+
+  - source_id: "iso_19650_1_2018"
+    source_title: "ISO 19650-1:2018 — Organization and digitization of information about buildings and civil engineering works, including BIM"
+    publisher_or_owner: "ISO"
+    jurisdiction: "global"
+    discipline: "bim_information_management"
+    source_type: "international_standard"
+    allowed_ingestion:
+      - "concept_summary"
+      - "information_management_principles"
+      - "versioning_and_organization_guidance"
+    forbidden_ingestion:
+      - "full_text_dump_without_license"
+    review_status: "source_verified_for_general_reference"
+    confidence_level: "high"
+    notes:
+      - "ใช้เป็นหลักคิดเรื่อง information management, exchanging, recording, versioning, organizing"
+
+  - source_id: "thai_building_control_law_family"
+    source_title: "กฎหมายควบคุมอาคารและข้อกำหนดท้องถิ่นที่เกี่ยวข้อง"
+    publisher_or_owner: "หน่วยงานรัฐ/ท้องถิ่นที่เกี่ยวข้อง"
+    jurisdiction: "TH"
+    discipline: "legal_architectural_civil"
+    source_type: "law_regulation_family"
+    allowed_ingestion:
+      - "source_pointer"
+      - "curated_summary_after_legal_review"
+      - "permit_checklist_placeholder"
+    forbidden_ingestion:
+      - "final_legal_advice_without_professional_review"
+      - "outdated_clause_as_current_rule"
+    review_status: "needs_legal_or_local_authority_review"
+    confidence_level: "low"
+    notes:
+      - "ห้ามใช้เป็น final permit/legal compliance โดยไม่มีผู้เชี่ยวชาญตรวจ"
+
+  - source_id: "utility_provider_requirements_th"
+    source_title: "ข้อกำหนดหน่วยงานบริการไฟฟ้าในพื้นที่ เช่น MEA/PEA"
+    publisher_or_owner: "MEA/PEA หรือหน่วยงานบริการที่เกี่ยวข้อง"
+    jurisdiction: "TH"
+    discipline: "electrical_utility"
+    source_type: "utility_requirement_family"
+    allowed_ingestion:
+      - "service_area_selection_guidance"
+      - "source_pointer"
+      - "curated_summary_after_review"
+    forbidden_ingestion:
+      - "use_mea_rule_for_pea_area_without_warning"
+      - "final_service_approval_claim"
+    review_status: "needs_service_area_specific_review"
+    confidence_level: "low"
+    notes:
+      - "ระบบต้องถาม service area ก่อนใช้ requirement เฉพาะพื้นที่"
+
+  - source_id: "manufacturer_specification_family"
+    source_title: "Manufacturer specifications for materials, fixtures, equipment"
+    publisher_or_owner: "manufacturer/vendor"
+    jurisdiction: "project_specific"
+    discipline: "multi"
+    source_type: "product_specification"
+    allowed_ingestion:
+      - "product_spec_pointer"
+      - "installation_requirement_summary"
+      - "compatibility_note"
+    forbidden_ingestion:
+      - "treat_as_general_standard_when_product_specific"
+      - "use_without_model_version"
+    review_status: "needs_product_specific_review"
+    confidence_level: "medium"
+    notes:
+      - "ควรเก็บ product model/version/date เสมอ"

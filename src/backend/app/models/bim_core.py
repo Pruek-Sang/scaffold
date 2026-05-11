@@ -99,6 +99,9 @@ class Project(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     conversations: Mapped[list["Conversation"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    brief_mapping_runs: Mapped[list["BriefMappingRun"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"<Project id={self.id} code={self.code} name={self.name}>"
@@ -211,11 +214,86 @@ class ProjectSpec(UUIDMixin, SQLAlchemyBase):
     sign_offs: Mapped[list["SignOff"]] = relationship(
         back_populates="project_spec", cascade="all, delete-orphan"
     )
+    brief_mapping_runs: Mapped[list["BriefMappingRun"]] = relationship(
+        back_populates="resulting_project_spec"
+    )
 
     def __repr__(self) -> str:
         return (
             f"<ProjectSpec id={self.id} "
             f"project_id={self.project_id} version={self.version}>"
+        )
+
+
+class BriefMappingRun(UUIDMixin, SQLAlchemyBase):
+    """
+    Audit record for AI-assisted design brief mapping.
+
+    Catalog keys are controlled by bim.catalog_entries. This table stores the
+    AI mapping proposal, unresolved fields, and confidence before a user
+    confirms the result into project_specs.
+    """
+    __tablename__ = "brief_mapping_runs"
+    __table_args__ = (
+        Index("ix_bim_brief_mapping_runs_project_created", "project_id", "created_at"),
+        Index("ix_bim_brief_mapping_runs_status", "status"),
+        Index("ix_bim_brief_mapping_runs_source_message", "source_message_id"),
+        Index(
+            "ix_bim_brief_mapping_runs_project_spec",
+            "resulting_project_spec_id",
+        ),
+        {"schema": "bim"},
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    source_message_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.messages.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    mapping_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=func.cast("{}", JSONB)
+    )
+    unresolved_json: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, server_default=func.cast("[]", JSONB)
+    )
+    confidence_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=func.cast("{}", JSONB)
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), server_default="draft", nullable=False
+    )
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("admin.users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    confirmed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    resulting_project_spec_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.project_specs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    project: Mapped["Project"] = relationship(back_populates="brief_mapping_runs")
+    source_message: Mapped[Optional["Message"]] = relationship()
+    resulting_project_spec: Mapped[Optional["ProjectSpec"]] = relationship(
+        back_populates="brief_mapping_runs"
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<BriefMappingRun id={self.id} "
+            f"project_id={self.project_id} status={self.status}>"
         )
 
 

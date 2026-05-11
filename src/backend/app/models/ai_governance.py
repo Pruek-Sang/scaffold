@@ -22,12 +22,12 @@ class AiRequestLog(UUIDMixin, SQLAlchemyBase):
 
     user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("admin.users.id"),
+        ForeignKey("admin.users.id", ondelete="SET NULL"),
         nullable=True,
     )
     project_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("bim.projects.id"),
+        ForeignKey("bim.projects.id", ondelete="SET NULL"),
         nullable=True,
     )
     request_path: Mapped[str] = mapped_column(Text, nullable=False)

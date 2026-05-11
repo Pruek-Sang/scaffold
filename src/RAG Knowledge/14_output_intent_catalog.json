@@ -1,0 +1,114 @@
+{
+  "schema_version": "1.0.0",
+  "policy": {
+    "catalog_role": "controlled output package keys",
+    "ai_role": "map user intent to output package and ask missing inputs",
+    "forbidden": [
+      "mark engineering output final without review",
+      "hide assumptions"
+    ]
+  },
+  "output_intents": [
+    {
+      "key": "owner_concept_pack",
+      "label_th": "ชุดคอนเซ็ปต์สำหรับเจ้าของบ้าน",
+      "intended_user": "owner",
+      "purpose": "สรุปความต้องการ แนวทางสไตล์ ผังห้องเบื้องต้น และสิ่งที่ต้องตัดสินใจต่อ",
+      "documents": [
+        "project_brief",
+        "style_summary",
+        "room_program_summary",
+        "missing_input_report",
+        "assumption_report"
+      ],
+      "requires_validation": false,
+      "requires_engineer_review": false,
+      "allowed_statuses": [
+        "draft",
+        "provisional"
+      ]
+    },
+    {
+      "key": "engineer_review_pack",
+      "label_th": "ชุดให้วิศวกรตรวจ",
+      "intended_user": "engineer",
+      "purpose": "รวบรวมข้อมูลโครงการ ผล validation assumptions และเอกสารที่ต้อง review",
+      "documents": [
+        "project_brief",
+        "room_schedule",
+        "validation_summary",
+        "assumption_report",
+        "rule_result_report",
+        "source_registry_snapshot",
+        "review_checklist"
+      ],
+      "requires_validation": true,
+      "requires_engineer_review": true,
+      "allowed_statuses": [
+        "review_ready"
+      ]
+    },
+    {
+      "key": "contractor_handoff_pack",
+      "label_th": "ชุดส่งต่อผู้รับเหมา",
+      "intended_user": "contractor",
+      "purpose": "ส่งต่อ scope, schedule, material takeoff draft, notes, assumptions และ revision log",
+      "documents": [
+        "project_brief",
+        "room_schedule",
+        "material_takeoff",
+        "boq_draft",
+        "construction_notes",
+        "assumption_report",
+        "revision_log"
+      ],
+      "requires_validation": true,
+      "requires_engineer_review": true,
+      "allowed_statuses": [
+        "review_ready",
+        "approved",
+        "final"
+      ]
+    },
+    {
+      "key": "permit_precheck_pack",
+      "label_th": "ชุดตรวจเบื้องต้นก่อนขออนุญาต",
+      "intended_user": "owner_or_architect_or_local_reviewer",
+      "purpose": "ใช้รวบรวมข้อมูลที่จำเป็นต่อการตรวจเอกสาร/ข้อกำหนดเบื้องต้น ไม่ใช่ legal approval",
+      "documents": [
+        "project_brief",
+        "site_information",
+        "building_summary",
+        "missing_legal_context_report",
+        "review_checklist"
+      ],
+      "requires_validation": true,
+      "requires_engineer_review": true,
+      "requires_local_review": true,
+      "allowed_statuses": [
+        "draft",
+        "review_ready"
+      ]
+    },
+    {
+      "key": "boq_estimation_pack",
+      "label_th": "ชุดประมาณปริมาณ/BOQ เบื้องต้น",
+      "intended_user": "owner_or_quantity_reviewer",
+      "purpose": "ถอดปริมาณและจัดกลุ่มรายการเบื้องต้น โดยแยก assumption/exclusion ชัดเจน",
+      "documents": [
+        "material_takeoff",
+        "boq_draft",
+        "measurement_policy",
+        "assumption_report",
+        "exclusion_report"
+      ],
+      "requires_validation": true,
+      "requires_price_review": true,
+      "allowed_statuses": [
+        "draft",
+        "provisional",
+        "review_ready"
+      ]
+    }
+  ]
+}

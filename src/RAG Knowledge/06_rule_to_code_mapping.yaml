@@ -1,0 +1,138 @@
+# 06_rule_to_code_mapping.yaml
+# Map ระหว่าง rule id, formula card, explanation card และ implementation code
+# NOTE: paths เป็น recommended target path สำหรับ backend ไม่ใช่ guarantee ว่ามีไฟล์แล้ว
+
+schema_version: "1.0.0"
+policy:
+  calculation_owner: "deterministic_engine"
+  llm_role: "explain, ask_missing_inputs, summarize_handoff"
+  forbidden:
+    - "llm_override_engine_result"
+    - "llm_invent_rule_id"
+    - "llm_compute_final_engineering_value"
+
+rules:
+  - rule_id: "ELEC_LOAD_MISSING_001"
+    discipline: "electrical"
+    rule_name: "Missing Electrical Load Data"
+    implemented_in: "backend/rules/electrical/load_missing.ts"
+    engine_service: "validation_service"
+    formula_cards:
+      - "FORM_ELEC_LOAD_001"
+    explanation_cards:
+      - "VAL_ELEC_LOAD_MISSING_001"
+    required_inputs:
+      - "room_list"
+      - "appliance_list"
+      - "rated_power_or_current"
+      - "voltage_profile"
+    outputs:
+      - "status"
+      - "severity"
+      - "missing_inputs"
+      - "message_key"
+    default_severity_if_missing: "warning"
+    blocks_final_document: True
+
+  - rule_id: "ELEC_VD_001"
+    discipline: "electrical"
+    rule_name: "Voltage Drop Validation"
+    implemented_in: "backend/rules/electrical/voltage_drop.ts"
+    engine_service: "calculation_and_validation_service"
+    formula_cards:
+      - "FORM_ELEC_VD_001"
+    explanation_cards:
+      - "VAL_ELEC_VD_001"
+    required_inputs:
+      - "circuit.length_m"
+      - "circuit.load_current_a"
+      - "cable.size"
+      - "cable.material"
+      - "project.voltage_profile"
+    outputs:
+      - "computed_voltage_drop"
+      - "status"
+      - "severity"
+      - "numeric_evidence"
+      - "message_key"
+    default_severity_if_missing: "error"
+    blocks_final_document: True
+
+  - rule_id: "PLUMB_FIXTURE_COUNT_001"
+    discipline: "plumbing_sanitary"
+    rule_name: "Fixture Count Completeness"
+    implemented_in: "backend/rules/plumbing/fixture_count.ts"
+    engine_service: "validation_service"
+    formula_cards:
+      - "FORM_PLUMB_FIXTURE_001"
+    explanation_cards:
+      - "VAL_PLUMB_FIXTURE_COUNT_001"
+    required_inputs:
+      - "room.type"
+      - "fixture.type"
+      - "fixture.count"
+    outputs:
+      - "missing_fixture_types"
+      - "status"
+      - "severity"
+    default_severity_if_missing: "warning"
+    blocks_review_ready: True
+
+  - rule_id: "DOC_STALE_001"
+    discipline: "document_system"
+    rule_name: "Generated Document Staleness"
+    implemented_in: "backend/rules/documents/stale_document.ts"
+    engine_service: "document_service"
+    formula_cards: []
+    explanation_cards:
+      - "VAL_DOC_STALE_001"
+    required_inputs:
+      - "document.source_project_version"
+      - "project.current_version"
+    outputs:
+      - "is_stale"
+      - "stale_reason"
+      - "source_version"
+      - "current_version"
+    default_severity_if_missing: "blocker"
+    blocks_final_document: True
+
+  - rule_id: "ACCESS_ELDER_PROFILE_001"
+    discipline: "accessibility"
+    rule_name: "Elder-Friendly Profile Completeness"
+    implemented_in: "backend/rules/accessibility/elder_profile.ts"
+    engine_service: "validation_service"
+    formula_cards: []
+    explanation_cards:
+      - "VAL_ACCESS_ELDER_001"
+    required_inputs:
+      - "lifestyle_profile"
+      - "accessibility_profile"
+      - "elderly_mobility_level"
+      - "ground_floor_rest_area"
+      - "bathroom_accessibility_features"
+    outputs:
+      - "missing_inputs"
+      - "risk_flags"
+      - "status"
+      - "severity"
+    default_severity_if_missing: "warning"
+    blocks_final_document: True
+
+  - rule_id: "BIM_OBJECT_UNKNOWN_001"
+    discipline: "bim"
+    rule_name: "Unknown BIM Object Type"
+    implemented_in: "backend/rules/bim/object_type_registry.ts"
+    engine_service: "bim_model_service"
+    formula_cards: []
+    explanation_cards:
+      - "VAL_BIM_OBJECT_UNKNOWN_001"
+    required_inputs:
+      - "object.type_key"
+      - "type_catalog"
+    outputs:
+      - "known_object"
+      - "status"
+      - "severity"
+    default_severity_if_missing: "error"
+    blocks_generation: True

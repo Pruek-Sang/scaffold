@@ -67,6 +67,60 @@ export type CommandSurfaceSnapshot = {
   reviewTaskCount: number;
 };
 
+export type EmbeddingMode = "none" | "deterministic" | "google";
+
+export type RagCitation = {
+  chunk_id: string;
+  chunk_key: string;
+  source_key: string;
+  source_path: string;
+  title: string;
+  source_type: string;
+  discipline: string | null;
+  score: number;
+  metadata: Record<string, unknown>;
+};
+
+export type RagSearchHit = {
+  citation: RagCitation;
+  content: string;
+};
+
+export type RagSearchResponse = {
+  query: string;
+  mode: string;
+  latency_ms: number;
+  hits: RagSearchHit[];
+};
+
+export type RagIngestResponse = {
+  source_count: number;
+  chunk_count: number;
+  embedded_chunk_count: number;
+  source_paths: string[];
+};
+
+export type BriefInputPayload = {
+  type: "text" | "json" | "form" | "file_upload";
+  content: string;
+  explicit_tier?: "brief" | "detailed" | "structured" | null;
+};
+
+export type BriefTurnResponse = {
+  project_id: string;
+  conversation_id: string;
+  user_message_id: string;
+  assistant_message_id: string;
+  mapping_run_id: string;
+  mode: string;
+  response_text: string;
+  mapping: Record<string, unknown>;
+  unresolved: string[];
+  confidence: Record<string, number>;
+  follow_up_questions: string[];
+  citations: RagCitation[];
+};
+
 type ApiRequestOptions = {
   body?: unknown;
   method?: "GET" | "POST" | "PATCH" | "DELETE";
@@ -159,6 +213,44 @@ export async function fetchAiQuota(signal?: AbortSignal): Promise<AiQuota> {
   return apiRequest<AiQuota>("/ai/quota", { signal });
 }
 
+export async function ingestRagKnowledge(payload: {
+  embedding_mode?: EmbeddingMode;
+  knowledge_root?: string | null;
+} = {}): Promise<RagIngestResponse> {
+  return apiRequest<RagIngestResponse>("/rag/ingest", {
+    body: payload,
+    method: "POST",
+  });
+}
+
+export async function searchRagKnowledge(payload: {
+  query: string;
+  top_k?: number;
+  intent?: string | null;
+  source_type?: string | null;
+  discipline?: string | null;
+  project_id?: string | null;
+  embedding_mode?: EmbeddingMode;
+}): Promise<RagSearchResponse> {
+  return apiRequest<RagSearchResponse>("/rag/search", {
+    body: payload,
+    method: "POST",
+  });
+}
+
+export async function submitBriefTurn(
+  projectId: string,
+  payload: {
+    conversation_id?: string | null;
+    input: BriefInputPayload;
+  },
+): Promise<BriefTurnResponse> {
+  return apiRequest<BriefTurnResponse>(`/brief/projects/${projectId}/turns`, {
+    body: payload,
+    method: "POST",
+  });
+}
+
 export async function fetchCommandSurfaceSnapshot(
   signal?: AbortSignal,
 ): Promise<CommandSurfaceSnapshot | null> {
@@ -197,6 +289,41 @@ export async function fetchCommandSurfaceSnapshot(
   };
 }
 
+export interface CanvasDataDTO {
+  project_id: string;
+  project_name: string;
+  floors: {
+    floor_id: string;
+    floor_name: string;
+    floor_number: number;
+    rooms: {
+      room_id: string;
+      name: string;
+      x: number;
+      y: number;
+      width: number;
+      length: number;
+      area_m2: number;
+      room_type: string;
+    }[];
+    total_width: number;
+    total_length: number;
+  }[];
+  spec_version: number;
+  run_id: string | null;
+}
+
+export async function fetchCanvasData(
+  projectId: string,
+  runId?: string,
+  signal?: AbortSignal,
+): Promise<CanvasDataDTO> {
+  const query = runId
+    ? `?run_id=${runId}`
+    : "";
+  return apiRequest<CanvasDataDTO>(`/projects/${projectId}/canvas-data${query}`, { signal });
+}
+
 export async function fetchProjectSurfaceSnapshot(
   project: ProjectRead,
   signal?: AbortSignal,
@@ -220,7 +347,7 @@ export async function fetchProjectSurfaceSnapshot(
   };
 }
 
-async function apiRequest<T>(
+export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {

@@ -1,0 +1,394 @@
+{
+  "schema_version": "1.0.0",
+  "policy": {
+    "catalog_role": "source_of_truth_for_allowed_profile_keys",
+    "ai_role": "map_user_language_to_existing_keys_with_confidence",
+    "forbidden": [
+      "invent_new_keys_without_catalog_review",
+      "use_style_profile_as_final_engineering_rule"
+    ]
+  },
+  "style_profiles": [
+    {
+      "key": "tropical_modern_thai",
+      "label_th": "โมเดิร์นไทยเขตร้อน",
+      "label_en": "Tropical Modern Thai",
+      "description_th": "บ้านโมเดิร์นที่เน้นกันแดด กันฝน ระบายอากาศ และเข้ากับบริบทอากาศร้อนชื้นของไทย",
+      "trigger_phrases_th": [
+        "โมเดิร์นไทย",
+        "บ้านโปร่ง",
+        "อยู่สบาย",
+        "ร้อนชื้น",
+        "ชายคา",
+        "ลมผ่าน"
+      ],
+      "design_bias": {
+        "roof": [
+          "wide_eaves",
+          "ventilated_roof",
+          "rain_protection"
+        ],
+        "openings": [
+          "cross_ventilation",
+          "large_but_controlled_openings"
+        ],
+        "shading": [
+          "deep_overhang",
+          "vertical_fins",
+          "screen_facade"
+        ],
+        "materials": [
+          "concrete",
+          "wood_accent",
+          "metal_or_tile_roof_by_budget"
+        ]
+      },
+      "compatible_lifestyles": [
+        "family_with_elderly",
+        "young_family",
+        "multigeneration",
+        "work_from_home"
+      ],
+      "requires_confirmation": true,
+      "status": "active"
+    },
+    {
+      "key": "compact_townhouse",
+      "label_th": "ทาวน์โฮม/บ้านหน้าแคบกระชับ",
+      "label_en": "Compact Townhouse",
+      "description_th": "เหมาะกับที่ดินหน้าแคบหรือพื้นที่เมือง ต้องเน้นการจัดพื้นที่แนวตั้งและช่องแสง/ช่องลม",
+      "trigger_phrases_th": [
+        "หน้าแคบ",
+        "ทาวน์โฮม",
+        "พื้นที่จำกัด",
+        "ในเมือง"
+      ],
+      "design_bias": {
+        "mass": [
+          "vertical_planning",
+          "compact_core"
+        ],
+        "light": [
+          "light_well",
+          "void_optional"
+        ],
+        "parking": [
+          "front_parking_if_required"
+        ]
+      },
+      "compatible_lifestyles": [
+        "young_family",
+        "rental_unit",
+        "work_from_home"
+      ],
+      "requires_confirmation": true,
+      "status": "active"
+    },
+    {
+      "key": "minimal_courtyard",
+      "label_th": "มินิมอลคอร์ตยาร์ด",
+      "label_en": "Minimal Courtyard",
+      "description_th": "บ้านที่ใช้คอร์ตหรือช่องว่างกลางบ้านเพื่อแสง ลม และ privacy",
+      "trigger_phrases_th": [
+        "คอร์ต",
+        "สวนกลางบ้าน",
+        "มินิมอล",
+        "private",
+        "แสงธรรมชาติ"
+      ],
+      "design_bias": {
+        "layout": [
+          "courtyard_core",
+          "privacy_gradient"
+        ],
+        "openings": [
+          "internal_openings",
+          "controlled_external_openings"
+        ]
+      },
+      "compatible_lifestyles": [
+        "work_from_home",
+        "young_family",
+        "multigeneration"
+      ],
+      "requires_confirmation": true,
+      "status": "active"
+    },
+    {
+      "key": "resort_airy",
+      "label_th": "รีสอร์ตโปร่งโล่ง",
+      "label_en": "Resort Airy",
+      "description_th": "เน้นความโปร่ง โล่ง พื้นที่พักผ่อน และความรู้สึกเหมือนรีสอร์ต",
+      "trigger_phrases_th": [
+        "รีสอร์ต",
+        "โปร่งโล่ง",
+        "พักผ่อน",
+        "วิว",
+        "ระเบียงใหญ่"
+      ],
+      "design_bias": {
+        "layout": [
+          "large_terrace",
+          "indoor_outdoor_connection"
+        ],
+        "openings": [
+          "view_oriented_openings",
+          "cross_ventilation"
+        ],
+        "cost_risk": [
+          "larger_envelope",
+          "higher_finish_cost_possible"
+        ]
+      },
+      "compatible_lifestyles": [
+        "family_with_elderly",
+        "multigeneration"
+      ],
+      "requires_confirmation": true,
+      "status": "active"
+    },
+    {
+      "key": "budget_practical",
+      "label_th": "ประหยัด ใช้งานจริง",
+      "label_en": "Budget Practical",
+      "description_th": "เน้นสร้างง่าย คุมงบ ดูแลง่าย และลดองค์ประกอบซับซ้อน",
+      "trigger_phrases_th": [
+        "ประหยัด",
+        "คุมงบ",
+        "ใช้งานจริง",
+        "ไม่แพง",
+        "สร้างง่าย"
+      ],
+      "design_bias": {
+        "layout": [
+          "simple_grid",
+          "stacked_wet_areas"
+        ],
+        "materials": [
+          "standard_materials",
+          "low_maintenance"
+        ],
+        "construction": [
+          "simple_detailing",
+          "reduce_custom_elements"
+        ]
+      },
+      "compatible_lifestyles": [
+        "young_family",
+        "rental_unit",
+        "family_with_elderly"
+      ],
+      "requires_confirmation": true,
+      "status": "active"
+    }
+  ],
+  "lifestyle_profiles": [
+    {
+      "key": "family_with_elderly",
+      "label_th": "ครอบครัวที่มีผู้สูงอายุ",
+      "trigger_phrases_th": [
+        "ผู้สูงอายุ",
+        "พ่อแม่อยู่ด้วย",
+        "คนแก่",
+        "เดินลำบาก"
+      ],
+      "requirements": [
+        "elder_friendly_bathroom",
+        "safe_circulation",
+        "ground_floor_rest_area",
+        "low_threshold"
+      ],
+      "validation_rules": [
+        "ACCESS_ELDER_PROFILE_001"
+      ],
+      "must_ask": [
+        "elderly_mobility_level",
+        "need_ground_floor_bedroom"
+      ]
+    },
+    {
+      "key": "young_family",
+      "label_th": "ครอบครัวเริ่มต้น",
+      "trigger_phrases_th": [
+        "ครอบครัวเล็ก",
+        "ลูกเล็ก",
+        "บ้านหลังแรก"
+      ],
+      "requirements": [
+        "flexible_bedroom",
+        "safe_common_area",
+        "storage"
+      ],
+      "validation_rules": []
+    },
+    {
+      "key": "work_from_home",
+      "label_th": "ทำงานที่บ้าน",
+      "trigger_phrases_th": [
+        "ทำงานที่บ้าน",
+        "โฮมออฟฟิศ",
+        "ห้องทำงาน",
+        "ประชุมออนไลน์"
+      ],
+      "requirements": [
+        "work_room_or_nook",
+        "acoustic_privacy",
+        "network_and_power_points"
+      ],
+      "validation_rules": []
+    },
+    {
+      "key": "rental_unit",
+      "label_th": "บ้าน/ยูนิตเพื่อปล่อยเช่า",
+      "trigger_phrases_th": [
+        "ปล่อยเช่า",
+        "ทำห้องเช่า",
+        "แยกยูนิต"
+      ],
+      "requirements": [
+        "separate_access_optional",
+        "durable_finish",
+        "metering_strategy_placeholder"
+      ],
+      "validation_rules": []
+    },
+    {
+      "key": "multigeneration",
+      "label_th": "ครอบครัวหลายรุ่น",
+      "trigger_phrases_th": [
+        "หลายรุ่น",
+        "อยู่หลายครอบครัว",
+        "พ่อแม่ลูก",
+        "ญาติอยู่ด้วย"
+      ],
+      "requirements": [
+        "privacy_zoning",
+        "multiple_bathrooms",
+        "ground_floor_rest_area_optional"
+      ],
+      "validation_rules": [
+        "ACCESS_ELDER_PROFILE_001"
+      ]
+    }
+  ],
+  "accessibility_profiles": [
+    {
+      "key": "normal",
+      "label_th": "ทั่วไป",
+      "requirements": []
+    },
+    {
+      "key": "elder_friendly",
+      "label_th": "เหมาะกับผู้สูงอายุ",
+      "requirements": [
+        "reduce_slip_risk",
+        "safe_bathroom",
+        "avoid_unnecessary_level_changes"
+      ]
+    },
+    {
+      "key": "wheelchair_ready",
+      "label_th": "รองรับรถเข็น",
+      "requirements": [
+        "turning_space_review",
+        "ramp_or_level_access_review",
+        "door_width_review"
+      ],
+      "requires_engineer_or_accessibility_review": true
+    },
+    {
+      "key": "child_safe",
+      "label_th": "เหมาะกับเด็ก",
+      "requirements": [
+        "stair_guard_review",
+        "safe_balcony_review",
+        "visibility_from_common_area"
+      ]
+    }
+  ],
+  "kitchen_profiles": [
+    {
+      "key": "light_cooking",
+      "label_th": "ครัวเบา",
+      "requirements": [
+        "basic_sink",
+        "light_ventilation"
+      ]
+    },
+    {
+      "key": "heavy_cooking",
+      "label_th": "ทำอาหารหนัก",
+      "requirements": [
+        "strong_ventilation",
+        "grease_and_smell_control",
+        "separate_wet_area_optional"
+      ]
+    },
+    {
+      "key": "thai_kitchen_separate",
+      "label_th": "ครัวไทยแยก",
+      "requirements": [
+        "separate_kitchen_zone",
+        "wash_area",
+        "strong_ventilation"
+      ]
+    },
+    {
+      "key": "open_kitchen",
+      "label_th": "ครัวเปิด",
+      "requirements": [
+        "visual_connection",
+        "smell_control_review"
+      ]
+    }
+  ],
+  "budget_profiles": [
+    {
+      "key": "cost_sensitive",
+      "label_th": "งบจำกัด",
+      "design_bias": [
+        "simple_grid",
+        "standard_material",
+        "reduce_custom_detail"
+      ]
+    },
+    {
+      "key": "mid_range_standard",
+      "label_th": "มาตรฐานกลาง",
+      "design_bias": [
+        "balanced_finish",
+        "controlled_feature_elements"
+      ]
+    },
+    {
+      "key": "premium_finish",
+      "label_th": "วัสดุ/งานจบพรีเมียม",
+      "design_bias": [
+        "higher_finish_quality",
+        "custom_detail_possible"
+      ]
+    }
+  ],
+  "expansion_profiles": [
+    {
+      "key": "future_second_floor",
+      "label_th": "เผื่อต่อเติมชั้นสอง",
+      "requires_engineer_review": true
+    },
+    {
+      "key": "future_elder_room",
+      "label_th": "เผื่อห้องผู้สูงอายุ",
+      "requires_user_confirmation": true
+    },
+    {
+      "key": "future_solar_battery",
+      "label_th": "เผื่อ Solar/Battery",
+      "requires_electrical_review": true
+    },
+    {
+      "key": "future_rental_unit",
+      "label_th": "เผื่อแยกยูนิตให้เช่า",
+      "requires_legal_and_utility_review": true
+    }
+  ]
+}

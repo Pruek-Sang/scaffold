@@ -1,0 +1,201 @@
+{
+  "schema_version": "1.0.0",
+  "policy": {
+    "template_role": "starting_point_for_program_generation",
+    "preferred_model": "base_template_plus_parameters",
+    "forbidden": [
+      "treat_template_as_final_layout",
+      "invent_room_type_not_in_catalog",
+      "ignore_site_constraints"
+    ]
+  },
+  "room_type_keys": [
+    "bedroom",
+    "bathroom",
+    "living_room",
+    "dining_area",
+    "kitchen",
+    "thai_kitchen",
+    "work_room",
+    "storage",
+    "laundry",
+    "parking",
+    "balcony",
+    "terrace",
+    "elder_rest_area",
+    "service_area"
+  ],
+  "templates": [
+    {
+      "key": "compact_1floor_base",
+      "label_th": "บ้านชั้นเดียวขนาดกะทัดรัด",
+      "default_program": {
+        "bedroom": 2,
+        "bathroom": 1,
+        "living_room": 1,
+        "kitchen": 1,
+        "parking": 1
+      },
+      "parameters": {
+        "bedroom": {
+          "min": 1,
+          "max": 3
+        },
+        "bathroom": {
+          "min": 1,
+          "max": 2
+        },
+        "floor_count": {
+          "allowed": [
+            1
+          ]
+        }
+      },
+      "compatible_profiles": [
+        "budget_practical",
+        "family_with_elderly",
+        "young_family"
+      ],
+      "must_ask": [
+        "plot_width",
+        "plot_depth",
+        "parking_count"
+      ]
+    },
+    {
+      "key": "family_house_2floor_base",
+      "label_th": "บ้านครอบครัว 2 ชั้น",
+      "default_program": {
+        "bedroom": 3,
+        "bathroom": 2,
+        "living_room": 1,
+        "dining_area": 1,
+        "kitchen": 1,
+        "parking": 1
+      },
+      "parameters": {
+        "bedroom": {
+          "min": 2,
+          "max": 5
+        },
+        "bathroom": {
+          "min": 1,
+          "max": 4
+        },
+        "floor_count": {
+          "allowed": [
+            2
+          ]
+        }
+      },
+      "compatible_profiles": [
+        "tropical_modern_thai",
+        "minimal_courtyard",
+        "family_with_elderly",
+        "young_family",
+        "multigeneration"
+      ],
+      "must_ask": [
+        "ground_floor_bedroom_if_elderly",
+        "plot_width",
+        "plot_depth",
+        "road_orientation"
+      ]
+    },
+    {
+      "key": "multigeneration_2floor_base",
+      "label_th": "บ้านหลายรุ่น 2 ชั้น",
+      "default_program": {
+        "bedroom": 4,
+        "bathroom": 3,
+        "living_room": 1,
+        "dining_area": 1,
+        "kitchen": 1,
+        "thai_kitchen": 1,
+        "elder_rest_area": 1,
+        "parking": 2
+      },
+      "parameters": {
+        "bedroom": {
+          "min": 3,
+          "max": 6
+        },
+        "bathroom": {
+          "min": 2,
+          "max": 5
+        },
+        "floor_count": {
+          "allowed": [
+            2,
+            3
+          ]
+        }
+      },
+      "compatible_profiles": [
+        "multigeneration",
+        "family_with_elderly",
+        "resort_airy",
+        "tropical_modern_thai"
+      ],
+      "must_ask": [
+        "elderly_mobility_level",
+        "need_ground_floor_bedroom",
+        "parking_count",
+        "kitchen_type"
+      ]
+    },
+    {
+      "key": "shop_house_mixed_use_base",
+      "label_th": "บ้านกึ่งพาณิชย์/ใช้งานผสม",
+      "default_program": {
+        "commercial_front": 1,
+        "bedroom": 2,
+        "bathroom": 2,
+        "kitchen": 1,
+        "storage": 1
+      },
+      "parameters": {
+        "bedroom": {
+          "min": 1,
+          "max": 4
+        },
+        "bathroom": {
+          "min": 1,
+          "max": 4
+        },
+        "floor_count": {
+          "allowed": [
+            2,
+            3
+          ]
+        }
+      },
+      "compatible_profiles": [
+        "compact_townhouse",
+        "rental_unit",
+        "work_from_home"
+      ],
+      "must_ask": [
+        "commercial_use_type",
+        "separate_access_required",
+        "local_authority_review_required"
+      ]
+    }
+  ],
+  "mapping_examples": [
+    {
+      "user_text": "บ้านโปร่งๆ โมเดิร์นไทย มีผู้สูงอายุ อยู่ 4 คน",
+      "expected_template_candidates": [
+        "family_house_2floor_base",
+        "compact_1floor_base"
+      ],
+      "must_ask": [
+        "floor_count",
+        "plot_width",
+        "plot_depth",
+        "road_orientation",
+        "need_ground_floor_bedroom"
+      ]
+    }
+  ]
+}

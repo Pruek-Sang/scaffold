@@ -1,0 +1,196 @@
+"""
+Unit tests for the deterministic room layout engine.
+=====================================================
+Tests:
+  - Deterministic output (same input → same output)
+  - Room count preservation
+  - Row packing behavior
+  - Edge cases (empty list, single room, large rooms)
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+
+# Override global seed_roles fixture — layout engine tests are pure Python (no DB)
+@pytest.fixture(autouse=True)
+def seed_roles():
+    """No-op override: layout engine tests do not use DB."""
+    return None
+
+from app.services.calculators.layout_engine import (
+    MAX_ROW_WIDTH_M,
+    ROOM_GAP_M,
+    ROW_GAP_M,
+    FloorLayout,
+    RoomLayout,
+    generate_layout,
+)
+
+
+def _make_room(
+    name: str,
+    width_m: float,
+    length_m: float,
+    area_m2: float | None = None,
+    room_type: str = "living_room",
+    room_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": room_id or uuid.uuid4(),
+        "name": name,
+        "width_m": width_m,
+        "length_m": length_m,
+        "area_m2": area_m2 or (width_m * length_m),
+        "type": room_type,
+    }
+
+
+class TestGenerateLayout:
+    """Tests for generate_layout function."""
+
+    FLOOR_ID = uuid.uuid4()
+    FLOOR_NAME = "Test Floor"
+    FLOOR_NUMBER = 1
+
+    def test_empty_rooms(self) -> None:
+        """Empty room list should produce empty layout."""
+        layout = generate_layout([], self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        assert isinstance(layout, FloorLayout)
+        assert layout.rooms == []
+        assert layout.total_width == MAX_ROW_WIDTH_M
+        assert layout.total_length == 0.0
+
+    def test_single_room(self) -> None:
+        """Single room should be placed at origin."""
+        room = _make_room("Living", 4.0, 5.0, area_m2=20.0)
+        layout = generate_layout([room], self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        assert len(layout.rooms) == 1
+        r = layout.rooms[0]
+        assert r.x == 0.0
+        assert r.y == 0.0
+        assert r.name == "Living"
+        assert r.width == 4.0  # min of 4,5
+        assert r.length == 5.0
+
+    def test_deterministic_output(self) -> None:
+        """Same input must produce identical output."""
+        rooms = [
+            _make_room("A", 3.0, 4.0, area_m2=12.0),
+            _make_room("B", 4.0, 5.0, area_m2=20.0),
+            _make_room("C", 2.5, 3.0, area_m2=7.5),
+        ]
+        layout1 = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        layout2 = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+
+        assert len(layout1.rooms) == len(layout2.rooms)
+        for r1, r2 in zip(layout1.rooms, layout2.rooms):
+            assert r1.x == r2.x
+            assert r1.y == r2.y
+            assert r1.width == r2.width
+
+    def test_sort_by_area_descending(self) -> None:
+        """Largest rooms should appear first."""
+        rooms = [
+            _make_room("Small", 2.0, 2.0, area_m2=4.0),
+            _make_room("Large", 5.0, 6.0, area_m2=30.0),
+            _make_room("Medium", 3.0, 4.0, area_m2=12.0),
+        ]
+        layout = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        # First room should be the largest
+        assert layout.rooms[0].name == "Large"
+        assert layout.rooms[1].name == "Medium"
+        assert layout.rooms[2].name == "Small"
+
+    def test_row_wrapping(self) -> None:
+        """Rooms wider than MAX_ROW_WIDTH should wrap to next row.
+
+        The effective width = min(width_m, length_m). For a 9×9 room,
+        effective width = 9. Since 9 + 0.2 > 10 only after 1 room,
+        each 9x9 room starts a new row.
+        """
+        rooms = [
+            _make_room("A", 9.0, 9.0, area_m2=81.0),
+            _make_room("B", 9.0, 9.0, area_m2=81.0),
+            _make_room("C", 9.0, 9.0, area_m2=81.0),
+        ]
+        layout = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+
+        # Each 9m wide room goes to its own row: 9 + 0.2 = 9.2 > 10?
+        # 9 < 10, but 9 + 0.2 + 9 = 18.2 > 10, so only 1 per row
+        assert layout.rooms[0].y == 0.0, f"Expected 0, got {layout.rooms[0].y}"
+        # Room B starts at row 1 (y = A.length + row_gap = 9 + 0.2 = 9.2)
+        assert layout.rooms[1].y > 0.0, f"Expected >0, got {layout.rooms[1].y}"
+        assert layout.rooms[2].y > layout.rooms[1].y, (
+            f"Room C y={layout.rooms[2].y} should be > B y={layout.rooms[1].y}"
+        )
+
+    def test_gap_between_rooms(self) -> None:
+        """Adjacent rooms should have ROOM_GAP_M spacing."""
+        rooms = [
+            _make_room("A", 3.0, 4.0, area_m2=12.0),
+            _make_room("B", 3.0, 4.0, area_m2=12.0),
+        ]
+        layout = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        assert layout.rooms[1].x == pytest.approx(
+            layout.rooms[0].width + ROOM_GAP_M
+        )
+
+    def test_gap_between_rows(self) -> None:
+        """Rooms on different rows should have ROW_GAP_M spacing.
+
+        Note: row height = max(room_height_in_row) + ROOM_GAP_M.
+        Next row y = prev_row_y + prev_row_height + ROW_GAP_M.
+        With A at row 0 (length=9, height=9+0.2=9.2):
+          B at row 1: y = 0 + 9.2 + 0.2 = 9.4
+        """
+        rooms = [
+            _make_room("A", 9.0, 9.0, area_m2=81.0),
+            _make_room("B", 9.0, 9.0, area_m2=81.0),  # starts new row
+        ]
+        layout = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        # Room A at row 0, length=9. row_height = 9 + ROOM_GAP = 9.2
+        # Room B y = 0 + row_height + ROW_GAP = 9.2 + 0.2 = 9.4
+        expected_y = layout.rooms[0].length + ROOM_GAP_M + ROW_GAP_M
+        assert abs(layout.rooms[1].y - expected_y) < 0.01, (
+            f"Room B y={layout.rooms[1].y} expected {expected_y}"
+        )
+
+    def test_room_count_preserved(self) -> None:
+        """Number of output rooms should match input."""
+        rooms = [_make_room(f"Room {i}", 3.0, 4.0, area_m2=12.0) for i in range(10)]
+        layout = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        assert len(layout.rooms) == 10
+
+    def test_layout_type(self) -> None:
+        """Verify output types."""
+        rooms = [_make_room("Test", 3.0, 4.0, area_m2=12.0)]
+        layout = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        assert isinstance(layout, FloorLayout)
+        assert isinstance(layout.rooms[0], RoomLayout)
+        assert isinstance(layout.rooms[0].room_id, uuid.UUID)
+        assert layout.floor_id == self.FLOOR_ID
+        assert layout.floor_name == self.FLOOR_NAME
+        assert layout.floor_number == self.FLOOR_NUMBER
+
+    def test_negative_dimensions(self) -> None:
+        """Negative or zero dimensions should not crash."""
+        rooms = [_make_room("Zero", 0.0, 0.0, area_m2=0.0)]
+        layout = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        assert len(layout.rooms) == 1
+        assert layout.rooms[0].width >= 0
+
+    def test_missing_id_generates_uuid(self) -> None:
+        """Rooms without IDs should get auto-generated UUIDs."""
+        room_no_id: dict[str, Any] = {
+            "name": "NoID",
+            "width_m": 3.0,
+            "length_m": 4.0,
+            "area_m2": 12.0,
+            "type": "living_room",
+        }
+        layout = generate_layout([room_no_id], self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+        assert isinstance(layout.rooms[0].room_id, uuid.UUID)

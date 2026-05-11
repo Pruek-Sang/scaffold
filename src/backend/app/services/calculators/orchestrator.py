@@ -149,6 +149,8 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
         total_nua += area
         room_results.append({
             "name": room.get("name", "unknown"),
+            "width_m": w,
+            "length_m": l,
             "area_m2": round(area, 2),
             "type": room.get("type", "unknown"),
         })

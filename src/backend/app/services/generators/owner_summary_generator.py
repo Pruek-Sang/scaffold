@@ -1,0 +1,358 @@
+"""
+Owner Summary PDF Generator
+============================
+Generates a PDF owner summary document with:
+  - Project overview (name, code, address)
+  - Key metrics (GFA, rooms, floors, estimated cost)
+  - Discipline summary sections (Architecture, Electrical, Sanitary, Civil)
+  - Cost breakdown table (per discipline BOQ totals)
+  - Solar ROI section (if has_solar)
+  - EV charger info (if has_ev)
+  - Disclaimer footer
+  - "PRELIMINARY" watermark if LOD < 300
+
+อ้างอิง: วสท. มาตรฐานรายงานสรุปสำหรับเจ้าของ
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import math
+from typing import Any
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm, cm
+from reportlab.platypus import (
+    Frame,
+    Image,
+    PageBreak,
+    PageTemplate,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+from app.services.generators.base import (
+    BaseGenerator,
+    GeneratorInput,
+    GeneratorResult,
+)
+
+logger = logging.getLogger("scaffold.generators.owner_summary")
+
+# ── Colour palette ─────────────────────────────────────────────────────────
+GOLD = colors.HexColor("#D8A23A")
+GOLD_SOFT = colors.HexColor("#F8D58A")
+DARK_BG = colors.HexColor("#0A0D14")
+PANEL_BG = colors.HexColor("#101318")
+PANEL_BG2 = colors.HexColor("#151922")
+TEXT_COLOR = colors.HexColor("#EEF2F7")
+TEXT_SOFT = colors.HexColor("#8B95A3")
+LINE_COLOR = colors.HexColor("#2B313C")
+GREEN = colors.HexColor("#4ADE80")
+RED = colors.HexColor("#FB7185")
+ORANGE = colors.HexColor("#FB923C")
+BLUE = colors.HexColor("#4AA3FF")
+
+DISCIPLINE_COLORS: dict[str, colors.Color] = {
+    "architecture": colors.HexColor("#94A3B8"),
+    "electrical": colors.HexColor("#F59E0B"),
+    "sanitary": colors.HexColor("#38BDF8"),
+    "civil": colors.HexColor("#FB923C"),
+}
+
+
+class OwnerSummaryGenerator(BaseGenerator):
+    """Generate an Owner Summary PDF document."""
+
+    def document_code(self) -> str:
+        return "OWNER-SUMMARY"
+
+    def document_name(self) -> str:
+        return "Owner Summary Report"
+
+    def file_format(self) -> str:
+        return "pdf"
+
+    async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
+        """Generate the owner summary PDF."""
+        buf = io.BytesIO()
+
+        is_prelim = self.is_preliminary(input_data.spec_json)
+
+        def _prelim_watermark(canvas: Any, _doc: Any) -> None:
+            """Draw diagonal PRELIMINARY watermark on each page when LOD < 300."""
+            if is_prelim:
+                canvas.saveState()
+                canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
+                canvas.setFont("Helvetica-Bold", 72)
+                pw, ph = A4
+                canvas.translate(pw / 2, ph / 2)
+                canvas.rotate(45)
+                canvas.drawCentredString(0, 0, "PRELIMINARY")
+                canvas.restoreState()
+
+        doc = SimpleDocTemplate(
+            buf,
+            pagesize=A4,
+            topMargin=20 * mm,
+            bottomMargin=20 * mm,
+            leftMargin=20 * mm,
+            rightMargin=20 * mm,
+        )
+
+        styles = self._build_styles()
+        story: list[Any] = []
+
+        # ── Title page ───────────────────────────────────────────────────
+        story.append(Spacer(1, 60 * mm))
+        story.append(Paragraph("SCAFFOLD", styles["title"]))
+        story.append(Paragraph("Owner Summary Report", styles["subtitle"]))
+        story.append(Spacer(1, 10 * mm))
+        story.append(Paragraph(
+            f"Project: {input_data.project_name}",
+            styles["h2"],
+        ))
+        story.append(Paragraph(
+            f"Code: {input_data.project_code}",
+            styles["body"],
+        ))
+        story.append(Spacer(1, 20 * mm))
+        story.append(Paragraph(
+            f"Generated: {self.get_common_header(input_data.project_name, input_data.project_code, input_data.design_run_id, input_data.spec_version)['generated_at']}",
+            styles["small"],
+        ))
+        story.append(Paragraph(
+            f"Spec Version: v{input_data.spec_version}",
+            styles["small"],
+        ))
+
+        # ── Key Metrics ──────────────────────────────────────────────────
+        story.append(PageBreak())
+        story.append(Paragraph("Key Metrics", styles["h1"]))
+        story.append(Spacer(1, 5 * mm))
+
+        arch_data = input_data.calc_results.get("architecture", {})
+        rooms_list = arch_data.get("rooms", []) if isinstance(arch_data, dict) else []
+        gfa = arch_data.get("gfa_m2", 0) if isinstance(arch_data, dict) else 0
+        floor_count = arch_data.get("floor_count", 0) if isinstance(arch_data, dict) else 0
+
+        boq_items = input_data.boq_items
+        total_cost = sum(
+            float(it.get("total_price_thb", it.get("total_price", 0)))
+            for it in boq_items
+        )
+
+        metrics_data: list[list[str]] = [
+            ["Metric", "Value"],
+            ["Gross Floor Area (GFA)", f"{gfa:.2f} m²"],
+            ["Total Rooms", str(len(rooms_list))],
+            ["Floors", str(floor_count)],
+            ["Estimated Total Cost", f"{total_cost:,.2f} THB"],
+            ["BOQ Items", str(len(boq_items))],
+        ]
+
+        metrics_table = Table(metrics_data, colWidths=[80 * mm, 80 * mm])
+        metrics_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), GOLD),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 10),
+            ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
+            ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
+            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+            ("FONTSIZE", (0, 1), (-1, -1), 9),
+            ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
+            ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story.append(metrics_table)
+
+        # ── Discipline Summaries ─────────────────────────────────────────
+        story.append(Spacer(1, 10 * mm))
+        story.append(Paragraph("Discipline Summaries", styles["h1"]))
+        story.append(Spacer(1, 5 * mm))
+
+        for disc_name, disc_label in [
+            ("architecture", "Architecture (สถาปัตยกรรม)"),
+            ("electrical", "Electrical (ไฟฟ้า)"),
+            ("sanitary", "Sanitary (สุขาภิบาล)"),
+            ("civil", "Civil/Structural (โครงสร้าง)"),
+        ]:
+            disc_data = input_data.calc_results.get(disc_name, {})
+            if not isinstance(disc_data, dict) or not disc_data:
+                continue
+
+            story.append(Paragraph(disc_label, styles["h2"]))
+            disc_items = [
+                (k, v) for k, v in disc_data.items()
+                if not isinstance(v, list) and k != "warnings"
+            ][:6]  # Top 6 non-list metrics
+
+            for key, val in disc_items:
+                formatted = self._format_value(val)
+                story.append(Paragraph(
+                    f"<b>{key}:</b> {formatted}",
+                    styles["body"],
+                ))
+            story.append(Spacer(1, 3 * mm))
+
+        # ── Cost Breakdown ───────────────────────────────────────────────
+        story.append(PageBreak())
+        story.append(Paragraph("Cost Breakdown", styles["h1"]))
+        story.append(Spacer(1, 5 * mm))
+
+        discipline_totals: dict[str, float] = {}
+        for it in boq_items:
+            disc = it.get("discipline", "unknown")
+            total = float(it.get("total_price_thb", it.get("total_price", 0)))
+            discipline_totals[disc] = discipline_totals.get(disc, 0.0) + total
+
+        if discipline_totals:
+            cost_data: list[list[str]] = [["Discipline", "Total (THB)"]]
+            for disc, total in sorted(discipline_totals.items(), key=lambda x: -x[1]):
+                cost_data.append([disc.capitalize(), f"{total:,.2f}"])
+            cost_data.append(["Grand Total", f"{sum(discipline_totals.values()):,.2f}"])
+
+            cost_table = Table(cost_data, colWidths=[80 * mm, 80 * mm])
+            cost_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), GOLD),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, 0), 10),
+                ("BACKGROUND", (0, 1), (-1, -2), PANEL_BG2),
+                ("TEXTCOLOR", (0, 1), (-1, -2), TEXT_COLOR),
+                ("BACKGROUND", (0, -1), (-1, -1), GOLD),
+                ("TEXTCOLOR", (0, -1), (-1, -1), colors.HexColor("#0A0D14")),
+                ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+                ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
+                ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]))
+            story.append(cost_table)
+
+        # ── Solar ROI ────────────────────────────────────────────────────
+        if input_data.has_solar:
+            story.append(PageBreak())
+            story.append(Paragraph("Solar PV System — ROI Estimate", styles["h1"]))
+            story.append(Spacer(1, 5 * mm))
+
+            solar_data = input_data.calc_results.get("solar", {})
+            if isinstance(solar_data, dict):
+                pv_kw = solar_data.get("pv_kw", 5.0)
+                panel_count = solar_data.get("panel_count", 10)
+                daily_kwh = solar_data.get("daily_kwh", 10.0)
+                system_cost = pv_kw * 40000  # ~40,000 THB per kWp
+                annual_saving = daily_kwh * 365 * 4.5  # ~4.5 THB/kWh
+                roi_years = system_cost / annual_saving if annual_saving > 0 else 0
+
+                solar_metrics: list[list[str]] = [
+                    ["Parameter", "Value"],
+                    ["System Size", f"{pv_kw:.2f} kWp"],
+                    ["Panels", str(panel_count)],
+                    ["Daily Generation", f"{daily_kwh:.1f} kWh"],
+                    ["Estimated System Cost", f"{system_cost:,.0f} THB"],
+                    ["Annual Saving", f"{annual_saving:,.0f} THB"],
+                    ["Simple Payback", f"{roi_years:.1f} years"],
+                ]
+                solar_table = Table(solar_metrics, colWidths=[80 * mm, 80 * mm])
+                solar_table.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), GOLD),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
+                    ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
+                    ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
+                    ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
+                    ("FONTSIZE", (0, 1), (-1, -1), 9),
+                    ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 6),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ]))
+                story.append(solar_table)
+
+        # ── EV Charger ───────────────────────────────────────────────────
+        if input_data.has_ev:
+            story.append(Spacer(1, 10 * mm))
+            story.append(Paragraph("EV Charger Information", styles["h2"]))
+            ev_data = input_data.spec_json.get("ev", {})
+            charger_kw = ev_data.get("charger_power_kw", 7.0)
+            story.append(Paragraph(
+                f"EV charger rated at {charger_kw} kW with dedicated circuit.",
+                styles["body"],
+            ))
+
+        # ── Disclaimer ───────────────────────────────────────────────────
+        story.append(Spacer(1, 20 * mm))
+        story.append(Paragraph(self.get_disclaimer(), styles["small"]))
+        story.append(Paragraph(
+            "รายงานนี้สร้างโดยอัตโนมัติจากระบบ SCAFFOLD — "
+            "โปรดตรวจสอบโดยวิศวกรผู้มีใบอนุญาตก่อนใช้งาน",
+            styles["small"],
+        ))
+
+        # Build PDF with PRELIMINARY watermark on every page
+        doc.build(story, onFirstPage=_prelim_watermark, onLaterPages=_prelim_watermark)
+        buf.seek(0)
+        content = buf.getvalue()
+
+        metadata: dict[str, Any] = {
+            "gfa_m2": gfa,
+            "room_count": len(rooms_list),
+            "floor_count": floor_count,
+            "estimated_cost_thb": total_cost,
+            "has_solar": input_data.has_solar,
+            "has_ev": input_data.has_ev,
+        }
+
+        return GeneratorResult(
+            document_code=self.document_code(),
+            document_name=self.document_name(),
+            file_format="pdf",
+            content=content,
+            file_size_bytes=len(content),
+            metadata=metadata,
+        )
+
+    def _build_styles(self) -> dict[str, ParagraphStyle]:
+        """Build ReportLab paragraph styles matching dark theme."""
+        return {
+            "title": ParagraphStyle(
+                "Title", fontName="Helvetica-Bold", fontSize=28,
+                textColor=GOLD, alignment=TA_CENTER, spaceAfter=4 * mm,
+            ),
+            "subtitle": ParagraphStyle(
+                "Subtitle", fontName="Helvetica", fontSize=14,
+                textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=10 * mm,
+            ),
+            "h1": ParagraphStyle(
+                "H1", fontName="Helvetica-Bold", fontSize=18,
+                textColor=GOLD, spaceBefore=6 * mm, spaceAfter=3 * mm,
+            ),
+            "h2": ParagraphStyle(
+                "H2", fontName="Helvetica-Bold", fontSize=13,
+                textColor=TEXT_COLOR, spaceBefore=4 * mm, spaceAfter=2 * mm,
+            ),
+            "body": ParagraphStyle(
+                "Body", fontName="Helvetica", fontSize=10,
+                textColor=TEXT_COLOR, spaceAfter=2 * mm, leading=14,
+            ),
+            "small": ParagraphStyle(
+                "Small", fontName="Helvetica", fontSize=8,
+                textColor=TEXT_SOFT, spaceAfter=1 * mm, leading=11,
+            ),
+        }
+
+    def _format_value(self, val: Any) -> str:
+        """Format a metric value for display."""
+        if isinstance(val, float):
+            return f"{val:.2f}"
+        if isinstance(val, dict):
+            return ", ".join(f"{k}: {self._format_value(v)}" for k, v in list(val.items())[:3])
+        return str(val)

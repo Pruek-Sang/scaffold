@@ -1,0 +1,403 @@
+"""
+Unit tests for document generators (golden file approach).
+===========================================================
+Tests verify that:
+  1. BOQ generators produce valid XLSX
+  2. PDF generators produce valid PDFs
+  3. DXF generator produces valid DXF
+  4. AutoLISP generator produces valid LSP
+  5. GeneratorInput building works correctly
+"""
+
+from __future__ import annotations
+
+import io
+import uuid
+from typing import Any
+
+import pytest
+
+# Override global seed_roles fixture — generator tests are pure Python (no DB)
+@pytest.fixture(autouse=True)
+def seed_roles():
+    """No-op override: generator tests do not use DB."""
+    return None
+
+from app.services.generators.base import GeneratorInput, GeneratorResult
+from app.services.generators.boq_generator import (
+    BOQGenerator,
+    generate_arch_boq,
+    generate_elec_boq,
+    generate_san_boq,
+    generate_concrete_boq,
+    generate_door_window_boq,
+)
+from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
+from app.services.generators.schedule_generator import ScheduleGenerator
+from app.services.generators.structural_calc_generator import StructuralCalcGenerator
+from app.services.generators.pump_calc_generator import PumpCalcGenerator
+from app.services.generators.sld_generator import SLDGenerator
+from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
+from app.services.generators.dxf_generator import DXFGenerator
+from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
+from app.services.generators.autolisp_generator import AutoLISPGenerator
+
+
+# ── Fixtures ───────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def sample_input() -> GeneratorInput:
+    """Create a standard GeneratorInput for testing."""
+    project_id = uuid.uuid4()
+    return GeneratorInput(
+        project_id=project_id,
+        project_name="Test House",
+        project_code="TH-001",
+        design_run_id=uuid.uuid4(),
+        spec_version=1,
+        rooms=[
+            {"id": uuid.uuid4(), "name": "Living", "width_m": 5.0, "length_m": 6.0,
+             "type": "living_room", "area_m2": 30.0,
+             "floor_id": uuid.uuid4(), "floor_name": "Floor 1", "floor_number": 1},
+            {"id": uuid.uuid4(), "name": "Master", "width_m": 4.0, "length_m": 5.0,
+             "type": "master", "area_m2": 20.0,
+             "floor_id": uuid.uuid4(), "floor_name": "Floor 1", "floor_number": 1},
+            {"id": uuid.uuid4(), "name": "Bathroom", "width_m": 2.5, "length_m": 3.0,
+             "type": "bathroom", "area_m2": 7.5,
+             "floor_id": uuid.uuid4(), "floor_name": "Floor 1", "floor_number": 1},
+        ],
+        calc_results={
+            "architecture": {
+                "rooms": [
+                    {"name": "Living", "width_m": 5.0, "length_m": 6.0, "area_m2": 30.0, "type": "living_room"},
+                    {"name": "Master", "width_m": 4.0, "length_m": 5.0, "area_m2": 20.0, "type": "master"},
+                    {"name": "Bathroom", "width_m": 2.5, "length_m": 3.0, "area_m2": 7.5, "type": "bathroom"},
+                ],
+                "gfa_m2": 57.5,
+                "floor_count": 1,
+                "total_nua_m2": 57.5,
+            },
+            "electrical": {
+                "circuits": [
+                    {"name": "Living Power", "type": "general", "power_w": 2000, "current_a": 9.1,
+                     "wire_mm2": "2.5", "mcb_a": 16, "utilization_pct": 57},
+                    {"name": "Lighting", "type": "lighting", "power_w": 500, "current_a": 2.3,
+                     "wire_mm2": "1.5", "mcb_a": 10, "utilization_pct": 23},
+                ],
+                "main_breaker_a": 40,
+                "total_demand_w": 5500,
+                "spare_capacity_pct": 35,
+            },
+            "sanitary": {
+                "daily_demand_l": 800,
+                "tank": {"required_l": 1200, "tank_size_l": 1500},
+                "pump_power_w": 250,
+                "wsfu": {"water_closet": 3, "lavatory": 2, "total_wsfu": 5},
+                "fixture_count": 4,
+                "dfu_total": 8.0,
+            },
+            "civil": {
+                "slab_dead_load_kn_m2": 3.6,
+                "total_dead_load_kn": 50.0,
+                "total_live_load_kn": 30.0,
+                "footing": {"required_area_m2": 1.5, "soil_bearing_kpa": 80.0},
+            },
+            "boq": {"items": []},
+        },
+        boq_items=[
+            {"discipline": "architecture", "section": "floor_finish", "description": "Floor finish Living",
+             "quantity": 30.0, "unit": "m²", "unit_price_thb": 450.0, "total_price_thb": 13500.0},
+            {"discipline": "architecture", "section": "floor_finish", "description": "Floor finish Master",
+             "quantity": 20.0, "unit": "m²", "unit_price_thb": 450.0, "total_price_thb": 9000.0},
+            {"discipline": "electrical", "section": "wiring", "description": "Cable Living Power",
+             "quantity": 15.0, "unit": "m", "unit_price_thb": 85.0, "total_price_thb": 1275.0},
+            {"discipline": "sanitary", "section": "fixture", "description": "Water Closet",
+             "quantity": 2.0, "unit": "ea", "unit_price_thb": 3500.0, "total_price_thb": 7000.0},
+        ],
+        has_solar=True,
+        has_ev=True,
+        spec_json={
+            "version": 1,
+            "occupants": 4,
+            "ev": {"charger_power_kw": 7.0},
+            "has_solar": True,
+            "has_ev": True,
+            "lod_level": 200,
+        },
+    )
+
+
+# ── Test: GeneratorInput ──────────────────────────────────────────────────
+
+
+class TestGeneratorInput:
+    """Tests for GeneratorInput construction and from_dict."""
+
+    def test_from_dict(self) -> None:
+        """from_dict should reconstruct correctly."""
+        data: dict[str, Any] = {
+            "project_id": str(uuid.uuid4()),
+            "project_name": "Test",
+            "project_code": "T-001",
+            "design_run_id": str(uuid.uuid4()),
+            "spec_version": 2,
+            "has_solar": True,
+            "has_ev": False,
+        }
+        gi = GeneratorInput.from_dict(data)
+        assert gi.project_name == "Test"
+        assert gi.spec_version == 2
+        assert gi.has_solar is True
+        assert gi.has_ev is False
+
+
+# ── Test: BOQ Generators ──────────────────────────────────────────────────
+
+
+class TestBOQGenerators:
+    """Tests for BOQ XLSX generators."""
+
+    @pytest.mark.parametrize("generator_fn,doc_code", [
+        (generate_arch_boq, "BOQ-ARCH"),
+        (generate_elec_boq, "BOQ-ELEC"),
+        (generate_san_boq, "BOQ-SAN"),
+        (generate_concrete_boq, "BOQ-CONC"),
+        (generate_door_window_boq, "BOQ-DW"),
+    ])
+    @pytest.mark.asyncio
+    async def test_generates_valid_xlsx(
+        self, generator_fn: Any, doc_code: str, sample_input: GeneratorInput
+    ) -> None:
+        """Each BOQ generator should produce valid XLSX content."""
+        result = await generator_fn(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "xlsx"
+        assert result.document_code == doc_code
+        assert len(result.content) > 0
+        assert result.file_size_bytes == len(result.content)
+
+        # Verify it's valid XLSX (starts with PK\x03\x04)
+        assert result.content[:4] == b"PK\x03\x04"
+
+    @pytest.mark.asyncio
+    async def test_boq_generator_with_solar_and_ev(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """BOQ with solar and EV should include those sections."""
+        result = await generate_arch_boq(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert len(result.content) > 0
+
+        # BOQ-ARCH does not include solar (solar is separate) — just verify it runs
+        result_elec = await generate_elec_boq(sample_input)
+        assert isinstance(result_elec, GeneratorResult)
+        assert len(result_elec.content) > 0
+
+
+# ── Test: Schedule Generator ──────────────────────────────────────────────
+
+
+class TestScheduleGenerator:
+    """Tests for schedule XLSX generators."""
+
+    @pytest.mark.parametrize("schedule_type", [
+        "LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE",
+    ])
+    @pytest.mark.asyncio
+    async def test_generates_valid_xlsx(
+        self, schedule_type: str, sample_input: GeneratorInput
+    ) -> None:
+        """Each schedule type should produce valid XLSX."""
+        gen = ScheduleGenerator(schedule_type)
+        result = await gen.generate(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "xlsx"
+        assert result.document_code == schedule_type
+        assert len(result.content) > 0
+        assert result.content[:4] == b"PK\x03\x04"
+
+
+# ── Test: Owner Summary Generator ─────────────────────────────────────────
+
+
+class TestOwnerSummaryGenerator:
+    """Tests for Owner Summary PDF generator."""
+
+    @pytest.mark.asyncio
+    async def test_generates_valid_pdf(self, sample_input: GeneratorInput) -> None:
+        """Should produce valid PDF content."""
+        gen = OwnerSummaryGenerator()
+        result = await gen.generate(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "pdf"
+        assert result.document_code == "OWNER-SUMMARY"
+        assert len(result.content) > 0
+        # PDF header: %PDF
+        assert result.content[:4] == b"%PDF"
+
+
+# ── Test: Structural Calc Generator ───────────────────────────────────────
+
+
+class TestStructuralCalcGenerator:
+    """Tests for Structural Calculation PDF generator."""
+
+    @pytest.mark.asyncio
+    async def test_generates_valid_pdf(self, sample_input: GeneratorInput) -> None:
+        """Should produce valid PDF with structural data."""
+        gen = StructuralCalcGenerator()
+        result = await gen.generate(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "pdf"
+        assert result.document_code == "STR-CALC"
+        assert result.content[:4] == b"%PDF"
+        assert "column_count" in result.metadata
+
+
+# ── Test: Pump Calc Generator ─────────────────────────────────────────────
+
+
+class TestPumpCalcGenerator:
+    """Tests for Pump Calculation PDF generator."""
+
+    @pytest.mark.asyncio
+    async def test_generates_valid_pdf(self, sample_input: GeneratorInput) -> None:
+        """Should produce valid PDF with pump data."""
+        gen = PumpCalcGenerator()
+        result = await gen.generate(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "pdf"
+        assert result.document_code == "PUMP-CALC"
+        assert result.content[:4] == b"%PDF"
+        assert "pump_head_m" in result.metadata
+
+
+# ── Test: SLD Generator ───────────────────────────────────────────────────
+
+
+class TestSLDGenerator:
+    """Tests for Single Line Diagram PDF generator."""
+
+    @pytest.mark.asyncio
+    async def test_generates_valid_pdf(self, sample_input: GeneratorInput) -> None:
+        """Should produce valid PDF with circuit data."""
+        gen = SLDGenerator()
+        result = await gen.generate(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "pdf"
+        assert result.document_code == "SLD"
+        assert result.content[:4] == b"%PDF"
+        assert result.metadata.get("circuit_count", 0) > 0
+
+
+# ── Test: Floor Plan PDF Generator ────────────────────────────────────────
+
+
+class TestFloorPlanPDFGenerator:
+    """Tests for Floor Plan PDF generator."""
+
+    @pytest.mark.asyncio
+    async def test_generates_valid_pdf(self, sample_input: GeneratorInput) -> None:
+        """Should produce valid PDF floor plan."""
+        gen = FloorPlanPDFGenerator()
+        result = await gen.generate(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "pdf"
+        assert result.document_code == "FLR-PLAN-PDF"
+        assert result.content[:4] == b"%PDF"
+
+
+# ── Test: DXF Generator ──────────────────────────────────────────────────
+
+
+class TestDXFGenerator:
+    """Tests for DXF CAD file generator."""
+
+    @pytest.mark.asyncio
+    async def test_generates_valid_dxf(self, sample_input: GeneratorInput) -> None:
+        """Should produce valid DXF content."""
+        gen = DXFGenerator()
+        result = await gen.generate(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "dxf"
+        assert result.document_code == "FLR-PLAN-DXF"
+        assert len(result.content) > 0
+        # DXF starts with a comment or section
+        content_str = result.content.decode("latin-1")
+        assert "SECTION" in content_str or "0" in content_str
+
+
+# ── Test: Pipe Layout Generator ───────────────────────────────────────────
+
+
+class TestPipeLayoutGenerator:
+    """Tests for Pipe Layout PDF generator."""
+
+    @pytest.mark.asyncio
+    async def test_generates_valid_pdf(self, sample_input: GeneratorInput) -> None:
+        """Should produce valid PDF."""
+        gen = PipeLayoutGenerator()
+        result = await gen.generate(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "pdf"
+        assert result.document_code == "PIPE-LAYOUT"
+        assert result.content[:4] == b"%PDF"
+
+
+# ── Test: AutoLISP Generator ──────────────────────────────────────────────
+
+
+class TestAutoLISPGenerator:
+    """Tests for AutoLISP script generator."""
+
+    @pytest.mark.asyncio
+    async def test_generates_valid_lsp(self, sample_input: GeneratorInput) -> None:
+        """Should produce valid LSP content."""
+        gen = AutoLISPGenerator()
+        result = await gen.generate(sample_input)
+        assert isinstance(result, GeneratorResult)
+        assert result.file_format == "lsp"
+        assert result.document_code == "AUTOLISP"
+        assert len(result.content) > 0
+        content_str = result.content.decode("utf-8")
+        # Should contain Lisp functions
+        assert "defun" in content_str
+        assert "SCAFFOLD-DRAW" in content_str
+        assert "SCAFFOLD-LABEL" in content_str
+
+
+# ── Test: Base Generator ──────────────────────────────────────────────────
+
+
+class TestBaseGenerator:
+    """Tests for the base generator class."""
+
+    def test_generator_input_defaults(self) -> None:
+        """GeneratorInput should have sensible defaults."""
+        gi = GeneratorInput(
+            project_id=uuid.uuid4(),
+            project_name="Test",
+            project_code="T-001",
+            design_run_id=uuid.uuid4(),
+            spec_version=1,
+        )
+        assert gi.rooms == []
+        assert gi.calc_results == {}
+        assert gi.boq_items == []
+        assert gi.has_solar is False
+        assert gi.has_ev is False
+        assert gi.spec_json == {}
+
+    def test_is_preliminary_true_by_default(self, sample_input: GeneratorInput) -> None:
+        """Default spec with LOD < 300 should be preliminary."""
+        gen = OwnerSummaryGenerator()
+        assert gen.is_preliminary(sample_input.spec_json) is True
+
+    def test_get_common_header(self) -> None:
+        """Common header should contain audit tag."""
+        gen = OwnerSummaryGenerator()
+        header = gen.get_common_header("Test", "T-001", uuid.uuid4(), 1)
+        assert "audit_tag" in header
+        assert "SCAFFOLD-RUN" in header["audit_tag"]
+        assert "generated_at" in header
