@@ -511,6 +511,34 @@ jobs:
           echo "Deployed gateway URL: ${URL}"
 
       # -----------------------------------------------------------------------
+      # Debug: capture Cloud Run revision logs if gateway deploy fails
+      # -----------------------------------------------------------------------
+      - name: Debug — fetch gateway Cloud Run logs on failure
+        if: failure() && steps.deploy-gateway.outcome == 'failure'
+        run: |
+          echo "=== Fetching Cloud Run revision logs for diagnosis ==="
+          REVISION="${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
+          REGION="${{ vars.GCP_REGION }}"
+          gcloud logging read \
+            "resource.type=cloud_run_revision AND resource.labels.service_name=${REVISION}" \
+            --region="${REGION}" \
+            --limit=50 \
+            --format=json \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --freshness=5m \
+            2>/dev/null | python3 -c "
+          import sys, json
+          try:
+              entries = json.load(sys.stdin)
+              for e in entries[-30:]:
+                  ts = e.get('timestamp', '?')
+                  txt = e.get('textPayload', json.dumps(e.get('jsonPayload', '')))
+                  print(f'{ts}  {txt[:300]}')
+          except Exception as exc:
+              print(f'Could not parse logs: {exc}')
+          " || echo "Could not fetch logs — continuing"
+
+      # -----------------------------------------------------------------------
       # Deploy frontend to Cloud Run
       # -----------------------------------------------------------------------
       - name: Deploy frontend to Cloud Run
