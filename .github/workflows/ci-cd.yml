@@ -454,6 +454,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ needs.setup.outputs.environment }}
     timeout-minutes: 30
+    outputs:
+      gateway_url: ${{ steps.deploy-gateway.outputs.deploy_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -626,3 +628,25 @@ jobs:
           echo "RAG URL:       ${{ steps.deploy-rag.outputs.deploy_url }}"
           echo "RAG image:     ${{ env.REGISTRY_HOST }}/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ github.sha }}"
           echo "==========================================="
+
+  # ===========================================================================
+  # Post-deploy: A/B brief smoke test against live API
+  # ===========================================================================
+
+  post-deploy-smoke:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install minimal deps
+        run: pip install httpx pytest pytest-asyncio
+      - name: Brief smoke test against live API
+        run: |
+          pytest scratch/test_post_deploy_brief.py -v
+        env:
+          LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}

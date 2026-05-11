@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.rag import RagCitation
 
@@ -19,6 +19,27 @@ class BriefInputPayload(BaseModel):
 class BriefTurnRequest(BaseModel):
     conversation_id: uuid.UUID | None = None
     input: BriefInputPayload
+
+
+def _strip_none(value: Any) -> Any:
+    """Recursively replace None/null with explicit sentinel in mapping dicts.
+
+    Guarantees no JSON null reaches the frontend.  Unresolved fields are
+    represented as ``{"_missing": True}`` so the UI can distinguish
+    "never extracted" from "explicitly zero".
+    """
+    _MISSING: dict[str, Any] = {"_missing": True}
+
+    def _walk(v: Any) -> Any:
+        if v is None:
+            return _MISSING
+        if isinstance(v, dict):
+            return {k: _walk(val) for k, val in v.items()}
+        if isinstance(v, list):
+            return [_walk(item) for item in v]
+        return v
+
+    return _walk(value)
 
 
 class BriefTurnResponse(BaseModel):
@@ -36,3 +57,13 @@ class BriefTurnResponse(BaseModel):
     citations: list[RagCitation]
     spec_generated: bool = False
     spec_id: uuid.UUID | None = None
+
+    @field_validator("mapping")
+    @classmethod
+    def ensure_no_nulls(cls, v: dict[str, Any]) -> dict[str, Any]:
+        """Replace None values in mapping with explicit sentinel before serialization."""
+        result = _strip_none(v)
+        if not isinstance(result, dict):
+            msg = "mapping must be a dict after null sanitization"
+            raise ValueError(msg)
+        return result
