@@ -32,10 +32,25 @@ async def _create_project(
     client: AsyncClient,
     headers: dict[str, str],
 ) -> dict[str, Any]:
-    """Create a test project and return the response data."""
-    payload = {
+    """Create a test project and return the response data.
+
+    Extracts owner_id from the Bearer JWT ``sub`` claim automatically.
+    """
+    import base64
+    import json
+
+    token = headers.get("Authorization", "").removeprefix("Bearer ")
+    # JWT payload is the second dot-separated segment, padded
+    payload_b64 = token.split(".")[1]
+    # Fix padding
+    payload_b64 += "=" * (-len(payload_b64) % 4)
+    claims = json.loads(base64.urlsafe_b64decode(payload_b64))
+    owner_id = claims.get("sub", claims.get("user_id", ""))
+
+    payload: dict[str, Any] = {
         "name": f"Smoke Project {uuid.uuid4().hex[:8]}",
         "code": f"SMK-{uuid.uuid4().hex[:6].upper()}",
+        "owner_id": owner_id,
     }
     resp = await client.post("/api/v1/projects", json=payload, headers=headers)
     assert resp.status_code in (200, 201), f"Create project: {resp.status_code} {resp.text[:200]}"
