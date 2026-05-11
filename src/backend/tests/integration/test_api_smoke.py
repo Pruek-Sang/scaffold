@@ -465,14 +465,14 @@ class TestAPISmoke:
 
         # Get
         get_resp = await async_client.get(
-            f"/api/v1/assumptions/{assumption_id}",
+            f"/api/v1/projects/{proj_id}/specs/{spec_id}/assumptions/{assumption_id}",
             headers=self._auth_headers,
         )
         assert get_resp.status_code == 200
 
         # Update
         patch_resp = await async_client.patch(
-            f"/api/v1/assumptions/{assumption_id}",
+            f"/api/v1/projects/{proj_id}/specs/{spec_id}/assumptions/{assumption_id}",
             json={"assumption_text": "Updated assumption"},
             headers=self._auth_headers,
         )
