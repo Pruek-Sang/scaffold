@@ -4,6 +4,13 @@ Export Service — Document Generation Pipeline
 Orchestrates document generation for all document types, persists export
 records to the `bim.exports` table, and provides download capabilities.
 
+Phase 7B-lite changes:
+  - Removed ExportStorage (in-memory dict) in favour of BYTEA column on
+    bim.exports.content.
+  - generate_all() now loads data once and runs all 16 generators in
+    parallel via asyncio.gather(return_exceptions=True).
+  - generate_one() saves content directly to the Export.content BYTEA column.
+
 Usage:
     service = ExportService()
     results = await service.generate_all(db, design_run_id)
@@ -14,9 +21,8 @@ Usage:
 
 from __future__ import annotations
 
-import io
+import asyncio
 import logging
-import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -75,7 +81,7 @@ class _BOQFnAdapter:
     def file_format(self) -> str:
         return self._fmt
 
-    async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
+    async def generate(self, input_data: GeneratorInput) -> Any:
         return await self._fn(input_data)
 
 
@@ -107,38 +113,6 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
 class ExportNotFoundError(Exception):
     """Raised when the requested export is not found."""
     pass
-
-
-class ExportStorage:
-    """Handles reading/writing export file content.
-
-    In production, files would go to S3/object storage.
-    For development, uses an in-memory dict (ephemeral).
-    """
-
-    def __init__(self) -> None:
-        self._store: dict[uuid.UUID, bytes] = {}
-
-    async def save(self, export_id: uuid.UUID, content: bytes) -> None:
-        """Store export content."""
-        self._store[export_id] = content
-
-    async def load(self, export_id: uuid.UUID) -> bytes | None:
-        """Retrieve export content."""
-        return self._store.get(export_id)
-
-    async def delete(self, export_id: uuid.UUID) -> None:
-        """Remove export content."""
-        self._store.pop(export_id, None)
-
-
-# Singleton storage instance
-_storage = ExportStorage()
-
-
-async def get_export_storage() -> ExportStorage:
-    """Return the singleton export storage."""
-    return _storage
 
 
 def _build_generator_input(
@@ -210,48 +184,17 @@ def _build_generator_input(
 class ExportService:
     """Service for generating and managing document exports."""
 
-    async def generate_all(
+    async def _load_generation_data(
         self,
         db: AsyncSession,
         design_run_id: uuid.UUID,
-    ) -> list[dict[str, Any]]:
-        """Generate ALL document types for a design run.
-
-        Returns list of export metadata dicts.
-        """
-        results: list[dict[str, Any]] = []
-        for doc_code in DOCUMENT_GENERATORS:
-            try:
-                meta = await self.generate_one(db, design_run_id, doc_code)
-                results.append(meta)
-            except Exception as exc:
-                logger.error("Failed to generate %s: %s", doc_code, exc)
-                results.append({
-                    "document_code": doc_code,
-                    "status": "error",
-                    "error": str(exc),
-                })
-        return results
-
-    async def generate_one(
-        self,
-        db: AsyncSession,
-        design_run_id: uuid.UUID,
-        doc_code: str,
-    ) -> dict[str, Any]:
-        """Generate a single document type.
-
-        Args:
-            db: Database session.
-            design_run_id: Design run UUID.
-            doc_code: Document code (e.g. "BOQ-ARCH", "SLD", "FLR-PLAN-DXF").
+    ) -> tuple[DesignRun, Any, list[Any], list[CalcResult], list[BOQItem]]:
+        """Load all data needed for generation in one pass.
 
         Returns:
-            Export metadata dict with id, document_code, file_format, etc.
+            Tuple of (design_run, project, rooms_with_floors, calc_results, boq_items).
         """
-        if doc_code not in DOCUMENT_GENERATORS:
-            raise ValueError(f"Unknown document code: {doc_code}. "
-                             f"Available: {list(DOCUMENT_GENERATORS.keys())}")
+        from app.models.bim_core import Floor, Project, Room
 
         # Load design run
         stmt = select(DesignRun).where(DesignRun.id == design_run_id)
@@ -261,8 +204,6 @@ class ExportService:
             raise ValueError(f"DesignRun {design_run_id} not found")
 
         # Load project
-        from app.models.bim_core import Floor, Project, Room
-
         project_stmt = select(Project).where(Project.id == design_run.project_id)
         project_result = await db.execute(project_stmt)
         project = project_result.scalars().first()
@@ -295,7 +236,7 @@ class ExportService:
                 r._floor_name = floor.name  # type: ignore[attr-defined]
                 r._floor_number = floor.floor_number  # type: ignore[attr-defined]
 
-        # Load calc results and BOQ (eagerly load quantity_traces for traceability)
+        # Load calc results and BOQ (eagerly load quantity_traces)
         calc_results = await get_calc_results_for_run(db, design_run_id)
         from sqlalchemy import select as _select
         from app.models.run_results import BOQItem as _BOQItem
@@ -308,9 +249,150 @@ class ExportService:
         _result = await db.execute(_stmt)
         boq_items = _result.scalars().all()
 
+        return design_run, project, rooms, calc_results, boq_items
+
+    async def generate_all(
+        self,
+        db: AsyncSession,
+        design_run_id: uuid.UUID,
+    ) -> list[dict[str, Any]]:
+        """Generate ALL document types for a design run in parallel.
+
+        Loads data once, runs all generators concurrently via asyncio.gather.
+        Each generator task wraps both factory construction and generation
+        in a _DocGenResult so that failures at either stage are isolated
+        per-document (one failure does not stop others) and the originating
+        doc_code is always preserved. Saves each result to the bim.exports
+        table with content in the BYTEA column.
+
+        Returns list of export metadata dicts.
+        """
+        # 1. Load data once
+        design_run, project, rooms, calc_results, boq_items = await self._load_generation_data(
+            db, design_run_id,
+        )
+        generator_input = _build_generator_input(
+            design_run, project, rooms, calc_results, boq_items,
+        )
+
+        # 2. Run all generators in parallel — each task wraps BOTH factory
+        #    construction AND generation so that failures at either stage
+        #    are isolated per-document. The inner _safe_generate never
+        #    raises; it returns a _DocGenResult with either a result or
+        #    an error, preserving doc_code in both cases.
+
+        class _DocGenResult:
+            """Structured result preserving doc_code for both success and failure."""
+            __slots__ = ("doc_code", "result", "error")
+            def __init__(self, doc_code: str, result: Any = None, error: Exception | None = None) -> None:
+                self.doc_code = doc_code
+                self.result = result
+                self.error = error
+
+        async def _safe_generate(doc_code: str, factory: Any) -> _DocGenResult:
+            try:
+                gen = factory()
+                gen_result = await gen.generate(generator_input)
+                return _DocGenResult(doc_code=doc_code, result=gen_result)
+            except Exception as exc:
+                return _DocGenResult(doc_code=doc_code, error=exc)
+
+        gather_tasks = [
+            _safe_generate(code, factory)
+            for code, factory in DOCUMENT_GENERATORS.items()
+        ]
+        raw_results: list[_DocGenResult] = await asyncio.gather(*gather_tasks)
+
+        # 3. Create Export records and add to session
+        error_records: list[dict[str, Any]] = []
+        success_exports: list[tuple[str, Any, Any]] = []  # (doc_code, gen_result, export_orm)
+
+        for gr in raw_results:
+            if gr.error is not None:
+                logger.error("Failed to generate %s: %s", gr.doc_code, gr.error)
+                error_records.append({
+                    "document_code": gr.doc_code,
+                    "status": "error",
+                    "error": str(gr.error),
+                })
+                continue
+
+            doc_code = gr.doc_code
+            result = gr.result
+
+            export = Export(
+                project_id=design_run.project_id,
+                design_run_id=design_run.id,
+                format=result.file_format,
+                file_path=(
+                    f"exports/{design_run_id}/{doc_code}.{result.file_format}"
+                ),
+                file_size_bytes=result.file_size_bytes,
+                content=result.content,
+                export_metadata={
+                    "document_code": doc_code,
+                    "document_name": result.document_name,
+                    **result.metadata,
+                },
+            )
+            db.add(export)
+            success_exports.append((doc_code, result, export))
+
+        # 4. Flush to trigger server-side UUID generation (gen_random_uuid)
+        await db.flush()
+
+        # 5. Build export records — now export.id is populated by DB
+        export_records: list[dict[str, Any]] = []
+        export_records.extend(error_records)
+        for doc_code, gen_result, export in success_exports:
+            export_records.append({
+                "id": str(export.id),
+                "document_code": doc_code,
+                "document_name": gen_result.document_name,
+                "file_format": gen_result.file_format,
+                "file_size_bytes": gen_result.file_size_bytes,
+                "status": "ok",
+            })
+
+        await db.commit()
+
+        logger.info(
+            "Generated %d/%d documents for run %s (parallel)",
+            sum(1 for r in export_records if r["status"] == "ok"),
+            len(DOCUMENT_GENERATORS),
+            design_run_id,
+        )
+
+        return export_records
+
+    async def generate_one(
+        self,
+        db: AsyncSession,
+        design_run_id: uuid.UUID,
+        doc_code: str,
+    ) -> dict[str, Any]:
+        """Generate a single document type.
+
+        Args:
+            db: Database session.
+            design_run_id: Design run UUID.
+            doc_code: Document code (e.g. "BOQ-ARCH", "SLD", "FLR-PLAN-DXF").
+
+        Returns:
+            Export metadata dict with id, document_code, file_format, etc.
+        """
+        if doc_code not in DOCUMENT_GENERATORS:
+            raise ValueError(f"Unknown document code: {doc_code}. "
+                             f"Available: {list(DOCUMENT_GENERATORS.keys())}")
+
+        # Load all data using shared helper
+        design_run, project, rooms, calc_results, boq_items = await self._load_generation_data(
+            db, design_run_id,
+        )
+
         # Build input
         generator_input = _build_generator_input(
-            design_run, project, rooms, calc_results, boq_items
+            design_run, project, rooms, calc_results, boq_items,
         )
 
         # Get generator instance
@@ -320,7 +402,7 @@ class ExportService:
         # Generate
         gen_result = await gen.generate(generator_input)
 
-        # Create export record
+        # Create export record with content in BYTEA
         export = Export(
             project_id=design_run.project_id,
             design_run_id=design_run.id,
@@ -329,6 +411,7 @@ class ExportService:
                 f"exports/{design_run_id}/{doc_code}.{gen_result.file_format}"
             ),
             file_size_bytes=gen_result.file_size_bytes,
+            content=gen_result.content,
             export_metadata={
                 "document_code": doc_code,
                 "document_name": gen_result.document_name,
@@ -338,10 +421,6 @@ class ExportService:
         db.add(export)
         await db.commit()
         await db.refresh(export)
-
-        # Save content to storage
-        storage = await get_export_storage()
-        await storage.save(export.id, gen_result.content)
 
         logger.info(
             "Generated %s for run %s: %d bytes",
@@ -404,11 +483,11 @@ class ExportService:
         if export is None:
             raise ExportNotFoundError(f"Export {export_id} not found")
 
-        storage = await get_export_storage()
-        content = await storage.load(export.id)
+        content = export.content
         if content is None:
             raise ExportNotFoundError(
-                f"Export {export_id} content not available (was it cleaned up?)"
+                f"Export {export_id} content not available "
+                f"(was created before Phase 7B-lite or was cleaned up?)"
             )
 
         mime_map: dict[str, str] = {

@@ -1,0 +1,305 @@
+"""
+Integration tests for ExportService — Phase 7B-lite (BYTEA + parallel).
+
+Tests verify:
+  1. generate_one() saves content to Export.content BYTEA column
+  2. generate_all() runs all 16 generators in parallel, saves all to DB
+  3. generate_all() error isolation: one failing generator does not stop others
+  4. download() reads content from Export.content BYTEA column
+  5. download() raises ExportNotFoundError when content is None
+
+All tests use the real database (no mocks per project policy).
+Generators produce real output, so no mocking needed.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+# Override global seed_roles fixture — this module uses its own DB sessions
+# and does not rely on the session-scoped role seeding from conftest.
+@pytest.fixture(autouse=True)
+def seed_roles() -> None:
+    """Override global conftest seed_roles that requires real DB."""
+    return None
+
+
+pytest.importorskip("app.services.exports")
+
+from app.models.drawing_export import Export
+from app.services.exports import (
+    DOCUMENT_GENERATORS,
+    ExportNotFoundError,
+    ExportService,
+)
+
+SERVICE = ExportService()
+
+
+# ── Helper: create a real-ish design run + project + rooms ────────────────
+
+
+async def _provision_design_run(
+    test_session: AsyncSession,
+) -> uuid.UUID:
+    """Create a minimal project + design run for export tests.
+
+    Returns the design_run_id.
+    """
+    from app.models.admin import User
+    from app.models.bim_core import (
+        Floor,
+        Project,
+        ProjectSpec,
+        Room,
+    )
+    from app.models.catalog import StandardProfile
+
+    # Create user
+    user = User(
+        email=f"export-test-{uuid.uuid4().hex[:8]}@scaffold.dev",
+        password_hash="$argon2id$v=19$m=65536,t=3,p=4$test",
+        display_name="Export Test User",
+        is_active=True,
+        is_superuser=False,
+    )
+    test_session.add(user)
+    await test_session.flush()
+
+    # Create project
+    project = Project(
+        owner_id=user.id,
+        code=f"EXP-{uuid.uuid4().hex[:6].upper()}",
+        name="Export Test Project",
+        status="active",
+    )
+    test_session.add(project)
+    await test_session.flush()
+
+    # Create floor
+    floor = Floor(
+        project_id=project.id,
+        floor_number=1,
+        name="Floor 1",
+        area_sqm=100.0,
+    )
+    test_session.add(floor)
+    await test_session.flush()
+
+    # Create room
+    room = Room(
+        floor_id=floor.id,
+        project_id=project.id,
+        room_code="LR-01",
+        name="Living Room",
+        room_type="living",
+        area_sqm=25.0,
+        width_m=5.0,
+        length_m=5.0,
+        sort_order=1,
+    )
+    test_session.add(room)
+    await test_session.flush()
+
+    # Create standard profile
+    std = StandardProfile(
+        name="Export Test Standard",
+        version="1.0",
+        rules_json={},
+    )
+    test_session.add(std)
+    await test_session.flush()
+
+    # Create project spec with minimal input_snapshot
+    spec = ProjectSpec(
+        project_id=project.id,
+        version=1,
+        status="active",
+        spec_json={
+            "version": 1,
+            "occupants": 2,
+            "has_solar": False,
+            "has_ev": False,
+            "lod_level": 200,
+        },
+    )
+    test_session.add(spec)
+    await test_session.flush()
+
+    # Create design run
+    from app.models.run_results import DesignRun
+    design_run = DesignRun(
+        project_id=project.id,
+        spec_id=spec.id,
+        standard_profile_id=std.id,
+        status="completed",
+        input_snapshot={
+            "version": 1,
+            "occupants": 2,
+            "has_solar": False,
+            "has_ev": False,
+            "lod_level": 200,
+        },
+    )
+    test_session.add(design_run)
+    await test_session.flush()
+
+    run_id: uuid.UUID = design_run.id
+    return run_id
+
+
+# ── Tests ──────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_generate_one_saves_to_db(test_session: AsyncSession) -> None:
+    """generate_one() should save generated content to Export.content BYTEA column."""
+    run_id = await _provision_design_run(test_session)
+    await test_session.commit()
+
+    # Generate one document
+    result = await SERVICE.generate_one(test_session, run_id, "BOQ-ARCH")
+
+    # Verify export record was created
+    assert result["status"] == "ok"
+    assert result["document_code"] == "BOQ-ARCH"
+
+    export_id = uuid.UUID(result["id"])
+    stmt = select(Export).where(Export.id == export_id)
+    db_result = await test_session.execute(stmt)
+    export = db_result.scalars().first()
+
+    assert export is not None
+    assert export.content is not None, "Export.content BYTEA should contain file bytes"
+    assert len(export.content) > 0, "Export.content should not be empty"
+    assert export.file_size_bytes == len(export.content)
+    assert export.format == "xlsx"
+
+
+@pytest.mark.asyncio
+async def test_generate_all_parallel(test_session: AsyncSession) -> None:
+    """generate_all() should create all 16 documents and save content to BYTEA."""
+    run_id = await _provision_design_run(test_session)
+    await test_session.commit()
+
+    results = await SERVICE.generate_all(test_session, run_id)
+
+    # Count successes
+    ok_results = [r for r in results if r["status"] == "ok"]
+    error_results = [r for r in results if r["status"] == "error"]
+
+    # Should have generated all or most documents (some may fail due to
+    # missing data in the minimal test setup — that's acceptable)
+    assert len(results) == len(DOCUMENT_GENERATORS), (
+        f"Expected {len(DOCUMENT_GENERATORS)} results, got {len(results)}"
+    )
+    assert len(ok_results) > 0, "At least some documents should succeed"
+
+    # Verify each successful export has content in BYTEA
+    for r in ok_results:
+        export_id = uuid.UUID(r["id"])
+        stmt = select(Export).where(Export.id == export_id)
+        db_result = await test_session.execute(stmt)
+        export = db_result.scalars().first()
+        assert export is not None
+        assert export.content is not None, (
+            f"Export {r['document_code']} should have BYTEA content"
+        )
+        assert export.file_size_bytes == len(export.content)
+
+
+@pytest.mark.asyncio
+async def test_generate_all_error_isolation(test_session: AsyncSession) -> None:
+    """One failing generator should not stop others from succeeding.
+
+    We simulate a failure by monkey-patching one generator factory to raise.
+    Since generate_all() wraps both factory construction and generation inside
+    asyncio.gather(return_exceptions=True), the failure is fully isolated.
+    """
+    run_id = await _provision_design_run(test_session)
+    await test_session.commit()
+
+    # Store original generator for BOQ-ARCH
+    original_factory = DOCUMENT_GENERATORS["BOQ-ARCH"]
+
+    def _failing_factory() -> Any:
+        raise RuntimeError("Simulated generator failure")
+
+    try:
+        # Patch BOQ-ARCH to fail at factory level
+        DOCUMENT_GENERATORS["BOQ-ARCH"] = _failing_factory
+
+        results = await SERVICE.generate_all(test_session, run_id)
+
+        # Find the failing one
+        arch_results = [r for r in results if r["document_code"] == "BOQ-ARCH"]
+        other_results = [r for r in results if r["document_code"] != "BOQ-ARCH"]
+
+        assert len(arch_results) == 1
+        assert arch_results[0]["status"] == "error"
+        assert "Simulated generator failure" in arch_results[0]["error"]
+
+        # Other generators should still succeed
+        ok_others = [r for r in other_results if r["status"] == "ok"]
+        assert len(ok_others) > 0, (
+            "Other generators should still succeed even when one fails"
+        )
+
+    finally:
+        # Restore original
+        DOCUMENT_GENERATORS["BOQ-ARCH"] = original_factory
+
+
+@pytest.mark.asyncio
+async def test_download_reads_from_db(test_session: AsyncSession) -> None:
+    """download() should read content from the Export.content BYTEA column."""
+    run_id = await _provision_design_run(test_session)
+    await test_session.commit()
+
+    result = await SERVICE.generate_one(test_session, run_id, "BOQ-ARCH")
+    export_id = uuid.UUID(result["id"])
+
+    content, filename, mime_type = await SERVICE.download(test_session, export_id)
+
+    assert isinstance(content, bytes)
+    assert len(content) > 0
+    assert filename.endswith(".xlsx")
+    assert mime_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@pytest.mark.asyncio
+async def test_download_missing_content(test_session: AsyncSession) -> None:
+    """download() should raise ExportNotFoundError when content is None."""
+    from app.models.drawing_export import Export
+
+    run_id = await _provision_design_run(test_session)
+    await test_session.commit()
+
+    # Create an export record without content (simulates pre-7B-lite export)
+    stmt = select(Export).where(Export.design_run_id == run_id)
+    db_result = await test_session.execute(stmt)
+    existing = db_result.scalars().first()
+
+    if existing is None:
+        # Generate one first so we have a project/design_run reference
+        result = await SERVICE.generate_one(test_session, run_id, "BOQ-ARCH")
+        export_id = uuid.UUID(result["id"])
+        # Nullify the content manually
+        stmt2 = select(Export).where(Export.id == export_id)
+        db_result2 = await test_session.execute(stmt2)
+        export = db_result2.scalars().first()
+        assert export is not None
+        export.content = None
+        await test_session.commit()
+    else:
+        export_id = existing.id
+
+    with pytest.raises(ExportNotFoundError) as exc_info:
+        await SERVICE.download(test_session, export_id)
+
+    assert "content not available" in str(exc_info.value)

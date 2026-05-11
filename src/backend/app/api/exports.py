@@ -2,8 +2,8 @@
 Export API Routes — /api/v1/design-runs/{id}/exports
 =====================================================
 Endpoints:
-  POST   /design-runs/{id}/exports              — Generate all documents
-  POST   /design-runs/{id}/exports/{doc_code}   — Generate single document
+  POST   /design-runs/{id}/exports              — Generate all documents (background)
+  POST   /design-runs/{id}/exports/{doc_code}   — Generate single document (synchronous)
   GET    /design-runs/{id}/exports              — List all exports
   GET    /exports/{id}/download                 — Download export file
 
@@ -16,19 +16,25 @@ Document codes:
 
 from __future__ import annotations
 
+import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
-from app.core.database import get_db
+from app.core.database import _get_session_factory, get_db
 from app.models.admin import User
+from app.models.run_results import DesignRun
 from app.services.exports import (
+    DOCUMENT_GENERATORS,
     ExportNotFoundError,
     ExportService,
 )
+
+logger = logging.getLogger("scaffold.api.exports")
 
 router = APIRouter(tags=["Exports"])
 
@@ -55,34 +61,73 @@ AVAILABLE_DOCUMENTS: list[dict[str, str]] = [
 ]
 
 
+# ── Background task helper ─────────────────────────────────────────────────
+
+
+async def _generate_all_background(design_run_id: uuid.UUID) -> None:
+    """Background task: generate all exports with its own DB session.
+
+    Uses an independent session factory so the background task does not
+    share or hold onto the request session (session safety).
+    """
+    factory = _get_session_factory()
+    async with factory() as db:
+        try:
+            # generate_all() commits internally; rollback on any unexpected error.
+            await export_service.generate_all(db, design_run_id)
+        except Exception as exc:
+            logger.error("Background export generation failed for run %s: %s", design_run_id, exc)
+            await db.rollback()
+
+
+# ── Endpoints ──────────────────────────────────────────────────────────────
+
+
 @router.post(
     "/design-runs/{design_run_id}/exports",
-    summary="Generate all documents for a design run",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Generate all documents for a design run (background)",
     description=(
-        "Generates ALL document types for the given design run. "
-        "Returns a list of export records with status."
+        "Kicks off background generation of ALL document types. "
+        "Returns 202 Accepted immediately. Poll GET endpoint to check progress."
     ),
 )
 async def generate_all_exports(
     design_run_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> list[dict]:
-    """Generate all documents for a design run."""
-    try:
-        results = await export_service.generate_all(db, design_run_id)
-        return results
-    except ValueError as exc:
+) -> dict:
+    """Generate all documents for a design run in the background.
+
+    Returns 202 Accepted immediately. The actual generation runs as a
+    FastAPI BackgroundTask with its own DB session.
+    """
+    # Verify design run exists first (fast synchronous check)
+    stmt = select(DesignRun).where(DesignRun.id == design_run_id)
+    result = await db.execute(stmt)
+    design_run = result.scalars().first()
+    if design_run is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
+            detail=f"DesignRun {design_run_id} not found",
         )
+
+    # Schedule background generation
+    background_tasks.add_task(_generate_all_background, design_run_id)
+
+    return {
+        "status": "processing",
+        "design_run_id": str(design_run_id),
+        "document_count": len(AVAILABLE_DOCUMENTS),
+        "message": "Generation started. Poll GET endpoint to check progress.",
+    }
 
 
 @router.post(
     "/design-runs/{design_run_id}/exports/{doc_code}",
     summary="Generate a single document",
-    description="Generates a single document type for the given design run.",
+    description="Generates a single document type for the given design run. Runs synchronously.",
 )
 async def generate_single_export(
     design_run_id: uuid.UUID,
@@ -90,7 +135,7 @@ async def generate_single_export(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict:
-    """Generate a single document type."""
+    """Generate a single document type (synchronous)."""
     try:
         result = await export_service.generate_one(db, design_run_id, doc_code)
         return result

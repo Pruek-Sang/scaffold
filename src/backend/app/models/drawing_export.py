@@ -29,6 +29,7 @@ from sqlalchemy import (
     BigInteger,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     func,
@@ -203,6 +204,11 @@ class Export(UUIDMixin, SQLAlchemyBase):
     )
     export_metadata: Mapped[dict[str, Any]] = mapped_column(
         "metadata", JSONB, nullable=False, server_default=func.cast("{}", JSONB)
+    )
+    content: Mapped[Optional[bytes]] = mapped_column(
+        LargeBinary, nullable=True,
+        comment="Export file content stored as BYTEA. "
+                "Migrated from in-memory ExportStorage in Phase 7B-lite.",
     )
     exported_at: Mapped[datetime] = mapped_column(
         server_default=func.now(), nullable=False
