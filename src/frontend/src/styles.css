@@ -389,6 +389,7 @@ a:focus-visible {
   color: var(--text-soft);
   padding: 9px 10px;
   text-align: left;
+  text-decoration: none;
 }
 
 .nav-item span {
@@ -1634,6 +1635,296 @@ p {
   color: var(--text-soft);
 }
 
+.user-chip {
+  display: inline-flex;
+  max-width: 180px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-soft);
+  padding: 7px 9px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.user-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-shell {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  background:
+    linear-gradient(120deg, rgba(216, 162, 58, 0.09), transparent 36%),
+    linear-gradient(180deg, #101318, #050609);
+  padding: 20px;
+}
+
+.auth-card {
+  display: grid;
+  width: min(100%, 440px);
+  gap: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(16, 19, 24, 0.92);
+  box-shadow: var(--shadow);
+  padding: 22px;
+}
+
+.auth-card-compact {
+  justify-items: start;
+}
+
+.auth-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.auth-card h1,
+.auth-card p {
+  margin: 0;
+}
+
+.auth-form {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.auth-form input {
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 0 11px;
+}
+
+.auth-error {
+  border: 1px solid rgba(251, 113, 133, 0.38);
+  border-radius: 8px;
+  background: rgba(251, 113, 133, 0.1);
+  color: var(--red);
+  padding: 9px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.auth-switch {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.auth-switch a {
+  color: var(--gold);
+  font-weight: 800;
+}
+
+.primary-action,
+.quick-action,
+.project-card {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+.primary-action {
+  justify-content: center;
+  min-height: 44px;
+  background: var(--gold-soft);
+  color: var(--gold);
+  font-weight: 900;
+}
+
+.primary-action:disabled {
+  cursor: wait;
+  opacity: 0.62;
+}
+
+.dashboard-grid,
+.project-detail-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.7fr);
+}
+
+.dashboard-hero,
+.project-detail-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dashboard-hero {
+  grid-column: 1 / -1;
+}
+
+.dashboard-hero h2,
+.project-detail-hero h2,
+.catalog-entry-card h2 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.dashboard-hero p,
+.project-detail-hero p,
+.catalog-entry-card p {
+  margin: 6px 0 0;
+  color: var(--text-soft);
+}
+
+.project-card-list {
+  display: grid;
+  gap: 9px;
+}
+
+.project-card {
+  justify-content: space-between;
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 12px;
+}
+
+.project-card span,
+.quick-action span {
+  display: grid;
+  min-width: 0;
+}
+
+.project-card strong,
+.project-card small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-card small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.quick-action-grid {
+  display: grid;
+  gap: 9px;
+}
+
+.quick-action {
+  background: var(--panel-2);
+  color: var(--text-soft);
+  padding: 11px 12px;
+  font-weight: 800;
+}
+
+.quota-meter {
+  display: grid;
+  width: min(100%, 260px);
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  padding: 12px;
+}
+
+.quota-meter span {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.quota-meter strong {
+  font-family: var(--font-mono);
+  font-size: 22px;
+}
+
+.quota-track {
+  overflow: hidden;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--panel-3);
+}
+
+.quota-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--gold), var(--green));
+}
+
+.catalog-layout {
+  display: grid;
+  gap: 14px;
+}
+
+.catalog-toolbar {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.catalog-stats,
+.catalog-entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.catalog-results {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.catalog-entry-card {
+  display: grid;
+  min-height: 170px;
+  align-content: space-between;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--inset);
+  padding: 14px;
+}
+
+.catalog-entry-meta span:not(.status-badge) {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+}
+
+.data-state {
+  display: grid;
+  min-height: 112px;
+  place-items: center;
+}
+
 @media (max-width: 1180px) {
   .topbar {
     grid-template-columns: minmax(210px, 1fr) minmax(180px, 320px);
@@ -1646,7 +1937,9 @@ p {
 
   .command-grid,
   .brief-layout,
-  .canvas-grid-layout {
+  .canvas-grid-layout,
+  .dashboard-grid,
+  .project-detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1735,6 +2028,18 @@ p {
     display: grid;
   }
 
+  .catalog-toolbar,
+  .dashboard-hero,
+  .project-detail-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .catalog-toolbar,
+  .dashboard-hero,
+  .project-detail-hero {
+    display: grid;
+  }
+
   .project-pill {
     width: 100%;
   }
@@ -1782,13 +2087,18 @@ p {
     justify-content: flex-start;
   }
 
+  .user-chip {
+    max-width: 130px;
+  }
+
   .metrics-grid,
   .brief-stat-grid,
   .phase-track,
   .tool-panel,
   .property-panel,
   .tool-links,
-  .validation-summary {
+  .validation-summary,
+  .catalog-results {
     grid-template-columns: minmax(0, 1fr);
   }
 

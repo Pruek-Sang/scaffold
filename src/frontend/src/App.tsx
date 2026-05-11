@@ -12,12 +12,17 @@ import {
   ClipboardCheck,
   Clock3,
   Code2,
+  Database,
   FileCheck2,
   FileText,
+  FolderOpen,
   Hammer,
   History,
   Home,
+  KeyRound,
   Layers3,
+  LayoutDashboard,
+  LogOut,
   MessageSquareText,
   Moon,
   Network,
@@ -30,14 +35,41 @@ import {
   Sun,
   TerminalSquare,
   TriangleAlert,
+  UserCircle,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Link,
+  Navigate,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 
 import {
+  fetchAiQuota,
+  fetchCatalogEntries,
   fetchCommandSurfaceSnapshot,
+  fetchCurrentUser,
+  fetchProject,
+  fetchProjectSurfaceSnapshot,
+  fetchProjects,
+  loginUser,
+  logoutUser,
+  refreshSession,
+  registerUser,
+  type AiQuota,
+  type CatalogEntryRead,
   type CommandSurfaceSnapshot,
+  type CurrentUser,
 } from "./services/scaffoldApi";
+import { useAuthStore } from "./stores/authStore";
 
 type AppPage =
   | "command"
@@ -49,13 +81,15 @@ type AppPage =
   | "documents"
   | "audit";
 
+type ShellPage = AppPage | "dashboard" | "catalog" | "project";
 type ThemeMode = "night" | "day";
 type GateTone = "pass" | "warn" | "block" | "review" | "info";
 type NodeStatus = "done" | "active" | "review" | "queued";
 
 interface NavItem {
-  id: AppPage;
+  id: ShellPage;
   label: string;
+  path: string;
   Icon: LucideIcon;
 }
 
@@ -124,13 +158,15 @@ interface FloorPlan {
 }
 
 const navigation: NavItem[] = [
-  { id: "command", label: "Command Center", Icon: TerminalSquare },
-  { id: "brief", label: "Brief Mode", Icon: MessageSquareText },
-  { id: "canvas", label: "Canvas 2D", Icon: PenTool },
-  { id: "handoff", label: "Handoff", Icon: BookOpen },
-  { id: "validation", label: "Validation", Icon: ClipboardCheck },
-  { id: "documents", label: "Documents", Icon: FileText },
-  { id: "audit", label: "Audit", Icon: History },
+  { id: "dashboard", label: "แดชบอร์ด", path: "/", Icon: LayoutDashboard },
+  { id: "catalog", label: "แค็ตตาล็อก", path: "/catalog", Icon: Database },
+  { id: "command", label: "ศูนย์ควบคุม", path: "/command", Icon: TerminalSquare },
+  { id: "brief", label: "Brief Mode", path: "/brief", Icon: MessageSquareText },
+  { id: "canvas", label: "Canvas 2D", path: "/canvas", Icon: PenTool },
+  { id: "handoff", label: "Handoff", path: "/handoff", Icon: BookOpen },
+  { id: "validation", label: "Validation", path: "/validation", Icon: ClipboardCheck },
+  { id: "documents", label: "Documents", path: "/documents", Icon: FileText },
+  { id: "audit", label: "Audit", path: "/audit", Icon: History },
 ];
 
 const commandMetrics: Metric[] = [
@@ -598,7 +634,92 @@ function getInitialTheme(): ThemeMode {
 }
 
 export default function App() {
-  const [activePage, setActivePage] = useState<AppPage>("command");
+  return (
+    <Routes>
+      <Route path="/login" element={<AuthPage mode="login" />} />
+      <Route path="/register" element={<AuthPage mode="register" />} />
+      <Route element={<RequireAuth />}>
+        <Route path="/" element={<WorkspaceShell />} />
+        <Route path="/catalog" element={<WorkspaceShell />} />
+        <Route path="/projects/:projectId" element={<WorkspaceShell />} />
+        <Route path="/command" element={<WorkspaceShell />} />
+        <Route path="/brief" element={<WorkspaceShell />} />
+        <Route path="/canvas" element={<WorkspaceShell />} />
+        <Route path="/architecture" element={<Navigate to="/canvas" replace />} />
+        <Route path="/handoff" element={<WorkspaceShell />} />
+        <Route path="/validation" element={<WorkspaceShell />} />
+        <Route path="/documents" element={<WorkspaceShell />} />
+        <Route path="/audit" element={<WorkspaceShell />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+function RequireAuth() {
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const setAccessToken = useAuthStore((state) => state.setAccessToken);
+  const setUser = useAuthStore((state) => state.setUser);
+  const clearAuth = useAuthStore((state) => state.clearAuth);
+
+  const refreshQuery = useQuery({
+    enabled: !accessToken,
+    queryFn: refreshSession,
+    queryKey: ["auth", "refresh"],
+  });
+  const meQuery = useQuery({
+    enabled: Boolean(accessToken),
+    queryFn: fetchCurrentUser,
+    queryKey: ["me"],
+  });
+
+  useEffect(() => {
+    if (refreshQuery.data?.access_token) {
+      setAccessToken(refreshQuery.data.access_token);
+    }
+  }, [refreshQuery.data, setAccessToken]);
+
+  useEffect(() => {
+    if (meQuery.data) {
+      setUser(meQuery.data);
+    }
+  }, [meQuery.data, setUser]);
+
+  useEffect(() => {
+    if (meQuery.isError) {
+      clearAuth();
+    }
+  }, [clearAuth, meQuery.isError]);
+
+  if (!accessToken && refreshQuery.isPending) {
+    return <FullPageStatus label="กำลังตรวจ session" />;
+  }
+
+  if (!accessToken && refreshQuery.isError) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (accessToken && meQuery.isPending) {
+    return <FullPageStatus label="กำลังโหลดบัญชี" />;
+  }
+
+  if (accessToken && meQuery.isError) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <WorkspaceShell />;
+}
+
+function WorkspaceShell() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((state) => state.user);
+  const clearAuth = useAuthStore((state) => state.clearAuth);
+  const activePage = useMemo(
+    () => getActivePage(location.pathname),
+    [location.pathname],
+  );
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const sidebarHideTimer = useRef<number | undefined>(undefined);
@@ -642,12 +763,23 @@ export default function App() {
     window.history.replaceState(null, "", url);
   };
 
+  const logoutMutation = useMutation({
+    mutationFn: logoutUser,
+    onSettled: () => {
+      clearAuth();
+      queryClient.clear();
+      navigate("/login", { replace: true });
+    },
+  });
+
   return (
     <div className="app-shell" data-theme={theme}>
       <TopBar
         activeLabel={activeNav.label}
         theme={theme}
         onThemeChange={handleThemeChange}
+        onLogout={() => logoutMutation.mutate()}
+        user={user}
       />
       <div
         className="workspace-shell"
@@ -666,7 +798,6 @@ export default function App() {
           activePage={activePage}
           onMouseEnter={openSidebar}
           onMouseLeave={scheduleSidebarClose}
-          onNavigate={setActivePage}
         />
         <main className="main-surface" aria-labelledby="page-title">
           <PageHeader activePage={activePage} />
@@ -677,13 +808,29 @@ export default function App() {
   );
 }
 
+function FullPageStatus({ label }: { label: string }) {
+  return (
+    <div className="auth-shell">
+      <div className="auth-card auth-card-compact">
+        <div className="brand-mark">SC</div>
+        <p className="eyebrow">SCAFFOLD</p>
+        <h1>{label}</h1>
+      </div>
+    </div>
+  );
+}
+
 function TopBar({
   activeLabel,
+  user,
   theme,
+  onLogout,
   onThemeChange,
 }: {
   activeLabel: string;
+  user: CurrentUser | null;
   theme: ThemeMode;
+  onLogout: () => void;
   onThemeChange: (theme: ThemeMode) => void;
 }) {
   return (
@@ -733,9 +880,21 @@ function TopBar({
         >
           <Bell aria-hidden="true" size={16} />
         </button>
+        <div className="user-chip" aria-label="Current user">
+          <UserCircle aria-hidden="true" size={16} />
+          <span>{user?.display_name ?? "กำลังโหลด"}</span>
+        </div>
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="ออกจากระบบ"
+          onClick={onLogout}
+        >
+          <LogOut aria-hidden="true" size={16} />
+        </button>
         <div className="save-state">
           <Check aria-hidden="true" size={14} />
-          Static mock
+          API ready
         </div>
       </div>
     </header>
@@ -746,12 +905,10 @@ function Sidebar({
   activePage,
   onMouseEnter,
   onMouseLeave,
-  onNavigate,
 }: {
-  activePage: AppPage;
+  activePage: ShellPage;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
-  onNavigate: (page: AppPage) => void;
 }) {
   return (
     <aside
@@ -768,19 +925,19 @@ function Sidebar({
       <nav className="sidebar-nav">
         {navigation.map((item) => {
           const Icon = item.Icon;
-          const isActive = item.id === activePage;
+          const isActive =
+            item.id === activePage || (activePage === "project" && item.id === "dashboard");
 
           return (
-            <button
+            <NavLink
               key={item.id}
-              type="button"
+              to={item.path}
               className={isActive ? "nav-item active" : "nav-item"}
               aria-current={isActive ? "page" : undefined}
-              onClick={() => onNavigate(item.id)}
             >
               <Icon aria-hidden="true" size={17} />
               <span>{item.label}</span>
-            </button>
+            </NavLink>
           );
         })}
       </nav>
@@ -788,11 +945,26 @@ function Sidebar({
   );
 }
 
-function PageHeader({ activePage }: { activePage: AppPage }) {
+function PageHeader({ activePage }: { activePage: ShellPage }) {
   const copy: Record<
-    AppPage,
+    ShellPage,
     { eyebrow: string; title: string; body: string }
   > = {
+    dashboard: {
+      eyebrow: "Dashboard",
+      title: "ภาพรวมโปรเจกต์และ session",
+      body: "ศูนย์เริ่มงานสำหรับดูโปรเจกต์ล่าสุด quota การใช้ AI และทางลัดไปยังรายละเอียดโปรเจกต์",
+    },
+    catalog: {
+      eyebrow: "Type Catalog",
+      title: "ค้นหา type, material, fixture",
+      body: "แค็ตตาล็อก BIM จาก backend พร้อมค้นหาเร็วฝั่ง frontend สำหรับงานเลือกชนิดวัตถุและวัสดุ",
+    },
+    project: {
+      eyebrow: "Project detail",
+      title: "รายละเอียดโปรเจกต์และพื้นผิวงาน",
+      body: "รวมสถานะโปรเจกต์ validation, documents, review queue และทางลัดไปหน้าม็อกเดิมที่เกี่ยวข้อง",
+    },
     audit: {
       eyebrow: "Audit trail",
       title: "Versioned project history",
@@ -810,8 +982,8 @@ function PageHeader({ activePage }: { activePage: AppPage }) {
     },
     command: {
       eyebrow: "Command Center",
-      title: "Current project overview",
-      body: "Operational control room for phase state, quality gates, blockers, recent changes, and next actions.",
+      title: "ศูนย์ควบคุมสถานะงาน",
+      body: "Operational control room สำหรับ phase state, quality gates, blockers, recent changes และ next actions",
     },
     documents: {
       eyebrow: "Documents",
@@ -850,25 +1022,442 @@ function PageHeader({ activePage }: { activePage: AppPage }) {
   );
 }
 
-function PageContent({ activePage }: { activePage: AppPage }) {
+function PageContent({ activePage }: { activePage: ShellPage }) {
   switch (activePage) {
     case "audit":
       return <AuditPage />;
     case "brief":
       return <BriefPage />;
+    case "catalog":
+      return <CatalogPage />;
     case "canvas":
       return <CanvasPage />;
     case "command":
       return <CommandCenterPage />;
+    case "dashboard":
+      return <DashboardPage />;
     case "documents":
       return <DocumentsPage />;
     case "handoff":
       return <HandoffPage />;
+    case "project":
+      return <ProjectDetailPage />;
     case "validation":
       return <ValidationPage />;
     case "workflow":
       return <WorkflowPage />;
   }
+}
+
+function AuthPage({ mode }: { mode: "login" | "register" }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const setAccessToken = useAuthStore((state) => state.setAccessToken);
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+
+  const authMutation = useMutation({
+    mutationFn: async () => {
+      if (mode === "register") {
+        await registerUser({
+          display_name: displayName,
+          email,
+          password,
+        });
+      }
+      return loginUser({
+        email,
+        password,
+        totp_code: totpCode || undefined,
+      });
+    },
+    onSuccess: async (response) => {
+      setAccessToken(response.access_token);
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+      navigate("/", { replace: true });
+    },
+  });
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    authMutation.mutate();
+  };
+
+  return (
+    <div className="auth-shell">
+      <section className="auth-card" aria-labelledby="auth-title">
+        <div className="auth-brand-row">
+          <div className="brand-mark">SC</div>
+          <div>
+            <p className="eyebrow">SCAFFOLD</p>
+            <h1 id="auth-title">
+              {mode === "login" ? "เข้าสู่ระบบ workspace" : "สร้างบัญชี workspace"}
+            </h1>
+          </div>
+        </div>
+        <form className="auth-form" onSubmit={handleSubmit}>
+          {mode === "register" ? (
+            <label>
+              ชื่อที่แสดง
+              <input
+                autoComplete="name"
+                minLength={1}
+                onChange={(event) => setDisplayName(event.target.value)}
+                required
+                value={displayName}
+              />
+            </label>
+          ) : null}
+          <label>
+            อีเมล
+            <input
+              autoComplete="email"
+              onChange={(event) => setEmail(event.target.value)}
+              required
+              type="email"
+              value={email}
+            />
+          </label>
+          <label>
+            รหัสผ่าน
+            <input
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              minLength={8}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+              type="password"
+              value={password}
+            />
+          </label>
+          {mode === "login" ? (
+            <label>
+              TOTP ถ้ามี
+              <input
+                inputMode="numeric"
+                maxLength={6}
+                onChange={(event) => setTotpCode(event.target.value)}
+                pattern="[0-9]{6}"
+                value={totpCode}
+              />
+            </label>
+          ) : null}
+          {authMutation.isError ? (
+            <p className="auth-error" role="alert">
+              {authMutation.error instanceof Error
+                ? authMutation.error.message
+                : "เข้าสู่ระบบไม่สำเร็จ"}
+            </p>
+          ) : null}
+          <button className="primary-action" disabled={authMutation.isPending} type="submit">
+            <KeyRound aria-hidden="true" size={17} />
+            {authMutation.isPending
+              ? "กำลังตรวจสอบ"
+              : mode === "login"
+                ? "เข้าสู่ระบบ"
+                : "สร้างบัญชีและเข้าใช้งาน"}
+          </button>
+        </form>
+        <p className="auth-switch">
+          {mode === "login" ? "ยังไม่มีบัญชี?" : "มีบัญชีแล้ว?"}{" "}
+          <Link to={mode === "login" ? "/register" : "/login"}>
+            {mode === "login" ? "สร้างบัญชี" : "เข้าสู่ระบบ"}
+          </Link>
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function DashboardPage() {
+  const user = useAuthStore((state) => state.user);
+  const projectsQuery = useQuery({
+    queryFn: ({ signal }) => fetchProjects(signal),
+    queryKey: ["projects"],
+  });
+  const quotaQuery = useQuery({
+    queryFn: ({ signal }) => fetchAiQuota(signal),
+    queryKey: ["ai", "quota"],
+  });
+
+  const projects = projectsQuery.data?.items ?? [];
+  const quota = quotaQuery.data;
+
+  return (
+    <div className="dashboard-grid">
+      <section className="panel dashboard-hero">
+        <div>
+          <p className="eyebrow">Session</p>
+          <h2>{user?.display_name ?? "SCAFFOLD user"}</h2>
+          <p>
+            Role: {user?.roles.join(", ") || "กำลังโหลด"} / วันที่{" "}
+            {formatDate(new Date().toISOString())}
+          </p>
+        </div>
+        <AiQuotaMeter quota={quota} />
+      </section>
+
+      <section className="panel project-list-panel">
+        <div className="panel-heading">
+          <h2>โปรเจกต์ล่าสุด</h2>
+          <span className="panel-note">{projectsQuery.isLoading ? "Loading" : `${projects.length} รายการ`}</span>
+        </div>
+        {projectsQuery.isError ? (
+          <DataState label="โหลดโปรเจกต์ไม่สำเร็จ" tone="warn" />
+        ) : projects.length === 0 ? (
+          <DataState label="ยังไม่มีโปรเจกต์ใน backend" tone="info" />
+        ) : (
+          <div className="project-card-list">
+            {projects.map((project) => (
+              <Link className="project-card" key={project.id} to={`/projects/${project.id}`}>
+                <FolderOpen aria-hidden="true" size={18} />
+                <span>
+                  <strong>{project.name}</strong>
+                  <small>
+                    {project.code} / {project.status} / {formatDate(project.updated_at)}
+                  </small>
+                </span>
+                <ChevronRight aria-hidden="true" size={16} />
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>ทางลัด workspace</h2>
+          <span className="panel-note">Protected routes</span>
+        </div>
+        <div className="quick-action-grid">
+          <Link className="quick-action" to="/catalog">
+            <Database aria-hidden="true" size={18} />
+            <span>เปิด Type Catalog</span>
+          </Link>
+          <Link className="quick-action" to="/brief">
+            <MessageSquareText aria-hidden="true" size={18} />
+            <span>Brief Mode</span>
+          </Link>
+          <Link className="quick-action" to="/validation">
+            <ClipboardCheck aria-hidden="true" size={18} />
+            <span>Validation</span>
+          </Link>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function CatalogPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get("q") ?? "";
+  const catalogQuery = useQuery({
+    queryFn: ({ signal }) => fetchCatalogEntries(signal),
+    queryKey: ["catalog"],
+  });
+  const catalogEntries = catalogQuery.data?.items;
+  const filteredEntries = useMemo(() => {
+    const entries = catalogEntries ?? [];
+    const needle = query.trim().toLowerCase();
+    if (!needle) {
+      return entries;
+    }
+    return entries.filter((entry) =>
+      [entry.name, entry.code, entry.kind, entry.discipline, entry.description ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [catalogEntries, query]);
+
+  const handleSearch = (value: string) => {
+    if (!value) {
+      setSearchParams({});
+      return;
+    }
+    setSearchParams({ q: value });
+  };
+
+  return (
+    <div className="catalog-layout">
+      <section className="panel catalog-toolbar">
+        <label className="docs-search">
+          <Search aria-hidden="true" size={15} />
+          <span className="sr-only">ค้นหา catalog</span>
+          <input
+            onChange={(event) => handleSearch(event.target.value)}
+            placeholder="ค้นหา เช่น ปูน, wall, fixture"
+            type="search"
+            value={query}
+          />
+        </label>
+        <div className="catalog-stats">
+          <StatusBadge tone="info" label={`${filteredEntries.length} results`} />
+          <StatusBadge tone="pass" label="API catalog" />
+        </div>
+      </section>
+      {catalogQuery.isError ? (
+        <DataState label="โหลด Type Catalog ไม่สำเร็จ" tone="warn" />
+      ) : catalogQuery.isLoading ? (
+        <DataState label="กำลังโหลด Type Catalog" tone="info" />
+      ) : (
+        <section className="catalog-results" aria-live="polite">
+          {filteredEntries.map((entry) => (
+            <CatalogEntryCard entry={entry} key={entry.id} />
+          ))}
+          {filteredEntries.length === 0 ? (
+            <DataState label="ไม่พบรายการที่ตรงกับคำค้น" tone="info" />
+          ) : null}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ProjectDetailPage() {
+  const { projectId = "" } = useParams();
+  const projectQuery = useQuery({
+    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => fetchProject(projectId, signal),
+    queryKey: ["project", projectId],
+  });
+  const surfaceQuery = useQuery({
+    enabled: Boolean(projectQuery.data),
+    queryFn: ({ signal }) => fetchProjectSurfaceSnapshot(projectQuery.data!, signal),
+    queryKey: ["project-surface", projectId],
+  });
+
+  if (projectQuery.isLoading) {
+    return <DataState label="กำลังโหลดโปรเจกต์" tone="info" />;
+  }
+
+  if (projectQuery.isError || !projectQuery.data) {
+    return <DataState label="ไม่พบโปรเจกต์นี้" tone="warn" />;
+  }
+
+  const project = projectQuery.data;
+  const surface = surfaceQuery.data;
+
+  return (
+    <div className="project-detail-grid">
+      <section className="panel project-detail-hero">
+        <div>
+          <p className="eyebrow">{project.code}</p>
+          <h2>{project.name}</h2>
+          <p>
+            Status: {project.status} / Updated {formatDate(project.updated_at)}
+          </p>
+        </div>
+        <StatusBadge tone="pass" label="Backend project" />
+      </section>
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Surface summary</h2>
+          <span className="panel-note">{surfaceQuery.isLoading ? "Loading" : "Live"}</span>
+        </div>
+        <div className="metrics-grid">
+          <MetricCard
+            metric={{
+              detail: "Brief/review threads",
+              label: "Conversations",
+              tone: "info",
+              value: String(surface?.conversationCount ?? 0),
+            }}
+          />
+          <MetricCard
+            metric={{
+              detail: "Open validation rows",
+              label: "Validation",
+              tone: (surface?.validationIssueCount ?? 0) > 0 ? "warn" : "pass",
+              value: String(surface?.validationIssueCount ?? 0),
+            }}
+          />
+          <MetricCard
+            metric={{
+              detail: "Generated export records",
+              label: "Exports",
+              tone: "pass",
+              value: String(surface?.exportCount ?? 0),
+            }}
+          />
+          <MetricCard
+            metric={{
+              detail: "Review queue",
+              label: "Tasks",
+              tone: (surface?.reviewTaskCount ?? 0) > 0 ? "review" : "pass",
+              value: String(surface?.reviewTaskCount ?? 0),
+            }}
+          />
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>ไปทำงานต่อ</h2>
+          <span className="panel-note">Static surfaces kept</span>
+        </div>
+        <div className="quick-action-grid">
+          <Link className="quick-action" to="/canvas">
+            <PenTool aria-hidden="true" size={18} />
+            <span>Canvas 2D</span>
+          </Link>
+          <Link className="quick-action" to="/documents">
+            <FileText aria-hidden="true" size={18} />
+            <span>Documents</span>
+          </Link>
+          <Link className="quick-action" to="/audit">
+            <History aria-hidden="true" size={18} />
+            <span>Audit</span>
+          </Link>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function AiQuotaMeter({ quota }: { quota: AiQuota | undefined }) {
+  const used = quota?.used_count ?? 0;
+  const limit = quota?.quota_limit ?? 0;
+  const percent = limit > 0 ? Math.min((used / limit) * 100, 100) : 0;
+
+  return (
+    <div className="quota-meter" aria-label="AI quota">
+      <span>
+        AI quota / {quota?.role_name ?? "role"} / {quota ? formatDate(quota.quota_date) : "loading"}
+      </span>
+      <strong>
+        {used}/{limit}
+      </strong>
+      <div className="quota-track">
+        <span style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function CatalogEntryCard({ entry }: { entry: CatalogEntryRead }) {
+  return (
+    <article className="catalog-entry-card">
+      <div>
+        <p className="eyebrow">{entry.discipline}</p>
+        <h2>{entry.name}</h2>
+        <p>{entry.description ?? "ไม่มีคำอธิบาย"}</p>
+      </div>
+      <div className="catalog-entry-meta">
+        <StatusBadge tone={entry.is_active ? "pass" : "warn"} label={entry.kind} />
+        <span>{entry.code}</span>
+        <span>{entry.unit}</span>
+      </div>
+    </article>
+  );
+}
+
+function DataState({ label, tone }: { label: string; tone: GateTone }) {
+  return (
+    <section className={`panel data-state tone-${tone}`} role="status">
+      <StatusBadge tone={tone} label={label} />
+    </section>
+  );
 }
 
 function CommandCenterPage() {
@@ -1543,6 +2132,51 @@ function artifactTone(state: string): GateTone {
     return "warn";
   }
   return "info";
+}
+
+function getActivePage(pathname: string): ShellPage {
+  if (pathname === "/" || pathname === "") {
+    return "dashboard";
+  }
+  if (pathname.startsWith("/catalog")) {
+    return "catalog";
+  }
+  if (pathname.startsWith("/projects/")) {
+    return "project";
+  }
+  if (pathname.startsWith("/brief")) {
+    return "brief";
+  }
+  if (pathname.startsWith("/canvas") || pathname.startsWith("/architecture")) {
+    return "canvas";
+  }
+  if (pathname.startsWith("/handoff")) {
+    return "handoff";
+  }
+  if (pathname.startsWith("/validation")) {
+    return "validation";
+  }
+  if (pathname.startsWith("/documents")) {
+    return "documents";
+  }
+  if (pathname.startsWith("/audit")) {
+    return "audit";
+  }
+  if (pathname.startsWith("/workflow")) {
+    return "workflow";
+  }
+  return "command";
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "-";
+  }
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const year = String(date.getFullYear());
+  return `${day}/${month}/${year}`;
 }
 
 function slugify(value: string): string {
