@@ -124,14 +124,22 @@ async def init_db() -> AsyncGenerator[None, None]:
 
     Intended to be called from the FastAPI lifespan context manager.
     Currently only initialises the engine; Alembic handles migrations.
+    Connectivity failures are tolerated so the app can still start
+    (e.g. during Cloud Run cold-start before Neon wakes up).
     """
     logger.info("Database initialising …")
     engine = get_engine()
     # Verify connectivity with a lightweight round-trip
     from sqlalchemy import text
-    async with engine.connect() as conn:
-        await conn.execute(text("SELECT 1"))
-    logger.info("Database connectivity verified (SELECT 1 OK)")
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        logger.info("Database connectivity verified (SELECT 1 OK)")
+    except Exception as exc:
+        logger.warning(
+            "Database connectivity check failed (app will retry on first query): %s",
+            exc,
+        )
     yield
 
 
