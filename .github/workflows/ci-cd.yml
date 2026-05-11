@@ -492,6 +492,9 @@ jobs:
             --region="${REGION}" \
             --platform=managed \
             --allow-unauthenticated \
+            --cpu=1 \
+            --memory=512Mi \
+            --no-cpu-throttling \
             --set-env-vars="ENVIRONMENT=${ENV}" \
             --set-env-vars="JWT_ALGORITHM=HS256" \
             --set-env-vars="DATABASE_SSL=true" \
