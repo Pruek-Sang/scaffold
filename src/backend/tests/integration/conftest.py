@@ -269,6 +269,7 @@ async def auth_user(
                 proj_result = await session.execute(proj_stmt)
                 for proj in proj_result.scalars().all():
                     await session.delete(proj)
+                await session.flush()  # Ensure project deletes are flushed before user delete
 
                 stmt = select(User).where(User.id == user_id)
                 result = await session.execute(stmt)

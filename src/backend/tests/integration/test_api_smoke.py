@@ -262,14 +262,14 @@ class TestAPISmoke:
 
         # Get
         get_resp = await async_client.get(
-            f"/api/v1/floors/{floor_id}",
+            f"/api/v1/projects/{proj_id}/floors/{floor_id}",
             headers=self._auth_headers,
         )
         assert get_resp.status_code == 200
 
         # Update
         patch_resp = await async_client.patch(
-            f"/api/v1/floors/{floor_id}",
+            f"/api/v1/projects/{proj_id}/floors/{floor_id}",
             json={"name": "Floor 1 Updated"},
             headers=self._auth_headers,
         )
@@ -278,7 +278,7 @@ class TestAPISmoke:
     # ── Rooms ───────────────────────────────────────────────────────
 
     async def test_rooms_crud(self, async_client: AsyncClient) -> None:
-        """CRUD on /api/v1/projects/{id}/floors/{id}/rooms."""
+        """CRUD on /api/v1/projects/{id}/rooms."""
         proj = await _create_project(async_client, self._auth_headers)
         proj_id = proj["id"]
 
@@ -301,7 +301,7 @@ class TestAPISmoke:
             "length_m": 6.0,
         }
         create_resp = await async_client.post(
-            f"/api/v1/floors/{floor_id}/rooms",
+            f"/api/v1/projects/{proj_id}/rooms",
             json=room_payload,
             headers=self._auth_headers,
         )
@@ -310,21 +310,21 @@ class TestAPISmoke:
 
         # List
         list_resp = await async_client.get(
-            f"/api/v1/floors/{floor_id}/rooms",
+            f"/api/v1/projects/{proj_id}/rooms",
             headers=self._auth_headers,
         )
         assert list_resp.status_code == 200
 
         # Get
         get_resp = await async_client.get(
-            f"/api/v1/rooms/{room_id}",
+            f"/api/v1/projects/{proj_id}/rooms/{room_id}",
             headers=self._auth_headers,
         )
         assert get_resp.status_code == 200
 
         # Update
         patch_resp = await async_client.patch(
-            f"/api/v1/rooms/{room_id}",
+            f"/api/v1/projects/{proj_id}/rooms/{room_id}",
             json={"name": "Master Bedroom"},
             headers=self._auth_headers,
         )
@@ -346,7 +346,7 @@ class TestAPISmoke:
         floor_id = floor_resp.json()["id"]
 
         room_resp = await async_client.post(
-            f"/api/v1/floors/{floor_id}/rooms",
+            f"/api/v1/projects/{proj_id}/rooms",
             json={"floor_id": floor_id, "room_code": "RA-01", "name": "Room A", "room_type": "bedroom", "width_m": 4.0, "length_m": 5.0},
             headers=self._auth_headers,
         )
@@ -374,14 +374,14 @@ class TestAPISmoke:
 
         # Get
         get_resp = await async_client.get(
-            f"/api/v1/elements/{element_id}",
+            f"/api/v1/rooms/{room_id}/elements/{element_id}",
             headers=self._auth_headers,
         )
         assert get_resp.status_code == 200
 
         # Update
         patch_resp = await async_client.patch(
-            f"/api/v1/elements/{element_id}",
+            f"/api/v1/rooms/{room_id}/elements/{element_id}",
             json={"quantity": 6},
             headers=self._auth_headers,
         )
@@ -414,14 +414,14 @@ class TestAPISmoke:
 
         # Get
         get_resp = await async_client.get(
-            f"/api/v1/specs/{spec_id}",
+            f"/api/v1/projects/{proj_id}/specs/{spec_id}",
             headers=self._auth_headers,
         )
         assert get_resp.status_code == 200
 
         # Update
         patch_resp = await async_client.patch(
-            f"/api/v1/specs/{spec_id}",
+            f"/api/v1/projects/{proj_id}/specs/{spec_id}",
             json={"status": "approved"},
             headers=self._auth_headers,
         )
