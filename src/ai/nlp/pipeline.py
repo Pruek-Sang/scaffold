@@ -30,12 +30,10 @@ remain unresolved after all tiers.
 
 from __future__ import annotations
 
-import copy
 from typing import Any
 
 from src.ai.rag.brief_contract import (
     BriefMappingResult,
-    CRITICAL_FIELDS,
     map_brief_text,
     _follow_up_questions,
 )

@@ -121,7 +121,7 @@ class ConversationState:
             A frozen ``BriefMappingResult`` representing the accumulated
             state. Follow-up questions are generated from unresolved fields.
         """
-        from src.ai.rag.brief_contract import _follow_up_questions, _unresolved_fields
+        from src.ai.rag.brief_contract import _follow_up_questions
 
         return BriefMappingResult(
             mode="brief",
@@ -148,7 +148,7 @@ class ConversationState:
                 return False
         return True
 
-    def propose_correction(self, new_mapping: dict[str, Any], source_text: str) -> dict[str, Any] | None:
+    def propose_correction(self, new_mapping: dict[str, Any], source_text: str) -> str | None:
         """Detect if a new turn changes an existing field and propose a correction.
 
         Compares the new mapping against the current ``merged_mapping``.

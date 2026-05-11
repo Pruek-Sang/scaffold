@@ -6,7 +6,7 @@ import hashlib
 import math
 import os
 from abc import ABC, abstractmethod
-from typing import Iterable, Literal
+from typing import Any, Iterable, Literal
 
 
 EmbeddingTask = Literal["document", "query"]
@@ -101,5 +101,5 @@ def vector_literal(vector: Iterable[float]) -> str:
 
 
 def _values_from_embedding(item: object) -> list[float]:
-    values = getattr(item, "values", item)
-    return [float(value) for value in values]
+    values: Any = getattr(item, "values", item)
+    return [float(value) for value in values]  # type: ignore[arg-type]

@@ -173,7 +173,7 @@ class RagService:
                     [chunk.content for chunk in document_chunks],
                     task="document",
                 )
-                embeddings = vectors
+                embeddings = vectors  # type: ignore[assignment]
             for chunk, embedding in zip(document_chunks, embeddings):
                 chunk_id = await self._insert_chunk(source_id, chunk)
                 if embedding is not None and provider is not None:
