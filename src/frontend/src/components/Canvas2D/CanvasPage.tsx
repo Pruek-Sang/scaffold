@@ -1,7 +1,16 @@
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { CanvasDataDTO, FloorLayoutDTO, RoomLayoutDTO, DisciplineFilter } from "./types";
-import { apiRequest, fetchCanvasData, type ProjectRead } from "../../services/scaffoldApi";
+import type {
+  CanvasDataDTO,
+  FloorLayoutDTO,
+  RoomLayoutDTO,
+  DisciplineFilter,
+} from "./types";
+import {
+  apiRequest,
+  fetchCanvasData,
+  type ProjectRead,
+} from "../../services/scaffoldApi";
 import CanvasViewport from "./CanvasViewport";
 import FloorTabBar from "./FloorTabBar";
 import DisciplineFilterControl from "./DisciplineFilter";
@@ -16,12 +25,15 @@ import PropertyPanel from "./PropertyPanel";
 export default function CanvasPage() {
   const [activeFloorIndex, setActiveFloorIndex] = useState(0);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
-  const [disciplineFilter, setDisciplineFilter] = useState<DisciplineFilter>("all");
+  const [disciplineFilter, setDisciplineFilter] =
+    useState<DisciplineFilter>("all");
 
   // Fetch canvas data — first, get a project using scaffoldApi auth handling
   const projectsQuery = useQuery({
     queryFn: ({ signal }) =>
-      apiRequest<{ items: ProjectRead[] }>("/api/v1/projects?limit=1", { signal }),
+      apiRequest<{ items: ProjectRead[] }>("/api/v1/projects?limit=1", {
+        signal,
+      }),
     queryKey: ["projects", "minimal"],
   });
 
@@ -37,8 +49,7 @@ export default function CanvasPage() {
 
   const canvasData: CanvasDataDTO | null = canvasQuery.data ?? null;
   const floors: FloorLayoutDTO[] = canvasData?.floors ?? [];
-  const activeFloor: FloorLayoutDTO | null =
-    floors[activeFloorIndex] ?? null;
+  const activeFloor: FloorLayoutDTO | null = floors[activeFloorIndex] ?? null;
 
   // Find selected room
   const selectedRoom: RoomLayoutDTO | null =
@@ -84,7 +95,13 @@ export default function CanvasPage() {
         )}
 
         <div style={{ marginTop: "16px" }}>
-          <h2 style={{ fontSize: "11px", margin: "0 0 8px 0", color: "var(--muted, #8b95a3)" }}>
+          <h2
+            style={{
+              fontSize: "11px",
+              margin: "0 0 8px 0",
+              color: "var(--muted, #8b95a3)",
+            }}
+          >
             Discipline Layers
           </h2>
           <DisciplineFilterControl
@@ -94,20 +111,42 @@ export default function CanvasPage() {
         </div>
 
         <div style={{ marginTop: "16px" }}>
-          <h2 style={{ fontSize: "11px", margin: "0 0 8px 0", color: "var(--muted, #8b95a3)" }}>
+          <h2
+            style={{
+              fontSize: "11px",
+              margin: "0 0 8px 0",
+              color: "var(--muted, #8b95a3)",
+            }}
+          >
             Project
           </h2>
-          <p style={{ fontSize: "11px", color: "var(--text-soft, #c5ccd6)", margin: 0 }}>
+          <p
+            style={{
+              fontSize: "11px",
+              color: "var(--text-soft, #c5ccd6)",
+              margin: 0,
+            }}
+          >
             {canvasData?.project_name ?? "Loading..."}
           </p>
-          <p style={{ fontSize: "10px", color: "var(--muted, #8b95a3)", margin: "4px 0 0" }}>
+          <p
+            style={{
+              fontSize: "10px",
+              color: "var(--muted, #8b95a3)",
+              margin: "4px 0 0",
+            }}
+          >
             Spec v{canvasData?.spec_version ?? "-"}
           </p>
         </div>
       </section>
 
       {/* Main canvas area */}
-      <section className="panel canvas-panel" aria-label="2D model canvas" style={{ padding: "10px" }}>
+      <section
+        className="panel canvas-panel"
+        aria-label="2D model canvas"
+        style={{ padding: "10px" }}
+      >
         {/* Floor tabs */}
         {floors.length > 0 && (
           <FloorTabBar
@@ -135,10 +174,7 @@ export default function CanvasPage() {
       </section>
 
       {/* Property panel */}
-      <PropertyPanel
-        selectedRoom={selectedRoom}
-        floor={activeFloor}
-      />
+      <PropertyPanel selectedRoom={selectedRoom} floor={activeFloor} />
     </div>
   );
 }

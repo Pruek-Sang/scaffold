@@ -35,11 +35,7 @@ export default function ScaleBar({ x, y }: { x: number; y: number }) {
         strokeWidth={2}
       />
       {/* Tick marks */}
-      <Line
-        points={[0, -4, 0, 4]}
-        stroke="#94A3B8"
-        strokeWidth={2}
-      />
+      <Line points={[0, -4, 0, 4]} stroke="#94A3B8" strokeWidth={2} />
       <Line
         points={[scaleLengthPx, -4, scaleLengthPx, 4]}
         stroke="#94A3B8"

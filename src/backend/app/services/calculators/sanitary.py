@@ -261,7 +261,7 @@ def hazen_williamns_head_loss(
     # Convert diameter to m
     d_m = pipe_diameter_mm / 1000.0
 
-    hf = (
+    hf: float = (
         10.67
         * length_m
         * (q_m3_s ** 1.852)

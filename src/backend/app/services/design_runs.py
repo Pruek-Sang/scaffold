@@ -156,7 +156,7 @@ async def execute_design_run(
         rooms = rooms_result.scalars().all()
 
         # ── 4. Build HouseSpec dict ──────────────────────────────────────
-        house_spec = _build_house_spec(spec.spec_json, rooms)
+        house_spec = _build_house_spec(spec.spec_json, list(rooms))
 
         # Store input_snapshot
         run.input_snapshot = house_spec

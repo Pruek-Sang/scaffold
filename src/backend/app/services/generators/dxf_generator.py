@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import io
 import logging
+import uuid
 from typing import Any
 
 import ezdxf
@@ -110,7 +111,7 @@ class DXFGenerator(BaseGenerator):
 
             floor_layout = generate_layout(
                 rooms=floor_rooms,
-                floor_id=fid,
+                floor_id=uuid.UUID(fid) if fid else uuid.uuid4(),
                 floor_name=floor_name,
                 floor_number=floor_number,
             )
@@ -121,22 +122,20 @@ class DXFGenerator(BaseGenerator):
             total_h = floor_layout.total_length * SCALE_FACTOR
 
             for gx in range(0, int(total_w) + int(grid_step), int(grid_step)):
-                p1 = (gx, 0)
-                p2 = (gx, total_h)
+                p1: tuple[float, float] = (float(gx), 0.0)
+                p2: tuple[float, float] = (float(gx), total_h)
                 msp.add_line(p1, p2, dxfattribs={"layer": "X-GRID"})
 
             for gy in range(0, int(total_h) + int(grid_step), int(grid_step)):
-                p1 = (0, gy)
-                p2 = (total_w, gy)
-                msp.add_line(p1, p2, dxfattribs={"layer": "X-GRID"})
+                msp.add_line((0.0, float(gy)), (total_w, float(gy)), dxfattribs={"layer": "X-GRID"})
 
             # ── Draw rooms ──────────────────────────────────────────────
-            for room in floor_layout.rooms:
+            for layout_room in floor_layout.rooms:
                 object_counter += 1
-                rx = room.x * SCALE_FACTOR
-                ry = room.y * SCALE_FACTOR
-                rw = room.width * SCALE_FACTOR
-                rh = room.length * SCALE_FACTOR
+                rx = layout_room.x * SCALE_FACTOR
+                ry = layout_room.y * SCALE_FACTOR
+                rw = layout_room.width * SCALE_FACTOR
+                rh = layout_room.length * SCALE_FACTOR
 
                 # Room outline as closed polyline (A-WALL layer)
                 points = [
@@ -153,11 +152,11 @@ class DXFGenerator(BaseGenerator):
                 # XDATA tagging
                 polyline.set_xdata(
                     "SCAFFOLD",
-                    [(1005, str(object_counter)), (1000, room.name), (1000, room.room_type)],
+                    [(1005, str(object_counter)), (1000, layout_room.name), (1000, layout_room.room_type)],
                 )
 
                 # Room label (A-ROOM-TEXT layer)
-                text_content = f"{room.name}\n{room.area_m2:.1f} m²"
+                text_content = f"{layout_room.name}\n{layout_room.area_m2:.1f} m²"
                 text = msp.add_text(
                     text_content,
                     dxfattribs={
@@ -171,7 +170,7 @@ class DXFGenerator(BaseGenerator):
                 )
                 text.set_xdata(
                     "SCAFFOLD",
-                    [(1005, str(object_counter)), (1000, room.name), (1000, "LABEL")],
+                    [(1005, str(object_counter)), (1000, layout_room.name), (1000, "LABEL")],
                 )
 
                 # ── Dimension lines (A-DIMS layer) ──────────────────────
@@ -193,7 +192,7 @@ class DXFGenerator(BaseGenerator):
                     dxfattribs={"layer": "A-DIMS"},
                 )
                 dim_text_w = msp.add_text(
-                    f"{room.width:.2f}m",
+                    f"{layout_room.width:.2f}m",
                     dxfattribs={"layer": "A-DIMS", "height": 180},
                 )
                 dim_text_w.set_placement(
@@ -218,7 +217,7 @@ class DXFGenerator(BaseGenerator):
                     dxfattribs={"layer": "A-DIMS"},
                 )
                 dim_text_l = msp.add_text(
-                    f"{room.length:.2f}m",
+                    f"{layout_room.length:.2f}m",
                     dxfattribs={"layer": "A-DIMS", "height": 180},
                 )
                 dim_text_l.set_placement(

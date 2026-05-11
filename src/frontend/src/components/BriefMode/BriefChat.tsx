@@ -3,7 +3,11 @@ import { Send } from "lucide-react";
 import type { FC } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createProject, fetchProjects, submitBriefTurn } from "../../services/scaffoldApi";
+import {
+  createProject,
+  fetchProjects,
+  submitBriefTurn,
+} from "../../services/scaffoldApi";
 import type { BriefTurnResponse } from "../../services/scaffoldApi";
 import { ChatBubble } from "./ChatBubble";
 import { PropertyPanel } from "./PropertyPanel";
@@ -30,9 +34,9 @@ const WELCOME_MESSAGE: ChatMessage = {
   content:
     "สวัสดีเจ้าค่ะ 🙏 ดิฉัน Omnia ผู้ช่วยออกแบบอาคารของคุณ\n\n" +
     "ลองพิมพ์รายละเอียดอาคารของคุณเช่น:\n" +
-    "• \"บ้าน两层 ชั้น 3 ห้องนอน 2 ห้องน้ำ พื้นที่ 50 ตร.ว.\"\n" +
-    "• \"อาคารพาณิชย์ 4 ชั้น เขตบางกะปิ\"\n" +
-    "• \"ทาวน์โฮม 2 ชั้น งบ 3 ล้าน\"\n\n" +
+    '• "บ้าน两层 ชั้น 3 ห้องนอน 2 ห้องน้ำ พื้นที่ 50 ตร.ว."\n' +
+    '• "อาคารพาณิชย์ 4 ชั้น เขตบางกะปิ"\n' +
+    '• "ทาวน์โฮม 2 ชั้น งบ 3 ล้าน"\n\n' +
     "ดิฉันจะช่วยสกัดค่าพารามิเตอร์และสร้างแบบจำลอง BIM ให้อัตโนมัติเจ้าค่ะ",
   timestamp: new Date(),
 };
@@ -108,9 +112,7 @@ function parseApiResponse(response: BriefTurnResponse): ParsedApiMessage {
 }
 
 function humanKey(key: string): string {
-  return key
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function inferDiscipline(key: string): ExtractedProperty["discipline"] {
@@ -191,18 +193,21 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
 
   // Error message helper — adds an assistant error bubble
   // Defined before create-project useEffect to avoid TDZ (temporal dead zone)
-  const addErrorMessage = useCallback((errorText: string, retryContent?: string) => {
-    const errorMsg: ChatMessage = {
-      id: nextMessageId(),
-      role: "assistant",
-      content: `⚠️ ${errorText}`,
-      timestamp: new Date(),
-    };
-    if (retryContent) {
-      errorMsg.followUpQuestions = [`ลองอีกครั้ง: "${retryContent}"`];
-    }
-    setMessages((prev) => [...prev, errorMsg]);
-  }, []);
+  const addErrorMessage = useCallback(
+    (errorText: string, retryContent?: string) => {
+      const errorMsg: ChatMessage = {
+        id: nextMessageId(),
+        role: "assistant",
+        content: `⚠️ ${errorText}`,
+        timestamp: new Date(),
+      };
+      if (retryContent) {
+        errorMsg.followUpQuestions = [`ลองอีกครั้ง: "${retryContent}"`];
+      }
+      setMessages((prev) => [...prev, errorMsg]);
+    },
+    [],
+  );
 
   // Create a project if none exists
   const projectsQuery = useQuery({
@@ -233,7 +238,12 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
           addErrorMessage("ไม่สามารถสร้างโปรเจกต์ได้ กรุณารีเฟรชหน้า");
         });
     }
-  }, [internalProjectId, projectsQuery.data, projectsQuery.isFetching, addErrorMessage]);
+  }, [
+    internalProjectId,
+    projectsQuery.data,
+    projectsQuery.isFetching,
+    addErrorMessage,
+  ]);
 
   // Turn mutation
   const turnMutation = useMutation({
@@ -383,13 +393,10 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   );
 
   // Follow-up question click
-  const handleFollowUpClick = useCallback(
-    (question: string) => {
-      setInputValue(question);
-      inputRef.current?.focus();
-    },
-    [],
-  );
+  const handleFollowUpClick = useCallback((question: string) => {
+    setInputValue(question);
+    inputRef.current?.focus();
+  }, []);
 
   // Mark a correction as handled in the latest assistant message (WARNING-4)
   const markCorrectionHandled = useCallback(
@@ -472,17 +479,13 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   }, [internalProjectId, turnMutation]);
 
   // Property detail click — show a popover with property details (WARNING-4)
-  const [selectedProperty, setSelectedProperty] = useState<ExtractedProperty | null>(null);
+  const [selectedProperty, setSelectedProperty] =
+    useState<ExtractedProperty | null>(null);
   const propertyPopoverRef = useRef<HTMLDivElement | null>(null);
 
-  const handlePropertyClick = useCallback(
-    (property: ExtractedProperty) => {
-      setSelectedProperty((prev) =>
-        prev?.id === property.id ? null : property,
-      );
-    },
-    [],
-  );
+  const handlePropertyClick = useCallback((property: ExtractedProperty) => {
+    setSelectedProperty((prev) => (prev?.id === property.id ? null : property));
+  }, []);
 
   // Close popover on outside click
   useEffect(() => {
@@ -512,12 +515,7 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   }
 
   return (
-    <div
-      className={cn(
-        "flex h-full flex-col lg:flex-row",
-        className,
-      )}
-    >
+    <div className={cn("flex h-full flex-col lg:flex-row", className)}>
       {/* ─── Chat Area ─── */}
       <section
         className="flex flex-1 flex-col overflow-hidden"
@@ -584,7 +582,9 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
               type="button"
               onClick={() => setShowMobilePanel((v) => !v)}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-600 bg-slate-800 text-slate-400 hover:text-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 lg:hidden"
-              aria-label={showMobilePanel ? "ซ่อนแผงคุณสมบัติ" : "แสดงแผงคุณสมบัติ"}
+              aria-label={
+                showMobilePanel ? "ซ่อนแผงคุณสมบัติ" : "แสดงแผงคุณสมบัติ"
+              }
             >
               <svg
                 aria-hidden="true"
@@ -709,8 +709,19 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
               className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:text-gray-100"
               aria-label="ปิด"
             >
-              <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              <svg
+                aria-hidden="true"
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M6 18L18 6M6 6l12 12"
+                />
               </svg>
             </button>
           </div>
@@ -720,19 +731,27 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
                 <td className="py-1 text-slate-400">ค่า</td>
                 <td className="py-1 text-right font-semibold text-gray-100">
                   {selectedProperty.value}
-                  {selectedProperty.unit ? <span className="ml-1 font-mono text-slate-500">{selectedProperty.unit}</span> : null}
+                  {selectedProperty.unit ? (
+                    <span className="ml-1 font-mono text-slate-500">
+                      {selectedProperty.unit}
+                    </span>
+                  ) : null}
                 </td>
               </tr>
               {selectedProperty.source ? (
                 <tr className="border-b border-slate-700/50">
                   <td className="py-1 text-slate-400">แหล่งที่มา</td>
-                  <td className="py-1 text-right text-gray-100">{selectedProperty.source}</td>
+                  <td className="py-1 text-right text-gray-100">
+                    {selectedProperty.source}
+                  </td>
                 </tr>
               ) : null}
               {selectedProperty.standardRef ? (
                 <tr className="border-b border-slate-700/50">
                   <td className="py-1 text-slate-400">มาตรฐาน</td>
-                  <td className="py-1 text-right text-gray-100">{selectedProperty.standardRef}</td>
+                  <td className="py-1 text-right text-gray-100">
+                    {selectedProperty.standardRef}
+                  </td>
                 </tr>
               ) : null}
               <tr className="border-b border-slate-700/50">

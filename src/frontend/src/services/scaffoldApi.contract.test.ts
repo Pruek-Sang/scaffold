@@ -31,7 +31,10 @@ function mockFetch(response: Response): FetchMock {
   return fetchMock;
 }
 
-function firstRequest(fetchMock: FetchMock): { init: RequestInit; url: string } {
+function firstRequest(fetchMock: FetchMock): {
+  init: RequestInit;
+  url: string;
+} {
   const call = fetchMock.mock.calls[0];
   if (!call) {
     throw new Error("Expected fetch to be called");
@@ -44,7 +47,9 @@ function firstRequest(fetchMock: FetchMock): { init: RequestInit; url: string } 
 }
 
 function headersOf(init: RequestInit): Headers {
-  return init.headers instanceof Headers ? init.headers : new Headers(init.headers);
+  return init.headers instanceof Headers
+    ? init.headers
+    : new Headers(init.headers);
 }
 
 describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
@@ -129,9 +134,13 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
 
     const { init, url } = firstRequest(fetchMock);
 
-    expect(url).toBe("/api/v1/projects/project-1/engineer/revoke-signoff/signoff-1");
+    expect(url).toBe(
+      "/api/v1/projects/project-1/engineer/revoke-signoff/signoff-1",
+    );
     expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({ comment: "แก้ไขหลัง review" });
+    expect(JSON.parse(String(init.body))).toEqual({
+      comment: "แก้ไขหลัง review",
+    });
   });
 
   it("downloads package zip from the audience endpoint with zip accept header", async () => {

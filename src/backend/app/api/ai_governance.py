@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,8 +50,8 @@ async def get_ai_usage(
 
     effective_date = usage_date or datetime.now(timezone.utc).date()
     service = AIGovernanceService(db)
-    usage = await service.get_daily_usage(current_user, usage_date=effective_date)
-    return AiUsageRead(**usage)
+    usage: dict[str, Any] = await service.get_daily_usage(current_user, usage_date=effective_date)
+    return AiUsageRead.model_validate(usage)
 
 
 @router.get("/usage/project/{project_id}", response_model=AiProjectUsageRead)
@@ -62,5 +63,5 @@ async def get_ai_project_usage(
     """Return project-scoped AI usage summary for the authenticated user."""
 
     service = AIGovernanceService(db)
-    usage = await service.get_project_usage(current_user, project_id=project_id)
-    return AiProjectUsageRead(**usage)
+    usage: dict[str, Any] = await service.get_project_usage(current_user, project_id=project_id)
+    return AiProjectUsageRead.model_validate(usage)

@@ -38,7 +38,17 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Component, lazy, type FormEvent, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Component,
+  lazy,
+  type FormEvent,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Link,
   Navigate,
@@ -54,7 +64,10 @@ import {
 const LazyCanvasPage = lazy(() => import("./components/Canvas2D/CanvasPage"));
 const LazyBriefChat = lazy(() => import("./components/BriefMode/BriefChat"));
 
-class CanvasErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+class CanvasErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
   state: { hasError: boolean } = { hasError: false };
   static getDerivedStateFromError = () => ({ hasError: true });
   render() {
@@ -157,11 +170,21 @@ interface Artifact {
 const navigation: NavItem[] = [
   { id: "dashboard", label: "แดชบอร์ด", path: "/", Icon: LayoutDashboard },
   { id: "catalog", label: "แค็ตตาล็อก", path: "/catalog", Icon: Database },
-  { id: "command", label: "ศูนย์ควบคุม", path: "/command", Icon: TerminalSquare },
+  {
+    id: "command",
+    label: "ศูนย์ควบคุม",
+    path: "/command",
+    Icon: TerminalSquare,
+  },
   { id: "brief", label: "Brief Mode", path: "/brief", Icon: MessageSquareText },
   { id: "canvas", label: "Canvas 2D", path: "/canvas", Icon: PenTool },
   { id: "handoff", label: "Handoff", path: "/handoff", Icon: BookOpen },
-  { id: "validation", label: "Validation", path: "/validation", Icon: ClipboardCheck },
+  {
+    id: "validation",
+    label: "Validation",
+    path: "/validation",
+    Icon: ClipboardCheck,
+  },
   { id: "documents", label: "Documents", path: "/documents", Icon: FileText },
   { id: "audit", label: "Audit", path: "/audit", Icon: History },
 ];
@@ -527,12 +550,21 @@ export default function App() {
         <Route path="/" element={<WorkspaceShell />} />
         <Route path="/catalog" element={<WorkspaceShell />} />
         <Route path="/projects/:projectId" element={<WorkspaceShell />} />
-        <Route path="/projects/:projectId/schedule" element={<WorkspaceShell />} />
-        <Route path="/projects/:projectId/engineer/review" element={<WorkspaceShell />} />
+        <Route
+          path="/projects/:projectId/schedule"
+          element={<WorkspaceShell />}
+        />
+        <Route
+          path="/projects/:projectId/engineer/review"
+          element={<WorkspaceShell />}
+        />
         <Route path="/command" element={<WorkspaceShell />} />
         <Route path="/brief" element={<WorkspaceShell />} />
         <Route path="/canvas" element={<WorkspaceShell />} />
-        <Route path="/architecture" element={<Navigate to="/canvas" replace />} />
+        <Route
+          path="/architecture"
+          element={<Navigate to="/canvas" replace />}
+        />
         <Route path="/handoff" element={<WorkspaceShell />} />
         <Route path="/validation" element={<WorkspaceShell />} />
         <Route path="/documents" element={<WorkspaceShell />} />
@@ -813,7 +845,8 @@ function Sidebar({
         {navigation.map((item) => {
           const Icon = item.Icon;
           const isActive =
-            item.id === activePage || (activePage === "project" && item.id === "dashboard");
+            item.id === activePage ||
+            (activePage === "project" && item.id === "dashboard");
 
           return (
             <NavLink
@@ -1004,7 +1037,9 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
           <div>
             <p className="eyebrow">SCAFFOLD</p>
             <h1 id="auth-title">
-              {mode === "login" ? "เข้าสู่ระบบ workspace" : "สร้างบัญชี workspace"}
+              {mode === "login"
+                ? "เข้าสู่ระบบ workspace"
+                : "สร้างบัญชี workspace"}
             </h1>
           </div>
         </div>
@@ -1034,7 +1069,9 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
           <label>
             รหัสผ่าน
             <input
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              autoComplete={
+                mode === "login" ? "current-password" : "new-password"
+              }
               minLength={8}
               onChange={(event) => setPassword(event.target.value)}
               required
@@ -1061,7 +1098,11 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
                 : "เข้าสู่ระบบไม่สำเร็จ"}
             </p>
           ) : null}
-          <button className="primary-action" disabled={authMutation.isPending} type="submit">
+          <button
+            className="primary-action"
+            disabled={authMutation.isPending}
+            type="submit"
+          >
             <KeyRound aria-hidden="true" size={17} />
             {authMutation.isPending
               ? "กำลังตรวจสอบ"
@@ -1112,7 +1153,9 @@ function DashboardPage() {
       <section className="panel project-list-panel">
         <div className="panel-heading">
           <h2>โปรเจกต์ล่าสุด</h2>
-          <span className="panel-note">{projectsQuery.isLoading ? "Loading" : `${projects.length} รายการ`}</span>
+          <span className="panel-note">
+            {projectsQuery.isLoading ? "Loading" : `${projects.length} รายการ`}
+          </span>
         </div>
         {projectsQuery.isError ? (
           <DataState label="โหลดโปรเจกต์ไม่สำเร็จ" tone="warn" />
@@ -1121,12 +1164,17 @@ function DashboardPage() {
         ) : (
           <div className="project-card-list">
             {projects.map((project) => (
-              <Link className="project-card" key={project.id} to={`/projects/${project.id}`}>
+              <Link
+                className="project-card"
+                key={project.id}
+                to={`/projects/${project.id}`}
+              >
                 <FolderOpen aria-hidden="true" size={18} />
                 <span>
                   <strong>{project.name}</strong>
                   <small>
-                    {project.code} / {project.status} / {formatDate(project.updated_at)}
+                    {project.code} / {project.status} /{" "}
+                    {formatDate(project.updated_at)}
                   </small>
                 </span>
                 <ChevronRight aria-hidden="true" size={16} />
@@ -1175,7 +1223,13 @@ function CatalogPage() {
       return entries;
     }
     return entries.filter((entry) =>
-      [entry.name, entry.code, entry.kind, entry.discipline, entry.description ?? ""]
+      [
+        entry.name,
+        entry.code,
+        entry.kind,
+        entry.discipline,
+        entry.description ?? "",
+      ]
         .join(" ")
         .toLowerCase()
         .includes(needle),
@@ -1204,7 +1258,10 @@ function CatalogPage() {
           />
         </label>
         <div className="catalog-stats">
-          <StatusBadge tone="info" label={`${filteredEntries.length} results`} />
+          <StatusBadge
+            tone="info"
+            label={`${filteredEntries.length} results`}
+          />
           <StatusBadge tone="pass" label="API catalog" />
         </div>
       </section>
@@ -1235,7 +1292,8 @@ function ProjectDetailPage() {
   });
   const surfaceQuery = useQuery({
     enabled: Boolean(projectQuery.data),
-    queryFn: ({ signal }) => fetchProjectSurfaceSnapshot(projectQuery.data!, signal),
+    queryFn: ({ signal }) =>
+      fetchProjectSurfaceSnapshot(projectQuery.data!, signal),
     queryKey: ["project-surface", projectId],
   });
 
@@ -1265,7 +1323,9 @@ function ProjectDetailPage() {
       <section className="panel">
         <div className="panel-heading">
           <h2>Surface summary</h2>
-          <span className="panel-note">{surfaceQuery.isLoading ? "Loading" : "Live"}</span>
+          <span className="panel-note">
+            {surfaceQuery.isLoading ? "Loading" : "Live"}
+          </span>
         </div>
         <div className="metrics-grid">
           <MetricCard
@@ -1308,11 +1368,17 @@ function ProjectDetailPage() {
           <span className="panel-note">Static surfaces kept</span>
         </div>
         <div className="quick-action-grid">
-          <Link className="quick-action" to={`/projects/${project.id}/schedule`}>
+          <Link
+            className="quick-action"
+            to={`/projects/${project.id}/schedule`}
+          >
             <Archive aria-hidden="true" size={18} />
             <span>Schedule</span>
           </Link>
-          <Link className="quick-action" to={`/projects/${project.id}/engineer/review`}>
+          <Link
+            className="quick-action"
+            to={`/projects/${project.id}/engineer/review`}
+          >
             <ShieldCheck aria-hidden="true" size={18} />
             <span>Engineer review</span>
           </Link>
@@ -1344,7 +1410,10 @@ function SchedulePage() {
     queryKey: ["project-schedule", projectId],
   });
 
-  const rows = useMemo(() => scheduleQuery.data?.rows ?? [], [scheduleQuery.data?.rows]);
+  const rows = useMemo(
+    () => scheduleQuery.data?.rows ?? [],
+    [scheduleQuery.data?.rows],
+  );
   const floors = useMemo(
     () => Array.from(new Set(rows.map((row) => row.floor))).sort(),
     [rows],
@@ -1377,7 +1446,10 @@ function SchedulePage() {
         </div>
         <label>
           Floor
-          <select value={floorFilter} onChange={(event) => setFloorFilter(event.target.value)}>
+          <select
+            value={floorFilter}
+            onChange={(event) => setFloorFilter(event.target.value)}
+          >
             <option value="all">All floors</option>
             {floors.map((floor) => (
               <option value={floor} key={floor}>
@@ -1416,7 +1488,10 @@ function SchedulePage() {
             </thead>
             <tbody>
               {filteredRows.map((row) => (
-                <ScheduleTableRow key={`${row.room_id}-${row.discipline}`} row={row} />
+                <ScheduleTableRow
+                  key={`${row.room_id}-${row.discipline}`}
+                  row={row}
+                />
               ))}
             </tbody>
           </table>
@@ -1433,11 +1508,16 @@ function ScheduleTableRow({ row }: { row: ProjectScheduleRow }) {
       <td>{row.floor}</td>
       <td>{row.discipline}</td>
       <td>
-        <StatusBadge tone={row.status === "ready" ? "pass" : "warn"} label={row.status} />
+        <StatusBadge
+          tone={row.status === "ready" ? "pass" : "warn"}
+          label={row.status}
+        />
       </td>
       <td>
         <span className="table-action-note">
-          {row.export_codes.length > 0 ? row.export_codes.join(", ") : "Waiting for export"}
+          {row.export_codes.length > 0
+            ? row.export_codes.join(", ")
+            : "Waiting for export"}
         </span>
       </td>
     </tr>
@@ -1473,14 +1553,19 @@ function EngineerReviewPage() {
       setActiveDiscipline(null);
       setComment("");
       setLicenseNumber("");
-      await queryClient.invalidateQueries({ queryKey: ["engineer-review", projectId] });
+      await queryClient.invalidateQueries({
+        queryKey: ["engineer-review", projectId],
+      });
     },
   });
   const revokeMutation = useMutation({
-    mutationFn: (signOffId: string) => revokeSignOff(projectId, signOffId, revokeComment),
+    mutationFn: (signOffId: string) =>
+      revokeSignOff(projectId, signOffId, revokeComment),
     onSuccess: async () => {
       setRevokeComment("");
-      await queryClient.invalidateQueries({ queryKey: ["engineer-review", projectId] });
+      await queryClient.invalidateQueries({
+        queryKey: ["engineer-review", projectId],
+      });
     },
   });
   const packageMutation = useMutation({
@@ -1541,14 +1626,18 @@ function EngineerReviewPage() {
       <section className="panel">
         <div className="panel-heading">
           <h2>Engineer-only defaults</h2>
-          <span className="panel-note">{reviewQuery.data.engineer_only_props.length} fields</span>
+          <span className="panel-note">
+            {reviewQuery.data.engineer_only_props.length} fields
+          </span>
         </div>
         <div className="engineer-prop-list">
           {reviewQuery.data.engineer_only_props.length === 0 ? (
             <DataState label="No engineer-only defaults" tone="info" />
           ) : (
             reviewQuery.data.engineer_only_props.map((item) => (
-              <code key={String(item.key)}>{String(item.key)} = {String(item.value)}</code>
+              <code key={String(item.key)}>
+                {String(item.key)} = {String(item.value)}
+              </code>
             ))
           )}
         </div>
@@ -1558,7 +1647,10 @@ function EngineerReviewPage() {
           <div className="panel signoff-dialog-panel">
             <div className="panel-heading">
               <h2>Sign {activeStatus.discipline}</h2>
-              <StatusBadge tone={activeStatus.can_sign ? "pass" : "block"} label={activeStatus.status} />
+              <StatusBadge
+                tone={activeStatus.can_sign ? "pass" : "block"}
+                label={activeStatus.status}
+              />
             </div>
             <label>
               License number
@@ -1569,11 +1661,16 @@ function EngineerReviewPage() {
             </label>
             <label>
               Comment
-              <textarea value={comment} onChange={(event) => setComment(event.target.value)} />
+              <textarea
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
+              />
             </label>
             {signMutation.isError ? (
               <p className="auth-error" role="alert">
-                {signMutation.error instanceof Error ? signMutation.error.message : "Sign-off failed"}
+                {signMutation.error instanceof Error
+                  ? signMutation.error.message
+                  : "Sign-off failed"}
               </p>
             ) : null}
             <div className="dialog-actions">
@@ -1583,7 +1680,12 @@ function EngineerReviewPage() {
               <button
                 className="primary-action"
                 type="button"
-                disabled={!licenseNumber || !comment || !activeStatus.can_sign || signMutation.isPending}
+                disabled={
+                  !licenseNumber ||
+                  !comment ||
+                  !activeStatus.can_sign ||
+                  signMutation.isPending
+                }
                 onClick={() => signMutation.mutate()}
               >
                 <ShieldCheck aria-hidden="true" size={17} />
@@ -1617,13 +1719,21 @@ function DisciplineLockCard({
     <article className="discipline-lock-card">
       <div>
         <p className="eyebrow">{item.discipline}</p>
-        <h2>{isSigned ? "Locked" : item.can_sign ? "Ready" : "Needs review"}</h2>
+        <h2>
+          {isSigned ? "Locked" : item.can_sign ? "Ready" : "Needs review"}
+        </h2>
         <p>
-          Missing exports: {item.missing_export_codes.length > 0 ? item.missing_export_codes.join(", ") : "none"}
+          Missing exports:{" "}
+          {item.missing_export_codes.length > 0
+            ? item.missing_export_codes.join(", ")
+            : "none"}
         </p>
         <p>Blockers: {item.pending_issues.length}</p>
       </div>
-      <StatusBadge tone={isSigned ? "pass" : item.can_sign ? "review" : "warn"} label={item.status} />
+      <StatusBadge
+        tone={isSigned ? "pass" : item.can_sign ? "review" : "warn"}
+        label={item.status}
+      />
       {canWrite && item.can_sign ? (
         <button className="primary-action" type="button" onClick={onSign}>
           <ShieldCheck aria-hidden="true" size={17} />
@@ -1638,7 +1748,11 @@ function DisciplineLockCard({
             value={revokeComment}
             onChange={(event) => setRevokeComment(event.target.value)}
           />
-          <button type="button" disabled={!revokeComment} onClick={() => onRevoke(item.signoff_id!)}>
+          <button
+            type="button"
+            disabled={!revokeComment}
+            onClick={() => onRevoke(item.signoff_id!)}
+          >
             Revoke
           </button>
         </div>
@@ -1655,7 +1769,8 @@ function AiQuotaMeter({ quota }: { quota: AiQuota | undefined }) {
   return (
     <div className="quota-meter" aria-label="AI quota">
       <span>
-        AI quota / {quota?.role_name ?? "role"} / {quota ? formatDate(quota.quota_date) : "loading"}
+        AI quota / {quota?.role_name ?? "role"} /{" "}
+        {quota ? formatDate(quota.quota_date) : "loading"}
       </span>
       <strong>
         {used}/{limit}
@@ -1676,7 +1791,10 @@ function CatalogEntryCard({ entry }: { entry: CatalogEntryRead }) {
         <p>{entry.description ?? "ไม่มีคำอธิบาย"}</p>
       </div>
       <div className="catalog-entry-meta">
-        <StatusBadge tone={entry.is_active ? "pass" : "warn"} label={entry.kind} />
+        <StatusBadge
+          tone={entry.is_active ? "pass" : "warn"}
+          label={entry.kind}
+        />
         <span>{entry.code}</span>
         <span>{entry.unit}</span>
       </div>
@@ -1694,9 +1812,9 @@ function DataState({ label, tone }: { label: string; tone: GateTone }) {
 
 function CommandCenterPage() {
   const [snapshot, setSnapshot] = useState<CommandSurfaceSnapshot | null>(null);
-  const [apiState, setApiState] = useState<"mock" | "loading" | "live" | "error">(
-    "mock",
-  );
+  const [apiState, setApiState] = useState<
+    "mock" | "loading" | "live" | "error"
+  >("mock");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1755,7 +1873,11 @@ function CommandCenterPage() {
   }, [snapshot]);
 
   const runtimeLabel =
-    apiState === "live" ? "Live API" : apiState === "error" ? "API fallback" : "Static mock";
+    apiState === "live"
+      ? "Live API"
+      : apiState === "error"
+        ? "API fallback"
+        : "Static mock";
   const runtimeTone: GateTone =
     apiState === "live" ? "pass" : apiState === "error" ? "warn" : "info";
 
@@ -1998,9 +2120,8 @@ function HandoffPage() {
             <p className="eyebrow">Review gate truth</p>
             <h2 id="review-gate-title">Verification visibility</h2>
             <p>
-              This screen must show real verification status. If a check has
-              not run, the status stays pending instead of pretending it
-              passed.
+              This screen must show real verification status. If a check has not
+              run, the status stays pending instead of pretending it passed.
             </p>
           </div>
           <div className="review-gate-grid">

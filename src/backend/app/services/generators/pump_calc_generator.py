@@ -108,7 +108,8 @@ class PumpCalcGenerator(BaseGenerator):
             daily_demand = float(sanitary_data.get("daily_demand_l", 0))
             tank_info = sanitary_data.get("tank", {})
             if isinstance(tank_info, dict):
-                tank_size = float(tank_info.get("required_l", tank_info.get("tank_size_l", 0)))
+                tank_raw = tank_info.get("required_l", tank_info.get("tank_size_l", 0))
+                tank_size = float(tank_raw) if tank_raw is not None else 0.0
             pump_power = float(sanitary_data.get("pump_power_w", 0))
 
         # ── 1. Daily Water Demand ───────────────────────────────────────

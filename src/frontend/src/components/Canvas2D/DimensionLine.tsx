@@ -23,11 +23,7 @@ export default function DimensionLine({ room }: DimensionLineProps) {
       {/* Width dimension (top) */}
       <Group x={xPx} y={yPx - offset}>
         {/* Dimension line */}
-        <Line
-          points={[0, 0, wPx, 0]}
-          stroke="#444c59"
-          strokeWidth={1}
-        />
+        <Line points={[0, 0, wPx, 0]} stroke="#444c59" strokeWidth={1} />
         {/* Left tick */}
         <Line
           points={[0, -tickLen, 0, tickLen]}
@@ -56,11 +52,7 @@ export default function DimensionLine({ room }: DimensionLineProps) {
       {/* Length dimension (right) */}
       <Group x={xPx + wPx + offset} y={yPx}>
         {/* Dimension line */}
-        <Line
-          points={[0, 0, 0, lPx]}
-          stroke="#444c59"
-          strokeWidth={1}
-        />
+        <Line points={[0, 0, 0, lPx]} stroke="#444c59" strokeWidth={1} />
         {/* Top tick */}
         <Line
           points={[-tickLen, 0, tickLen, 0]}

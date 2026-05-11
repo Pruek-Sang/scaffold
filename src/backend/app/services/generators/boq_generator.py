@@ -92,7 +92,7 @@ class BOQGenerator(BaseGenerator):
         return self._doc_code
 
     def document_name(self) -> str:
-        return self._type_info["name"]
+        return str(self._type_info["name"])
 
     def file_format(self) -> str:
         return "xlsx"

@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import select
@@ -117,9 +118,9 @@ class ExportNotFoundError(Exception):
 def _build_generator_input(
     design_run: DesignRun,
     project: Any,
-    rooms: list[Any],
-    calc_results: list[CalcResult],
-    boq_items: list[BOQItem],
+    rooms: Sequence[Any],
+    calc_results: Sequence[CalcResult],
+    boq_items: Sequence[BOQItem],
 ) -> GeneratorInput:
     """Build a GeneratorInput from database objects."""
     calc_results_dict: dict[str, Any] = {}
@@ -140,7 +141,7 @@ def _build_generator_input(
         # Include quantity traceability if available (relationship may be lazy-loaded)
         if hasattr(b, "quantity_traces") and b.quantity_traces:
             item["quantity_trace"] = {
-                str(qt.room_id) if hasattr(qt, "room_id") else qt.get("room_id", ""): qt.quantity
+                str(qt.room_id): qt.quantity
                 for qt in b.quantity_traces
             }
         boq_items_list.append(item)
@@ -187,7 +188,7 @@ class ExportService:
         self,
         db: AsyncSession,
         design_run_id: uuid.UUID,
-    ) -> tuple[DesignRun, Any, list[Any], list[CalcResult], list[BOQItem]]:
+    ) -> tuple[DesignRun, Any, Sequence[Any], Sequence[CalcResult], Sequence[BOQItem]]:
         """Load all data needed for generation in one pass.
 
         Returns:

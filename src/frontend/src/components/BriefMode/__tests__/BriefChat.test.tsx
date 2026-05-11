@@ -201,9 +201,7 @@ describe("BriefChat", () => {
       mapping: {
         land_area_sqw: "50",
         floors: "2",
-        corrections: [
-          { field: "floors", previous: "1", new: "2" },
-        ],
+        corrections: [{ field: "floors", previous: "1", new: "2" }],
       },
       unresolved: [],
     };
@@ -254,9 +252,7 @@ describe("BriefChat", () => {
       mapping: {
         land_area_sqw: "50",
         floors: "2",
-        corrections: [
-          { field: "floors", previous: "1", new: "2" },
-        ],
+        corrections: [{ field: "floors", previous: "1", new: "2" }],
       },
       unresolved: [],
     };

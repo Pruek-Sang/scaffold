@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import logging
+import uuid
 from typing import Any
 
 from reportlab.lib.pagesizes import A4, landscape
@@ -93,7 +94,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 )
                 fl = generate_layout(
                     rooms=floor_rooms_map.pop(fid),
-                    floor_id=fid,
+                    floor_id=uuid.UUID(fid) if fid else uuid.uuid4(),
                     floor_name=floor_map_entry.get("floor_name", f"Floor {floor_map_entry.get('floor_number', 1)}"),
                     floor_number=floor_map_entry.get("floor_number", 1),
                 )
