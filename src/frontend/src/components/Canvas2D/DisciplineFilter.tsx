@@ -47,9 +47,7 @@ export default function DisciplineFilter({
               padding: "4px 10px",
               border: `1px solid ${isActive ? color : "var(--line, #2b313c)"}`,
               borderRadius: "999px",
-              background: isActive
-                ? `${color}1A`
-                : "transparent",
+              background: isActive ? `${color}1A` : "transparent",
               color: isActive ? color : "var(--muted, #8b95a3)",
               cursor: "pointer",
               fontFamily: "JetBrains Mono, monospace",

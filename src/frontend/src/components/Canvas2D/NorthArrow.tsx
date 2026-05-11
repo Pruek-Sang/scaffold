@@ -9,11 +9,7 @@ export default function NorthArrow({ x, y }: { x: number; y: number }) {
   return (
     <Group x={x} y={y}>
       {/* Arrow stem */}
-      <Line
-        points={[0, size, 0, -size]}
-        stroke="#94A3B8"
-        strokeWidth={2}
-      />
+      <Line points={[0, size, 0, -size]} stroke="#94A3B8" strokeWidth={2} />
       {/* Arrow head */}
       <Line
         points={[0, -size, -size * 0.6, -size * 0.3]}

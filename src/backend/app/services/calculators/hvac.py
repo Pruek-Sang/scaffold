@@ -12,7 +12,6 @@ Formulas from ASHRAE fundamentals and Thai engineering practice.
 from __future__ import annotations
 
 import logging
-import math
 
 from app.services.calculators.constants import (
     AC_STANDARD_SIZES,

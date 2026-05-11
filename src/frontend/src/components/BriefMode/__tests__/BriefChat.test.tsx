@@ -7,22 +7,6 @@ import type { ReactNode } from "react";
 import BriefChat from "../BriefChat";
 import * as api from "../../../services/scaffoldApi";
 
-// ─── Helpers ───
-
-function jsonResponse(payload: unknown): Response {
-  return new Response(JSON.stringify(payload), {
-    headers: { "Content-Type": "application/json" },
-    status: 200,
-  });
-}
-
-function errorResponse(status: number, message: string): Response {
-  return new Response(JSON.stringify({ detail: message }), {
-    headers: { "Content-Type": "application/json" },
-    status,
-  });
-}
-
 // ─── Wrappers ───
 
 function createWrapper() {
@@ -217,9 +201,7 @@ describe("BriefChat", () => {
       mapping: {
         land_area_sqw: "50",
         floors: "2",
-        corrections: [
-          { field: "floors", previous: "1", new: "2" },
-        ],
+        corrections: [{ field: "floors", previous: "1", new: "2" }],
       },
       unresolved: [],
     };
@@ -270,9 +252,7 @@ describe("BriefChat", () => {
       mapping: {
         land_area_sqw: "50",
         floors: "2",
-        corrections: [
-          { field: "floors", previous: "1", new: "2" },
-        ],
+        corrections: [{ field: "floors", previous: "1", new: "2" }],
       },
       unresolved: [],
     };

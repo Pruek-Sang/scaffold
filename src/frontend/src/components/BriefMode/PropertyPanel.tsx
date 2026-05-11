@@ -72,12 +72,7 @@ export const PropertyPanel: FC<PropertyPanelProps> = ({
 
   return (
     <div
-      className={cn(
-        "flex h-full flex-col",
-        mobile
-          ? ""
-          : "overflow-y-auto",
-      )}
+      className={cn("flex h-full flex-col", mobile ? "" : "overflow-y-auto")}
       role="complementary"
       aria-label="แผงคุณสมบัติของอาคาร"
     >
@@ -112,10 +107,7 @@ export const PropertyPanel: FC<PropertyPanelProps> = ({
               </p>
               <ul className="mt-1 list-inside list-disc space-y-0.5">
                 {unresolvedFields.map((field) => (
-                  <li
-                    key={field}
-                    className="text-[11px] text-amber-400/70"
-                  >
+                  <li key={field} className="text-[11px] text-amber-400/70">
                     {capitalise(field)}
                   </li>
                 ))}
@@ -133,9 +125,7 @@ export const PropertyPanel: FC<PropertyPanelProps> = ({
               aria-hidden="true"
               className="mb-2 h-6 w-6 text-slate-600"
             />
-            <p className="text-xs text-slate-500">
-              ยังไม่มีค่าพารามิเตอร์
-            </p>
+            <p className="text-xs text-slate-500">ยังไม่มีค่าพารามิเตอร์</p>
             <p className="text-[11px] text-slate-600">
               พิมพ์รายละเอียดอาคารเพื่อเริ่มต้น
             </p>
@@ -231,9 +221,7 @@ const DisciplineGroup: FC<DisciplineGroupProps> = ({
               aria-label={`${prop.label}: ${prop.value}${prop.unit}`}
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs text-slate-400">
-                  {prop.label}
-                </p>
+                <p className="truncate text-xs text-slate-400">{prop.label}</p>
                 <p className="truncate text-sm font-semibold text-gray-100">
                   {prop.value}
                   {prop.unit ? (

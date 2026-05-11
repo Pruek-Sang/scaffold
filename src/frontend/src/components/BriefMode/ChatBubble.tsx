@@ -43,9 +43,7 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
         "flex w-full gap-2",
         isUser ? "justify-end" : "justify-start",
       )}
-      aria-label={
-        isUser ? "ข้อความของคุณ" : "ข้อความจากระบบ"
-      }
+      aria-label={isUser ? "ข้อความของคุณ" : "ข้อความจากระบบ"}
     >
       <div
         className={cn(
@@ -108,8 +106,7 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
                 className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2"
               >
                 <p className="text-xs text-amber-300">
-                  ตรวจพบการแก้ไข:{" "}
-                  <strong>{correction.field}</strong> จาก{" "}
+                  ตรวจพบการแก้ไข: <strong>{correction.field}</strong> จาก{" "}
                   <span className="line-through opacity-60">
                     {correction.previousValue}
                   </span>{" "}

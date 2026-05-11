@@ -1,4 +1,9 @@
-export type PropertyDiscipline = "arch" | "elec" | "sanitary" | "civil" | "legal";
+export type PropertyDiscipline =
+  | "arch"
+  | "elec"
+  | "sanitary"
+  | "civil"
+  | "legal";
 
 export type ConfidenceLevel = "high" | "medium" | "low";
 

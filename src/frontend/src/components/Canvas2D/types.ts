@@ -49,9 +49,17 @@ export function getRoomColor(roomType: string): string {
   return ROOM_COLORS[roomType] ?? DEFAULT_ROOM_COLOR;
 }
 
-export type DisciplineFilter = "architecture" | "electrical" | "sanitary" | "civil" | "all";
+export type DisciplineFilter =
+  | "architecture"
+  | "electrical"
+  | "sanitary"
+  | "civil"
+  | "all";
 
-export const DISCIPLINE_COLORS: Record<Exclude<DisciplineFilter, "all">, string> = {
+export const DISCIPLINE_COLORS: Record<
+  Exclude<DisciplineFilter, "all">,
+  string
+> = {
   architecture: "#94A3B8",
   electrical: "#F59E0B",
   sanitary: "#38BDF8",

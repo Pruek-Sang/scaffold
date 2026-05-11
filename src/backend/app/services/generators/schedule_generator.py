@@ -71,7 +71,7 @@ class ScheduleGenerator(BaseGenerator):
         return self._type
 
     def document_name(self) -> str:
-        return self._info["name"]
+        return str(self._info["name"])
 
     def file_format(self) -> str:
         return "xlsx"

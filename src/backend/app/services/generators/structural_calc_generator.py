@@ -22,9 +22,9 @@ import math
 from typing import Any
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     PageBreak,
@@ -101,7 +101,6 @@ class StructuralCalcGenerator(BaseGenerator):
         civil_data = input_data.calc_results.get("civil", {})
         rooms_data = input_data.calc_results.get("architecture", {})
         rooms_list = rooms_data.get("rooms", []) if isinstance(rooms_data, dict) else []
-        rooms = input_data.rooms
 
         # ── 1. Dead Loads per Room ──────────────────────────────────────
         story.append(Paragraph("1. Dead Loads (น้ำหนักบรรทุกคงที่)", styles["h1"]))
@@ -111,7 +110,6 @@ class StructuralCalcGenerator(BaseGenerator):
             styles["ref"],
         ))
 
-        slab_thickness = 0.15  # m, default
         if isinstance(civil_data, dict):
             slab_dead = civil_data.get("slab_dead_load_kn_m2", 3.6)
         else:

@@ -7,7 +7,6 @@ DTOs for floor layouts and room geometry consumed by the Konva.js frontend.
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 

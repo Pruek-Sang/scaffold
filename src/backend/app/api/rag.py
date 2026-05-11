@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Any
 
 from app.auth.dependencies import get_current_user, require_role
 from app.core.database import get_db
 from app.models.admin import User
 from app.schemas.rag import (
     RagCitation,
+    RagGoldenEvalCaseResponse,
     RagGoldenEvalRequest,
     RagGoldenEvalResponse,
     RagIngestRequest,
@@ -116,11 +118,11 @@ async def run_rag_golden_eval(
         case_count=result.case_count,
         passed_count=result.passed_count,
         failed_count=result.failed_count,
-        cases=[case.__dict__ for case in result.cases],
+        cases=[RagGoldenEvalCaseResponse(**case.__dict__) for case in result.cases],
     )
 
 
-def _citation_from_hit(hit: object) -> RagCitation:
+def _citation_from_hit(hit: Any) -> RagCitation:
     return RagCitation(
         chunk_id=hit.chunk_id,
         chunk_key=hit.chunk_key,

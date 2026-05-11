@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.models.admin import User
 from app.models.bim_core import Project, ProjectSpec
+from app.models.bim_core import Assumption
 from app.schemas.assumption import (
     AssumptionCreate,
     AssumptionRead,

@@ -219,7 +219,8 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE_URL = import.meta.env.VITE_SCAFFOLD_API_BASE_URL?.replace(/\/$/, "") ?? "";
+const API_BASE_URL =
+  import.meta.env.VITE_SCAFFOLD_API_BASE_URL?.replace(/\/$/, "") ?? "";
 let authTokenProvider: AuthTokenProvider = () => null;
 
 export function configureAuthTokenProvider(provider: AuthTokenProvider) {
@@ -242,7 +243,12 @@ export async function registerUser(payload: {
   display_name: string;
   email: string;
   password: string;
-}): Promise<{ id: string; email: string; display_name: string; message: string }> {
+}): Promise<{
+  id: string;
+  email: string;
+  display_name: string;
+  message: string;
+}> {
   return apiRequest("/auth/register", {
     body: payload,
     method: "POST",
@@ -279,13 +285,21 @@ export async function createProject(payload: {
   });
 }
 
-export async function fetchProjects(signal?: AbortSignal): Promise<ApiPage<ProjectRead>> {
-  return apiRequest<ApiPage<ProjectRead>>("/projects?limit=20&sort_by=updated_at&order=desc", {
-    signal,
-  });
+export async function fetchProjects(
+  signal?: AbortSignal,
+): Promise<ApiPage<ProjectRead>> {
+  return apiRequest<ApiPage<ProjectRead>>(
+    "/projects?limit=20&sort_by=updated_at&order=desc",
+    {
+      signal,
+    },
+  );
 }
 
-export async function fetchProject(projectId: string, signal?: AbortSignal): Promise<ProjectRead> {
+export async function fetchProject(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ProjectRead> {
   return apiRequest<ProjectRead>(`/projects/${projectId}`, { signal });
 }
 
@@ -302,14 +316,18 @@ export async function fetchAiQuota(signal?: AbortSignal): Promise<AiQuota> {
   return apiRequest<AiQuota>("/ai/quota", { signal });
 }
 
-export async function fetchRagStatus(signal?: AbortSignal): Promise<RagStatusResponse> {
+export async function fetchRagStatus(
+  signal?: AbortSignal,
+): Promise<RagStatusResponse> {
   return apiRequest<RagStatusResponse>("/rag/status", { signal });
 }
 
-export async function ingestRagKnowledge(payload: {
-  embedding_mode?: EmbeddingMode;
-  knowledge_root?: string | null;
-} = {}): Promise<RagIngestResponse> {
+export async function ingestRagKnowledge(
+  payload: {
+    embedding_mode?: EmbeddingMode;
+    knowledge_root?: string | null;
+  } = {},
+): Promise<RagIngestResponse> {
   return apiRequest<RagIngestResponse>("/rag/ingest", {
     body: payload,
     method: "POST",
@@ -331,11 +349,13 @@ export async function searchRagKnowledge(payload: {
   });
 }
 
-export async function runRagGoldenEval(payload: {
-  top_k?: number;
-  max_cases?: number | null;
-  embedding_mode?: EmbeddingMode;
-} = {}): Promise<RagGoldenEvalResponse> {
+export async function runRagGoldenEval(
+  payload: {
+    top_k?: number;
+    max_cases?: number | null;
+    embedding_mode?: EmbeddingMode;
+  } = {},
+): Promise<RagGoldenEvalResponse> {
   return apiRequest<RagGoldenEvalResponse>("/rag/eval/golden", {
     body: payload,
     method: "POST",
@@ -359,26 +379,35 @@ export async function fetchProjectSchedule(
   projectId: string,
   signal?: AbortSignal,
 ): Promise<ProjectScheduleResponse> {
-  return apiRequest<ProjectScheduleResponse>(`/projects/${projectId}/schedule`, { signal });
+  return apiRequest<ProjectScheduleResponse>(
+    `/projects/${projectId}/schedule`,
+    { signal },
+  );
 }
 
 export async function fetchEngineerReview(
   projectId: string,
   signal?: AbortSignal,
 ): Promise<EngineerReviewResponse> {
-  return apiRequest<EngineerReviewResponse>(`/projects/${projectId}/engineer/review`, {
-    signal,
-  });
+  return apiRequest<EngineerReviewResponse>(
+    `/projects/${projectId}/engineer/review`,
+    {
+      signal,
+    },
+  );
 }
 
 export async function signOffDisciplines(
   projectId: string,
   payload: { disciplines: string[]; license_number: string; comment: string },
 ): Promise<EngineerSignOffResponse> {
-  return apiRequest<EngineerSignOffResponse>(`/projects/${projectId}/engineer/signoff`, {
-    body: payload,
-    method: "POST",
-  });
+  return apiRequest<EngineerSignOffResponse>(
+    `/projects/${projectId}/engineer/signoff`,
+    {
+      body: payload,
+      method: "POST",
+    },
+  );
 }
 
 export async function revokeSignOff(
@@ -405,7 +434,9 @@ export async function downloadProjectPackage(
 export async function fetchCommandSurfaceSnapshot(
   signal?: AbortSignal,
 ): Promise<CommandSurfaceSnapshot | null> {
-  const projects = await apiRequest<ApiPage<ProjectRead>>("/projects?limit=1", { signal });
+  const projects = await apiRequest<ApiPage<ProjectRead>>("/projects?limit=1", {
+    signal,
+  });
   const project = projects.items[0];
 
   if (!project) {
@@ -422,10 +453,20 @@ export async function fetchCommandSurfaceSnapshot(
   }
 
   const [conversations, validation, exports, reviewTasks] = await Promise.all([
-    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/conversations?limit=1`, { signal }),
-    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/validation?limit=1`, { signal }),
-    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/exports?limit=1`, { signal }),
-    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/review-tasks?limit=1`, { signal }),
+    apiRequest<ApiPage<unknown>>(
+      `/projects/${project.id}/conversations?limit=1`,
+      { signal },
+    ),
+    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/validation?limit=1`, {
+      signal,
+    }),
+    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/exports?limit=1`, {
+      signal,
+    }),
+    apiRequest<ApiPage<unknown>>(
+      `/projects/${project.id}/review-tasks?limit=1`,
+      { signal },
+    ),
   ]);
 
   return {
@@ -469,10 +510,11 @@ export async function fetchCanvasData(
   runId?: string,
   signal?: AbortSignal,
 ): Promise<CanvasDataDTO> {
-  const query = runId
-    ? `?run_id=${runId}`
-    : "";
-  return apiRequest<CanvasDataDTO>(`/projects/${projectId}/canvas-data${query}`, { signal });
+  const query = runId ? `?run_id=${runId}` : "";
+  return apiRequest<CanvasDataDTO>(
+    `/projects/${projectId}/canvas-data${query}`,
+    { signal },
+  );
 }
 
 export async function fetchProjectSurfaceSnapshot(
@@ -480,10 +522,20 @@ export async function fetchProjectSurfaceSnapshot(
   signal?: AbortSignal,
 ): Promise<CommandSurfaceSnapshot> {
   const [conversations, validation, exports, reviewTasks] = await Promise.all([
-    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/conversations?limit=1`, { signal }),
-    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/validation?limit=1`, { signal }),
-    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/exports?limit=1`, { signal }),
-    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/review-tasks?limit=1`, { signal }),
+    apiRequest<ApiPage<unknown>>(
+      `/projects/${project.id}/conversations?limit=1`,
+      { signal },
+    ),
+    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/validation?limit=1`, {
+      signal,
+    }),
+    apiRequest<ApiPage<unknown>>(`/projects/${project.id}/exports?limit=1`, {
+      signal,
+    }),
+    apiRequest<ApiPage<unknown>>(
+      `/projects/${project.id}/review-tasks?limit=1`,
+      { signal },
+    ),
   ]);
 
   return {
@@ -502,7 +554,8 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const token = options.token === undefined ? authTokenProvider() : options.token;
+  const token =
+    options.token === undefined ? authTokenProvider() : options.token;
   const headers = new Headers({
     Accept: "application/json",
   });
@@ -533,8 +586,12 @@ export async function apiRequest<T>(
   return (await response.json()) as T;
 }
 
-async function apiBlobRequest(path: string, options: ApiRequestOptions = {}): Promise<Blob> {
-  const token = options.token === undefined ? authTokenProvider() : options.token;
+async function apiBlobRequest(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<Blob> {
+  const token =
+    options.token === undefined ? authTokenProvider() : options.token;
   const headers = new Headers({ Accept: "application/zip" });
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
@@ -561,7 +618,8 @@ async function toApiError(response: Response): Promise<ApiError> {
     };
     if (typeof payload.detail === "object" && payload.detail !== null) {
       return new ApiError(
-        payload.detail.message ?? `SCAFFOLD API request failed: ${response.status}`,
+        payload.detail.message ??
+          `SCAFFOLD API request failed: ${response.status}`,
         response.status,
         payload.detail.code ?? null,
       );
@@ -570,8 +628,14 @@ async function toApiError(response: Response): Promise<ApiError> {
       return new ApiError(payload.detail, response.status);
     }
   } catch {
-    return new ApiError(`SCAFFOLD API request failed: ${response.status}`, response.status);
+    return new ApiError(
+      `SCAFFOLD API request failed: ${response.status}`,
+      response.status,
+    );
   }
 
-  return new ApiError(`SCAFFOLD API request failed: ${response.status}`, response.status);
+  return new ApiError(
+    `SCAFFOLD API request failed: ${response.status}`,
+    response.status,
+  );
 }

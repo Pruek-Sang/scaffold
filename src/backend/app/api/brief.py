@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
@@ -402,7 +403,7 @@ def _compose_response_text(unresolved: list[str], citation_count: int) -> str:
     )
 
 
-def _citation_from_hit(hit: object) -> RagCitation:
+def _citation_from_hit(hit: Any) -> RagCitation:
     return RagCitation(
         chunk_id=hit.chunk_id,
         chunk_key=hit.chunk_key,

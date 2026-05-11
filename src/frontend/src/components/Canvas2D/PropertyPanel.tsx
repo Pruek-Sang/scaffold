@@ -17,7 +17,9 @@ export default function PropertyPanel({
 }: PropertyPanelProps) {
   // All hooks must be called BEFORE any early return (React Rules of Hooks).
   // We derive these unconditionally — the early return below simply ignores them.
-  const color: string = selectedRoom ? getRoomColor(selectedRoom.room_type) : "";
+  const color: string = selectedRoom
+    ? getRoomColor(selectedRoom.room_type)
+    : "";
   const warnings: string[] = useMemo(() => {
     if (!selectedRoom) return [];
     const list: string[] = [];

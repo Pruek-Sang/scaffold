@@ -15,7 +15,11 @@ interface RoomShapeProps {
  * RoomShape component — a single room rendered as a coloured rectangle
  * with label and dimension lines.
  */
-export default function RoomShape({ room, isSelected, onSelect }: RoomShapeProps) {
+export default function RoomShape({
+  room,
+  isSelected,
+  onSelect,
+}: RoomShapeProps) {
   const xPx = room.x * METERS_TO_PX;
   const yPx = room.y * METERS_TO_PX;
   const wPx = room.width * METERS_TO_PX;

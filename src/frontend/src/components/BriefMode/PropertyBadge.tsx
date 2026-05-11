@@ -7,10 +7,7 @@ import type {
   ExtractedProperty,
   PropertyDiscipline,
 } from "./types";
-import {
-  DISCIPLINE_COLORS,
-  DISCIPLINE_ICON_LABELS,
-} from "./types";
+import { DISCIPLINE_COLORS, DISCIPLINE_ICON_LABELS } from "./types";
 
 function cn(...classes: (string | false | null | undefined)[]): string {
   return classes.filter(Boolean).join(" ");
@@ -57,7 +54,11 @@ export const PropertyBadge: FC<PropertyBadgeProps> = ({
       </span>
       <span className="max-w-[120px] truncate">
         {property.value}
-        {property.unit ? <span className="ml-0.5 font-mono text-[10px] opacity-70">{property.unit}</span> : null}
+        {property.unit ? (
+          <span className="ml-0.5 font-mono text-[10px] opacity-70">
+            {property.unit}
+          </span>
+        ) : null}
       </span>
       <IconIcon
         aria-hidden="true"

@@ -26,7 +26,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.catalog import ValidationRule
-from app.models.run_results import DesignRun, ValidationResult
+from app.models.run_results import ValidationResult
 
 logger = logging.getLogger("scaffold.validation.engine")
 
@@ -56,7 +56,7 @@ def _eval_gt(field_value: float | int, threshold: Any) -> bool:
 
 
 def _eval_eq(field_value: Any, threshold: Any) -> bool:
-    return field_value == threshold
+    return bool(field_value == threshold)
 
 
 def _eval_in(field_value: Any, threshold: Any) -> bool:
@@ -453,7 +453,7 @@ class ValidationEngine:
         check_expr = rule_config.get("check_expression", {})
         if not isinstance(check_expr, dict):
             return ""
-        return check_expr.get("field", "")
+        return str(check_expr.get("field", ""))
 
     @staticmethod
     def _skipped_result(rule: ValidationRule, reason: str) -> dict[str, Any]:

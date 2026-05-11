@@ -65,7 +65,10 @@ async def list_project_validation_results(
         .order_by(desc(ValidationResult.created_at))
     )
     items, total = await _paginate(stmt, db, pagination)
-    return PaginatedResponse(items=items, total=total, offset=pagination.offset, limit=pagination.limit)
+    return PaginatedResponse(
+        items=[ValidationResultRead.model_validate(item) for item in items],
+        total=total, offset=pagination.offset, limit=pagination.limit,
+    )
 
 
 @router.get("/exports", response_model=PaginatedResponse[ExportRead])
@@ -84,7 +87,10 @@ async def list_project_exports(
         .order_by(desc(Export.exported_at))
     )
     items, total = await _paginate(stmt, db, pagination)
-    return PaginatedResponse(items=items, total=total, offset=pagination.offset, limit=pagination.limit)
+    return PaginatedResponse(
+        items=[ExportRead.model_validate(item) for item in items],
+        total=total, offset=pagination.offset, limit=pagination.limit,
+    )
 
 
 @router.get("/review-tasks", response_model=PaginatedResponse[ReviewTaskRead])
@@ -103,4 +109,7 @@ async def list_project_review_tasks(
         .order_by(desc(ReviewTask.created_at))
     )
     items, total = await _paginate(stmt, db, pagination)
-    return PaginatedResponse(items=items, total=total, offset=pagination.offset, limit=pagination.limit)
+    return PaginatedResponse(
+        items=[ReviewTaskRead.model_validate(item) for item in items],
+        total=total, offset=pagination.offset, limit=pagination.limit,
+    )

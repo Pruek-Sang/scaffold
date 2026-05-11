@@ -40,7 +40,7 @@ from sqlalchemy.pool import NullPool
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 MIGRATIONS_ROOT = PROJECT_ROOT / "src" / "database" / "migrations"
 
 # ---------------------------------------------------------------------------
@@ -262,12 +262,21 @@ async def auth_user(
     finally:
         if user_id is not None:
             async with factory() as session:
+                # Delete projects owned by this user first (RESTRICT FK)
+                from app.models.bim_core import Project
+
+                proj_stmt = select(Project).where(Project.owner_id == user_id)
+                proj_result = await session.execute(proj_stmt)
+                for proj in proj_result.scalars().all():
+                    await session.delete(proj)
+                await session.flush()  # Ensure project deletes are flushed before user delete
+
                 stmt = select(User).where(User.id == user_id)
                 result = await session.execute(stmt)
                 u = result.scalars().first()
                 if u:
                     await session.delete(u)
-                    await session.commit()
+                await session.commit()
 
 
 # ---------------------------------------------------------------------------

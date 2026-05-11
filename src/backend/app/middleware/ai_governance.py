@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any, cast
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +38,7 @@ async def require_ai_governance(
         },
     )
     body = GovernanceDecisionRead(
-        decision=decision.decision,
+        decision=cast(Any, decision.decision),
         role_name=decision.role_name,
         quota_limit=decision.quota_limit,
         quota_used_before=decision.quota_used_before,

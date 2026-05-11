@@ -134,7 +134,6 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
     """Calculate all architecture quantities."""
     from app.services.calculators.architecture import (
         circulation_area,
-        net_usable_area,
         room_area,
     )
 
@@ -144,13 +143,13 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
 
     for room in rooms:
         w = room.get("width", 0.0)
-        l = room.get("length", 0.0)
-        area = room_area(w, l)
+        length = room.get("length", 0.0)
+        area = room_area(w, length)
         total_nua += area
         room_results.append({
             "name": room.get("name", "unknown"),
             "width_m": w,
-            "length_m": l,
+            "length_m": length,
             "area_m2": round(area, 2),
             "type": room.get("type", "unknown"),
         })
@@ -602,8 +601,8 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
             continue
 
         w = room.get("width", 0.0)
-        l = room.get("length", 0.0)
-        area = w * l
+        length = room.get("length", 0.0)
+        area = w * length
         if area <= 0:
             continue
 
@@ -720,8 +719,6 @@ def _calc_rcd(spec: dict[str, Any]) -> dict[str, Any]:
     """
     from app.services.calculators.rcd_checker import (
         check_rcd_compliance,
-        check_rcd_requirement,
-        select_rcbo,
     )
 
     warnings: list[str] = []

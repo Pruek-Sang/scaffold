@@ -17,10 +17,7 @@ Commands generated:
 
 from __future__ import annotations
 
-import io
 import logging
-import textwrap
-from typing import Any
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -109,13 +106,13 @@ class AutoLISPGenerator(BaseGenerator):
 
         for idx, room in enumerate(rooms):
             w = float(room.get("width_m", 3.0))
-            l = float(room.get("length_m", 4.0))
+            length = float(room.get("length_m", 4.0))
             name = room.get("name", f"Room{idx}")
             rtype = room.get("type", "unknown")
             # Place rooms side by side (simple layout)
             x = idx * (w + 0.2)
             y = 0.0
-            lsp_lines.append(f"    ({x:.2f} {y:.2f} {w:.2f} {l:.2f} \"{name}\" \"{rtype}\")")
+            lsp_lines.append(f"    ({x:.2f} {y:.2f} {w:.2f} {length:.2f} \"{name}\" \"{rtype}\")")
         lsp_lines.append("  ))")
         lsp_lines.append("")
 
@@ -167,12 +164,12 @@ class AutoLISPGenerator(BaseGenerator):
         lsp_lines.append("  (setq rooms '(")
         for idx, room in enumerate(rooms):
             w = float(room.get("width_m", 3.0))
-            l = float(room.get("length_m", 4.0))
+            length = float(room.get("length_m", 4.0))
             name = room.get("name", f"Room{idx}")
             rtype = room.get("type", "unknown")
             x = idx * (w + 0.2)
             y = 0.0
-            lsp_lines.append(f"    ({x:.2f} {y:.2f} {w:.2f} {l:.2f} \"{name}\" \"{rtype}\")")
+            lsp_lines.append(f"    ({x:.2f} {y:.2f} {w:.2f} {length:.2f} \"{name}\" \"{rtype}\")")
         lsp_lines.append("  ))")
         lsp_lines.append("")
         lsp_lines.append("  ;; Ensure layer exists")
@@ -216,11 +213,11 @@ class AutoLISPGenerator(BaseGenerator):
         lsp_lines.append("  (setq rooms '(")
         for idx, room in enumerate(rooms):
             w = float(room.get("width_m", 3.0))
-            l = float(room.get("length_m", 4.0))
+            length = float(room.get("length_m", 4.0))
             name = room.get("name", f"Room{idx}")
             x = idx * (w + 0.2)
             y = 0.0
-            lsp_lines.append(f"    ({x:.2f} {y:.2f} {w:.2f} {l:.2f} \"{name}\")")
+            lsp_lines.append(f"    ({x:.2f} {y:.2f} {w:.2f} {length:.2f} \"{name}\")")
         lsp_lines.append("  ))")
         lsp_lines.append("")
         lsp_lines.append("  ;; Ensure dimension layer exists")
