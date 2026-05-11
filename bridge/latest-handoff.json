@@ -1,62 +1,35 @@
 ﻿{
-    "schema_version":  "1.0",
-    "task_id":  "fix-phase9-validation",
-    "source_agent":  "deepseek-coder",
-    "stage":  "quality_gate_passed",
-    "timestamp_utc":  "2026-05-10T20:09:10.9853091Z",
-    "status":  "pass",
-    "blockers":  [
-
-                 ],
-    "warnings":  [
-                     {
-                         "type":  "complexity",
-                         "message":  "Function exceeds 50 lines (complexity warning)",
-                         "file":  "D:\\Linux_Work\\SCAFFOLD\\src\\backend\\app\\services\\validation\\engine.py",
-                         "line":  480
-                     },
-                     {
-                         "type":  "complexity",
-                         "message":  "Function exceeds 50 lines (complexity warning)",
-                         "file":  "D:\\Linux_Work\\SCAFFOLD\\src\\backend\\app\\services\\validation\\engine.py",
-                         "line":  480
-                     },
-                     {
-                         "type":  "complexity",
-                         "message":  "Function exceeds 50 lines (complexity warning)",
-                         "file":  "D:\\Linux_Work\\SCAFFOLD\\src\\backend\\app\\services\\validation\\engine.py",
-                         "line":  480
-                     }
-                 ],
-    "evidence":  [
-                     {
-                         "type":  "gate_output",
-                         "content":  "Checked 3 files, found 0 blockers, 3 warnings",
-                         "timestamp":  "2026-05-10T20:09:10.9695766Z"
-                     }
-                 ],
-    "files":  [
-                  {
-                      "path":  "src\\backend\\app\\services\\validation\\handlers.py",
-                      "action":  "modified",
-                      "size_bytes":  7963
-                  },
-                  {
-                      "path":  "src\\backend\\app\\services\\validation\\engine.py",
-                      "action":  "modified",
-                      "size_bytes":  17127
-                  },
-                  {
-                      "path":  "src\\backend\\app\\api\\validation.py",
-                      "action":  "modified",
-                      "size_bytes":  9535
-                  }
-              ],
-    "next_actions":  [
-                         {
-                             "action":  "Proceed with integration",
-                             "agent":  "cipher",
-                             "priority":  "medium"
-                         }
-                     ]
+  "schema_version": "1.0",
+  "task_id": "deepseek-coder-design-runs",
+  "source_agent": "deepseek-coder",
+  "stage": "quality_gate_passed",
+  "timestamp_utc": "2026-05-11T05:45:00Z",
+  "status": "pass",
+  "blockers": [],
+  "warnings": [],
+  "evidence": {
+    "files_created": [
+      "src/backend/app/schemas/design_runs.py",
+      "src/backend/app/services/design_runs.py",
+      "src/backend/app/api/design_runs.py",
+      "src/backend/tests/api/test_design_runs.py"
+    ],
+    "files_modified": [
+      "src/backend/app/api/__init__.py"
+    ],
+    "ruff_check": "pass",
+    "syntax_check": "pass"
+  },
+  "files": [
+    "src/backend/app/schemas/design_runs.py",
+    "src/backend/app/services/design_runs.py",
+    "src/backend/app/api/design_runs.py",
+    "src/backend/app/api/__init__.py",
+    "src/backend/tests/api/test_design_runs.py"
+  ],
+  "next_actions": [
+    "Run `GLM primary review` via invoke_glm_reviewer.ps1",
+    "Run `GPT secondary verification` via invoke_gpt_reviewer.ps1",
+    "If both pass -> commit and present to user"
+  ]
 }

@@ -2,10 +2,36 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | PHASE 7 COMPLETE — Auth/Session/Rate-Limit deployed; Phase 8 API Completion next |
-| **Date** | 2026-05-05 |
-| **Next Recommended Action** | Execute Phase 8: API Completion (error codes, filtering, sorting, OpenAPI) |
-| **Neon Revision** | `008_auth_totp_fields (head)` |
+| **Current Stage** | LOCAL MAIN HAS PHASE 8B/9/11 FOUNDATION + UNCOMMITTED PHASE 10/15 WORKING TREE |
+| **Date** | 2026-05-11 |
+| **Next Recommended Action** | Reconcile owner decisions for Phase 11, then plan Phase 16 RAG behind the Phase 15 governance gate |
+| **Neon Revision** | `012_ai_governance (head)` in the currently configured local DB after Phase 15 verification |
+
+## Current Snapshot — 2026-05-11 Alignment
+
+This section supersedes the older top-of-file "Phase 8 next" pointer without deleting historical rollout notes below.
+
+### Confirmed In Local Main
+
+- **Phase 7 auth/session/rate-limit policy** is implemented: `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, session routes, TOTP routes, RBAC dependencies, slowapi rate limiting, CORS/trusted host middleware, and policy documents under `src/docs/policies/`.
+- **Phase 8 API completion foundation** is implemented: shared pagination, filtering/sorting schemas, structured error handlers, and frozen OpenAPI artifact at `src/docs/openapi/scaffold-v1.0.0.json`.
+- **Phase 8B model runtime foundation** is implemented: spec service, assumption lifecycle service, sign-off routes, event bus, and migration `010_model_runtime`.
+- **Phase 9 validation engine foundation** is implemented: validation engine service, validation routes, diff validation path, and project validation result listing.
+- **Phase 11 database/default foundation** is partially implemented through migration `011_lod_level_and_defaults`, including `lod_level`, `lod_level_override`, and `bim.default_values`.
+- **Phase 10 frontend foundation** exists in the current working tree, not committed: React Router protected routes, login/register, dashboard, catalog browser, project detail, Zustand auth memory store, and React Query wiring.
+- **Phase 15 AI governance foundation** exists in the current working tree, not committed: migration `012_ai_governance`, governance models/service/API, manual rollup service, quota gate dependency, and governance tests.
+
+### Working Tree Boundary
+
+- The current Phase 10/15 work is intentionally left uncommitted per owner instruction.
+- Do not stage unrelated existing changes such as `bridge/latest-handoff.json`, scratch artifacts, calculator spike files, or untracked BIM Native docs unless the owner explicitly asks.
+- This docs-only alignment did not run tests and did not modify runtime code.
+
+### Still Open
+
+- Phase 11 owner decisions remain partly open: canonical 47 defaults source, minimum viable brief input, and chat-only versus hybrid confirmation flow.
+- Phase 16 RAG is not implemented; it should start only behind the Phase 15 governance gate.
+- Phase 7B/worker infrastructure remains deferred under TD-004 unless real usage or document generation requires it.
 
 ## What Has Been Done
 

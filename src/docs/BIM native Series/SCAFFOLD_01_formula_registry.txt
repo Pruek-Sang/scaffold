@@ -1,0 +1,394 @@
+SCAFFOLD — FORMULA REGISTRY v0.1
+เล่มที่ 1: สูตรคำนวณฟิสิกส์/วิศวกรรมสำหรับบ้านพักอาศัย 1–3 ชั้น
+สถานะ: Engineering Formula Implementation Blueprint
+
+คำเตือน:
+- สูตรนี้เป็น blueprint สำหรับ calculation engine
+- ค่ามาตรฐาน, safety factor, allowable value, derating, load class ต้องอ้างอิงมาตรฐานล่าสุดและให้วิศวกรตรวจ
+- ห้ามใช้ output เป็นแบบก่อสร้าง final โดยไม่มีวิศวกร/ผู้มีใบอนุญาตตรวจรับรอง
+
+================================================================================
+0) DESIGN PHILOSOPHY
+================================================================================
+
+SCAFFOLD ต้องใช้สูตรแบบ deterministic:
+- input ชัด
+- unit ชัด
+- output ชัด
+- warning ชัด
+- trace ได้
+- rerun แล้วได้ผลเหมือนเดิม
+
+LLM ไม่ควรคำนวณตัวเลข final
+LLM ใช้ช่วย:
+- parse input
+- explain result
+- detect missing data
+- summarize report
+- answer Q&A
+
+Calculation Engine ต้องแยกเป็น module:
+/calculators
+  /electrical
+  /sanitary
+  /civil
+  /solar
+  /boq
+  /coordination
+
+ทุกสูตรควรมี:
+- code
+- name
+- discipline
+- purpose
+- inputs
+- units
+- formula
+- outputs
+- validation
+- warning rules
+- standard/profile reference
+- test cases
+
+================================================================================
+1) CORE UNITS
+================================================================================
+
+SI units:
+- length: m, mm
+- area: m²
+- volume: m³, L
+- force: N, kN
+- mass: kg
+- density: kg/m³
+- pressure: Pa, kPa, bar
+- power: W, kW
+- current: A
+- voltage: V
+- energy: kWh
+- time: s, h, day
+
+Conversions:
+- 1 kN = 1000 N
+- 1 kg mass ≈ 9.81 N force
+- 1 L water ≈ 1 kg
+- 1 m³ water = 1000 L ≈ 1000 kg
+- 1 HP ≈ 746 W
+- 1 BTU/h ≈ 0.293071 W
+- 1 inch = 25.4 mm
+
+================================================================================
+2) ARCHITECTURE / ROOM COMMON FORMULAS
+================================================================================
+
+2.1 Room Area
+A = width × length
+
+2.2 Building Gross Floor Area
+GFA = Σ floor_area
+
+2.3 Net Usable Area
+NUA = Σ room_area
+
+2.4 Circulation Allowance
+circulation_area = NUA × circulation_factor
+Preliminary circulation_factor = 0.10–0.20
+
+2.5 Wall Length Estimate
+perimeter = 2(width + length)
+Caution: shared walls must be deduplicated in final model
+
+2.6 Wall Area
+wall_area = wall_length × wall_height - opening_area
+
+2.7 Floor Finish Quantity
+floor_finish_area = room_area × waste_factor
+Typical preliminary waste:
+- tile: 1.05–1.10
+- wood/laminate: 1.05–1.15
+
+2.8 Ceiling Area
+ceiling_area ≈ room_area
+
+2.9 Opening Area
+opening_area = Σ(width × height)
+
+================================================================================
+3) CIVIL / STRUCTURAL FORMULA REGISTRY
+================================================================================
+
+3.1 Dead Load — Area Load
+q_dead = thickness × unit_weight
+Example: RC slab 0.12m × 24 kN/m³ = 2.88 kN/m²
+
+3.2 Wall Line Load
+w_wall = wall_thickness × wall_height × unit_weight
+
+3.3 Live Load by Room Type
+live_load_total = live_load_kN_m2 × room_area_m2
+live_load_kN_m2 must come from standard_profile
+
+3.4 Water Tank Load
+water_mass_kg = tank_volume_liter × 1
+water_weight_kN = water_mass_kg × 9.81 / 1000
+total_tank_load_kN = water_weight_kN + tank_self_weight_kN + base_weight_kN
+design_tank_load_kN = total_tank_load_kN × factor
+
+Warning:
+- tank on roof must be sent to structural engine
+- engineer review required
+
+3.5 Solar Panel Roof Load
+solar_dead_load_kN =
+(panel_count × panel_weight_kg + rail_weight_kg + ballast_weight_kg) × 9.81 / 1000
+
+q_solar_kN_m2 = solar_dead_load_kN / roof_area_used_m2
+
+3.6 Tributary Load to Beam
+w_beam = q_slab × tributary_width + wall_line_load + additional_line_load
+
+3.7 Simple Beam Moment — Uniform Load
+For simply supported beam:
+M_max = wL² / 8
+V_max = wL / 2
+
+Caution:
+- preliminary only
+- continuous beam/frame requires structural model
+
+3.8 Beam Deflection — Uniform Load
+δ_max = 5wL⁴ / (384EI)
+
+3.9 Column Axial Load Preliminary
+P_column = Σ reactions_from_beams_above + self_weight_column + special_loads
+W_column = width × depth × height × unit_weight
+
+3.10 Footing Required Area
+A_required = P_service / q_allowable
+If q_allowable missing → footing preliminary only
+
+3.11 Load Combination Engine
+Use config-driven standard_profile:
+combo = Σ(load_type × factor)
+
+3.12 Future Expansion Reserve
+P_reserved = P_current × reserve_factor
+Use cases:
+- future third floor
+- roof solar expansion
+- water tank upgrade
+- room extension
+
+================================================================================
+4) ELECTRICAL FORMULA REGISTRY
+================================================================================
+
+4.1 Single Phase Current
+I = P / (V × PF)
+
+Example:
+3500W water heater, 230V, PF=1
+I = 15.22 A
+
+4.2 Three Phase Current
+I = P / (√3 × V_LL × PF)
+
+4.3 Apparent Power
+Single phase: S = V × I
+Three phase: S = √3 × V_LL × I
+P = S × PF
+
+4.4 Connected Load
+P_connected = Σ(P_load × quantity)
+
+4.5 Demand Load
+P_demand = Σ(P_connected_group × demand_factor_group)
+Demand factor from standard_profile
+
+4.6 Continuous Load
+I_design = I_load × continuous_factor
+Typical preliminary continuous factor = 1.25 when applicable
+
+4.7 Breaker Selection Logic
+1. calculate I_design
+2. choose nearest breaker >= I_design
+3. verify conductor ampacity
+4. verify dedicated circuit
+5. verify RCD/RCBO
+
+4.8 Wire Sizing
+I_allowable_corrected = I_base × ambient_factor × grouping_factor × installation_factor
+Choose smallest wire where I_allowable_corrected >= I_design
+Then check voltage drop
+
+4.9 Voltage Drop
+Single phase:
+VD_v = 2 × I × L × R_per_m × cosφ
+VD_pct = VD_v / V × 100
+
+Three phase:
+VD_v = √3 × I × L × R_per_m × cosφ
+
+Need route_length_m. If missing → missing_inputs.
+
+4.10 Conduit Fill
+conduit_fill_ratio = total_cable_area / conduit_internal_area
+A = πd²/4
+
+4.11 RCD / RCBO Rules
+Rule groups:
+- bathroom
+- water heater
+- socket
+- outdoor
+- EV
+- wet area
+
+4.12 Earthing / Grounding
+Inputs:
+- earthing_system
+- main breaker
+- conductor material
+- protection method
+Final sizing must follow standard table
+
+4.13 Panel Schedule Fields
+- circuit_code
+- room/source
+- load_type
+- connected_load_w
+- demand_load_w
+- breaker_a
+- wire_size_mm2
+- conduit_size
+- RCD/RCBO
+- route_length
+- voltage_drop_pct
+- status
+
+4.14 Spare Capacity
+panel_capacity_margin = main_capacity - demand_load
+
+================================================================================
+5) SANITARY / PLUMBING FORMULA REGISTRY
+================================================================================
+
+5.1 Daily Water Demand
+Q_day_L = occupants × demand_L_per_person_day + special_demand_L
+
+5.2 Water Tank Sizing
+tank_volume_L = Q_day_L × reserve_days × safety_factor
+
+5.3 WSFU Aggregation
+total_wsfu = Σ(fixture_wsfu × quantity)
+Peak flow conversion from standard_profile table/function
+
+5.4 Pipe Velocity
+v = Q / A
+A = πd²/4
+
+5.5 Hazen-Williams Head Loss
+hf = 10.67 × L × Q^1.852 / (C^1.852 × d^4.87)
+Use consistent SI implementation and verify constants by unit convention
+
+5.6 Pump Total Head
+H_total = H_static + H_friction + H_residual + H_minor_losses
+
+5.7 Pump Power
+P_w = ρ × g × Q × H / η
+
+5.8 DFU Aggregation
+total_dfu = Σ(fixture_dfu × quantity)
+
+5.9 Drainage Pipe Slope
+actual_slope = vertical_drop / horizontal_length
+Compare with min_slope from standard_profile
+
+5.10 Manning Equation
+Q = (1/n) × A × R^(2/3) × S^(1/2)
+R = A/P
+
+5.11 Septic Tank Preliminary
+V_L = Q_day_L × retention_days + sludge_allowance_L
+Final must follow local sanitary standard/manufacturer
+
+5.12 Grease Trap Preliminary
+V = Q × retention_time × factor
+
+5.13 Roof Drain / Rainwater
+Q = rainfall_intensity × catchment_area × runoff_coefficient
+
+================================================================================
+6) SOLAR FORMULA REGISTRY
+================================================================================
+
+6.1 Daily Energy
+E_day_kWh = Σ(load_w × hours_per_day × quantity) / 1000
+
+6.2 PV Size
+PV_kWp = E_day_kWh / (peak_sun_hours × system_derate)
+
+6.3 Panel Count
+panel_count = ceil(PV_kWp × 1000 / panel_watt)
+
+6.4 Roof Area
+required_area = panel_count × panel_area × spacing_factor
+Validate against available_roof_area × usable_ratio
+
+6.5 Inverter Sizing
+inverter_kw = PV_kWp / dc_ac_ratio
+Preliminary dc_ac_ratio = 1.1–1.3
+
+6.6 String Voc
+Voc_string_cold = panels_series × panel_Voc × temp_correction_factor
+Must be < inverter_max_dc_voltage
+
+6.7 MPPT
+Vmp_string = panels_series × panel_Vmp
+Must be within inverter MPPT range
+
+6.8 Current
+I_array = parallel_strings × panel_Isc × safety_factor
+Must be <= inverter_max_input_current
+
+6.9 DC Voltage Drop
+VD = 2 × I × L × R_per_m
+
+6.10 Solar Structural Load
+same as Civil solar_dead_load formula
+
+================================================================================
+7) BOQ FORMULA REGISTRY
+================================================================================
+
+Quantity From Length:
+qty = measured_length × waste_factor
+
+Quantity From Area:
+qty = measured_area × waste_factor
+
+Quantity From Count:
+qty = count × factor
+
+Pipe BOQ:
+pipe_qty_m = Σ(plumbing_segments.length_m) × waste_factor
+
+Wire BOQ:
+wire_qty_m = Σ(circuit_route_length × conductor_count) × waste_factor
+
+Concrete BOQ:
+concrete_volume_m3 = width × depth × length
+
+Rebar Preliminary BOQ:
+rebar_weight_kg = rebar_length_m × unit_weight_kg_m
+unit_weight_kg_m ≈ d² / 162
+
+Paint BOQ:
+paint_liters = wall_area × coat_count / coverage_m2_per_liter
+
+Price:
+total = quantity × unit_price
+
+================================================================================
+END FORMULA REGISTRY v0.1
+================================================================================

@@ -1,0 +1,351 @@
+SCAFFOLD — TEXT-TO-2D / CAD PLUGIN SPEC v0.1
+เล่มที่ 3: Text → HouseSpec → Room Graph → Drawing Objects → DXF/AutoCAD/AutoLISP
+
+================================================================================
+0) PURPOSE
+================================================================================
+
+เป้าหมาย:
+ให้ผู้ใช้พิมพ์โจทย์บ้านด้วยภาษาคน แล้วระบบสร้างแบบ 2D draft คร่าว ๆ เพื่อให้วิศวกร/ช่างแบบเอาไปแก้ต่อได้
+
+ไม่ใช่ final architectural drawing
+แต่เป็น draft generator ที่ลดเวลาเริ่มงาน
+
+Pipeline:
+Text Brief
+→ HouseSpec
+→ Room Schedule
+→ Room Graph
+→ Layout Draft
+→ Drawing Objects
+→ Export
+
+================================================================================
+1) INPUT EXAMPLES
+================================================================================
+
+บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ครัวหนัก งบ 2.5 ล้าน มี solar ในอนาคต
+
+บ้าน 3 ชั้น 4 ห้องนอน 4 ห้องน้ำ มีที่จอดรถ 2 คัน มีถังน้ำดาดฟ้า มี solar 8kWp รองรับต่อเติมหลังบ้าน
+
+บ้านชั้นเดียว ผู้สูงอายุ 2 ห้องนอน 2 ห้องน้ำ ทางลาดหน้าบ้าน ครัวไทยแยก
+
+================================================================================
+2) STAGE 1 — TEXT TO SPEC
+================================================================================
+
+Function:
+parse_text_to_house_spec(text)
+
+Extract:
+- floors
+- bedrooms
+- bathrooms
+- kitchen_type
+- parking_count
+- budget
+- solar intent
+- water tank position
+- future expansion
+- accessibility needs
+- style
+- location
+
+Output:
+HouseSpec draft
+
+If missing:
+- land size
+- orientation
+- road side
+- meter distance
+- occupant count
+- soil bearing
+Add to missing_inputs
+
+================================================================================
+3) STAGE 2 — ROOM GENERATION
+================================================================================
+
+Function:
+generate_room_schedule(house_spec)
+
+Rules:
+- bedrooms distributed by floor
+- bathrooms near bedrooms/wet shaft
+- kitchen near dining/living
+- stairs central
+- wet rooms cluster vertically where possible
+- mechanical/electrical service zones not scattered
+- front yard/parking on ground floor
+
+Room templates:
+- living
+- dining
+- bedroom_standard
+- master_bedroom
+- bathroom_standard
+- bathroom_elderly
+- heavy_kitchen
+- light_kitchen
+- laundry
+- storage
+- stair
+- garage
+- utility
+
+================================================================================
+4) STAGE 3 — ROOM GRAPH / ADJACENCY
+================================================================================
+
+Graph node:
+- room_id
+- room_type
+- area
+- floor
+- priority
+- wet_zone
+- public/private
+
+Graph edge:
+- adjacency_required
+- adjacency_preferred
+- adjacency_avoid
+- vertical_alignment_preferred
+
+Examples:
+- kitchen adjacent dining
+- bathroom near bedrooms
+- bathroom stacked over bathroom if possible
+- toilet not directly open to dining if avoidable
+- stair connects all floors
+- wet shaft aligns floor to floor
+
+================================================================================
+5) STAGE 4 — LAYOUT DRAFT
+================================================================================
+
+Function:
+auto_place_rooms(room_graph, site_constraints)
+
+Simplified algorithms:
+1. Rectangle packing
+2. Grid-based layout
+3. Public/private zoning
+4. Wet zone clustering
+5. Stair core placement
+6. Aspect ratio correction
+7. Circulation path reservation
+
+Output:
+layout_json:
+- room rectangle
+- x,y,width,height
+- wall boundaries
+- door candidates
+- window candidates
+- shaft candidates
+
+Warning:
+- conceptual only
+- manual edit required
+
+================================================================================
+6) STAGE 5 — DRAWING OBJECT GENERATION
+================================================================================
+
+Drawing object types:
+- wall_line
+- room_boundary
+- room_label
+- door_symbol
+- window_symbol
+- dimension_line
+- fixture_symbol
+- pipe_polyline
+- electrical_symbol
+- circuit_line
+- structural_grid
+- beam_line
+- column_symbol
+- solar_panel_rect
+- tank_symbol
+- pump_symbol
+- note_text
+
+Each object:
+- object_code
+- object_type
+- discipline
+- source_table
+- source_id
+- floor_id
+- room_id
+- layer_id
+- geometry_json
+- style_json
+- properties_json
+
+================================================================================
+7) DEFAULT LAYERS
+================================================================================
+
+Architecture:
+- A-WALL
+- A-DOOR
+- A-WINDOW
+- A-ROOM-TEXT
+- A-DIM
+
+Electrical:
+- E-LIGHT
+- E-POWER
+- E-PANEL
+- E-CIRCUIT
+- E-SLD
+
+Sanitary:
+- P-COLD-WATER
+- P-HOT-WATER
+- P-WASTE
+- P-SOIL
+- P-VENT
+- P-STORM
+
+Structural:
+- S-GRID
+- S-COLUMN
+- S-BEAM
+- S-SLAB
+- S-FOOTING
+
+Solar:
+- PV-PANEL
+- PV-INVERTER
+- PV-DC
+- PV-AC
+
+================================================================================
+8) EXPORT TARGETS
+================================================================================
+
+DXF:
+- generated from drawing_objects
+- each object maps to layer
+
+AutoLISP:
+- generated script commands
+- inserts layers, lines, blocks, text
+
+Python CAD Script:
+- use ezdxf or pyautocad
+
+AutoCAD Plugin Payload:
+- JSON payload consumed by C# plugin
+
+PDF:
+- simple floor plan preview
+
+================================================================================
+9) AUTOCAD ROUND TRIP
+================================================================================
+
+Every AutoCAD object should store:
+- scaffold_id
+- object_code
+- source_table
+- source_id
+- project_id
+- spec_version
+- design_run_id
+
+When user edits AutoCAD:
+AutoCAD object scaffold_id
+→ map drawing_objects
+→ map source_table/source_id
+→ update runtime table or create revision proposal
+→ create new project_spec version
+
+Do not overwrite original silently.
+
+================================================================================
+10) PLUGIN COMMANDS
+================================================================================
+
+SCAFFOLD_LOGIN
+SCAFFOLD_OPEN_PROJECT
+SCAFFOLD_DRAW_PLAN
+SCAFFOLD_DRAW_ELECTRICAL
+SCAFFOLD_DRAW_SANITARY
+SCAFFOLD_DRAW_STRUCTURAL
+SCAFFOLD_DRAW_SOLAR
+SCAFFOLD_EXPORT_DXF
+SCAFFOLD_SYNC_BACK
+SCAFFOLD_SHOW_ISSUES
+SCAFFOLD_TAG_OBJECTS
+
+================================================================================
+11) TEXT-TO-2D SERVICE FUNCTIONS
+================================================================================
+
+parse_text_to_layout_spec()
+generate_room_schedule()
+generate_room_graph()
+auto_place_rooms()
+generate_wall_lines()
+place_doors_windows()
+place_stairs()
+place_plumbing_nodes()
+place_electrical_points()
+place_structural_grid()
+place_solar_panels()
+generate_dimension_lines()
+assign_layers()
+generate_drawing_objects()
+export_to_dxf()
+export_to_autolisp()
+export_to_python_script()
+export_to_plugin_payload()
+
+================================================================================
+12) VALIDATION FOR 2D DRAFT
+================================================================================
+
+Checks:
+- rooms fit in floor boundary
+- no negative area
+- bathroom exists if required
+- stair connects floors
+- wet rooms align vertically if possible
+- no room overlap
+- pipe route has shaft/drop
+- electrical panel location exists
+- tank/pump location exists
+- solar roof zone exists
+
+Warnings:
+- Layout is conceptual
+- Need architect review
+- Need engineer review
+- Need site constraints
+
+================================================================================
+13) IMAGE PREVIEW
+================================================================================
+
+Generate:
+- floor plan thumbnail
+- room zoning image
+- facade concept image
+- solar roof concept
+- plumbing route diagram
+- electrical route diagram
+
+Store:
+project_files:
+- file_type = image/png
+- metadata = {source: generated, design_run_id, image_type}
+
+================================================================================
+END TEXT-TO-2D / CAD PLUGIN SPEC v0.1
+================================================================================
