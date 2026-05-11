@@ -40,7 +40,7 @@ from sqlalchemy.pool import NullPool
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 MIGRATIONS_ROOT = PROJECT_ROOT / "src" / "database" / "migrations"
 
 # ---------------------------------------------------------------------------
