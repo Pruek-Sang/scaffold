@@ -106,9 +106,9 @@ async def _provision_design_run(
     test_session.add(room)
     await test_session.flush()
 
-    # Create standard profile
+    # Create standard profile (unique name to avoid collision with seed data)
     std = StandardProfile(
-        name="Export Test Standard",
+        name=f"Export Test Standard {uuid.uuid4().hex[:8]}",
         version="1.0",
         rules_json={},
     )

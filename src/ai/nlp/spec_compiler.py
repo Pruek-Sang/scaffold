@@ -78,7 +78,7 @@ def _parse_default_value(value_str: str, data_type: str) -> int | float | bool |
         if lower in ("false", "0", "no", "ไม่"):
             return False
         raise ValueError(f"Cannot parse bool from {value_str!r}")
-    if data_type == "str":
+    if data_type in ("str", "string"):
         return value_str
     raise ValueError(f"Unknown data_type: {data_type}")
 
