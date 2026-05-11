@@ -29,7 +29,6 @@ import {
   PanelLeft,
   PenTool,
   Search,
-  Send,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -53,6 +52,7 @@ import {
 } from "react-router-dom";
 
 const LazyCanvasPage = lazy(() => import("./components/Canvas2D/CanvasPage"));
+const LazyBriefChat = lazy(() => import("./components/BriefMode/BriefChat"));
 
 class CanvasErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
   state: { hasError: boolean } = { hasError: false };
@@ -152,30 +152,6 @@ interface Artifact {
   state: string;
   detail: string;
   Icon: LucideIcon;
-}
-
-interface FloorBounds {
-  left: string;
-  top: string;
-  width: string;
-  height: string;
-}
-
-interface FloorRoom {
-  label: string;
-  meta: string;
-  tone: "living" | "wet" | "sleep";
-  bounds: FloorBounds;
-}
-
-interface FloorPlan {
-  name: string;
-  status: string;
-  rooms: FloorRoom[];
-  stair: {
-    label: string;
-    bounds: FloorBounds;
-  };
 }
 
 const navigation: NavItem[] = [
@@ -290,13 +266,6 @@ const suggestions = [
     Icon: BookOpen,
   },
 ];
-
-const briefStats = [
-  ["Questions used", "3/5"],
-  ["Generated rooms", "9"],
-  ["Defaults applied", "47"],
-  ["Confidence", "82%"],
-] as const;
 
 const pipelineNodes: PipelineNode[] = [
   {
@@ -536,111 +505,6 @@ const documentArtifacts: Artifact[] = [
     state: "Locked",
     detail: "Model source package generated from the current spec version.",
     Icon: Code2,
-  },
-];
-
-const floorPlans: FloorPlan[] = [
-  {
-    name: "Floor 1",
-    status: "LOD 200",
-    rooms: [
-      {
-        label: "Living",
-        meta: "31 sqm",
-        tone: "living",
-        bounds: { left: "7%", top: "10%", width: "39%", height: "76%" },
-      },
-      {
-        label: "Kitchen",
-        meta: "Heavy",
-        tone: "wet",
-        bounds: { left: "50%", top: "10%", width: "19%", height: "32%" },
-      },
-      {
-        label: "Dining",
-        meta: "14 sqm",
-        tone: "living",
-        bounds: { left: "72%", top: "10%", width: "20%", height: "32%" },
-      },
-      {
-        label: "Bath",
-        meta: "5 sqm",
-        tone: "wet",
-        bounds: { left: "50%", top: "47%", width: "18%", height: "39%" },
-      },
-    ],
-    stair: {
-      label: "ST",
-      bounds: { left: "70%", top: "48%", width: "18%", height: "38%" },
-    },
-  },
-  {
-    name: "Floor 2",
-    status: "Auto-fit",
-    rooms: [
-      {
-        label: "Master",
-        meta: "16 sqm",
-        tone: "sleep",
-        bounds: { left: "7%", top: "10%", width: "39%", height: "36%" },
-      },
-      {
-        label: "Bedroom 2",
-        meta: "12 sqm",
-        tone: "sleep",
-        bounds: { left: "7%", top: "51%", width: "39%", height: "35%" },
-      },
-      {
-        label: "Bedroom 3",
-        meta: "12 sqm",
-        tone: "sleep",
-        bounds: { left: "50%", top: "10%", width: "28%", height: "36%" },
-      },
-      {
-        label: "Bath",
-        meta: "5 sqm",
-        tone: "wet",
-        bounds: { left: "50%", top: "51%", width: "18%", height: "35%" },
-      },
-    ],
-    stair: {
-      label: "ST",
-      bounds: { left: "72%", top: "50%", width: "18%", height: "36%" },
-    },
-  },
-  {
-    name: "Floor 3",
-    status: "Stacked",
-    rooms: [
-      {
-        label: "Bed 4",
-        meta: "12 sqm",
-        tone: "sleep",
-        bounds: { left: "7%", top: "10%", width: "36%", height: "35%" },
-      },
-      {
-        label: "Study",
-        meta: "9 sqm",
-        tone: "living",
-        bounds: { left: "7%", top: "50%", width: "36%", height: "36%" },
-      },
-      {
-        label: "Bath",
-        meta: "4 sqm",
-        tone: "wet",
-        bounds: { left: "48%", top: "10%", width: "18%", height: "35%" },
-      },
-      {
-        label: "Roof",
-        meta: "solar zone",
-        tone: "living",
-        bounds: { left: "48%", top: "50%", width: "30%", height: "36%" },
-      },
-    ],
-    stair: {
-      label: "ST",
-      bounds: { left: "80%", top: "50%", width: "13%", height: "36%" },
-    },
   },
 ];
 
@@ -1060,7 +924,11 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
     case "audit":
       return <AuditPage />;
     case "brief":
-      return <BriefPage />;
+      return (
+        <Suspense fallback={<FullPageStatus label="กำลังโหลด Brief Mode" />}>
+          <LazyBriefChat />
+        </Suspense>
+      );
     case "catalog":
       return <CatalogPage />;
     case "canvas":
@@ -2020,64 +1888,6 @@ function GateRow({ gate }: { gate: Gate }) {
   );
 }
 
-function BriefPage() {
-  return (
-    <div className="brief-layout">
-      <section className="panel chat-panel" aria-label="Brief conversation">
-        <div className="chat-message owner">
-          <span>Owner</span>
-          <p>
-            Two floors, three bedrooms, two bathrooms, heavy kitchen, 2.5M THB
-            budget, future solar.
-          </p>
-        </div>
-        <div className="chat-message agent">
-          <span>Aether</span>
-          <p>
-            Initial model created with 47 Thai residential defaults. I only need
-            land size, occupants, and front orientation.
-          </p>
-          <div className="brief-stat-grid">
-            {briefStats.map(([label, value]) => (
-              <div key={label}>
-                <span>{label}</span>
-                <strong>{value}</strong>
-              </div>
-            ))}
-          </div>
-        </div>
-        <form className="chat-input" aria-label="Mock brief input">
-          <label className="sr-only" htmlFor="brief-input">
-            Add a brief instruction
-          </label>
-          <input
-            id="brief-input"
-            type="text"
-            placeholder="Ask for a model adjustment"
-          />
-          <button type="button" aria-label="Send brief instruction">
-            <Send aria-hidden="true" size={17} />
-          </button>
-        </form>
-      </section>
-
-      <section
-        className="panel live-preview"
-        aria-labelledby="brief-preview-title"
-      >
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">Live model preview</p>
-            <h2 id="brief-preview-title">LOD 200 snapshot</h2>
-          </div>
-          <StatusBadge tone="info" label="Static" />
-        </div>
-        <MiniPlan />
-      </section>
-    </div>
-  );
-}
-
 function WorkflowPage() {
   return (
     <section className="workflow-surface" aria-label="BIM AI workflow">
@@ -2361,59 +2171,6 @@ function AuditPage() {
         ))}
       </ol>
     </section>
-  );
-}
-
-function MiniPlan({ large = false }: { large?: boolean }) {
-  const visibleFloors = large ? floorPlans : floorPlans.slice(0, 1);
-
-  return (
-    <div
-      className={large ? "mini-plan large" : "mini-plan"}
-      role="img"
-      aria-label={
-        large
-          ? "Static multi-floor residential floor plan"
-          : "Static residential floor plan"
-      }
-    >
-      {large ? (
-        <div className="drawing-sheet" data-floor-count={visibleFloors.length}>
-          <div className="floor-stack" data-count={visibleFloors.length}>
-            {visibleFloors.map((floor) => (
-              <FloorPlate floor={floor} key={floor.name} />
-            ))}
-          </div>
-        </div>
-      ) : (
-        <FloorPlate floor={visibleFloors[0]!} />
-      )}
-    </div>
-  );
-}
-
-function FloorPlate({ floor }: { floor: FloorPlan }) {
-  return (
-    <div className="floor-plate">
-      <div className="plan-grid" aria-hidden="true" />
-      <div className="floor-label">
-        <span>{floor.name}</span>
-        <strong>{floor.status}</strong>
-      </div>
-      {floor.rooms.map((room) => (
-        <div
-          className={`plan-room ${room.tone}`}
-          key={`${floor.name}-${room.label}`}
-          style={room.bounds}
-        >
-          {room.label}
-          <strong>{room.meta}</strong>
-        </div>
-      ))}
-      <div className="stair-core" style={floor.stair.bounds}>
-        {floor.stair.label}
-      </div>
-    </div>
   );
 }
 

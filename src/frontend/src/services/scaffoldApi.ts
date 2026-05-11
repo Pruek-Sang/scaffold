@@ -146,6 +146,8 @@ export type BriefTurnResponse = {
   confidence: Record<string, number>;
   follow_up_questions: string[];
   citations: RagCitation[];
+  spec_generated: boolean;
+  spec_id: string | null;
 };
 
 export type PackageAudience = "owner" | "engineer" | "contractor";
@@ -263,6 +265,18 @@ export async function logoutUser(): Promise<void> {
 
 export async function fetchCurrentUser(): Promise<CurrentUser> {
   return apiRequest<CurrentUser>("/me");
+}
+
+export async function createProject(payload: {
+  owner_id: string;
+  code: string;
+  name: string;
+  status?: string;
+}): Promise<ProjectRead> {
+  return apiRequest<ProjectRead>("/projects", {
+    body: { ...payload, status: payload.status ?? "draft" },
+    method: "POST",
+  });
 }
 
 export async function fetchProjects(signal?: AbortSignal): Promise<ApiPage<ProjectRead>> {
