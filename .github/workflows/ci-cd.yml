@@ -50,6 +50,7 @@ env:
   REGISTRY_HOST: ${{ vars.GCP_REGION }}-docker.pkg.dev
   GATEWAY_IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_GATEWAY_SERVICE }}
   FRONTEND_IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_FRONTEND_SERVICE }}
+  RAG_IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}
 
 jobs:
   # ===========================================================================
@@ -317,6 +318,7 @@ jobs:
           GCP_ARTIFACT_REGISTRY_REPOSITORY: ${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}
           SCAFFOLD_GATEWAY_SERVICE: ${{ vars.SCAFFOLD_GATEWAY_SERVICE }}
           SCAFFOLD_FRONTEND_SERVICE: ${{ vars.SCAFFOLD_FRONTEND_SERVICE }}
+          SCAFFOLD_RAG_SERVICE: ${{ vars.SCAFFOLD_RAG_SERVICE }}
           REGISTRY_HOST: ${{ env.REGISTRY_HOST }}
           GATEWAY_IMAGE: ${{ env.GATEWAY_IMAGE }}
           FRONTEND_IMAGE: ${{ env.FRONTEND_IMAGE }}
@@ -341,6 +343,7 @@ jobs:
           # Services must start with scaffold-
           [[ "$SCAFFOLD_GATEWAY_SERVICE" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_GATEWAY_SERVICE must start with scaffold-"; exit 1; }
           [[ "$SCAFFOLD_FRONTEND_SERVICE" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_FRONTEND_SERVICE must start with scaffold-"; exit 1; }
+          [[ "$SCAFFOLD_RAG_SERVICE" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_RAG_SERVICE must start with scaffold-"; exit 1; }
           # Registry host must be exact
           [ "$REGISTRY_HOST" = "asia-southeast1-docker.pkg.dev" ] || { echo "FAIL: REGISTRY_HOST mismatch"; exit 1; }
           # Images must contain /scaffold/scaffold- prefix
@@ -417,8 +420,31 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # RAG image is reserved (no Dockerfile exists yet). Add here when ready.
-      # Build step: Docker/Dockerfile.rag -> ${{ vars.SCAFFOLD_RAG_SERVICE }} image.
+      # --- Extract Docker metadata (RAG) ---
+      - name: Extract Docker metadata (RAG)
+        id: meta-rag
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}
+          tags: |
+            type=sha,format=short
+            type=raw,value=${{ github.sha }}
+            type=ref,event=branch
+            type=raw,value=${{ needs.setup.outputs.branch_tag }},enable={{is_default_branch}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      # --- Build and push RAG image ---
+      - name: Build and push RAG image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Docker/Dockerfile.rag
+          target: production
+          push: true
+          tags: ${{ steps.meta-rag.outputs.tags }}
+          labels: ${{ steps.meta-rag.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   # ===========================================================================
   # Job 4: Deploy gateway to Cloud Run
@@ -510,6 +536,45 @@ jobs:
           echo "Deployed frontend URL: ${URL}"
 
       # -----------------------------------------------------------------------
+      # Deploy RAG to Cloud Run
+      # -----------------------------------------------------------------------
+      - name: Deploy RAG to Cloud Run
+        id: deploy-rag
+        run: |
+          IMAGE="${{ env.REGISTRY_HOST }}/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ github.sha }}"
+          SERVICE="${{ vars.SCAFFOLD_RAG_SERVICE }}"
+          REGION="${{ vars.GCP_REGION }}"
+          ENV="${{ needs.setup.outputs.environment }}"
+
+          echo "Deploying RAG image ${IMAGE} to Cloud Run..."
+          echo "  Service:   ${SERVICE}"
+          echo "  Region:    ${REGION}"
+          echo "  Env:       ${ENV}"
+
+          # RAG service requires same DB and JWT config as gateway.
+          # Secrets are mounted from Secret Manager; non-secret vars from GitHub Variables.
+          gcloud run deploy "${SERVICE}" \
+            --image="${IMAGE}" \
+            --region="${REGION}" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --set-env-vars="DATABASE_URL=${{ secrets.DATABASE_URL }}" \
+            --set-env-vars="ENVIRONMENT=${ENV}" \
+            --set-env-vars="JWT_SECRET=${{ secrets.JWT_SECRET }}" \
+            --set-env-vars="JWT_ALGORITHM=HS256" \
+            --set-env-vars="DATABASE_SSL=true" \
+            --set-env-vars="DEBUG=false" \
+            --quiet
+
+          URL=$(gcloud run services describe "${SERVICE}" \
+            --region="${REGION}" \
+            --format="value(status.url)" \
+            --quiet)
+
+          echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "Deployed RAG URL: ${URL}"
+
+      # -----------------------------------------------------------------------
       # Health checks after deploy — require exact HTTP 200
       # -----------------------------------------------------------------------
       - name: Health check gateway
@@ -536,14 +601,28 @@ jobs:
           fi
           echo "Frontend health check PASSED."
 
+      - name: Health check RAG
+        run: |
+          URL="${{ steps.deploy-rag.outputs.deploy_url }}"
+          echo "Performing health check against ${URL}/health..."
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "${URL}/health")
+          echo "HTTP ${HTTP_CODE}"
+          if [ "${HTTP_CODE}" != "200" ]; then
+            echo "::error::RAG health check failed — expected HTTP 200, got ${HTTP_CODE}."
+            exit 1
+          fi
+          echo "RAG health check PASSED."
+
       - name: Print deploy summary
         run: |
           echo "==========================================="
           echo "✅ DEPLOYMENT COMPLETE"
           echo "==========================================="
           echo "Environment: ${{ needs.setup.outputs.environment }}"
-          echo "Gateway URL: ${{ steps.deploy-gateway.outputs.deploy_url }}"
+          echo "Gateway URL:  ${{ steps.deploy-gateway.outputs.deploy_url }}"
           echo "Gateway image: ${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
-          echo "Frontend URL: ${{ steps.deploy-frontend.outputs.deploy_url }}"
+          echo "Frontend URL:  ${{ steps.deploy-frontend.outputs.deploy_url }}"
           echo "Frontend image: ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}"
+          echo "RAG URL:       ${{ steps.deploy-rag.outputs.deploy_url }}"
+          echo "RAG image:     ${{ env.REGISTRY_HOST }}/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ github.sha }}"
           echo "==========================================="
