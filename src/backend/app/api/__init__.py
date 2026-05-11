@@ -22,6 +22,8 @@ from app.api.auth import router as auth_router
 from app.api.sessions import router as sessions_router
 from app.api.totp import router as totp_router
 from app.api.validation import router as validation_router
+from app.api.ai_governance import router as ai_governance_router
+from app.api.design_runs import router as design_runs_router
 
 router = APIRouter()
 
@@ -44,11 +46,15 @@ router.include_router(catalog_router)
 router.include_router(conversations_router)
 router.include_router(me_router)
 router.include_router(project_surface_router)
+router.include_router(ai_governance_router)
 
 # ── Auth routers ─────────────────────────────────────────────────────
 router.include_router(auth_router)
 router.include_router(sessions_router)
 router.include_router(totp_router)
+
+# ── Design Runs router ───────────────────────────────────────────────
+router.include_router(design_runs_router)
 
 # ── Validation router ────────────────────────────────────────────────
 router.include_router(validation_router)

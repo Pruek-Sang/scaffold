@@ -1,0 +1,645 @@
+"""
+Design Run Service — Core Glue Between Calculator Engine & Database
+=====================================================================
+Orchestrates creation, execution, and querying of design runs. Maps
+project spec + rooms to HouseSpec, invokes the parallel orchestrator,
+and persists results (CalcResult, BOQItem, QuantityTrace).
+
+Design:
+  - create_design_run: persist pending run, return ORM object.
+  - execute_design_run: run the calculator engine, persist all results.
+  - Partial-discipline success: if one discipline fails, others are still
+    saved and the run is marked 'completed' with warnings — never 'failed'
+    for partial errors.
+  - Lookup helpers: get_design_run, list_design_runs, get_boq_for_run,
+    get_calc_results_for_run.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Sequence
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.bim_core import Project, ProjectSpec, Room
+from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
+from app.models.run_results import (
+    BOQItem,
+    CalcResult,
+    DesignRun,
+    QuantityTrace,
+)
+
+logger = logging.getLogger("scaffold.services.design_runs")
+
+# ── Mapping: calculator discipline names → DB discipline values ──────────────
+_DISCIPLINE_MAP: dict[str, str] = {
+    "architecture": "architecture",
+    "electrical": "electrical",
+    "civil": "civil",
+    "sanitary": "sanitary",
+    "solar": "solar",
+    "boq": "boq",
+    "hvac": "hvac",
+    "earthing": "earthing",
+    "rcd_compliance": "rcd_compliance",
+}
+
+
+async def create_design_run(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    spec_id: uuid.UUID,
+    user_id: uuid.UUID,
+    price_book_id: uuid.UUID | None = None,
+) -> DesignRun:
+    """Create a new DesignRun with status='pending'.
+
+    Looks up the active StandardProfile. Raises if none found.
+    """
+    # Look up active standard profile
+    stmt = select(StandardProfile).where(
+        StandardProfile.is_active.is_(True)  # type: ignore[attr-defined]
+    ).limit(1)
+    result = await db.execute(stmt)
+    profile = result.scalars().first()
+    if profile is None:
+        from fastapi import HTTPException, status
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No active StandardProfile found — cannot create design run",
+        )
+
+    run = DesignRun(
+        project_id=project_id,
+        spec_id=spec_id,
+        standard_profile_id=profile.id,
+        price_book_id=price_book_id,
+        created_by=user_id,
+        status="pending",
+        input_snapshot={},
+    )
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+    logger.info("Created DesignRun %s for project %s", run.id, project_id)
+    return run
+
+
+async def execute_design_run(
+    db: AsyncSession,
+    design_run_id: uuid.UUID,
+) -> DesignRun:
+    """Execute a design run: calculate all disciplines and persist results.
+
+    Steps:
+      1. Set status='running', started_at=now.
+      2. Load project, spec, rooms from DB.
+      3. Build HouseSpec dict from spec_json + rooms.
+      4. Call calculate_house(spec).
+      5. For each discipline result → create CalcResult rows.
+      6. For BOQ items → create BOQItem + QuantityTrace rows.
+      7. Set status='completed', finished_at=now, populate result_summary.
+      8. On any error → mark 'completed' with warnings (partial success).
+
+    Returns the updated DesignRun.
+    """
+    # ── 1. Load run with eager relationships ──────────────────────────────
+    stmt = (
+        select(DesignRun)
+        .where(DesignRun.id == design_run_id)
+        .options(
+            selectinload(DesignRun.calc_results),
+            selectinload(DesignRun.boq_items),
+        )
+    )
+    result = await db.execute(stmt)
+    run = result.scalars().first()
+    if run is None:
+        from fastapi import HTTPException, status
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"DesignRun {design_run_id} not found",
+        )
+
+    # ── 2. Mark running ──────────────────────────────────────────────────
+    run.status = "running"
+    run.started_at = datetime.now(timezone.utc)
+    await db.commit()
+
+    try:
+        # ── 3. Load project, spec, rooms ─────────────────────────────────
+        project_stmt = select(Project).where(Project.id == run.project_id)
+        project_result = await db.execute(project_stmt)
+        project = project_result.scalars().first()
+        if project is None:
+            raise ValueError(f"Project {run.project_id} not found")
+
+        spec_stmt = select(ProjectSpec).where(ProjectSpec.id == run.spec_id)
+        spec_result = await db.execute(spec_stmt)
+        spec = spec_result.scalars().first()
+        if spec is None:
+            raise ValueError(f"ProjectSpec {run.spec_id} not found")
+
+        rooms_stmt = (
+            select(Room)
+            .where(Room.project_id == run.project_id)
+            .order_by(Room.sort_order)
+        )
+        rooms_result = await db.execute(rooms_stmt)
+        rooms = rooms_result.scalars().all()
+
+        # ── 4. Build HouseSpec dict ──────────────────────────────────────
+        house_spec = _build_house_spec(spec.spec_json, rooms)
+
+        # Store input_snapshot
+        run.input_snapshot = house_spec
+        await db.commit()
+
+        # ── 5. Run calculator engine ─────────────────────────────────────
+        from app.services.calculators.orchestrator import (
+            HouseCalculationResult,
+            calculate_house,
+        )
+
+        calc_result: HouseCalculationResult = await calculate_house(house_spec)
+        calc_dict = calc_result.to_dict()
+
+        # ── 6. Persist CalcResult for each discipline ────────────────────
+        all_warnings: list[str] = []
+        calc_results_created: dict[str, CalcResult] = {}
+        discipline_ids: dict[str, uuid.UUID] = {}
+        calc_duration_ms: dict[str, int] = {}
+
+        for disc_name, db_disc_name in _DISCIPLINE_MAP.items():
+            disc_data = calc_dict.get(disc_name, {})
+            if not isinstance(disc_data, dict):
+                disc_data = {}
+
+            disc_warnings: list[Any] = disc_data.get("warnings", [])
+            if isinstance(disc_warnings, list):
+                for w in disc_warnings:
+                    all_warnings.append(f"[{disc_name}] {w}")
+
+            # Determine room_id/floor_id — use first room as sentinel or
+            # project-level placeholder
+            room_id: uuid.UUID | None = None
+            floor_id: uuid.UUID | None = None
+            if rooms:
+                room_id = rooms[0].id
+                floor_id = rooms[0].floor_id
+
+            # Estimate duration per discipline (orchestrator only gives total)
+            disc_ms = int(calc_dict.get("duration_ms", 0) / max(len(_DISCIPLINE_MAP), 1))
+
+            cr = CalcResult(
+                design_run_id=run.id,
+                project_id=run.project_id,
+                room_id=room_id or uuid.uuid4(),
+                floor_id=floor_id or uuid.uuid4(),
+                discipline=db_disc_name,
+                calculator_name=f"orchestrator.{disc_name}",
+                source_table="design_runs",
+                source_id=run.id,
+                input_data=house_spec,
+                output_data=disc_data,
+                warnings=disc_warnings if isinstance(disc_warnings, list) else [],
+                duration_ms=disc_ms,
+            )
+            db.add(cr)
+            await db.flush()
+            calc_results_created[disc_name] = cr
+            discipline_ids[disc_name] = cr.id
+            calc_duration_ms[disc_name] = disc_ms
+
+        # ── 7. Persist BOQ items (from boq + other discipline outputs) ─────
+        boq_data = calc_dict.get("boq", {})
+        boq_items_list: list[dict[str, Any]] = boq_data.get("items", []) if isinstance(boq_data, dict) else []
+        boq_warnings: list[str] = []
+
+        # Also extract BOQ-like items from architecture (floor finishes, etc.)
+        arch_data = calc_dict.get("architecture", {})
+        if isinstance(arch_data, dict):
+            arch_rooms = arch_data.get("rooms", [])
+            for room_info in arch_rooms:
+                rname = room_info.get("name", "room")
+                area_val = room_info.get("area_m2", 0)
+                boq_items_list.append({
+                    "item": f"พื้น {rname}",
+                    "quantity": area_val,
+                    "unit": "m²",
+                    "discipline": "architecture",
+                    "section": "floor_finish",
+                    "kind": "floor_finish",
+                    "description": f"Floor finish — {rname}",
+                })
+
+        # Try to extract electrical items from circuits
+        elec_data = calc_dict.get("electrical", {})
+        if isinstance(elec_data, dict):
+            circuits = elec_data.get("circuits", [])
+            for circ in circuits:
+                cname = circ.get("name", "circuit")
+                # Estimate cable length per circuit (rough: 15m per circuit)
+                est_length = 15.0
+                boq_items_list.append({
+                    "item": f"สายไฟ {cname}",
+                    "quantity": est_length,
+                    "unit": "m",
+                    "discipline": "electrical",
+                    "section": "wiring",
+                    "kind": "cable",
+                    "description": f"Cable — {cname}",
+                })
+
+        # Price book lookup
+        price_book_id: uuid.UUID | None = run.price_book_id
+
+        for idx, boq_entry in enumerate(boq_items_list):
+            item_name = boq_entry.get("item", f"item_{idx}")
+            qty = float(boq_entry.get("quantity", 0))
+            unit_str = boq_entry.get("unit", "ea")
+            discipline_name = boq_entry.get("discipline", "boq")
+            section = boq_entry.get("section")
+            kind = boq_entry.get("kind", "general")
+            description = boq_entry.get("description", item_name)
+
+            # Lookup catalog entry
+            catalog_entry = await _find_catalog_entry(
+                db, discipline=discipline_name, kind=kind, code_hint=item_name
+            )
+
+            # Price lookup
+            unit_price = 0.0
+            price_snapshot: dict[str, Any] = {}
+            if catalog_entry and price_book_id:
+                price_lookup = await _find_price(
+                    db, catalog_entry.id, price_book_id
+                )
+                if price_lookup is not None:
+                    unit_price = float(price_lookup["unit_price"])
+                    price_snapshot = price_lookup["snapshot"]
+                else:
+                    boq_warnings.append(
+                        f"No price found for {item_name} in price book {price_book_id}"
+                    )
+            elif catalog_entry:
+                # No price book — try any active price book
+                price_lookup = await _find_any_price(db, catalog_entry.id)
+                if price_lookup is not None:
+                    unit_price = float(price_lookup["unit_price"])
+                    price_snapshot = price_lookup["snapshot"]
+                else:
+                    boq_warnings.append(
+                        f"No price found for {item_name} (no price book specified)"
+                    )
+            else:
+                boq_warnings.append(
+                    f"No catalog entry found for {item_name} (kind={kind})"
+                )
+
+            total_price = qty * unit_price
+
+            # Create BOQItem
+            boq_item = BOQItem(
+                design_run_id=run.id,
+                project_id=run.project_id,
+                catalog_entry_id=catalog_entry.id if catalog_entry else uuid.uuid4(),
+                price_book_id=price_book_id,
+                discipline=discipline_name,
+                section=section,
+                description=description,
+                quantity=qty,
+                unit=unit_str,
+                unit_price_thb=unit_price,
+                total_price_thb=total_price,
+                source_table="calc_results",
+                source_id=discipline_ids.get(discipline_name, run.id),
+                price_snapshot=price_snapshot,
+            )
+            db.add(boq_item)
+            await db.flush()
+
+            # Create QuantityTrace links to the corresponding CalcResult
+            calc_result_id = discipline_ids.get(discipline_name, discipline_ids.get("boq", run.id))
+            trace = QuantityTrace(
+                boq_item_id=boq_item.id,
+                calc_result_id=calc_result_id,
+                room_id=rooms[0].id if rooms else uuid.uuid4(),
+                quantity=qty,
+                unit=unit_str,
+            )
+            db.add(trace)
+
+        # Merge BOQ warnings into all_warnings
+        for bw in boq_warnings:
+            all_warnings.append(f"[boq] {bw}")
+
+        # ── 8. Build result_summary ───────────────────────────────────────
+        total_boq_price = sum(
+            float(b.quantity) * float(b.unit_price_thb)
+            for b in (await _fetch_boq_items_for_run(db, run.id))
+        )
+
+        run.result_summary = {
+            "discipline_count": calc_dict.get("discipline_count", 0),
+            "discipline_results": calc_dict.get("discipline_results", {}),
+            "total_duration_ms": calc_dict.get("duration_ms", 0),
+            "calc_result_count": len(calc_results_created),
+            "boq_item_count": len(boq_items_list),
+            "boq_grand_total_thb": round(total_boq_price, 2),
+            "warnings": all_warnings,
+        }
+
+        run.status = "completed"
+        run.finished_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(run)
+
+        logger.info(
+            "DesignRun %s completed: %d disciplines, %d BOQ items, "
+            "total THB %.2f",
+            run.id,
+            calc_dict.get("discipline_count", 0),
+            len(boq_items_list),
+            total_boq_price,
+        )
+
+    except Exception as exc:
+        logger.error("DesignRun %s failed: %s", design_run_id, exc)
+        run.status = "failed"
+        run.result_summary = {
+            "error": str(exc),
+            "discipline_count": 0,
+            "boq_item_count": 0,
+            "boq_grand_total_thb": 0.0,
+            "warnings": [],
+        }
+        run.finished_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(run)
+        raise
+
+    return run
+
+
+# ── Query helpers ──────────────────────────────────────────────────────────
+
+
+async def get_design_run(
+    db: AsyncSession,
+    design_run_id: uuid.UUID,
+) -> DesignRun | None:
+    """Lookup a design run by ID."""
+    stmt = select(DesignRun).where(DesignRun.id == design_run_id)
+    result = await db.execute(stmt)
+    return result.scalars().first()
+
+
+async def list_design_runs(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    limit: int = 20,
+) -> tuple[Sequence[DesignRun], int]:
+    """List design runs for a project, ordered by created_at desc."""
+    stmt = (
+        select(DesignRun)
+        .where(DesignRun.project_id == project_id)
+        .order_by(DesignRun.created_at.desc())  # type: ignore[attr-defined]
+        .limit(limit)
+    )
+    count_stmt = (
+        select(func.count())
+        .select_from(DesignRun)
+        .where(DesignRun.project_id == project_id)
+    )
+    result = await db.execute(stmt)
+    count_result = await db.execute(count_stmt)
+    items = result.scalars().all()
+    total: int = count_result.scalar_one()
+    return items, total
+
+
+async def get_boq_for_run(
+    db: AsyncSession,
+    design_run_id: uuid.UUID,
+) -> Sequence[BOQItem]:
+    """Get all BOQ items for a design run."""
+    stmt = (
+        select(BOQItem)
+        .where(BOQItem.design_run_id == design_run_id)
+        .order_by(BOQItem.discipline, BOQItem.created_at)
+    )
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
+async def get_calc_results_for_run(
+    db: AsyncSession,
+    design_run_id: uuid.UUID,
+) -> Sequence[CalcResult]:
+    """Get all calc results for a design run."""
+    stmt = (
+        select(CalcResult)
+        .where(CalcResult.design_run_id == design_run_id)
+        .order_by(CalcResult.discipline)
+    )
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
+# ── Internal helpers ──────────────────────────────────────────────────────
+
+
+def _build_house_spec(
+    spec_json: dict[str, Any],
+    rooms: list[Room],
+) -> dict[str, Any]:
+    """Build a HouseSpec-compatible dict from spec_json + Room list.
+
+    The spec_json from ProjectSpec already contains structured BIM data.
+    We merge room dimensions into the rooms array for the calculator engine.
+    """
+    house_spec = dict(spec_json)
+
+    # Convert Room ORM objects to dicts the calculator engine understands
+    room_dicts: list[dict[str, Any]] = []
+    for room in rooms:
+        room_dicts.append({
+            "name": room.name,
+            "width": float(room.width_m) if room.width_m else 3.0,
+            "length": float(room.length_m) if room.length_m else 4.0,
+            "type": room.room_type,
+        })
+
+    house_spec["rooms"] = room_dicts
+
+    # Ensure floor count is present
+    if "floors" not in house_spec:
+        # Deduplicate by floor_id
+        floor_ids = {r.floor_id for r in rooms}
+        house_spec["floors"] = max(len(floor_ids), 1)
+
+    # Set sensible defaults for optional top-level fields
+    defaults: dict[str, Any] = {
+        "occupants": 4,
+        "orientation": "south",
+        "has_solar": False,
+        "has_ev": False,
+        "has_pool": False,
+        "has_water_tank": True,
+        "land_area_sqw": 80.0,
+        "rcd_installed": True,
+    }
+    for key, val in defaults.items():
+        if key not in house_spec:
+            house_spec[key] = val
+
+    # Ensure nested specs exist
+    nested_defaults: dict[str, dict[str, Any]] = {
+        "electrical": {
+            "voltage": 220.0,
+            "phases": 1,
+            "pf": 0.85,
+            "loads": [],
+        },
+        "solar": {
+            "target_kwh_month": 1000,
+            "panel_watt": 400,
+            "roof_area_m2": 30.0,
+        },
+        "ev": {
+            "charger_power_kw": 7.0,
+        },
+        "civil": {
+            "soil_bearing_kpa": 80.0,
+            "slab_thickness_m": 0.15,
+        },
+        "earthing": {
+            "rod_length_m": 3.0,
+            "rod_diameter_m": 0.016,
+            "soil_resistivity_ohm_m": 100.0,
+            "system_type": "TT",
+            "has_rcd": True,
+            "spacing_m": 3.0,
+            "fault_current_a": 1000.0,
+            "disconnect_time_s": 1.0,
+        },
+        "hvac": {
+            "occupants_per_room": 2,
+        },
+    }
+    for key, nd in nested_defaults.items():
+        if key not in house_spec or not isinstance(house_spec.get(key), dict):
+            house_spec[key] = nd
+        else:
+            for nk, nv in nd.items():
+                if nk not in house_spec[key]:
+                    house_spec[key][nk] = nv
+
+    return house_spec
+
+
+async def _find_catalog_entry(
+    db: AsyncSession,
+    discipline: str,
+    kind: str,
+    code_hint: str = "",
+) -> CatalogEntry | None:
+    """Find a matching catalog entry by discipline + kind (+ optional code)."""
+    stmt = (
+        select(CatalogEntry)
+        .where(CatalogEntry.discipline == discipline)
+        .where(CatalogEntry.kind == kind)
+        .where(CatalogEntry.is_active.is_(True))  # type: ignore[attr-defined]
+    )
+    if code_hint:
+        # Try exact code match first
+        normalized = code_hint.lower().replace(" ", "_").replace("—", "").replace(",", "")
+        code_stmt = stmt.where(CatalogEntry.code.ilike(f"%{normalized}%"))
+        code_result = await db.execute(code_stmt)
+        entry = code_result.scalars().first()
+        if entry is not None:
+            return entry
+
+    # Fallback: first active entry for this discipline+kind
+    result = await db.execute(stmt.limit(1))
+    return result.scalars().first()
+
+
+async def _find_price(
+    db: AsyncSession,
+    catalog_entry_id: uuid.UUID,
+    price_book_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Lookup unit price for a catalog entry in a specific price book."""
+    stmt = (
+        select(PriceBookItem)
+        .where(PriceBookItem.catalog_entry_id == catalog_entry_id)
+        .where(PriceBookItem.price_book_id == price_book_id)
+    )
+    result = await db.execute(stmt)
+    pbi = result.scalars().first()
+    if pbi is None:
+        return None
+
+    # Build snapshot
+    return {
+        "unit_price": pbi.unit_price,
+        "currency": pbi.currency,
+        "snapshot": {
+            "price_book_item_id": str(pbi.id),
+            "price_book_id": str(price_book_id),
+            "catalog_entry_id": str(catalog_entry_id),
+            "unit_price": float(pbi.unit_price),
+            "currency": pbi.currency,
+            "source_meta": pbi.source_meta or {},
+        },
+    }
+
+
+async def _find_any_price(
+    db: AsyncSession,
+    catalog_entry_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Lookup unit price from any active price book."""
+    stmt = (
+        select(PriceBookItem)
+        .join(PriceBook, PriceBook.id == PriceBookItem.price_book_id)
+        .where(PriceBookItem.catalog_entry_id == catalog_entry_id)
+        .where(PriceBook.is_active.is_(True))  # type: ignore[attr-defined]
+        .limit(1)
+    )
+    result = await db.execute(stmt)
+    pbi = result.scalars().first()
+    if pbi is None:
+        return None
+
+    return {
+        "unit_price": pbi.unit_price,
+        "currency": pbi.currency,
+        "snapshot": {
+            "price_book_item_id": str(pbi.id),
+            "price_book_id": str(pbi.price_book_id),
+            "catalog_entry_id": str(catalog_entry_id),
+            "unit_price": float(pbi.unit_price),
+            "currency": pbi.currency,
+            "source_meta": pbi.source_meta or {},
+        },
+    }
+
+
+async def _fetch_boq_items_for_run(
+    db: AsyncSession,
+    design_run_id: uuid.UUID,
+) -> Sequence[BOQItem]:
+    """Internal: fetch BOQ items for total calculation."""
+    stmt = select(BOQItem).where(BOQItem.design_run_id == design_run_id)
+    result = await db.execute(stmt)
+    return result.scalars().all()

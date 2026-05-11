@@ -1,0 +1,87 @@
+"""
+Pydantic schemas for Design Runs API.
+========================================
+Request/Response models for design run lifecycle — create, list, get,
+calc results, and BOQ retrieval.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class CreateDesignRunRequest(BaseModel):
+    """Payload for creating a new design run."""
+
+    spec_id: uuid.UUID = Field(
+        ..., description="ProjectSpec version to use for this run"
+    )
+    price_book_id: uuid.UUID | None = Field(
+        default=None, description="Price book to use for BOQ pricing"
+    )
+
+
+class DesignRunResponse(BaseModel):
+    """Read schema returned from the API for a single design run."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    status: str
+    input_snapshot: dict[str, Any]
+    result_summary: dict[str, Any] | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class DesignRunListResponse(BaseModel):
+    """Paginated list of design runs."""
+
+    runs: list[DesignRunResponse]
+    total: int
+
+
+class CalcResultResponse(BaseModel):
+    """Read schema for a single calculation result."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    discipline: str
+    calculator_name: str
+    output_data: dict[str, Any]
+    warnings: list[Any]
+    duration_ms: int | None = None
+    created_at: datetime | None = None
+
+
+class BOQItemResponse(BaseModel):
+    """Read schema for a single BOQ item."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    discipline: str
+    section: str | None = None
+    description: str
+    quantity: float
+    unit: str
+    unit_price_thb: float
+    total_price_thb: float
+    price_snapshot: dict[str, Any]
+    created_at: datetime | None = None
+
+
+class BOQSummaryResponse(BaseModel):
+    """BOQ summary with per-discipline totals and grand total."""
+
+    items: list[BOQItemResponse]
+    grand_total_thb: float
+    discipline_totals: dict[str, float]
+    item_count: int

@@ -81,6 +81,11 @@ from app.models.ops_security import (  # noqa: F401
     ReviewTask,
     UploadPolicy,
 )
+from app.models.ai_governance import (  # noqa: F401
+    AiRequestLog,
+    AiTokenUsage,
+    EditQuotaState,
+)
 
 __all__ = [
     "SQLAlchemyBase",
@@ -138,4 +143,7 @@ __all__ = [
     "RealtimeConnection",
     "ReviewTask",
     "UploadPolicy",
+    "AiRequestLog",
+    "AiTokenUsage",
+    "EditQuotaState",
 ]

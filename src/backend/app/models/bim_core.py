@@ -611,7 +611,7 @@ class MessageAttachment(UUIDMixin, SQLAlchemyBase):
         )
 
 
-class DefaultValue(SQLAlchemyBase):
+class DefaultValue(UUIDMixin, SQLAlchemyBase):
     """
     Global reference table of BIM smart defaults (Phase 11).
 

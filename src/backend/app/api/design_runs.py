@@ -1,0 +1,187 @@
+"""
+Design Runs API Routes — /api/v1/projects/{project_id}/design-runs
+===================================================================
+Endpoints:
+  POST   /projects/{project_id}/design-runs        — Create & execute a design run
+  GET    /projects/{project_id}/design-runs         — List design runs for project
+  GET    /design-runs/{design_run_id}               — Get single design run
+  GET    /design-runs/{design_run_id}/calc-results  — Get calc results for run
+  GET    /design-runs/{design_run_id}/boq           — Get BOQ items for run
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import get_current_user
+from app.core.database import get_db
+from app.models.admin import User
+from app.models.run_results import DesignRun
+from app.schemas.design_runs import (
+    BOQItemResponse,
+    BOQSummaryResponse,
+    CalcResultResponse,
+    CreateDesignRunRequest,
+    DesignRunListResponse,
+    DesignRunResponse,
+)
+from app.services.design_runs import (
+    create_design_run,
+    execute_design_run,
+    get_boq_for_run,
+    get_calc_results_for_run,
+    get_design_run,
+    list_design_runs,
+)
+
+router = APIRouter(tags=["Design Runs"])
+
+
+# ── POST /projects/{project_id}/design-runs ─────────────────────────────
+
+
+@router.post(
+    "/projects/{project_id}/design-runs",
+    response_model=DesignRunResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create & execute a design run",
+    description=(
+        "Creates a new design run for the given project + spec version, "
+        "then immediately executes all discipline calculators. "
+        "Returns the completed (or failed) run with result_summary."
+    ),
+)
+async def create_and_run_design(
+    project_id: uuid.UUID,
+    payload: CreateDesignRunRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DesignRun:
+    """Create a design run and execute all discipline calculators."""
+    # Create pending run
+    run = await create_design_run(
+        db=db,
+        project_id=project_id,
+        spec_id=payload.spec_id,
+        user_id=current_user.id,
+        price_book_id=payload.price_book_id,
+    )
+
+    # Execute (may raise; partial disciplines still saved)
+    try:
+        run = await execute_design_run(db, run.id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Design run execution failed: {exc}",
+        )
+
+    return run
+
+
+# ── GET /projects/{project_id}/design-runs ──────────────────────────────
+
+
+@router.get(
+    "/projects/{project_id}/design-runs",
+    response_model=DesignRunListResponse,
+    summary="List design runs for a project",
+    description="Return all design runs for a project, newest first.",
+)
+async def list_project_runs(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DesignRunListResponse:
+    """List design runs for a project."""
+    runs, total = await list_design_runs(db, project_id=project_id)
+    return DesignRunListResponse(
+        runs=[DesignRunResponse.model_validate(r) for r in runs],
+        total=total,
+    )
+
+
+# ── GET /design-runs/{design_run_id} ────────────────────────────────────
+
+
+@router.get(
+    "/design-runs/{design_run_id}",
+    response_model=DesignRunResponse,
+    summary="Get a single design run",
+    description="Return a single design run by ID with result_summary.",
+)
+async def get_design_run_by_id(
+    design_run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DesignRun:
+    """Get a single design run by ID."""
+    run = await get_design_run(db, design_run_id)
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"DesignRun {design_run_id} not found",
+        )
+    return run
+
+
+# ── GET /design-runs/{design_run_id}/calc-results ───────────────────────
+
+
+@router.get(
+    "/design-runs/{design_run_id}/calc-results",
+    response_model=list[CalcResultResponse],
+    summary="Get calc results for a design run",
+    description="Return all calculation results for the given run.",
+)
+async def get_calc_results(
+    design_run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[CalcResultResponse]:
+    """Get all calc results for a design run."""
+    results = await get_calc_results_for_run(db, design_run_id)
+    return [CalcResultResponse.model_validate(r) for r in results]
+
+
+# ── GET /design-runs/{design_run_id}/boq ────────────────────────────────
+
+
+@router.get(
+    "/design-runs/{design_run_id}/boq",
+    response_model=BOQSummaryResponse,
+    summary="Get BOQ items for a design run",
+    description=(
+        "Return all BOQ items for the given run with per-discipline "
+        "totals and grand total."
+    ),
+)
+async def get_boq(
+    design_run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> BOQSummaryResponse:
+    """Get all BOQ items for a design run with totals."""
+    items = await get_boq_for_run(db, design_run_id)
+    item_responses = [BOQItemResponse.model_validate(it) for it in items]
+
+    # Compute totals
+    discipline_totals: dict[str, float] = {}
+    grand_total = 0.0
+    for it in item_responses:
+        discipline_totals[it.discipline] = (
+            discipline_totals.get(it.discipline, 0.0) + it.total_price_thb
+        )
+        grand_total += it.total_price_thb
+
+    return BOQSummaryResponse(
+        items=item_responses,
+        grand_total_thb=round(grand_total, 2),
+        discipline_totals={k: round(v, 2) for k, v in discipline_totals.items()},
+        item_count=len(item_responses),
+    )
