@@ -68,7 +68,7 @@ def _parse_default_value(value_str: str, data_type: str) -> int | float | bool |
         ValueError: If the string cannot be parsed according to *data_type*.
     """
     if data_type == "int":
-        return int(value_str)
+        return int(float(value_str))
     if data_type == "float":
         return float(value_str)
     if data_type == "bool":

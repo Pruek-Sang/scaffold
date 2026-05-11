@@ -1,4 +1,8 @@
-"""Tests for migration 009_ops_security_runtime."""
+"""Tests for migration 009_ops_security_runtime.
+
+Live tests require DATABASE_URL to be set.
+Static migration-source tests run anywhere.
+"""
 
 from __future__ import annotations
 
@@ -163,6 +167,7 @@ class TestOpsSecurityMigrationSource:
                 assert f'op.drop_table("{table}", schema="{schema}")' in src
 
 
+@pytest.mark.live
 @pytest.mark.skipif(not sync_database_url(), reason="DATABASE_URL is not set")
 class TestOpsSecurityLiveDatabase:
     @pytest.fixture(scope="class")
