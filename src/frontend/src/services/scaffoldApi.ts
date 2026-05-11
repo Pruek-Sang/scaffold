@@ -100,6 +100,33 @@ export type RagIngestResponse = {
   source_paths: string[];
 };
 
+export type RagStatusResponse = {
+  source_count: number;
+  chunk_count: number;
+  embedded_chunk_count: number;
+  embedding_models: Record<string, number>;
+  vector_ready: boolean;
+};
+
+export type RagGoldenEvalCase = {
+  id: string;
+  intent: string;
+  passed: boolean;
+  retrieval_expected: string[];
+  retrieval_matched: string[];
+  mapping_expected: Record<string, string>;
+  mapping_matched: Record<string, boolean>;
+  must_ask_expected: string[];
+  must_ask_matched: string[];
+};
+
+export type RagGoldenEvalResponse = {
+  case_count: number;
+  passed_count: number;
+  failed_count: number;
+  cases: RagGoldenEvalCase[];
+};
+
 export type BriefInputPayload = {
   type: "text" | "json" | "form" | "file_upload";
   content: string;
@@ -119,6 +146,54 @@ export type BriefTurnResponse = {
   confidence: Record<string, number>;
   follow_up_questions: string[];
   citations: RagCitation[];
+};
+
+export type PackageAudience = "owner" | "engineer" | "contractor";
+
+export type ProjectScheduleRow = {
+  room_id: string;
+  room: string;
+  floor: string;
+  floor_number: number | null;
+  discipline: "architecture" | "electrical" | "sanitary" | "civil";
+  status: "ready" | "pending" | string;
+  export_codes: string[];
+  export_action: string | null;
+};
+
+export type ProjectScheduleResponse = {
+  project_id: string;
+  project_name: string;
+  design_run_id: string | null;
+  rows: ProjectScheduleRow[];
+};
+
+export type DisciplineReviewStatus = {
+  discipline: "architecture" | "electrical" | "sanitary" | "civil";
+  status: string;
+  can_sign: boolean;
+  pending_issues: Record<string, unknown>[];
+  missing_export_codes: string[];
+  signoff_id: string | null;
+  signed_at: string | null;
+  license_number: string | null;
+  comment: string | null;
+};
+
+export type EngineerReviewResponse = {
+  project_id: string;
+  project_name: string;
+  spec_id: string;
+  spec_version: number;
+  design_run_id: string | null;
+  discipline_status: DisciplineReviewStatus[];
+  engineer_only_props: Record<string, unknown>[];
+  signoff_history: Record<string, unknown>[];
+};
+
+export type EngineerSignOffResponse = {
+  signed: Record<string, unknown>[];
+  revoked?: Record<string, unknown> | null;
 };
 
 type ApiRequestOptions = {
@@ -213,6 +288,10 @@ export async function fetchAiQuota(signal?: AbortSignal): Promise<AiQuota> {
   return apiRequest<AiQuota>("/ai/quota", { signal });
 }
 
+export async function fetchRagStatus(signal?: AbortSignal): Promise<RagStatusResponse> {
+  return apiRequest<RagStatusResponse>("/rag/status", { signal });
+}
+
 export async function ingestRagKnowledge(payload: {
   embedding_mode?: EmbeddingMode;
   knowledge_root?: string | null;
@@ -238,6 +317,17 @@ export async function searchRagKnowledge(payload: {
   });
 }
 
+export async function runRagGoldenEval(payload: {
+  top_k?: number;
+  max_cases?: number | null;
+  embedding_mode?: EmbeddingMode;
+} = {}): Promise<RagGoldenEvalResponse> {
+  return apiRequest<RagGoldenEvalResponse>("/rag/eval/golden", {
+    body: payload,
+    method: "POST",
+  });
+}
+
 export async function submitBriefTurn(
   projectId: string,
   payload: {
@@ -249,6 +339,53 @@ export async function submitBriefTurn(
     body: payload,
     method: "POST",
   });
+}
+
+export async function fetchProjectSchedule(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ProjectScheduleResponse> {
+  return apiRequest<ProjectScheduleResponse>(`/projects/${projectId}/schedule`, { signal });
+}
+
+export async function fetchEngineerReview(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<EngineerReviewResponse> {
+  return apiRequest<EngineerReviewResponse>(`/projects/${projectId}/engineer/review`, {
+    signal,
+  });
+}
+
+export async function signOffDisciplines(
+  projectId: string,
+  payload: { disciplines: string[]; license_number: string; comment: string },
+): Promise<EngineerSignOffResponse> {
+  return apiRequest<EngineerSignOffResponse>(`/projects/${projectId}/engineer/signoff`, {
+    body: payload,
+    method: "POST",
+  });
+}
+
+export async function revokeSignOff(
+  projectId: string,
+  signOffId: string,
+  comment: string,
+): Promise<EngineerSignOffResponse> {
+  return apiRequest<EngineerSignOffResponse>(
+    `/projects/${projectId}/engineer/revoke-signoff/${signOffId}`,
+    {
+      body: { comment },
+      method: "POST",
+    },
+  );
+}
+
+export async function downloadProjectPackage(
+  projectId: string,
+  audience: PackageAudience,
+): Promise<Blob> {
+  return apiBlobRequest(`/projects/${projectId}/packages/${audience}.zip`);
 }
 
 export async function fetchCommandSurfaceSnapshot(
@@ -380,6 +517,27 @@ export async function apiRequest<T>(
   }
 
   return (await response.json()) as T;
+}
+
+async function apiBlobRequest(path: string, options: ApiRequestOptions = {}): Promise<Blob> {
+  const token = options.token === undefined ? authTokenProvider() : options.token;
+  const headers = new Headers({ Accept: "application/zip" });
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+    credentials: "include",
+    headers,
+    method: options.method ?? "GET",
+    signal: options.signal,
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+
+  return response.blob();
 }
 
 async function toApiError(response: Response): Promise<ApiError> {

@@ -58,17 +58,24 @@ import {
   fetchCatalogEntries,
   fetchCommandSurfaceSnapshot,
   fetchCurrentUser,
+  fetchEngineerReview,
   fetchProject,
+  fetchProjectSchedule,
   fetchProjectSurfaceSnapshot,
   fetchProjects,
   loginUser,
   logoutUser,
   refreshSession,
   registerUser,
+  revokeSignOff,
+  signOffDisciplines,
+  downloadProjectPackage,
   type AiQuota,
   type CatalogEntryRead,
   type CommandSurfaceSnapshot,
   type CurrentUser,
+  type DisciplineReviewStatus,
+  type ProjectScheduleRow,
 } from "./services/scaffoldApi";
 import { useAuthStore } from "./stores/authStore";
 
@@ -78,6 +85,8 @@ type AppPage =
   | "canvas"
   | "workflow"
   | "handoff"
+  | "schedule"
+  | "engineerReview"
   | "validation"
   | "documents"
   | "audit";
@@ -643,6 +652,8 @@ export default function App() {
         <Route path="/" element={<WorkspaceShell />} />
         <Route path="/catalog" element={<WorkspaceShell />} />
         <Route path="/projects/:projectId" element={<WorkspaceShell />} />
+        <Route path="/projects/:projectId/schedule" element={<WorkspaceShell />} />
+        <Route path="/projects/:projectId/engineer/review" element={<WorkspaceShell />} />
         <Route path="/command" element={<WorkspaceShell />} />
         <Route path="/brief" element={<WorkspaceShell />} />
         <Route path="/canvas" element={<WorkspaceShell />} />
@@ -966,6 +977,16 @@ function PageHeader({ activePage }: { activePage: ShellPage }) {
       title: "รายละเอียดโปรเจกต์และพื้นผิวงาน",
       body: "รวมสถานะโปรเจกต์ validation, documents, review queue และทางลัดไปหน้าม็อกเดิมที่เกี่ยวข้อง",
     },
+    schedule: {
+      eyebrow: "Schedule",
+      title: "Room schedule and export readiness",
+      body: "ตาราง room/floor/discipline/status จาก backend พร้อม action สำหรับ export และ package flow",
+    },
+    engineerReview: {
+      eyebrow: "Engineer review",
+      title: "Discipline sign-off and lock status",
+      body: "วิศวกรตรวจ blocker, export readiness, license number และล็อกงานแยกตาม discipline",
+    },
     audit: {
       eyebrow: "Audit trail",
       title: "Versioned project history",
@@ -1043,6 +1064,10 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
       return <HandoffPage />;
     case "project":
       return <ProjectDetailPage />;
+    case "schedule":
+      return <SchedulePage />;
+    case "engineerReview":
+      return <EngineerReviewPage />;
     case "validation":
       return <ValidationPage />;
     case "workflow":
@@ -1398,6 +1423,14 @@ function ProjectDetailPage() {
           <span className="panel-note">Static surfaces kept</span>
         </div>
         <div className="quick-action-grid">
+          <Link className="quick-action" to={`/projects/${project.id}/schedule`}>
+            <Archive aria-hidden="true" size={18} />
+            <span>Schedule</span>
+          </Link>
+          <Link className="quick-action" to={`/projects/${project.id}/engineer/review`}>
+            <ShieldCheck aria-hidden="true" size={18} />
+            <span>Engineer review</span>
+          </Link>
           <Link className="quick-action" to="/canvas">
             <PenTool aria-hidden="true" size={18} />
             <span>Canvas 2D</span>
@@ -1413,6 +1446,319 @@ function ProjectDetailPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+function SchedulePage() {
+  const { projectId = "" } = useParams();
+  const [floorFilter, setFloorFilter] = useState("all");
+  const [disciplineFilter, setDisciplineFilter] = useState("all");
+  const scheduleQuery = useQuery({
+    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => fetchProjectSchedule(projectId, signal),
+    queryKey: ["project-schedule", projectId],
+  });
+
+  const rows = useMemo(() => scheduleQuery.data?.rows ?? [], [scheduleQuery.data?.rows]);
+  const floors = useMemo(
+    () => Array.from(new Set(rows.map((row) => row.floor))).sort(),
+    [rows],
+  );
+  const filteredRows = useMemo(
+    () =>
+      rows.filter((row) => {
+        const floorMatches = floorFilter === "all" || row.floor === floorFilter;
+        const disciplineMatches =
+          disciplineFilter === "all" || row.discipline === disciplineFilter;
+        return floorMatches && disciplineMatches;
+      }),
+    [disciplineFilter, floorFilter, rows],
+  );
+
+  if (scheduleQuery.isLoading) {
+    return <DataState label="Loading schedule" tone="info" />;
+  }
+
+  if (scheduleQuery.isError) {
+    return <DataState label="Schedule API error" tone="warn" />;
+  }
+
+  return (
+    <div className="schedule-layout">
+      <section className="panel schedule-toolbar">
+        <div>
+          <p className="eyebrow">Live schedule</p>
+          <h2>{scheduleQuery.data?.project_name ?? "Project schedule"}</h2>
+        </div>
+        <label>
+          Floor
+          <select value={floorFilter} onChange={(event) => setFloorFilter(event.target.value)}>
+            <option value="all">All floors</option>
+            {floors.map((floor) => (
+              <option value={floor} key={floor}>
+                {floor}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Discipline
+          <select
+            value={disciplineFilter}
+            onChange={(event) => setDisciplineFilter(event.target.value)}
+          >
+            <option value="all">All disciplines</option>
+            <option value="architecture">Architecture</option>
+            <option value="electrical">Electrical</option>
+            <option value="sanitary">Sanitary</option>
+            <option value="civil">Civil</option>
+          </select>
+        </label>
+      </section>
+      <section className="panel schedule-table-panel">
+        {filteredRows.length === 0 ? (
+          <DataState label="No schedule rows" tone="info" />
+        ) : (
+          <table className="schedule-table">
+            <thead>
+              <tr>
+                <th>Room</th>
+                <th>Floor</th>
+                <th>Discipline</th>
+                <th>Status</th>
+                <th>Export action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRows.map((row) => (
+                <ScheduleTableRow key={`${row.room_id}-${row.discipline}`} row={row} />
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function ScheduleTableRow({ row }: { row: ProjectScheduleRow }) {
+  return (
+    <tr>
+      <td>{row.room}</td>
+      <td>{row.floor}</td>
+      <td>{row.discipline}</td>
+      <td>
+        <StatusBadge tone={row.status === "ready" ? "pass" : "warn"} label={row.status} />
+      </td>
+      <td>
+        <span className="table-action-note">
+          {row.export_codes.length > 0 ? row.export_codes.join(", ") : "Waiting for export"}
+        </span>
+      </td>
+    </tr>
+  );
+}
+
+function EngineerReviewPage() {
+  const { projectId = "" } = useParams();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((state) => state.user);
+  const [activeDiscipline, setActiveDiscipline] = useState<string | null>(null);
+  const [licenseNumber, setLicenseNumber] = useState("");
+  const [comment, setComment] = useState("");
+  const [revokeComment, setRevokeComment] = useState("");
+  const roles = user?.roles ?? [];
+  const canWrite = roles.some((role) =>
+    ["Engineer", "Design Engineer", "Admin", "Superuser"].includes(role),
+  );
+
+  const reviewQuery = useQuery({
+    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => fetchEngineerReview(projectId, signal),
+    queryKey: ["engineer-review", projectId],
+  });
+  const signMutation = useMutation({
+    mutationFn: () =>
+      signOffDisciplines(projectId, {
+        comment,
+        disciplines: activeDiscipline ? [activeDiscipline] : [],
+        license_number: licenseNumber,
+      }),
+    onSuccess: async () => {
+      setActiveDiscipline(null);
+      setComment("");
+      setLicenseNumber("");
+      await queryClient.invalidateQueries({ queryKey: ["engineer-review", projectId] });
+    },
+  });
+  const revokeMutation = useMutation({
+    mutationFn: (signOffId: string) => revokeSignOff(projectId, signOffId, revokeComment),
+    onSuccess: async () => {
+      setRevokeComment("");
+      await queryClient.invalidateQueries({ queryKey: ["engineer-review", projectId] });
+    },
+  });
+  const packageMutation = useMutation({
+    mutationFn: () => downloadProjectPackage(projectId, "engineer"),
+    onSuccess: (blob) => {
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${projectId}_engineer_pack.zip`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    },
+  });
+
+  if (reviewQuery.isLoading) {
+    return <DataState label="Loading engineer review" tone="info" />;
+  }
+
+  if (reviewQuery.isError || !reviewQuery.data) {
+    return <DataState label="Engineer review API error" tone="warn" />;
+  }
+
+  const activeStatus = reviewQuery.data.discipline_status.find(
+    (item) => item.discipline === activeDiscipline,
+  );
+
+  return (
+    <div className="engineer-review-grid">
+      <section className="panel engineer-review-summary">
+        <div>
+          <p className="eyebrow">Spec v{reviewQuery.data.spec_version}</p>
+          <h2>{reviewQuery.data.project_name}</h2>
+          <p>Design run: {reviewQuery.data.design_run_id ?? "No design run"}</p>
+        </div>
+        <button
+          className="primary-action"
+          type="button"
+          onClick={() => packageMutation.mutate()}
+          disabled={packageMutation.isPending}
+        >
+          <Archive aria-hidden="true" size={17} />
+          Engineer Pack
+        </button>
+      </section>
+      <section className="panel discipline-lock-list">
+        {reviewQuery.data.discipline_status.map((item) => (
+          <DisciplineLockCard
+            canWrite={canWrite}
+            item={item}
+            key={item.discipline}
+            onSign={() => setActiveDiscipline(item.discipline)}
+            onRevoke={(signOffId) => revokeMutation.mutate(signOffId)}
+            revokeComment={revokeComment}
+            setRevokeComment={setRevokeComment}
+          />
+        ))}
+      </section>
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Engineer-only defaults</h2>
+          <span className="panel-note">{reviewQuery.data.engineer_only_props.length} fields</span>
+        </div>
+        <div className="engineer-prop-list">
+          {reviewQuery.data.engineer_only_props.length === 0 ? (
+            <DataState label="No engineer-only defaults" tone="info" />
+          ) : (
+            reviewQuery.data.engineer_only_props.map((item) => (
+              <code key={String(item.key)}>{String(item.key)} = {String(item.value)}</code>
+            ))
+          )}
+        </div>
+      </section>
+      {activeStatus ? (
+        <section className="signoff-dialog" role="dialog" aria-modal="true">
+          <div className="panel signoff-dialog-panel">
+            <div className="panel-heading">
+              <h2>Sign {activeStatus.discipline}</h2>
+              <StatusBadge tone={activeStatus.can_sign ? "pass" : "block"} label={activeStatus.status} />
+            </div>
+            <label>
+              License number
+              <input
+                value={licenseNumber}
+                onChange={(event) => setLicenseNumber(event.target.value)}
+              />
+            </label>
+            <label>
+              Comment
+              <textarea value={comment} onChange={(event) => setComment(event.target.value)} />
+            </label>
+            {signMutation.isError ? (
+              <p className="auth-error" role="alert">
+                {signMutation.error instanceof Error ? signMutation.error.message : "Sign-off failed"}
+              </p>
+            ) : null}
+            <div className="dialog-actions">
+              <button type="button" onClick={() => setActiveDiscipline(null)}>
+                Cancel
+              </button>
+              <button
+                className="primary-action"
+                type="button"
+                disabled={!licenseNumber || !comment || !activeStatus.can_sign || signMutation.isPending}
+                onClick={() => signMutation.mutate()}
+              >
+                <ShieldCheck aria-hidden="true" size={17} />
+                Lock discipline
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function DisciplineLockCard({
+  canWrite,
+  item,
+  onSign,
+  onRevoke,
+  revokeComment,
+  setRevokeComment,
+}: {
+  canWrite: boolean;
+  item: DisciplineReviewStatus;
+  onSign: () => void;
+  onRevoke: (signOffId: string) => void;
+  revokeComment: string;
+  setRevokeComment: (value: string) => void;
+}) {
+  const isSigned = item.status === "signed";
+  return (
+    <article className="discipline-lock-card">
+      <div>
+        <p className="eyebrow">{item.discipline}</p>
+        <h2>{isSigned ? "Locked" : item.can_sign ? "Ready" : "Needs review"}</h2>
+        <p>
+          Missing exports: {item.missing_export_codes.length > 0 ? item.missing_export_codes.join(", ") : "none"}
+        </p>
+        <p>Blockers: {item.pending_issues.length}</p>
+      </div>
+      <StatusBadge tone={isSigned ? "pass" : item.can_sign ? "review" : "warn"} label={item.status} />
+      {canWrite && item.can_sign ? (
+        <button className="primary-action" type="button" onClick={onSign}>
+          <ShieldCheck aria-hidden="true" size={17} />
+          Sign
+        </button>
+      ) : null}
+      {canWrite && isSigned && item.signoff_id ? (
+        <div className="revoke-box">
+          <input
+            aria-label={`Revoke reason for ${item.discipline}`}
+            placeholder="Revoke comment"
+            value={revokeComment}
+            onChange={(event) => setRevokeComment(event.target.value)}
+          />
+          <button type="button" disabled={!revokeComment} onClick={() => onRevoke(item.signoff_id!)}>
+            Revoke
+          </button>
+        </div>
+      ) : null}
+    </article>
   );
 }
 
@@ -2091,6 +2437,12 @@ function getActivePage(pathname: string): ShellPage {
     return "catalog";
   }
   if (pathname.startsWith("/projects/")) {
+    if (pathname.endsWith("/schedule")) {
+      return "schedule";
+    }
+    if (pathname.endsWith("/engineer/review")) {
+      return "engineerReview";
+    }
     return "project";
   }
   if (pathname.startsWith("/brief")) {

@@ -1919,6 +1919,156 @@ p {
   padding: 4px 8px;
 }
 
+.schedule-layout,
+.engineer-review-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.schedule-toolbar,
+.engineer-review-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.schedule-toolbar label,
+.signoff-dialog-panel label {
+  display: grid;
+  min-width: min(100%, 180px);
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.schedule-toolbar select,
+.signoff-dialog-panel input,
+.signoff-dialog-panel textarea,
+.revoke-box input {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 8px 10px;
+}
+
+.schedule-table-panel {
+  overflow-x: auto;
+}
+
+.schedule-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+}
+
+.schedule-table th,
+.schedule-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.schedule-table th {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.table-action-note {
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.engineer-review-summary {
+  grid-column: 1 / -1;
+}
+
+.discipline-lock-list {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.discipline-lock-card {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  padding: 14px;
+}
+
+.discipline-lock-card h2,
+.engineer-review-summary h2 {
+  margin: 0;
+}
+
+.discipline-lock-card p,
+.engineer-review-summary p {
+  margin: 6px 0 0;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.engineer-prop-list {
+  display: grid;
+  gap: 8px;
+}
+
+.engineer-prop-list code {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 10px;
+}
+
+.signoff-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 18px;
+}
+
+.signoff-dialog-panel {
+  width: min(100%, 520px);
+  display: grid;
+  gap: 12px;
+}
+
+.signoff-dialog-panel textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.dialog-actions,
+.revoke-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.revoke-box {
+  justify-content: stretch;
+}
+
+.revoke-box input {
+  flex: 1 1 160px;
+}
+
 .data-state {
   display: grid;
   min-height: 112px;
