@@ -492,9 +492,7 @@ jobs:
             --region="${REGION}" \
             --platform=managed \
             --allow-unauthenticated \
-            --set-env-vars="DATABASE_URL=${{ secrets.DATABASE_URL }}" \
             --set-env-vars="ENVIRONMENT=${ENV}" \
-            --set-env-vars="JWT_SECRET=${{ secrets.JWT_SECRET }}" \
             --set-env-vars="JWT_ALGORITHM=HS256" \
             --set-env-vars="DATABASE_SSL=true" \
             --set-env-vars="DEBUG=false" \
@@ -559,15 +557,15 @@ jobs:
           echo "  Env:       ${ENV}"
 
           # RAG service requires same DB and JWT config as gateway.
-          # Secrets are mounted from Secret Manager; non-secret vars from GitHub Variables.
+          # DATABASE_URL and JWT_SECRET are already configured as secret references
+          # on the Cloud Run service (set via Cloud Console or prior deploy).
+          # Only non-secret env vars are passed via --set-env-vars.
           gcloud run deploy "${SERVICE}" \
             --image="${IMAGE}" \
             --region="${REGION}" \
             --platform=managed \
             --allow-unauthenticated \
-            --set-env-vars="DATABASE_URL=${{ secrets.DATABASE_URL }}" \
             --set-env-vars="ENVIRONMENT=${ENV}" \
-            --set-env-vars="JWT_SECRET=${{ secrets.JWT_SECRET }}" \
             --set-env-vars="JWT_ALGORITHM=HS256" \
             --set-env-vars="DATABASE_SSL=true" \
             --set-env-vars="DEBUG=false" \
