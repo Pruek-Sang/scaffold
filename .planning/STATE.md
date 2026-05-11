@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Phase 7–16 COMPLETE on main. Remaining: Phase 11 (NLP/Brief AI), Phase 17 (Schedule UI + Package Bundles), Phase 18 (Sign-off), Phase 19 (Hardening) |
+| **Current Stage** | Phase 7–18 + Phase 11 NLP COMPLETE on main. Remaining: Phase 19 (Hardening) |
 | **Date** | 2026-05-11 |
-| **Next Recommended Action** | Discuss Phase 11 NLP approach with owner; plan Phase 7B promotion for export reliability |
+| **Next Recommended Action** | Commit Phase 11 NLP; apply migration 017 on Neon; plan Phase 19 |
 | **Neon Revision** | `016_ai_log_fk_nulling (head)` — live on Neon |
-| **Latest Commit** | `b4fec7f` — feat(phase-12a+13+rag): Canvas 2D, 16 doc generators, RAG pipeline, frontend build fixes |
+| **Latest Commit** | Pending commit — Phase 11 NLP pipeline (3-tier), spec compiler, multi-turn, tests |
 
-## Current Snapshot — 2026-05-11 (post-commit b4fec7f)
+## Current Snapshot — 2026-05-11 (post-commit 81da2c9)
 
 ### Completed Phases (committed to main)
 
@@ -16,18 +16,21 @@
 |-------|--------|---------|-------|
 | **1–6** | `547136a..603ebf3` | Neon DB 42 tables, 7 migrations, ORM models, live verified | 224/224 |
 | **7** | `2310134` | Auth/JWT/Session/RBAC/TOTP/Rate-limit/Prometheus/Policy | 12 tests |
-| **7B** | — | DEFERRED → TD-004 (รอ user จริง) | — |
+| **7B-lite** | `8e2fb5b` | Async export (asyncio.gather + BYTEA + BackgroundTasks) | 5 tests |
 | **8** | `04eae74` | Error codes, filter/sort, OpenAPI freeze, 28 endpoints | 23 tests |
 | **8B** | `1a5b27e` | Spec versioning, assumption lifecycle, event bus | migration 010 |
 | **9** | `1a5b27e` | 16 validation rules, diff-based revalidation | included |
 | **10** | `bd81373` | React+TS+Zustand, auth flow, dashboard, catalog, project detail | npm build ✅ |
-| **11** (foundation) | `fb40206` | Migration 011, 291 Thai defaults — NLP/AI portion NOT yet done | — |
+| **11** | `fb40206`+pending | Migration 011, 291 Thai defaults, 3-tier NLP (regex→pythainlp→Gemini), spec compiler, multi-turn, 53 tests | 53 tests |
 | **12A** | `b4fec7f` | Layout engine + 10 Konva.js components + canvas API | 11 tests |
 | **12B** | `3597963` | 9 discipline calculators, cross-discipline orchestrator | 346 tests |
 | **13** | `b4fec7f` | 16 generators (BOQ×5, Schedule×3, PDF×6, DXF, AutoLISP) + export API | 21 tests |
 | **14** | `3597963` | Merged into Phase 12B — all calculators done together | (see 12B) |
 | **15** | `bd81373` | AI governance: 3 models, migration 012, quota gate, audit middleware | 5 tests |
-| **16** | `b4fec7f` | RAG pipeline: pgvector, embeddings, corpus, brief contract, API endpoints | 6 tests (by Artesia) |
+| **16** | `b4fec7f` | RAG pipeline: pgvector, embeddings, corpus, brief contract, API endpoints | 6 tests |
+| **RAG split** | `4722ec0` | Docker/Dockerfile.rag + standalone Cloud Run RAG service | infra |
+| **17** | `81da2c9` | Package Bundles: Owner(6)/Engineer(20)/Contractor(10) zip | 6 tests |
+| **18** | `81da2c9` | Engineer sign-off: per-discipline locking, audit, liability, spec immutability | included |
 
 ### Test Summary
 ```
@@ -66,7 +69,7 @@ Extensions: pgcrypto, vector (pgvector)
 
 | Phase | Name | What's Missing | Owner Decision Needed? |
 |-------|------|----------------|----------------------|
-| **11** | Brief Mode AI/NLP | NLP extraction (Gemini Flash-Lite), spec compiler, LOD 100→200 promotion, clarifying questions | **YES** — AI model selection, Thai NLP approach |
+| **11** | Brief Mode AI/NLP | ✅ DONE — 3-tier pipeline, spec compiler, multi-turn, 53 tests | — |
 | **17** | Schedule View + Packages | Schedule/table UI, Owner/Engineer/Contractor Pack zip bundles | No |
 | **18** | Engineer Sign-off | Sign-off UI, liability events, audit pack PDF | No |
 | **19** | Pre-launch Hardening | Load testing (k6), OWASP (ZAP), Grafana dashboard, i18n, branch protection | No |
@@ -147,8 +150,8 @@ Extensions: pgcrypto, vector (pgvector)
 
 ## What Has NOT Been Done (updated 2026-05-11)
 
-- **Phase 11 AI/NLP portion** — Thai NLP extraction, spec compiler, LOD promotion, clarifying questions (foundation: 291 defaults + migration 011 DONE)
-- **Phase 7B background jobs** — deferred under TD-004; synchronous export may timeout on large projects
+- **Phase 11 AI/NLP portion** — ✅ DONE — 3-tier NLP pipeline, spec compiler, multi-turn accumulator, 53 unit tests
+- **Phase 7B background jobs** — ✅ DONE — commit `8e2fb5b` (asyncio.gather + BYTEA + BackgroundTasks)
 - **Phase 17 Schedule View + Package Bundles** — Schedule/table UI component + Owner/Engineer/Contractor Pack zip generation
 - **Phase 18 Engineer Sign-off UI** — sign-off workflow, liability events, audit pack PDF
 - **Phase 19 Pre-launch Hardening** — load testing, security scan, Grafana, i18n, branch protection

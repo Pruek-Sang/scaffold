@@ -143,6 +143,8 @@ def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
         unresolved.append("plot_width")
     if site["plot_depth_m"] is None:
         unresolved.append("plot_depth")
+    if site["land_area_sqw"] is None:
+        unresolved.append("land_area_sqw")
     if site["front_orientation"] is None:
         unresolved.append("road_orientation")
     if site["front_orientation"] is not None:
@@ -173,6 +175,7 @@ def _follow_up_questions(unresolved: list[str]) -> list[str]:
     templates = {
         "plot_width": "ที่ดินหน้ากว้างกี่เมตรคะ",
         "plot_depth": "ที่ดินลึกกี่เมตรคะ",
+        "land_area_sqw": "ที่ดินกี่ตารางวาคะ",
         "road_orientation": "ถนนอยู่ทิศไหนของแปลงคะ",
         "north_direction": "ทิศเหนือจริงของแปลงตรงกับหน้าบ้านหรือไม่คะ",
         "setback": "มีข้อกำหนด setback หรือระยะร่นจากโครงการ/เทศบาลไหมคะ",

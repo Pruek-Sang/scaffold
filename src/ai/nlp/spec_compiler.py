@@ -1,0 +1,333 @@
+"""Spec Compiler — converts BriefMappingResult mapping + defaults to spec_json.
+
+The :class:`SpecCompiler` takes a raw mapping from the NLP pipeline and
+merges user-provided values with system defaults from ``bim.default_values``
+to produce a complete ``spec_json`` dict suitable for ``ProjectSpec.spec_json``.
+
+Architecture::
+
+    BriefMappingResult.mapping  ──────┐
+                                      ├──►  SpecCompiler.compile()
+    bim.default_values  ──────────────┘       │
+                                              ▼
+                                        spec_json dict
+                                        (discipline-split, typed, standard-cited)
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+# ===================================================================
+# Key path → section mapping
+# ===================================================================
+# Default value keys are dot-separated key paths like
+# "architecture.wall.thickness_interior".  This map translates the
+# first segment (e.g. "architecture") into the top-level section key
+# used in the spec_json output.
+_SECTION_KEY_MAP: dict[str, str] = {
+    "architecture": "architecture",
+    "electrical": "electrical",
+    "sanitary": "sanitary",
+    "civil": "civil",
+    "legal": "legal",
+    "hvac": "hvac",
+    "kitchen": "kitchen",
+    "solar": "solar",
+    "special": "special",
+    "site": "site",
+    "program": "program",
+    "catalog": "catalog",
+}
+
+# Fields that exist in the spec_json under program/site/catalog that
+# are NOT user-extracted — these come only from defaults or are missing.
+_SPEC_ONLY_SECTION_KEYS: set[str] = {
+    "architecture", "electrical", "sanitary", "civil",
+    "legal", "hvac", "kitchen", "solar", "special",
+}
+
+
+# ===================================================================
+# Helper: parse default_value string based on data_type
+# ===================================================================
+
+
+def _parse_default_value(value_str: str, data_type: str) -> int | float | bool | str:
+    """Parse a default value string according to its declared data type.
+
+    Args:
+        value_str: The raw string from ``DefaultValue.default_value``.
+        data_type: One of ``"int"``, ``"float"``, ``"bool"``, ``"str"``.
+
+    Returns:
+        Parsed value in the correct Python type.
+
+    Raises:
+        ValueError: If the string cannot be parsed according to *data_type*.
+    """
+    if data_type == "int":
+        return int(value_str)
+    if data_type == "float":
+        return float(value_str)
+    if data_type == "bool":
+        lower = value_str.strip().lower()
+        if lower in ("true", "1", "yes", "ใช่"):
+            return True
+        if lower in ("false", "0", "no", "ไม่"):
+            return False
+        raise ValueError(f"Cannot parse bool from {value_str!r}")
+    if data_type == "str":
+        return value_str
+    raise ValueError(f"Unknown data_type: {data_type}")
+
+
+# ===================================================================
+# Helper: extract section and leaf key from dot-notation key path
+# ===================================================================
+
+
+def _parse_key_path(key: str) -> tuple[str, str]:
+    """Split a dot-notation default value key into (section_key, leaf_key).
+
+    The first segment is the section (e.g. ``"architecture"``),
+    everything after the first dot is the leaf key
+    (e.g. ``"wall.thickness_interior"``).
+
+    Args:
+        key: Dot-notation key from ``DefaultValue.key``
+              (e.g. ``"architecture.wall.thickness_interior"``).
+
+    Returns:
+        Tuple of (section_key, leaf_key).  If no dot is found the
+        leaf key is the entire key and section is ``"other"``.
+    """
+    parts = key.split(".", 1)
+    if len(parts) == 2:
+        section_part = parts[0]
+        leaf = parts[1]
+    else:
+        section_part = "other"
+        leaf = parts[0]
+    section = _SECTION_KEY_MAP.get(section_part, section_part)
+    return section, leaf
+
+
+# ===================================================================
+# SpecCompiler
+# ===================================================================
+
+
+class SpecCompiler:
+    """Compile a ``BriefMappingResult.mapping`` into a full ``spec_json``.
+
+    The compiler merges three sources of truth:
+
+    1. **User-provided values** — extracted by the NLP pipeline
+       (``mapping["program"]``, ``mapping["site"]``, ``mapping["catalog"]``).
+    2. **System defaults** — rows from ``bim.default_values`` with
+       standard citations.
+    3. **Missing** — fields that have neither a user value nor a system
+       default are marked with ``{"value": null, "source": "missing"}``.
+
+    Usage::
+
+        compiler = SpecCompiler(default_rows)
+        spec_json = compiler.compile(mapping, confidence)
+    """
+
+    def __init__(self, default_rows: list[dict[str, Any]]) -> None:
+        """Initialise with default value rows from ``bim.default_values``.
+
+        Args:
+            default_rows: List of dicts, each having:
+                - ``key`` (str): dot-notation key path
+                - ``default_value`` (str): raw string value
+                - ``unit`` (str | None): measurement unit
+                - ``data_type`` (str): ``"int"`` | ``"float"`` | ``"bool"`` | ``"str"``
+                - ``discipline`` (str): e.g. ``"architecture"``
+                - ``subcategory`` (str | None): subcategory label
+                - ``source_standard`` (str | None): Thai standard reference
+                - ``source_article`` (str | None): article/section number
+                - ``confidence`` (str | None): ``"high"``, ``"medium"``, ``"low"``
+                - ``is_engineer_only`` (bool): flag for engineer-only fields
+        """
+        # Parse defaults into a lookup: section → leaf_key → entry dict
+        self._defaults: dict[str, dict[str, dict[str, Any]]] = {}
+        for row in default_rows:
+            key: str = row["key"]
+            section, leaf = _parse_key_path(key)
+            raw_value: str = row["default_value"]
+            data_type: str = row["data_type"]
+            parsed_value = _parse_default_value(raw_value, data_type)
+
+            entry: dict[str, Any] = {
+                "value": parsed_value,
+                "source": "system_default",
+                "confidence": row.get("confidence", "medium"),
+                "is_engineer_only": row.get("is_engineer_only", False),
+            }
+            if row.get("unit"):
+                entry["unit"] = row["unit"]
+            if row.get("source_standard"):
+                entry["standard"] = row["source_standard"]
+            if row.get("source_article"):
+                entry["source_article"] = row["source_article"]
+
+            self._defaults.setdefault(section, {})[leaf] = entry
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    def compile(
+        self,
+        mapping: dict[str, Any],
+        confidence: dict[str, float],
+    ) -> dict[str, Any]:
+        """Compile a mapping result plus defaults into a complete spec_json.
+
+        Args:
+            mapping: The ``mapping`` dict from ``BriefMappingResult``.
+                     Expected to have keys ``"program"``, ``"site"``,
+                     ``"catalog"``.
+            confidence: The ``confidence`` dict from
+                        ``BriefMappingResult``.
+
+        Returns:
+            Complete ``spec_json`` dict with top-level keys for every
+            discipline section.
+        """
+        spec: dict[str, Any] = {}
+
+        # ── User-provided sections ─────────────────────────────────────
+        for section in ("program", "site", "catalog"):
+            spec[section] = self._compile_section_user(
+                section, mapping.get(section, {}), confidence,
+            )
+
+        # ── Default-only sections (architecture, electrical, etc.) ────
+        for section in sorted(_SPEC_ONLY_SECTION_KEYS):
+            spec[section] = self._compile_section_defaults(section)
+
+        return spec
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _compile_section_user(
+        self,
+        section: str,
+        user_values: dict[str, Any],
+        confidence: dict[str, float],
+    ) -> dict[str, dict[str, Any]]:
+        """Compile a section that has user-provided values.
+
+        User values override defaults; remaining defaults fill in.
+        Fields NOT in defaults stay as user values; fields NEITHER
+        in user nor in defaults get ``"source": "missing"``.
+
+        Args:
+            section: Section key (``"program"``, ``"site"``, ``"catalog"``).
+            user_values: The mapping sub-dict for this section.
+            confidence: Overall confidence dict (used for per-field
+                        confidence of user inputs).
+
+        Returns:
+            Ordered dict of field_key → entry dict.
+        """
+        result: dict[str, dict[str, Any]] = {}
+
+        # Build a set of all known fields (user + defaults + explicitly tracked)
+        all_keys: set[str] = set(user_values.keys())
+        section_defaults = self._defaults.get(section, {})
+        all_keys.update(section_defaults.keys())
+
+        # Track which fields got a user value (for missing detection)
+        resolved_by_user: set[str] = set()
+
+        for field_key in sorted(all_keys):
+            user_val = user_values.get(field_key)
+
+            if user_val is not None:
+                # User provided this field → create entry with source="user_input"
+                field_conf = confidence.get(field_key, confidence.get("overall", 0.9))
+                if isinstance(field_conf, str):
+                    try:
+                        field_conf = float(field_conf)
+                    except (ValueError, TypeError):
+                        field_conf = 0.9
+                entry: dict[str, Any] = {
+                    "value": user_val,
+                    "source": "user_input",
+                    "confidence": field_conf,
+                }
+
+                # Copy metadata (unit, standard, source_article, is_engineer_only)
+                # from the default entry so user overrides don't lose it.
+                if field_key in section_defaults:
+                    default_entry = section_defaults[field_key]
+                    for meta_key in ("unit", "standard", "source_article", "is_engineer_only"):
+                        if meta_key in default_entry and meta_key not in entry:
+                            entry[meta_key] = default_entry[meta_key]
+
+                resolved_by_user.add(field_key)
+                result[field_key] = entry
+
+            elif field_key in section_defaults:
+                # No user value but default exists → use default
+                result[field_key] = dict(section_defaults[field_key])
+
+            # If neither — leave for missing detection below
+
+        # Mark fields that exist in user_values as None as "missing"
+        for field_key in user_values:
+            if field_key not in resolved_by_user and user_values.get(field_key) is None:
+                if field_key not in section_defaults:
+                    result[field_key] = {"value": None, "source": "missing"}
+
+        return result
+
+    def _compile_section_defaults(
+        self,
+        section: str,
+    ) -> dict[str, dict[str, Any]]:
+        """Compile a section that has NO user values — only defaults.
+
+        Every known default for this section is included. Fields without
+        a default are omitted (they will be filled by later engineering
+        phases).
+
+        Args:
+            section: Section key (e.g. ``"architecture"``, ``"electrical"``).
+
+        Returns:
+            Dict of field_key → entry dict for all defaults in this section.
+        """
+        section_defaults = self._defaults.get(section, {})
+        return {
+            leaf: dict(entry) for leaf, entry in sorted(section_defaults.items())
+        }
+
+    def get_missing_field_keys(self, spec: dict[str, Any]) -> list[str]:
+        """Return all field paths whose source is ``"missing"``.
+
+        Useful for generating follow-up questions after compilation.
+
+        Args:
+            spec: A compiled spec_json dict.
+
+        Returns:
+            List of ``"section.field"`` strings for missing fields.
+        """
+        missing: list[str] = []
+        for section, fields in spec.items():
+            if not isinstance(fields, dict):
+                continue
+            for field_key, entry in fields.items():
+                if isinstance(entry, dict) and entry.get("source") == "missing":
+                    missing.append(f"{section}.{field_key}")
+        return missing

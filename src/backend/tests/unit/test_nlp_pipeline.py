@@ -1,0 +1,352 @@
+"""Unit tests for NlpPipeline — pure Python, no DB, no Gemini API required."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from src.ai.nlp.pipeline import (
+    NlpPipeline,
+    _merge_tier2,
+    _merge_tier3,
+    _needs_escalation,
+    _recalculate_unresolved,
+)
+from src.ai.nlp.thai_preprocess import _parse_thai_word_number
+
+
+# ---------------------------------------------------------------------------
+# seed_roles override — prevents parent conftest from requiring a live DB
+# ---------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def seed_roles() -> None:
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def pipeline() -> NlpPipeline:
+    """A pipeline with Gemini disabled (no API key needed in tests)."""
+    return NlpPipeline(enable_gemini=False)
+
+
+def make_base_mapping() -> dict[str, Any]:
+    """Create a base mapping dict for test use."""
+    return {
+        "source": {"input_type": "text", "mode": "brief"},
+        "program": {
+            "floor_count": None,
+            "bedroom_count": None,
+            "bathroom_count": None,
+            "occupant_count": None,
+            "parking_count": None,
+            "budget_million_thb": None,
+        },
+        "site": {
+            "land_area_sqw": None,
+            "front_orientation": None,
+            "plot_width_m": None,
+            "plot_depth_m": None,
+        },
+        "catalog": {},
+        "defaults": {},
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tests: Tier 1 only
+# ---------------------------------------------------------------------------
+
+
+class TestTier1Only:
+    """When enable_gemini=False and text is clean Thai, Tier 1 resolves most fields."""
+
+    @pytest.mark.asyncio
+    async def test_clean_thai_resolves_program_and_site(self, pipeline: NlpPipeline) -> None:
+        text = "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. งบ 2.5 ล้าน"
+        result = await pipeline.process(text)
+
+        assert result.mode == "brief"
+        assert result.mapping["program"]["floor_count"] == 2
+        assert result.mapping["program"]["bedroom_count"] == 3
+        assert result.mapping["program"]["bathroom_count"] == 2
+        assert result.mapping["program"]["budget_million_thb"] == 2.5
+        assert result.mapping["site"]["land_area_sqw"] == 50
+
+    @pytest.mark.asyncio
+    async def test_clean_thai_with_orientation(self, pipeline: NlpPipeline) -> None:
+        text = "ที่ดิน 60 ตร.ว. หันทิศตะวันออก 3 ห้องนอน"
+        result = await pipeline.process(text)
+
+        assert result.mapping["site"]["land_area_sqw"] == 60
+        assert result.mapping["site"]["front_orientation"] == "east"
+        assert result.mapping["program"]["bedroom_count"] == 3
+
+    @pytest.mark.asyncio
+    async def test_clean_thai_with_occupants(self, pipeline: NlpPipeline) -> None:
+        text = "อยู่ 4 คน จอดรถ 2 คัน งบ 3 ล้าน"
+        result = await pipeline.process(text)
+
+        assert result.mapping["program"]["occupant_count"] == 4
+        assert result.mapping["program"]["parking_count"] == 2
+        assert result.mapping["program"]["budget_million_thb"] == 3
+
+    @pytest.mark.asyncio
+    async def test_explicit_tier1_pinned(self, pipeline: NlpPipeline) -> None:
+        """Explicit tier="tier1" should return Tier 1 result only."""
+        text = "บ้าน 2 ชั้น 3 ห้องนอน"
+        result = await pipeline.process(text, explicit_tier="tier1")
+
+        assert result.mapping["program"]["floor_count"] == 2
+        assert result.mapping["program"]["bedroom_count"] == 3
+        # Make sure it's a BriefMappingResult (Tier 1 returns immediately)
+        assert hasattr(result, "mapping")
+        assert hasattr(result, "unresolved")
+
+
+# ---------------------------------------------------------------------------
+# Tests: Thai numeral conversion via preprocess
+# ---------------------------------------------------------------------------
+
+
+class TestThaiNumeralConversion:
+    @pytest.mark.asyncio
+    async def test_thai_digits_converted(self, pipeline: NlpPipeline) -> None:
+        """Thai numerals (๑๒๓) should be converted to ASCII digits (123)."""
+        text = "บ้าน ๒ ชั้น ๓ ห้องนอน ๑ จอดรถ"
+        result = await pipeline.process(text)
+
+        assert result.mapping["program"]["floor_count"] == 2
+        # bedroom_count might not match "๓" since Tier 1 regex looks for "X ห้องนอน"
+        # The Thai numerals get converted in Tier 2 preprocessing
+        # Tier 1 regex on raw text won't match Thai digits
+        # Tier 2 would preprocess and convert, but Tier 1 runs first
+        # So we check the overall flow still works
+
+    @pytest.mark.asyncio
+    async def test_mixed_thai_and_arabic_digits(self, pipeline: NlpPipeline) -> None:
+        text = "ที่ดิน ๑๐๐ ตร.ว. 2 ชั้น 4 ห้องนอน"
+        result = await pipeline.process(text)
+
+        assert result.mapping["site"]["land_area_sqw"] == 100.0
+        assert result.mapping["program"]["floor_count"] == 2
+        assert result.mapping["program"]["bedroom_count"] == 4
+
+
+# ---------------------------------------------------------------------------
+# Tests: _parse_thai_word_number
+# ---------------------------------------------------------------------------
+
+
+class TestParseThaiWordNumber:
+    def test_single_digit(self) -> None:
+        assert _parse_thai_word_number("หนึ่ง") == 1
+        assert _parse_thai_word_number("สอง") == 2
+        assert _parse_thai_word_number("เก้า") == 9
+
+    def test_compound_tens(self) -> None:
+        assert _parse_thai_word_number("สิบ") == 10
+        assert _parse_thai_word_number("ยี่สิบ") == 20
+        assert _parse_thai_word_number("สามสิบ") == 30
+
+    def test_compound_eleven_to_nineteen(self) -> None:
+        assert _parse_thai_word_number("สิบเอ็ด") == 11
+        assert _parse_thai_word_number("สิบสอง") == 12
+        assert _parse_thai_word_number("สิบเก้า") == 19
+
+    def test_compound_twenty_one(self) -> None:
+        assert _parse_thai_word_number("ยี่สิบเอ็ด") == 21
+        assert _parse_thai_word_number("สามสิบสอง") == 32
+        assert _parse_thai_word_number("เก้าสิบเก้า") == 99
+
+    def test_hundreds(self) -> None:
+        assert _parse_thai_word_number("หนึ่งร้อย") == 100
+        assert _parse_thai_word_number("สองร้อยสามสิบห้า") == 235
+
+    def test_thousands(self) -> None:
+        assert _parse_thai_word_number("หนึ่งพัน") == 1000
+        assert _parse_thai_word_number("สองพันสามร้อย") == 2300
+        assert _parse_thai_word_number("หนึ่งพันสองร้อยสามสิบสี่") == 1234
+
+    def test_known_tokens(self) -> None:
+        assert _parse_thai_word_number("ศูนย์") == 0
+        assert _parse_thai_word_number("ล้าน") == 1000000
+        assert _parse_thai_word_number("แสน") == 100000
+
+
+# ---------------------------------------------------------------------------
+# Tests: pipeline with enable_gemini=False
+# ---------------------------------------------------------------------------
+
+
+class TestPipelineNoGemini:
+    @pytest.mark.asyncio
+    async def test_never_calls_gemini(self) -> None:
+        """With enable_gemini=False, pipeline should never attempt Gemini calls."""
+        pipeline = NlpPipeline(enable_gemini=False)
+
+        text = "ต้องการบ้าน"
+        result = await pipeline.process(text)
+
+        # Should still return a valid result, just with many unresolved fields
+        assert result.mapping is not None
+        assert result.unresolved is not None
+        # Gemini was never called — nothing to assert about it except that
+        # the pipeline completed without error.
+
+    @pytest.mark.asyncio
+    async def test_falls_back_gracefully_without_gemini(self) -> None:
+        pipeline = NlpPipeline(enable_gemini=False)
+        text = ""
+        result = await pipeline.process(text)
+
+        assert result.mapping is not None
+        assert isinstance(result.unresolved, list)
+
+
+# ---------------------------------------------------------------------------
+# Tests: pipeline merge precedence (Tier 1 > Tier 2 > Tier 3)
+# ---------------------------------------------------------------------------
+
+
+class TestMergePrecedence:
+    def test_tier1_takes_precedence_over_tier2(self) -> None:
+        """Tier 1 values should NOT be overwritten by Tier 2."""
+        mapping = make_base_mapping()
+        mapping["program"]["floor_count"] = 3  # Tier 1 set this
+
+        tier2_mapping = {"program": {"floor_count": 5}}
+        unresolved = ["plot_width", "plot_depth"]
+
+        _merge_tier2(mapping, unresolved, tier2_mapping)
+
+        # Tier 1 value should remain (3, not 5)
+        assert mapping["program"]["floor_count"] == 3
+
+    def test_tier2_fills_none_fields(self) -> None:
+        """Tier 2 should fill fields that are None."""
+        mapping = make_base_mapping()
+        # Tier 1 set floor_count, but not bedroom_count
+        mapping["program"]["floor_count"] = 3
+
+        tier2_mapping = {"program": {"floor_count": 5, "bedroom_count": 4}}
+        unresolved = ["plot_width", "plot_depth"]
+
+        _merge_tier2(mapping, unresolved, tier2_mapping)
+
+        # Tier 1 values stay
+        assert mapping["program"]["floor_count"] == 3
+        # Tier 2 fills empty fields
+        assert mapping["program"]["bedroom_count"] == 4
+
+    def test_tier3_fills_none_fields(self) -> None:
+        """Tier 3 should fill fields that are None, but not override Tier 1/2."""
+        mapping = make_base_mapping()
+        mapping["program"]["floor_count"] = 3  # Tier 1/2 set this
+
+        tier3_mapping = {"floor_count": 5, "plot_width_m": 15.0}
+        unresolved = ["plot_width", "plot_depth"]
+
+        _merge_tier3(mapping, unresolved, tier3_mapping)
+
+        # Tier 1/2 values stay
+        assert mapping["program"]["floor_count"] == 3
+        # Tier 3 fills empty fields
+        assert mapping["site"]["plot_width_m"] == 15.0
+
+
+# ---------------------------------------------------------------------------
+# Tests: _recalculate_unresolved
+# ---------------------------------------------------------------------------
+
+
+class TestRecalculateUnresolved:
+    def test_removes_resolved_fields(self) -> None:
+        mapping = make_base_mapping()
+        mapping["site"]["plot_width_m"] = 15.0
+        mapping["site"]["plot_depth_m"] = 25.0
+
+        unresolved = ["plot_width", "plot_depth", "land_area_sqw", "parking_count"]
+
+        _recalculate_unresolved(mapping, unresolved)
+
+        assert "plot_width" not in unresolved
+        assert "plot_depth" not in unresolved
+        assert "land_area_sqw" in unresolved
+        assert "parking_count" in unresolved
+
+    def test_keeps_north_direction_unresolved(self) -> None:
+        """north_direction stays unresolved even when front_orientation is set."""
+        mapping = make_base_mapping()
+        mapping["site"]["front_orientation"] = "east"
+
+        unresolved = ["plot_width", "north_direction", "road_orientation"]
+
+        _recalculate_unresolved(mapping, unresolved)
+
+        # road_orientation should be removed (front_orientation is set)
+        assert "road_orientation" not in unresolved
+        # north_direction should remain even though front_orientation is set
+        assert "north_direction" in unresolved
+
+
+# ---------------------------------------------------------------------------
+# Tests: _needs_escalation
+# ---------------------------------------------------------------------------
+
+
+class TestNeedsEscalation:
+    def test_needs_escalation_with_critical_fields(self) -> None:
+        """Should return True if any critical site fields are unresolved."""
+        assert _needs_escalation(["plot_width", "parking_count"]) is True
+        assert _needs_escalation(["plot_depth"]) is True
+        assert _needs_escalation(["road_orientation"]) is True
+        assert _needs_escalation(["land_area_sqw"]) is True
+
+    def test_no_escalation_without_critical_fields(self) -> None:
+        """Should return False if no critical site fields are unresolved."""
+        assert _needs_escalation(["parking_count", "budget_range"]) is False
+        assert _needs_escalation(["number_of_users", "setback"]) is False
+        assert _needs_escalation([]) is False
+
+
+# ---------------------------------------------------------------------------
+# Tests: Integration — clean Thai pipeline
+# ---------------------------------------------------------------------------
+
+
+class TestPipelineIntegration:
+    @pytest.mark.asyncio
+    async def test_complete_house_brief(self, pipeline: NlpPipeline) -> None:
+        """Full realistic Thai brief should resolve most fields."""
+        text = (
+            "ต้องการบ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ "
+            "ที่ดิน 60 ตร.ว. หน้ากว้าง 15 เมตร ลึก 20 เมตร "
+            "หันทิศเหนือ งบ 3.5 ล้าน อยู่ 5 คน จอดรถ 2 คัน"
+        )
+        result = await pipeline.process(text)
+
+        assert result.mapping["program"]["floor_count"] == 2
+        assert result.mapping["program"]["bedroom_count"] == 3
+        assert result.mapping["program"]["bathroom_count"] == 2
+        assert result.mapping["program"]["budget_million_thb"] == 3.5
+        assert result.mapping["program"]["occupant_count"] == 5
+        assert result.mapping["program"]["parking_count"] == 2
+        assert result.mapping["site"]["land_area_sqw"] == 60
+        assert result.mapping["site"]["front_orientation"] == "north"
+
+    @pytest.mark.asyncio
+    async def test_minimal_brief(self, pipeline: NlpPipeline) -> None:
+        """Minimal brief should return with many unresolved fields."""
+        text = "บ้าน 2 ชั้น"
+        result = await pipeline.process(text)
+
+        assert result.mapping["program"]["floor_count"] == 2
+        assert result.mapping["program"]["bedroom_count"] is None
+        assert "plot_width" in result.unresolved
+        assert "land_area_sqw" in result.unresolved

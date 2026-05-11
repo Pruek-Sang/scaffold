@@ -34,3 +34,5 @@ class BriefTurnResponse(BaseModel):
     confidence: dict[str, float]
     follow_up_questions: list[str]
     citations: list[RagCitation]
+    spec_generated: bool = False
+    spec_id: uuid.UUID | None = None

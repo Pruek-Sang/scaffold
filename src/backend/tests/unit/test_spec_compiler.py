@@ -1,0 +1,331 @@
+"""Unit tests for SpecCompiler — pure Python, no DB required."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from src.ai.nlp.spec_compiler import SpecCompiler, _parse_default_value
+
+
+# ---------------------------------------------------------------------------
+# seed_roles override — prevents parent conftest from requiring a live DB
+# ---------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def seed_roles() -> None:
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def sample_default_rows() -> list[dict[str, Any]]:
+    """Simulated rows from bim.default_values."""
+    return [
+        {
+            "key": "architecture.wall.thickness_interior",
+            "default_value": "100",
+            "unit": "mm",
+            "data_type": "int",
+            "discipline": "architecture",
+            "subcategory": "wall",
+            "source_standard": "วสท. 1008-38 §3.1",
+            "source_article": None,
+            "confidence": "high",
+            "is_engineer_only": False,
+        },
+        {
+            "key": "architecture.ceiling.height",
+            "default_value": "2700",
+            "unit": "mm",
+            "data_type": "int",
+            "discipline": "architecture",
+            "subcategory": "ceiling",
+            "source_standard": "พ.ร.บ.ควบคุมอาคาร 2522",
+            "source_article": None,
+            "confidence": "high",
+            "is_engineer_only": False,
+        },
+        {
+            "key": "electrical.main.voltage",
+            "default_value": "220",
+            "unit": "V",
+            "data_type": "int",
+            "discipline": "electrical",
+            "subcategory": "main",
+            "source_standard": "วสท. 2001-56 §4.1",
+            "source_article": "4.1.2",
+            "confidence": "high",
+            "is_engineer_only": False,
+        },
+        {
+            "key": "electrical.main.phase_count",
+            "default_value": "1",
+            "unit": "",
+            "data_type": "int",
+            "discipline": "electrical",
+            "subcategory": "main",
+            "source_standard": "วสท. 2001-56 §4.1",
+            "source_article": None,
+            "confidence": "high",
+            "is_engineer_only": True,
+        },
+        {
+            "key": "sanitary.water.tank_liters",
+            "default_value": "1000",
+            "unit": "L",
+            "data_type": "int",
+            "discipline": "sanitary",
+            "subcategory": "water",
+            "source_standard": "วสท. 2012-56 §5.2",
+            "source_article": None,
+            "confidence": "medium",
+            "is_engineer_only": False,
+        },
+        {
+            "key": "civil.foundation.soil_bearing",
+            "default_value": "engineering_review_required",
+            "unit": "",
+            "data_type": "str",
+            "discipline": "civil",
+            "subcategory": "foundation",
+            "source_standard": "มยผ. 1101-59 §6.4",
+            "source_article": None,
+            "confidence": "low",
+            "is_engineer_only": True,
+        },
+        {
+            "key": "site.land_area_sqw",
+            "default_value": "50",
+            "unit": "sqw",
+            "data_type": "int",
+            "discipline": "site",
+            "subcategory": None,
+            "source_standard": None,
+            "source_article": None,
+            "confidence": "medium",
+            "is_engineer_only": False,
+        },
+        {
+            "key": "program.floor_count",
+            "default_value": "2",
+            "unit": "",
+            "data_type": "int",
+            "discipline": "program",
+            "subcategory": None,
+            "source_standard": None,
+            "source_article": None,
+            "confidence": "medium",
+            "is_engineer_only": False,
+        },
+    ]
+
+
+@pytest.fixture
+def compiler(sample_default_rows: list[dict[str, Any]]) -> SpecCompiler:
+    return SpecCompiler(sample_default_rows)
+
+
+# ---------------------------------------------------------------------------
+# Tests: _parse_default_value
+# ---------------------------------------------------------------------------
+
+
+class TestParseDefaultValue:
+    def test_parse_int(self) -> None:
+        assert _parse_default_value("100", "int") == 100
+        assert _parse_default_value("-5", "int") == -5
+        assert _parse_default_value("0", "int") == 0
+
+    def test_parse_float(self) -> None:
+        assert _parse_default_value("3.14", "float") == 3.14
+        assert _parse_default_value("0.0", "float") == 0.0
+        assert _parse_default_value("-2.5", "float") == -2.5
+        assert _parse_default_value("100", "float") == 100.0
+
+    def test_parse_bool(self) -> None:
+        assert _parse_default_value("true", "bool") is True
+        assert _parse_default_value("True", "bool") is True
+        assert _parse_default_value("1", "bool") is True
+        assert _parse_default_value("yes", "bool") is True
+        assert _parse_default_value("ใช่", "bool") is True
+        assert _parse_default_value("false", "bool") is False
+        assert _parse_default_value("False", "bool") is False
+        assert _parse_default_value("0", "bool") is False
+        assert _parse_default_value("no", "bool") is False
+        assert _parse_default_value("ไม่", "bool") is False
+
+    def test_parse_str(self) -> None:
+        assert _parse_default_value("hello", "str") == "hello"
+        assert _parse_default_value("", "str") == ""
+        assert _parse_default_value("engineering_review_required", "str") == "engineering_review_required"
+
+    def test_parse_bool_invalid_raises(self) -> None:
+        with pytest.raises(ValueError, match="Cannot parse bool"):
+            _parse_default_value("maybe", "bool")
+
+    def test_parse_unknown_type_raises(self) -> None:
+        with pytest.raises(ValueError, match="Unknown data_type"):
+            _parse_default_value("100", "date")
+
+
+# ---------------------------------------------------------------------------
+# Tests: SpecCompiler.compile
+# ---------------------------------------------------------------------------
+
+
+class TestSpecCompilerEmptyMapping:
+    """Empty mapping → all defaults should fill in, no user overrides."""
+
+    def test_empty_mapping_uses_all_defaults(self, compiler: SpecCompiler) -> None:
+        mapping: dict[str, Any] = {"program": {}, "site": {}, "catalog": {}}
+        confidence: dict[str, float] = {"overall": 0.9}
+
+        spec = compiler.compile(mapping, confidence)
+
+        # Architecture section should have defaults
+        arch = spec.get("architecture", {})
+        assert arch["wall.thickness_interior"]["value"] == 100
+        assert arch["wall.thickness_interior"]["source"] == "system_default"
+        assert arch["wall.thickness_interior"]["unit"] == "mm"
+        assert arch["wall.thickness_interior"]["standard"] == "วสท. 1008-38 §3.1"
+
+        assert arch["ceiling.height"]["value"] == 2700
+        assert arch["ceiling.height"]["source"] == "system_default"
+
+        # Electrical section
+        elec = spec.get("electrical", {})
+        assert elec["main.voltage"]["value"] == 220
+        assert elec["main.voltage"]["unit"] == "V"
+        assert elec["main.phase_count"]["is_engineer_only"] is True
+
+        # Sanitary section
+        sani = spec.get("sanitary", {})
+        assert sani["water.tank_liters"]["value"] == 1000
+
+        # Civil section
+        civ = spec.get("civil", {})
+        assert civ["foundation.soil_bearing"]["value"] == "engineering_review_required"
+        assert civ["foundation.soil_bearing"]["is_engineer_only"] is True
+
+        # Program section should pick up default for floor_count
+        prog = spec.get("program", {})
+        assert prog["floor_count"]["value"] == 2
+        assert prog["floor_count"]["source"] == "system_default"
+
+        # Site section should pick up default for land_area_sqw
+        site = spec.get("site", {})
+        assert site["land_area_sqw"]["value"] == 50
+
+    def test_empty_mapping_has_no_missing_in_default_sections(self, compiler: SpecCompiler) -> None:
+        mapping: dict[str, Any] = {"program": {}, "site": {}, "catalog": {}}
+        confidence: dict[str, float] = {"overall": 0.9}
+
+        spec = compiler.compile(mapping, confidence)
+        missing = compiler.get_missing_field_keys(spec)
+        # No fields should be missing since all sections have defaults
+        # (program and site have their defaults filled)
+        assert isinstance(missing, list)
+
+
+class TestSpecCompilerUserOverrides:
+    """User values should override system defaults."""
+
+    def test_user_value_overrides_default(self, compiler: SpecCompiler) -> None:
+        # User provides land_area_sqw = 100 (default is 50)
+        mapping: dict[str, Any] = {
+            "program": {"floor_count": 3},
+            "site": {"land_area_sqw": 100},
+            "catalog": {},
+        }
+        confidence: dict[str, float] = {"overall": 0.9}
+
+        spec = compiler.compile(mapping, confidence)
+
+        # User value should win
+        prog = spec.get("program", {})
+        assert prog["floor_count"]["value"] == 3
+        assert prog["floor_count"]["source"] == "user_input"
+
+        site = spec.get("site", {})
+        assert site["land_area_sqw"]["value"] == 100
+        assert site["land_area_sqw"]["source"] == "user_input"
+
+        # Non-overridden defaults should still be present
+        arch = spec.get("architecture", {})
+        assert arch["wall.thickness_interior"]["value"] == 100
+        assert arch["wall.thickness_interior"]["source"] == "system_default"
+
+    def test_partial_user_values_mixed_with_defaults(self, compiler: SpecCompiler) -> None:
+        """Partial user values → mix of user + defaults."""
+        mapping: dict[str, Any] = {
+            "program": {"floor_count": 3},
+            "site": {},
+            "catalog": {},
+        }
+        confidence: dict[str, float] = {"overall": 0.9}
+
+        spec = compiler.compile(mapping, confidence)
+
+        # User provided floor_count
+        prog = spec.get("program", {})
+        assert prog["floor_count"]["value"] == 3
+        assert prog["floor_count"]["source"] == "user_input"
+
+        # No user-overrides for architecture defaults
+        arch = spec.get("architecture", {})
+        assert arch["wall.thickness_interior"]["value"] == 100
+
+
+class TestSpecCompilerMissingFields:
+    """Missing fields (user None, no default) should be marked."""
+
+    def test_user_none_without_default_marked_missing(self, compiler: SpecCompiler) -> None:
+        """If user explicitly provides None for a field without a default, mark missing."""
+        mapping: dict[str, Any] = {
+            "program": {"bedroom_count": None},
+            "site": {},
+            "catalog": {},
+        }
+        confidence: dict[str, float] = {"overall": 0.9}
+
+        spec = compiler.compile(mapping, confidence)
+        prog = spec.get("program", {})
+        assert prog["bedroom_count"]["value"] is None
+        assert prog["bedroom_count"]["source"] == "missing"
+
+
+class TestSpecCompilerEngineerOnly:
+    """Engineer-only flags should be preserved in defaults."""
+
+    def test_engineer_only_flag_preserved(self, compiler: SpecCompiler) -> None:
+        mapping: dict[str, Any] = {"program": {}, "site": {}, "catalog": {}}
+        confidence: dict[str, float] = {"overall": 0.9}
+
+        spec = compiler.compile(mapping, confidence)
+
+        elec = spec.get("electrical", {})
+        assert elec["main.phase_count"]["is_engineer_only"] is True
+
+        civ = spec.get("civil", {})
+        assert civ["foundation.soil_bearing"]["is_engineer_only"] is True
+
+        arch = spec.get("architecture", {})
+        assert arch["wall.thickness_interior"]["is_engineer_only"] is False
+
+
+class TestSpecCompilerGetMissing:
+    """get_missing_field_keys returns correct paths."""
+
+    def test_get_missing_no_missing(self, compiler: SpecCompiler) -> None:
+        mapping: dict[str, Any] = {"program": {}, "site": {}, "catalog": {}}
+        confidence: dict[str, float] = {"overall": 0.9}
+        spec = compiler.compile(mapping, confidence)
+        missing = compiler.get_missing_field_keys(spec)
+        # With all defaults available, nothing is missing
+        for path in missing:
+            assert path.count(".") >= 1

@@ -1,4 +1,4 @@
-"""Governed brief-mode endpoint with RAG citations."""
+"""Governed brief-mode endpoint with multi-turn pipeline, RAG citations, and spec auto-generation."""
 
 from __future__ import annotations
 
@@ -11,14 +11,99 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_role
 from app.core.database import get_db
 from app.models.admin import User
-from app.models.bim_core import BriefMappingRun, Conversation, Message, Project
+from app.models.bim_core import (
+    BriefMappingRun,
+    Conversation,
+    DefaultValue,
+    Message,
+    Project,
+    ProjectSpec,
+)
 from app.schemas.brief import BriefTurnRequest, BriefTurnResponse
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
 from app.services.rag import RagService
-from src.ai.rag.brief_contract import map_brief_text
+from src.ai.nlp.conversation_state import (
+    ConversationState,
+    create_initial_state,
+    state_from_mapping_run,
+    state_to_mapping_json,
+)
+from src.ai.nlp.pipeline import NlpPipeline
+from src.ai.nlp.spec_compiler import SpecCompiler
 
 router = APIRouter(prefix="/brief", tags=["Brief"])
+
+# ---------------------------------------------------------------------------
+# Lazy initialised pipeline and compiler (no Gemini key by default —
+# the pipeline will fall back gracefully)
+# ---------------------------------------------------------------------------
+_pipeline: NlpPipeline | None = None
+_compiler: SpecCompiler | None = None
+_compiler_loaded: bool = False
+
+
+def _get_pipeline() -> NlpPipeline:
+    """Get or create the singleton NlpPipeline instance."""
+    global _pipeline
+    if _pipeline is None:
+        _pipeline = NlpPipeline(enable_gemini=True)
+    return _pipeline
+
+
+async def _get_compiler(db: AsyncSession) -> SpecCompiler:
+    """Get or create the singleton SpecCompiler, loading default rows on first call.
+
+    Args:
+        db: Database session for loading DefaultValue rows.
+
+    Returns:
+        A populated SpecCompiler instance.
+    """
+    global _compiler, _compiler_loaded
+    if _compiler is None and not _compiler_loaded:
+        result = await db.execute(select(DefaultValue))
+        rows = result.scalars().all()
+        default_rows = [
+            {
+                "key": row.key,
+                "default_value": row.default_value,
+                "unit": row.unit,
+                "data_type": row.data_type,
+                "discipline": row.discipline,
+                "subcategory": row.subcategory,
+                "source_standard": row.source_standard,
+                "source_article": row.source_article,
+                "confidence": row.confidence,
+                "is_engineer_only": row.is_engineer_only,
+            }
+            for row in rows
+        ]
+        _compiler = SpecCompiler(default_rows)
+        _compiler_loaded = True
+    elif _compiler is None:
+        # Attempt load — if DefaultValue table is empty, compiler stays None
+        result = await db.execute(select(DefaultValue))
+        rows = result.scalars().all()
+        if rows:
+            default_rows = [
+                {
+                    "key": row.key,
+                    "default_value": row.default_value,
+                    "unit": row.unit,
+                    "data_type": row.data_type,
+                    "discipline": row.discipline,
+                    "subcategory": row.subcategory,
+                    "source_standard": row.source_standard,
+                    "source_article": row.source_article,
+                    "confidence": row.confidence,
+                    "is_engineer_only": row.is_engineer_only,
+                }
+                for row in rows
+            ]
+            _compiler = SpecCompiler(default_rows)
+            _compiler_loaded = True
+    return _compiler  # type: ignore[return-value]
 
 
 @router.post("/projects/{project_id}/turns", response_model=BriefTurnResponse, status_code=201)
@@ -59,11 +144,22 @@ async def create_brief_turn(
     db.add(user_message)
     await db.flush()
 
-    mapping = map_brief_text(
+    # ── Step 1: Load conversation state from latest mapping_run ────────
+    state = await _load_or_create_state(project_id, conversation.id, db)
+
+    # ── Step 2: Run the 3-tier NLP pipeline ────────────────────────────
+    pipeline = _get_pipeline()
+    result = await pipeline.process(
         payload.input.content,
         explicit_tier=payload.input.explicit_tier,
         input_type=payload.input.type,
     )
+
+    # ── Step 3: Merge turn into conversation state ─────────────────────
+    state.merge_turn(result)
+    state.conversation_id = conversation.id
+
+    # ── Step 4: RAG search (same as before) ────────────────────────────
     rag_result = await RagService(db).search(
         payload.input.content,
         top_k=5,
@@ -72,20 +168,63 @@ async def create_brief_turn(
         user_id=current_user.id,
         embedding_mode="none",
     )
-    response_text = _compose_response_text(mapping.follow_up_questions, len(rag_result.hits))
+    response_text = _compose_response_text(state.unresolved, len(rag_result.hits))
 
+    # ── Step 5: Save mapping_run with updated state ────────────────────
+    mapping_json = state_to_mapping_json(state)
     mapping_run = BriefMappingRun(
         project_id=project_id,
         source_message_id=user_message.id,
-        mapping_json=mapping.mapping,
-        unresolved_json=mapping.unresolved,
-        confidence_json=mapping.confidence,
+        mapping_json=mapping_json,
+        unresolved_json=state.unresolved,
+        confidence_json=state.confidence,
         status="draft",
         created_by=current_user.id,
     )
     db.add(mapping_run)
     await db.flush()
 
+    # ── Step 6: Auto-generate spec if ready ────────────────────────────
+    spec_generated = False
+    spec_id: uuid.UUID | None = None
+
+    if state.is_ready:
+        compiler = await _get_compiler(db)
+        if compiler is not None:
+            spec_json = compiler.compile(state.merged_mapping, state.confidence)
+
+            # ── Clear is_latest on existing specs for this project ──
+            # This enforces ADR-002's "single latest spec" semantics.
+            from sqlalchemy import update as sa_update
+
+            await db.execute(
+                sa_update(ProjectSpec)
+                .where(ProjectSpec.project_id == project_id)
+                .values(is_latest=False)
+            )
+            await db.flush()
+
+            # Create new ProjectSpec row
+            spec = ProjectSpec(
+                project_id=project_id,
+                version=await _get_next_spec_version(project_id, db),
+                status="draft",
+                lod_level=100,
+                spec_json=spec_json,
+                source_type="brief_mode",
+                source_message_id=user_message.id,
+                created_by=current_user.id,
+                is_latest=True,
+            )
+            db.add(spec)
+            await db.flush()
+            spec_id = spec.id
+            spec_generated = True
+
+            # Link the mapping run to the generated spec
+            mapping_run.resulting_project_spec_id = spec_id
+
+    # ── Step 7: Save assistant message ─────────────────────────────────
     assistant_message = Message(
         conversation_id=conversation.id,
         author_id=None,
@@ -94,6 +233,8 @@ async def create_brief_turn(
         message_metadata={
             "source": "brief_mode_rag",
             "mapping_run_id": str(mapping_run.id),
+            "spec_generated": spec_generated,
+            "spec_id": str(spec_id) if spec_id else None,
             "citations": [
                 {
                     "chunk_id": str(hit.chunk_id),
@@ -114,14 +255,57 @@ async def create_brief_turn(
         user_message_id=user_message.id,
         assistant_message_id=assistant_message.id,
         mapping_run_id=mapping_run.id,
-        mode=mapping.mode,
+        mode=result.mode,
         response_text=response_text,
-        mapping=mapping.mapping,
-        unresolved=mapping.unresolved,
-        confidence=mapping.confidence,
-        follow_up_questions=mapping.follow_up_questions,
+        mapping=state.merged_mapping,
+        unresolved=state.unresolved,
+        confidence=state.confidence,
+        follow_up_questions=result.follow_up_questions,
         citations=[_citation_from_hit(hit) for hit in rag_result.hits],
+        spec_generated=spec_generated,
+        spec_id=spec_id,
     )
+
+
+# ===================================================================
+# Internal helpers
+# ===================================================================
+
+
+async def _load_or_create_state(
+    project_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    db: AsyncSession,
+) -> ConversationState:
+    """Load conversation state from the latest mapping_run, or create fresh.
+
+    Args:
+        project_id: The project UUID.
+        conversation_id: The conversation UUID.
+        db: Database session.
+
+    Returns:
+        A ``ConversationState`` either restored from the latest mapping_run
+        or freshly initialised.
+    """
+    # Find the latest mapping run for this conversation
+    stmt = (
+        select(BriefMappingRun)
+        .join(Message, BriefMappingRun.source_message_id == Message.id)
+        .where(
+            Message.conversation_id == conversation_id,
+            BriefMappingRun.project_id == project_id,
+        )
+        .order_by(BriefMappingRun.created_at.desc())
+        .limit(1)
+    )
+    result = await db.execute(stmt)
+    latest_run = result.scalars().first()
+
+    if latest_run is not None:
+        return state_from_mapping_run(latest_run)
+
+    return create_initial_state(project_id)
 
 
 async def _verify_project(project_id: uuid.UUID, db: AsyncSession) -> None:
@@ -162,13 +346,30 @@ async def _get_or_create_conversation(
     return conversation
 
 
-def _compose_response_text(follow_up_questions: list[str], citation_count: int) -> str:
-    if follow_up_questions:
-        question_text = "\n".join(f"- {question}" for question in follow_up_questions)
+async def _get_next_spec_version(project_id: uuid.UUID, db: AsyncSession) -> int:
+    """Get the next spec version number for a project.
+
+    Args:
+        project_id: The project UUID.
+        db: Database session.
+
+    Returns:
+        The next version number (1-based).
+    """
+    max_result = await db.execute(
+        select(func.coalesce(func.max(ProjectSpec.version), 0)).where(
+            ProjectSpec.project_id == project_id
+        )
+    )
+    return int(max_result.scalar_one()) + 1
+
+
+def _compose_response_text(unresolved: list[str], citation_count: int) -> str:
+    if unresolved:
         return (
             "ระบบตีความ brief และดึง knowledge ที่เกี่ยวข้องแล้วค่ะ "
             f"มี citation {citation_count} รายการเพื่อใช้ตรวจเหตุผลประกอบ\n"
-            f"{question_text}"
+            "กรุณาให้ข้อมูลเพิ่มเติมตามที่ระบบสอบถามค่ะ"
         )
     return (
         "ระบบตีความ brief และดึง knowledge ที่เกี่ยวข้องแล้วค่ะ "
