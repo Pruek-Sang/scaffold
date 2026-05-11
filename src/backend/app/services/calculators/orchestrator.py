@@ -1,8 +1,17 @@
 """
 House Calculator Orchestrator — Parallel Multi-Discipline Calculation
 =====================================================================
-Runs all discipline calculators concurrently for a complete house design.
-Uses asyncio.gather for parallel execution.
+Runs all discipline calculators for a complete house design using a
+2-pass approach:
+
+Pass 1 (parallel): Architecture, Sanitary, Solar — no external dependencies.
+Pass 2 (dependent): Uses Pass 1 results —
+  - Civil: reads Solar panel_count → solar_roof_load; reads HVAC outdoor unit weight
+  - Electrical: reads Sanitary pump power + HVAC AC power → adds to circuits
+  - HVAC: room-level BTU calculation
+  - Earthing: earth system design
+  - RCD: compliance checking
+  - BOQ: reads all results for quantity calculations
 
 Input: HouseSpec (dict with all project parameters)
 Output: HouseCalculationResult (aggregated results from all disciplines)
@@ -30,6 +39,9 @@ class HouseCalculationResult:
         self.sanitary: dict[str, Any] = {}
         self.solar: dict[str, Any] = {}
         self.boq: dict[str, Any] = {}
+        self.hvac: dict[str, Any] = {}
+        self.earthing: dict[str, Any] = {}
+        self.rcd_compliance: dict[str, Any] = {}
         self.warnings: list[str] = []
         self.errors: list[dict[str, str]] = []
         self.duration_ms: int = 0
@@ -44,6 +56,9 @@ class HouseCalculationResult:
             "sanitary": self.sanitary,
             "solar": self.solar,
             "boq": self.boq,
+            "hvac": self.hvac,
+            "earthing": self.earthing,
+            "rcd_compliance": self.rcd_compliance,
             "warnings": self.warnings,
             "errors": self.errors,
             "duration_ms": self.duration_ms,
@@ -54,10 +69,12 @@ class HouseCalculationResult:
 
 async def calculate_house(spec: dict[str, Any]) -> HouseCalculationResult:
     """
-    Run all discipline calculators in parallel for a complete house.
+    Run all discipline calculators using a 2-pass approach.
 
-    Each discipline runs as a coroutine. Errors in one discipline do NOT
-    affect others — errors are captured and reported.
+    Pass 1: Independent disciplines (architecture, sanitary, solar)
+    Pass 2: Dependent disciplines (civil, electrical, hvac, earthing, rcd, boq)
+
+    Errors in one discipline do NOT affect others — captured and reported.
     """
     result = HouseCalculationResult()
     start = time.monotonic()
@@ -78,13 +95,20 @@ async def calculate_house(spec: dict[str, Any]) -> HouseCalculationResult:
             result.errors.append({"discipline": name, "error": str(exc)})
             result.discipline_results[name] = "error"
 
-    # Run ALL disciplines in parallel
+    # ── Pass 1: Independent disciplines (parallel) ───────────────────────
     await asyncio.gather(
         _run_discipline("architecture", _calc_architecture, spec),
-        _run_discipline("electrical", _calc_electrical, spec),
-        _run_discipline("civil", _calc_civil, spec),
         _run_discipline("sanitary", _calc_sanitary, spec),
         _run_discipline("solar", _calc_solar, spec),
+        _run_discipline("hvac", _calc_hvac, spec),
+        _run_discipline("earthing", _calc_earthing, spec),
+        _run_discipline("rcd_compliance", _calc_rcd, spec),
+    )
+
+    # ── Pass 2: Dependent disciplines (uses Pass 1 results) ─────────────
+    await asyncio.gather(
+        _run_discipline("electrical", _calc_electrical, spec, result),
+        _run_discipline("civil", _calc_civil, spec, result),
         _run_discipline("boq", _calc_boq, spec),
     )
 
@@ -92,7 +116,8 @@ async def calculate_house(spec: dict[str, Any]) -> HouseCalculationResult:
 
     # Collect warnings from all disciplines
     for discipline_name in [
-        "architecture", "electrical", "civil", "sanitary", "solar", "boq",
+        "architecture", "electrical", "civil", "sanitary", "solar",
+        "boq", "hvac", "earthing", "rcd_compliance",
     ]:
         data = getattr(result, discipline_name, {})
         if isinstance(data, dict):
@@ -146,8 +171,15 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
 # ── Electrical Discipline ──────────────────────────────────────────────────
 
 
-def _calc_electrical(spec: dict[str, Any]) -> dict[str, Any]:
-    """Calculate all electrical results."""
+def _calc_electrical(
+    spec: dict[str, Any],
+    pass1_result: HouseCalculationResult,
+) -> dict[str, Any]:
+    """Calculate all electrical results.
+
+    Pass 2 discipline: reads HVAC loads and sanitary pump power from
+    Pass 1 results and adds AC circuits and pump circuits.
+    """
     from app.services.calculators.breaker_sizer import select_breaker
     from app.services.calculators.demand_factor import calculate_demand_factor
     from app.services.calculators.wire_sizer import (
@@ -184,6 +216,47 @@ def _calc_electrical(spec: dict[str, Any]) -> dict[str, Any]:
         })
         total_connected += power
 
+    # ── Add HVAC AC circuits from Pass 1 ────────────────────────────────
+    hvac_result = pass1_result.hvac
+    ac_rooms = hvac_result.get("ac_rooms", [])
+    for ac in ac_rooms:
+        name = ac.get("room_name", "AC")
+        circuit_load = ac.get("circuit_load", {})
+        power = circuit_load.get("power_w", 0.0)
+        i = circuit_load.get("current_a", 0.0)
+        wire_size, ampacity = select_wire_size(i)
+        mcb, util = select_breaker(i)
+        circuits.append({
+            "name": f"AC {name}",
+            "type": "air_conditioner",
+            "power_w": round(power, 0),
+            "current_a": round(i, 2),
+            "wire_mm2": wire_size,
+            "ampacity_a": ampacity,
+            "mcb_a": mcb,
+            "utilization_pct": round(util, 1),
+        })
+        total_connected += power
+
+    # ── Add water pump circuit from Pass 1 sanitary ─────────────────────
+    sanitary_result = pass1_result.sanitary
+    pump_w = sanitary_result.get("pump_power_w", 0.0)
+    if pump_w > 0:
+        i = calculate_load_current(pump_w, voltage, pf, phases)
+        wire_size, ampacity = select_wire_size(i)
+        mcb, util = select_breaker(i)
+        circuits.append({
+            "name": "Water Pump",
+            "type": "pump",
+            "power_w": round(pump_w, 0),
+            "current_a": round(i, 2),
+            "wire_mm2": wire_size,
+            "ampacity_a": ampacity,
+            "mcb_a": mcb,
+            "utilization_pct": round(util, 1),
+        })
+        total_connected += pump_w
+
     # Demand factor calculation
     load_groups: list[dict[str, Any]] = []
     for load in loads:
@@ -192,6 +265,25 @@ def _calc_electrical(spec: dict[str, Any]) -> dict[str, Any]:
             "power_w": load.get("power_w", 0.0),
             "load_type": load.get("type", "general"),
             "quantity": load.get("quantity", 1),
+        })
+
+    # Add pump to demand factor groups (if pump exists)
+    if pump_w > 0:
+        load_groups.append({
+            "name": "Water Pump",
+            "power_w": pump_w,
+            "load_type": "pump",
+            "quantity": 1,
+        })
+
+    # Add AC loads to demand factor
+    for ac in ac_rooms:
+        circuit_load = ac.get("circuit_load", {})
+        load_groups.append({
+            "name": f"AC {ac.get('room_name', 'AC')}",
+            "power_w": circuit_load.get("power_w", 0.0),
+            "load_type": "air_conditioner",
+            "quantity": 1,
         })
 
     demand_result = {}
@@ -220,8 +312,12 @@ def _calc_electrical(spec: dict[str, Any]) -> dict[str, Any]:
         total_connected += ev_power
 
     # Main breaker
-    total_demand = demand_result.get("total_demand_w", 0) if isinstance(demand_result, dict) else demand_result
-    if ev:
+    total_demand = (
+        demand_result.get("total_demand_w", 0)
+        if isinstance(demand_result, dict)
+        else demand_result
+    )
+    if ev and spec.get("has_ev", False):
         total_demand += ev.get("charger_power_kw", 7.0) * 1000
     main_i = calculate_load_current(total_demand, voltage, pf, phases)
     main_mcb, main_util = select_breaker(main_i)
@@ -245,7 +341,11 @@ def _calc_electrical(spec: dict[str, Any]) -> dict[str, Any]:
         "circuits": circuits,
         "total_connected_w": round(total_connected, 0),
         "total_demand_w": round(total_demand, 0),
-        "demand_factor": demand_result.get("overall_factor", 0) if isinstance(demand_result, dict) else 0,
+        "demand_factor": (
+            demand_result.get("overall_factor", 0)
+            if isinstance(demand_result, dict)
+            else 0
+        ),
         "main_breaker_a": main_mcb,
         "main_current_a": round(main_i, 2),
         "spare_capacity_pct": round(spare_pct, 1),
@@ -256,8 +356,15 @@ def _calc_electrical(spec: dict[str, Any]) -> dict[str, Any]:
 # ── Civil Discipline ───────────────────────────────────────────────────────
 
 
-def _calc_civil(spec: dict[str, Any]) -> dict[str, Any]:
-    """Calculate civil/structural results."""
+def _calc_civil(
+    spec: dict[str, Any],
+    pass1_result: HouseCalculationResult,
+) -> dict[str, Any]:
+    """Calculate civil/structural results.
+
+    Pass 2 discipline: reads solar panel_count from Pass 1 solar result.
+    Also reads HVAC outdoor unit weight for roof load consideration.
+    """
     from app.services.calculators.civil import (
         dead_load_area,
         footing_area,
@@ -305,13 +412,23 @@ def _calc_civil(spec: dict[str, Any]) -> dict[str, Any]:
         if tank.get("warning"):
             warnings.append(tank["warning"])
 
-    # Solar structural load
+    # Solar structural load — read from Pass 1 solar result
     solar_load: dict[str, Any] = {}
-    if spec.get("has_solar"):
+    solar_result = pass1_result.solar
+    if solar_result.get("skipped") is not True:
+        panel_count_val = solar_result.get("panel_count", 8)
         solar_info = spec.get("solar", {})
-        panel_count_val = solar_info.get("panel_count", 8)
         roof_area = solar_info.get("roof_area_m2", 30.0)
         solar_load = solar_roof_load(panel_count_val, roof_area_m2=roof_area)
+
+    # HVAC outdoor unit roof load — read from Pass 1 hvac
+    hvac_result = pass1_result.hvac
+    hvac_roof_load_kn = hvac_result.get("outdoor_unit_weight_kg", 0.0) * 9.81 / 1000.0
+    if hvac_roof_load_kn > 0:
+        warnings.append(
+            f"HVAC outdoor unit roof load ~{hvac_roof_load_kn:.2f} kN — "
+            "verify roof structural capacity"
+        )
 
     return {
         "slab_dead_load_kn_m2": round(slab_dead, 2),
@@ -322,6 +439,7 @@ def _calc_civil(spec: dict[str, Any]) -> dict[str, Any]:
         "footing": footing,
         "water_tank_load": tank,
         "solar_roof_load": solar_load,
+        "hvac_roof_load_kn": round(hvac_roof_load_kn, 3),
         "warnings": warnings,
     }
 
@@ -338,6 +456,7 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         water_tank_size,
         wsfu_total,
     )
+    from app.services.calculators.sanitary import pump_power as _pump_power
 
     occupants = spec.get("occupants", 4)
     rooms = spec.get("rooms", [])
@@ -368,6 +487,12 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     # Septic tank
     septic = septic_tank_size(q_day)
 
+    # Pump power estimate for water supply
+    # Assume typical pump: 0.5 m³/h at 20m head
+    pump_flow_m3_s = 0.5 / 3600.0  # 0.5 m³/h → m³/s
+    pump_head_m = 20.0
+    pump_power_w = _pump_power(pump_flow_m3_s, pump_head_m)
+
     return {
         "daily_demand_l": round(q_day, 0),
         "tank": tank,
@@ -375,6 +500,7 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         "dfu_total": round(dfu_result, 1),
         "septic": septic,
         "fixture_count": len(fixtures),
+        "pump_power_w": round(pump_power_w, 1),
         "warnings": [],
     }
 
@@ -438,6 +564,200 @@ def _calc_solar(spec: dict[str, Any]) -> dict[str, Any]:
         "string_voc": voc,
         "mppt": mppt,
         "daily_kwh": round(daily_kwh, 2),
+        "warnings": warnings,
+    }
+
+
+# ── HVAC Discipline ────────────────────────────────────────────────────────
+
+
+def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
+    """Calculate HVAC/AC results for all rooms.
+
+    Pass 1 discipline: runs independently.
+
+    อ้างอิง: ASHRAE fundamentals, วสท. 2001-56 §4.6, EGAT label 5
+    """
+    from app.services.calculators.hvac import (
+        ac_circuit_load,
+        ac_power_consumption,
+        ac_unit_size,
+        btu_per_room,
+    )
+
+    rooms = spec.get("rooms", [])
+    orientation = spec.get("orientation", "")
+    hvac_spec = spec.get("hvac", {})
+
+    ac_rooms: list[dict[str, Any]] = []
+    total_btu = 0
+    warnings: list[str] = []
+
+    for room in rooms:
+        room_type = room.get("type", "living_room")
+        # Skip bathrooms for AC
+        if room_type == "bathroom":
+            continue
+
+        w = room.get("width", 0.0)
+        l = room.get("length", 0.0)
+        area = w * l
+        if area <= 0:
+            continue
+
+        occupants = hvac_spec.get("occupants_per_room", 2)
+
+        # Calculate BTU
+        btu_result = btu_per_room(
+            room_area_m2=area,
+            occupants=occupants,
+            room_type=room_type,
+            orientation=orientation,
+        )
+
+        # AC unit size
+        ac_size = ac_unit_size(btu_result["btu_required"])
+
+        # Power consumption — use standard AC size, not raw BTU
+        power = ac_power_consumption(ac_size["recommended_btu"])
+
+        # Circuit load — use standard AC size, not raw BTU
+        circuit = ac_circuit_load(ac_size["recommended_btu"])
+
+        ac_rooms.append({
+            "room_name": room.get("name", "unknown"),
+            "room_type": room_type,
+            "area_m2": round(area, 2),
+            "btu": btu_result,
+            "ac_size": ac_size,
+            "power": power,
+            "circuit_load": circuit,
+        })
+        total_btu += btu_result["btu_required"]
+
+    # Outdoor unit weight estimate (rough: 1kg per 1000 BTU)
+    outdoor_unit_weight_kg = total_btu / 1000.0 * 1.5  # 1.5 kg per 1000 BTU typical
+
+    return {
+        "ac_rooms": ac_rooms,
+        "total_btu": total_btu,
+        "outdoor_unit_weight_kg": round(outdoor_unit_weight_kg, 1),
+        "warnings": warnings,
+    }
+
+
+# ── Earthing Discipline ────────────────────────────────────────────────────
+
+
+def _calc_earthing(spec: dict[str, Any]) -> dict[str, Any]:
+    """Calculate earthing/grounding results.
+
+    Pass 1 discipline: runs independently.
+
+    อ้างอิง: IEEE 80, วสท. 2001-56 §7
+    """
+    from app.services.calculators.earthing import (
+        check_earthing_system,
+        earth_rod_count,
+        earth_rod_resistance,
+        earthing_conductor_size,
+    )
+    from app.services.calculators.constants import EARTH_MAX_RESISTANCE_OHM
+
+    earthing_spec = spec.get("earthing", {})
+    warnings: list[str] = []
+
+    # Default parameters
+    rod_length = earthing_spec.get("rod_length_m", 3.0)
+    rod_diameter = earthing_spec.get("rod_diameter_m", 0.016)
+    soil_resistivity = earthing_spec.get("soil_resistivity_ohm_m", 100.0)
+    system_type = earthing_spec.get("system_type", "TT")
+    has_rcd = earthing_spec.get("has_rcd", True)
+    spacing = earthing_spec.get("spacing_m", 3.0)
+    fault_current = earthing_spec.get("fault_current_a", 1000.0)
+    disconnect_time = earthing_spec.get("disconnect_time_s", 1.0)
+
+    # Single rod resistance
+    rod_res = earth_rod_resistance(rod_length, rod_diameter, soil_resistivity)
+
+    # Rod count to meet target
+    rod_count_result = earth_rod_count(
+        target_resistance_ohm=EARTH_MAX_RESISTANCE_OHM,
+        single_rod_resistance=rod_res["resistance_ohm"],
+        spacing_m=spacing,
+        rod_length_m=rod_length,
+    )
+
+    # Earthing conductor sizing
+    conductor = earthing_conductor_size(fault_current, disconnect_time)
+
+    # System check
+    system_check = check_earthing_system(system_type, rod_res["resistance_ohm"], has_rcd)
+
+    if not system_check.get("acceptable", False):
+        warnings.append(system_check.get("reason", "Earthing system not acceptable"))
+
+    return {
+        "single_rod_resistance": rod_res,
+        "rod_count": rod_count_result,
+        "conductor": conductor,
+        "system_check": system_check,
+        "warnings": warnings,
+    }
+
+
+# ── RCD Compliance Discipline ──────────────────────────────────────────────
+
+
+def _calc_rcd(spec: dict[str, Any]) -> dict[str, Any]:
+    """Calculate RCD compliance results.
+
+    Pass 1 discipline: runs independently.
+
+    อ้างอิง: วสท. 2001-56 §4.5, มอก. 11
+    """
+    from app.services.calculators.rcd_checker import (
+        check_rcd_compliance,
+        check_rcd_requirement,
+        select_rcbo,
+    )
+
+    warnings: list[str] = []
+
+    # Build circuit list from rooms
+    rooms = spec.get("rooms", [])
+    circuits: list[dict[str, Any]] = []
+
+    for room in rooms:
+        room_type = room.get("type", "living_room")
+        room_name = room.get("name", "unknown")
+
+        # General power circuit
+        circuits.append({
+            "name": f"{room_name} Power",
+            "room_type": room_type,
+            "circuit_type": "general",
+            "has_rcd": spec.get("rcd_installed", False),
+        })
+
+        # Lighting circuit
+        circuits.append({
+            "name": f"{room_name} Lighting",
+            "room_type": room_type,
+            "circuit_type": "lighting",
+            "has_rcd": spec.get("rcd_installed", False),
+        })
+
+    # Run compliance check
+    compliance = check_rcd_compliance(circuits)
+
+    if not compliance["compliant"]:
+        for v in compliance.get("violations", []):
+            warnings.append(f"RCD violation: {v.get('reason', '')}")
+
+    return {
+        "compliance": compliance,
+        "circuits_checked": len(circuits),
         "warnings": warnings,
     }
 

@@ -17,6 +17,7 @@ from app.services.calculators.sanitary import (
     drainage_slope,
     grease_trap_size,
     hazen_williamns_head_loss,
+    manning_flow,
     pipe_velocity,
     pump_power,
     pump_total_head,
@@ -273,3 +274,72 @@ class TestRainwaterFlow:
         """Coeff = 0 raises."""
         with pytest.raises(ValueError, match="must be in"):
             rainwater_flow(100.0, 50.0, runoff_coeff=0.0)
+
+
+class TestManningFlow:
+    """Tests for manning_flow function."""
+
+    def test_concrete_channel(self) -> None:
+        """Concrete channel, 2% slope, R=0.05m, 0.3m×0.15m."""
+        result = manning_flow(
+            channel_slope=0.02,
+            hydraulic_radius_m=0.05,
+            roughness_n=0.013,
+            channel_width_m=0.3,
+            channel_depth_m=0.15,
+        )
+        # V = (1/0.013) × 0.05^(2/3) × 0.02^0.5
+        # V ≈ 76.92 × 0.136 × 0.141 = 1.476 m/s
+        # A = 0.3 × 0.15 = 0.045 m²
+        # Q = 1.476 × 0.045 = 0.0664 m³/s = 3985 L/min
+        assert result["velocity_m_s"] > 0
+        assert result["flow_m3_s"] > 0
+        assert result["flow_lpm"] > 0
+        assert "froude_number" in result
+        assert "flow_regime" in result
+
+    def test_zero_slope(self) -> None:
+        """Zero slope → zero velocity and flow."""
+        result = manning_flow(
+            channel_slope=0.0,
+            hydraulic_radius_m=0.05,
+            channel_width_m=0.3,
+            channel_depth_m=0.15,
+        )
+        assert result["velocity_m_s"] == 0.0
+        assert result["flow_m3_s"] == 0.0
+        assert result["flow_lpm"] == 0.0
+
+    def test_froude_subcritical(self) -> None:
+        """Shallow slow flow → subcritical (Fr < 1)."""
+        result = manning_flow(
+            channel_slope=0.001,
+            hydraulic_radius_m=0.02,
+            roughness_n=0.013,
+            channel_width_m=0.5,
+            channel_depth_m=0.05,
+        )
+        assert result["froude_number"] < 1.0
+        assert result["flow_regime"] == "subcritical"
+
+    def test_froude_supercritical(self) -> None:
+        """Steep slope → supercritical (Fr > 1)."""
+        result = manning_flow(
+            channel_slope=0.1,
+            hydraulic_radius_m=0.05,
+            roughness_n=0.009,  # PVC, smooth
+            channel_width_m=0.2,
+            channel_depth_m=0.05,
+        )
+        assert result["froude_number"] > 1.0
+        assert result["flow_regime"] == "supercritical"
+
+    def test_negative_slope_raises(self) -> None:
+        """Negative slope raises ValueError."""
+        with pytest.raises(ValueError, match="must be non-negative"):
+            manning_flow(-0.01, 0.05)
+
+    def test_zero_roughness_raises(self) -> None:
+        """Zero roughness raises ValueError."""
+        with pytest.raises(ValueError, match="must be positive"):
+            manning_flow(0.02, 0.05, roughness_n=0.0)

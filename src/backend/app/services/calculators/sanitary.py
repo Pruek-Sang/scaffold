@@ -530,3 +530,118 @@ def rainwater_flow(
     # 1 mm/h over 1 m² = 1 L/h per m² = 1/60 L/min
     q_l_per_min = (rainfall_intensity_mm_h * catchment_area_m2 * runoff_coeff) / 60.0
     return q_l_per_min
+
+
+def manning_flow(
+    channel_slope: float,
+    hydraulic_radius_m: float,
+    roughness_n: float = 0.013,
+    channel_width_m: float = 0.1,
+    channel_depth_m: float = 0.1,
+) -> dict:
+    """Calculate open-channel flow using Manning's equation.
+
+    Formula (วสท. §5.10):
+        V = (1/n) × R^(2/3) × S^(1/2)
+        Q = V × A
+
+    Where:
+        V = velocity (m/s)
+        n = Manning roughness coefficient
+        R = hydraulic radius (m)
+        S = channel slope (m/m)
+        A = cross-sectional area (m²) = width × depth
+        Q = flow rate (m³/s)
+
+    Froude number:
+        Fr = V / sqrt(g × D_hydraulic)
+    Where:
+        D_hydraulic = hydraulic depth = A / top_width
+        For rectangular channels: top_width = channel_width
+        So D_hydraulic = (width × depth) / width = depth
+        g = 9.81 m/s²
+
+    Args:
+        channel_slope: Channel slope in m/m (e.g., 0.02 = 2%).
+            Must be non-negative.
+        hydraulic_radius_m: Hydraulic radius R in meters. Must be positive.
+        roughness_n: Manning roughness coefficient. Default 0.013 (concrete).
+            Must be positive. Typical: PVC=0.009, concrete=0.013,
+            cast_iron=0.013, HDPE=0.010, brick=0.015.
+        channel_width_m: Channel width in meters. Default 0.1.
+            Must be positive. Used for cross-section area.
+        channel_depth_m: Channel depth (water depth) in meters. Default 0.1.
+            Must be positive. Used for cross-section area.
+
+    Returns:
+        Dict with keys:
+        - velocity_m_s: Flow velocity in m/s
+        - flow_m3_s: Flow rate in m³/s
+        - flow_lpm: Flow rate in L/min
+        - channel_slope: Slope used
+        - roughness_n: Manning's n used
+        - froude_number: Froude number (Fr)
+        - flow_regime: "subcritical" (Fr<1), "critical" (Fr=1),
+          or "supercritical" (Fr>1)
+
+    Raises:
+        ValueError: If any parameter is invalid.
+
+    อ้างอิง: วสท. §5.10 (Manning's equation for drainage)
+    """
+    if channel_slope < 0:
+        raise ValueError(
+            f"Channel slope must be non-negative, got {channel_slope}"
+        )
+    if hydraulic_radius_m <= 0:
+        raise ValueError(
+            f"Hydraulic radius must be positive, got {hydraulic_radius_m}"
+        )
+    if roughness_n <= 0:
+        raise ValueError(
+            f"Roughness coefficient must be positive, got {roughness_n}"
+        )
+    if channel_width_m <= 0:
+        raise ValueError(
+            f"Channel width must be positive, got {channel_width_m}"
+        )
+    if channel_depth_m <= 0:
+        raise ValueError(
+            f"Channel depth must be positive, got {channel_depth_m}"
+        )
+
+    # Manning's velocity
+    velocity = (1.0 / roughness_n) * (hydraulic_radius_m ** (2.0 / 3.0)) * (channel_slope ** 0.5)
+
+    # Cross-sectional area (rectangular)
+    area_m2 = channel_width_m * channel_depth_m
+
+    # Flow rate
+    flow_m3_s = velocity * area_m2
+    flow_lpm = flow_m3_s * 60000.0  # m³/s → L/min
+
+    # Froude number
+    g = 9.81  # m/s²
+    d_hydraulic = channel_depth_m  # for rectangular channel, D = depth
+    if d_hydraulic > 0:
+        froude = velocity / math.sqrt(g * d_hydraulic)
+    else:
+        froude = 0.0
+
+    # Flow regime classification
+    if froude < 0.99:
+        regime = "subcritical"
+    elif froude > 1.01:
+        regime = "supercritical"
+    else:
+        regime = "critical"
+
+    return {
+        "velocity_m_s": round(velocity, 3),
+        "flow_m3_s": round(flow_m3_s, 6),
+        "flow_lpm": round(flow_lpm, 2),
+        "channel_slope": channel_slope,
+        "roughness_n": roughness_n,
+        "froude_number": round(froude, 3),
+        "flow_regime": regime,
+    }

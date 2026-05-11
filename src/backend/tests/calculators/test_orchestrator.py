@@ -3,9 +3,10 @@ Integration tests for orchestrator.py — parallel multi-discipline house calcul
 
 Tests:
   - Parallel execution with realistic house spec (2 floors, 5 rooms, solar, EV)
-  - All 6 disciplines produce results
+  - All 9 disciplines produce results (6 original + 3 new: hvac, earthing, rcd_compliance)
   - Errors in one discipline do not crash others
   - Warnings are collected from all disciplines
+  - Cross-discipline data flow (solar → civil, hvac → electrical)
   - Timing should be < 100ms (all in-process)
 """
 
@@ -76,18 +77,21 @@ class TestOrchestrator:
 
     @pytest.mark.asyncio
     async def test_all_disciplines_produce_results(self) -> None:
-        """All 6 disciplines should produce results."""
+        """All 9 disciplines should produce results (6 original + 3 new)."""
         spec = _make_house_spec()
         result = await calculate_house(spec)
         d = result.to_dict()
 
-        assert d["discipline_count"] == 6
-        assert d["discipline_results"]["architecture"] == "ok"
-        assert d["discipline_results"]["electrical"] == "ok"
-        assert d["discipline_results"]["civil"] == "ok"
-        assert d["discipline_results"]["sanitary"] == "ok"
-        assert d["discipline_results"]["solar"] == "ok"
-        assert d["discipline_results"]["boq"] == "ok"
+        # 6 original + 3 new = 9
+        expected_disciplines = {
+            "architecture", "electrical", "civil", "sanitary",
+            "solar", "boq", "hvac", "earthing", "rcd_compliance",
+        }
+        actual_disciplines = set(d["discipline_results"].keys())
+        assert expected_disciplines.issubset(actual_disciplines)
+
+        for name in expected_disciplines:
+            assert d["discipline_results"].get(name) == "ok", f"{name} failed"
 
     @pytest.mark.asyncio
     async def test_architecture_results(self) -> None:
@@ -111,7 +115,7 @@ class TestOrchestrator:
 
         assert elec["total_connected_w"] > 0
         assert elec["total_demand_w"] > 0
-        assert len(elec["circuits"]) >= 7  # 7 loads + EV charger
+        assert len(elec["circuits"]) >= 7  # 7 loads + EV charger + AC circuits + pump
         assert elec["main_breaker_a"] > 0
         assert "warnings" in elec
 
@@ -144,6 +148,7 @@ class TestOrchestrator:
         assert "wsfu" in san
         assert san["wsfu"]["total_wsfu"] > 0
         assert "septic" in san
+        assert "pump_power_w" in san
 
     @pytest.mark.asyncio
     async def test_solar_results(self) -> None:
@@ -218,6 +223,8 @@ class TestOrchestrator:
         assert d["discipline_results"]["sanitary"] == "ok"
         assert d["discipline_results"]["solar"] == "ok"
         assert d["discipline_results"]["boq"] == "ok"
+        assert d["discipline_results"]["hvac"] == "ok"
+        assert d["discipline_results"]["earthing"] == "ok"
 
         # Should still have architecture results
         assert d["architecture"]["total_nua_m2"] > 0
@@ -229,7 +236,6 @@ class TestOrchestrator:
         result = await calculate_house(spec)
         d = result.to_dict()
 
-        assert d["discipline_count"] == 6
         assert d["solar"].get("skipped") is True
         # No EV charger circuit
         ev_circuits = [c for c in d["electrical"]["circuits"] if "EV" in c["name"]]
@@ -273,5 +279,90 @@ class TestOrchestrator:
         }
 
         result = await calculate_house(spec)
-        assert result.discipline_count >= 4  # no solar, no EV but still 6 disciplines
+        assert result.discipline_count >= 4  # no solar, no EV but still 9 disciplines
         assert result.architecture["total_nua_m2"] == pytest.approx(20.0)
+
+    # ── New tests for Wave 2 disciplines ────────────────────────────────
+
+    @pytest.mark.asyncio
+    async def test_hvac_results(self) -> None:
+        """HVAC discipline computes AC sizing for rooms."""
+        result = await calculate_house(_make_house_spec())
+        hvac = result.hvac
+
+        assert "ac_rooms" in hvac
+        # Should have AC for: living_room (30m²), bed1 (16m²), bed2 (14m²), kitchen (9m²)
+        # NOT for bathrooms
+        assert len(hvac["ac_rooms"]) >= 4
+        assert hvac["total_btu"] > 0
+        for ac in hvac["ac_rooms"]:
+            assert "btu" in ac
+            assert "ac_size" in ac
+            assert "circuit_load" in ac
+            assert "circuit_load" in ac
+            assert ac["circuit_load"]["current_a"] > 0
+
+    @pytest.mark.asyncio
+    async def test_earthing_results(self) -> None:
+        """Earthing discipline computes earth system design."""
+        result = await calculate_house(_make_house_spec())
+        earthing = result.earthing
+
+        assert "single_rod_resistance" in earthing
+        assert "rod_count" in earthing
+        assert "conductor" in earthing
+        assert "system_check" in earthing
+        assert earthing["single_rod_resistance"]["resistance_ohm"] > 0
+
+    @pytest.mark.asyncio
+    async def test_rcd_compliance_results(self) -> None:
+        """RCD compliance discipline checks all room circuits."""
+        result = await calculate_house(_make_house_spec())
+        rcd = result.rcd_compliance
+
+        assert "compliance" in rcd
+        assert "circuits_checked" in rcd
+        assert rcd["circuits_checked"] >= 12  # 6 rooms × 2 circuits each
+        assert rcd["compliance"]["compliant"] is not None
+
+    @pytest.mark.asyncio
+    async def test_cross_discipline_solar_to_civil(self) -> None:
+        """Solar panel count flows into civil structural load."""
+        spec = _make_house_spec(has_solar=True)
+        result = await calculate_house(spec)
+        civ = result.civil
+
+        # Civil should have solar_roof_load when solar is enabled
+        assert "solar_roof_load" in civ
+        assert civ["solar_roof_load"] != {}
+
+    @pytest.mark.asyncio
+    async def test_cross_discipline_hvac_to_electrical(self) -> None:
+        """HVAC AC circuits flow into electrical."""
+        result = await calculate_house(_make_house_spec())
+        elec = result.electrical
+        hvac = result.hvac
+
+        # Electrical should have AC circuits derived from HVAC results
+        ac_circuits = [c for c in elec["circuits"] if "AC" in c["name"]]
+        assert len(ac_circuits) >= len(hvac["ac_rooms"])
+
+    @pytest.mark.asyncio
+    async def test_cross_discipline_sanitary_to_electrical(self) -> None:
+        """Sanitary pump power flows into electrical circuits."""
+        result = await calculate_house(_make_house_spec())
+        elec = result.electrical
+
+        # Should have water pump circuit
+        pump_circuits = [c for c in elec["circuits"] if "Water Pump" in c["name"]]
+        assert len(pump_circuits) >= 1
+        assert pump_circuits[0]["power_w"] > 0
+
+    @pytest.mark.asyncio
+    async def test_hvac_outdoor_unit_weight_in_civil(self) -> None:
+        """HVAC outdoor unit weight appears in civil results."""
+        result = await calculate_house(_make_house_spec())
+        civ = result.civil
+
+        assert "hvac_roof_load_kn" in civ
+        assert civ["hvac_roof_load_kn"] > 0

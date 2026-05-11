@@ -13,7 +13,7 @@ import math
 
 import pytest
 
-from app.services.calculators.constants import AMPIREITY_TABLE
+from app.services.calculators.constants import AMPIREITY_TABLE, CONTINUOUS_LOAD_FACTOR
 from app.services.calculators.wire_sizer import calculate_load_current, select_wire_size
 
 
@@ -135,3 +135,19 @@ class TestSelectWireSize:
         size, ampacity = select_wire_size(0.0)
         assert size == 1.5
         assert ampacity == 15.0
+
+    # ── Continuous load factor ────────────────────────────────────────
+
+    def test_continuous_load_factor_applied(self) -> None:
+        """15A continuous → 18.75A adjusted → 2.5 mm²."""
+        size, ampacity = select_wire_size(15.0, continuous=True)
+        # 15 × 1.25 = 18.75 → needs 2.5mm² (ampacity 20A)
+        assert size == 2.5
+        assert ampacity == 20.0
+
+    def test_continuous_backwards_compatible(self) -> None:
+        """Default continuous=False → same as before."""
+        size_default, amp_default = select_wire_size(15.0)
+        size_explicit, amp_explicit = select_wire_size(15.0, continuous=False)
+        assert size_default == size_explicit
+        assert amp_default == amp_explicit

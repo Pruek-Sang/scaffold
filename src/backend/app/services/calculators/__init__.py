@@ -55,12 +55,31 @@ from app.services.calculators.orchestrator import (
     HouseCalculationResult,
     calculate_house,
 )
+from app.services.calculators.hvac import (
+    ac_circuit_load,
+    ac_power_consumption,
+    ac_unit_size,
+    btu_per_room,
+    refrigerant_pipe_length,
+)
+from app.services.calculators.rcd_checker import (
+    check_rcd_compliance,
+    check_rcd_requirement,
+    select_rcbo,
+)
+from app.services.calculators.earthing import (
+    check_earthing_system,
+    earth_rod_count,
+    earth_rod_resistance,
+    earthing_conductor_size,
+)
 from app.services.calculators.sanitary import (
     daily_water_demand,
     dfu_total,
     drainage_slope,
     grease_trap_size,
     hazen_williamns_head_loss,
+    manning_flow,
     pipe_velocity,
     pump_power,
     pump_total_head,
@@ -91,6 +110,21 @@ __all__ = [
     "select_breaker",
     "calculate_demand_factor",
     "select_conduit",
+    # HVAC
+    "btu_per_room",
+    "ac_unit_size",
+    "ac_power_consumption",
+    "refrigerant_pipe_length",
+    "ac_circuit_load",
+    # RCD
+    "check_rcd_requirement",
+    "select_rcbo",
+    "check_rcd_compliance",
+    # Earthing
+    "earth_rod_resistance",
+    "earth_rod_count",
+    "earthing_conductor_size",
+    "check_earthing_system",
     # Architecture
     "room_area",
     "gross_floor_area",
@@ -123,6 +157,7 @@ __all__ = [
     "septic_tank_size",
     "grease_trap_size",
     "rainwater_flow",
+    "manning_flow",
     # Solar
     "daily_energy_kwh",
     "pv_size_kw",

@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from app.services.calculators.breaker_sizer import select_breaker
-from app.services.calculators.constants import MCB_RATINGS
+from app.services.calculators.constants import MCB_RATINGS, CONTINUOUS_LOAD_FACTOR
 
 
 class TestSelectBreaker:
@@ -70,3 +70,19 @@ class TestSelectBreaker:
         """Negative current raises ValueError."""
         with pytest.raises(ValueError, match="Load current must be non-negative"):
             select_breaker(-5.0)
+
+    # ── Continuous load factor ────────────────────────────────────────
+
+    def test_continuous_load_factor_applied(self) -> None:
+        """20A continuous → 25A adjusted → MCB 25A."""
+        rating, utilization = select_breaker(20.0, continuous=True)
+        # 20 × 1.25 = 25 → exactly 25A breaker
+        assert rating == 25.0
+        assert utilization == 80.0  # load / rating = 20/25 * 100 = 80%
+
+    def test_continuous_backwards_compatible(self) -> None:
+        """Default continuous=False → same as before."""
+        r_default, u_default = select_breaker(20.0)
+        r_explicit, u_explicit = select_breaker(20.0, continuous=False)
+        assert r_default == r_explicit
+        assert u_default == u_explicit

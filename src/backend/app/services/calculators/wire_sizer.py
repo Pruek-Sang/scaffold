@@ -65,28 +65,50 @@ def calculate_load_current(
 # ── Wire Size Selection ───────────────────────────────────────────────────
 
 
-def select_wire_size(load_current_a: float) -> tuple[float, float]:
+def select_wire_size(
+    load_current_a: float,
+    continuous: bool = False,
+) -> tuple[float, float]:
     """Select the smallest wire whose ampacity meets or exceeds the load current.
 
+    If continuous=True, applies a 1.25 continuous load factor to the
+    current before wire selection per วสท. 2001-56 §4.6.
+
     Iterates over standard wire sizes in ascending order and returns the
-    first size with ampacity >= load_current_a.
+    first size with ampacity >= load_current_a (adjusted if continuous).
 
     Args:
         load_current_a: Calculated load current in amperes. Must be non-negative.
+        continuous: Whether the load is continuous (>=3 hours). Default False.
+            If True, multiplies load_current_a by 1.25 before selection.
 
     Returns:
         Tuple of (wire_size_mm2, ampacity_a).
 
+    Notes:
+        If the adjusted current exceeds the largest wire ampacity in the
+        table, the largest wire is returned with a warning logged. This is
+        an unsafe condition — engineer review is required to specify
+        custom busbar or multiple parallel conductors.
+
     Raises:
         ValueError: If load_current_a is negative.
 
-    อ้างอิง: มอก. 11 Table 2
+    อ้างอิง: มอก. 11 Table 2; วสท. 2001-56 §4.6 (continuous load)
     """
     if load_current_a < 0:
         raise ValueError("Load current must be non-negative")
 
+    adjusted = load_current_a * 1.25 if continuous else load_current_a
+    logger.debug(
+        "select_wire_size: load_current_a=%s, continuous=%s, adjusted=%s",
+        load_current_a,
+        continuous,
+        adjusted,
+    )
+
     for size_mm2 in sorted(AMPIREITY_TABLE.keys()):
-        if AMPIREITY_TABLE[size_mm2] >= load_current_a:
+        if AMPIREITY_TABLE[size_mm2] >= adjusted:
             logger.debug(
                 "Selected wire %s mm² (ampacity=%s A) for load=%s A",
                 size_mm2,

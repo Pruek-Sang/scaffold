@@ -97,3 +97,51 @@ DEFAULT_VOLTAGE: float = 220.0
 DEFAULT_PF: float = 0.85
 DEFAULT_PHASES: int = 1
 CONDUIT_FILL_LIMIT: float = 0.40  # 40% max fill per มอก. 11
+
+# ── HVAC BTU per m² by room type ──────────────────────────────────────────
+# อ้างอิง: ASHRAE + Thai practice
+HVAC_BTU_PER_M2: dict[str, float] = {
+    "bedroom": 600.0,
+    "living_room": 700.0,
+    "kitchen": 800.0,
+    "bathroom": 0.0,  # Usually no AC
+    "office": 600.0,
+    "default": 650.0,
+}
+
+# Standard AC unit sizes (BTU)
+AC_STANDARD_SIZES: list[int] = [9000, 12000, 18000, 24000, 30000, 36000, 48000, 60000]
+
+# Default EER (Energy Efficiency Ratio) — EGAT label 5 minimum
+DEFAULT_EER: float = 10.0
+
+# RCD standard sensitivities (mA)
+RCD_SENSITIVITIES: list[int] = [10, 30, 100, 300]
+
+# ── Earthing constants ─────────────────────────────────────────────────────
+# อ้างอิง: วสท. 2001-56 §7
+EARTH_MAX_RESISTANCE_OHM: float = 25.0  # TT system with RCD
+EARTH_CONDUCTOR_K: float = 143.0  # Copper k factor at 30°C
+
+# ── Soil resistivity typical values (Ω·m) ─────────────────────────────────
+SOIL_RESISTIVITY: dict[str, float] = {
+    "garden_soil": 100.0,
+    "clay": 40.0,
+    "sand": 500.0,
+    "rock": 2000.0,
+    "fill": 300.0,
+}
+
+# ── Continuous load factor ──────────────────────────────────────────────────
+# อ้างอิง: วสท. 2001-56 §4.6
+CONTINUOUS_LOAD_FACTOR: float = 1.25
+
+# ── Manning roughness coefficients ──────────────────────────────────────────
+# อ้างอิง: วสท. §5.10
+MANNING_N: dict[str, float] = {
+    "pvc": 0.009,
+    "concrete": 0.013,
+    "cast_iron": 0.013,
+    "hdpe": 0.010,
+    "brick": 0.015,
+}
