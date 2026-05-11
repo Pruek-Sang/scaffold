@@ -10,7 +10,6 @@ behaviour when the library is not installed.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 # ---------------------------------------------------------------------------
 # Optional pythainlp import — graceful degradation if not installed
@@ -156,8 +155,6 @@ _THAI_SYNONYMS: dict[str, str] = {
     "k": "thousand k",
     "พัน": "thousand",
     "หมื่น": "ten thousand",
-    "แสน": "hundred thousand",
-    "ล้าน": "million",
     "ร้อย": "hundred",
     "สิบ": "ten",
     # Additional land area variants
@@ -169,7 +166,6 @@ _THAI_SYNONYMS: dict[str, str] = {
     "sq.w": "sqw square wa",
     # Engineering shorthand
     "มิล": "mm millimeter",
-    "ซม.": "cm centimeter",
     "กก.": "kg kilogram",
     "ตร.ม.": "sqm square meter",
     "ตร.ซม.": "sqcm",
