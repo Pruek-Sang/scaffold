@@ -1,5 +1,6 @@
 from src.ai.rag.brief_contract import detect_input_mode, map_brief_text
 from src.ai.rag.corpus import build_knowledge_chunks
+from src.ai.rag.golden_eval import load_golden_cases
 
 
 def test_brief_contract_maps_known_house_request() -> None:
@@ -38,3 +39,12 @@ def test_rag_corpus_excludes_eval_and_handoff_artifacts() -> None:
     assert all("Handoff" not in document.source_path for document in documents)
     assert any(document.source_path.endswith("04_formula_reference_cards.md") for document in documents)
     assert any("formula" in chunk.content.lower() for chunk in chunks)
+
+
+def test_golden_cases_load_from_qa_without_ingesting_as_corpus() -> None:
+    cases = load_golden_cases()
+
+    assert len(cases) >= 5
+    assert cases[0].id
+    assert cases[0].intent
+    assert cases[0].input

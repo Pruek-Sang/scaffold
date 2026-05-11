@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.rag import RagChunk, RagRetrievalLog, RagSource
+from src.ai.rag.brief_contract import map_brief_text
 from src.ai.rag.corpus import KnowledgeChunk, build_knowledge_chunks
 from src.ai.rag.embeddings import (
     DeterministicEmbeddingProvider,
@@ -20,6 +21,7 @@ from src.ai.rag.embeddings import (
     GoogleEmbeddingProvider,
     vector_literal,
 )
+from src.ai.rag.golden_eval import GoldenCase, load_golden_cases
 
 
 EmbeddingMode = Literal["none", "deterministic", "google"]
@@ -61,6 +63,41 @@ class RagRetrievalResult:
     latency_ms: int
 
 
+@dataclass(frozen=True)
+class RagStatus:
+    """Current RAG corpus and embedding readiness."""
+
+    source_count: int
+    chunk_count: int
+    embedded_chunk_count: int
+    embedding_models: dict[str, int]
+
+
+@dataclass(frozen=True)
+class RagGoldenEvalCaseResult:
+    """One lightweight golden case evaluation result."""
+
+    id: str
+    intent: str
+    passed: bool
+    retrieval_expected: list[str]
+    retrieval_matched: list[str]
+    mapping_expected: dict[str, str]
+    mapping_matched: dict[str, bool]
+    must_ask_expected: list[str]
+    must_ask_matched: list[str]
+
+
+@dataclass(frozen=True)
+class RagGoldenEvalResult:
+    """Summary of golden RAG QA run."""
+
+    case_count: int
+    passed_count: int
+    failed_count: int
+    cases: list[RagGoldenEvalCaseResult]
+
+
 class RagService:
     """Thin DB service for curated knowledge ingestion and retrieval."""
 
@@ -73,6 +110,44 @@ class RagService:
             source_count=len(documents),
             chunk_count=len(chunks),
             source_paths=[document.source_path for document in documents],
+        )
+
+    async def status(self) -> RagStatus:
+        """Return corpus and embedding coverage without mutating data."""
+
+        row = (
+            await self.db.execute(
+                text(
+                    """
+                    SELECT
+                      (SELECT count(*) FROM bim.rag_sources WHERE is_active = true) AS source_count,
+                      (SELECT count(*) FROM bim.rag_chunks) AS chunk_count,
+                      (SELECT count(*) FROM bim.rag_chunks WHERE embedding IS NOT NULL) AS embedded_chunk_count
+                    """
+                )
+            )
+        ).mappings().one()
+        model_rows = (
+            await self.db.execute(
+                text(
+                    """
+                    SELECT embedding_model, count(*) AS chunk_count
+                    FROM bim.rag_chunks
+                    WHERE embedding_model IS NOT NULL
+                    GROUP BY embedding_model
+                    ORDER BY embedding_model
+                    """
+                )
+            )
+        ).mappings().all()
+        return RagStatus(
+            source_count=int(row["source_count"] or 0),
+            chunk_count=int(row["chunk_count"] or 0),
+            embedded_chunk_count=int(row["embedded_chunk_count"] or 0),
+            embedding_models={
+                str(item["embedding_model"]): int(item["chunk_count"] or 0)
+                for item in model_rows
+            },
         )
 
     async def ingest(
@@ -165,6 +240,38 @@ class RagService:
         )
         await self.db.commit()
         return RagRetrievalResult(query=query, hits=hits, mode=mode, latency_ms=latency_ms)
+
+    async def run_golden_eval(
+        self,
+        *,
+        top_k: int = 5,
+        max_cases: int | None = None,
+        embedding_mode: EmbeddingMode = "none",
+    ) -> RagGoldenEvalResult:
+        """Run curated golden cases through retrieval and deterministic mapping."""
+
+        selected_cases = load_golden_cases()
+        if max_cases is not None:
+            selected_cases = selected_cases[:max(0, max_cases)]
+
+        case_results: list[RagGoldenEvalCaseResult] = []
+        for case in selected_cases:
+            retrieval = await self.search(
+                case.input,
+                top_k=top_k,
+                intent=case.intent,
+                embedding_mode=embedding_mode,
+            )
+            mapping = map_brief_text(case.input) if case.intent == "brief_mapping" else None
+            case_results.append(_evaluate_case(case, retrieval, mapping))
+
+        passed_count = sum(1 for result in case_results if result.passed)
+        return RagGoldenEvalResult(
+            case_count=len(case_results),
+            passed_count=passed_count,
+            failed_count=len(case_results) - passed_count,
+            cases=case_results,
+        )
 
     async def _upsert_source(self, document: Any) -> uuid.UUID:
         stmt = (
@@ -337,6 +444,42 @@ def _provider_for_mode(mode: EmbeddingMode) -> EmbeddingProvider | None:
             dimensions=settings.RAG_EMBEDDING_DIM,
         )
     raise ValueError(f"Unsupported embedding mode: {mode}")
+
+
+def _evaluate_case(
+    case: GoldenCase,
+    retrieval: RagRetrievalResult,
+    mapping: Any | None,
+) -> RagGoldenEvalCaseResult:
+    hit_paths = [hit.source_path for hit in retrieval.hits]
+    retrieval_matched = [
+        expected
+        for expected in case.expected_retrieval
+        if any(path.endswith(expected) for path in hit_paths)
+    ]
+    mapping_matched: dict[str, bool] = {}
+    unresolved: list[str] = []
+    if mapping is not None:
+        catalog = mapping.mapping.get("catalog", {})
+        unresolved = list(mapping.unresolved)
+        for key, value in case.expected_mapping.items():
+            mapping_matched[key] = catalog.get(key) == value
+
+    must_ask_matched = [field for field in case.must_ask if field in unresolved]
+    retrieval_ok = len(retrieval_matched) == len(case.expected_retrieval)
+    mapping_ok = all(mapping_matched.values()) if mapping_matched else True
+    must_ask_ok = len(must_ask_matched) == len(case.must_ask) if case.must_ask else True
+    return RagGoldenEvalCaseResult(
+        id=case.id,
+        intent=case.intent,
+        passed=retrieval_ok and mapping_ok and must_ask_ok,
+        retrieval_expected=case.expected_retrieval,
+        retrieval_matched=retrieval_matched,
+        mapping_expected=case.expected_mapping,
+        mapping_matched=mapping_matched,
+        must_ask_expected=case.must_ask,
+        must_ask_matched=must_ask_matched,
+    )
 
 
 def _base_select(

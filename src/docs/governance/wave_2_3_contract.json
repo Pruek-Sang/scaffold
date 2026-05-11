@@ -1,0 +1,138 @@
+{
+  "version": "2026-05-11",
+  "scope": "Wave 2 Phase 17 and Wave 3 Phase 18 review gate",
+  "protected_paths": [
+    "src/database/migrations/versions/017_export_content_bytea.py"
+  ],
+  "protected_topics": [
+    "export storage backend selection",
+    "GCS/BYTEA migration flow",
+    "CI live embedding jobs",
+    "CI live export jobs",
+    "frontend code splitting",
+    "post deploy smoke tests",
+    "RAG live test opt-in jobs"
+  ],
+  "package_endpoint": {
+    "method": "GET",
+    "path": "/api/v1/projects/{project_id}/packages/{audience}.zip",
+    "audiences": ["owner", "engineer", "contractor"],
+    "content_type": "application/zip",
+    "source_table": "bim.exports",
+    "source_column": "content",
+    "required_headers": ["Content-Type", "Content-Disposition"]
+  },
+  "document_generator_codes": [
+    "BOQ-ARCH",
+    "BOQ-ELEC",
+    "BOQ-SAN",
+    "BOQ-CONC",
+    "BOQ-DW",
+    "LOAD-SCHEDULE",
+    "FIXTURE-SCHEDULE",
+    "REBAR-SCHEDULE",
+    "OWNER-SUMMARY",
+    "STR-CALC",
+    "PUMP-CALC",
+    "SLD",
+    "FLR-PLAN-PDF",
+    "FLR-PLAN-DXF",
+    "PIPE-LAYOUT",
+    "AUTOLISP"
+  ],
+  "packages": {
+    "owner": {
+      "count": 6,
+      "required_codes": [
+        "FLR-PLAN-PDF",
+        "BOQ-ARCH",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "BOQ-CONC",
+        "OWNER-SUMMARY"
+      ],
+      "forbidden_codes": [
+        "STR-CALC",
+        "PUMP-CALC",
+        "AUDIT-PACK",
+        "CALC-APPENDIX",
+        "VALIDATION-REPORT"
+      ],
+      "roles": ["owner", "engineer", "admin"]
+    },
+    "engineer": {
+      "count": 19,
+      "required_codes": [
+        "BOQ-ARCH",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "BOQ-CONC",
+        "BOQ-DW",
+        "LOAD-SCHEDULE",
+        "FIXTURE-SCHEDULE",
+        "REBAR-SCHEDULE",
+        "OWNER-SUMMARY",
+        "STR-CALC",
+        "PUMP-CALC",
+        "SLD",
+        "FLR-PLAN-PDF",
+        "FLR-PLAN-DXF",
+        "PIPE-LAYOUT",
+        "AUTOLISP",
+        "VALIDATION-REPORT",
+        "AUDIT-PACK",
+        "CALC-APPENDIX"
+      ],
+      "forbidden_codes": [],
+      "roles": ["engineer", "admin"]
+    },
+    "contractor": {
+      "count": 10,
+      "required_codes": [
+        "FLR-PLAN-PDF",
+        "FLR-PLAN-DXF",
+        "BOQ-ARCH",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "BOQ-CONC",
+        "BOQ-DW",
+        "LOAD-SCHEDULE",
+        "FIXTURE-SCHEDULE",
+        "AUTOLISP"
+      ],
+      "forbidden_codes": [
+        "STR-CALC",
+        "PUMP-CALC",
+        "AUDIT-PACK",
+        "CALC-APPENDIX"
+      ],
+      "roles": ["contractor", "engineer", "admin"],
+      "requires_signoff": true
+    }
+  },
+  "schedule_ui": {
+    "route": "/projects/:projectId/schedule",
+    "required_columns": ["room", "floor", "discipline", "status", "export_action"],
+    "forbidden_frontend_dependencies": ["jszip", "pdf-lib", "@zip.js/zip.js"]
+  },
+  "signoff": {
+    "disciplines": ["architecture", "electrical", "sanitary", "civil"],
+    "review_endpoint": "/api/v1/projects/{project_id}/engineer/review",
+    "signoff_endpoint": "/api/v1/projects/{project_id}/engineer/signoff",
+    "revoke_endpoint": "/api/v1/projects/{project_id}/engineer/revoke-signoff/{signoff_id}",
+    "required_body_fields": ["disciplines", "license_number", "comment"],
+    "sign_roles": ["engineer", "admin"],
+    "read_only_roles": ["owner", "contractor"],
+    "must_block_on": ["blocker_validation", "non_latest_spec", "stale_exports", "missing_exports"],
+    "audit_events": ["engineer_signoff_approved", "engineer_signoff_revoked"],
+    "revoke_window_hours": 24
+  },
+  "audit_pack": {
+    "document_code": "AUDIT-PACK",
+    "format": "pdf",
+    "visibility": ["engineer", "admin"],
+    "required_sections": ["change_history", "signoff_log", "validation_summary", "export_list"],
+    "included_in_packages": ["engineer"]
+  }
+}
+

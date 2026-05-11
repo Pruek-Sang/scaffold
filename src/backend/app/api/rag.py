@@ -10,15 +10,33 @@ from app.core.database import get_db
 from app.models.admin import User
 from app.schemas.rag import (
     RagCitation,
+    RagGoldenEvalRequest,
+    RagGoldenEvalResponse,
     RagIngestRequest,
     RagIngestResponse,
     RagSearchHit,
     RagSearchRequest,
     RagSearchResponse,
+    RagStatusResponse,
 )
 from app.services.rag import RagService
 
 router = APIRouter(prefix="/rag", tags=["RAG"])
+
+
+@router.get("/status", response_model=RagStatusResponse)
+async def get_rag_status(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> RagStatusResponse:
+    status_result = await RagService(db).status()
+    return RagStatusResponse(
+        source_count=status_result.source_count,
+        chunk_count=status_result.chunk_count,
+        embedded_chunk_count=status_result.embedded_chunk_count,
+        embedding_models=status_result.embedding_models,
+        vector_ready=status_result.embedded_chunk_count > 0,
+    )
 
 
 @router.post("/ingest/dry-run", response_model=RagIngestResponse)
@@ -77,6 +95,28 @@ async def search_rag_knowledge(
             )
             for hit in result.hits
         ],
+    )
+
+
+@router.post("/eval/golden", response_model=RagGoldenEvalResponse)
+async def run_rag_golden_eval(
+    payload: RagGoldenEvalRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer")),
+) -> RagGoldenEvalResponse:
+    try:
+        result = await RagService(db).run_golden_eval(
+            top_k=payload.top_k,
+            max_cases=payload.max_cases,
+            embedding_mode=payload.embedding_mode,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return RagGoldenEvalResponse(
+        case_count=result.case_count,
+        passed_count=result.passed_count,
+        failed_count=result.failed_count,
+        cases=[case.__dict__ for case in result.cases],
     )
 
 

@@ -28,10 +28,15 @@ from app.auth.dependencies import get_current_user
 from app.core.database import _get_session_factory, get_db
 from app.models.admin import User
 from app.models.run_results import DesignRun
+from app.repositories.auth import UserRepository
 from app.services.exports import (
-    DOCUMENT_GENERATORS,
     ExportNotFoundError,
     ExportService,
+)
+from app.services.package_bundles import (
+    PackageBundleError,
+    build_project_package,
+    list_project_schedule,
 )
 
 logger = logging.getLogger("scaffold.api.exports")
@@ -59,6 +64,17 @@ AVAILABLE_DOCUMENTS: list[dict[str, str]] = [
     {"code": "PIPE-LAYOUT", "name": "Pipe Layout"},
     {"code": "AUTOLISP", "name": "AutoLISP Script"},
 ]
+
+
+async def _get_user_role_names(db: AsyncSession, user: User) -> set[str]:
+    user_with_roles = await UserRepository(db).get_with_roles(user.id)
+    if user_with_roles is None:
+        return set()
+    return {
+        user_role.role.name
+        for user_role in user_with_roles.user_roles
+        if user_role.role and user_role.role.name
+    }
 
 
 # ── Background task helper ─────────────────────────────────────────────────
@@ -163,6 +179,50 @@ async def list_exports(
 ) -> list[dict]:
     """List all exports for a design run."""
     return await export_service.list_exports(db, design_run_id)
+
+
+@router.get(
+    "/projects/{project_id}/packages/{audience}.zip",
+    summary="Download an audience package",
+    description="Downloads an owner, engineer, or contractor ZIP assembled from bim.exports.content.",
+)
+async def download_project_package(
+    project_id: uuid.UUID,
+    audience: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    role_names = await _get_user_role_names(db, current_user)
+    try:
+        package = await build_project_package(db, project_id, audience, role_names)
+    except PackageBundleError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_detail()) from exc
+
+    return Response(
+        content=package.content,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{package.filename}"',
+            "Content-Length": str(len(package.content)),
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.get(
+    "/projects/{project_id}/schedule",
+    summary="List project schedule rows",
+    description="Returns room/floor/discipline schedule rows with export status.",
+)
+async def get_project_schedule(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, object]:
+    try:
+        return await list_project_schedule(db, project_id)
+    except PackageBundleError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_detail()) from exc
 
 
 @router.get(

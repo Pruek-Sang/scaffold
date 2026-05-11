@@ -55,3 +55,36 @@ class RagSearchResponse(BaseModel):
     mode: str
     latency_ms: int
     hits: list[RagSearchHit]
+
+
+class RagStatusResponse(BaseModel):
+    source_count: int
+    chunk_count: int
+    embedded_chunk_count: int
+    embedding_models: dict[str, int]
+    vector_ready: bool
+
+
+class RagGoldenEvalRequest(BaseModel):
+    top_k: int = Field(default=5, ge=1, le=20)
+    max_cases: int | None = Field(default=None, ge=1, le=50)
+    embedding_mode: EmbeddingMode = "none"
+
+
+class RagGoldenEvalCaseResponse(BaseModel):
+    id: str
+    intent: str
+    passed: bool
+    retrieval_expected: list[str]
+    retrieval_matched: list[str]
+    mapping_expected: dict[str, str]
+    mapping_matched: dict[str, bool]
+    must_ask_expected: list[str]
+    must_ask_matched: list[str]
+
+
+class RagGoldenEvalResponse(BaseModel):
+    case_count: int
+    passed_count: int
+    failed_count: int
+    cases: list[RagGoldenEvalCaseResponse]

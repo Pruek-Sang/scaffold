@@ -59,3 +59,21 @@ async def test_rag_ingest_and_keyword_retrieval(test_session: AsyncSession, auto
 
     log_count = (await test_session.execute(select(func.count(RagRetrievalLog.id)))).scalar_one()
     assert log_count >= 1
+
+
+async def test_rag_status_and_golden_eval_are_lightweight(
+    test_session: AsyncSession,
+    auto_apply_migrations: None,
+) -> None:
+    service = RagService(test_session)
+    await service.ingest(embedding_mode="none")
+
+    status = await service.status()
+    assert status.source_count >= 15
+    assert status.chunk_count >= status.source_count
+    assert status.embedded_chunk_count >= 0
+
+    eval_result = await service.run_golden_eval(max_cases=2, embedding_mode="none")
+    assert eval_result.case_count == 2
+    assert eval_result.passed_count + eval_result.failed_count == 2
+    assert all(case.id for case in eval_result.cases)

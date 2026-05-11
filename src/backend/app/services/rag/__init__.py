@@ -1,5 +1,17 @@
 """Backend adapters for the SCAFFOLD RAG pipeline."""
 
-from app.services.rag.service import RagIngestionResult, RagRetrievalResult, RagService
+from app.services.rag.service import (
+    RagGoldenEvalResult,
+    RagIngestionResult,
+    RagRetrievalResult,
+    RagService,
+    RagStatus,
+)
 
-__all__ = ["RagIngestionResult", "RagRetrievalResult", "RagService"]
+__all__ = [
+    "RagGoldenEvalResult",
+    "RagIngestionResult",
+    "RagRetrievalResult",
+    "RagService",
+    "RagStatus",
+]
