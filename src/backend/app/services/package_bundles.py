@@ -1,0 +1,312 @@
+from __future__ import annotations
+
+import io
+import uuid
+from dataclasses import dataclass
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.bim_core import Floor, Project, Room
+from app.models.drawing_export import Export
+from app.models.run_results import DesignRun
+from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff
+
+
+DOCUMENT_GENERATOR_CODES: tuple[str, ...] = (
+    "BOQ-ARCH",
+    "BOQ-ELEC",
+    "BOQ-SAN",
+    "BOQ-CONC",
+    "BOQ-DW",
+    "LOAD-SCHEDULE",
+    "FIXTURE-SCHEDULE",
+    "REBAR-SCHEDULE",
+    "OWNER-SUMMARY",
+    "STR-CALC",
+    "PUMP-CALC",
+    "SLD",
+    "FLR-PLAN-PDF",
+    "FLR-PLAN-DXF",
+    "PIPE-LAYOUT",
+    "AUTOLISP",
+)
+
+PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
+    "owner": (
+        "FLR-PLAN-PDF",
+        "BOQ-ARCH",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "BOQ-CONC",
+        "OWNER-SUMMARY",
+    ),
+    "engineer": (
+        *DOCUMENT_GENERATOR_CODES,
+        "VALIDATION-REPORT",
+        "AUDIT-PACK",
+        "CALC-APPENDIX",
+    ),
+    "contractor": (
+        "FLR-PLAN-PDF",
+        "FLR-PLAN-DXF",
+        "BOQ-ARCH",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "BOQ-CONC",
+        "BOQ-DW",
+        "LOAD-SCHEDULE",
+        "FIXTURE-SCHEDULE",
+        "AUTOLISP",
+    ),
+}
+
+PACKAGE_ROLE_ALLOWLIST: dict[str, set[str]] = {
+    "owner": {"Project Owner", "Engineer", "Design Engineer", "Admin", "Superuser"},
+    "engineer": {"Engineer", "Design Engineer", "Admin", "Superuser"},
+    "contractor": {"Contractor", "Engineer", "Design Engineer", "Admin", "Superuser"},
+}
+
+DOC_DISCIPLINE: dict[str, str] = {
+    "BOQ-ARCH": "architecture",
+    "BOQ-ELEC": "electrical",
+    "BOQ-SAN": "sanitary",
+    "BOQ-CONC": "civil",
+    "BOQ-DW": "architecture",
+    "LOAD-SCHEDULE": "electrical",
+    "FIXTURE-SCHEDULE": "sanitary",
+    "REBAR-SCHEDULE": "civil",
+    "OWNER-SUMMARY": "architecture",
+    "STR-CALC": "civil",
+    "PUMP-CALC": "sanitary",
+    "SLD": "electrical",
+    "FLR-PLAN-PDF": "architecture",
+    "FLR-PLAN-DXF": "architecture",
+    "PIPE-LAYOUT": "sanitary",
+    "AUTOLISP": "contractor",
+    "VALIDATION-REPORT": "validation",
+    "AUDIT-PACK": "audit",
+    "CALC-APPENDIX": "calculation",
+}
+
+
+@dataclass(frozen=True)
+class PackageBundle:
+    content: bytes
+    filename: str
+    content_type: str = "application/zip"
+
+
+class PackageBundleError(Exception):
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        missing_codes: list[str] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.missing_codes = missing_codes or []
+
+    def to_detail(self) -> dict[str, object]:
+        return {
+            "code": self.code,
+            "message": self.message,
+            "missing_codes": self.missing_codes,
+        }
+
+
+def normalize_audience(audience: str) -> str:
+    normalized = audience.lower().removesuffix(".zip")
+    if normalized not in PACKAGE_DOCUMENT_CODES:
+        raise PackageBundleError(
+            422,
+            "invalid_package_audience",
+            f"Unknown package audience: {audience}",
+        )
+    return normalized
+
+
+def user_can_download_package(audience: str, role_names: set[str]) -> bool:
+    return bool(PACKAGE_ROLE_ALLOWLIST[audience].intersection(role_names))
+
+
+async def build_project_package(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    audience: str,
+    role_names: set[str],
+) -> PackageBundle:
+    normalized_audience = normalize_audience(audience)
+
+    if not user_can_download_package(normalized_audience, role_names):
+        raise PackageBundleError(
+            403,
+            "package_forbidden",
+            f"Current role cannot download {normalized_audience} package",
+        )
+
+    project = await _get_project_or_error(db, project_id)
+    design_run = await _get_latest_design_run_or_error(db, project_id)
+
+    if normalized_audience == "contractor":
+        try:
+            signed = await has_complete_project_signoff(db, project_id)
+        except SignoffServiceError as exc:
+            raise PackageBundleError(
+                exc.status_code,
+                exc.code,
+                exc.message,
+                missing_codes=exc.missing_codes,
+            ) from exc
+        if not signed:
+            raise PackageBundleError(
+                409,
+                "contractor_pack_locked",
+                "Contractor package is locked until all disciplines are signed off",
+            )
+
+    required_codes = PACKAGE_DOCUMENT_CODES[normalized_audience]
+    export_map = await _load_export_map(db, design_run.id)
+    missing_codes = [
+        code
+        for code in required_codes
+        if code not in export_map or export_map[code].content is None
+    ]
+    if missing_codes:
+        raise PackageBundleError(
+            409,
+            "package_incomplete",
+            f"{normalized_audience} package is missing required exports",
+            missing_codes=missing_codes,
+        )
+
+    buffer = io.BytesIO()
+    with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as zip_file:
+        for index, doc_code in enumerate(required_codes, start=1):
+            export = export_map[doc_code]
+            extension = export.format or "bin"
+            entry_name = (
+                f"{normalized_audience}/"
+                f"{index:02d}_{doc_code.lower().replace('-', '_')}.{extension}"
+            )
+            zip_file.writestr(entry_name, export.content or b"")
+
+    filename = (
+        f"{project.code}_{normalized_audience}_pack_"
+        f"run-{str(design_run.id)[:8]}.zip"
+    )
+    return PackageBundle(content=buffer.getvalue(), filename=filename)
+
+
+async def list_project_schedule(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+) -> dict[str, object]:
+    project = await _get_project_or_error(db, project_id)
+    design_run = await _get_latest_design_run_or_none(db, project_id)
+    export_map = await _load_export_map(db, design_run.id) if design_run else {}
+
+    floors_result = await db.execute(
+        select(Floor).where(Floor.project_id == project_id).order_by(Floor.floor_number)
+    )
+    floors = {floor.id: floor for floor in floors_result.scalars().all()}
+
+    rooms_result = await db.execute(
+        select(Room).where(Room.project_id == project_id).order_by(Room.sort_order)
+    )
+    rows: list[dict[str, object]] = []
+    for room in rooms_result.scalars().all():
+        floor = floors.get(room.floor_id)
+        for discipline in ("architecture", "electrical", "sanitary", "civil"):
+            doc_codes = [
+                code for code, doc_discipline in DOC_DISCIPLINE.items()
+                if doc_discipline == discipline and code in DOCUMENT_GENERATOR_CODES
+            ]
+            ready_codes = [code for code in doc_codes if code in export_map]
+            rows.append(
+                {
+                    "room_id": str(room.id),
+                    "room": room.name,
+                    "floor": floor.name if floor else "Unassigned",
+                    "floor_number": floor.floor_number if floor else None,
+                    "discipline": discipline,
+                    "status": "ready" if ready_codes else "pending",
+                    "export_codes": ready_codes,
+                    "export_action": (
+                        f"/api/v1/design-runs/{design_run.id}/exports"
+                        if design_run else None
+                    ),
+                }
+            )
+
+    return {
+        "project_id": str(project.id),
+        "project_name": project.name,
+        "design_run_id": str(design_run.id) if design_run else None,
+        "rows": rows,
+    }
+
+
+def get_export_document_code(export: Export) -> str:
+    metadata = export.export_metadata or {}
+    value = metadata.get("document_code")
+    if isinstance(value, str) and value:
+        return value
+    return (export.file_path.rsplit("/", 1)[-1].split(".", 1)[0]).upper()
+
+
+async def _get_project_or_error(db: AsyncSession, project_id: uuid.UUID) -> Project:
+    result = await db.execute(select(Project).where(Project.id == project_id))
+    project = result.scalars().first()
+    if project is None:
+        raise PackageBundleError(404, "project_not_found", "Project not found")
+    return project
+
+
+async def _get_latest_design_run_or_none(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+) -> DesignRun | None:
+    result = await db.execute(
+        select(DesignRun)
+        .where(DesignRun.project_id == project_id)
+        .order_by(DesignRun.created_at.desc())
+        .limit(1)
+    )
+    return result.scalars().first()
+
+
+async def _get_latest_design_run_or_error(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+) -> DesignRun:
+    design_run = await _get_latest_design_run_or_none(db, project_id)
+    if design_run is None:
+        raise PackageBundleError(
+            409,
+            "package_incomplete",
+            "No design run is available for package assembly",
+            missing_codes=list(PACKAGE_DOCUMENT_CODES["owner"]),
+        )
+    return design_run
+
+
+async def _load_export_map(
+    db: AsyncSession,
+    design_run_id: uuid.UUID,
+) -> dict[str, Export]:
+    result = await db.execute(
+        select(Export)
+        .where(Export.design_run_id == design_run_id)
+        .order_by(Export.exported_at.desc())
+    )
+    export_map: dict[str, Export] = {}
+    for export in result.scalars().all():
+        doc_code = get_export_document_code(export)
+        export_map.setdefault(doc_code, export)
+    return export_map

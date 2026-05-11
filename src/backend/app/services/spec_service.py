@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
-from app.models.bim_core import Project, ProjectSpec
+from app.models.bim_core import Project, ProjectSpec, SignOff
 from app.models.admin import User, UserRole
 from app.repositories.base import BaseRepository
 from app.constants.engineer_fields import is_engineer_only_field
@@ -151,6 +151,7 @@ class SpecService:
 
         # Engineer-only field check on spec_json changes
         if "spec_json" in data and data["spec_json"] is not None:
+            await self._check_signed_locks(spec.id)
             await self._check_engineer_fields(
                 data["spec_json"], current_user,
             )
@@ -287,7 +288,7 @@ class SpecService:
         # Fetch user roles if not already loaded
         user_role_names = await self._get_user_role_names(current_user.id)
 
-        if "Design Engineer" not in user_role_names:
+        if not {"Design Engineer", "Engineer"}.intersection(user_role_names):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={
@@ -311,3 +312,25 @@ class SpecService:
         if user is None or user.user_roles is None:
             return set()
         return {ur.role.name for ur in user.user_roles if ur.role}
+
+    async def _check_signed_locks(self, spec_id: uuid.UUID) -> None:
+        """Reject spec_json edits when any discipline sign-off is approved."""
+        stmt = (
+            select(SignOff)
+            .where(SignOff.project_spec_id == spec_id, SignOff.status == "approved")
+            .limit(1)
+        )
+        result = await self.db.execute(stmt)
+        signoff = result.scalars().first()
+        if signoff is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "E409_SIGNED_DISCIPLINE_LOCK",
+                    "message": (
+                        "Spec has approved discipline sign-offs. "
+                        "Create a new spec/revision before changing signed scope."
+                    ),
+                    "signoff_id": str(signoff.id),
+                },
+            )

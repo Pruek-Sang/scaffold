@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -58,3 +58,54 @@ class SignOffUpdate(BaseModel):
         description="Target status (pending → approved / rejected)",
     )
     notes: Optional[str] = None
+
+
+Discipline = Literal["architecture", "electrical", "sanitary", "civil"]
+
+
+class EngineerSignOffRequest(BaseModel):
+    """Request for discipline-level engineer sign-off."""
+
+    disciplines: list[str] = Field(..., min_length=1, max_length=4)
+    license_number: str = Field(..., min_length=1, max_length=100)
+    comment: str = Field(..., min_length=1, max_length=2000)
+
+
+class EngineerRevokeRequest(BaseModel):
+    """Request for revoking a discipline sign-off."""
+
+    comment: str = Field(..., min_length=1, max_length=2000)
+
+
+class DisciplineReviewStatus(BaseModel):
+    """Per-discipline review status returned to the frontend."""
+
+    discipline: Discipline
+    status: str
+    can_sign: bool
+    pending_issues: list[dict[str, Any]]
+    missing_export_codes: list[str]
+    signoff_id: Optional[str] = None
+    signed_at: Optional[str] = None
+    license_number: Optional[str] = None
+    comment: Optional[str] = None
+
+
+class EngineerReviewResponse(BaseModel):
+    """Engineer review page payload."""
+
+    project_id: str
+    project_name: str
+    spec_id: str
+    spec_version: int
+    design_run_id: Optional[str]
+    discipline_status: list[DisciplineReviewStatus]
+    engineer_only_props: list[dict[str, Any]]
+    signoff_history: list[dict[str, Any]]
+
+
+class EngineerSignOffResponse(BaseModel):
+    """Response for approve/revoke operations."""
+
+    signed: list[dict[str, Any]] = Field(default_factory=list)
+    revoked: Optional[dict[str, Any]] = None
