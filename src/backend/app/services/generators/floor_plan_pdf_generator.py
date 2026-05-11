@@ -11,13 +11,9 @@ from __future__ import annotations
 
 import io
 import logging
-import math
 from typing import Any
 
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.units import mm, cm
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.base import (

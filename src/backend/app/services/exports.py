@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -50,7 +49,7 @@ from app.services.generators import (
     PipeLayoutGenerator,
     AutoLISPGenerator,
 )
-from app.services.design_runs import get_boq_for_run, get_calc_results_for_run
+from app.services.design_runs import get_calc_results_for_run
 
 logger = logging.getLogger("scaffold.services.exports")
 

@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import io
 import logging
-import uuid
 from typing import Any
 
 import ezdxf
@@ -96,7 +95,7 @@ class DXFGenerator(BaseGenerator):
             })
 
         # Register XDATA appid
-        sc_appid = doc.appids.new("SCAFFOLD")
+        doc.appids.new("SCAFFOLD")
 
         is_prelim = self.is_preliminary(input_data.spec_json)
         object_counter = 0

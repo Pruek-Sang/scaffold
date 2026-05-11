@@ -16,7 +16,6 @@ import math
 from app.services.calculators.constants import (
     RESISTANCE_TABLE,
     VD_BRANCH_LIMIT_PCT,
-    VD_TOTAL_LIMIT_PCT,
 )
 
 logger = logging.getLogger("scaffold.calculators.voltage_drop")

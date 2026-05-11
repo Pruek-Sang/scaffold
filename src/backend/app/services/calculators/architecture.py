@@ -10,7 +10,6 @@ Formulas from SCAFFOLD Formula Registry §2.
 from __future__ import annotations
 
 import logging
-import math
 
 logger = logging.getLogger("scaffold.calculators.architecture")
 

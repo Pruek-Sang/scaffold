@@ -12,12 +12,10 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any
 
 from app.services.calculators.constants import (
     EARTH_CONDUCTOR_K,
     EARTH_MAX_RESISTANCE_OHM,
-    SOIL_RESISTIVITY,
 )
 
 logger = logging.getLogger("scaffold.calculators.earthing")

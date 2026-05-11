@@ -214,7 +214,7 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   useEffect(() => {
     if (internalProjectId) return;
     if (!projectsQuery.data) return;
-    if (projectsQuery.data.items.length > 0) {
+    if (projectsQuery.data.items.length > 0 && projectsQuery.data.items[0]) {
       setInternalProjectId(projectsQuery.data.items[0].id);
     } else if (!projectsQuery.isFetching) {
       // No projects exist — auto-create a default one.
@@ -296,7 +296,8 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   useEffect(() => {
     // Find the latest assistant message with properties
     for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i];
+      const msg: ChatMessage | undefined = messages[i];
+      if (!msg) continue;
       if (msg.role === "assistant" && msg.properties) {
         // Update each property into the canonical map (key = raw field name)
         for (const prop of msg.properties) {
@@ -396,7 +397,8 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
       setMessages((prev) => {
         // Walk backwards to find the assistant message that owns this correction
         for (let i = prev.length - 1; i >= 0; i--) {
-          const msg = prev[i];
+          const msg: ChatMessage | undefined = prev[i];
+          if (!msg) continue;
           if (msg.role === "assistant" && msg.corrections) {
             const idx = msg.corrections.indexOf(correction);
             if (idx !== -1) {

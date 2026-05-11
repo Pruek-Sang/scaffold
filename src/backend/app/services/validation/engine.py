@@ -26,7 +26,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.catalog import ValidationRule
-from app.models.run_results import DesignRun, ValidationResult
+from app.models.run_results import ValidationResult
 
 logger = logging.getLogger("scaffold.validation.engine")
 

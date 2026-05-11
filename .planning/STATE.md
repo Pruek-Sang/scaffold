@@ -2,15 +2,50 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Phase 7–18 COMPLETE. Crosscheck P0-P2 fixes, Wave 1C–E, Brief Mode UI DONE. Phase 19 excluded by user. |
-| **Date** | 2026-05-11 |
-| **Next Recommended Action** | CD deploy (when user ready); remaining tech debt (RAG embedding generation, CI ephemeral PG) |
+| **Current Stage** | Phase 7–18 feature work is committed locally; repo is NOT clean: CI workflow, backend cleanup, and Brief Mode frontend fixes are uncommitted WIP. Latest local verification passes. Phase 19 excluded by user. |
+| **Date** | 2026-05-12 |
+| **Next Recommended Action** | Review/stage the current WIP (`ci-required.yml`, backend cleanup, BriefChat fix, handoff), then push/merge local commit `b67ecbb` plus accepted WIP to `origin/main`. |
 | **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
-| **Latest Commit** | `549b3b2` — Brief Mode chat UI + property panel + tests |
+| **Latest Commit** | `b67ecbb` — nightly workflow + 17 negative/edge-case NLP tests |
 
-## Current Snapshot — 2026-05-11 (post-commit 549b3b2)
+## Current Snapshot — 2026-05-12 (post-commit b67ecbb + dirty working tree)
 
-### Completed Phases (committed to main)
+### Repo Check — 2026-05-12
+
+| Check | Result |
+|-------|--------|
+| Current branch | `ci/nightly-and-negatives` |
+| Local HEAD | `b67ecbb` |
+| Local `main` | `b67ecbb` (same as current branch) |
+| `origin/main` | `4b6e55a` |
+| Local vs `main` | no committed diff |
+| Local vs `origin/main` | local has 1 extra commit: `b67ecbb` |
+| Files added vs `origin/main` | `.github/workflows/ci-nightly.yml`, `src/backend/tests/unit/test_nlp_negative.py` |
+| Deleted tracked files | none (`git ls-files --deleted` returned empty) |
+| Uncommitted tracked files | 25 files besides this STATE update: `.github/workflows/ci-required.yml`, `bridge/latest-handoff.json`, 22 backend app files, and `src/frontend/src/components/BriefMode/BriefChat.tsx` |
+| Untracked docs | 3 specs under `src/docs/BIM native Series/` (`SCAFFOLD_CALCULATION_ENGINE_SPEC.md`, `SCAFFOLD_DOCUMENT_GENERATOR_SPEC.md`, `SCAFFOLD_VALIDATION_ENGINE_SPEC.md`) |
+| Untracked scratch artifacts | screenshots, review prompts, helper scripts in `scratch/` |
+| Governance chain | `AGENTS.md`, `constitution.md`, `skill.md`, `src/docs/README.md` present; `src/docs/governance/REPO_FOCUS.md` is missing |
+
+### Working Tree WIP
+
+The current working tree is intentionally not marked complete. It contains uncommitted CI, backend, and frontend edits:
+
+- `.github/workflows/ci-required.yml`
+- `bridge/latest-handoff.json`
+- `src/backend/app/api/canvas.py`
+- `src/backend/app/api/assumptions.py`
+- `src/backend/app/schemas/canvas.py`
+- `src/backend/app/services/calculators/*`
+- `src/backend/app/services/exports.py`
+- `src/backend/app/services/generators/*`
+- `src/backend/app/services/rag/service.py`
+- `src/backend/app/services/validation/engine.py`
+- `src/frontend/src/components/BriefMode/BriefChat.tsx`
+
+Diff profile: CI uses `pgvector/pgvector:pg16` plus `PYTHONPATH`, backend is mostly unused import/unused variable cleanup plus small naming cleanup, BriefChat adds strict undefined guards. This has not been committed by Artesia and should be reviewed before staging.
+
+### Completed Phases (committed to local main)
 
 | Phase | Commit | Summary | Tests |
 |-------|--------|---------|-------|
@@ -29,20 +64,28 @@
 | **15** | `bd81373` | AI governance: 3 models, migration 012, quota gate, audit middleware | 5 tests |
 | **16** | `b4fec7f` | RAG pipeline: pgvector, embeddings, corpus, brief contract, API endpoints | 6 tests |
 | **RAG split** | `4722ec0` | Docker/Dockerfile.rag + standalone Cloud Run RAG service | infra |
-| **17** | `81da2c9`→`d0d1abf` | Package Bundles: Owner(6)/Engineer(20)/Contractor(10) zip + backend pending | 6+ tests |
+| **17** | `81da2c9`→`d0d1abf` | Package Bundles: Owner(6)/Engineer(19)/Contractor(10) zip + backend pending | 6+ tests |
 | **18** | `81da2c9`→`da41766` | Engineer sign-off + frontend schedule/review/e2e | included |
 | **Crosscheck P0-P2** | `95bb4f7` | Budget FP fix, sq.wah, voltage 230V, engineering extraction, setbacks, correction flow, unit synonyms | +51 tests |
 | **Wave 1C** | `d6a4544` | Frontend code-splitting: 661KB→237KB main (-64%), 5 vendor chunks, lazy Canvas | build ✅ |
 | **Wave 1D** | `40b5295`→`90eab85` | NLP E2E smoke 6/6 + Neon live 16/16 | 22 tests |
 | **Wave 1E** | inline | Migration 018 on Neon (230V + foundation/bearing warnings) | verified |
 | **Brief Mode UI** | `549b3b2` | Chat interface, property badges, correction flow, lazy-loaded 25KB | 5 vitest |
+| **CI/CD pipeline** | `d499ddc`→`4b6e55a` | 5 convergence gates, null-safety/A-B tests, GPT review critical fixes | committed |
+| **Nightly NLP negatives** | `b67ecbb` | Nightly workflow + 17 negative/edge-case NLP tests | 17 tests |
 
 ### Test Summary
 ```
-Total backend tests:    175+ PASS (169 unit + 6 E2E smoke)
+Backend unit tests:     192/192 PASS (2026-05-12)
+Backend ruff:           PASS (src/backend/app)
+Python compileall:      PASS (src/backend/app + src/ai)
+NLP negative tests:     17/17 PASS (src/backend/tests/unit/test_nlp_negative.py)
 Neon live smoke:        16/16 PASS
+Frontend lint:          PASS
 Frontend vitest:        11/11 PASS (6 existing + 5 BriefChat)
-Frontend build:         vite build ✅ (11.98s, main=234KB, lazy Canvas=12KB, lazy BriefChat=25KB)
+Frontend type-check:    PASS (after uncommitted BriefChat guard fix)
+Frontend build:         PASS (12.19s, main=234KB, lazy Canvas=12KB, lazy BriefChat=25KB)
+Git diff check:         PASS (only LF→CRLF warnings from Windows checkout)
 ```
 
 ### Neon Live State
@@ -71,16 +114,20 @@ Extensions: pgcrypto, vector (pgvector)
 | Item | Status | Owner Decision |
 |------|--------|----------------|
 | **Phase 19 Hardening** | EXCLUDED by user | Only start if user requests |
+| **CI/backend/frontend WIP** | ACTIVE — 25 tracked files modified besides STATE, uncommitted | Review/stage or discard by explicit owner decision |
 | **RAG embedding generation** | 0/53 chunks embedded | Run embedding pipeline |
-| **CI ephemeral PostgreSQL** | TD-006 — 2 auth UAT tests fail locally | GitHub Actions setup |
+| **CI/CD remote sync** | Local branch/main at `b67ecbb`; `origin/main` at `4b6e55a` | Push/PR when ready |
+| **CI ephemeral PostgreSQL** | TD-006 — pipeline exists, remote latest run not verified in this update | Verify in GitHub Actions |
+| **Untracked docs** | 3 BIM native Series spec files are untracked | Decide whether to keep/stage |
 | **CD deploy** | On hold per user | When user says "deploy" |
 
 ### Known Issues & Tech Debt
 
 | ID | Issue | Impact | Priority |
 |----|-------|--------|----------|
+| WT-001 | Dirty working tree contains uncommitted CI/backend/frontend edits | Must not be treated as shipped until reviewed/staged | High |
 | TD-004 | Phase 7B background jobs deferred — exports run synchronous | Export of all 16 docs may timeout on large projects | Medium |
-| TD-006 | CI/CD test pipeline needs ephemeral PostgreSQL | 2 auth UAT tests fail locally (infrastructure, not logic) | Medium |
+| TD-006 | CI/CD ephemeral PostgreSQL needs remote verification | Pipeline exists; latest GitHub Actions run not checked in this update | Medium |
 | TD-007 | RAG chunks have 0 embeddings — embedding pipeline not yet run | Semantic search won't work until embeddings generated | Medium |
 | — | Frontend code-splitting DONE — main chunk 234KB (was 661KB) | ✅ RESOLVED | — |
 
@@ -149,15 +196,18 @@ Extensions: pgcrypto, vector (pgvector)
 #### Notable Artifacts
 - A probe audit event may remain in `audit.audit_events`, tagged with metadata source `scratch/neon_verify_wave0.py` and event type `verification.append_only_probe`. This is expected and intentional — the audit table is append-only by design, and the probe serves as enduring proof that append-only guards are functional. It cannot be deleted without a `TRUNCATE` (which is also blocked on that table).
 
-## What Has NOT Been Done (updated 2026-05-11)
+## What Has NOT Been Done (updated 2026-05-12)
 
 - **Phase 19 Pre-launch Hardening** — EXCLUDED by user. Load testing, security scan, Grafana, i18n, branch protection. Only start if user explicitly requests.
 - **RAG embedding generation** — 53 chunks exist but 0 have embeddings. Need to run embedding pipeline with `gemini-embedding-2` (dim=768).
-- **CI/CD test pipeline** — GitHub Actions with ephemeral PostgreSQL (TD-006). 2 auth UAT tests fail locally due to infrastructure, not logic.
+- **CI/CD remote verification** — GitHub Actions pipeline exists, but latest remote run was not checked in this repo update. Local `b67ecbb` is ahead of `origin/main`.
+- **Working tree hygiene** — CI workflow edits, backend cleanup edits, BriefChat guard fix, `bridge/latest-handoff.json`, untracked specs, and scratch artifacts need owner review before staging/cleanup.
 - **CD deploy** — On hold per user instruction. Will deploy when user says ready.
 
 ## Known Risks
 
+- Current WIP passes local backend/frontend checks, but deploy should wait until accepted changes are staged/committed and review-gated.
+- Uncommitted backend cleanup edits are present; they pass backend unit/ruff/compile checks, but are not committed or review-gated.
 - 2 Phase 7 UAT tests fail locally (infrastructure: event loop + JWT ephemeral key) — will resolve in CI/CD with ephemeral PG + proper JWT secrets
 - Cloud Run cold start latency: 2-3s first request — acceptable for current traffic, needs review at scale
 - Neon connection pooling: single DB for all traffic — connection limit 100, currently 5-8 active connections

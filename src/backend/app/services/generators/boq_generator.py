@@ -26,8 +26,7 @@ import logging
 from typing import Any
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side, numbers
-from openpyxl.utils import get_column_letter
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -289,8 +288,8 @@ class BOQGenerator(BaseGenerator):
         """Append solar PV-related items with amber highlight."""
         max_col = 9 if has_trace else 8
         solar_data = input_data.calc_results.get("solar", {})
-        panel_count = solar_data.get("panel_count", 0) if isinstance(solar_data, dict) else 0
-        pv_kw = solar_data.get("pv_kw", 0.0) if isinstance(solar_data, dict) else 0.0
+        solar_data.get("panel_count", 0) if isinstance(solar_data, dict) else 0
+        solar_data.get("pv_kw", 0.0) if isinstance(solar_data, dict) else 0.0
 
         row += 1
         ws.cell(row=row, column=1, value="--- Solar PV System ---").font = SECTION_FONT

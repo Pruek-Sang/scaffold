@@ -11,7 +11,6 @@ Formulas from วสท. 2001-56 §4.5 and มอก. 11.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from app.services.calculators.constants import MCB_RATINGS, RCD_SENSITIVITIES
 
@@ -65,7 +64,7 @@ def check_rcd_requirement(
         raise ValueError("Circuit type must not be empty")
 
     room_lower = room_type.lower()
-    circuit_lower = circuit_type.lower()
+    circuit_type.lower()
 
     # Special cases
     # Lighting circuits in wet areas still need RCD
