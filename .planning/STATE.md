@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Phase 7–18 + Phase 11 NLP COMPLETE on main. Remaining: Phase 19 (Hardening) |
+| **Current Stage** | Phase 7–18 COMPLETE. Crosscheck P0-P2 fixes, Wave 1C–E, Brief Mode UI DONE. Phase 19 excluded by user. |
 | **Date** | 2026-05-11 |
-| **Next Recommended Action** | Commit Phase 11 NLP; apply migration 017 on Neon; plan Phase 19 |
-| **Neon Revision** | `016_ai_log_fk_nulling (head)` — live on Neon |
-| **Latest Commit** | Pending commit — Phase 11 NLP pipeline (3-tier), spec compiler, multi-turn, tests |
+| **Next Recommended Action** | CD deploy (when user ready); remaining tech debt (RAG embedding generation, CI ephemeral PG) |
+| **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
+| **Latest Commit** | `549b3b2` — Brief Mode chat UI + property panel + tests |
 
-## Current Snapshot — 2026-05-11 (post-commit 81da2c9)
+## Current Snapshot — 2026-05-11 (post-commit 549b3b2)
 
 ### Completed Phases (committed to main)
 
@@ -21,7 +21,7 @@
 | **8B** | `1a5b27e` | Spec versioning, assumption lifecycle, event bus | migration 010 |
 | **9** | `1a5b27e` | 16 validation rules, diff-based revalidation | included |
 | **10** | `bd81373` | React+TS+Zustand, auth flow, dashboard, catalog, project detail | npm build ✅ |
-| **11** | `fb40206`+pending | Migration 011, 291 Thai defaults, 3-tier NLP (regex→pythainlp→Gemini), spec compiler, multi-turn, 53 tests | 53 tests |
+| **11** | `709cef7` | Migration 011 (245 defaults), 3-tier NLP, spec compiler, multi-turn, 53 tests | 53 tests |
 | **12A** | `b4fec7f` | Layout engine + 10 Konva.js components + canvas API | 11 tests |
 | **12B** | `3597963` | 9 discipline calculators, cross-discipline orchestrator | 346 tests |
 | **13** | `b4fec7f` | 16 generators (BOQ×5, Schedule×3, PDF×6, DXF, AutoLISP) + export API | 21 tests |
@@ -29,24 +29,25 @@
 | **15** | `bd81373` | AI governance: 3 models, migration 012, quota gate, audit middleware | 5 tests |
 | **16** | `b4fec7f` | RAG pipeline: pgvector, embeddings, corpus, brief contract, API endpoints | 6 tests |
 | **RAG split** | `4722ec0` | Docker/Dockerfile.rag + standalone Cloud Run RAG service | infra |
-| **17** | `81da2c9` | Package Bundles: Owner(6)/Engineer(20)/Contractor(10) zip | 6 tests |
-| **18** | `81da2c9` | Engineer sign-off: per-discipline locking, audit, liability, spec immutability | included |
+| **17** | `81da2c9`→`d0d1abf` | Package Bundles: Owner(6)/Engineer(20)/Contractor(10) zip + backend pending | 6+ tests |
+| **18** | `81da2c9`→`da41766` | Engineer sign-off + frontend schedule/review/e2e | included |
+| **Crosscheck P0-P2** | `95bb4f7` | Budget FP fix, sq.wah, voltage 230V, engineering extraction, setbacks, correction flow, unit synonyms | +51 tests |
+| **Wave 1C** | `d6a4544` | Frontend code-splitting: 661KB→237KB main (-64%), 5 vendor chunks, lazy Canvas | build ✅ |
+| **Wave 1D** | `40b5295`→`90eab85` | NLP E2E smoke 6/6 + Neon live 16/16 | 22 tests |
+| **Wave 1E** | inline | Migration 018 on Neon (230V + foundation/bearing warnings) | verified |
+| **Brief Mode UI** | `549b3b2` | Chat interface, property badges, correction flow, lazy-loaded 25KB | 5 vitest |
 
 ### Test Summary
 ```
-Total backend tests: 391/391 PASS
-  - Calculators:    346 (9 disciplines)
-  - Design Runs:     13 (service + API)
-  - Layout Engine:   11 (row-packing)
-  - Generators:      21 (16 doc types)
-  - RAG/Brief:        6 (by Artesia, targeted)
-  - AI Governance:    5 (quota gate)
-Frontend: npm run build ✅ (tsc + vite, 7.87s)
+Total backend tests:    175+ PASS (169 unit + 6 E2E smoke)
+Neon live smoke:        16/16 PASS
+Frontend vitest:        11/11 PASS (6 existing + 5 BriefChat)
+Frontend build:         vite build ✅ (11.98s, main=234KB, lazy Canvas=12KB, lazy BriefChat=25KB)
 ```
 
 ### Neon Live State
 ```
-Revision:  016_ai_log_fk_nulling (head)
+Revision:  018_fix_voltage_230v (head)
 Tables:    ~48 total
   admin (7):    users, auth_sessions, roles, user_roles, security_events,
                 user_consents, totp_recovery_codes
@@ -57,22 +58,22 @@ Tables:    ~48 total
                 design_runs, calc_results, validation_results, design_artifacts,
                 boq_items, quantity_traces, catalog_entries (4,466), price_books (2),
                 price_book_items (8,922), standard_profiles, validation_rules,
-                drawing_layers, drawing_objects, project_files, exports, document_chunks,
-                rag_sources (18), rag_chunks (53)
+                drawing_layers, drawing_objects, project_files, exports, content BYTEA,
+                document_chunks, rag_sources (18), rag_chunks (53)
   audit (2):    audit_events, liability_events
-Seed Data: 3 roles, 4,466 catalog entries, 8,922 price items (v2), 16 validation rules,
-           18 RAG sources, 53 chunks, 291 Thai defaults
+Defaults:  293 total (245 from 011 + 48 from 018)
+Voltage:   230V (IEC 60038 / PEA standard)
 Extensions: pgcrypto, vector (pgvector)
 ```
 
-### Remaining Phases (NOT yet done)
+### Remaining Work (post Phase 19 exclusion)
 
-| Phase | Name | What's Missing | Owner Decision Needed? |
-|-------|------|----------------|----------------------|
-| **11** | Brief Mode AI/NLP | ✅ DONE — 3-tier pipeline, spec compiler, multi-turn, 53 tests | — |
-| **17** | Schedule View + Packages | Schedule/table UI, Owner/Engineer/Contractor Pack zip bundles | No |
-| **18** | Engineer Sign-off | Sign-off UI, liability events, audit pack PDF | No |
-| **19** | Pre-launch Hardening | Load testing (k6), OWASP (ZAP), Grafana dashboard, i18n, branch protection | No |
+| Item | Status | Owner Decision |
+|------|--------|----------------|
+| **Phase 19 Hardening** | EXCLUDED by user | Only start if user requests |
+| **RAG embedding generation** | 0/53 chunks embedded | Run embedding pipeline |
+| **CI ephemeral PostgreSQL** | TD-006 — 2 auth UAT tests fail locally | GitHub Actions setup |
+| **CD deploy** | On hold per user | When user says "deploy" |
 
 ### Known Issues & Tech Debt
 
@@ -80,8 +81,8 @@ Extensions: pgcrypto, vector (pgvector)
 |----|-------|--------|----------|
 | TD-004 | Phase 7B background jobs deferred — exports run synchronous | Export of all 16 docs may timeout on large projects | Medium |
 | TD-006 | CI/CD test pipeline needs ephemeral PostgreSQL | 2 auth UAT tests fail locally (infrastructure, not logic) | Medium |
-| — | Frontend bundle 653KB (warning limit 500KB) | Needs code-splitting | Low |
-| — | STATE.md had duplicate "What Has NOT Been Done" sections | Fixed in this update | — |
+| TD-007 | RAG chunks have 0 embeddings — embedding pipeline not yet run | Semantic search won't work until embeddings generated | Medium |
+| — | Frontend code-splitting DONE — main chunk 234KB (was 661KB) | ✅ RESOLVED | — |
 
 ## What Has Been Done
 
@@ -150,13 +151,10 @@ Extensions: pgcrypto, vector (pgvector)
 
 ## What Has NOT Been Done (updated 2026-05-11)
 
-- **Phase 11 AI/NLP portion** — ✅ DONE — 3-tier NLP pipeline, spec compiler, multi-turn accumulator, 53 unit tests
-- **Phase 7B background jobs** — ✅ DONE — commit `8e2fb5b` (asyncio.gather + BYTEA + BackgroundTasks)
-- **Phase 17 Schedule View + Package Bundles** — Schedule/table UI component + Owner/Engineer/Contractor Pack zip generation
-- **Phase 18 Engineer Sign-off UI** — sign-off workflow, liability events, audit pack PDF
-- **Phase 19 Pre-launch Hardening** — load testing, security scan, Grafana, i18n, branch protection
-- **CI/CD test pipeline** — GitHub Actions with ephemeral PostgreSQL (TD-006)
-- **Frontend code-splitting** — bundle at 653KB, needs dynamic import()
+- **Phase 19 Pre-launch Hardening** — EXCLUDED by user. Load testing, security scan, Grafana, i18n, branch protection. Only start if user explicitly requests.
+- **RAG embedding generation** — 53 chunks exist but 0 have embeddings. Need to run embedding pipeline with `gemini-embedding-2` (dim=768).
+- **CI/CD test pipeline** — GitHub Actions with ephemeral PostgreSQL (TD-006). 2 auth UAT tests fail locally due to infrastructure, not logic.
+- **CD deploy** — On hold per user instruction. Will deploy when user says ready.
 
 ## Known Risks
 
@@ -164,7 +162,7 @@ Extensions: pgcrypto, vector (pgvector)
 - Cloud Run cold start latency: 2-3s first request — acceptable for current traffic, needs review at scale
 - Neon connection pooling: single DB for all traffic — connection limit 100, currently 5-8 active connections
 - Synchronous export: generate_all (16 docs) runs in-process — may hit Cloud Run 60s timeout on complex projects (TD-004)
-- Frontend bundle 653KB — needs code-splitting before production
+- RAG chunks have 0 embeddings — semantic search non-functional until embedding pipeline runs (TD-007)
 - Probe audit event is permanent (append-only) — this is not a bug, it is a design-verified side effect
 
 ### Phase 2: Catalog / Price / Standards Migration (LIVE — verified against Neon)
