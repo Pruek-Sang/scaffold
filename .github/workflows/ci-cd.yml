@@ -1,8 +1,8 @@
 # =============================================================================
 # CD Deploy — SCAFFOLD Delivery Pipeline
 # =============================================================================
-# Runs on push to main (production) and develop (staging).
-# Full test gate -> Docker build & push to Google Artifact Registry -> Deploy placeholder.
+# Runs ONLY after CI Required passes (no bypass).
+# Full test gate -> Docker build & push to Google Artifact Registry -> Deploy.
 #
 # Push target: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/
 # =============================================================================
@@ -10,13 +10,11 @@
 name: CD Deploy
 
 on:
-  push:
-    branches: [develop]  # develop = staging, no CI gate required
-  workflow_dispatch:
   workflow_run:
     workflows: ["CI Required"]
     types: [completed]
-    branches: [main]  # main = production, only after CI Required passes
+    branches: [main, develop]
+  workflow_dispatch:
 
 concurrency:
   group: cd-deploy-${{ github.ref }}
@@ -82,13 +80,13 @@ jobs:
             exit 0
           fi
           
-          # For push/manual triggers, query the latest CI Required run on this commit
+          # For manual triggers, query the latest CI Required run on this commit
           echo "Checking CI Required status for commit $COMMIT_SHA..."
           RUN=$(gh api "repos/$REPO/actions/workflows/ci-required.yml/runs?branch=$REF_NAME&per_page=5" --jq '.workflow_runs | map(select(.head_sha == "'"$COMMIT_SHA"'")) | first')
           
           if [ -z "$RUN" ] || [ "$RUN" = "null" ]; then
-            echo "::warning::No CI Required run found for commit ${COMMIT_SHA} on branch ${REF_NAME}. This is expected for staging (develop) pushes bypassing CI. CD proceeding."
-            exit 0
+            echo "::error::No CI Required run found for commit ${COMMIT_SHA}. CD BLOCKED — CI must pass first."
+            exit 1
           fi
           
           CONCLUSION=$(echo "$RUN" | jq -r '.conclusion')
@@ -646,7 +644,6 @@ jobs:
       - name: Install minimal deps
         run: pip install httpx pytest pytest-asyncio
       - name: Brief smoke test against live API
-        run: |
-          pytest scratch/test_post_deploy_brief.py -v
+        run: pytest scratch/test_post_deploy_brief.py -v
         env:
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}

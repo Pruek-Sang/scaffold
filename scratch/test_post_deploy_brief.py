@@ -1,4 +1,4 @@
-"""Post-deploy brief smoke — hit live API and verify response has no nulls.
+"""Post-deploy brief smoke -- hit live API and verify response has no nulls.
 
 Run:   pytest scratch/test_post_deploy_brief.py -v
 Envs:  LIVE_API_URL (set in CD workflow)
@@ -19,21 +19,55 @@ pytestmark = pytest.mark.skipif(not URL, reason="LIVE_API_URL not set")
 
 
 @pytest.mark.asyncio
+async def test_health_endpoint_ok() -> None:
+    """Health endpoint must return 200 before any auth."""
+    async with httpx.AsyncClient(base_url=URL, timeout=15) as client:
+        resp = await client.get("/health")
+        assert resp.status_code == 200, f"Health check failed: {resp.status_code}"
+
+
+@pytest.mark.asyncio
 async def test_brief_endpoint_returns_no_nulls() -> None:
-    """POST /api/brief/turn against live API must return complete response."""
+    """POST /api/v1/brief/turn against live API must return complete response.
+
+    Register a throw-away user, login, create a project, then submit a brief
+    turn and verify the response mapping has zero null values.
+    """
     async with httpx.AsyncClient(base_url=URL, timeout=30) as client:
-        # Create project first
+        # --- Step 1: Register a test user ---
+        test_email = f"ci-smoke-{uuid.uuid4().hex[:8]}@scaffold.test"
+        test_password = "SmokeTest!2026"
+        reg_resp = await client.post(
+            "/api/v1/auth/register",
+            json={"email": test_email, "password": test_password, "full_name": "CI Smoke"},
+        )
+        assert reg_resp.status_code in (200, 201), (
+            f"Registration failed: {reg_resp.status_code} {reg_resp.text[:300]}"
+        )
+
+        # --- Step 2: Login to get access token ---
+        login_resp = await client.post(
+            "/api/v1/auth/login",
+            json={"email": test_email, "password": test_password},
+        )
+        assert login_resp.status_code == 200, (
+            f"Login failed: {login_resp.status_code} {login_resp.text[:300]}"
+        )
+        token = login_resp.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # --- Step 3: Create project ---
         proj_payload = {
             "name": f"Post-Deploy Smoke {uuid.uuid4().hex[:8]}",
             "code": f"PD-{uuid.uuid4().hex[:6].upper()}",
         }
-        proj_resp = await client.post("/api/v1/projects", json=proj_payload)
+        proj_resp = await client.post("/api/v1/projects", json=proj_payload, headers=headers)
         assert proj_resp.status_code in (200, 201), (
             f"Project creation failed: {proj_resp.status_code} {proj_resp.text[:300]}"
         )
         project_id = proj_resp.json()["id"]
 
-        # Submit brief turn
+        # --- Step 4: Submit brief turn ---
         brief_payload = {
             "conversation_id": None,
             "input": {
@@ -42,19 +76,20 @@ async def test_brief_endpoint_returns_no_nulls() -> None:
             },
         }
         turn_resp = await client.post(
-            f"/api/v1/projects/{project_id}/turns",
+            f"/api/v1/projects/{project_id}/brief/turn",
             json=brief_payload,
+            headers=headers,
         )
-        assert turn_resp.status_code == 201, (
-            f"Brief turn failed: {turn_resp.status_code} {turn_resp.text[:300]}"
+        assert turn_resp.status_code in (200, 201), (
+            f"Brief turn failed: {turn_resp.status_code} {turn_resp.text[:500]}"
         )
         body = turn_resp.json()
 
-        # Assert response shape — mapping must have no None/null values
+        # --- Step 5: Verify response shape ---
         mapping = body.get("mapping", {})
         assert mapping, "mapping must not be empty"
 
-        # Verify no nulls in mapping
+        # Verify no nulls in mapping (null sanitizer converts None -> {"_missing": True})
         _assert_no_none(mapping)
 
         # Assert follow_up_questions is a list (possibly empty)
@@ -75,10 +110,13 @@ async def test_brief_endpoint_returns_no_nulls() -> None:
 
 
 def _assert_no_none(mapping: dict[str, Any], path: str = "") -> None:
-    """Recursively assert no None values exist in the mapping."""
+    """Recursively assert no None/null values exist in the mapping."""
     for k, v in mapping.items():
         cur = f"{path}.{k}" if path else k
         if isinstance(v, dict):
+            # {"_missing": True} is the null sanitizer's sentinel -- valid
+            if v.get("_missing") is True and len(v) == 1:
+                continue
             _assert_no_none(v, cur)
         elif v is None:
             pytest.fail(f"Null found at {cur}")

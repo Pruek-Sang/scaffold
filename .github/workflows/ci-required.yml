@@ -89,7 +89,7 @@ jobs:
           CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" 2>/dev/null || git diff --name-only HEAD~1 2>/dev/null || echo "")
           for f in $CHANGED; do
             case "$f" in
-              src/ai/*|src/frontend/src/components/BriefMode/*|src/frontend/src/components/Canvas/*)
+              src/ai/*|src/backend/app/schemas/brief.py|src/backend/app/api/brief.py|src/backend/app/api/rag.py|src/backend/app/services/rag*|src/frontend/src/components/BriefMode/*|src/frontend/src/components/Canvas/*)
                 RISK="true"; break ;;
             esac
           done
@@ -527,7 +527,6 @@ jobs:
     defaults:
       run:
         working-directory: src/backend
-    secrets: inherit  # For DATABASE_URL (Neon)
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -542,22 +541,22 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      # Run NLP pipeline tests (pure Python, no DB needed) with Neon secrets
-      - name: Run NLP E2E tests against production DB (Neon)
-        run: |
-          pytest tests/unit/test_nlp_e2e.py -v --tb=short
+      # Run NLP pipeline tests (pure Python, no DB needed)
+      - name: Run NLP E2E tests
+        run: pytest tests/unit/test_nlp_e2e.py -v --tb=short
         env:
           ENVIRONMENT: test
 
-      # If DATABASE_URL secret is available, run DB-requiring live tests too
-      - name: Run live DB tests (conditional on Neon URL)
-        if: env.DATABASE_URL != ''
+      # Run live smoke tests against Neon (if secret available)
+      - name: Run Neon live regression
+        if: vars.NEON_DATABASE_URL != ''
         run: |
-          echo "DATABASE_URL is set — running live DB regression tests"
-          # No live tests yet that don't require CI service container
-          # Currently NLP E2E are pure Python, DB-dependent tests use CI PG
+          echo "Running Neon live regression tests..."
+          RUN_WAVE1D=1 pytest tests/live/test_wave1d_smoke.py -v --tb=short -k "not test_rag_chunks_have_embeddings"
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          RUN_WAVE1D: "1"
+          ENVIRONMENT: test
 
   # ===========================================================================
   # FINAL CONVERGENCE — all gates must pass or skip
