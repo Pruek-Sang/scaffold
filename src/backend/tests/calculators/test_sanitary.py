@@ -1,0 +1,275 @@
+"""
+Unit tests for sanitary.py — water supply and drainage calculations.
+"""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from app.services.calculators.sanitary import (
+    TANK_SIZES_L,
+    WSFU_TABLE,
+    DFU_TABLE,
+    daily_water_demand,
+    dfu_total,
+    drainage_slope,
+    grease_trap_size,
+    hazen_williamns_head_loss,
+    pipe_velocity,
+    pump_power,
+    pump_total_head,
+    rainwater_flow,
+    septic_tank_size,
+    water_tank_size,
+    wsfu_total,
+)
+
+
+class TestDailyWaterDemand:
+    """Tests for daily_water_demand function."""
+
+    def test_family_of_four(self) -> None:
+        """4 persons × 200 L = 800 L/day."""
+        assert daily_water_demand(4) == 800.0
+
+    def test_with_special_demand(self) -> None:
+        """4 persons × 200 + 100 special = 900 L/day."""
+        assert daily_water_demand(4, special_demand_l=100.0) == 900.0
+
+    def test_custom_demand_rate(self) -> None:
+        """4 persons × 150 L = 600 L/day."""
+        assert daily_water_demand(4, demand_l_per_person_day=150.0) == 600.0
+
+    def test_zero_occupants_raises(self) -> None:
+        """Zero occupants raises."""
+        with pytest.raises(ValueError, match="must be positive"):
+            daily_water_demand(0)
+
+
+class TestWaterTankSize:
+    """Tests for water_tank_size function."""
+
+    def test_standard_family(self) -> None:
+        """800 L/day × 1 day × 1.2 = 960 L → recommended 1000 L."""
+        result = water_tank_size(800.0)
+        assert result["volume_l"] == pytest.approx(960.0, rel=1e-2)
+        assert result["recommended_tank_l"] == 1000
+
+    def test_large_demand_rounds_up(self) -> None:
+        """Very high demand rounds to largest tank."""
+        result = water_tank_size(5000.0)
+        assert result["recommended_tank_l"] == TANK_SIZES_L[-1]
+
+    def test_invalid_demand_raises(self) -> None:
+        """Zero demand raises."""
+        with pytest.raises(ValueError, match="must be positive"):
+            water_tank_size(0.0)
+
+
+class TestWSFUTotal:
+    """Tests for wsfu_total function."""
+
+    def test_one_water_closet(self) -> None:
+        """1 WC × 4.0 = 4.0 WSFU."""
+        result = wsfu_total([{"fixture": "water_closet", "quantity": 1}])
+        assert result["total_wsfu"] == 4.0
+
+    def test_full_bathroom(self) -> None:
+        """WC + lav + shower = 4 + 1 + 2 = 7 WSFU."""
+        result = wsfu_total([
+            {"fixture": "water_closet", "quantity": 1},
+            {"fixture": "lavatory", "quantity": 1},
+            {"fixture": "shower", "quantity": 1},
+        ])
+        assert result["total_wsfu"] == 7.0
+
+    def test_peak_flow_small(self) -> None:
+        """WSFU <= 10 → peak = WSFU × 3."""
+        result = wsfu_total([{"fixture": "lavatory", "quantity": 3}])
+        assert result["peak_flow_lpm"] == pytest.approx(9.0)
+
+    def test_empty_list_raises(self) -> None:
+        """Empty list raises."""
+        with pytest.raises(ValueError, match="must not be empty"):
+            wsfu_total([])
+
+    def test_unknown_fixture_raises(self) -> None:
+        """Unknown fixture raises."""
+        with pytest.raises(ValueError, match="Unknown fixture"):
+            wsfu_total([{"fixture": "nonexistent", "quantity": 1}])
+
+
+class TestPipeVelocity:
+    """Tests for pipe_velocity function."""
+
+    def test_20_lpm_20mm(self) -> None:
+        """20 L/min in 20 mm pipe."""
+        v = pipe_velocity(20.0, 20.0)
+        # Q = 20 / 60000 = 0.000333 m³/s
+        # A = π × (0.01)² = 0.000314 m²
+        # v = 0.000333 / 0.000314 = 1.06 m/s
+        assert v == pytest.approx(1.06, rel=1e-2)
+
+    def test_zero_flow(self) -> None:
+        """Zero flow → zero velocity."""
+        assert pipe_velocity(0.0, 20.0) == 0.0
+
+    def test_negative_flow_raises(self) -> None:
+        """Negative flow raises."""
+        with pytest.raises(ValueError, match="must be non-negative"):
+            pipe_velocity(-10.0, 20.0)
+
+
+class TestHazenWilliams:
+    """Tests for hazen_williamns_head_loss function."""
+
+    def test_small_loss(self) -> None:
+        """Short PVC pipe → minimal loss."""
+        hf = hazen_williamns_head_loss(20.0, 20.0, 10.0)
+        assert hf >= 0
+        assert hf < 1.0  # should be small for short pipe
+
+    def test_zero_flow(self) -> None:
+        """Zero flow → zero head loss."""
+        assert hazen_williamns_head_loss(0.0, 20.0, 10.0) == 0.0
+
+    def test_zero_length(self) -> None:
+        """Zero length → zero head loss."""
+        assert hazen_williamns_head_loss(20.0, 20.0, 0.0) == 0.0
+
+
+class TestPumpTotalHead:
+    """Tests for pump_total_head function."""
+
+    def test_typical(self) -> None:
+        """10 m static + 5 m friction + 3 m residual = 18 m."""
+        assert pump_total_head(10.0, 5.0) == 18.0
+
+    def test_custom_residual(self) -> None:
+        """10 m static + 5 m friction + 2 m residual = 17 m."""
+        assert pump_total_head(10.0, 5.0, h_residual_m=2.0) == 17.0
+
+    def test_negative_head_raises(self) -> None:
+        """Negative static head raises."""
+        with pytest.raises(ValueError, match="must be non-negative"):
+            pump_total_head(-1.0, 5.0)
+
+
+class TestPumpPower:
+    """Tests for pump_power function."""
+
+    def test_small_pump(self) -> None:
+        """0.001 m³/s at 15 m, 65% eff."""
+        p = pump_power(0.001, 15.0)
+        # P = 1000 × 9.81 × 0.001 × 15 / 0.65 = 226.4 W
+        assert p == pytest.approx(226.38, rel=1e-2)
+
+    def test_better_efficiency(self) -> None:
+        """Higher efficiency → less power."""
+        p_default = pump_power(0.001, 15.0)
+        p_good = pump_power(0.001, 15.0, efficiency=0.80)
+        assert p_good < p_default
+
+    def test_invalid_efficiency_raises(self) -> None:
+        """Efficiency = 0 raises."""
+        with pytest.raises(ValueError, match="must be in"):
+            pump_power(0.001, 15.0, efficiency=0.0)
+
+
+class TestDFUTotal:
+    """Tests for dfu_total function."""
+
+    def test_one_wc(self) -> None:
+        """1 WC = 6 DFU."""
+        assert dfu_total([{"fixture": "water_closet", "quantity": 1}]) == 6.0
+
+    def test_full_bathroom(self) -> None:
+        """WC + lav + shower = 6 + 1 + 2 = 9 DFU."""
+        assert dfu_total([
+            {"fixture": "water_closet", "quantity": 1},
+            {"fixture": "lavatory", "quantity": 1},
+            {"fixture": "shower", "quantity": 1},
+        ]) == 9.0
+
+    def test_empty_list_raises(self) -> None:
+        """Empty list raises."""
+        with pytest.raises(ValueError, match="must not be empty"):
+            dfu_total([])
+
+
+class TestDrainageSlope:
+    """Tests for drainage_slope function."""
+
+    def test_adequate_slope(self) -> None:
+        """0.5 m drop over 10 m = 5% >= 2% → within_limit."""
+        result = drainage_slope(0.5, 10.0)
+        assert result["within_limit"] is True
+        assert result["actual_pct"] == 5.0
+
+    def test_insufficient_slope(self) -> None:
+        """0.1 m drop over 10 m = 1% < 2% → not within_limit."""
+        result = drainage_slope(0.1, 10.0)
+        assert result["within_limit"] is False
+
+    def test_custom_min_slope(self) -> None:
+        """0.3 m over 10 m = 3% >= 3% → within_limit."""
+        result = drainage_slope(0.3, 10.0, min_slope=0.03)
+        assert result["within_limit"] is True
+
+
+class TestSepticTankSize:
+    """Tests for septic_tank_size function."""
+
+    def test_family_of_four(self) -> None:
+        """800 L/day × 1.5 + 200 = 1400 L → 1500 L tank."""
+        result = septic_tank_size(800.0)
+        assert result["volume_l"] == pytest.approx(1400.0, rel=1e-2)
+        # 1400 → next standard up = 1500
+        assert result["recommended_size_l"] >= 1400
+
+    def test_zero_demand_raises(self) -> None:
+        """Zero demand raises."""
+        with pytest.raises(ValueError, match="must be positive"):
+            septic_tank_size(0.0)
+
+
+class TestGreaseTrapSize:
+    """Tests for grease_trap_size function."""
+
+    def test_standard(self) -> None:
+        """20 L/min × 2 min × 1.5 = 60 L."""
+        assert grease_trap_size(20.0) == pytest.approx(60.0)
+
+    def test_custom_retention(self) -> None:
+        """20 L/min × 3 min × 1.5 = 90 L."""
+        assert grease_trap_size(20.0, retention_min=3.0) == 90.0
+
+    def test_negative_flow_raises(self) -> None:
+        """Negative flow raises."""
+        with pytest.raises(ValueError, match="must be non-negative"):
+            grease_trap_size(-5.0)
+
+
+class TestRainwaterFlow:
+    """Tests for rainwater_flow function."""
+
+    def test_typical(self) -> None:
+        """100 mm/h × 50 m² × 0.8 / 60 = 66.67 L/min."""
+        q = rainwater_flow(100.0, 50.0)
+        expected = (100.0 * 50.0 * 0.8) / 60.0
+        assert q == pytest.approx(expected, rel=1e-2)
+
+    def test_zero_rainfall(self) -> None:
+        """Zero rainfall → zero flow."""
+        assert rainwater_flow(0.0, 50.0) == 0.0
+
+    def test_zero_area(self) -> None:
+        """Zero catchment area → zero flow."""
+        assert rainwater_flow(100.0, 0.0) == 0.0
+
+    def test_invalid_coeff_raises(self) -> None:
+        """Coeff = 0 raises."""
+        with pytest.raises(ValueError, match="must be in"):
+            rainwater_flow(100.0, 50.0, runoff_coeff=0.0)
