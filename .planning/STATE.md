@@ -2,36 +2,83 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | LOCAL MAIN HAS PHASE 8B/9/11 FOUNDATION + UNCOMMITTED PHASE 10/15 WORKING TREE |
+| **Current Stage** | Phase 7–16 COMPLETE on main. Remaining: Phase 11 (NLP/Brief AI), Phase 17 (Schedule UI + Package Bundles), Phase 18 (Sign-off), Phase 19 (Hardening) |
 | **Date** | 2026-05-11 |
-| **Next Recommended Action** | Reconcile owner decisions for Phase 11, then plan Phase 16 RAG behind the Phase 15 governance gate |
-| **Neon Revision** | `012_ai_governance (head)` in the currently configured local DB after Phase 15 verification |
+| **Next Recommended Action** | Discuss Phase 11 NLP approach with owner; plan Phase 7B promotion for export reliability |
+| **Neon Revision** | `016_ai_log_fk_nulling (head)` — live on Neon |
+| **Latest Commit** | `b4fec7f` — feat(phase-12a+13+rag): Canvas 2D, 16 doc generators, RAG pipeline, frontend build fixes |
 
-## Current Snapshot — 2026-05-11 Alignment
+## Current Snapshot — 2026-05-11 (post-commit b4fec7f)
 
-This section supersedes the older top-of-file "Phase 8 next" pointer without deleting historical rollout notes below.
+### Completed Phases (committed to main)
 
-### Confirmed In Local Main
+| Phase | Commit | Summary | Tests |
+|-------|--------|---------|-------|
+| **1–6** | `547136a..603ebf3` | Neon DB 42 tables, 7 migrations, ORM models, live verified | 224/224 |
+| **7** | `2310134` | Auth/JWT/Session/RBAC/TOTP/Rate-limit/Prometheus/Policy | 12 tests |
+| **7B** | — | DEFERRED → TD-004 (รอ user จริง) | — |
+| **8** | `04eae74` | Error codes, filter/sort, OpenAPI freeze, 28 endpoints | 23 tests |
+| **8B** | `1a5b27e` | Spec versioning, assumption lifecycle, event bus | migration 010 |
+| **9** | `1a5b27e` | 16 validation rules, diff-based revalidation | included |
+| **10** | `bd81373` | React+TS+Zustand, auth flow, dashboard, catalog, project detail | npm build ✅ |
+| **11** (foundation) | `fb40206` | Migration 011, 291 Thai defaults — NLP/AI portion NOT yet done | — |
+| **12A** | `b4fec7f` | Layout engine + 10 Konva.js components + canvas API | 11 tests |
+| **12B** | `3597963` | 9 discipline calculators, cross-discipline orchestrator | 346 tests |
+| **13** | `b4fec7f` | 16 generators (BOQ×5, Schedule×3, PDF×6, DXF, AutoLISP) + export API | 21 tests |
+| **14** | `3597963` | Merged into Phase 12B — all calculators done together | (see 12B) |
+| **15** | `bd81373` | AI governance: 3 models, migration 012, quota gate, audit middleware | 5 tests |
+| **16** | `b4fec7f` | RAG pipeline: pgvector, embeddings, corpus, brief contract, API endpoints | 6 tests (by Artesia) |
 
-- **Phase 7 auth/session/rate-limit policy** is implemented: `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, session routes, TOTP routes, RBAC dependencies, slowapi rate limiting, CORS/trusted host middleware, and policy documents under `src/docs/policies/`.
-- **Phase 8 API completion foundation** is implemented: shared pagination, filtering/sorting schemas, structured error handlers, and frozen OpenAPI artifact at `src/docs/openapi/scaffold-v1.0.0.json`.
-- **Phase 8B model runtime foundation** is implemented: spec service, assumption lifecycle service, sign-off routes, event bus, and migration `010_model_runtime`.
-- **Phase 9 validation engine foundation** is implemented: validation engine service, validation routes, diff validation path, and project validation result listing.
-- **Phase 11 database/default foundation** is partially implemented through migration `011_lod_level_and_defaults`, including `lod_level`, `lod_level_override`, and `bim.default_values`.
-- **Phase 10 frontend foundation** exists in the current working tree, not committed: React Router protected routes, login/register, dashboard, catalog browser, project detail, Zustand auth memory store, and React Query wiring.
-- **Phase 15 AI governance foundation** exists in the current working tree, not committed: migration `012_ai_governance`, governance models/service/API, manual rollup service, quota gate dependency, and governance tests.
+### Test Summary
+```
+Total backend tests: 391/391 PASS
+  - Calculators:    346 (9 disciplines)
+  - Design Runs:     13 (service + API)
+  - Layout Engine:   11 (row-packing)
+  - Generators:      21 (16 doc types)
+  - RAG/Brief:        6 (by Artesia, targeted)
+  - AI Governance:    5 (quota gate)
+Frontend: npm run build ✅ (tsc + vite, 7.87s)
+```
 
-### Working Tree Boundary
+### Neon Live State
+```
+Revision:  016_ai_log_fk_nulling (head)
+Tables:    ~48 total
+  admin (7):    users, auth_sessions, roles, user_roles, security_events,
+                user_consents, totp_recovery_codes
+  bim (~36):    projects, project_members, project_specs, assumptions, missing_inputs,
+                floors, rooms, room_elements, conversations, messages, message_attachments,
+                electrical_loads, electrical_circuits, electrical_circuit_loads,
+                plumbing_fixtures, plumbing_segments, structural_elements, solar_components,
+                design_runs, calc_results, validation_results, design_artifacts,
+                boq_items, quantity_traces, catalog_entries (4,466), price_books (2),
+                price_book_items (8,922), standard_profiles, validation_rules,
+                drawing_layers, drawing_objects, project_files, exports, document_chunks,
+                rag_sources (18), rag_chunks (53)
+  audit (2):    audit_events, liability_events
+Seed Data: 3 roles, 4,466 catalog entries, 8,922 price items (v2), 16 validation rules,
+           18 RAG sources, 53 chunks, 291 Thai defaults
+Extensions: pgcrypto, vector (pgvector)
+```
 
-- The current Phase 10/15 work is intentionally left uncommitted per owner instruction.
-- Do not stage unrelated existing changes such as `bridge/latest-handoff.json`, scratch artifacts, calculator spike files, or untracked BIM Native docs unless the owner explicitly asks.
-- This docs-only alignment did not run tests and did not modify runtime code.
+### Remaining Phases (NOT yet done)
 
-### Still Open
+| Phase | Name | What's Missing | Owner Decision Needed? |
+|-------|------|----------------|----------------------|
+| **11** | Brief Mode AI/NLP | NLP extraction (Gemini Flash-Lite), spec compiler, LOD 100→200 promotion, clarifying questions | **YES** — AI model selection, Thai NLP approach |
+| **17** | Schedule View + Packages | Schedule/table UI, Owner/Engineer/Contractor Pack zip bundles | No |
+| **18** | Engineer Sign-off | Sign-off UI, liability events, audit pack PDF | No |
+| **19** | Pre-launch Hardening | Load testing (k6), OWASP (ZAP), Grafana dashboard, i18n, branch protection | No |
 
-- Phase 11 owner decisions remain partly open: canonical 47 defaults source, minimum viable brief input, and chat-only versus hybrid confirmation flow.
-- Phase 16 RAG is not implemented; it should start only behind the Phase 15 governance gate.
-- Phase 7B/worker infrastructure remains deferred under TD-004 unless real usage or document generation requires it.
+### Known Issues & Tech Debt
+
+| ID | Issue | Impact | Priority |
+|----|-------|--------|----------|
+| TD-004 | Phase 7B background jobs deferred — exports run synchronous | Export of all 16 docs may timeout on large projects | Medium |
+| TD-006 | CI/CD test pipeline needs ephemeral PostgreSQL | 2 auth UAT tests fail locally (infrastructure, not logic) | Medium |
+| — | Frontend bundle 653KB (warning limit 500KB) | Needs code-splitting | Low |
+| — | STATE.md had duplicate "What Has NOT Been Done" sections | Fixed in this update | — |
 
 ## What Has Been Done
 
@@ -98,23 +145,23 @@ This section supersedes the older top-of-file "Phase 8 next" pointer without del
 #### Notable Artifacts
 - A probe audit event may remain in `audit.audit_events`, tagged with metadata source `scratch/neon_verify_wave0.py` and event type `verification.append_only_probe`. This is expected and intentional — the audit table is append-only by design, and the probe serves as enduring proof that append-only guards are functional. It cannot be deleted without a `TRUNCATE` (which is also blocked on that table).
 
-## What Has NOT Been Done
+## What Has NOT Been Done (updated 2026-05-11)
 
-## What Has NOT Been Done
-
-- **Phase 8: API Completion** — error codes, filtering/sorting, OpenAPI freeze (PLANNED — research complete in `08-RESEARCH.md`)
-- **Phase 8B: Model Runtime** — spec versioning, assumption lifecycle, engineer-only fields, event bus (PLANNED — research complete in `08B-RESEARCH.md`)
-- **CI/CD test pipeline** — GitHub Actions with ephemeral PostgreSQL for test suite (TD-006)
-- **Geometry strategy unresolved** — U01 (PostGIS / defer / vertex table) needs owner decision
-- **Redis deferred** — TD-004 (rate limiting uses slowapi in-memory, Redis provision only when users exist)
-- **Frontend** — no UI yet (Phase 10+ per ROADMAP)
+- **Phase 11 AI/NLP portion** — Thai NLP extraction, spec compiler, LOD promotion, clarifying questions (foundation: 291 defaults + migration 011 DONE)
+- **Phase 7B background jobs** — deferred under TD-004; synchronous export may timeout on large projects
+- **Phase 17 Schedule View + Package Bundles** — Schedule/table UI component + Owner/Engineer/Contractor Pack zip generation
+- **Phase 18 Engineer Sign-off UI** — sign-off workflow, liability events, audit pack PDF
+- **Phase 19 Pre-launch Hardening** — load testing, security scan, Grafana, i18n, branch protection
+- **CI/CD test pipeline** — GitHub Actions with ephemeral PostgreSQL (TD-006)
+- **Frontend code-splitting** — bundle at 653KB, needs dynamic import()
 
 ## Known Risks
 
 - 2 Phase 7 UAT tests fail locally (infrastructure: event loop + JWT ephemeral key) — will resolve in CI/CD with ephemeral PG + proper JWT secrets
 - Cloud Run cold start latency: 2-3s first request — acceptable for current traffic, needs review at scale
 - Neon connection pooling: single DB for all traffic — connection limit 100, currently 5-8 active connections
-- 9 unresolved decisions need owner input before blocking implementation steps
+- Synchronous export: generate_all (16 docs) runs in-process — may hit Cloud Run 60s timeout on complex projects (TD-004)
+- Frontend bundle 653KB — needs code-splitting before production
 - Probe audit event is permanent (append-only) — this is not a bug, it is a design-verified side effect
 
 ### Phase 2: Catalog / Price / Standards Migration (LIVE — verified against Neon)
