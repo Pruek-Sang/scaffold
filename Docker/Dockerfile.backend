@@ -63,11 +63,17 @@ COPY src/backend/main.py .
 # Copy AI/RAG modules (backend imports src.ai.*)
 COPY src/ai/ ./src/ai/
 
-# Non-root user for security
+# Non-root user for security (home dir required for pythainlp corpus cache)
 RUN addgroup --system --gid 1001 app && \
-    adduser --system --uid 1001 --ingroup app app && \
-    chown -R app:app /app
+    adduser --system --uid 1001 --ingroup app --home /home/app --shell /bin/false app && \
+    mkdir -p /home/app && \
+    chown -R app:app /app /home/app
 USER app
+
+# Ensure unbuffered Python output + correct HOME for NLP cache dirs
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/home/app
 
 EXPOSE 8080
 
