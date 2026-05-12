@@ -23,19 +23,22 @@ class Settings(BaseSettings):
     # === Server ===
     HOST: str = "0.0.0.0"
     PORT: int = 8080
-    CORS_ORIGINS: List[str] = ["*"]
+    CORS_ORIGINS: str = "*"
     ALLOWED_HOSTS: List[str] = ["*"]
 
-    @field_validator("CORS_ORIGINS", "ALLOWED_HOSTS", mode="before")
-    @classmethod
-    def parse_csv_or_json(cls, v: object) -> List[str]:
-        """Accept comma-separated string OR JSON array from environment variables.
+    @property
+    def cors_origins_list(self) -> List[str]:
+        """Parse comma-separated CORS_ORIGINS string into a list.
 
-        Examples (env var):
-            CORS_ORIGINS='["http://localhost:3000","https://app.example.com"]'
-            CORS_ORIGINS="http://localhost:3000,https://app.example.com"
-            CORS_ORIGINS="*"           → ["*"]
+        This is a plain str so it passes through gcloud --set-env-vars
+        without JSON/array parsing issues.
         """
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @field_validator("ALLOWED_HOSTS", mode="before")
+    @classmethod
+    def parse_allowed_hosts(cls, v: object) -> List[str]:
+        """Accept comma-separated string OR JSON array from environment variables."""
         if isinstance(v, list):
             return v
         if isinstance(v, str):

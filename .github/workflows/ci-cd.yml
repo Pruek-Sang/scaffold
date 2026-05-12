@@ -448,7 +448,7 @@ jobs:
           REGION="${{ vars.GCP_REGION }}"
           ENV="${{ needs.setup.outputs.environment }}"
           BUCKET_NAME="scaffold-frontend-${{ vars.GCP_PROJECT_ID }}"
-          CORS_ORIGIN='["http://'${BUCKET_NAME}'.storage.googleapis.com","http://localhost:3000","http://localhost:5173"]'
+          CORS_ORIGIN="http://${BUCKET_NAME}.storage.googleapis.com,http://localhost:3000,http://localhost:5173"
 
           echo "Deploying gateway image ${IMAGE} to Cloud Run..."
           echo "  Service:   ${SERVICE}"
@@ -467,7 +467,7 @@ jobs:
             --set-env-vars="JWT_ALGORITHM=HS256" \
             --set-env-vars="DATABASE_SSL=true" \
             --set-env-vars="DEBUG=false" \
-            --set-env-vars="CORS_ORIGINS=${CORS_ORIGIN}" \
+            --set-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}" \
             --quiet
 
           # Extract the deployed URL
