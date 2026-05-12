@@ -35,7 +35,6 @@ permissions:
 #   GCP_REGION=asia-southeast1
 #   GCP_ARTIFACT_REGISTRY_REPOSITORY=scaffold
 #   SCAFFOLD_GATEWAY_SERVICE=scaffold-gateway
-#   SCAFFOLD_FRONTEND_SERVICE=scaffold-frontend
 # ---------------------------------------------------------------------------
 env:
   CI_DB_USER: postgres
@@ -47,7 +46,6 @@ env:
   # Google Artifact Registry
   REGISTRY_HOST: ${{ vars.GCP_REGION }}-docker.pkg.dev
   GATEWAY_IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_GATEWAY_SERVICE }}
-  FRONTEND_IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_FRONTEND_SERVICE }}
   RAG_IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}
 
 jobs:
@@ -316,11 +314,9 @@ jobs:
           GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_ARTIFACT_REGISTRY_REPOSITORY: ${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}
           SCAFFOLD_GATEWAY_SERVICE: ${{ vars.SCAFFOLD_GATEWAY_SERVICE }}
-          SCAFFOLD_FRONTEND_SERVICE: ${{ vars.SCAFFOLD_FRONTEND_SERVICE }}
           SCAFFOLD_RAG_SERVICE: ${{ vars.SCAFFOLD_RAG_SERVICE }}
           REGISTRY_HOST: ${{ env.REGISTRY_HOST }}
           GATEWAY_IMAGE: ${{ env.GATEWAY_IMAGE }}
-          FRONTEND_IMAGE: ${{ env.FRONTEND_IMAGE }}
         run: |
           set -e
           echo "=== Safety Guard: Verifying variables ==="
@@ -328,10 +324,8 @@ jobs:
           echo "GCP_REGION=$GCP_REGION"
           echo "GCP_ARTIFACT_REGISTRY_REPOSITORY=$GCP_ARTIFACT_REGISTRY_REPOSITORY"
           echo "SCAFFOLD_GATEWAY_SERVICE=$SCAFFOLD_GATEWAY_SERVICE"
-          echo "SCAFFOLD_FRONTEND_SERVICE=$SCAFFOLD_FRONTEND_SERVICE"
           echo "REGISTRY_HOST=$REGISTRY_HOST"
           echo "GATEWAY_IMAGE=$GATEWAY_IMAGE"
-          echo "FRONTEND_IMAGE=$FRONTEND_IMAGE"
 
           # GCP project must be exact
           [ "$GCP_PROJECT_ID" = "gen-lang-client-0658701327" ] || { echo "FAIL: GCP_PROJECT_ID mismatch"; exit 1; }
@@ -341,13 +335,11 @@ jobs:
           [ "$GCP_ARTIFACT_REGISTRY_REPOSITORY" = "scaffold" ] || { echo "FAIL: GCP_ARTIFACT_REGISTRY_REPOSITORY mismatch"; exit 1; }
           # Services must start with scaffold-
           [[ "$SCAFFOLD_GATEWAY_SERVICE" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_GATEWAY_SERVICE must start with scaffold-"; exit 1; }
-          [[ "$SCAFFOLD_FRONTEND_SERVICE" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_FRONTEND_SERVICE must start with scaffold-"; exit 1; }
           [[ "$SCAFFOLD_RAG_SERVICE" == scaffold-* ]] || { echo "FAIL: SCAFFOLD_RAG_SERVICE must start with scaffold-"; exit 1; }
           # Registry host must be exact
           [ "$REGISTRY_HOST" = "asia-southeast1-docker.pkg.dev" ] || { echo "FAIL: REGISTRY_HOST mismatch"; exit 1; }
           # Images must contain /scaffold/scaffold- prefix
           [[ "$GATEWAY_IMAGE" == */scaffold/scaffold-gateway ]] || { echo "FAIL: GATEWAY_IMAGE path unexpected"; exit 1; }
-          [[ "$FRONTEND_IMAGE" == */scaffold/scaffold-frontend ]] || { echo "FAIL: FRONTEND_IMAGE path unexpected"; exit 1; }
 
           echo "=== All variable checks PASSED ==="
 
@@ -393,32 +385,6 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # --- Extract Docker metadata (frontend) ---
-      - name: Extract Docker metadata (frontend)
-        id: meta-frontend
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.FRONTEND_IMAGE }}
-          tags: |
-            type=sha,format=short
-            type=raw,value=${{ github.sha }}
-            type=ref,event=branch
-            type=raw,value=${{ needs.setup.outputs.branch_tag }},enable={{is_default_branch}}
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      # --- Build and push frontend image ---
-      - name: Build and push frontend image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Docker/Dockerfile.frontend
-          target: production
-          push: true
-          tags: ${{ steps.meta-frontend.outputs.tags }}
-          labels: ${{ steps.meta-frontend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
       # --- Extract Docker metadata (RAG) ---
       - name: Extract Docker metadata (RAG)
         id: meta-rag
@@ -446,7 +412,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   # ===========================================================================
-  # Job 4: Deploy gateway to Cloud Run
+  # Job 4: Deploy gateway + frontend (GCS) + RAG
   # ===========================================================================
   deploy:
     needs: [setup, build-push]
@@ -481,12 +447,15 @@ jobs:
           SERVICE="${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
           REGION="${{ vars.GCP_REGION }}"
           ENV="${{ needs.setup.outputs.environment }}"
+          BUCKET_NAME="scaffold-frontend-${{ vars.GCP_PROJECT_ID }}"
+          CORS_ORIGIN="http://${BUCKET_NAME}.storage.googleapis.com,http://localhost:3000,http://localhost:5173"
 
           echo "Deploying gateway image ${IMAGE} to Cloud Run..."
           echo "  Service:   ${SERVICE}"
           echo "  Region:    ${REGION}"
           echo "  Env:       ${ENV}"
 
+          # Use ^|^ delimiter to avoid gcloud splitting commas inside CORS_ORIGINS value
           gcloud run deploy "${SERVICE}" \
             --image="${IMAGE}" \
             --region="${REGION}" \
@@ -495,10 +464,7 @@ jobs:
             --cpu=1 \
             --memory=512Mi \
             --no-cpu-throttling \
-            --set-env-vars="ENVIRONMENT=${ENV}" \
-            --set-env-vars="JWT_ALGORITHM=HS256" \
-            --set-env-vars="DATABASE_SSL=true" \
-            --set-env-vars="DEBUG=false" \
+            --set-env-vars="^|^ENVIRONMENT=${ENV}|JWT_ALGORITHM=HS256|DATABASE_SSL=true|DEBUG=false|CORS_ORIGINS=${CORS_ORIGIN}" \
             --quiet
 
           # Extract the deployed URL
@@ -511,37 +477,54 @@ jobs:
           echo "Deployed gateway URL: ${URL}"
 
       # -----------------------------------------------------------------------
-      # Deploy frontend to Cloud Run
+      # Build and deploy frontend to Cloud Storage static hosting
       # -----------------------------------------------------------------------
-      - name: Deploy frontend to Cloud Run
-        id: deploy-frontend
+      - name: Setup Node.js for frontend build
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: src/frontend/package-lock.json
+
+      - name: Build and deploy frontend to Cloud Storage
+        id: deploy-frontend-gcs
         run: |
-          IMAGE="${{ env.FRONTEND_IMAGE }}:${{ github.sha }}"
-          SERVICE="${{ vars.SCAFFOLD_FRONTEND_SERVICE }}"
-          REGION="${{ vars.GCP_REGION }}"
-          ENV="${{ needs.setup.outputs.environment }}"
+          GATEWAY_URL="${{ steps.deploy-gateway.outputs.deploy_url }}"
+          BUCKET_NAME="scaffold-frontend-${{ vars.GCP_PROJECT_ID }}"
 
-          echo "Deploying frontend image ${IMAGE} to Cloud Run..."
-          echo "  Service:   ${SERVICE}"
-          echo "  Region:    ${REGION}"
-          echo "  Env:       ${ENV}"
+          echo "Gateway URL (API base): ${GATEWAY_URL}"
+          echo "Target bucket: ${BUCKET_NAME}"
 
-          gcloud run deploy "${SERVICE}" \
-            --image="${IMAGE}" \
-            --region="${REGION}" \
-            --platform=managed \
-            --port=80 \
-            --allow-unauthenticated \
-            --quiet
+          # 1. Setup Node.js and build frontend with API base URL
+          cd "${{ github.workspace }}/src/frontend"
+          npm ci
+          VITE_SCAFFOLD_API_BASE_URL="${GATEWAY_URL}" npm run build
+          echo "Frontend build complete."
 
-          # Extract the deployed URL
-          URL=$(gcloud run services describe "${SERVICE}" \
-            --region="${REGION}" \
-            --format="value(status.url)" \
-            --quiet)
+          # 2. Create bucket if not exists
+          gsutil mb -l "${{ vars.GCP_REGION }}" "gs://${BUCKET_NAME}/" 2>/dev/null || true
+          echo "Bucket ready."
 
-          echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
-          echo "Deployed frontend URL: ${URL}"
+          # 3. Upload dist/ to bucket
+          gsutil -m rsync -r -d dist/ "gs://${BUCKET_NAME}/"
+          echo "Upload complete."
+
+          # 4. Set static website config (SPA fallback: index.html for 404)
+          gsutil web set -m index.html -e index.html "gs://${BUCKET_NAME}/"
+          echo "Static website config set."
+
+          # 5. Make bucket publicly readable
+          gsutil iam ch allUsers:objectViewer "gs://${BUCKET_NAME}/"
+          echo "Public access granted."
+
+          # 6. Set aggressive cache for hashed assets (index.html uses default caching)
+          gsutil -m setmeta -h "Cache-Control:public,max-age=31536000,immutable" "gs://${BUCKET_NAME}/assets/**" 2>/dev/null || true
+          echo "Asset cache headers set."
+
+          # 7. Output the frontend URL
+          FRONTEND_URL="http://${BUCKET_NAME}.storage.googleapis.com"
+          echo "deploy_url=${FRONTEND_URL}" >> "$GITHUB_OUTPUT"
+          echo "Frontend deployed to: ${FRONTEND_URL}"
 
       # -----------------------------------------------------------------------
       # Deploy RAG to Cloud Run
@@ -599,9 +582,9 @@ jobs:
 
       - name: Health check frontend
         run: |
-          URL="${{ steps.deploy-frontend.outputs.deploy_url }}"
-          echo "Performing health check against ${URL}/..."
-          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "${URL}/")
+          BUCKET_URL="http://scaffold-frontend-${{ vars.GCP_PROJECT_ID }}.storage.googleapis.com"
+          echo "Performing health check against ${BUCKET_URL}..."
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "${BUCKET_URL}")
           echo "HTTP ${HTTP_CODE}"
           if [ "${HTTP_CODE}" != "200" ]; then
             echo "::error::Frontend health check failed — expected HTTP 200, got ${HTTP_CODE}."
@@ -626,13 +609,13 @@ jobs:
           echo "==========================================="
           echo "✅ DEPLOYMENT COMPLETE"
           echo "==========================================="
-          echo "Environment: ${{ needs.setup.outputs.environment }}"
-          echo "Gateway URL:  ${{ steps.deploy-gateway.outputs.deploy_url }}"
-          echo "Gateway image: ${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
-          echo "Frontend URL:  ${{ steps.deploy-frontend.outputs.deploy_url }}"
-          echo "Frontend image: ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}"
-          echo "RAG URL:       ${{ steps.deploy-rag.outputs.deploy_url }}"
-          echo "RAG image:     ${{ env.REGISTRY_HOST }}/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ github.sha }}"
+          echo "Environment:     ${{ needs.setup.outputs.environment }}"
+          echo "Gateway URL:     ${{ steps.deploy-gateway.outputs.deploy_url }}"
+          echo "Gateway image:   ${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
+          echo "Frontend URL:    http://scaffold-frontend-${{ vars.GCP_PROJECT_ID }}.storage.googleapis.com"
+          echo "Frontend bucket: gs://scaffold-frontend-${{ vars.GCP_PROJECT_ID }}"
+          echo "RAG URL:         ${{ steps.deploy-rag.outputs.deploy_url }}"
+          echo "RAG image:       ${{ env.REGISTRY_HOST }}/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ github.sha }}"
           echo "==========================================="
 
   # ===========================================================================
