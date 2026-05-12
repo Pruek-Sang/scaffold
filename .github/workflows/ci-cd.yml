@@ -448,14 +448,13 @@ jobs:
           REGION="${{ vars.GCP_REGION }}"
           ENV="${{ needs.setup.outputs.environment }}"
           BUCKET_NAME="scaffold-frontend-${{ vars.GCP_PROJECT_ID }}"
-          CORS_ORIGIN="http://${BUCKET_NAME}.storage.googleapis.com,http://localhost:3000,http://localhost:5173"
+          CORS_ORIGIN='["http://'${BUCKET_NAME}'.storage.googleapis.com","http://localhost:3000","http://localhost:5173"]'
 
           echo "Deploying gateway image ${IMAGE} to Cloud Run..."
           echo "  Service:   ${SERVICE}"
           echo "  Region:    ${REGION}"
           echo "  Env:       ${ENV}"
 
-          # Use ^|^ delimiter to avoid gcloud splitting commas inside CORS_ORIGINS value
           gcloud run deploy "${SERVICE}" \
             --image="${IMAGE}" \
             --region="${REGION}" \
@@ -464,7 +463,11 @@ jobs:
             --cpu=1 \
             --memory=512Mi \
             --no-cpu-throttling \
-            --set-env-vars="^|^ENVIRONMENT=${ENV}|JWT_ALGORITHM=HS256|DATABASE_SSL=true|DEBUG=false|CORS_ORIGINS=${CORS_ORIGIN}" \
+            --set-env-vars="ENVIRONMENT=${ENV}" \
+            --set-env-vars="JWT_ALGORITHM=HS256" \
+            --set-env-vars="DATABASE_SSL=true" \
+            --set-env-vars="DEBUG=false" \
+            --set-env-vars="CORS_ORIGINS=${CORS_ORIGIN}" \
             --quiet
 
           # Extract the deployed URL
