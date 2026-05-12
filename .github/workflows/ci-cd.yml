@@ -504,13 +504,12 @@ jobs:
           VITE_SCAFFOLD_API_BASE_URL="${GATEWAY_URL}" npm run build
           echo "Frontend build complete."
 
-          # 2. Create bucket if not exists
+          # 2. Upload to bucket (bucket must be pre-created — see src/docs/DEPLOY_NOTES.md)
           echo "Checking bucket gs://${BUCKET_NAME}/..."
           if ! gsutil ls "gs://${BUCKET_NAME}/" >/dev/null 2>&1; then
-            echo "Creating bucket gs://${BUCKET_NAME}/ in ${{ vars.GCP_REGION }}..."
-            gsutil mb -l "${{ vars.GCP_REGION }}" -b on "gs://${BUCKET_NAME}/"
-          else
-            echo "Bucket already exists."
+            echo "::error::Bucket gs://${BUCKET_NAME}/ does not exist. Create it first: gsutil mb -l REGION gs://${BUCKET_NAME}/"
+            echo "See src/docs/DEPLOY_NOTES.md for one-time setup instructions."
+            exit 1
           fi
 
           # 3. Upload dist/ to bucket
