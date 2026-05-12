@@ -505,8 +505,13 @@ jobs:
           echo "Frontend build complete."
 
           # 2. Create bucket if not exists
-          gsutil mb -l "${{ vars.GCP_REGION }}" "gs://${BUCKET_NAME}/" 2>/dev/null || true
-          echo "Bucket ready."
+          echo "Checking bucket gs://${BUCKET_NAME}/..."
+          if ! gsutil ls "gs://${BUCKET_NAME}/" >/dev/null 2>&1; then
+            echo "Creating bucket gs://${BUCKET_NAME}/ in ${{ vars.GCP_REGION }}..."
+            gsutil mb -l "${{ vars.GCP_REGION }}" -b on "gs://${BUCKET_NAME}/"
+          else
+            echo "Bucket already exists."
+          fi
 
           # 3. Upload dist/ to bucket
           gsutil -m rsync -r -d dist/ "gs://${BUCKET_NAME}/"
