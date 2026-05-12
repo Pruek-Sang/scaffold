@@ -569,7 +569,6 @@ export async function apiRequest<T>(
 
   const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    credentials: "include",
     headers,
     method: options.method ?? "GET",
     signal: options.signal,
@@ -598,7 +597,6 @@ async function apiBlobRequest(
   }
 
   const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
-    credentials: "include",
     headers,
     method: options.method ?? "GET",
     signal: options.signal,
