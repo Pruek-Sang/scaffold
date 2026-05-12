@@ -467,7 +467,7 @@ jobs:
             --set-env-vars="JWT_ALGORITHM=HS256" \
             --set-env-vars="DATABASE_SSL=true" \
             --set-env-vars="DEBUG=false" \
-            --set-env-vars="CORS_ORIGINS=${CORS_ORIGIN}" \
+            --set-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}" \
             --quiet
 
           # Extract the deployed URL
