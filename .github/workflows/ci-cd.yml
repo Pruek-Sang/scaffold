@@ -520,19 +520,22 @@ jobs:
           IMAGE="${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
           echo "Image: ${IMAGE}"
           echo ""
+          echo "--- Configuring Docker for Artifact Registry ---"
+          gcloud auth configure-docker "${{ env.REGISTRY_HOST }}" --quiet
+          echo ""
           echo "--- Step 1: Test Python import ---"
           docker run --rm "${IMAGE}" python3 -c "
           import sys, traceback
           try:
               from main import app
-              print('IMPORT OK — app loaded successfully')
+              print('IMPORT OK')
           except Exception as exc:
               traceback.print_exc()
               sys.exit(1)
           " 2>&1 || true
           echo ""
-          echo "--- Step 2: Test uvicorn startup (5s timeout) ---"
-          timeout 5 docker run --rm -e PORT=8080 "${IMAGE}" 2>&1 || true
+          echo "--- Step 2: Test uvicorn startup (10s timeout) ---"
+          timeout 10 docker run --rm -e PORT=8080 -e PYTHONUNBUFFERED=1 "${IMAGE}" 2>&1 || true
           echo ""
           echo "=== Debug complete ==="
 
