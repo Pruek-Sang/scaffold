@@ -511,32 +511,30 @@ jobs:
           echo "Deployed gateway URL: ${URL}"
 
       # -----------------------------------------------------------------------
-      # Debug: capture Cloud Run revision logs if gateway deploy fails
+      # Debug: run gateway container locally to capture startup error
       # -----------------------------------------------------------------------
-      - name: Debug — fetch gateway Cloud Run logs on failure
+      - name: Debug — test gateway container startup locally
         if: failure() && steps.deploy-gateway.outcome == 'failure'
         run: |
-          echo "=== Fetching Cloud Run revision logs for diagnosis ==="
-          REVISION="${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
-          REGION="${{ vars.GCP_REGION }}"
-          gcloud logging read \
-            "resource.type=cloud_run_revision AND resource.labels.service_name=${REVISION}" \
-            --region="${REGION}" \
-            --limit=50 \
-            --format=json \
-            --project="${{ vars.GCP_PROJECT_ID }}" \
-            --freshness=5m \
-            2>/dev/null | python3 -c "
-          import sys, json
+          echo "=== Testing gateway container startup locally ==="
+          IMAGE="${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
+          echo "Image: ${IMAGE}"
+          echo ""
+          echo "--- Step 1: Test Python import ---"
+          docker run --rm "${IMAGE}" python3 -c "
+          import sys, traceback
           try:
-              entries = json.load(sys.stdin)
-              for e in entries[-30:]:
-                  ts = e.get('timestamp', '?')
-                  txt = e.get('textPayload', json.dumps(e.get('jsonPayload', '')))
-                  print(f'{ts}  {txt[:300]}')
+              from main import app
+              print('IMPORT OK — app loaded successfully')
           except Exception as exc:
-              print(f'Could not parse logs: {exc}')
-          " || echo "Could not fetch logs — continuing"
+              traceback.print_exc()
+              sys.exit(1)
+          " 2>&1 || true
+          echo ""
+          echo "--- Step 2: Test uvicorn startup (5s timeout) ---"
+          timeout 5 docker run --rm -e PORT=8080 "${IMAGE}" 2>&1 || true
+          echo ""
+          echo "=== Debug complete ==="
 
       # -----------------------------------------------------------------------
       # Deploy frontend to Cloud Run
