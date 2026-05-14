@@ -34,12 +34,16 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await expect(page.locator("body")).not.toBeEmpty({ timeout: 20_000 });
 
     // ===== Step 1: Register =====
-    // After root load, RequireAuth redirects to /login (no session).
-    // Wait for the login page to render, then click "สร้างบัญชี" to navigate
-    // to /register via React Router client-side (avoids GCS 404 full page reload).
+    // After root load, RequireAuth calls refreshSession (no session → 401).
+    // With retry:false this resolves quickly; wait for the loading spinner
+    // (data-testid="full-page-status") to disappear, then the login page appears.
+    await expect(
+      page.getByTestId("full-page-status"),
+    ).not.toBeVisible({ timeout: 15_000 });
+
     await expect(
       page.getByRole("heading", { name: "เข้าสู่ระบบ workspace" }),
-    ).toBeVisible({ timeout: 20_000 });
+    ).toBeVisible({ timeout: 10_000 });
 
     await page.getByText("สร้างบัญชี").click();
 
