@@ -35,32 +35,33 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     // ===== Step 1: Register =====
     // After root load, RequireAuth calls refreshSession (no session → 401).
-    // With retry:false this resolves quickly; wait for the loading spinner
-    // (data-testid="full-page-status") to disappear, then the login page appears.
-    await expect(
-      page.getByTestId("full-page-status"),
-    ).not.toBeVisible({ timeout: 15_000 });
+    // With retry:false the redirect to /login is fast.  Wait for the URL
+    // to change (React Router Navigate), then navigate to /register.
+    await page.waitForURL(
+      (url) => url.pathname === "/login",
+      { timeout: 20_000 },
+    );
 
-    await expect(
-      page.getByRole("heading", { name: "เข้าสู่ระบบ workspace" }),
-    ).toBeVisible({ timeout: 10_000 });
+    // Click the "สร้างบัญชี" link (client-side React Router navigation)
+    await page.getByRole("link", { name: /สร้างบัญชี/ }).click();
+    await page.waitForURL(
+      (url) => url.pathname === "/register",
+      { timeout: 10_000 },
+    );
 
-    await page.getByText("สร้างบัญชี").click();
+    // Fill the registration form using stable HTML attributes
+    await page.locator('input[autocomplete="name"]').fill(`E2E Live ${timestamp}`);
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
 
-    await expect(
-      page.getByRole("heading", { name: "สร้างบัญชี workspace" }),
-    ).toBeVisible({ timeout: 15_000 });
+    // Submit registration
+    await page.locator('button[type="submit"]').click();
 
-    const displayName = `E2E Live ${timestamp}`;
-
-    await page.getByLabel("ชื่อที่แสดง").fill(displayName);
-    await page.getByLabel("อีเมล").fill(authEmail);
-    await page.getByLabel("รหัสผ่าน").fill(authPassword);
-
-    await page.getByRole("button", { name: "สร้างบัญชีและเข้าใช้งาน" }).click();
-
-    // Wait for redirect to dashboard
-    await expect(page.getByLabel("SCAFFOLD")).toBeVisible({ timeout: 20_000 });
+    // Wait for redirect to dashboard (authenticated workspace)
+    await page.waitForURL(
+      (url) => url.pathname === "/",
+      { timeout: 20_000 },
+    );
     await expect(page.getByText("E2E Live").first()).toBeVisible();
 
     // ===== Step 2: Brief Mode =====
