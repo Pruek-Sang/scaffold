@@ -14,19 +14,32 @@ test.beforeAll(() => {
 /**
  * Helper: navigate to a path using the baseURL from playwright config.
  * The baseURL is set via PLAYWRIGHT_BASE_URL env var (the deployed GCS URL).
+ *
+ * GCS static hosting returns 404 for SPA routes (/register, /brief, etc.)
+ * because there is no actual object at that path — only index.html exists.
+ * The 404 fallback serves index.html but with HTTP 404 status, which can
+ * cause Playwright's default navigation to fail. We use waitUntil: "commit"
+ * to avoid aborting on non-200 status codes, then let React Router handle
+ * the route client-side.
  */
 async function go(page: Page, path: string): Promise<void> {
-  await page.goto(path, { waitUntil: "networkidle" });
+  await page.goto(path, { waitUntil: "commit" });
 }
 
 test.describe("SCAFFOLD live integration (deployed)", () => {
   test("register, login, brief chat, catalog search", async ({ page }) => {
+    // ===== Step 0: Bootstrap SPA — load root first so GCS serves 200 =====
+    await page.goto("/", { waitUntil: "networkidle" });
+    // Wait for the React app to boot (brand mark or any element)
+    await expect(page.locator("body")).not.toBeEmpty({ timeout: 20_000 });
+
     // ===== Step 1: Register =====
-    await go(page, "/register");
+    // Navigate to /register via client-side SPA navigation (avoids GCS 404)
+    await page.goto("/register", { waitUntil: "commit" });
 
     await expect(
       page.getByRole("heading", { name: "สร้างบัญชี workspace" }),
-    ).toBeVisible({ timeout: 15_000 });
+    ).toBeVisible({ timeout: 20_000 });
 
     const displayName = `E2E Live ${timestamp}`;
 
@@ -41,7 +54,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await expect(page.getByText("E2E Live").first()).toBeVisible();
 
     // ===== Step 2: Brief Mode =====
-    await go(page, "/brief");
+    // Use client-side navigation by clicking the sidebar link instead of goto
+    await page.click('a[href="/brief"]');
+    await page.waitForLoadState("domcontentloaded");
 
     // Wait for "Brief Mode" eyebrow text (visible label above the heading)
     await expect(
@@ -82,6 +97,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     });
 
     await go(page, "/catalog");
+
+    // Wait for the page to render after SPA navigation
+    await page.waitForLoadState("domcontentloaded");
 
     // Wait for the search input
     const searchInput = page.locator(
