@@ -35,7 +35,7 @@ async def test_brief_endpoint_returns_no_nulls() -> None:
     """
     async with httpx.AsyncClient(base_url=URL, timeout=30) as client:
         # --- Step 1: Register a test user ---
-        test_email = f"ci-smoke-{uuid.uuid4().hex[:8]}@scaffold.test"
+        test_email = f"ci-smoke-{uuid.uuid4().hex[:8]}@scaffold-ci.example.com"
         test_password = "SmokeTest!2026"
         reg_resp = await client.post(
             "/api/v1/auth/register",
