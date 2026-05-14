@@ -28,7 +28,7 @@ async def test_health_endpoint_ok() -> None:
 
 @pytest.mark.asyncio
 async def test_brief_endpoint_returns_no_nulls() -> None:
-    """POST /api/v1/brief/turn against live API must return complete response.
+    """POST /api/v1/brief/projects/{project_id}/turns against live API must return complete response.
 
     Register a throw-away user, login, create a project, then submit a brief
     turn and verify the response mapping has zero null values.
@@ -39,7 +39,7 @@ async def test_brief_endpoint_returns_no_nulls() -> None:
         test_password = "SmokeTest!2026"
         reg_resp = await client.post(
             "/api/v1/auth/register",
-            json={"email": test_email, "password": test_password, "full_name": "CI Smoke"},
+            json={"email": test_email, "password": test_password, "display_name": "CI Smoke"},
         )
         assert reg_resp.status_code in (200, 201), (
             f"Registration failed: {reg_resp.status_code} {reg_resp.text[:300]}"
@@ -57,7 +57,10 @@ async def test_brief_endpoint_returns_no_nulls() -> None:
         headers = {"Authorization": f"Bearer {token}"}
 
         # --- Step 3: Create project ---
+        reg_data = reg_resp.json()
+        owner_id = reg_data["id"]
         proj_payload = {
+            "owner_id": owner_id,
             "name": f"Post-Deploy Smoke {uuid.uuid4().hex[:8]}",
             "code": f"PD-{uuid.uuid4().hex[:6].upper()}",
         }
@@ -76,7 +79,7 @@ async def test_brief_endpoint_returns_no_nulls() -> None:
             },
         }
         turn_resp = await client.post(
-            f"/api/v1/projects/{project_id}/brief/turn",
+            f"/api/v1/brief/projects/{project_id}/turns",
             json=brief_payload,
             headers=headers,
         )
