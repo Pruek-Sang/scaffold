@@ -585,6 +585,7 @@ function RequireAuth() {
     enabled: !accessToken,
     queryFn: refreshSession,
     queryKey: ["auth", "refresh"],
+    retry: false,
   });
   const meQuery = useQuery({
     enabled: Boolean(accessToken),
@@ -729,7 +730,7 @@ function WorkspaceShell() {
 
 function FullPageStatus({ label }: { label: string }) {
   return (
-    <div className="auth-shell">
+    <div className="auth-shell" data-testid="full-page-status">
       <div className="auth-card auth-card-compact">
         <div className="brand-mark">SC</div>
         <p className="eyebrow">SCAFFOLD</p>
