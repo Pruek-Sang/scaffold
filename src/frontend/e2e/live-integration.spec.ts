@@ -34,12 +34,18 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await expect(page.locator("body")).not.toBeEmpty({ timeout: 20_000 });
 
     // ===== Step 1: Register =====
-    // Navigate to /register via client-side SPA navigation (avoids GCS 404)
-    await page.goto("/register", { waitUntil: "commit" });
+    // After root load, RequireAuth redirects to /login (no session).
+    // Wait for the login page to render, then click "สร้างบัญชี" to navigate
+    // to /register via React Router client-side (avoids GCS 404 full page reload).
+    await expect(
+      page.getByRole("heading", { name: "เข้าสู่ระบบ workspace" }),
+    ).toBeVisible({ timeout: 20_000 });
+
+    await page.getByText("สร้างบัญชี").click();
 
     await expect(
       page.getByRole("heading", { name: "สร้างบัญชี workspace" }),
-    ).toBeVisible({ timeout: 20_000 });
+    ).toBeVisible({ timeout: 15_000 });
 
     const displayName = `E2E Live ${timestamp}`;
 
