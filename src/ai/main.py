@@ -24,7 +24,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
 
 
 @asynccontextmanager
@@ -78,8 +77,8 @@ def create_application() -> FastAPI:
     # === CORS (same origins as gateway) ===
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
-        allow_credentials=True,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
         allow_headers=["*"],
     )
@@ -97,12 +96,12 @@ def create_application() -> FastAPI:
     # === Health check (liveness probe — Cloud Run) ===
     @app.get("/health", tags=["System"])
     async def health_liveness() -> dict:
-        """Lightweight liveness probe — verifies process is alive and DB is reachable."""
-        from app.core.database import get_engine
-
-        engine = get_engine()
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
+        """Lightweight liveness probe — process alive check only.
+        
+        RAG is an internal service — liveness probe just needs to know
+        the process is alive. No DB query needed (avoids crash if DB
+        is temporarily unreachable during startup).
+        """
         return {"status": "alive"}
 
     return app
