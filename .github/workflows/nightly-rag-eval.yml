@@ -1,0 +1,87 @@
+# =============================================================================
+# RAG Golden Eval — biweekly regression against the live gateway API
+# =============================================================================
+# Runs every 1st and 15th of the month at 20:00 UTC (03:00 Bangkok time).
+# Also triggerable via workflow_dispatch for manual runs.
+#
+# What it does:
+#   1. Checks out the repo
+#   2. Sets up Python 3.12 with httpx + pytest + pyyaml
+#   3. Authenticates to GCP and discovers the gateway Cloud Run URL
+#   4. Runs the 20 golden test cases against the live API
+#
+# If a golden case fails, the workflow reports failure (non-zero exit) so
+# the team can investigate regressions in the RAG pipeline.
+# =============================================================================
+
+name: RAG Golden Eval
+
+on:
+  schedule:
+    # 1st and 15th of each month at 20:00 UTC = 03:00 Bangkok
+    - cron: '0 20 1,15 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GCP_PROJECT_ID: gen-lang-client-0658701327
+  GCP_REGION: asia-southeast1
+  GATEWAY_SERVICE: scaffold-gateway
+
+jobs:
+  golden-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install httpx pytest pytest-asyncio pyyaml
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Setup gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Discover gateway URL
+        id: gateway
+        run: |
+          URL=$(gcloud run services describe "${{ env.GATEWAY_SERVICE }}" \
+            --region="${{ env.GCP_REGION }}" \
+            --format="value(status.url)" \
+            --quiet)
+          if [ -z "$URL" ]; then
+            echo "::error::Failed to discover gateway URL — gcloud returned empty."
+            exit 1
+          fi
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "Gateway URL: ${URL}"
+
+      - name: Run golden eval
+        run: pytest src/ai/tests/test_golden_eval_runner.py -v --tb=short
+        env:
+          LIVE_API_URL: ${{ steps.gateway.outputs.url }}
+          PYTHONPATH: ${{ github.workspace }}
+          CI_USER_PREFIX: ci-golden
+
+      - name: Print summary
+        if: always()
+        run: |
+          echo "============================================"
+          echo "RAG Golden Eval Completed"
+          echo "============================================"
+          echo "Date:       $(date -u)"
+          echo "Gateway:    ${{ steps.gateway.outputs.url }}"
+          echo "Workflow:   ${{ github.run_id }}"
+          echo "============================================"
