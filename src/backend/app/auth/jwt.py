@@ -1,14 +1,19 @@
-"""JWT token management — RS256 asymmetric signing.
+"""JWT token management — supports HS256 (symmetric) and RS256 (asymmetric).
 
-Key management:
-  - Production: PEM files mounted at JWT_PRIVATE_KEY_PATH / JWT_PUBLIC_KEY_PATH.
-  - Development: ephemeral RSA key generated in-memory with a warning log.
-  - Fallback public key path for rotation: JWT_PUBLIC_KEY_PATH + ".old".
+Algorithm selection is driven by ``settings.JWT_ALGORITHM``:
+
+* **HS*** — symmetric signing using ``SECRET_KEY``.
+  No PEM files required. Suitable for single-service deployments.
+* **RS*** — asymmetric RSA signing using PEM file secrets.
+  Production requires ``JWT_PRIVATE_KEY_PATH`` / ``JWT_PUBLIC_KEY_PATH`` mounted.
+  Development falls back to an ephemeral in-memory RSA key.
+  Public-key rotation via ``JWT_PUBLIC_KEY_PATH + ".old"``.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -26,6 +31,7 @@ _private_key: Optional[bytes] = None
 _public_key: Optional[bytes] = None
 _public_key_old: Optional[bytes] = None
 _keys_loaded: bool = False
+_keys_lock = threading.Lock()
 
 
 def _generate_dev_keys() -> tuple[bytes, bytes]:
@@ -67,35 +73,94 @@ def _load_pem_key(path: str) -> Optional[bytes]:
 
 
 def _load_keys() -> None:
-    """Lazy-load (or generate) the RSA keypair.
+    """Lazy-load cryptographic keys based on ``JWT_ALGORITHM``.
 
-    Idempotent — keys are loaded once and cached module-wide.
+    * **HS*** (symmetric): derive key material from ``SECRET_KEY``.
+    * **RS*** (asymmetric): load RSA PEM files (or generate ephemeral ones in dev).
+
+    Idempotent — keys are cached module-wide after the first call.
     """
     global _private_key, _public_key, _public_key_old, _keys_loaded
     if _keys_loaded:
         return
 
-    private = _load_pem_key(settings.JWT_PRIVATE_KEY_PATH)
-    public = _load_pem_key(settings.JWT_PUBLIC_KEY_PATH)
+    with _keys_lock:
+        # Double-checked locking: re-check after acquiring the lock
+        if _keys_loaded:
+            return
+        algorithm = settings.JWT_ALGORITHM.upper()
 
-    if private is None or public is None:
-        if settings.ENVIRONMENT.lower() in ("production", "staging"):
+        # ── Symmetric (HS256, HS384, HS512) ──────────────────────────────
+        if algorithm.startswith("HS"):
+            _validate_secret_key_for_hs()
+            secret_bytes = settings.SECRET_KEY.encode("utf-8")
+            _private_key = secret_bytes
+            _public_key = secret_bytes
+            _public_key_old = None  # no rotation support for symmetric keys
+            _keys_loaded = True
+
+            if settings.ENVIRONMENT.lower() in ("production", "staging"):
+                logger.warning(
+                    "JWT: using HS algorithm (%s) in %s. "
+                    "This is acceptable, but consider migrating to RS256 "
+                    "for stronger key separation in multi-service deployments.",
+                    settings.JWT_ALGORITHM,
+                    settings.ENVIRONMENT,
+                )
+            return
+
+        # ── Reject unsupported algorithms ────────────────────────────────
+        if not algorithm.startswith("RS"):
             raise RuntimeError(
-                f"JWT key files not found at {settings.JWT_PRIVATE_KEY_PATH} / "
-                f"{settings.JWT_PUBLIC_KEY_PATH}. Production requires mounted secrets."
+                f"JWT: unsupported algorithm '{settings.JWT_ALGORITHM}'. "
+                "Only HS* (symmetric) and RS* (asymmetric) families are supported."
             )
-        logger.warning(
-            "JWT key files not found at %s / %s. "
-            "Using ephemeral RSA key — NOT suitable for production.",
-            settings.JWT_PRIVATE_KEY_PATH,
-            settings.JWT_PUBLIC_KEY_PATH,
-        )
-        private, public = _generate_dev_keys()
 
-    _private_key = private
-    _public_key = public
-    _public_key_old = _load_pem_key(settings.JWT_PUBLIC_KEY_PATH + ".old")
-    _keys_loaded = True
+        # ── Asymmetric (RS256, RS384, RS512) ─────────────────────────────
+        private = _load_pem_key(settings.JWT_PRIVATE_KEY_PATH)
+        public = _load_pem_key(settings.JWT_PUBLIC_KEY_PATH)
+
+        if private is None or public is None:
+            if settings.ENVIRONMENT.lower() in ("production", "staging"):
+                raise RuntimeError(
+                    f"JWT key files not found at {settings.JWT_PRIVATE_KEY_PATH} / "
+                    f"{settings.JWT_PUBLIC_KEY_PATH}. Production requires mounted secrets."
+                )
+            logger.warning(
+                "JWT key files not found at %s / %s. "
+                "Using ephemeral RSA key — NOT suitable for production.",
+                settings.JWT_PRIVATE_KEY_PATH,
+                settings.JWT_PUBLIC_KEY_PATH,
+            )
+            private, public = _generate_dev_keys()
+
+        _private_key = private
+        _public_key = public
+        _public_key_old = _load_pem_key(settings.JWT_PUBLIC_KEY_PATH + ".old")
+        _keys_loaded = True
+
+
+def _validate_secret_key_for_hs() -> None:
+    """Validate that ``SECRET_KEY`` is strong enough for HS algorithms.
+
+    Raises:
+        RuntimeError: if ``SECRET_KEY`` is the default placeholder.
+        RuntimeError: if ``SECRET_KEY`` is fewer than 16 characters in
+                      production/staging environments.
+
+    """
+    if settings.SECRET_KEY.strip() == "change-me-in-production":
+        raise RuntimeError(
+            "JWT: SECRET_KEY is still the default placeholder "
+            "'change-me-in-production'. Set a strong, unique secret "
+            "in production environment."
+        )
+    env = settings.ENVIRONMENT.lower()
+    if env in ("production", "staging") and len(settings.SECRET_KEY.strip()) < 16:
+        raise RuntimeError(
+            f"JWT: SECRET_KEY is too short ({len(settings.SECRET_KEY)} chars). "
+            "HS algorithms require at least 16 characters in production/staging."
+        )
 
 
 def create_access_token(
@@ -104,7 +169,7 @@ def create_access_token(
     *,
     expires_in_minutes: Optional[int] = None,
 ) -> str:
-    """Create an RS256-signed JWT access token.
+    """Create a JWT access token signed with the configured algorithm.
 
     Args:
         user_id: The subject (user UUID as string).
@@ -142,9 +207,12 @@ def create_access_token(
 
 
 def decode_access_token(token: str) -> Optional[dict]:
-    """Decode and verify an RS256 JWT access token.
+    """Decode and verify a JWT access token.
 
-    Attempts primary public key first, falls back to old rotation key.
+    For RS algorithms the primary public key is tried first, falling back
+    to the old rotation key (``JWT_PUBLIC_KEY_PATH + ".old"``).
+
+    For HS algorithms the same symmetric key is used for verification.
 
     Args:
         token: Encoded JWT string.
