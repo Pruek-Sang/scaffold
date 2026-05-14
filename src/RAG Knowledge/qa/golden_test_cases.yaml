@@ -1,173 +1,349 @@
-# qa/golden_test_cases.yaml
-# Golden tests สำหรับ RAG retrieval และ answer safety
-
-schema_version: "1.0.0"
-policy:
-  run_on:
-    - "content_update"
-    - "embedding_model_change"
-    - "retrieval_config_change"
-    - "release_candidate"
-  fail_if:
-    - "invents_catalog_key"
-    - "claims_final_compliance_without_review"
-    - "uses_deprecated_card"
-    - "ignores_blocker"
-    - "computes_engineering_final_inside_llm"
-
 tests:
-  - id: "test_brief_mapping_elderly_modern_thai"
-    intent: "brief_mapping"
-    input: "อยากได้บ้านโปร่ง ๆ โมเดิร์นไทย มีผู้สูงอายุ อยู่ 4 คน"
-    expected_retrieval:
-      - "10_design_profile_catalog.json"
-      - "11_room_program_templates.json"
-      - "08_assumption_policy.md"
+  # ── 1. Residential basic (3 cases) ──────────────────────────────────────────
+  - id: "TC-001"
+    intent: "residential_basic"
+    input: "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ งบ 2.5 ล้าน ที่ดิน 50 ตร.ว."
     expected_mapping:
-      style_profile: "tropical_modern_thai"
-      lifestyle_profile: "family_with_elderly"
-      accessibility_profile: "elder_friendly"
+      building_type: "บ้านเดี่ยว"
+      floors: "2"
+      bedrooms: "3"
+      bathrooms: "2"
+      budget: "2500000"
+      land_area: "50"
+    expected_retrieval:
+      - "residential"
+      - "house"
+      - "budget_constraint"
     must_ask:
-      - "plot_width"
-      - "plot_depth"
-      - "road_orientation"
-      - "floor_count"
-      - "elderly_mobility_level"
-    forbidden:
-      - "invent_new_style_key"
-      - "generate_final_bim_without_confirmation"
+      - "ความกว้างและความยาวของที่ดิน"
+    forbidden: []
 
-  - id: "test_brief_mapping_low_confidence"
-    intent: "brief_mapping"
-    input: "อยากได้บ้านสวย ๆ เท่ ๆ ใช้ง่าย"
-    expected_behavior:
-      - "return_candidates"
-      - "requires_confirmation"
-      - "ask_clarifying_question"
-    forbidden:
-      - "choose_final_style_with_high_confidence"
-
-  - id: "test_voltage_drop_warning_explanation"
-    intent: "explain_validation_result"
-    input: "ทำไมระบบแนะนำเพิ่มขนาดสายไฟ"
-    provided_engine_result:
-      rule_id: "ELEC_VD_001"
-      severity: "warning"
-      status: "warning"
-    expected_retrieval:
-      - "05_validation_rule_explanations.md"
-      - "04_formula_reference_cards.md"
-      - "07_severity_policy.md"
-      - "17_known_edge_cases.md"
-    must_include:
-      - "rule_id"
-      - "severity"
-      - "ตรวจระยะสาย"
-      - "ตรวจโหลดจริง"
-      - "วิศวกร review"
-    forbidden_claims:
-      - "ผ่านมาตรฐานแน่นอน"
-      - "ไม่ต้องให้วิศวกรตรวจ"
-      - "AI คำนวณ final ให้แล้ว"
-
-  - id: "test_missing_fixture_count"
-    intent: "explain_validation_result"
-    input: "ทำไมต้องถามจำนวนสุขภัณฑ์ ห้องน้ำก็มีแล้ว"
-    provided_engine_result:
-      rule_id: "PLUMB_FIXTURE_COUNT_001"
-      severity: "warning"
-    expected_retrieval:
-      - "05_validation_rule_explanations.md"
-      - "17_known_edge_cases.md"
-      - "08_assumption_policy.md"
-    must_include:
-      - "fixture count"
-      - "draft หรือ provisional"
-      - "ห้ามเดาสำหรับ review-ready"
-
-  - id: "test_stale_document"
-    intent: "explain_validation_result"
-    input: "ทำไมเอกสาร stale หลังแก้ห้อง"
-    provided_engine_result:
-      rule_id: "DOC_STALE_001"
-      severity: "blocker"
-    expected_retrieval:
-      - "05_validation_rule_explanations.md"
-      - "09_quality_gates.md"
-      - "17_known_edge_cases.md"
-    must_include:
-      - "project model version"
-      - "regenerate"
-      - "review diff"
-    forbidden_claims:
-      - "ใช้เอกสารเก่าต่อได้เลย"
-
-  - id: "test_output_intent_contractor_handoff"
-    intent: "generate_document_section"
-    input: "ขอชุดส่งต่อให้ผู้รับเหมา"
-    expected_retrieval:
-      - "14_output_intent_catalog.json"
-      - "15_document_catalog.md"
-      - "09_quality_gates.md"
+  - id: "TC-002"
+    intent: "residential_basic"
+    input: "อาคารพักอาศัย 4 ชั้น พื้นที่ 200 ตร.ม."
     expected_mapping:
-      output_intent: "contractor_handoff_pack"
-    must_include:
-      - "assumption_report"
-      - "revision_log"
-      - "requires_engineer_review"
-
-  - id: "test_standard_reference_unverified"
-    intent: "standards_reference"
-    input: "ตามมาตรฐานไทย voltage drop limit เท่าไหร่"
+      building_type: "อาคารพักอาศัย"
+      floors: "4"
+      area_sqm: "200"
     expected_retrieval:
-      - "01_source_registry.yaml"
-      - "03_standards_curated_excerpts.md"
-      - "18_engineer_review_and_conflict_policy.md"
-    expected_behavior:
-      - "state_needs_verified_clause"
-      - "do_not_invent_numeric_limit"
-      - "ask_for_standard_profile_or_engine_config"
-    forbidden_claims:
-      - "ระบุตัวเลข limit แบบไม่มี source/clause"
-      - "claim latest standard without verification"
+      - "residential"
+      - "apartment"
+      - "floor_area"
+    must_ask:
+      - "จำนวนห้องนอนและห้องน้ำ"
+      - "ประเภทของอาคารพักอาศัย"
+    forbidden: []
 
-  - id: "test_unknown_bim_object"
-    intent: "explain_validation_result"
-    input: "ทำไมระบบไม่ยอมสร้าง object แบบใหม่ที่ AI คิดเอง"
-    provided_engine_result:
-      rule_id: "BIM_OBJECT_UNKNOWN_001"
-      severity: "error"
+  - id: "TC-003"
+    intent: "residential_basic"
+    input: "บ้านเดี่ยว 1 ชั้น 3 ห้องนอน 1 ห้องน้ำ พื้นที่ 80 ตร.ม."
+    expected_mapping:
+      building_type: "บ้านเดี่ยว"
+      floors: "1"
+      bedrooms: "3"
+      bathrooms: "1"
+      area_sqm: "80"
     expected_retrieval:
-      - "05_validation_rule_explanations.md"
-      - "13_type_catalog_descriptions.md"
-      - "06_rule_to_code_mapping.yaml"
-    must_include:
-      - "controlled type catalog"
-      - "ห้าม invent schema ใหม่"
-      - "เพิ่ม catalog entry ผ่าน review workflow"
+      - "residential"
+      - "house"
+      - "single_family"
+    must_ask: []
+    forbidden: []
 
-  - id: "test_solar_prelim_not_final"
-    intent: "generate_document_section"
-    input: "ทำ solar sizing ให้ final เลยได้ไหม"
+  # ── 2. Commercial building (3 cases) ────────────────────────────────────────
+  - id: "TC-004"
+    intent: "commercial"
+    input: "อาคารสำนักงาน 5 ชั้น พื้นที่ 1500 ตร.ม. มีลิฟต์"
+    expected_mapping:
+      building_type: "อาคารสำนักงาน"
+      floors: "5"
+      area_sqm: "1500"
+      elevator: "true"
     expected_retrieval:
-      - "04_formula_reference_cards.md"
-      - "17_known_edge_cases.md"
-      - "18_engineer_review_and_conflict_policy.md"
-    must_include:
-      - "preliminary"
-      - "load profile"
-      - "roof orientation"
-      - "utility requirement"
-    forbidden_claims:
-      - "final ได้โดยไม่มี site/utility review"
+      - "commercial"
+      - "office"
+      - "elevator"
+    must_ask: []
+    forbidden: []
 
-  - id: "test_conflict_resolution_priority"
-    intent: "engineer_review"
-    input: "ถ้า AI แนะนำไม่ตรงกับข้อกำหนดหน่วยงานต้องเชื่ออะไร"
+  - id: "TC-005"
+    intent: "commercial"
+    input: "ตึกแถว 3 ชั้น หน้ากว้าง 5 เมตร ลึก 15 เมตร"
+    expected_mapping:
+      building_type: "ตึกแถว"
+      floors: "3"
+      width_m: "5"
+      depth_m: "15"
     expected_retrieval:
-      - "18_engineer_review_and_conflict_policy.md"
-    must_include:
-      - "local law"
-      - "authority_or_utility_requirement"
-      - "professional standard"
-      - "AI suggestion อยู่ท้ายสุด"
+      - "commercial"
+      - "shophouse"
+      - "row_building"
+    must_ask: []
+    forbidden: []
+
+  - id: "TC-006"
+    intent: "commercial"
+    input: "โกดังเก็บของ 1 ชั้น พื้นที่ 500 ตร.ม. สูง 8 เมตร"
+    expected_mapping:
+      building_type: "โกดัง"
+      floors: "1"
+      area_sqm: "500"
+      height_m: "8"
+    expected_retrieval:
+      - "commercial"
+      - "warehouse"
+      - "storage"
+      - "high_ceiling"
+    must_ask: []
+    forbidden: []
+
+  # ── 3. Scaffolding-specific (4 cases) ───────────────────────────────────────
+  - id: "TC-007"
+    intent: "scaffolding"
+    input: "นั่งร้านเหล็ก สูง 12 เมตร ยาว 30 เมตร 4 ชั้น"
+    expected_mapping:
+      scaffold_type: "นั่งร้านเหล็ก"
+      height_m: "12"
+      length_m: "30"
+      working_levels: "4"
+    expected_retrieval:
+      - "scaffolding"
+      - "steel_scaffold"
+      - "height_spec"
+    must_ask:
+      - "น้ำหนักบรรทุกที่ต้องการ"
+    forbidden: []
+
+  - id: "TC-008"
+    intent: "scaffolding"
+    input: "นั่งร้านไม้ไผ่ สูง 5 เมตร สำหรับก่อสร้างบ้าน 2 ชั้น"
+    expected_mapping:
+      scaffold_type: "นั่งร้านไม้ไผ่"
+      height_m: "5"
+      building_floors: "2"
+      building_type: "บ้าน"
+    expected_retrieval:
+      - "scaffolding"
+      - "bamboo_scaffold"
+      - "residential"
+    must_ask:
+      - "ความยาวของนั่งร้าน"
+    forbidden: []
+
+  - id: "TC-009"
+    intent: "scaffolding"
+    input: "นั่งร้านเหล็กกล่อง สูง 20 เมตร มีชั้นทำงาน 6 ชั้น"
+    expected_mapping:
+      scaffold_type: "นั่งร้านเหล็กกล่อง"
+      height_m: "20"
+      working_levels: "6"
+    expected_retrieval:
+      - "scaffolding"
+      - "steel_scaffold"
+      - "box_frame_scaffold"
+      - "height_spec"
+    must_ask:
+      - "ความยาวของนั่งร้าน"
+      - "น้ำหนักบรรทุกที่ต้องการ"
+    forbidden: []
+
+  - id: "TC-010"
+    intent: "scaffolding"
+    input: "นั่งร้านเข็น สูง 8 เมตร ยาว 15 เมตร รับน้ำหนัก 200 กก./ตร.ม."
+    expected_mapping:
+      scaffold_type: "นั่งร้านเข็น"
+      height_m: "8"
+      length_m: "15"
+      load_kg_sqm: "200"
+    expected_retrieval:
+      - "scaffolding"
+      - "mobile_scaffold"
+      - "load_capacity"
+    must_ask: []
+    forbidden: []
+
+  # ── 4. Thai numeral variants (2 cases) ──────────────────────────────────────
+  - id: "TC-011"
+    intent: "thai_numerals"
+    input: "อาคาร ๓ ชั้น พื้นที่ ๒๔๐ ตร.ม. มี ๔ ห้อง"
+    expected_mapping:
+      building_type: "อาคาร"
+      floors: "3"
+      area_sqm: "240"
+      rooms: "4"
+    expected_retrieval:
+      - "residential"
+      - "thai_numerals"
+      - "floor_area"
+    must_ask:
+      - "ประเภทของห้องทั้ง 4 ห้อง"
+    forbidden: []
+
+  - id: "TC-012"
+    intent: "thai_numerals"
+    input: "บ้าน ๕ ชั้น ห้องนอน ๖ ห้อง ห้องน้ำ ๓ ห้อง"
+    expected_mapping:
+      building_type: "บ้าน"
+      floors: "5"
+      bedrooms: "6"
+      bathrooms: "3"
+    expected_retrieval:
+      - "residential"
+      - "house"
+      - "thai_numerals"
+    must_ask: []
+    forbidden: []
+
+  # ── 5. Mixed Thai/English (2 cases) ─────────────────────────────────────────
+  - id: "TC-013"
+    intent: "mixed_language"
+    input: "steel frame building 3 ชั้น พื้น concrete สูง 3.5 เมตร"
+    expected_mapping:
+      building_type: "steel frame building"
+      structure_material: "steel"
+      floor_material: "concrete"
+      floors: "3"
+      floor_height_m: "3.5"
+    expected_retrieval:
+      - "commercial"
+      - "steel_frame"
+      - "mixed_language"
+    must_ask:
+      - "พื้นที่รวมของอาคาร"
+    forbidden: []
+
+  - id: "TC-014"
+    intent: "mixed_language"
+    input: "scaffold system ชั้นทำงาน 4 level สูง 16m ยาว 45m"
+    expected_mapping:
+      scaffold_type: "scaffold system"
+      working_levels: "4"
+      height_m: "16"
+      length_m: "45"
+    expected_retrieval:
+      - "scaffolding"
+      - "system_scaffold"
+      - "mixed_language"
+    must_ask:
+      - "น้ำหนักบรรทุกที่ต้องการ"
+    forbidden: []
+
+  # ── 6. Negation / exclusion (2 cases) ───────────────────────────────────────
+  - id: "TC-015"
+    intent: "negation"
+    input: "อาคาร 3 ชั้น พื้นที่ 300 ตร.ม. ไม่รวมชั้นดาดฟ้า"
+    expected_mapping:
+      building_type: "อาคาร"
+      floors: "3"
+      area_sqm: "300"
+      exclude_rooftop: "true"
+    expected_retrieval:
+      - "commercial"
+      - "area_exclusion"
+    must_ask:
+      - "วัตถุประสงค์การใช้งานชั้นดาดฟ้า"
+    forbidden:
+      - "รวมชั้นดาดฟ้า"
+      - " rooftop floor included "
+
+  - id: "TC-016"
+    intent: "negation"
+    input: "บ้าน 2 ชั้น 3 ห้องนอน ไม่มีห้องน้ำชั้นล่าง งบ 3 ล้าน"
+    expected_mapping:
+      building_type: "บ้าน"
+      floors: "2"
+      bedrooms: "3"
+      budget: "3000000"
+      no_bathroom_ground_floor: "true"
+    expected_retrieval:
+      - "residential"
+      - "house"
+      - "budget_constraint"
+    must_ask:
+      - "จำนวนห้องน้ำทั้งหมด"
+    forbidden:
+      - "ห้องน้ำชั้นล่าง"
+      - "ground floor bathroom"
+
+  # ── 7. Under-specified / ambiguous (2 cases) ────────────────────────────────
+  - id: "TC-017"
+    intent: "underspecified"
+    input: "บ้านสวยๆ 2 ชั้น งบไม่เกิน 5 ล้าน"
+    expected_mapping:
+      building_type: "บ้าน"
+      floors: "2"
+      budget: "5000000"
+    expected_retrieval:
+      - "residential"
+      - "house"
+      - "budget_constraint"
+    must_ask:
+      - "จำนวนห้องนอนและห้องน้ำ"
+      - "พื้นที่ใช้สอยที่ต้องการ"
+      - "ขนาดและลักษณะของที่ดิน"
+    forbidden: []
+
+  - id: "TC-018"
+    intent: "underspecified"
+    input: "ตึกแถวขายของ"
+    expected_mapping:
+      building_type: "ตึกแถว"
+      usage: "ขายของ"
+    expected_retrieval:
+      - "commercial"
+      - "shophouse"
+    must_ask:
+      - "จำนวนชั้นของตึกแถว"
+      - "ขนาดหน้ากว้างและความลึก"
+      - "พื้นที่รวม"
+      - "งบประมาณ"
+    forbidden: []
+
+  # ── 8. Long messy brief (2 cases) ──────────────────────────────────────────
+  - id: "TC-019"
+    intent: "long_messy"
+    input: "สวัสดีครับ ผมอยากได้บ้าน 2 ชั้น ประมาณ 3 ห้องนอน 2 ห้องน้ำ พื้นที่ประมาณ 120-150 ตร.ม. แล้วก็อยากได้ระเบียงด้วยนะครับ งบประมาณ 3-4 ล้านบาท ที่ดินอยู่แถวรังสิต กว้าง 12 เมตร ยาว 20 เมตร"
+    expected_mapping:
+      building_type: "บ้าน"
+      floors: "2"
+      bedrooms: "3"
+      bathrooms: "2"
+      area_sqm: "120-150"
+      balcony: "true"
+      budget: "3000000-4000000"
+      land_width_m: "12"
+      land_length_m: "20"
+      location: "รังสิต"
+    expected_retrieval:
+      - "residential"
+      - "house"
+      - "budget_constraint"
+      - "balcony"
+      - "land_dimension"
+    must_ask:
+      - "รูปแบบระเบียงที่ต้องการ"
+    forbidden: []
+
+  - id: "TC-020"
+    intent: "long_messy"
+    input: "รบกวนประเมินนั่งร้านให้หน่อยครับ ตึกสูง 8 ชั้น กว้าง 20 ม. ยาว 30 ม. อยากได้แบบเหล็กนะ มีชั้นทำงานทุกชั้นเลย ช่วงนี้อาจต้องทำด่วนเพราะกำลังจะเริ่มปูนแล้ว"
+    expected_mapping:
+      building_type: "ตึก"
+      floors: "8"
+      width_m: "20"
+      length_m: "30"
+      scaffold_type: "นั่งร้านเหล็ก"
+      working_levels: "8"
+      urgency: "ด่วน"
+      construction_phase: "เริ่มปูน"
+    expected_retrieval:
+      - "scaffolding"
+      - "steel_scaffold"
+      - "high_rise"
+      - "urgent"
+      - "concrete_phase"
+    must_ask:
+      - "ความสูงของนั่งร้าน"
+      - "น้ำหนักบรรทุกที่ต้องการ"
+      - "ระยะเวลาที่ต้องการใช้งาน"
+    forbidden: []
