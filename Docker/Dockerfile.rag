@@ -24,9 +24,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # ---------------------------------------------------------------------------
 FROM base AS build
 
-COPY src/backend/requirements.txt .
+COPY src/ai/requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
+
+# Verify pythainlp works at build time and create data directory.
+# PYTHAINLP_DATA redirects the data path away from $HOME (prevents
+# crashes when HOME=/nonexistent or read-only filesystems).
+# Our thai_preprocess uses bundled dictionaries (tdict) — no corpus
+# download needed.  The word_tokenize() call is a smoke test that
+# confirms pythainlp can initialize and tokenize correctly.
+ENV PYTHAINLP_DATA=/opt/pythainlp-data
+RUN mkdir -p /opt/pythainlp-data && \
+    python -c "\
+from pythainlp.tokenize import word_tokenize; \
+result = word_tokenize('ทดสอบ'); \
+assert len(result) > 0, 'pythainlp tokenization failed — bundled dictionaries missing?'; \
+print(f'pythainlp OK: ทดสอบ → {result}')" && \
+    ls -la /opt/pythainlp-data/ && \
+    echo "pythainlp build verification complete"
 
 # ---------------------------------------------------------------------------
 # Stage 2: production (slim, no build tools)
@@ -44,6 +60,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=build /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=build /usr/local/bin/uvicorn /usr/local/bin/uvicorn
 
+# Copy pythainlp data directory from build stage (may contain auto-downloaded corpora)
+COPY --from=build /opt/pythainlp-data /opt/pythainlp-data
+
 # Copy application code:
 #   - src/backend/app/  →  /app/app/   (backend modules: config, database, routes)
 #   - src/ai/           →  /app/src/ai/ (AI/RAG modules: rag, brief_contract, embeddings)
@@ -52,15 +71,22 @@ COPY src/backend/app/ ./app/
 COPY src/ai/ ./src/ai/
 COPY src/ai/main.py ./main.py
 
-# Non-root user for security
+# Non-root user for security (home dir prevents pythainlp path crashes)
 RUN addgroup --system --gid 1001 app && \
-    adduser --system --uid 1001 --ingroup app app && \
-    chown -R app:app /app
+    adduser --system --uid 1001 --ingroup app --home /home/app --shell /bin/false app && \
+    mkdir -p /home/app && \
+    chown -R app:app /app /home/app /opt/pythainlp-data
 USER app
+
+# Ensure unbuffered Python output + correct HOME for NLP cache dirs
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/home/app \
+    PYTHAINLP_DATA=/opt/pythainlp-data
 
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
     CMD curl -f http://localhost:8080/health || exit 1
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "2"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
