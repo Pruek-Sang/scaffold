@@ -11,7 +11,6 @@ Envs:  LIVE_API_URL    (required — set in CI workflow)
 
 from __future__ import annotations
 
-import asyncio
 import os
 import re
 import uuid
