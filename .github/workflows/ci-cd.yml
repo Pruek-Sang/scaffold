@@ -632,7 +632,7 @@ jobs:
   post-deploy-smoke:
     needs: deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Setup Python 3.12
@@ -645,3 +645,27 @@ jobs:
         run: pytest scratch/test_post_deploy_brief.py -v
         env:
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
+
+      - name: API integration test (RAG + citations)
+        run: pytest scratch/test_post_deploy_integration.py -v
+        env:
+          LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
+
+      - name: Setup Node.js for live E2E
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: src/frontend/package-lock.json
+
+      - name: Install Playwright browsers
+        working-directory: src/frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Live E2E test against deployed frontend
+        working-directory: src/frontend
+        run: npx playwright test e2e/live-integration.spec.ts --project=chromium
+        env:
+          PLAYWRIGHT_BASE_URL: http://scaffold-frontend-${{ vars.GCP_PROJECT_ID }}.storage.googleapis.com
