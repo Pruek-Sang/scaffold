@@ -27,11 +27,16 @@ test.beforeAll(() => {
  *         → submit → dashboard → sidebar links → brief / catalog
  */
 test.describe("SCAFFOLD live integration (deployed)", () => {
-  test("register, login, brief chat, catalog search", async ({ page }) => {
+  // Live E2E runs against deployed Cloud Run + GCS — needs generous timeout
+  // to account for Cloud Run cold starts and CDN latency.
+  test("register, login, brief chat, catalog search", { timeout: 180_000 }, async ({ page }) => {
     // ===================================================================
     // Step 0: Bootstrap SPA — load root "/" (guaranteed 200 from GCS)
     // ===================================================================
-    await page.goto("/", { waitUntil: "networkidle" });
+    // Use waitUntil: "load" (not "networkidle") to avoid waiting for the
+    // React app's API call to /auth/refresh, which can take 10-30s on a
+    // Cloud Run cold start.  We wait for the auth form separately below.
+    await page.goto("/", { waitUntil: "load" });
 
     // Wait for the auth page to render.  RequireAuth calls refreshSession()
     // which fails (no cookie → 401) and redirects to /login via React Router.
