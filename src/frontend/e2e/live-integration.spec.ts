@@ -137,10 +137,11 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await page.locator('a[href="/catalog"]').first().waitFor({ state: 'visible', timeout: 5_000 });
     await page.locator('a[href="/catalog"]').first().click();
 
-    // Wait for the search input to appear
+    // Wait for the search input to appear (use .first() — sidebar renders
+    // duplicate elements, causing strict mode violation with 2+ matches)
     const searchInput = page.locator(
       "input[type='search'], input[placeholder*='ค้นหา']",
-    );
+    ).first();
     await expect(searchInput).toBeVisible({ timeout: 15_000 });
 
     // Type "ปูน" in the search
