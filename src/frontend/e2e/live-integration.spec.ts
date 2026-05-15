@@ -13,47 +13,53 @@ test.beforeAll(() => {
 /**
  * End-to-end live integration test for the deployed SCAFFOLD application.
  *
- * Navigation strategy:
+ * Navigation strategy (based on Claude Opus advisory):
  *   GCS static hosting does NOT serve index.html for SPA routes — it returns
- *   a raw XML 404 error page (NoSuchKey).  This means page.goto("/register"),
- *   page.goto("/brief"), etc. will load an XML error, NOT the React SPA.
+ *   a raw XML 404 error page (NoSuchKey).  Only root "/" returns 200 OK.
  *
- *   To avoid this, we ONLY load root "/" (which GCS always serves as 200 OK
- *   + index.html) and then use React Router's client-side navigation for ALL
- *   subsequent page transitions: clicking <Link> elements or sidebar
- *   <NavLink> components.
+ *   We load root "/" once with waitUntil: "domcontentloaded" (NOT
+ *   "networkidle" which waits for the React app's API calls to Cloud Run,
+ *   causing cold-start timeouts).  Then we wait for user-visible state
+ *   (the auth form) using web-first assertions.  All subsequent navigation
+ *   uses React Router client-side links (Link / NavLink clicks).
  *
  *   Flow: root "/" → RequireAuth → /login → click "สร้างบัญชี" → /register
- *         → submit → dashboard → sidebar links → brief / catalog
+ *         → submit → dashboard → sidebar NavLinks → brief / catalog
  */
 test.describe("SCAFFOLD live integration (deployed)", () => {
-  // Live E2E runs against deployed Cloud Run + GCS — needs generous timeout
-  // to account for Cloud Run cold starts and CDN latency.
-  test("register, login, brief chat, catalog search", { timeout: 180_000 }, async ({ page }) => {
+  test("register, login, brief chat, catalog search", async ({ page }) => {
     // ===================================================================
     // Step 0: Bootstrap SPA — load root "/" (guaranteed 200 from GCS)
     // ===================================================================
-    // Use waitUntil: "load" (not "networkidle") to avoid waiting for the
-    // React app's API call to /auth/refresh, which can take 10-30s on a
-    // Cloud Run cold start.  We wait for the auth form separately below.
-    await page.goto("/", { waitUntil: "load" });
+    // Use "domcontentloaded" — fires when HTML is parsed, which for an SPA
+    // shell is essentially immediate.  Do NOT use "networkidle" because it
+    // waits for React's refreshSession() API call to finish, and Cloud Run
+    // cold starts can take 10-30s, which exceeds the default test timeout.
+    await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    // Wait for the auth page to render.  RequireAuth calls refreshSession()
-    // which fails (no cookie → 401) and redirects to /login via React Router.
-    // The login form has input[type="email"] which is present on both login
-    // and register forms.  Generous timeout to account for Cloud Run latency.
+    // RequireAuth calls refreshSession() which fails (no cookie → 401).
+    // React Router Navigate fires → URL changes to /login → auth form renders.
+    // Wait for the auth form to appear.  Use 60s assertion timeout to
+    // accommodate Cloud Run cold starts (globalSetup pre-warms, but first
+    // request may still be slow).  Global test timeout is 90s (config) so
+    // this assertion has room to complete.
     await expect(page.locator('input[type="email"]')).toBeVisible({
       timeout: 60_000,
     });
+
+    // Diagnostic: verify we actually landed on /login (not stuck on /).
+    // This assertion produces a clear failure message if the redirect
+    // didn't happen, unlike "element not found" which is ambiguous.
+    await expect(page).toHaveURL(/\/login(\?.*)?$/, { timeout: 5_000 });
 
     // ===================================================================
     // Step 1: Register — click "สร้างบัญชี" link on login page
     // ===================================================================
 
-    // Click the "สร้างบัญชี" link (React Router <Link> → client-side to /register)
+    // Click the "สร้างบัญชี" link (React Router <Link> → client-side /register)
     await page.getByRole("link", { name: /สร้างบัญชี/ }).click();
 
-    // Wait for register form — name input has autoComplete="name" (unique to register)
+    // Wait for register form — name input has autoComplete="name" (unique)
     await expect(page.locator('input[autocomplete="name"]')).toBeVisible({
       timeout: 15_000,
     });
@@ -75,9 +81,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     // Step 2: Brief Mode — navigate via sidebar NavLink
     // ===================================================================
 
-    // The sidebar auto-hides.  Hover over the sidebar area to reveal it,
-    // then click the "Brief Mode" NavLink.
-    // NavLink renders as <a href="/brief"> — force: true bypasses visibility.
+    // NavLink renders as <a href="/brief">.  force: true bypasses the
+    // auto-hide sidebar's visibility check — the element is in the DOM
+    // with a React Router click handler regardless of CSS visibility.
     await page.locator('a[href="/brief"]').click({ force: true });
 
     // Wait for Brief Mode page to render (sidebar label text)
