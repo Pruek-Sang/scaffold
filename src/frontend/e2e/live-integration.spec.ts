@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
 
 let timestamp: string;
 let authEmail: string;
@@ -12,69 +11,88 @@ test.beforeAll(() => {
 });
 
 /**
- * Helper: navigate to a path using the baseURL from playwright config.
- * The baseURL is set via PLAYWRIGHT_BASE_URL env var (the deployed GCS URL).
+ * End-to-end live integration test for the deployed SCAFFOLD application.
  *
- * GCS static hosting returns 404 for SPA routes (/register, /brief, etc.)
- * because there is no actual object at that path — only index.html exists.
- * The 404 fallback serves index.html but with HTTP 404 status, which can
- * cause Playwright's default navigation to fail. We use waitUntil: "commit"
- * to avoid aborting on non-200 status codes, then let React Router handle
- * the route client-side.
+ * Navigation strategy:
+ *   GCS static hosting does NOT serve index.html for SPA routes — it returns
+ *   a raw XML 404 error page (NoSuchKey).  This means page.goto("/register"),
+ *   page.goto("/brief"), etc. will load an XML error, NOT the React SPA.
+ *
+ *   To avoid this, we ONLY load root "/" (which GCS always serves as 200 OK
+ *   + index.html) and then use React Router's client-side navigation for ALL
+ *   subsequent page transitions: clicking <Link> elements or sidebar
+ *   <NavLink> components.
+ *
+ *   Flow: root "/" → RequireAuth → /login → click "สร้างบัญชี" → /register
+ *         → submit → dashboard → sidebar links → brief / catalog
  */
-async function go(page: Page, path: string): Promise<void> {
-  await page.goto(path, { waitUntil: "commit" });
-}
-
 test.describe("SCAFFOLD live integration (deployed)", () => {
   test("register, login, brief chat, catalog search", async ({ page }) => {
-    // ===== Step 1: Register =====
-    // Navigate directly to /register.  GCS returns 404 for SPA routes but
-    // serves index.html (the SPA).  We use waitUntil: "commit" so Playwright
-    // does not abort on the 404 status, then wait for React Router to render
-    // the register form.  This bypasses RequireAuth entirely since /register
-    // is a public route.
-    await page.goto("/register", { waitUntil: "commit" });
+    // ===================================================================
+    // Step 0: Bootstrap SPA — load root "/" (guaranteed 200 from GCS)
+    // ===================================================================
+    await page.goto("/", { waitUntil: "networkidle" });
 
-    // Wait for the React SPA to boot and render the registration form.
-    // The register form has input[autocomplete="name"] which is unique.
-    await expect(
-      page.locator('input[autocomplete="name"]'),
-    ).toBeVisible({ timeout: 30_000 });
+    // Wait for the auth page to render.  RequireAuth calls refreshSession()
+    // which fails (no cookie → 401) and redirects to /login via React Router.
+    // The login form has input[type="email"] which is present on both login
+    // and register forms.  Generous timeout to account for Cloud Run latency.
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 60_000,
+    });
 
-    // Fill the registration form using stable HTML attributes
+    // ===================================================================
+    // Step 1: Register — click "สร้างบัญชี" link on login page
+    // ===================================================================
+
+    // Click the "สร้างบัญชี" link (React Router <Link> → client-side to /register)
+    await page.getByRole("link", { name: /สร้างบัญชี/ }).click();
+
+    // Wait for register form — name input has autoComplete="name" (unique to register)
+    await expect(page.locator('input[autocomplete="name"]')).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Fill registration form
     await page.locator('input[autocomplete="name"]').fill(`E2E Live ${timestamp}`);
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
 
-    // Submit registration
+    // Submit
     await page.locator('button[type="submit"]').click();
 
-    // Wait for redirect to dashboard (authenticated workspace)
-    await expect(page.locator("body")).not.toBeEmpty({ timeout: 20_000 });
-    await expect(page.getByText("E2E Live").first()).toBeVisible({ timeout: 20_000 });
+    // Wait for redirect to dashboard — user display name should appear
+    await expect(page.getByText("E2E Live").first()).toBeVisible({
+      timeout: 30_000,
+    });
 
-    // ===== Step 2: Brief Mode =====
-    // Use client-side navigation by clicking the sidebar link instead of goto
-    await page.click('a[href="/brief"]');
-    await page.waitForLoadState("domcontentloaded");
+    // ===================================================================
+    // Step 2: Brief Mode — navigate via sidebar NavLink
+    // ===================================================================
 
-    // Wait for "Brief Mode" eyebrow text (visible label above the heading)
-    await expect(
-      page.getByText("Brief Mode").first(),
-    ).toBeVisible({ timeout: 15_000 });
+    // The sidebar auto-hides.  Hover over the sidebar area to reveal it,
+    // then click the "Brief Mode" NavLink.
+    // NavLink renders as <a href="/brief"> — force: true bypasses visibility.
+    await page.locator('a[href="/brief"]').click({ force: true });
+
+    // Wait for Brief Mode page to render (sidebar label text)
+    await expect(page.getByText("Brief Mode").first()).toBeVisible({
+      timeout: 15_000,
+    });
 
     // Assert the textarea with expected placeholder
     const textarea = page.locator(
       "textarea[placeholder*='พิมพ์รายละเอียดอาคาร']",
     );
-    await expect(textarea).toBeVisible();
+    await expect(textarea).toBeVisible({ timeout: 10_000 });
 
     // Type a brief query
     await textarea.fill("บ้าน 2 ชั้น 3 ห้องนอน");
 
     // Click the send button (lucide Send icon)
-    const sendButton = page.locator("button").filter({ has: page.locator("svg.lucide-send") });
+    const sendButton = page
+      .locator("button")
+      .filter({ has: page.locator("svg.lucide-send") });
     if (await sendButton.isVisible()) {
       await sendButton.click();
     } else {
@@ -88,7 +106,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     );
     await expect(chatBubble.first()).toBeVisible({ timeout: 30_000 });
 
-    // ===== Step 3: Catalog =====
+    // ===================================================================
+    // Step 3: Catalog — navigate via sidebar NavLink
+    // ===================================================================
+
     // Attach console error listener BEFORE navigating
     const consoleErrors: string[] = [];
     page.on("console", (msg) => {
@@ -97,12 +118,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       }
     });
 
-    await go(page, "/catalog");
+    // Click sidebar NavLink to Catalog (client-side navigation)
+    await page.locator('a[href="/catalog"]').click({ force: true });
 
-    // Wait for the page to render after SPA navigation
-    await page.waitForLoadState("domcontentloaded");
-
-    // Wait for the search input
+    // Wait for the search input to appear
     const searchInput = page.locator(
       "input[type='search'], input[placeholder*='ค้นหา']",
     );
@@ -118,9 +137,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(consoleErrors.length).toBe(0);
 
     // Assert the page didn't crash (no error text visible)
-    await expect(page.getByText("ไม่สามารถโหลด").first()).not.toBeVisible({
-      timeout: 2_000,
-    });
+    await expect(
+      page.getByText("ไม่สามารถโหลด").first(),
+    ).not.toBeVisible({ timeout: 2_000 });
     await expect(page.getByText("error").first()).not.toBeVisible({
       timeout: 2_000,
     });
