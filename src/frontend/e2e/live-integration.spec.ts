@@ -86,7 +86,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     // NavLink renders as <a href="/brief">.  force: true bypasses the
     // auto-hide sidebar's visibility check — the element is in the DOM
     // with a React Router click handler regardless of CSS visibility.
-    await page.locator('a[href="/brief"]').click({ force: true });
+    await page.locator('a[href="/brief"]').first().click({ force: true });
 
     // Wait for Brief Mode page to render (sidebar label text)
     await expect(page.getByText("Brief Mode").first()).toBeVisible({
@@ -132,7 +132,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     });
 
     // Click sidebar NavLink to Catalog (client-side navigation)
-    await page.locator('a[href="/catalog"]').click({ force: true });
+    await page.locator('a[href="/catalog"]').first().click({ force: true });
 
     // Wait for the search input to appear
     const searchInput = page.locator(
