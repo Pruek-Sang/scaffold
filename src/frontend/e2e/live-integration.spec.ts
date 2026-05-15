@@ -29,13 +29,15 @@ test.beforeAll(() => {
 test.describe("SCAFFOLD live integration (deployed)", () => {
   test("register, login, brief chat, catalog search", async ({ page }) => {
     // ===================================================================
-    // Step 0: Bootstrap SPA — load root "/" (guaranteed 200 from GCS)
+    // Step 0: Bootstrap SPA — load /index.html from GCS
     // ===================================================================
-    // Use "domcontentloaded" — fires when HTML is parsed, which for an SPA
-    // shell is essentially immediate.  Do NOT use "networkidle" because it
-    // waits for React's refreshSession() API call to finish, and Cloud Run
-    // cold starts can take 10-30s, which exceeds the default test timeout.
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    // GCS static hosting does NOT serve index.html for root "/" — it
+    // returns a raw XML bucket listing.  The WebsiteConfiguration
+    // (gsutil web set) is not taking effect.  Explicitly request
+    // /index.html instead, which returns the SPA's HTML shell (200 OK).
+    // Use "domcontentloaded" — fires when HTML is parsed, which for an
+    // SPA shell is essentially immediate.
+    await page.goto("/index.html", { waitUntil: "domcontentloaded" });
 
     // RequireAuth calls refreshSession() which fails (no cookie → 401).
     // React Router Navigate fires → URL changes to /login → auth form renders.
