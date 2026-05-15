@@ -45,7 +45,7 @@ jobs:
   # DETECT: scope + risk + file count
   # ===========================================================================
   detect:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
@@ -114,7 +114,7 @@ jobs:
     if: |
       github.event_name == 'push' ||
       needs.detect.outputs.backend == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 5
     defaults:
       run:
@@ -142,7 +142,7 @@ jobs:
   lint-frontend:
     needs: detect
     if: needs.detect.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 5
     steps:
       - name: Checkout repository
@@ -188,7 +188,7 @@ jobs:
         run: npx tsc --noEmit
 
   actionlint:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 5
     steps:
       - name: Checkout repository
@@ -210,7 +210,7 @@ jobs:
       github.event_name == 'push' ||
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.database == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 15
     services:
       postgres:
@@ -277,7 +277,7 @@ jobs:
   test-frontend:
     needs: [detect]
     if: needs.detect.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -329,7 +329,7 @@ jobs:
     if: |
       needs.detect.outputs.risk_paths == 'true' ||
       (needs.detect.outputs.file_count != '' && needs.detect.outputs.file_count >= '5')
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 15
     services:
       postgres:
@@ -393,7 +393,7 @@ jobs:
     if: |
       github.event_name == 'push' ||
       needs.detect.outputs.database == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     services:
       postgres:
@@ -451,7 +451,7 @@ jobs:
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.frontend == 'true' ||
       needs.detect.outputs.infra == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 20
     steps:
       - name: Checkout repository
@@ -495,9 +495,14 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
 
+      - name: Check if Trivy SARIF exists
+        id: check-sarif
+        if: always()
+        run: test -f trivy-backend-results.sarif && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
+
       - name: Upload Trivy results to GitHub Security
         continue-on-error: true
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: always() && steps.check-sarif.outputs.exists == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: trivy-backend-results.sarif
@@ -512,7 +517,7 @@ jobs:
       needs.detect.outputs.ai == 'true' ||
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.database == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     services:
       postgres:
@@ -581,7 +586,7 @@ jobs:
       - build-verify
       - live-regression
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - name: Gate — all required jobs must be success or skipped
         env:
