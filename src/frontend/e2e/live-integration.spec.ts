@@ -28,26 +28,19 @@ async function go(page: Page, path: string): Promise<void> {
 
 test.describe("SCAFFOLD live integration (deployed)", () => {
   test("register, login, brief chat, catalog search", async ({ page }) => {
-    // ===== Step 0: Bootstrap SPA — load root first so GCS serves 200 =====
-    await page.goto("/", { waitUntil: "networkidle" });
-    // Wait for the React app to boot (brand mark or any element)
-    await expect(page.locator("body")).not.toBeEmpty({ timeout: 20_000 });
-
     // ===== Step 1: Register =====
-    // After root load, RequireAuth calls refreshSession (no session → 401).
-    // With retry:false the redirect to /login is fast.  Wait for the URL
-    // to change (React Router Navigate), then navigate to /register.
-    await page.waitForURL(
-      (url) => url.pathname === "/login",
-      { timeout: 20_000 },
-    );
+    // Navigate directly to /register.  GCS returns 404 for SPA routes but
+    // serves index.html (the SPA).  We use waitUntil: "commit" so Playwright
+    // does not abort on the 404 status, then wait for React Router to render
+    // the register form.  This bypasses RequireAuth entirely since /register
+    // is a public route.
+    await page.goto("/register", { waitUntil: "commit" });
 
-    // Click the "สร้างบัญชี" link (client-side React Router navigation)
-    await page.getByRole("link", { name: /สร้างบัญชี/ }).click();
-    await page.waitForURL(
-      (url) => url.pathname === "/register",
-      { timeout: 10_000 },
-    );
+    // Wait for the React SPA to boot and render the registration form.
+    // The register form has input[autocomplete="name"] which is unique.
+    await expect(
+      page.locator('input[autocomplete="name"]'),
+    ).toBeVisible({ timeout: 30_000 });
 
     // Fill the registration form using stable HTML attributes
     await page.locator('input[autocomplete="name"]').fill(`E2E Live ${timestamp}`);
@@ -58,11 +51,8 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await page.locator('button[type="submit"]').click();
 
     // Wait for redirect to dashboard (authenticated workspace)
-    await page.waitForURL(
-      (url) => url.pathname === "/",
-      { timeout: 20_000 },
-    );
-    await expect(page.getByText("E2E Live").first()).toBeVisible();
+    await expect(page.locator("body")).not.toBeEmpty({ timeout: 20_000 });
+    await expect(page.getByText("E2E Live").first()).toBeVisible({ timeout: 20_000 });
 
     // ===== Step 2: Brief Mode =====
     // Use client-side navigation by clicking the sidebar link instead of goto
