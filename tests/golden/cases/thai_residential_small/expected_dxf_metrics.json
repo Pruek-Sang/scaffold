@@ -1,0 +1,10 @@
+{
+  "unit_insinits": 4,
+  "layers": ["wall", "door", "window", "annotation", "electrical", "plumbing", "structural", "symbol"],
+  "block_count": {"door": 8, "window": 4, "fixture": 40},
+  "entity_count": {"wall": 32, "door": 8, "window": 4, "dimension": 20},
+  "room_count": 9,
+  "rooms_closed": true,
+  "min_room_area_sqm": 4.0,
+  "total_area_sqm": 92.0
+}

@@ -1,0 +1,8 @@
+{
+  "total_rooms": 9,
+  "rooms_by_type": {"living_room": 1, "kitchen": 1, "bathroom": 2, "bedroom": 3, "hallway": 2},
+  "total_components": 68,
+  "components_by_discipline": {"arch": 26, "elec": 26, "plumb": 11, "structural": 5},
+  "components_by_source": {"brief": 11, "template": 53, "default": 4},
+  "orphan_components": 0
+}

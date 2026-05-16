@@ -1,0 +1,2841 @@
+{
+  "ir_version": "1.1",
+  "generator_version": "scaffold-golden-v1.0",
+  "seed": 42,
+  "generated_at": "2026-01-01T00:00:42+00:00",
+  "brief_hash": "1132f95925ca3064dcfcfc8062491651044101ed748d6a97f311d511d0f71209",
+  "brief_text": "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ งบ 2.5 ล้าน ที่ดิน 50 ตร.ว.",
+  "brief_language": "th",
+  "coordinate_system": {
+    "origin_type": "building",
+    "axis_convention": "right_hand_z_up",
+    "units": "mm"
+  },
+  "revision_chain": {
+    "parent_ir_id": null,
+    "revision_index": 0,
+    "derivation_diff": []
+  },
+  "unresolved_fields": [],
+  "must_ask_questions": [],
+  "tolerance_policy": {
+    "geometry_mm": 1.0,
+    "currency_thb": 0.01,
+    "area_sqm": 0.01,
+    "rounding_policy": "bankers"
+  },
+  "catalog_snapshot_hash": "104d5b79c03081e721607609aeacfbd7079c5a0b05c8870f28c08f2fbe146e8e",
+  "currency_code": "THB",
+  "spatial_ir": {
+    "floors": [
+      {
+        "floor_id": "1865c22d-8e9d-54e9-9d21-a362ad0ad080",
+        "floor_number": 1,
+        "name": "ชั้น 1",
+        "elevation_mm": 0.0,
+        "rooms": [
+          {
+            "room_id": "80f01a0f-ad88-5fe9-94ef-7f133d77805c",
+            "room_code": "R-001",
+            "room_type": "living_room",
+            "floor_number": 1,
+            "area_sqm": 20.0,
+            "walls": [
+              {
+                "wall_id": "9cd3b19f-1b7a-5985-9a05-c2ba44cc8d39",
+                "start": {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 5000.0,
+                  "y": 0.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": [
+                  {
+                    "opening_id": "38d6d780-5767-5682-a72c-a97484f63a98",
+                    "opening_type": "window",
+                    "width_mm": 1500,
+                    "height_mm": 1200,
+                    "sill_height_mm": 900,
+                    "wall_ref": "9cd3b19f-1b7a-5985-9a05-c2ba44cc8d39",
+                    "position_ratio": 0.35
+                  }
+                ]
+              },
+              {
+                "wall_id": "103b62d7-8ab7-52e5-b947-867465074ce1",
+                "start": {
+                  "x": 5000.0,
+                  "y": 0.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 5000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": [
+                  {
+                    "opening_id": "a24173eb-e48b-58f7-8e3f-25181a6ab312",
+                    "opening_type": "door",
+                    "width_mm": 900,
+                    "height_mm": 2100,
+                    "sill_height_mm": 0,
+                    "wall_ref": "103b62d7-8ab7-52e5-b947-867465074ce1",
+                    "position_ratio": 0.5
+                  }
+                ]
+              },
+              {
+                "wall_id": "594f5311-f568-53c0-9b42-687912b95267",
+                "start": {
+                  "x": 5000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 0.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": [
+                  {
+                    "opening_id": "7c4e1266-9dda-584c-b734-7bb27c3f13f0",
+                    "opening_type": "window",
+                    "width_mm": 1800,
+                    "height_mm": 1200,
+                    "sill_height_mm": 900,
+                    "wall_ref": "594f5311-f568-53c0-9b42-687912b95267",
+                    "position_ratio": 0.3
+                  }
+                ]
+              },
+              {
+                "wall_id": "80a2f861-da00-5f42-9a14-9b0cd98e6a3c",
+                "start": {
+                  "x": 0.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": [
+                  {
+                    "opening_id": "ad93003b-a545-591e-a485-cbd8fd89ff78",
+                    "opening_type": "door",
+                    "width_mm": 1200,
+                    "height_mm": 2100,
+                    "sill_height_mm": 0,
+                    "wall_ref": "80a2f861-da00-5f42-9a14-9b0cd98e6a3c",
+                    "position_ratio": 0.5
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "room_id": "841f5f07-0923-5ed0-b5a0-2cd15808b1ce",
+            "room_code": "R-002",
+            "room_type": "kitchen",
+            "floor_number": 1,
+            "area_sqm": 12.0,
+            "walls": [
+              {
+                "wall_id": "265edb91-9180-57e2-9c39-a178178fd799",
+                "start": {
+                  "x": 5000.0,
+                  "y": 0.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 8000.0,
+                  "y": 0.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": [
+                  {
+                    "opening_id": "c367ddb5-2202-563e-9674-cc3c01285f22",
+                    "opening_type": "window",
+                    "width_mm": 1200,
+                    "height_mm": 1200,
+                    "sill_height_mm": 1100,
+                    "wall_ref": "265edb91-9180-57e2-9c39-a178178fd799",
+                    "position_ratio": 0.4
+                  }
+                ]
+              },
+              {
+                "wall_id": "cc5cc345-9bfa-5c9c-9586-df7c17daf598",
+                "start": {
+                  "x": 8000.0,
+                  "y": 0.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 8000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": [
+                  {
+                    "opening_id": "3eea2a3f-8ae2-5fc2-bdc4-23ca657b43b3",
+                    "opening_type": "door",
+                    "width_mm": 900,
+                    "height_mm": 2100,
+                    "sill_height_mm": 0,
+                    "wall_ref": "cc5cc345-9bfa-5c9c-9586-df7c17daf598",
+                    "position_ratio": 0.5
+                  }
+                ]
+              },
+              {
+                "wall_id": "71b51d6b-53a0-5a67-b474-8d847b99a894",
+                "start": {
+                  "x": 8000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 5000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              },
+              {
+                "wall_id": "3d2b3a76-9466-559a-ac62-93f1648cc6a1",
+                "start": {
+                  "x": 5000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 5000.0,
+                  "y": 0.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              }
+            ]
+          },
+          {
+            "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+            "room_code": "R-003",
+            "room_type": "bathroom",
+            "floor_number": 1,
+            "area_sqm": 4.0,
+            "walls": [
+              {
+                "wall_id": "cf7ad0c3-9f45-582e-984b-0fb126352b15",
+                "start": {
+                  "x": 0.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 2000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": [
+                  {
+                    "opening_id": "ceea41ca-0b78-5b3d-825a-1e4f168319db",
+                    "opening_type": "door",
+                    "width_mm": 800,
+                    "height_mm": 2100,
+                    "sill_height_mm": 0,
+                    "wall_ref": "cf7ad0c3-9f45-582e-984b-0fb126352b15",
+                    "position_ratio": 0.4
+                  }
+                ]
+              },
+              {
+                "wall_id": "43446fe4-5c38-574f-ab12-7e416d5e7a86",
+                "start": {
+                  "x": 2000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 2000.0,
+                  "y": 6000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              },
+              {
+                "wall_id": "984f66a0-88a7-5f53-820d-036eeb105258",
+                "start": {
+                  "x": 2000.0,
+                  "y": 6000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 0.0,
+                  "y": 6000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": [
+                  {
+                    "opening_id": "39b95a65-74a4-53b7-b536-717661040052",
+                    "opening_type": "window",
+                    "width_mm": 600,
+                    "height_mm": 600,
+                    "sill_height_mm": 1500,
+                    "wall_ref": "984f66a0-88a7-5f53-820d-036eeb105258",
+                    "position_ratio": 0.5
+                  }
+                ]
+              },
+              {
+                "wall_id": "ffa20d4b-3d62-5408-8db7-fd5f71d23ad0",
+                "start": {
+                  "x": 0.0,
+                  "y": 6000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 0.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              }
+            ]
+          },
+          {
+            "room_id": "a20c1b98-48f6-5e53-8e89-7532e99c0a94",
+            "room_code": "R-004",
+            "room_type": "hallway",
+            "floor_number": 1,
+            "area_sqm": 6.0,
+            "walls": [
+              {
+                "wall_id": "83dc6b55-5467-5eb7-ab4b-e1860153d1d8",
+                "start": {
+                  "x": 2000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 5000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              },
+              {
+                "wall_id": "3763b3c3-1a2c-5fc5-8435-7a2ef7cf5af1",
+                "start": {
+                  "x": 5000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 5000.0,
+                  "y": 6000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": []
+              },
+              {
+                "wall_id": "5db8a46a-f4d1-5f57-8a40-adca03704c1a",
+                "start": {
+                  "x": 5000.0,
+                  "y": 6000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 2000.0,
+                  "y": 6000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": [
+                  {
+                    "opening_id": "3f434c6c-770a-540f-9f75-0f55d7ab43b8",
+                    "opening_type": "door",
+                    "width_mm": 900,
+                    "height_mm": 2100,
+                    "sill_height_mm": 0,
+                    "wall_ref": "5db8a46a-f4d1-5f57-8a40-adca03704c1a",
+                    "position_ratio": 0.3
+                  }
+                ]
+              },
+              {
+                "wall_id": "c3518006-50cd-5a49-94d5-3a725fc2c691",
+                "start": {
+                  "x": 2000.0,
+                  "y": 6000.0,
+                  "z": 0.0
+                },
+                "end": {
+                  "x": 2000.0,
+                  "y": 4000.0,
+                  "z": 0.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "floor_id": "119fe4e4-975e-5c7d-8366-8e8305bd9ad5",
+        "floor_number": 2,
+        "name": "ชั้น 2",
+        "elevation_mm": 3000.0,
+        "rooms": [
+          {
+            "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+            "room_code": "R-005",
+            "room_type": "bedroom",
+            "floor_number": 2,
+            "area_sqm": 16.0,
+            "walls": [
+              {
+                "wall_id": "28822867-6ee7-5d95-a769-a4943c568ef5",
+                "start": {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 4000.0,
+                  "y": 0.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": [
+                  {
+                    "opening_id": "4a5a0380-6ae8-59f2-8450-bf73aa024c07",
+                    "opening_type": "window",
+                    "width_mm": 1500,
+                    "height_mm": 1200,
+                    "sill_height_mm": 900,
+                    "wall_ref": "28822867-6ee7-5d95-a769-a4943c568ef5",
+                    "position_ratio": 0.3
+                  }
+                ]
+              },
+              {
+                "wall_id": "45b743a2-433d-5fb6-ac78-732e426569dc",
+                "start": {
+                  "x": 4000.0,
+                  "y": 0.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 4000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": [
+                  {
+                    "opening_id": "fc4f6b56-c997-56dd-badc-980fcf7915ba",
+                    "opening_type": "door",
+                    "width_mm": 900,
+                    "height_mm": 2100,
+                    "sill_height_mm": 0,
+                    "wall_ref": "45b743a2-433d-5fb6-ac78-732e426569dc",
+                    "position_ratio": 0.5
+                  }
+                ]
+              },
+              {
+                "wall_id": "68c4d68c-576d-59ba-8fec-2125dc581293",
+                "start": {
+                  "x": 4000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 0.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": []
+              },
+              {
+                "wall_id": "a606b43b-9aea-5485-a9dc-d10f3d9db109",
+                "start": {
+                  "x": 0.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": []
+              }
+            ]
+          },
+          {
+            "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+            "room_code": "R-006",
+            "room_type": "bedroom",
+            "floor_number": 2,
+            "area_sqm": 14.0,
+            "walls": [
+              {
+                "wall_id": "21dcc285-4271-5940-840b-e3e288901f81",
+                "start": {
+                  "x": 4000.0,
+                  "y": 0.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 7500.0,
+                  "y": 0.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": [
+                  {
+                    "opening_id": "68ffecfd-c9da-525e-9527-bf9473fafcd8",
+                    "opening_type": "window",
+                    "width_mm": 1500,
+                    "height_mm": 1200,
+                    "sill_height_mm": 900,
+                    "wall_ref": "21dcc285-4271-5940-840b-e3e288901f81",
+                    "position_ratio": 0.3
+                  }
+                ]
+              },
+              {
+                "wall_id": "7f36c4c1-8f04-577d-b3ad-91fa6be4eb69",
+                "start": {
+                  "x": 7500.0,
+                  "y": 0.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 7500.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": []
+              },
+              {
+                "wall_id": "5ddf5d8b-919d-5230-a8ee-b4b8efc45951",
+                "start": {
+                  "x": 7500.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 4000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": [
+                  {
+                    "opening_id": "e8274e16-d60b-504d-8147-cfa4c80093de",
+                    "opening_type": "door",
+                    "width_mm": 900,
+                    "height_mm": 2100,
+                    "sill_height_mm": 0,
+                    "wall_ref": "5ddf5d8b-919d-5230-a8ee-b4b8efc45951",
+                    "position_ratio": 0.5
+                  }
+                ]
+              },
+              {
+                "wall_id": "118b663e-88e0-5ed7-bd8c-1a3eee712b25",
+                "start": {
+                  "x": 4000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 4000.0,
+                  "y": 0.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              }
+            ]
+          },
+          {
+            "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+            "room_code": "R-007",
+            "room_type": "bedroom",
+            "floor_number": 2,
+            "area_sqm": 12.0,
+            "walls": [
+              {
+                "wall_id": "d44b4b3d-e528-57e1-bd79-03b818311575",
+                "start": {
+                  "x": 0.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 3000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": [
+                  {
+                    "opening_id": "787ccea6-332d-5647-9a53-6a547980c71e",
+                    "opening_type": "door",
+                    "width_mm": 900,
+                    "height_mm": 2100,
+                    "sill_height_mm": 0,
+                    "wall_ref": "d44b4b3d-e528-57e1-bd79-03b818311575",
+                    "position_ratio": 0.5
+                  }
+                ]
+              },
+              {
+                "wall_id": "921f88e9-b1f3-5f50-ac74-5d97a36edea6",
+                "start": {
+                  "x": 3000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 3000.0,
+                  "y": 7000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": [
+                  {
+                    "opening_id": "b8d0f2d0-95a8-5e73-8ded-b4ee5ec95669",
+                    "opening_type": "window",
+                    "width_mm": 1500,
+                    "height_mm": 1200,
+                    "sill_height_mm": 900,
+                    "wall_ref": "921f88e9-b1f3-5f50-ac74-5d97a36edea6",
+                    "position_ratio": 0.4
+                  }
+                ]
+              },
+              {
+                "wall_id": "f1e127da-e801-56fd-9a4c-0332b6a84850",
+                "start": {
+                  "x": 3000.0,
+                  "y": 7000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 0.0,
+                  "y": 7000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 200,
+                "wall_type": "exterior",
+                "openings": []
+              },
+              {
+                "wall_id": "c62c239a-4d67-58d4-95ab-a980b9d28ef1",
+                "start": {
+                  "x": 0.0,
+                  "y": 7000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 0.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              }
+            ]
+          },
+          {
+            "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+            "room_code": "R-008",
+            "room_type": "bathroom",
+            "floor_number": 2,
+            "area_sqm": 4.0,
+            "walls": [
+              {
+                "wall_id": "53953948-84d9-5dea-a8e4-11ab6b522620",
+                "start": {
+                  "x": 3000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 4000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": [
+                  {
+                    "opening_id": "b06093b2-0d0d-5566-b605-52a0958eb40b",
+                    "opening_type": "door",
+                    "width_mm": 800,
+                    "height_mm": 2100,
+                    "sill_height_mm": 0,
+                    "wall_ref": "53953948-84d9-5dea-a8e4-11ab6b522620",
+                    "position_ratio": 0.5
+                  }
+                ]
+              },
+              {
+                "wall_id": "91c3a3c1-0aa0-5e09-9f80-97997d00f71f",
+                "start": {
+                  "x": 4000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 4000.0,
+                  "y": 5000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              },
+              {
+                "wall_id": "f72e7451-7ae9-517b-b992-e107ed8b199a",
+                "start": {
+                  "x": 4000.0,
+                  "y": 5000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 3000.0,
+                  "y": 5000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              },
+              {
+                "wall_id": "357c418b-5466-5714-8922-c883e45e4388",
+                "start": {
+                  "x": 3000.0,
+                  "y": 5000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 3000.0,
+                  "y": 4000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              }
+            ]
+          },
+          {
+            "room_id": "dbdb1696-3206-5567-81ca-b07efa156b53",
+            "room_code": "R-009",
+            "room_type": "hallway",
+            "floor_number": 2,
+            "area_sqm": 4.0,
+            "walls": [
+              {
+                "wall_id": "16061e9f-82e3-5203-bba2-7e1b2988d682",
+                "start": {
+                  "x": 3000.0,
+                  "y": 5000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 4000.0,
+                  "y": 5000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              },
+              {
+                "wall_id": "86b3d00b-faf3-50c9-9664-2e446b81ab8a",
+                "start": {
+                  "x": 4000.0,
+                  "y": 5000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 4000.0,
+                  "y": 6000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              },
+              {
+                "wall_id": "1bbf7029-2600-5fd9-9851-7c9998081a3e",
+                "start": {
+                  "x": 4000.0,
+                  "y": 6000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 3000.0,
+                  "y": 6000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              },
+              {
+                "wall_id": "b766c830-1149-5def-b585-88bd3e640bb8",
+                "start": {
+                  "x": 3000.0,
+                  "y": 6000.0,
+                  "z": 3000.0
+                },
+                "end": {
+                  "x": 3000.0,
+                  "y": 5000.0,
+                  "z": 3000.0
+                },
+                "thickness_mm": 100,
+                "wall_type": "interior",
+                "openings": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "component_ir": {
+    "components": [
+      {
+        "component_id": "8d26db65-962c-562d-8d81-b2fbe0c96c92",
+        "object_type": "light_fixture",
+        "room_id": "80f01a0f-ad88-5fe9-94ef-7f133d77805c",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 4,
+        "description": "LED downlight 12W 6500K",
+        "catalog_item_id": "LED-DL-12W",
+        "unit_price_thb": 250.0,
+        "installation_method": "ceiling_recessed",
+        "notes": "living room main lighting"
+      },
+      {
+        "component_id": "ee429c50-3b2a-5eff-b4c5-f0aaba6b34d9",
+        "object_type": "outlet",
+        "room_id": "80f01a0f-ad88-5fe9-94ef-7f133d77805c",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 6,
+        "description": "Universal outlet 220V 16A",
+        "catalog_item_id": "OUT-UNI-16A",
+        "unit_price_thb": 180.0,
+        "installation_method": "wall_recessed",
+        "notes": "living room convenience outlets"
+      },
+      {
+        "component_id": "f11e99ca-a1fb-525b-8ed7-869d4971306d",
+        "object_type": "switch",
+        "room_id": "80f01a0f-ad88-5fe9-94ef-7f133d77805c",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 2,
+        "description": "1-gang switch 10A",
+        "catalog_item_id": "SW-1G-10A",
+        "unit_price_thb": 120.0,
+        "installation_method": "wall_recessed",
+        "notes": "living room light control"
+      },
+      {
+        "component_id": "b2e471ab-4336-5dc5-9274-dbe5e8902b4e",
+        "object_type": "light_fixture",
+        "room_id": "841f5f07-0923-5ed0-b5a0-2cd15808b1ce",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 2,
+        "description": "LED surface mount 18W 6500K",
+        "catalog_item_id": "LED-SM-18W",
+        "unit_price_thb": 350.0,
+        "installation_method": "ceiling_surface",
+        "notes": "kitchen lighting"
+      },
+      {
+        "component_id": "536e7d33-e41c-537a-86ed-9987d55ef237",
+        "object_type": "outlet",
+        "room_id": "841f5f07-0923-5ed0-b5a0-2cd15808b1ce",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 4,
+        "description": "Universal outlet 220V 16A",
+        "catalog_item_id": "OUT-UNI-16A",
+        "unit_price_thb": 180.0,
+        "installation_method": "wall_recessed",
+        "notes": "kitchen appliance outlets"
+      },
+      {
+        "component_id": "4e917854-5b92-5ff7-8ded-c04511f8771f",
+        "object_type": "switch",
+        "room_id": "841f5f07-0923-5ed0-b5a0-2cd15808b1ce",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "1-gang switch 10A",
+        "catalog_item_id": "SW-1G-10A",
+        "unit_price_thb": 120.0,
+        "installation_method": "wall_recessed",
+        "notes": "kitchen light control"
+      },
+      {
+        "component_id": "fc775b92-1de7-5777-a7d1-ae1bcf1e0c75",
+        "object_type": "light_fixture",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "LED moisture-proof 12W 6500K IP44",
+        "catalog_item_id": "LED-MP-12W",
+        "unit_price_thb": 450.0,
+        "installation_method": "ceiling_surface",
+        "notes": "bathroom 1 lighting"
+      },
+      {
+        "component_id": "e4a9db5f-9685-5139-9b0f-a9e050d84633",
+        "object_type": "exhaust_fan",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "Exhaust fan 6 inch 25W",
+        "catalog_item_id": "FAN-EXH-6IN",
+        "unit_price_thb": 850.0,
+        "installation_method": "wall_mounted",
+        "notes": "bathroom 1 ventilation"
+      },
+      {
+        "component_id": "cab266fc-c9d1-5b95-85ef-3e94ce209b62",
+        "object_type": "water_heater",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Electric water heater 3500W",
+        "catalog_item_id": "WH-ELEC-35",
+        "unit_price_thb": 3500.0,
+        "installation_method": "wall_mounted",
+        "notes": "bathroom 1"
+      },
+      {
+        "component_id": "a14173a0-4a5f-5ed4-ad84-e87c825920d2",
+        "object_type": "sink",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Wall-hung sink 60cm with faucet",
+        "catalog_item_id": "SINK-WH-60",
+        "unit_price_thb": 2500.0,
+        "installation_method": "wall_mounted",
+        "notes": "bathroom 1"
+      },
+      {
+        "component_id": "9a6b6601-ea44-5a47-84f9-571dbaf6d181",
+        "object_type": "toilet",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Water closet 2-piece set with flush tank",
+        "catalog_item_id": "WC-2P-SET",
+        "unit_price_thb": 4500.0,
+        "installation_method": "floor_mounted",
+        "notes": "bathroom 1"
+      },
+      {
+        "component_id": "3f79686c-a405-5e8f-af53-be9d4ace7bf6",
+        "object_type": "shower",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Shower set with rain head and hand shower",
+        "catalog_item_id": "SHOWER-SET",
+        "unit_price_thb": 3500.0,
+        "installation_method": "wall_mounted",
+        "notes": "bathroom 1"
+      },
+      {
+        "component_id": "ed0a551a-80a4-55d0-a8bc-3c34637de09d",
+        "object_type": "light_fixture",
+        "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 3,
+        "description": "LED downlight 12W 6500K",
+        "catalog_item_id": "LED-DL-12W",
+        "unit_price_thb": 250.0,
+        "installation_method": "ceiling_recessed",
+        "notes": "bedroom 1 lighting"
+      },
+      {
+        "component_id": "7d871062-34dd-5250-8326-4d559f4c06d8",
+        "object_type": "outlet",
+        "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 4,
+        "description": "Universal outlet 220V 16A",
+        "catalog_item_id": "OUT-UNI-16A",
+        "unit_price_thb": 180.0,
+        "installation_method": "wall_recessed",
+        "notes": "bedroom 1 convenience outlets"
+      },
+      {
+        "component_id": "6dd6ae3b-e2c5-54e2-a238-c23d39904e59",
+        "object_type": "ac_unit",
+        "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "Split type AC 12000 BTU",
+        "catalog_item_id": "AC-SPLIT-12K",
+        "unit_price_thb": 18000.0,
+        "installation_method": "wall_mounted",
+        "notes": "bedroom 1"
+      },
+      {
+        "component_id": "ce024c18-b14c-5b43-a57f-5e07b61776a0",
+        "object_type": "switch",
+        "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "1-gang switch 10A",
+        "catalog_item_id": "SW-1G-10A",
+        "unit_price_thb": 120.0,
+        "installation_method": "wall_recessed",
+        "notes": "bedroom 1 light control"
+      },
+      {
+        "component_id": "21ab97e8-638e-589e-9d78-bbce13b57ec9",
+        "object_type": "light_fixture",
+        "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 2,
+        "description": "LED downlight 12W 6500K",
+        "catalog_item_id": "LED-DL-12W",
+        "unit_price_thb": 250.0,
+        "installation_method": "ceiling_recessed",
+        "notes": "bedroom 2 lighting"
+      },
+      {
+        "component_id": "955fea9f-df9b-5161-9b3b-3c8e5f2e63fb",
+        "object_type": "outlet",
+        "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 4,
+        "description": "Universal outlet 220V 16A",
+        "catalog_item_id": "OUT-UNI-16A",
+        "unit_price_thb": 180.0,
+        "installation_method": "wall_recessed",
+        "notes": "bedroom 2 convenience outlets"
+      },
+      {
+        "component_id": "de38d1f0-b7ca-56c2-8837-1b1ed622011a",
+        "object_type": "ac_unit",
+        "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "Split type AC 9000 BTU",
+        "catalog_item_id": "AC-SPLIT-9K",
+        "unit_price_thb": 15000.0,
+        "installation_method": "wall_mounted",
+        "notes": "bedroom 2"
+      },
+      {
+        "component_id": "995ed7df-840d-510c-b237-571adfad2d7b",
+        "object_type": "switch",
+        "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "1-gang switch 10A",
+        "catalog_item_id": "SW-1G-10A",
+        "unit_price_thb": 120.0,
+        "installation_method": "wall_recessed",
+        "notes": "bedroom 2 light control"
+      },
+      {
+        "component_id": "8efee0a4-5257-5974-9a86-87444d7480a8",
+        "object_type": "light_fixture",
+        "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 2,
+        "description": "LED downlight 12W 6500K",
+        "catalog_item_id": "LED-DL-12W",
+        "unit_price_thb": 250.0,
+        "installation_method": "ceiling_recessed",
+        "notes": "bedroom 3 lighting"
+      },
+      {
+        "component_id": "30ed6629-538b-5167-b3d3-ce317414df91",
+        "object_type": "outlet",
+        "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 3,
+        "description": "Universal outlet 220V 16A",
+        "catalog_item_id": "OUT-UNI-16A",
+        "unit_price_thb": 180.0,
+        "installation_method": "wall_recessed",
+        "notes": "bedroom 3 convenience outlets"
+      },
+      {
+        "component_id": "b4d6b84f-53f7-50c5-97df-3e103ddd38b1",
+        "object_type": "ac_unit",
+        "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "Split type AC 9000 BTU",
+        "catalog_item_id": "AC-SPLIT-9K",
+        "unit_price_thb": 15000.0,
+        "installation_method": "wall_mounted",
+        "notes": "bedroom 3"
+      },
+      {
+        "component_id": "7e7bf4ac-70e2-5358-a6df-1315b02be040",
+        "object_type": "switch",
+        "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "1-gang switch 10A",
+        "catalog_item_id": "SW-1G-10A",
+        "unit_price_thb": 120.0,
+        "installation_method": "wall_recessed",
+        "notes": "bedroom 3 light control"
+      },
+      {
+        "component_id": "3ab2eaa0-1086-57ee-827b-93e72190d217",
+        "object_type": "light_fixture",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "LED moisture-proof 12W 6500K IP44",
+        "catalog_item_id": "LED-MP-12W",
+        "unit_price_thb": 450.0,
+        "installation_method": "ceiling_surface",
+        "notes": "bathroom 2 lighting"
+      },
+      {
+        "component_id": "25f86e7f-3a27-5ea7-8017-2eb2fe305d83",
+        "object_type": "exhaust_fan",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "Exhaust fan 6 inch 25W",
+        "catalog_item_id": "FAN-EXH-6IN",
+        "unit_price_thb": 850.0,
+        "installation_method": "wall_mounted",
+        "notes": "bathroom 2 ventilation"
+      },
+      {
+        "component_id": "1782835b-69f7-5a2c-bf14-63be076f2964",
+        "object_type": "water_heater",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Electric water heater 3500W",
+        "catalog_item_id": "WH-ELEC-35",
+        "unit_price_thb": 3500.0,
+        "installation_method": "wall_mounted",
+        "notes": "bathroom 2"
+      },
+      {
+        "component_id": "a36965f6-8762-5c91-8c33-1bfd51db543c",
+        "object_type": "sink",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Wall-hung sink 60cm with faucet",
+        "catalog_item_id": "SINK-WH-60",
+        "unit_price_thb": 2500.0,
+        "installation_method": "wall_mounted",
+        "notes": "bathroom 2"
+      },
+      {
+        "component_id": "62fc5d72-95e6-5b8a-865a-4e2269476fd9",
+        "object_type": "toilet",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Water closet 2-piece set with flush tank",
+        "catalog_item_id": "WC-2P-SET",
+        "unit_price_thb": 4500.0,
+        "installation_method": "floor_mounted",
+        "notes": "bathroom 2"
+      },
+      {
+        "component_id": "0e172237-3832-585f-b5e7-e8cf84c9be54",
+        "object_type": "shower",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Shower set with rain head and hand shower",
+        "catalog_item_id": "SHOWER-SET",
+        "unit_price_thb": 3500.0,
+        "installation_method": "wall_mounted",
+        "notes": "bathroom 2"
+      },
+      {
+        "component_id": "64d2bf1a-1685-570b-b224-947d0e86b8e7",
+        "object_type": "light_fixture",
+        "room_id": "a20c1b98-48f6-5e53-8e89-7532e99c0a94",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 2,
+        "description": "LED downlight 12W 6500K",
+        "catalog_item_id": "LED-DL-12W",
+        "unit_price_thb": 250.0,
+        "installation_method": "ceiling_recessed",
+        "notes": "hallway 1 lighting"
+      },
+      {
+        "component_id": "dceef1b9-035a-57a4-99ec-d202464bd622",
+        "object_type": "switch",
+        "room_id": "a20c1b98-48f6-5e53-8e89-7532e99c0a94",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "2-gang switch 10A",
+        "catalog_item_id": "SW-2G-10A",
+        "unit_price_thb": 180.0,
+        "installation_method": "wall_recessed",
+        "notes": "hallway 1 light control"
+      },
+      {
+        "component_id": "00aa9a6f-2ad8-5042-84a8-fe0b8fdceb35",
+        "object_type": "light_fixture",
+        "room_id": "dbdb1696-3206-5567-81ca-b07efa156b53",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "LED downlight 12W 6500K",
+        "catalog_item_id": "LED-DL-12W",
+        "unit_price_thb": 250.0,
+        "installation_method": "ceiling_recessed",
+        "notes": "hallway 2 lighting"
+      },
+      {
+        "component_id": "a0ec7d3f-5db5-5123-a1c9-0b9bc9626aef",
+        "object_type": "switch",
+        "room_id": "dbdb1696-3206-5567-81ca-b07efa156b53",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "elec",
+        "quantity": 1,
+        "description": "2-gang switch 10A",
+        "catalog_item_id": "SW-2G-10A",
+        "unit_price_thb": 180.0,
+        "installation_method": "wall_recessed",
+        "notes": "hallway 2 light control"
+      },
+      {
+        "component_id": "e527a06f-f871-5899-be29-197899582da3",
+        "object_type": "structural_column",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "structural",
+        "quantity": 12,
+        "description": "RC column 200x200mm",
+        "catalog_item_id": "STR-COL-200X200",
+        "unit_price_thb": 4500.0,
+        "installation_method": "cast_in_situ",
+        "notes": "perimeter columns"
+      },
+      {
+        "component_id": "6122dc91-394e-5a2e-9b2f-1d63f14f4b77",
+        "object_type": "structural_beam",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "structural",
+        "quantity": 16,
+        "description": "RC beam 200x400mm",
+        "catalog_item_id": "STR-BEAM-200X400",
+        "unit_price_thb": 5500.0,
+        "installation_method": "cast_in_situ",
+        "notes": "floor beams"
+      },
+      {
+        "component_id": "bf5f5344-53f8-5ddd-9a31-fe12455e2e15",
+        "object_type": "structural_slab",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "structural",
+        "quantity": 1,
+        "description": "RC slab 150mm thick",
+        "catalog_item_id": "STR-SLAB-150",
+        "unit_price_thb": 85000.0,
+        "installation_method": "cast_in_situ",
+        "notes": "floor 2 slab area 92 sqm"
+      },
+      {
+        "component_id": "2c5c55b3-4733-54b2-9b85-d5e18319f095",
+        "object_type": "structural_footing",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "structural",
+        "quantity": 12,
+        "description": "Strip footing 800x200mm",
+        "catalog_item_id": "STR-FTG-800X200",
+        "unit_price_thb": 3500.0,
+        "installation_method": "cast_in_situ",
+        "notes": "strip footings under columns"
+      },
+      {
+        "component_id": "9dc4fae3-3e93-52f9-8e6d-f110911f3522",
+        "object_type": "staircase",
+        "room_id": "a20c1b98-48f6-5e53-8e89-7532e99c0a94",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "structural",
+        "quantity": 1,
+        "description": "RC staircase 1.2m wide",
+        "catalog_item_id": "STR-STAIR-1.2",
+        "unit_price_thb": 45000.0,
+        "installation_method": "cast_in_situ",
+        "notes": "main staircase floor 1 to 2"
+      },
+      {
+        "component_id": "007f0a7b-b901-5602-922d-1eb87591d8dc",
+        "object_type": "kitchen_sink",
+        "room_id": "841f5f07-0923-5ed0-b5a0-2cd15808b1ce",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Stainless steel sink 2-bowl 100cm",
+        "catalog_item_id": "SINK-SS-2B-100",
+        "unit_price_thb": 3500.0,
+        "installation_method": "countertop",
+        "notes": "kitchen sink"
+      },
+      {
+        "component_id": "84b2e9e8-4118-579e-8169-ee407976c446",
+        "object_type": "water_pump",
+        "room_id": "a20c1b98-48f6-5e53-8e89-7532e99c0a94",
+        "source": "default",
+        "confidence": "medium",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Water pump 200W auto",
+        "catalog_item_id": "PUMP-W-200",
+        "unit_price_thb": 4500.0,
+        "installation_method": "floor_mounted",
+        "notes": "water supply pump"
+      },
+      {
+        "component_id": "88dda925-9e85-5a40-bd75-a4c14dcca7da",
+        "object_type": "water_tank",
+        "room_id": "",
+        "source": "default",
+        "confidence": "medium",
+        "discipline": "plumb",
+        "quantity": 1,
+        "description": "Water tank 1000L polyethylene",
+        "catalog_item_id": "TANK-PE-1000",
+        "unit_price_thb": 3500.0,
+        "installation_method": "roof_mounted",
+        "notes": "roof water tank"
+      },
+      {
+        "component_id": "d4dd832e-7cae-5b58-b7b1-c476abf5333a",
+        "object_type": "floor_tile",
+        "room_id": "80f01a0f-ad88-5fe9-94ef-7f133d77805c",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 20,
+        "description": "Ceramic floor tile 60x60cm",
+        "catalog_item_id": "TILE-CER-60X60",
+        "unit_price_thb": 320.0,
+        "installation_method": "adhesive",
+        "notes": "living room floor tile 20 sqm"
+      },
+      {
+        "component_id": "f6c6f526-10dd-50bc-9b78-0d7b2b330ab2",
+        "object_type": "floor_tile",
+        "room_id": "841f5f07-0923-5ed0-b5a0-2cd15808b1ce",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 12,
+        "description": "Ceramic floor tile 60x60cm",
+        "catalog_item_id": "TILE-CER-60X60",
+        "unit_price_thb": 320.0,
+        "installation_method": "adhesive",
+        "notes": "kitchen floor tile 12 sqm"
+      },
+      {
+        "component_id": "c68b2f9f-d208-5f1f-a2f4-8800220c4eab",
+        "object_type": "floor_tile",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 4,
+        "description": "Ceramic floor tile 30x30cm anti-slip",
+        "catalog_item_id": "TILE-CER-30X30-AS",
+        "unit_price_thb": 280.0,
+        "installation_method": "adhesive",
+        "notes": "bathroom 1 floor tile 4 sqm"
+      },
+      {
+        "component_id": "a4a77253-532d-56e7-bf99-5d9f84a0d180",
+        "object_type": "wall_tile",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 12,
+        "description": "Ceramic wall tile 30x60cm",
+        "catalog_item_id": "TILE-CER-W30X60",
+        "unit_price_thb": 250.0,
+        "installation_method": "adhesive",
+        "notes": "bathroom 1 wall tile 12 sqm"
+      },
+      {
+        "component_id": "5fe44326-1255-5b62-ae1d-3018d9192129",
+        "object_type": "floor_tile",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 4,
+        "description": "Ceramic floor tile 30x30cm anti-slip",
+        "catalog_item_id": "TILE-CER-30X30-AS",
+        "unit_price_thb": 280.0,
+        "installation_method": "adhesive",
+        "notes": "bathroom 2 floor tile 4 sqm"
+      },
+      {
+        "component_id": "ab4901ac-5ab4-50a8-9a9b-315e5ac75884",
+        "object_type": "wall_tile",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 12,
+        "description": "Ceramic wall tile 30x60cm",
+        "catalog_item_id": "TILE-CER-W30X60",
+        "unit_price_thb": 250.0,
+        "installation_method": "adhesive",
+        "notes": "bathroom 2 wall tile 12 sqm"
+      },
+      {
+        "component_id": "8ab830e3-6883-5679-a300-635dc3411952",
+        "object_type": "floor_tile",
+        "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 16,
+        "description": "Laminate floor plank 4V-groove",
+        "catalog_item_id": "FLR-LAM-4V",
+        "unit_price_thb": 450.0,
+        "installation_method": "floating",
+        "notes": "bedroom 1 floor 16 sqm"
+      },
+      {
+        "component_id": "0d052858-22b9-569b-a31a-c4368eab631f",
+        "object_type": "floor_tile",
+        "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 14,
+        "description": "Laminate floor plank 4V-groove",
+        "catalog_item_id": "FLR-LAM-4V",
+        "unit_price_thb": 450.0,
+        "installation_method": "floating",
+        "notes": "bedroom 2 floor 14 sqm"
+      },
+      {
+        "component_id": "6430dd30-ed6f-54bb-914e-cd1188585010",
+        "object_type": "floor_tile",
+        "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 12,
+        "description": "Laminate floor plank 4V-groove",
+        "catalog_item_id": "FLR-LAM-4V",
+        "unit_price_thb": 450.0,
+        "installation_method": "floating",
+        "notes": "bedroom 3 floor 12 sqm"
+      },
+      {
+        "component_id": "e818b454-a5c3-52e5-9830-cd550dfacfe6",
+        "object_type": "door",
+        "room_id": "80f01a0f-ad88-5fe9-94ef-7f133d77805c",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Main entrance door panel 1.2m",
+        "catalog_item_id": "DOOR-MAIN-1.2",
+        "unit_price_thb": 12000.0,
+        "installation_method": "hinged",
+        "notes": "front door"
+      },
+      {
+        "component_id": "507a6b46-8041-5168-a8bc-b931848c2329",
+        "object_type": "door",
+        "room_id": "80f01a0f-ad88-5fe9-94ef-7f133d77805c",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Interior door panel 0.9m",
+        "catalog_item_id": "DOOR-INT-0.9",
+        "unit_price_thb": 3500.0,
+        "installation_method": "hinged",
+        "notes": "living room to hallway door"
+      },
+      {
+        "component_id": "e19be6d1-e75e-573d-863c-5f71e8085033",
+        "object_type": "door",
+        "room_id": "841f5f07-0923-5ed0-b5a0-2cd15808b1ce",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Interior door panel 0.9m",
+        "catalog_item_id": "DOOR-INT-0.9",
+        "unit_price_thb": 3500.0,
+        "installation_method": "hinged",
+        "notes": "kitchen door"
+      },
+      {
+        "component_id": "055b4d13-ba7e-5815-bcb5-6c78a7bca23f",
+        "object_type": "door",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Interior door panel 0.8m",
+        "catalog_item_id": "DOOR-INT-0.8",
+        "unit_price_thb": 3000.0,
+        "installation_method": "hinged",
+        "notes": "bathroom 1 door"
+      },
+      {
+        "component_id": "47f84c14-44e2-5ed1-b019-0a1ffc9f60bc",
+        "object_type": "door",
+        "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Interior door panel 0.9m",
+        "catalog_item_id": "DOOR-INT-0.9",
+        "unit_price_thb": 3500.0,
+        "installation_method": "hinged",
+        "notes": "bedroom 1 door"
+      },
+      {
+        "component_id": "b76784e5-e021-52cd-a2b3-5d046f08d2a4",
+        "object_type": "door",
+        "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Interior door panel 0.9m",
+        "catalog_item_id": "DOOR-INT-0.9",
+        "unit_price_thb": 3500.0,
+        "installation_method": "hinged",
+        "notes": "bedroom 2 door"
+      },
+      {
+        "component_id": "df5512f8-f452-5af6-ac1d-e88190dafca4",
+        "object_type": "door",
+        "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Interior door panel 0.9m",
+        "catalog_item_id": "DOOR-INT-0.9",
+        "unit_price_thb": 3500.0,
+        "installation_method": "hinged",
+        "notes": "bedroom 3 door"
+      },
+      {
+        "component_id": "68644857-e542-5b6b-9a36-d32ea7dd7696",
+        "object_type": "door",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Interior door panel 0.8m",
+        "catalog_item_id": "DOOR-INT-0.8",
+        "unit_price_thb": 3000.0,
+        "installation_method": "hinged",
+        "notes": "bathroom 2 door"
+      },
+      {
+        "component_id": "3ec9fcb9-31d2-5a7f-bd6b-79280d34f31e",
+        "object_type": "door",
+        "room_id": "a20c1b98-48f6-5e53-8e89-7532e99c0a94",
+        "source": "template",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Interior door panel 0.9m",
+        "catalog_item_id": "DOOR-INT-0.9",
+        "unit_price_thb": 3500.0,
+        "installation_method": "hinged",
+        "notes": "hallway 1 to floor 2 door"
+      },
+      {
+        "component_id": "5b784196-8d8e-5870-8bc1-40d7d6dad7b4",
+        "object_type": "window",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Aluminum sliding window 1.8m",
+        "catalog_item_id": "WIN-AL-SL-1.8",
+        "unit_price_thb": 8000.0,
+        "installation_method": "frame_mounted",
+        "notes": "living room large window"
+      },
+      {
+        "component_id": "70875b53-1f5c-5629-8ffb-d5f38cca4c74",
+        "object_type": "window",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Aluminum sliding window 1.5m",
+        "catalog_item_id": "WIN-AL-SL-1.5",
+        "unit_price_thb": 6500.0,
+        "installation_method": "frame_mounted",
+        "notes": "living room window"
+      },
+      {
+        "component_id": "705f74ce-add5-5574-aae6-d447e38ddc00",
+        "object_type": "window",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Aluminum sliding window 1.2m",
+        "catalog_item_id": "WIN-AL-SL-1.2",
+        "unit_price_thb": 5500.0,
+        "installation_method": "frame_mounted",
+        "notes": "kitchen window"
+      },
+      {
+        "component_id": "95731b0d-544e-55f5-a2a4-7fb02a73c980",
+        "object_type": "window",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 3,
+        "description": "Aluminum sliding window 1.5m",
+        "catalog_item_id": "WIN-AL-SL-1.5",
+        "unit_price_thb": 6500.0,
+        "installation_method": "frame_mounted",
+        "notes": "bedroom windows (3 rooms)"
+      },
+      {
+        "component_id": "575c2c77-5b70-5ca6-ad3c-70c31cb9f4c3",
+        "object_type": "window",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Aluminum jalousie window 0.6m",
+        "catalog_item_id": "WIN-AL-JAL-0.6",
+        "unit_price_thb": 2500.0,
+        "installation_method": "frame_mounted",
+        "notes": "bathroom 1 window"
+      },
+      {
+        "component_id": "108f47c8-f9c0-58ac-9182-3af708e62bb1",
+        "object_type": "window",
+        "room_id": "",
+        "source": "brief",
+        "confidence": "high",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Aluminum jalousie window 0.6m",
+        "catalog_item_id": "WIN-AL-JAL-0.6",
+        "unit_price_thb": 2500.0,
+        "installation_method": "frame_mounted",
+        "notes": "bathroom 2 window"
+      },
+      {
+        "component_id": "408bb59f-1ccd-5738-9361-5e501cfb45f3",
+        "object_type": "paint",
+        "room_id": "",
+        "source": "default",
+        "confidence": "medium",
+        "discipline": "arch",
+        "quantity": 2,
+        "description": "Interior wall paint set 18L",
+        "catalog_item_id": "PNT-INT-18L",
+        "unit_price_thb": 1800.0,
+        "installation_method": "roller",
+        "notes": "interior walls painting"
+      },
+      {
+        "component_id": "2825ba78-7669-59af-8d41-7d861ea67b5b",
+        "object_type": "paint",
+        "room_id": "",
+        "source": "default",
+        "confidence": "medium",
+        "discipline": "arch",
+        "quantity": 1,
+        "description": "Exterior wall paint set 18L",
+        "catalog_item_id": "PNT-EXT-18L",
+        "unit_price_thb": 2500.0,
+        "installation_method": "roller",
+        "notes": "exterior walls painting"
+      }
+    ]
+  },
+  "load_ir": {
+    "loads": [
+      {
+        "load_id": "b2aa8f52-ebc1-543c-a731-3b1508c86ec1",
+        "load_type": "lighting",
+        "room_id": "80f01a0f-ad88-5fe9-94ef-7f133d77805c",
+        "component_id": "8d26db65-962c-562d-8d81-b2fbe0c96c92",
+        "nominal_w": 48.0,
+        "quantity": 4,
+        "demand_factor": 1.0,
+        "load_category": "lighting"
+      },
+      {
+        "load_id": "8d0e3157-4b72-5ed3-a27d-0af143a0ad2e",
+        "load_type": "convenience_outlet",
+        "room_id": "80f01a0f-ad88-5fe9-94ef-7f133d77805c",
+        "component_id": "ee429c50-3b2a-5eff-b4c5-f0aaba6b34d9",
+        "nominal_w": 600.0,
+        "quantity": 6,
+        "demand_factor": 0.8,
+        "load_category": "power"
+      },
+      {
+        "load_id": "ef3cd0de-4dec-5003-b461-c0c9b06f484e",
+        "load_type": "lighting",
+        "room_id": "841f5f07-0923-5ed0-b5a0-2cd15808b1ce",
+        "component_id": "b2e471ab-4336-5dc5-9274-dbe5e8902b4e",
+        "nominal_w": 36.0,
+        "quantity": 2,
+        "demand_factor": 1.0,
+        "load_category": "lighting"
+      },
+      {
+        "load_id": "8ae793f2-6aed-54d2-94a9-8c92994d2600",
+        "load_type": "convenience_outlet",
+        "room_id": "841f5f07-0923-5ed0-b5a0-2cd15808b1ce",
+        "component_id": "536e7d33-e41c-537a-86ed-9987d55ef237",
+        "nominal_w": 600.0,
+        "quantity": 4,
+        "demand_factor": 0.8,
+        "load_category": "power"
+      },
+      {
+        "load_id": "2eed579c-4e51-5b44-b9da-e879a6ce371c",
+        "load_type": "lighting",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "component_id": "fc775b92-1de7-5777-a7d1-ae1bcf1e0c75",
+        "nominal_w": 12.0,
+        "quantity": 1,
+        "demand_factor": 1.0,
+        "load_category": "lighting"
+      },
+      {
+        "load_id": "11126aab-71a0-59a8-9fbd-88f8af779dbb",
+        "load_type": "lighting",
+        "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+        "component_id": "ed0a551a-80a4-55d0-a8bc-3c34637de09d",
+        "nominal_w": 36.0,
+        "quantity": 3,
+        "demand_factor": 1.0,
+        "load_category": "lighting"
+      },
+      {
+        "load_id": "392d2930-6dee-5cf8-9728-a6240ce20a6a",
+        "load_type": "convenience_outlet",
+        "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+        "component_id": "7d871062-34dd-5250-8326-4d559f4c06d8",
+        "nominal_w": 600.0,
+        "quantity": 4,
+        "demand_factor": 0.8,
+        "load_category": "power"
+      },
+      {
+        "load_id": "2ab1fc6d-0212-5b82-b9ba-322116e4315f",
+        "load_type": "ac",
+        "room_id": "30eeea8f-9fa8-5fe3-9c6c-3682375a3cba",
+        "component_id": "6dd6ae3b-e2c5-54e2-a238-c23d39904e59",
+        "nominal_w": 1200.0,
+        "quantity": 1,
+        "demand_factor": 1.0,
+        "load_category": "hvac"
+      },
+      {
+        "load_id": "797c45f6-0e8e-5b6e-bebf-b6f398bee596",
+        "load_type": "lighting",
+        "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+        "component_id": "21ab97e8-638e-589e-9d78-bbce13b57ec9",
+        "nominal_w": 24.0,
+        "quantity": 2,
+        "demand_factor": 1.0,
+        "load_category": "lighting"
+      },
+      {
+        "load_id": "180b8d32-44ee-57c4-8c21-1f2a489726bf",
+        "load_type": "convenience_outlet",
+        "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+        "component_id": "955fea9f-df9b-5161-9b3b-3c8e5f2e63fb",
+        "nominal_w": 600.0,
+        "quantity": 4,
+        "demand_factor": 0.8,
+        "load_category": "power"
+      },
+      {
+        "load_id": "f64f4504-74f0-5a8c-923e-2075b5765cd4",
+        "load_type": "ac",
+        "room_id": "59de595b-7469-500b-9910-c09d75c70000",
+        "component_id": "de38d1f0-b7ca-56c2-8837-1b1ed622011a",
+        "nominal_w": 900.0,
+        "quantity": 1,
+        "demand_factor": 1.0,
+        "load_category": "hvac"
+      },
+      {
+        "load_id": "bbfa81d9-dad4-599c-9ad8-3978fcd962c1",
+        "load_type": "lighting",
+        "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+        "component_id": "8efee0a4-5257-5974-9a86-87444d7480a8",
+        "nominal_w": 24.0,
+        "quantity": 2,
+        "demand_factor": 1.0,
+        "load_category": "lighting"
+      },
+      {
+        "load_id": "fe5cbae5-d5c1-5779-860c-fd51b65f8e25",
+        "load_type": "convenience_outlet",
+        "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+        "component_id": "30ed6629-538b-5167-b3d3-ce317414df91",
+        "nominal_w": 600.0,
+        "quantity": 3,
+        "demand_factor": 0.8,
+        "load_category": "power"
+      },
+      {
+        "load_id": "44db2fea-22c4-5c74-ae55-f00957e0b04b",
+        "load_type": "ac",
+        "room_id": "b897cb88-47b0-5c6c-baaa-aa8724c746f3",
+        "component_id": "b4d6b84f-53f7-50c5-97df-3e103ddd38b1",
+        "nominal_w": 900.0,
+        "quantity": 1,
+        "demand_factor": 1.0,
+        "load_category": "hvac"
+      },
+      {
+        "load_id": "704d7494-13d7-5003-bcfa-479f8f366964",
+        "load_type": "lighting",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "component_id": "3ab2eaa0-1086-57ee-827b-93e72190d217",
+        "nominal_w": 12.0,
+        "quantity": 1,
+        "demand_factor": 1.0,
+        "load_category": "lighting"
+      },
+      {
+        "load_id": "6a9ced86-1631-5bc9-826f-2030d5835f82",
+        "load_type": "lighting",
+        "room_id": "a20c1b98-48f6-5e53-8e89-7532e99c0a94",
+        "component_id": "64d2bf1a-1685-570b-b224-947d0e86b8e7",
+        "nominal_w": 24.0,
+        "quantity": 2,
+        "demand_factor": 1.0,
+        "load_category": "lighting"
+      },
+      {
+        "load_id": "0f993465-388c-5b3c-a6d9-02f734e819a7",
+        "load_type": "lighting",
+        "room_id": "dbdb1696-3206-5567-81ca-b07efa156b53",
+        "component_id": "00aa9a6f-2ad8-5042-84a8-fe0b8fdceb35",
+        "nominal_w": 12.0,
+        "quantity": 1,
+        "demand_factor": 1.0,
+        "load_category": "lighting"
+      },
+      {
+        "load_id": "1a8ce69f-1f1a-50a8-862f-5c044b32f2e2",
+        "load_type": "water_heater",
+        "room_id": "d00b3aa1-fa6a-5c89-b466-eeabb2bb1bd6",
+        "component_id": "cab266fc-c9d1-5b95-85ef-3e94ce209b62",
+        "nominal_w": 3500.0,
+        "quantity": 1,
+        "demand_factor": 1.0,
+        "load_category": "special"
+      },
+      {
+        "load_id": "e44199d4-48c9-579d-b70e-b469c167662b",
+        "load_type": "water_heater",
+        "room_id": "a521b845-22d4-55d5-91c1-885b84146a6f",
+        "component_id": "1782835b-69f7-5a2c-bf14-63be076f2964",
+        "nominal_w": 3500.0,
+        "quantity": 1,
+        "demand_factor": 1.0,
+        "load_category": "special"
+      },
+      {
+        "load_id": "e611528e-5a4f-561b-b34f-b63bc53b4755",
+        "load_type": "water_heater",
+        "room_id": "a20c1b98-48f6-5e53-8e89-7532e99c0a94",
+        "component_id": "84b2e9e8-4118-579e-8169-ee407976c446",
+        "nominal_w": 200.0,
+        "quantity": 1,
+        "demand_factor": 1.0,
+        "load_category": "special"
+      }
+    ],
+    "circuits": [
+      {
+        "circuit_id": "117bd9f3-e486-531c-b362-659b014a140e",
+        "circuit_number": 1,
+        "circuit_type": "lighting",
+        "voltage_v": 220.0,
+        "phases": 1,
+        "connected_load_ids": [
+          "b2aa8f52-ebc1-543c-a731-3b1508c86ec1",
+          "ef3cd0de-4dec-5003-b461-c0c9b06f484e",
+          "2eed579c-4e51-5b44-b9da-e879a6ce371c",
+          "11126aab-71a0-59a8-9fbd-88f8af779dbb",
+          "797c45f6-0e8e-5b6e-bebf-b6f398bee596",
+          "bbfa81d9-dad4-599c-9ad8-3978fcd962c1",
+          "704d7494-13d7-5003-bcfa-479f8f366964",
+          "6a9ced86-1631-5bc9-826f-2030d5835f82",
+          "0f993465-388c-5b3c-a6d9-02f734e819a7"
+        ]
+      },
+      {
+        "circuit_id": "732fe9ae-ec92-567a-99e1-597c41a8e6e7",
+        "circuit_number": 2,
+        "circuit_type": "power",
+        "voltage_v": 220.0,
+        "phases": 1,
+        "connected_load_ids": [
+          "8d0e3157-4b72-5ed3-a27d-0af143a0ad2e",
+          "392d2930-6dee-5cf8-9728-a6240ce20a6a"
+        ]
+      },
+      {
+        "circuit_id": "3c251c8e-cde7-5b9b-ae29-2211e8579491",
+        "circuit_number": 3,
+        "circuit_type": "power",
+        "voltage_v": 220.0,
+        "phases": 1,
+        "connected_load_ids": [
+          "8ae793f2-6aed-54d2-94a9-8c92994d2600",
+          "180b8d32-44ee-57c4-8c21-1f2a489726bf",
+          "fe5cbae5-d5c1-5779-860c-fd51b65f8e25"
+        ]
+      },
+      {
+        "circuit_id": "7d004f06-0bb0-5e64-b41d-28a56ece9708",
+        "circuit_number": 4,
+        "circuit_type": "ac",
+        "voltage_v": 220.0,
+        "phases": 1,
+        "connected_load_ids": [
+          "2ab1fc6d-0212-5b82-b9ba-322116e4315f"
+        ]
+      },
+      {
+        "circuit_id": "1bd1df80-ae67-5d8f-be61-979c63c520bb",
+        "circuit_number": 5,
+        "circuit_type": "ac",
+        "voltage_v": 220.0,
+        "phases": 1,
+        "connected_load_ids": [
+          "f64f4504-74f0-5a8c-923e-2075b5765cd4"
+        ]
+      },
+      {
+        "circuit_id": "de9d7821-0cc6-5661-a5e7-aa0c0e921fbb",
+        "circuit_number": 6,
+        "circuit_type": "ac",
+        "voltage_v": 220.0,
+        "phases": 1,
+        "connected_load_ids": [
+          "44db2fea-22c4-5c74-ae55-f00957e0b04b"
+        ]
+      },
+      {
+        "circuit_id": "58ce4a51-4dfa-5ce3-a89b-45e910163aa1",
+        "circuit_number": 7,
+        "circuit_type": "special",
+        "voltage_v": 220.0,
+        "phases": 1,
+        "connected_load_ids": [
+          "1a8ce69f-1f1a-50a8-862f-5c044b32f2e2",
+          "e44199d4-48c9-579d-b70e-b469c167662b",
+          "e611528e-5a4f-561b-b34f-b63bc53b4755"
+        ]
+      }
+    ],
+    "summary": {
+      "total_connected_w": 15294.0,
+      "total_demand_w": 13750.0,
+      "total_apparent_va": 16176.47,
+      "total_ac_btu": 30000.0,
+      "lighting_load_w": 228.0,
+      "power_load_w": 10200.0,
+      "hvac_load_w": 3000.0,
+      "special_load_w": 7200.0
+    },
+    "audit_trail": {
+      "generated_by": "scaffold-golden-v1.0",
+      "calculation_method": "wst_2001_56",
+      "assumptions": [
+        "Demand factor 0.8 for convenience outlets per วสท. 2001-56",
+        "Water heater loads at 100% demand factor",
+        "AC loads at 100% demand factor",
+        "Lighting loads at 100% demand factor"
+      ],
+      "warnings": [
+        "Total demand exceeds 15kVA threshold — main breaker sizing required"
+      ]
+    }
+  },
+  "boq_ir": {
+    "items": [
+      {
+        "item_id": "cde81bac-0526-5ec9-8621-2a96f046cc38",
+        "section": "structural",
+        "description_th": "งานฐานรากแถบ",
+        "description_en": "Strip footing works",
+        "unit": "ea",
+        "quantity": 12.0,
+        "unit_price_thb": 3500.0,
+        "total_price_thb": 42000.0,
+        "discipline": "structural",
+        "notes": "12 footings"
+      },
+      {
+        "item_id": "5498b491-7fd6-50ac-8942-135308932dca",
+        "section": "structural",
+        "description_th": "งานเสาคอนกรีต",
+        "description_en": "RC column works",
+        "unit": "ea",
+        "quantity": 12.0,
+        "unit_price_thb": 4500.0,
+        "total_price_thb": 54000.0,
+        "discipline": "structural",
+        "notes": "12 columns 200x200mm"
+      },
+      {
+        "item_id": "f1220ed0-6951-50d5-aa9a-2a7d03e5ae6b",
+        "section": "structural",
+        "description_th": "งานคานคอนกรีต",
+        "description_en": "RC beam works",
+        "unit": "ea",
+        "quantity": 16.0,
+        "unit_price_thb": 5500.0,
+        "total_price_thb": 88000.0,
+        "discipline": "structural",
+        "notes": "16 beams 200x400mm"
+      },
+      {
+        "item_id": "8ea5026b-48bd-50c0-9f72-b9d6a94f01d4",
+        "section": "structural",
+        "description_th": "งานพื้นคอนกรีต",
+        "description_en": "RC slab works",
+        "unit": "lump_sum",
+        "quantity": 1.0,
+        "unit_price_thb": 85000.0,
+        "total_price_thb": 85000.0,
+        "discipline": "structural",
+        "notes": "150mm thick slab 92 sqm"
+      },
+      {
+        "item_id": "468aaad7-1f34-5bdf-b3f6-0643c2f6a0d2",
+        "section": "structural",
+        "description_th": "งานบันไดคอนกรีต",
+        "description_en": "RC staircase works",
+        "unit": "ea",
+        "quantity": 1.0,
+        "unit_price_thb": 45000.0,
+        "total_price_thb": 45000.0,
+        "discipline": "structural",
+        "notes": "1.2m wide staircase"
+      },
+      {
+        "item_id": "0f477d3b-dd67-5a14-a12a-51841f33c9a6",
+        "section": "architectural",
+        "description_th": "งานก่ออิฐมวลเบา",
+        "description_en": "Lightweight block wall works",
+        "unit": "sqm",
+        "quantity": 180.0,
+        "unit_price_thb": 450.0,
+        "total_price_thb": 81000.0,
+        "discipline": "arch",
+        "notes": "all walls"
+      },
+      {
+        "item_id": "b04cd8f6-8bae-5a61-9409-18fbcb9c36c8",
+        "section": "architectural",
+        "description_th": "งานฉาบปูนผนัง",
+        "description_en": "Wall plastering works",
+        "unit": "sqm",
+        "quantity": 360.0,
+        "unit_price_thb": 120.0,
+        "total_price_thb": 43200.0,
+        "discipline": "arch",
+        "notes": "both sides rendering"
+      },
+      {
+        "item_id": "0ded10cf-cb47-5f08-8a34-a15b25a634e8",
+        "section": "architectural",
+        "description_th": "กระเบื้องปูพื้นห้องนั่งเล่น",
+        "description_en": "Living room floor tile",
+        "unit": "sqm",
+        "quantity": 20.0,
+        "unit_price_thb": 320.0,
+        "total_price_thb": 6400.0,
+        "discipline": "arch",
+        "notes": "ceramic 60x60cm"
+      },
+      {
+        "item_id": "353d5602-b98c-58d9-b2ff-2e140dbaeaad",
+        "section": "architectural",
+        "description_th": "กระเบื้องปูพื้นห้องครัว",
+        "description_en": "Kitchen floor tile",
+        "unit": "sqm",
+        "quantity": 12.0,
+        "unit_price_thb": 320.0,
+        "total_price_thb": 3840.0,
+        "discipline": "arch",
+        "notes": "ceramic 60x60cm"
+      },
+      {
+        "item_id": "5b7bf3b0-3af9-5df3-97d9-bc5d4dc7374b",
+        "section": "architectural",
+        "description_th": "กระเบื้องปูพื้นห้องน้ำ 1",
+        "description_en": "Bathroom 1 floor tile",
+        "unit": "sqm",
+        "quantity": 4.0,
+        "unit_price_thb": 280.0,
+        "total_price_thb": 1120.0,
+        "discipline": "arch",
+        "notes": "anti-slip 30x30cm"
+      },
+      {
+        "item_id": "4aa3bd68-77d3-517d-9929-31770d8f94b7",
+        "section": "architectural",
+        "description_th": "กระเบื้องปูพื้นห้องน้ำ 2",
+        "description_en": "Bathroom 2 floor tile",
+        "unit": "sqm",
+        "quantity": 4.0,
+        "unit_price_thb": 280.0,
+        "total_price_thb": 1120.0,
+        "discipline": "arch",
+        "notes": "anti-slip 30x30cm"
+      },
+      {
+        "item_id": "5b7d99d3-ae20-5c07-bbbe-6b4a9c325952",
+        "section": "architectural",
+        "description_th": "กระเบื้องบุผนังห้องน้ำ 1",
+        "description_en": "Bathroom 1 wall tile",
+        "unit": "sqm",
+        "quantity": 12.0,
+        "unit_price_thb": 250.0,
+        "total_price_thb": 3000.0,
+        "discipline": "arch",
+        "notes": "ceramic 30x60cm"
+      },
+      {
+        "item_id": "178b50ac-3bfc-5866-8da7-b01a7e53edf8",
+        "section": "architectural",
+        "description_th": "กระเบื้องบุผนังห้องน้ำ 2",
+        "description_en": "Bathroom 2 wall tile",
+        "unit": "sqm",
+        "quantity": 12.0,
+        "unit_price_thb": 250.0,
+        "total_price_thb": 3000.0,
+        "discipline": "arch",
+        "notes": "ceramic 30x60cm"
+      },
+      {
+        "item_id": "490ba299-ac7c-5886-ade7-eae9304f3847",
+        "section": "architectural",
+        "description_th": "พื้นไม้ลามิเนตห้องนอน 1",
+        "description_en": "Bedroom 1 laminate floor",
+        "unit": "sqm",
+        "quantity": 16.0,
+        "unit_price_thb": 450.0,
+        "total_price_thb": 7200.0,
+        "discipline": "arch",
+        "notes": "laminate 4V-groove"
+      },
+      {
+        "item_id": "187afedb-3966-54e4-954f-98eaafa417e9",
+        "section": "architectural",
+        "description_th": "พื้นไม้ลามิเนตห้องนอน 2",
+        "description_en": "Bedroom 2 laminate floor",
+        "unit": "sqm",
+        "quantity": 14.0,
+        "unit_price_thb": 450.0,
+        "total_price_thb": 6300.0,
+        "discipline": "arch",
+        "notes": "laminate 4V-groove"
+      },
+      {
+        "item_id": "eca1c0f0-427a-5079-aee0-229c9394d3ae",
+        "section": "architectural",
+        "description_th": "พื้นไม้ลามิเนตห้องนอน 3",
+        "description_en": "Bedroom 3 laminate floor",
+        "unit": "sqm",
+        "quantity": 12.0,
+        "unit_price_thb": 450.0,
+        "total_price_thb": 5400.0,
+        "discipline": "arch",
+        "notes": "laminate 4V-groove"
+      },
+      {
+        "item_id": "d8f85fac-bc57-5459-b65f-9c10a555148c",
+        "section": "architectural",
+        "description_th": "ประตูหน้าเข้า 1.2m",
+        "description_en": "Main entrance door 1.2m",
+        "unit": "ea",
+        "quantity": 1.0,
+        "unit_price_thb": 12000.0,
+        "total_price_thb": 12000.0,
+        "discipline": "arch",
+        "notes": "panel door with frame"
+      },
+      {
+        "item_id": "1e774ca2-7274-565e-848e-517f9961697f",
+        "section": "architectural",
+        "description_th": "ประตูภายใน 0.9m",
+        "description_en": "Interior door 0.9m",
+        "unit": "ea",
+        "quantity": 5.0,
+        "unit_price_thb": 3500.0,
+        "total_price_thb": 17500.0,
+        "discipline": "arch",
+        "notes": "5 doors 0.9m"
+      },
+      {
+        "item_id": "b489bff6-e887-5a0e-bd43-766e6c661763",
+        "section": "architectural",
+        "description_th": "ประตูภายใน 0.8m",
+        "description_en": "Interior door 0.8m",
+        "unit": "ea",
+        "quantity": 2.0,
+        "unit_price_thb": 3000.0,
+        "total_price_thb": 6000.0,
+        "discipline": "arch",
+        "notes": "2 bathroom doors 0.8m"
+      },
+      {
+        "item_id": "4a830923-e00f-5e6b-b659-6965e3872de3",
+        "section": "architectural",
+        "description_th": "หน้าต่างอลูมิเนียมบานเลื่อน 1.8m",
+        "description_en": "Aluminum sliding window 1.8m",
+        "unit": "ea",
+        "quantity": 1.0,
+        "unit_price_thb": 8000.0,
+        "total_price_thb": 8000.0,
+        "discipline": "arch",
+        "notes": "living room large"
+      },
+      {
+        "item_id": "a951438d-402f-5f22-861d-526a16e4a078",
+        "section": "architectural",
+        "description_th": "หน้าต่างอลูมิเนียมบานเลื่อน 1.5m",
+        "description_en": "Aluminum sliding window 1.5m",
+        "unit": "ea",
+        "quantity": 4.0,
+        "unit_price_thb": 6500.0,
+        "total_price_thb": 26000.0,
+        "discipline": "arch",
+        "notes": "living room + 3 bedrooms"
+      },
+      {
+        "item_id": "9687faef-2294-510f-a8e5-2afca0a291aa",
+        "section": "architectural",
+        "description_th": "หน้าต่างอลูมิเนียมบานเลื่อน 1.2m",
+        "description_en": "Aluminum sliding window 1.2m",
+        "unit": "ea",
+        "quantity": 1.0,
+        "unit_price_thb": 5500.0,
+        "total_price_thb": 5500.0,
+        "discipline": "arch",
+        "notes": "kitchen window"
+      },
+      {
+        "item_id": "48926fac-749a-543b-8a28-1eff403a5185",
+        "section": "architectural",
+        "description_th": "หน้าต่างอลูมิเนียมเกล็ด 0.6m",
+        "description_en": "Aluminum jalousie window 0.6m",
+        "unit": "ea",
+        "quantity": 2.0,
+        "unit_price_thb": 2500.0,
+        "total_price_thb": 5000.0,
+        "discipline": "arch",
+        "notes": "bathroom windows"
+      },
+      {
+        "item_id": "b22190f6-7c77-528f-be2f-c754f48b7177",
+        "section": "architectural",
+        "description_th": "งานสีผนังภายใน",
+        "description_en": "Interior wall paint",
+        "unit": "set",
+        "quantity": 2.0,
+        "unit_price_thb": 1800.0,
+        "total_price_thb": 3600.0,
+        "discipline": "arch",
+        "notes": "2 sets 18L"
+      },
+      {
+        "item_id": "a5aa57f0-1644-591c-912b-7b2737788b5a",
+        "section": "architectural",
+        "description_th": "งานสีผนังภายนอก",
+        "description_en": "Exterior wall paint",
+        "unit": "set",
+        "quantity": 1.0,
+        "unit_price_thb": 2500.0,
+        "total_price_thb": 2500.0,
+        "discipline": "arch",
+        "notes": "1 set 18L"
+      },
+      {
+        "item_id": "0475a675-8558-5bab-b4ba-06675a35c06e",
+        "section": "electrical",
+        "description_th": "ชุดโคมไฟ LED 12W",
+        "description_en": "LED downlight 12W set",
+        "unit": "ea",
+        "quantity": 18.0,
+        "unit_price_thb": 250.0,
+        "total_price_thb": 4500.0,
+        "discipline": "elec",
+        "notes": "all downlights"
+      },
+      {
+        "item_id": "291a4ad6-40aa-534d-a3ed-e488e3d24a74",
+        "section": "electrical",
+        "description_th": "ชุดโคมไฟ LED 18W",
+        "description_en": "LED surface mount 18W set",
+        "unit": "ea",
+        "quantity": 2.0,
+        "unit_price_thb": 350.0,
+        "total_price_thb": 700.0,
+        "discipline": "elec",
+        "notes": "kitchen surface mounts"
+      },
+      {
+        "item_id": "2fb18290-ad3b-5e6f-94ef-49c97c956430",
+        "section": "electrical",
+        "description_th": "ชุดโคมไฟกันความชื้น 12W IP44",
+        "description_en": "LED moisture-proof 12W IP44",
+        "unit": "ea",
+        "quantity": 2.0,
+        "unit_price_thb": 450.0,
+        "total_price_thb": 900.0,
+        "discipline": "elec",
+        "notes": "bathroom lights"
+      },
+      {
+        "item_id": "6a9365b9-e3ac-5f72-8e5b-9333db87384e",
+        "section": "electrical",
+        "description_th": "เต้ารับ 16A พร้อมสายดิน",
+        "description_en": "Universal outlet 16A with ground",
+        "unit": "ea",
+        "quantity": 21.0,
+        "unit_price_thb": 180.0,
+        "total_price_thb": 3780.0,
+        "discipline": "elec",
+        "notes": "all convenience outlets"
+      },
+      {
+        "item_id": "0e53c2a4-0237-54c5-ada3-1d760e605ec2",
+        "section": "electrical",
+        "description_th": "สวิตซ์ 1 ทาง",
+        "description_en": "1-gang switch",
+        "unit": "ea",
+        "quantity": 6.0,
+        "unit_price_thb": 120.0,
+        "total_price_thb": 720.0,
+        "discipline": "elec",
+        "notes": "individual room switches"
+      },
+      {
+        "item_id": "ad0ab809-f4ad-558e-9b64-3f5fec05022e",
+        "section": "electrical",
+        "description_th": "สวิตซ์ 2 ทาง",
+        "description_en": "2-gang switch",
+        "unit": "ea",
+        "quantity": 2.0,
+        "unit_price_thb": 180.0,
+        "total_price_thb": 360.0,
+        "discipline": "elec",
+        "notes": "hallway switches"
+      },
+      {
+        "item_id": "b76365ed-3aa0-59d8-903b-bba135f6d0dd",
+        "section": "electrical",
+        "description_th": "เครื่องปรับอากาศ 12000 BTU",
+        "description_en": "Split type AC 12000 BTU",
+        "unit": "ea",
+        "quantity": 1.0,
+        "unit_price_thb": 18000.0,
+        "total_price_thb": 18000.0,
+        "discipline": "elec",
+        "notes": "bedroom 1"
+      },
+      {
+        "item_id": "dae6d987-a601-58d1-9276-a6eb8f4cf398",
+        "section": "electrical",
+        "description_th": "เครื่องปรับอากาศ 9000 BTU",
+        "description_en": "Split type AC 9000 BTU",
+        "unit": "ea",
+        "quantity": 2.0,
+        "unit_price_thb": 15000.0,
+        "total_price_thb": 30000.0,
+        "discipline": "elec",
+        "notes": "bedrooms 2 and 3"
+      },
+      {
+        "item_id": "83e6db44-d8d7-5d32-a889-6a36dde93e8d",
+        "section": "electrical",
+        "description_th": "พัดลมดูดอากาศ",
+        "description_en": "Exhaust fan 6 inch",
+        "unit": "ea",
+        "quantity": 2.0,
+        "unit_price_thb": 850.0,
+        "total_price_thb": 1700.0,
+        "discipline": "elec",
+        "notes": "bathroom ventilation"
+      },
+      {
+        "item_id": "2c933ff9-1674-55b3-b017-b35c1d3235c6",
+        "section": "electrical",
+        "description_th": "เดินสายไฟและท่อร้อยสาย",
+        "description_en": "Wiring and conduit works",
+        "unit": "lump_sum",
+        "quantity": 1.0,
+        "unit_price_thb": 35000.0,
+        "total_price_thb": 35000.0,
+        "discipline": "elec",
+        "notes": "complete wiring system"
+      },
+      {
+        "item_id": "b6a9cc0e-e1c7-5e3e-a50b-90ff252ee795",
+        "section": "electrical",
+        "description_th": "ตู้ไฟและอุปกรณ์ป้องกัน",
+        "description_en": "Distribution board and protectives",
+        "unit": "lump_sum",
+        "quantity": 1.0,
+        "unit_price_thb": 15000.0,
+        "total_price_thb": 15000.0,
+        "discipline": "elec",
+        "notes": "main DB + MCBs + RCD"
+      },
+      {
+        "item_id": "4ca371e2-c8b0-5f23-ac87-7c955a4f6422",
+        "section": "plumbing",
+        "description_th": "ระบบท่อน้ำร้อนน้ำเย็น",
+        "description_en": "Hot and cold water piping",
+        "unit": "lump_sum",
+        "quantity": 1.0,
+        "unit_price_thb": 25000.0,
+        "total_price_thb": 25000.0,
+        "discipline": "plumb",
+        "notes": "CPVC + PPR piping"
+      },
+      {
+        "item_id": "1920c472-6688-50db-9737-1df769f0099a",
+        "section": "plumbing",
+        "description_th": "ระบบท่อน้ำทิ้งและระบายน้ำ",
+        "description_en": "Drainage and wastewater piping",
+        "unit": "lump_sum",
+        "quantity": 1.0,
+        "unit_price_thb": 20000.0,
+        "total_price_thb": 20000.0,
+        "discipline": "plumb",
+        "notes": "PVC drainage system"
+      },
+      {
+        "item_id": "4259baa3-d72b-5ea7-a147-a4eff505d66b",
+        "section": "plumbing",
+        "description_th": "เครื่องทําน้ำอุ่น 3500W",
+        "description_en": "Electric water heater 3500W",
+        "unit": "ea",
+        "quantity": 2.0,
+        "unit_price_thb": 3500.0,
+        "total_price_thb": 7000.0,
+        "discipline": "plumb",
+        "notes": "both bathrooms"
+      },
+      {
+        "item_id": "0bb912d5-4ee9-5286-9963-ea3cc79f86c3",
+        "section": "plumbing",
+        "description_th": "อ่างล้างหน้าพร้อมก็อกน้ำ",
+        "description_en": "Wall-hung sink with faucet",
+        "unit": "set",
+        "quantity": 2.0,
+        "unit_price_thb": 2500.0,
+        "total_price_thb": 5000.0,
+        "discipline": "plumb",
+        "notes": "both bathrooms"
+      },
+      {
+        "item_id": "5d8a1851-ae91-50fd-86c4-e610006e8acd",
+        "section": "plumbing",
+        "description_th": "โถส้วมชักโครก 2 ชิ้น",
+        "description_en": "Water closet 2-piece set",
+        "unit": "set",
+        "quantity": 2.0,
+        "unit_price_thb": 4500.0,
+        "total_price_thb": 9000.0,
+        "discipline": "plumb",
+        "notes": "both bathrooms"
+      },
+      {
+        "item_id": "9adec1b1-a43d-58de-b349-9a1f40237344",
+        "section": "plumbing",
+        "description_th": "ชุดฝักบัวพร้อมสายยาง",
+        "description_en": "Shower set with rain head",
+        "unit": "set",
+        "quantity": 2.0,
+        "unit_price_thb": 3500.0,
+        "total_price_thb": 7000.0,
+        "discipline": "plumb",
+        "notes": "both bathrooms"
+      },
+      {
+        "item_id": "a30c5fb6-fbef-5eb9-9151-6255df6c3c9f",
+        "section": "plumbing",
+        "description_th": "อ่างล้างจานสแตนเลส",
+        "description_en": "Stainless steel kitchen sink",
+        "unit": "set",
+        "quantity": 1.0,
+        "unit_price_thb": 3500.0,
+        "total_price_thb": 3500.0,
+        "discipline": "plumb",
+        "notes": "kitchen"
+      },
+      {
+        "item_id": "27ec3d50-f5fe-573d-8b22-3ff453be1512",
+        "section": "plumbing",
+        "description_th": "ปั้มน้ำอัตโนมัติ 200W",
+        "description_en": "Water pump 200W auto",
+        "unit": "ea",
+        "quantity": 1.0,
+        "unit_price_thb": 4500.0,
+        "total_price_thb": 4500.0,
+        "discipline": "plumb",
+        "notes": "water supply"
+      },
+      {
+        "item_id": "67153b07-2f09-5e09-84c9-a28247085963",
+        "section": "plumbing",
+        "description_th": "ถังน้ำ 1000L",
+        "description_en": "Water tank 1000L PE",
+        "unit": "ea",
+        "quantity": 1.0,
+        "unit_price_thb": 3500.0,
+        "total_price_thb": 3500.0,
+        "discipline": "plumb",
+        "notes": "roof tank"
+      },
+      {
+        "item_id": "b0991d76-3b40-5a78-9c6f-6aa9c38d0464",
+        "section": "finishing",
+        "description_th": "งานฝ้าเพดานยิปซัม",
+        "description_en": "Gypsum ceiling works",
+        "unit": "sqm",
+        "quantity": 92.0,
+        "unit_price_thb": 350.0,
+        "total_price_thb": 32200.0,
+        "discipline": "arch",
+        "notes": "all rooms ceiling"
+      },
+      {
+        "item_id": "52ae975c-c61d-552e-853d-7a7ff77dda8b",
+        "section": "finishing",
+        "description_th": "งานหลังคามุงกระเบื้อง",
+        "description_en": "Roof tile covering",
+        "unit": "sqm",
+        "quantity": 120.0,
+        "unit_price_thb": 550.0,
+        "total_price_thb": 66000.0,
+        "discipline": "structural",
+        "notes": "gable roof with concrete tiles"
+      },
+      {
+        "item_id": "c592acf1-8cda-544c-ba71-a81381a4bf27",
+        "section": "finishing",
+        "description_th": "บัวเชิ้าผนัง",
+        "description_en": "Skirting board",
+        "unit": "m",
+        "quantity": 150.0,
+        "unit_price_thb": 80.0,
+        "total_price_thb": 12000.0,
+        "discipline": "arch",
+        "notes": "all rooms"
+      },
+      {
+        "item_id": "9ee80652-6157-5073-abfd-2734190d689c",
+        "section": "finishing",
+        "description_th": "งานสุขภัณฑ์และกระจก",
+        "description_en": "Sanitary ware and mirrors",
+        "unit": "lump_sum",
+        "quantity": 1.0,
+        "unit_price_thb": 15000.0,
+        "total_price_thb": 15000.0,
+        "discipline": "plumb",
+        "notes": "bathroom accessories"
+      }
+    ],
+    "section_totals": [
+      [
+        "structural",
+        314000.0
+      ],
+      [
+        "architectural",
+        247680.0
+      ],
+      [
+        "electrical",
+        110660.0
+      ],
+      [
+        "plumbing",
+        84500.0
+      ],
+      [
+        "finishing",
+        125200.0
+      ]
+    ],
+    "grand_total_thb": 882040.0,
+    "currency_code": "THB"
+  },
+  "report_ir": {
+    "sections": [
+      {
+        "section_id": "rpt-001",
+        "title_th": "ข้อมูลโครงการ",
+        "title_en": "Project Information",
+        "content_markdown": "## Project Information\n\n- **Project:** บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ\n- **Budget:** 2.5 ล้านบาท\n- **Land Area:** 50 ตร.ว.\n- **Building Type:** House\n- **Total Floor Area:** 92 sqm",
+        "sort_order": 1
+      },
+      {
+        "section_id": "rpt-002",
+        "title_th": "สรุปงานสถาปัตยกรรม",
+        "title_en": "Architectural Summary",
+        "content_markdown": "## Architectural Summary\n\n- 9 rooms total across 2 floors\n- Living room: 20 sqm, Kitchen: 12 sqm\n- 3 Bedrooms: 16, 14, 12 sqm\n- 2 Bathrooms: 4 sqm each\n- 2 Hallways: 6 sqm, 4 sqm",
+        "sort_order": 2
+      },
+      {
+        "section_id": "rpt-003",
+        "title_th": "สรุปงานไฟฟ้า",
+        "title_en": "Electrical Summary",
+        "content_markdown": "## Electrical Summary\n\n- Total connected load: 15.29 kW\n- Total demand load: 13.75 kW\n- Lighting: 228 W\n- Power outlets: 10.20 kW\n- HVAC: 3.00 kW (30,000 BTU)\n- Special loads: 7.20 kW (water heaters, pump)",
+        "sort_order": 3
+      },
+      {
+        "section_id": "rpt-004",
+        "title_th": "สรุปงานสุขาภิบาล",
+        "title_en": "Plumbing Summary",
+        "content_markdown": "## Plumbing Summary\n\n- 2 water heaters 3500W each\n- 2 sinks, 2 toilets, 2 shower sets\n- Kitchen sink, water pump, roof tank\n- CPVC hot/cold water piping system\n- PVC drainage system",
+        "sort_order": 4
+      },
+      {
+        "section_id": "rpt-005",
+        "title_th": "ประมาณราคาก่อสร้าง",
+        "title_en": "Cost Estimate Summary",
+        "content_markdown": "## Cost Estimate Summary\n\n| Section | Amount (THB) |\n|---------|-------------|\n| Structural | 314,000 |\n| Architectural | 247,680 |\n| Electrical | 110,660 |\n| Plumbing | 84,500 |\n| Finishing | 125,200 |\n| **Grand Total** | **882,040** |",
+        "sort_order": 5
+      }
+    ],
+    "compliance_notes": [
+      {
+        "regulation_ref": "วสท. 2001-56",
+        "status": "compliant",
+        "detail": "Electrical design follows Engineering Institute of Thailand wiring regulations"
+      },
+      {
+        "regulation_ref": "มอก. 11",
+        "status": "compliant",
+        "detail": "Cable sizing per Thai Industrial Standard for wires"
+      },
+      {
+        "regulation_ref": "กฎหมายควบคุมอาคาร 2522",
+        "status": "compliant",
+        "detail": "Building complies with Thai Building Control Act B.E. 2522"
+      }
+    ],
+    "sign_off_data": {
+      "engineer_name": "",
+      "engineer_license": "",
+      "signed_at": null
+    },
+    "metadata": {
+      "project_name": "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ",
+      "document_number": "SCAFFOLD-DSN-001",
+      "revision": "A",
+      "prepared_by": "SCAFFOLD AI System",
+      "reviewed_by": "",
+      "date_issued": "2026-01-01T00:00:42+00:00"
+    }
+  },
+  "engineering_ir": {
+    "floor_to_floor_m": 3.0,
+    "ceiling_height_m": 2.7,
+    "wall_exterior_mm": 200,
+    "wall_interior_mm": 100,
+    "slab_thickness_mm": 150,
+    "beam_size_mm": "200x400",
+    "column_size_mm": "200x200",
+    "foundation_type": "strip_footing",
+    "roof_type": "gable_roof",
+    "roof_pitch_deg": 30.0,
+    "concrete_grade": "fc24",
+    "steel_grade": "SD40",
+    "seismic_zone": 1,
+    "wind_zone": 2,
+    "soil_bearing_capacity_kpa": 120.0,
+    "design_life_years": 50,
+    "building_height_m": 6.0,
+    "building_area_sqm": 92.0,
+    "total_livable_area_sqm": 92.0,
+    "notes": "Standard Thai residential construction parameters per วสท. standards"
+  }
+}

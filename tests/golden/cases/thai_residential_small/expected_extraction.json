@@ -1,0 +1,14 @@
+{
+  "program": {
+    "building_type": "house",
+    "floor_count": 2,
+    "bedroom_count": 3,
+    "bathroom_count": 2,
+    "budget_million_thb": 2.5
+  },
+  "site": {
+    "land_area_sqw": 50
+  },
+  "catalog": {},
+  "engineering": {}
+}

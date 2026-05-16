@@ -1,0 +1,15 @@
+{
+  "sheet_count": 6,
+  "sheets": [
+    {"name": "Cover", "row_count": 10, "column_count": 4},
+    {"name": "BOQ Summary", "row_count": 8, "column_count": 6},
+    {"name": "BOQ Details", "row_count": 50, "column_count": 10},
+    {"name": "Electrical", "row_count": 30, "column_count": 8},
+    {"name": "Plumbing", "row_count": 20, "column_count": 8},
+    {"name": "Specifications", "row_count": 40, "column_count": 4}
+  ],
+  "formula_count": 12,
+  "has_conditional_formatting": true,
+  "has_charts": false,
+  "file_size_bytes_approx": 45000
+}

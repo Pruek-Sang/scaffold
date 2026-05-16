@@ -1,0 +1,21 @@
+{
+  "total_items": 49,
+  "sections": ["structural", "architectural", "electrical", "plumbing", "finishing"],
+  "items_by_section": {
+    "structural": 5,
+    "architectural": 20,
+    "electrical": 11,
+    "plumbing": 9,
+    "finishing": 4
+  },
+  "grand_total_thb": 882040.0,
+  "budget_million_thb": 2.5,
+  "budget_utilization_pct": 35.28,
+  "top_5_items_by_cost": [
+    {"item_id": "b047-1234-5678-abcd-ef0123456835", "description_en": "Roof tile covering", "total_price_thb": 66000.0},
+    {"item_id": "b003-1234-5678-abcd-ef0123456791", "description_en": "RC beam works", "total_price_thb": 88000.0},
+    {"item_id": "b004-1234-5678-abcd-ef0123456792", "description_en": "RC slab works", "total_price_thb": 85000.0},
+    {"item_id": "b006-1234-5678-abcd-ef0123456794", "description_en": "Lightweight block wall works", "total_price_thb": 81000.0},
+    {"item_id": "b035-1234-5678-abcd-ef0123456823", "description_en": "Wiring and conduit works", "total_price_thb": 35000.0}
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "page_count": 12,
+  "pages_by_type": {
+    "cover": 1,
+    "floor_plan": 2,
+    "electrical": 2,
+    "plumbing": 1,
+    "structural": 1,
+    "boq": 2,
+    "specification": 2,
+    "signoff": 1
+  },
+  "has_vector_graphics": true,
+  "has_raster_images": false,
+  "has_annotations": true,
+  "has_bookmarks": true,
+  "has_signature_field": true,
+  "file_size_bytes_approx": 250000
+}
