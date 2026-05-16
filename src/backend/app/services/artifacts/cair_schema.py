@@ -12,7 +12,6 @@ Reference: SCAFFOLD Artifact Golden Test Strategy v1.1, sections 3.2 + 11.1
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Optional
 
