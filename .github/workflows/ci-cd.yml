@@ -221,7 +221,36 @@ jobs:
         run: echo "[PASS] Backend tests passed for ${{ needs.setup.outputs.environment }} deploy."
 
   # ===========================================================================
-  # Job 2b: Frontend Test Gate (real frontend validation)
+  # Job 2b: Golden Full Pre-Deploy Gate (Track B1 — 170 golden tests)
+  # ===========================================================================
+  golden-test-gate:
+    needs: setup
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: pip install --no-cache-dir -r src/backend/requirements.txt
+
+      - name: Run golden full tests (170 tests — pre-deploy gate)
+        working-directory: ${{ github.workspace }}
+        run: pytest tests/golden/ -v -m "golden_fast or golden_full" --tb=short
+        env:
+          ENVIRONMENT: test
+          PYTHONPATH: ${{ github.workspace }}/src/backend:${{ github.workspace }}
+
+      - name: Golden test gate passed
+        run: echo "[PASS] Golden full tests passed — artifact quality verified."
+
+  # ===========================================================================
+  # Job 2c: Frontend Test Gate (real frontend validation)
   # ===========================================================================
   frontend-test-gate:
     needs: setup
@@ -297,7 +326,7 @@ jobs:
   # Job 3: Build & push Docker images to Google Artifact Registry
   # ===========================================================================
   build-push:
-    needs: [setup, backend-test-gate, frontend-test-gate, ai-test-gate]
+    needs: [setup, backend-test-gate, frontend-test-gate, ai-test-gate, golden-test-gate]
     runs-on: self-hosted
     timeout-minutes: 20
     steps:
@@ -421,6 +450,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       gateway_url: ${{ steps.deploy-gateway.outputs.deploy_url }}
+      frontend_url: ${{ steps.deploy-frontend-gcs.outputs.deploy_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -632,7 +662,7 @@ jobs:
   post-deploy-smoke:
     needs: deploy
     runs-on: self-hosted
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Setup Python 3.12
@@ -643,6 +673,16 @@ jobs:
         run: pip install httpx pytest pytest-asyncio
       - name: Brief smoke test against live API
         run: pytest scratch/test_post_deploy_brief.py -v
+        env:
+          LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
+
+      - name: Live frontend smoke test (Track A5)
+        run: pytest scratch/test_live_frontend_smoke.py -v
+        env:
+          LIVE_FRONTEND_URL: ${{ needs.deploy.outputs.frontend_url }}
+
+      - name: Live artifact smoke test — minimal pipeline (Track A6)
+        run: pytest scratch/test_live_artifact_smoke.py -v
         env:
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
 
