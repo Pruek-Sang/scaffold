@@ -2,61 +2,36 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Phase 7–18 feature work is committed locally; repo is NOT clean: CI workflow, backend cleanup, and Brief Mode frontend fixes are uncommitted WIP. Latest local verification passes. Phase 19 excluded by user. |
-| **Date** | 2026-05-12 |
-| **Next Recommended Action** | Review/stage the current WIP (`ci-required.yml`, backend cleanup, BriefChat fix, handoff), then push/merge local commit `b67ecbb` plus accepted WIP to `origin/main`. |
+| **Current Stage** | Post-Phase-18 production infrastructure. Phase 7–18 feature work COMPLETE. Two PRs pending merge: (1) `feat/cloud-run-web-portal` — Cloud Run frontend + strict health check + CORS, (2) `feat/live-smoke-and-golden-gate` — live smoke tests + golden pre-deploy gate. Phase 19 EXCLUDED by user. |
+| **Date** | 2026-05-17 |
+| **Next Recommended Action** | Merge PR #1 (Cloud Run web portal) → rebase PR #2 (live smoke + golden gate) → merge PR #2 → trigger CD deploy → verify production frontend accessible. |
 | **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
-| **Latest Commit** | `b67ecbb` — nightly workflow + 17 negative/edge-case NLP tests |
+| **Latest Commit** | `8d93ed2` — Merge PR #39 (e2e catalog search strict mode fix) |
 
-## Current Snapshot — 2026-05-12 (post-commit b67ecbb + dirty working tree)
+## Current Snapshot — 2026-05-17 (all Phase 7-18 merged to main)
 
-### Repo Check — 2026-05-12
+### Repo Check — 2026-05-17
 
 | Check | Result |
 |-------|--------|
-| Current branch | `ci/nightly-and-negatives` |
-| Local HEAD | `b67ecbb` |
-| Local `main` | `b67ecbb` (same as current branch) |
-| `origin/main` | `4b6e55a` |
-| Local vs `main` | no committed diff |
-| Local vs `origin/main` | local has 1 extra commit: `b67ecbb` |
-| Files added vs `origin/main` | `.github/workflows/ci-nightly.yml`, `src/backend/tests/unit/test_nlp_negative.py` |
-| Deleted tracked files | none (`git ls-files --deleted` returned empty) |
-| Uncommitted tracked files | 25 files besides this STATE update: `.github/workflows/ci-required.yml`, `bridge/latest-handoff.json`, 22 backend app files, and `src/frontend/src/components/BriefMode/BriefChat.tsx` |
-| Untracked docs | 3 specs under `src/docs/BIM native Series/` (`SCAFFOLD_CALCULATION_ENGINE_SPEC.md`, `SCAFFOLD_DOCUMENT_GENERATOR_SPEC.md`, `SCAFFOLD_VALIDATION_ENGINE_SPEC.md`) |
-| Untracked scratch artifacts | screenshots, review prompts, helper scripts in `scratch/` |
-| Governance chain | `AGENTS.md`, `constitution.md`, `skill.md`, `src/docs/README.md` present; `src/docs/governance/REPO_FOCUS.md` is missing |
+| Current branch | `main` (8d93ed2) |
+| `origin/main` | `8d93ed2` — up to date |
+| Pending PR branches | `feat/cloud-run-web-portal`, `feat/live-smoke-and-golden-gate` |
+| GitHub Variables | All set (GCP_PROJECT_ID, GCP_REGION, SCAFFOLD_GATEWAY_URL, SCAFFOLD_WEB_PORTAL_SERVICE, etc.) |
+| CI/CD status | Self-hosted runner operational, 5-gate CI + CD pipeline |
 
-### Working Tree WIP
+### Completed Phases (all merged to main)
 
-The current working tree is intentionally not marked complete. It contains uncommitted CI, backend, and frontend edits:
-
-- `.github/workflows/ci-required.yml`
-- `bridge/latest-handoff.json`
-- `src/backend/app/api/canvas.py`
-- `src/backend/app/api/assumptions.py`
-- `src/backend/app/schemas/canvas.py`
-- `src/backend/app/services/calculators/*`
-- `src/backend/app/services/exports.py`
-- `src/backend/app/services/generators/*`
-- `src/backend/app/services/rag/service.py`
-- `src/backend/app/services/validation/engine.py`
-- `src/frontend/src/components/BriefMode/BriefChat.tsx`
-
-Diff profile: CI uses `pgvector/pgvector:pg16` plus `PYTHONPATH`, backend is mostly unused import/unused variable cleanup plus small naming cleanup, BriefChat adds strict undefined guards. This has not been committed by Artesia and should be reviewed before staging.
-
-### Completed Phases (committed to local main)
-
-| Phase | Commit | Summary | Tests |
-|-------|--------|---------|-------|
-| **1–6** | `547136a..603ebf3` | Neon DB 42 tables, 7 migrations, ORM models, live verified | 224/224 |
+| Phase | Commit Range | Summary | Tests |
+|-------|-------------|---------|-------|
+| **1–6** | `547136a..603ebf3` | Neon DB 43+ tables, 18 migrations, ORM models, live verified | 224/224 |
 | **7** | `2310134` | Auth/JWT/Session/RBAC/TOTP/Rate-limit/Prometheus/Policy | 12 tests |
 | **7B-lite** | `8e2fb5b` | Async export (asyncio.gather + BYTEA + BackgroundTasks) | 5 tests |
 | **8** | `04eae74` | Error codes, filter/sort, OpenAPI freeze, 28 endpoints | 23 tests |
 | **8B** | `1a5b27e` | Spec versioning, assumption lifecycle, event bus | migration 010 |
 | **9** | `1a5b27e` | 16 validation rules, diff-based revalidation | included |
-| **10** | `bd81373` | React+TS+Zustand, auth flow, dashboard, catalog, project detail | npm build ✅ |
-| **11** | `709cef7` | Migration 011 (245 defaults), 3-tier NLP, spec compiler, multi-turn, 53 tests | 53 tests |
+| **10** | `bd81373` | React 19 + React Router v7, auth flow, dashboard, catalog, project detail | npm build ✅ |
+| **11** | `709cef7` | Migration 011 (245 defaults), 3-tier NLP, spec compiler, multi-turn | 53 tests |
 | **12A** | `b4fec7f` | Layout engine + 10 Konva.js components + canvas API | 11 tests |
 | **12B** | `3597963` | 9 discipline calculators, cross-discipline orchestrator | 346 tests |
 | **13** | `b4fec7f` | 16 generators (BOQ×5, Schedule×3, PDF×6, DXF, AutoLISP) + export API | 21 tests |
@@ -64,28 +39,32 @@ Diff profile: CI uses `pgvector/pgvector:pg16` plus `PYTHONPATH`, backend is mos
 | **15** | `bd81373` | AI governance: 3 models, migration 012, quota gate, audit middleware | 5 tests |
 | **16** | `b4fec7f` | RAG pipeline: pgvector, embeddings, corpus, brief contract, API endpoints | 6 tests |
 | **RAG split** | `4722ec0` | Docker/Dockerfile.rag + standalone Cloud Run RAG service | infra |
-| **17** | `81da2c9`→`d0d1abf` | Package Bundles: Owner(6)/Engineer(19)/Contractor(10) zip + backend pending | 6+ tests |
+| **17** | `81da2c9`→`d0d1abf` | Package Bundles: Owner(6)/Engineer(19)/Contractor(10) zip | 6+ tests |
 | **18** | `81da2c9`→`da41766` | Engineer sign-off + frontend schedule/review/e2e | included |
-| **Crosscheck P0-P2** | `95bb4f7` | Budget FP fix, sq.wah, voltage 230V, engineering extraction, setbacks, correction flow, unit synonyms | +51 tests |
-| **Wave 1C** | `d6a4544` | Frontend code-splitting: 661KB→237KB main (-64%), 5 vendor chunks, lazy Canvas | build ✅ |
+| **Crosscheck P0-P2** | `95bb4f7` | Budget FP fix, sq.wah, voltage 230V, extraction, setbacks | +51 tests |
+| **Wave 1C** | `d6a4544` | Frontend code-splitting: 661KB→237KB main (-64%) | build ✅ |
 | **Wave 1D** | `40b5295`→`90eab85` | NLP E2E smoke 6/6 + Neon live 16/16 | 22 tests |
 | **Wave 1E** | inline | Migration 018 on Neon (230V + foundation/bearing warnings) | verified |
 | **Brief Mode UI** | `549b3b2` | Chat interface, property badges, correction flow, lazy-loaded 25KB | 5 vitest |
-| **CI/CD pipeline** | `d499ddc`→`4b6e55a` | 5 convergence gates, null-safety/A-B tests, GPT review critical fixes | committed |
+| **CI/CD pipeline** | `d499ddc`→`4b6e55a` | 5 convergence gates, null-safety/A-B tests, GPT review fixes | committed |
 | **Nightly NLP negatives** | `b67ecbb` | Nightly workflow + 17 negative/edge-case NLP tests | 17 tests |
+| **Post-deploy smoke RCA** | PR #31-#39 | Self-hosted runner, Playwright E2E fixes (5 bugs), CD fully green | 8/8 jobs |
+| **Golden test harness** | untracked files | 170 tests (CAIR schema + validators + bridge) | 170/170 PASS |
+| **Cloud Run web portal** | `feat/cloud-run-web-portal` | Dockerfile.frontend-cloudrun + nginx-cloudrun.conf + CI/CD rewrite | in PR |
+| **Live smoke + golden gate** | `feat/live-smoke-and-golden-gate` | Frontend smoke + artifact smoke + golden pre-deploy gate | in PR |
 
 ### Test Summary
 ```
-Backend unit tests:     192/192 PASS (2026-05-12)
+Backend unit tests:     192/192 PASS
 Backend ruff:           PASS (src/backend/app)
 Python compileall:      PASS (src/backend/app + src/ai)
-NLP negative tests:     17/17 PASS (src/backend/tests/unit/test_nlp_negative.py)
+NLP negative tests:     17/17 PASS
 Neon live smoke:        16/16 PASS
 Frontend lint:          PASS
-Frontend vitest:        11/11 PASS (6 existing + 5 BriefChat)
-Frontend type-check:    PASS (after uncommitted BriefChat guard fix)
-Frontend build:         PASS (12.19s, main=234KB, lazy Canvas=12KB, lazy BriefChat=25KB)
-Git diff check:         PASS (only LF→CRLF warnings from Windows checkout)
+Frontend vitest:        11/11 PASS
+Frontend build:         PASS (main=234KB, lazy Canvas=12KB, lazy BriefChat=25KB)
+Golden tests:           170/170 PASS (schema + validators + bridge)
+CD deploy:              8/8 jobs GREEN (run 25930504099)
 ```
 
 ### Neon Live State
@@ -109,43 +88,78 @@ Voltage:   230V (IEC 60038 / PEA standard)
 Extensions: pgcrypto, vector (pgvector)
 ```
 
-### Remaining Work (post Phase 19 exclusion)
+### Infrastructure State
+
+| Component | Service | URL/Location | Status |
+|-----------|---------|-------------|--------|
+| **API Gateway** | Cloud Run scaffold-gateway | `https://scaffold-gateway-rc5mtgajza-as.a.run.app` | ✅ live |
+| **RAG Service** | Cloud Run scaffold-rag | `https://scaffold-rag-*.a.run.app` | ✅ live |
+| **Frontend (GCS)** | GCS static bucket | `http://scaffold-frontend-*.storage.googleapis.com` | ⚠️ BROKEN (XML at root) |
+| **Frontend (Cloud Run)** | Cloud Run scaffold-web-portal | TBD (pending PR merge) | 🔄 in PR |
+| **Artifact Registry** | GAR asia-southeast1 | `asia-southeast1-docker.pkg.dev/.../scaffold/` | ✅ active |
+| **CI Runner** | Self-hosted WSL2 Ubuntu | on local machine | ✅ operational |
+| **Database** | Neon PostgreSQL | pgvector enabled | ✅ live |
+
+### Production Recovery Plan (Track A/B/C)
+
+```text
+Track A — Production Recovery (IN PR)
+  A1. Drive C safety: ห้าม local heavy                      ✅ enforced
+  A2. Deploy scaffold-web-portal on Cloud Run                ✅ code ready (PR)
+  A3. Strict HTML health check (reject XML)                  ✅ code ready (PR)
+  A4. CORS with Cloud Run frontend URL                       ✅ code ready (PR)
+  A5. Live frontend smoke test                               ✅ code ready (PR)
+  A6. Live artifact smoke test (minimal)                     ✅ code ready (PR)
+
+Track B — Confidence Gate (IN PR)
+  B1. Golden full 170 tests as pre-deploy gate               ✅ code ready (PR)
+  B2. Runtime budget (< 5 min)                               ⏳ monitor after CI
+  B3. Weekly regression 1x/week                              ⏳ after deploy
+  B4. Move heavy test to cloud                               ⏳ after deploy
+
+Track C — Hardening (PLANNED — after web portal live)
+  C1. Inventory secrets/IAM/env vars                         📋 planned
+  C2. Secret Manager migration                               📋 planned
+  C3. Service-to-service auth gateway↔RAG                    📋 planned
+  C4. Rollback/canary                                        📋 planned
+  C5. scaffold-exporter worker evaluation                    📋 planned
+  C6. GCS+LB+CDN/custom domain evaluation                   📋 planned
+```
+
+### Remaining Work
 
 | Item | Status | Owner Decision |
 |------|--------|----------------|
 | **Phase 19 Hardening** | EXCLUDED by user | Only start if user requests |
-| **CI/backend/frontend WIP** | ACTIVE — 25 tracked files modified besides STATE, uncommitted | Review/stage or discard by explicit owner decision |
+| **Merge Cloud Run web portal PR** | ⏳ pending | `feat/cloud-run-web-portal` → merge |
+| **Merge live smoke + golden gate PR** | ⏳ pending | `feat/live-smoke-and-golden-gate` → rebase + merge |
 | **RAG embedding generation** | 0/53 chunks embedded | Run embedding pipeline |
-| **CI/CD remote sync** | Local branch/main at `b67ecbb`; `origin/main` at `4b6e55a` | Push/PR when ready |
-| **CI ephemeral PostgreSQL** | TD-006 — pipeline exists, remote latest run not verified in this update | Verify in GitHub Actions |
-| **Untracked docs** | 3 BIM native Series spec files are untracked | Decide whether to keep/stage |
-| **CD deploy** | On hold per user | When user says "deploy" |
+| **Branch protection** | Needs manual restore | GitHub settings |
+| **Track C hardening** | 📋 planned | After web portal live |
 
 ### Known Issues & Tech Debt
 
 | ID | Issue | Impact | Priority |
 |----|-------|--------|----------|
-| WT-001 | Dirty working tree contains uncommitted CI/backend/frontend edits | Must not be treated as shipped until reviewed/staged | High |
 | TD-004 | Phase 7B background jobs deferred — exports run synchronous | Export of all 16 docs may timeout on large projects | Medium |
-| TD-006 | CI/CD ephemeral PostgreSQL needs remote verification | Pipeline exists; latest GitHub Actions run not checked in this update | Medium |
 | TD-007 | RAG chunks have 0 embeddings — embedding pipeline not yet run | Semantic search won't work until embeddings generated | Medium |
+| WT-002 | Frontend GCS static hosting returns XML at root / | Fixed by Cloud Run web portal (pending merge) | High |
 | — | Frontend code-splitting DONE — main chunk 234KB (was 661KB) | ✅ RESOLVED | — |
+| — | CD fully green — 8/8 jobs pass | ✅ RESOLVED | — |
 
 ## What Has Been Done
 
 ### GSD Bootstrap (Phase 0)
 - Source documents ingested from `scratch/scaffold_bim_native_gsd_manifest.yml` (12 source docs + 12 ADRs)
-- Conflict analysis completed — no LOCKED-vs-LOCKED blockers found
-- `.planning/` bootstrap artifacts created:
-  - `PROJECT.md` — project definition, locked/unresolved decisions
-  - `REQUIREMENTS.md` — 65 requirements across 10 groups
-  - `ROADMAP.md` — 9 recommended phases with dependency ordering
-  - `STATE.md` — this file
-  - `INGEST-CONFLICTS.md` — conflict log
-  - `intel/*.md` — synthesis, decisions, requirements, constraints, context
-- `bridge/latest-handoff.json` updated
+- `.planning/` bootstrap artifacts created: PROJECT.md, REQUIREMENTS.md, ROADMAP.md, STATE.md, INGEST-CONFLICTS.md, intel/*.md
 
-### Phase 1: Neon DB Wave 0 Foundation (LIVE — verified against Neon)
+---
+
+## Historical Implementation Records (Phase 1–8)
+
+> **Note:** Phase 1–6 DB work and Phase 7–8 implementation details are preserved below for traceability. All phases are COMPLETE and merged to main.
+
+### Phase 1: Neon DB Wave 0 Foundation (COMPLETE ✅)
 
 #### Implementation
 - **Alembic configured** — `src/database/migrations/alembic.ini` + `env.py`
@@ -196,24 +210,20 @@ Extensions: pgcrypto, vector (pgvector)
 #### Notable Artifacts
 - A probe audit event may remain in `audit.audit_events`, tagged with metadata source `scratch/neon_verify_wave0.py` and event type `verification.append_only_probe`. This is expected and intentional — the audit table is append-only by design, and the probe serves as enduring proof that append-only guards are functional. It cannot be deleted without a `TRUNCATE` (which is also blocked on that table).
 
-## What Has NOT Been Done (updated 2026-05-12)
+## What Has NOT Been Done (updated 2026-05-17)
 
-- **Phase 19 Pre-launch Hardening** — EXCLUDED by user. Load testing, security scan, Grafana, i18n, branch protection. Only start if user explicitly requests.
-- **RAG embedding generation** — 53 chunks exist but 0 have embeddings. Need to run embedding pipeline with `gemini-embedding-2` (dim=768).
-- **CI/CD remote verification** — GitHub Actions pipeline exists, but latest remote run was not checked in this repo update. Local `b67ecbb` is ahead of `origin/main`.
-- **Working tree hygiene** — CI workflow edits, backend cleanup edits, BriefChat guard fix, `bridge/latest-handoff.json`, untracked specs, and scratch artifacts need owner review before staging/cleanup.
-- **CD deploy** — On hold per user instruction. Will deploy when user says ready.
+- **Phase 19 Pre-launch Hardening** — EXCLUDED by user. Only start if explicitly requested.
+- **RAG embedding generation** — 53 chunks exist but 0 have embeddings. Need to run embedding pipeline.
+- **Branch protection** — needs manual restore at GitHub settings (ci-pass + 1 approval + enforce admins).
+- **Track C hardening** — Secret Manager, IAM, CDN, exporter worker evaluation. Planned after web portal goes live.
 
 ## Known Risks
 
-- Current WIP passes local backend/frontend checks, but deploy should wait until accepted changes are staged/committed and review-gated.
-- Uncommitted backend cleanup edits are present; they pass backend unit/ruff/compile checks, but are not committed or review-gated.
-- 2 Phase 7 UAT tests fail locally (infrastructure: event loop + JWT ephemeral key) — will resolve in CI/CD with ephemeral PG + proper JWT secrets
 - Cloud Run cold start latency: 2-3s first request — acceptable for current traffic, needs review at scale
 - Neon connection pooling: single DB for all traffic — connection limit 100, currently 5-8 active connections
 - Synchronous export: generate_all (16 docs) runs in-process — may hit Cloud Run 60s timeout on complex projects (TD-004)
 - RAG chunks have 0 embeddings — semantic search non-functional until embedding pipeline runs (TD-007)
-- Probe audit event is permanent (append-only) — this is not a bug, it is a design-verified side effect
+- Drive C near full (~7GB free) — limits local build/test capacity, Docker VHDX bloat ongoing concern
 
 ### Phase 2: Catalog / Price / Standards Migration (LIVE — verified against Neon)
 

@@ -10,17 +10,28 @@
 
 ## Current State (What's DONE — DO NOT REPLAN)
 
+> **Last updated: 2026-05-17**
+
 | Layer | Status | Evidence |
 |-------|--------|----------|
-| DB Schema | ✅ 42 tables live on Neon | 7 migrations, verified |
-| Seed Data | ✅ 4,460 catalog + 16 rules + 3 roles | Run on Neon |
-| CRUD Services | ✅ 7 resource groups, 18 files | Written, basic API verified |
-| Backend Deploy | ✅ Cloud Run scaffold-gateway | Health + catalog API 200 |
-| CI/CD | ✅ GitHub Actions + GAR | ci-required + ci-cd |
-| Auth | ❌ Not started | — |
-| Frontend | ❌ Not started | — |
-| RAG/AI | ❌ Not started | — |
-| Tests | ⚠️ 66 written, not verified live | — |
+| DB Schema | ✅ 43+ tables live on Neon | 18 migrations, verified |
+| Seed Data | ✅ 4,466 catalog + 293 defaults + 16 rules + 3 roles | Run on Neon |
+| CRUD Services | ✅ 24 routers, full API | 28+ endpoints |
+| Auth | ✅ JWT RS256+HS256, RBAC, TOTP, Rate-limit | Phase 7 complete |
+| Frontend | ✅ React 19 + React Router v7 deployed | Cloud Run scaffold-web-portal |
+| RAG/AI | ✅ 4-tier: NLP + Co-Pilot + RAG + Governance | Phase 15-16 complete |
+| Brief Mode | ✅ Multi-turn chat, spec compiler, 47+ defaults | Phase 11 complete |
+| Canvas 2D | ✅ Konva.js editor, 10 components | Phase 12A complete |
+| Calculators | ✅ 9 discipline calculators, cross-discipline orchestrator | Phase 12B/14 complete |
+| Document Gen | ✅ 16 generators + export API + package bundles | Phase 13/17 complete |
+| Engineer Sign-off | ✅ Per-discipline sign-off + liability events | Phase 18 complete |
+| CI/CD | ✅ 5-gate CI + CD deploy + self-hosted runner | PR #31-#39 merged |
+| Backend Deploy | ✅ Cloud Run scaffold-gateway | asia-southeast1 |
+| RAG Deploy | ✅ Cloud Run scaffold-rag | asia-southeast1 |
+| Frontend Deploy | 🔄 Cloud Run scaffold-web-portal (in PR) | Replaces broken GCS |
+| Golden Tests | ✅ 170 tests (schema+validators+bridge) | Pre-deploy gate |
+| Live Smoke | ✅ Frontend + artifact smoke tests | Post-deploy gate |
+| **Phase 19** | ⛔ EXCLUDED by user | Only start if requested |
 
 ---
 
@@ -59,7 +70,7 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 
 ---
 
-## Phase 7: Auth/JWT + Session + Rate Limit + Policy Foundation (3 weeks)
+## Phase 7: Auth/JWT + Session + Rate Limit + Policy Foundation — ✅ COMPLETE
 
 **Depends on:** Phase 6 (DB live) ✅
 **Blocks:** Everything after this
@@ -154,9 +165,9 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 
 ---
 
-## Phase 8: Backend API Completion (3 weeks)
+## Phase 8: Backend API Completion — ✅ COMPLETE
 
-**Depends on:** Phase 7 (Auth)
+**Depends on:** Phase 7 (Auth) ✅
 **Blocks:** Phase 8B, Phase 10
 
 ### Deliverables
@@ -181,9 +192,9 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 
 ---
 
-## Phase 8B: Model Runtime + Data Contract (2 weeks)
+## Phase 8B: Model Runtime + Data Contract — ✅ COMPLETE
 
-**Depends on:** Phase 8
+**Depends on:** Phase 8 ✅
 **Blocks:** Phase 9, Phase 11, Phase 12
 
 ### Deliverables
@@ -209,9 +220,9 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 
 ---
 
-## Phase 9: Validation Engine (2 weeks)
+## Phase 9: Validation Engine — ✅ COMPLETE
 
-**Depends on:** Phase 8B (event contract + model runtime)
+**Depends on:** Phase 8B ✅
 **Blocks:** Phase 10, Phase 12
 
 ### Deliverables
@@ -233,9 +244,9 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 
 ---
 
-## Phase 10: Frontend Foundation (3 weeks)
+## Phase 10: Frontend Foundation — ✅ COMPLETE
 
-**Depends on:** Phase 8 (stable API), Phase 9 (validation)
+**Depends on:** Phase 8 ✅, Phase 9 ✅
 **Blocks:** Phase 11, Phase 12, Phase 17
 
 ### Deliverables
@@ -261,9 +272,9 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 
 ---
 
-## Phase 11: Brief Mode + Spec Compiler (3 weeks)
+## Phase 11: Brief Mode + Spec Compiler — ✅ COMPLETE
 
-**Depends on:** Phase 8B (model runtime), Phase 10 (frontend)
+**Depends on:** Phase 8B ✅, Phase 10 ✅
 **NOTE:** Uses Tier 1 AI (Gemini Flash-Lite). Minimal AI governance gate included: request logging + daily cap (50 requests/day for owner, 200 for engineer).
 
 ### Deliverables
@@ -288,9 +299,9 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 
 ---
 
-## Phase 12: Canvas 2D + Calculator Spike (4 weeks)
+## Phase 12: Canvas 2D + Calculator Spike — ✅ COMPLETE
 
-**Depends on:** Phase 9 (validation), Phase 10 (frontend)
+**Depends on:** Phase 9 ✅, Phase 10 ✅
 
 ### Deliverables (12A: Canvas — 3 weeks)
 - Konva.js floor plan editor
@@ -321,9 +332,9 @@ Phase 7 (Auth + Session + Rate Limit + Policy)
 
 ---
 
-## Phase 13: Document Generation MVP — Architecture Only (3 weeks)
+## Phase 13: Document Generation MVP — ✅ COMPLETE
 
-**Depends on:** Phase 7B (background jobs), Phase 8B (model runtime)
+**Depends on:** Phase 7B-lite ✅, Phase 8B ✅
 **NOTE:** Only architecture documents (no electrical/sanitary calc-dependent docs). Electrical docs deferred to Phase 17 after calculators.
 
 ### Deliverables (4 generators)
@@ -347,9 +358,9 @@ Plus: watermark + QR code, stale detection, async via Phase 7B workers
 
 ---
 
-## Phase 14: Discipline Runtime Calculators (3 weeks)
+## Phase 14: Discipline Runtime Calculators — ✅ COMPLETE (merged into Phase 12B)
 
-**Depends on:** Phase 12B (calculator spike + parity baseline)
+**Depends on:** Phase 12B ✅
 
 ### Deliverables
 - Full electrical calculator (after spike baseline verified)
@@ -370,10 +381,10 @@ Plus: watermark + QR code, stale detection, async via Phase 7B workers
 
 ---
 
-## Phase 15: AI Governance + Cost Control (2 weeks)
+## Phase 15: AI Governance + Cost Control — ✅ COMPLETE
 
-**Depends on:** Phase 7 (auth for role-based quotas), Phase 7B (daily rollup worker)
-**NOTE:** Must complete BEFORE Phase 16 (RAG)
+**Depends on:** Phase 7 ✅
+**NOTE:** Completed BEFORE Phase 16 (RAG) as required
 
 ### Deliverables
 - Tier 4 governance layer (rule-based, no LLM, <50ms decision time)
@@ -398,9 +409,9 @@ Plus: watermark + QR code, stale detection, async via Phase 7B workers
 
 ---
 
-## Phase 16: RAG Pipeline (3 weeks)
+## Phase 16: RAG Pipeline — ✅ COMPLETE
 
-**Depends on:** Phase 15 (governance gating ALL AI requests)
+**Depends on:** Phase 15 ✅
 
 ### Deliverables
 - pgvector embeddings for: standards (~500 chunks), catalog descriptions (~250), examples (~200)
@@ -424,9 +435,9 @@ Plus: watermark + QR code, stale detection, async via Phase 7B workers
 
 ---
 
-## Phase 17: Document Generation Complete + Schedule View (3 weeks)
+## Phase 17: Document Generation Complete + Schedule View — ✅ COMPLETE
 
-**Depends on:** Phase 13 (MVP doc gen), Phase 14 (calculators for electrical docs), Phase 10 (frontend)
+**Depends on:** Phase 13 ✅, Phase 14 ✅, Phase 10 ✅
 
 ### Deliverables (12 remaining generators)
 1. `cad_dxf` — CAD Drawings (ezdxf)
@@ -462,9 +473,9 @@ Plus: Schedule/table view, package bundles
 
 ---
 
-## Phase 18: Engineer Review + Sign-off (2 weeks)
+## Phase 18: Engineer Review + Sign-off — ✅ COMPLETE
 
-**Depends on:** Phase 8B (sign-off data model), Phase 17 (audit pack)
+**Depends on:** Phase 8B ✅, Phase 17 ✅
 
 ### Deliverables
 - Engineer-only properties UI (fields marked engineer_only in assumptions)
@@ -484,53 +495,106 @@ Plus: Schedule/table view, package bundles
 
 ---
 
-## Phase 19: Pre-launch Hardening (2 weeks)
+## Phase 19: Pre-launch Hardening — ⛔ EXCLUDED BY USER
 
 **Depends on:** All previous phases
+**Status:** Only start if user explicitly requests
 
-### Deliverables
-- Load testing: k6 script, target 100 RPS, p95 < 500ms, error rate < 1%
-- OWASP security scan (ZAP)
-- Legal disclaimers on all generated documents
-- Observability dashboard (Grafana)
-- i18n Thai frame (react-i18next setup, Thai strings extracted)
-- Branch protection on GitHub (require CI pass)
+---
 
-### UAT Criteria
-- [ ] Load test: 100 concurrent users → p95 < 500ms, error rate < 1%
-- [ ] OWASP: 0 HIGH/CRITICAL findings
-- [ ] Every document has Thai disclaimer: "เอกสารนี้จัดทำโดยระบบ SCAFFOLD..."
-- [ ] Every document has QR traceback to design run
-- [ ] Grafana: API latency, DB query time, worker queue depth, error rate visible
-- [ ] Branch protection: PR requires CI pass before merge
+## Post-Phase-18: Production Infrastructure & Quality Gates
 
-### Test Strategy
-- k6 load test script in CI
-- ZAP security scan in CI
-- Manual: verify disclaimer text + QR on 3 sample documents
+> Work done after Phase 18 to make the platform production-ready with proper CI/CD, testing, and deployment.
+
+### CI/CD Pipeline — ✅ COMPLETE
+
+| Item | Status | PR |
+|------|--------|-----|
+| 5-gate CI Required workflow | ✅ | PR #10-#31 |
+| CD deploy pipeline (gateway + RAG + frontend) | ✅ | PR #12-#18 |
+| Self-hosted WSL2 runner | ✅ | PR #31 |
+| Nightly workflow (NLP + security) | ✅ | committed |
+| RAG golden eval biweekly | ✅ | PR #22 |
+
+### Post-Deploy Smoke RCA — ✅ COMPLETE (2026-05-15)
+
+| Item | Status | PR |
+|------|--------|-----|
+| GCS XML bucket listing root cause identified | ✅ | RCA doc |
+| Playwright E2E fixes (5 bugs) | ✅ | PR #32-#39 |
+| CD fully green (8/8 jobs) | ✅ | Run 25930504099 |
+
+### Golden Test Harness — ✅ COMPLETE
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| CAIR v1.1 schema | ✅ | 338 lines, frozen dataclasses |
+| Deterministic utilities | ✅ | UUID v5, SHA-256, fixed timestamps |
+| Golden case (thai_residential_small) | ✅ | 2,841-line expected_cair.json |
+| 81 validator checks (DXF/BIM/XLSX/PDF/LOAD/Cross) | ✅ | 6 modules |
+| 45 schema/metrics tests | ✅ | test_golden_artifacts.py |
+| CAIR→Generator bridge | ✅ | cair_to_generator.py (~720 lines) |
+| 44 bridge tests | ✅ | test_cair_to_generator.py |
+| **Total: 170 golden tests GREEN** | ✅ | All pass |
+
+### Production Recovery (Track A) — 🔄 IN PROGRESS
+
+| Item | Status | Branch |
+|------|--------|--------|
+| A1: Drive C safety | ✅ | enforced |
+| A2: Cloud Run scaffold-web-portal | ✅ code ready | `feat/cloud-run-web-portal` |
+| A3: Strict HTML health check | ✅ code ready | included in A2 |
+| A4: CORS with Cloud Run frontend URL | ✅ code ready | included in A2 |
+| A5: Live frontend smoke test | ✅ code ready | `feat/live-smoke-and-golden-gate` |
+| A6: Live artifact smoke test | ✅ code ready | included in A5 branch |
+| **Merge & deploy** | ⏳ pending | needs PR merge |
+
+### Confidence Gate (Track B) — 🔄 IN PROGRESS
+
+| Item | Status | Branch |
+|------|--------|--------|
+| B1: Golden 170 tests as pre-deploy gate | ✅ code ready | `feat/live-smoke-and-golden-gate` |
+| B2: Runtime budget (< 5 min) | ⏳ pending | monitor after first CI run |
+| B3: Weekly regression | ⏳ pending | after deploy |
+| B4: Move heavy tests to cloud | ⏳ pending | after deploy |
+
+### Hardening (Track C) — 📋 PLANNED (after web portal live)
+
+| Item | Status |
+|------|--------|
+| C1: Inventory secrets/IAM/env vars | 📋 planned |
+| C2: Secret Manager migration | 📋 planned |
+| C3: Service-to-service auth gateway↔RAG | 📋 planned |
+| C4: Rollback/canary | 📋 planned |
+| C5: scaffold-exporter worker evaluation | 📋 planned |
+| C6: GCS+LB+CDN/custom domain evaluation | 📋 planned |
 
 ---
 
 ## Timeline Summary
 
-| Phase | Name | Weeks | Cumulative |
-|-------|------|-------|------------|
-| 7 | Auth + Session + Rate Limit + Policy | 3 | 3 |
-| 7B | Background Jobs (DEFERRED → TD-004) | 2 | 5 |
-| 8 | API Completion | 3 | 8 |
-| 8B | Model Runtime | 2 | 10 |
-| 9 | Validation Engine | 2 | 12 |
-| 10 | Frontend Foundation | 3 | 15 |
-| 11 | Brief Mode + Spec | 3 | 18 |
-| 12 | Canvas + Calc Spike | 4 | 22 |
-| 13 | Doc Gen MVP (4 docs) | 3 | 25 |
-| 14 | Calculators Full | 3 | 28 |
-| 15 | AI Governance | 2 | 30 |
-| 16 | RAG Pipeline | 3 | 33 |
-| 17 | Doc Gen Complete + Schedule | 3 | 36 |
-| 18 | Engineer Sign-off | 2 | 38 |
-| 19 | Pre-launch Hardening | 2 | 40 |
-| **Total** | | **40 weeks** | **~10 months** |
+| Phase | Name | Status | Evidence |
+|-------|------|--------|----------|
+| 1–6 | DB Schema + Migrations + ORM | ✅ COMPLETE | 43+ tables, 18 migrations, Neon live |
+| 7 | Auth + Session + Rate Limit + Policy | ✅ COMPLETE | Cloud Run deployed, 12 tests |
+| 7B-lite | Async Export (no Redis) | ✅ COMPLETE | BackgroundTasks, 5 tests |
+| 8 | API Completion | ✅ COMPLETE | 24 routers, 28+ endpoints |
+| 8B | Model Runtime | ✅ COMPLETE | Spec versioning, assumptions |
+| 9 | Validation Engine | ✅ COMPLETE | 16 rules, diff-based revalidation |
+| 10 | Frontend Foundation | ✅ COMPLETE | React 19, code-split 234KB |
+| 11 | Brief Mode + Spec | ✅ COMPLETE | Multi-turn NLP, 53 tests |
+| 12A | Canvas 2D | ✅ COMPLETE | Konva.js, 10 components |
+| 12B/14 | Calculators Full | ✅ COMPLETE | 9 disciplines, 346 tests |
+| 13 | Doc Gen MVP | ✅ COMPLETE | 16 generators |
+| 15 | AI Governance | ✅ COMPLETE | Quota gate, audit middleware |
+| 16 | RAG Pipeline | ✅ COMPLETE | pgvector, embeddings, Cloud Run RAG |
+| 17 | Doc Gen Complete + Schedule | ✅ COMPLETE | Package bundles |
+| 18 | Engineer Sign-off | ✅ COMPLETE | Liability events |
+| **Post-18** | CI/CD + Golden Tests | ✅ COMPLETE | 170 tests, 5-gate CI |
+| **Post-18** | Production Recovery (Track A) | 🔄 IN PR | Cloud Run web portal + smoke |
+| **Post-18** | Confidence Gate (Track B) | 🔄 IN PR | Golden pre-deploy gate |
+| **Post-18** | Hardening (Track C) | 📋 PLANNED | Secrets, CDN, exporter |
+| 19 | Pre-launch Hardening | ⛔ EXCLUDED | Only if user requests |
 
 ---
 
