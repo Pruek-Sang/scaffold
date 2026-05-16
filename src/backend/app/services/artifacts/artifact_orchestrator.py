@@ -180,7 +180,8 @@ class ArtifactOrchestrator:
         not stop the rest.
         """
         try:
-            return await generator.generate(generator_input)
+            result: GeneratorResult = await generator.generate(generator_input)  # type: ignore[assignment]
+            return result
         except Exception:
             logger.exception(
                 "Generator '%s' (%s) failed — skipping",
