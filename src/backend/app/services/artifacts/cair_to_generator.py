@@ -1,0 +1,789 @@
+"""CAIR -> GeneratorInput Translator
+======================================
+Converts a CanonicalArtifactIR into a GeneratorInput object that all
+generators understand. Also provides a ``cair_from_dict`` helper to
+hydrate a frozen CAIR dataclass from a parsed JSON dict.
+
+Mapping rules
+-------------
+- ``project_id``        <- deterministic_uuid("project.{cair.brief_hash}")
+- ``project_name``      <- cair.report_ir.metadata.project_name or "SCAFFOLD Project"
+- ``project_code``      <- cair.report_ir.metadata.document_number or "SCAFFOLD-001"
+- ``design_run_id``     <- deterministic_uuid(f"run.{cair.seed}")
+- ``spec_version``      <- 1
+- ``rooms``             <- converted from cair.spatial_ir.floors[].rooms[]
+- ``calc_results``      <- built from load_ir, engineering_ir, component_ir
+- ``boq_items``         <- converted from cair.boq_ir.items
+- ``has_solar``         <- true if any component has discipline="solar" or object_type contains "solar"
+- ``has_ev``            <- true if any component has object_type="ev_charger"
+- ``spec_json``         <- built from CAIR metadata + engineering_ir + tolerance_policy
+"""
+from __future__ import annotations
+
+import uuid
+import math
+from typing import Any
+
+from app.services.artifacts.cair_schema import (
+    BoqIR,
+    BoqItem,
+    CanonicalArtifactIR,
+    ComponentIR,
+    Component,
+    CoordinateSystem,
+    EngineeringIR,
+    Floor,
+    LoadIR,
+    LoadSummary,
+    LoadAuditTrail,
+    Opening,
+    Point3D,
+    ReportIR,
+    ReportMetadata,
+    ReportSection,
+    ComplianceNote,
+    SignOffData,
+    RevisionChain,
+    Room,
+    SpatialIR,
+    TolerancePolicy,
+    Wall,
+)
+from app.services.artifacts.deterministic import deterministic_uuid
+from app.services.generators.base import GeneratorInput
+
+# ---------------------------------------------------------------------------
+# CAIR hydrator -- convert a nested dict back into frozen dataclasses
+# ---------------------------------------------------------------------------
+
+
+def _point3d_from_dict(data: dict[str, Any]) -> Point3D:
+    return Point3D(x=float(data["x"]), y=float(data["y"]), z=float(data["z"]))
+
+
+def _opening_from_dict(data: dict[str, Any]) -> Opening:
+    return Opening(
+        opening_id=str(data["opening_id"]),
+        opening_type=str(data["opening_type"]),
+        width_mm=float(data["width_mm"]),
+        height_mm=float(data["height_mm"]),
+        sill_height_mm=float(data["sill_height_mm"]),
+        wall_ref=str(data["wall_ref"]),
+        position_ratio=float(data["position_ratio"]),
+    )
+
+
+def _wall_from_dict(data: dict[str, Any]) -> Wall:
+    openings = tuple(_opening_from_dict(o) for o in data.get("openings", ()))
+    return Wall(
+        wall_id=str(data["wall_id"]),
+        start=_point3d_from_dict(data["start"]),
+        end=_point3d_from_dict(data["end"]),
+        thickness_mm=float(data["thickness_mm"]),
+        wall_type=str(data["wall_type"]),
+        openings=openings,
+    )
+
+
+def _room_from_dict(data: dict[str, Any]) -> Room:
+    walls = tuple(_wall_from_dict(w) for w in data.get("walls", ()))
+    return Room(
+        room_id=str(data["room_id"]),
+        room_code=str(data.get("room_code", data.get("room_id", ""))),
+        room_type=str(data["room_type"]),
+        floor_number=int(data["floor_number"]),
+        area_sqm=float(data["area_sqm"]),
+        walls=walls,
+    )
+
+
+def _floor_from_dict(data: dict[str, Any]) -> Floor:
+    rooms = tuple(_room_from_dict(r) for r in data.get("rooms", ()))
+    return Floor(
+        floor_id=str(data["floor_id"]),
+        floor_number=int(data["floor_number"]),
+        name=str(data.get("name", "")),
+        elevation_mm=float(data.get("elevation_mm", 0.0)),
+        rooms=rooms,
+    )
+
+
+def _spatial_ir_from_dict(data: dict[str, Any]) -> SpatialIR:
+    floors = tuple(_floor_from_dict(f) for f in data.get("floors", ()))
+    return SpatialIR(floors=floors)
+
+
+def _component_from_dict(data: dict[str, Any]) -> Component:
+    return Component(
+        component_id=str(data["component_id"]),
+        object_type=str(data["object_type"]),
+        room_id=str(data["room_id"]),
+        source=str(data.get("source", "default")),
+        confidence=str(data.get("confidence", "medium")),
+        discipline=str(data.get("discipline", "")),
+        quantity=int(data.get("quantity", 1)),
+        description=str(data.get("description", "")),
+        catalog_item_id=data.get("catalog_item_id"),
+        unit_price_thb=float(data.get("unit_price_thb", 0.0)),
+        installation_method=str(data.get("installation_method", "")),
+        notes=str(data.get("notes", "")),
+    )
+
+
+def _component_ir_from_dict(data: dict[str, Any]) -> ComponentIR:
+    components = tuple(_component_from_dict(c) for c in data.get("components", ()))
+    return ComponentIR(components=components)
+
+
+def _load_summary_from_dict(data: dict[str, Any]) -> LoadSummary | None:
+    if not data:
+        return None
+    return LoadSummary(
+        total_connected_w=float(data.get("total_connected_w", 0)),
+        total_demand_w=float(data.get("total_demand_w", 0)),
+        total_apparent_va=float(data.get("total_apparent_va", 0)),
+        total_ac_btu=float(data.get("total_ac_btu", 0)),
+        lighting_load_w=float(data.get("lighting_load_w", 0)),
+        power_load_w=float(data.get("power_load_w", 0)),
+        hvac_load_w=float(data.get("hvac_load_w", 0)),
+        special_load_w=float(data.get("special_load_w", 0)),
+    )
+
+
+def _load_audit_trail_from_dict(data: dict[str, Any]) -> LoadAuditTrail | None:
+    if not data:
+        return None
+    return LoadAuditTrail(
+        generated_by=str(data.get("generated_by", "")),
+        calculation_method=str(data.get("calculation_method", "")),
+        assumptions=tuple(data.get("assumptions", ())),
+        warnings=tuple(data.get("warnings", ())),
+    )
+
+
+def _load_ir_from_dict(data: dict[str, Any]) -> LoadIR:
+    from app.services.artifacts.cair_schema import Load, Circuit
+
+    loads = tuple(
+        Load(
+            load_id=str(ld["load_id"]),
+            load_type=str(ld["load_type"]),
+            room_id=str(ld["room_id"]),
+            component_id=str(ld["component_id"]),
+            nominal_w=float(ld["nominal_w"]),
+            quantity=int(ld.get("quantity", 1)),
+            demand_factor=float(ld.get("demand_factor", 1.0)),
+            load_category=str(ld.get("load_category", "general")),
+        )
+        for ld in data.get("loads", ())
+    )
+    circuits = tuple(
+        Circuit(
+            circuit_id=str(c["circuit_id"]),
+            circuit_number=int(c["circuit_number"]),
+            circuit_type=str(c["circuit_type"]),
+            voltage_v=float(c.get("voltage_v", 220.0)),
+            phases=int(c.get("phases", 1)),
+            connected_load_ids=tuple(c.get("connected_load_ids", ())),
+            total_demand_w=float(c.get("total_demand_w", 0.0)),
+        )
+        for c in data.get("circuits", ())
+    )
+    return LoadIR(
+        loads=loads,
+        circuits=circuits,
+        summary=_load_summary_from_dict(data.get("summary", {})),
+        audit_trail=_load_audit_trail_from_dict(data.get("audit_trail", {})),
+    )
+
+
+def _boq_item_from_dict(data: dict[str, Any]) -> BoqItem:
+    return BoqItem(
+        item_id=str(data["item_id"]),
+        section=str(data.get("section", "")),
+        description_th=str(data.get("description_th", "")),
+        description_en=str(data.get("description_en", "")),
+        unit=str(data.get("unit", "ea")),
+        quantity=float(data["quantity"]),
+        unit_price_thb=float(data["unit_price_thb"]),
+        total_price_thb=float(data["total_price_thb"]),
+        discipline=str(data.get("discipline", "")),
+        notes=str(data.get("notes", "")),
+    )
+
+
+def _boq_ir_from_dict(data: dict[str, Any]) -> BoqIR:
+    items = tuple(_boq_item_from_dict(it) for it in data.get("items", ()))
+    section_totals = tuple(
+        (str(st[0]), float(st[1])) for st in data.get("section_totals", ())
+    )
+    return BoqIR(
+        items=items,
+        section_totals=section_totals,
+        grand_total_thb=float(data.get("grand_total_thb", 0.0)),
+        currency_code=str(data.get("currency_code", "THB")),
+    )
+
+
+def _report_metadata_from_dict(data: dict[str, Any]) -> ReportMetadata | None:
+    if not data:
+        return None
+    return ReportMetadata(
+        project_name=str(data.get("project_name", "")),
+        document_number=str(data.get("document_number", "")),
+        revision=str(data.get("revision", "A")),
+        prepared_by=str(data.get("prepared_by", "")),
+        reviewed_by=str(data.get("reviewed_by", "")),
+        date_issued=str(data.get("date_issued", "")),
+    )
+
+
+def _report_section_from_dict(data: dict[str, Any]) -> ReportSection:
+    return ReportSection(
+        section_id=str(data["section_id"]),
+        title_th=str(data.get("title_th", "")),
+        title_en=str(data.get("title_en", "")),
+        content_markdown=str(data.get("content_markdown", "")),
+        sort_order=int(data.get("sort_order", 0)),
+    )
+
+
+def _compliance_note_from_dict(data: dict[str, Any]) -> ComplianceNote:
+    return ComplianceNote(
+        regulation_ref=str(data["regulation_ref"]),
+        status=str(data["status"]),
+        detail=str(data.get("detail", "")),
+    )
+
+
+def _sign_off_data_from_dict(data: dict[str, Any]) -> SignOffData | None:
+    if not data:
+        return None
+    return SignOffData(
+        engineer_name=str(data.get("engineer_name", "")),
+        engineer_license=str(data.get("engineer_license", "")),
+        signed_at=data.get("signed_at"),
+    )
+
+
+def _report_ir_from_dict(data: dict[str, Any]) -> ReportIR:
+    sections = tuple(_report_section_from_dict(s) for s in data.get("sections", ()))
+    compliance_notes = tuple(
+        _compliance_note_from_dict(cn) for cn in data.get("compliance_notes", ())
+    )
+    return ReportIR(
+        sections=sections,
+        compliance_notes=compliance_notes,
+        sign_off_data=_sign_off_data_from_dict(data.get("sign_off_data", {})),
+        metadata=_report_metadata_from_dict(data.get("metadata", {})),
+    )
+
+
+def _revision_chain_from_dict(data: dict[str, Any]) -> RevisionChain:
+    return RevisionChain(
+        parent_ir_id=data.get("parent_ir_id"),
+        revision_index=int(data.get("revision_index", 0)),
+        derivation_diff=tuple(data.get("derivation_diff", ())),
+    )
+
+
+def _tolerance_policy_from_dict(data: dict[str, Any]) -> TolerancePolicy:
+    return TolerancePolicy(
+        geometry_mm=float(data.get("geometry_mm", 1.0)),
+        currency_thb=float(data.get("currency_thb", 0.01)),
+        area_sqm=float(data.get("area_sqm", 0.01)),
+        rounding_policy=str(data.get("rounding_policy", "bankers")),
+    )
+
+
+def _coordinate_system_from_dict(data: dict[str, Any]) -> CoordinateSystem:
+    return CoordinateSystem(
+        origin_type=str(data.get("origin_type", "building")),
+        axis_convention=str(data.get("axis_convention", "right_hand_z_up")),
+        units=str(data.get("units", "mm")),
+    )
+
+
+def cair_from_dict(data: dict[str, Any]) -> CanonicalArtifactIR:
+    """Hydrate a frozen ``CanonicalArtifactIR`` from a parsed JSON dict.
+
+    Parameters
+    ----------
+    data : dict[str, Any]
+        A dict that mirrors the CAIR schema (e.g. from ``json.loads``).
+
+    Returns
+    -------
+    CanonicalArtifactIR
+        Fully populated frozen dataclass tree.
+    """
+    return CanonicalArtifactIR(
+        ir_version=str(data.get("ir_version", "1.1")),
+        generator_version=str(data.get("generator_version", "")),
+        seed=int(data.get("seed", 0)),
+        generated_at=str(data.get("generated_at", "")),
+        brief_hash=str(data.get("brief_hash", "")),
+        brief_text=str(data.get("brief_text", "")),
+        brief_language=str(data.get("brief_language", "th")),
+        coordinate_system=_coordinate_system_from_dict(
+            data.get("coordinate_system", {})
+        ),
+        revision_chain=_revision_chain_from_dict(data.get("revision_chain", {})),
+        unresolved_fields=tuple(data.get("unresolved_fields", ())),
+        must_ask_questions=tuple(data.get("must_ask_questions", ())),
+        tolerance_policy=_tolerance_policy_from_dict(
+            data.get("tolerance_policy", {})
+        ),
+        catalog_snapshot_hash=str(data.get("catalog_snapshot_hash", "")),
+        currency_code=str(data.get("currency_code", "THB")),
+        spatial_ir=_spatial_ir_from_dict(data.get("spatial_ir", {})),
+        component_ir=_component_ir_from_dict(data.get("component_ir", {})),
+        load_ir=_load_ir_from_dict(data.get("load_ir", {})),
+        boq_ir=_boq_ir_from_dict(data.get("boq_ir", {})),
+        report_ir=_report_ir_from_dict(data.get("report_ir", {})),
+        engineering_ir=_engineering_ir_from_dict(data.get("engineering_ir", {})),
+    )
+
+
+def _engineering_ir_from_dict(data: dict[str, Any]) -> EngineeringIR:
+    return EngineeringIR(
+        floor_to_floor_m=float(data.get("floor_to_floor_m", 3.0)),
+        ceiling_height_m=float(data.get("ceiling_height_m", 2.7)),
+        wall_exterior_mm=int(data.get("wall_exterior_mm", 200)),
+        wall_interior_mm=int(data.get("wall_interior_mm", 100)),
+        slab_thickness_mm=int(data.get("slab_thickness_mm", 150)),
+        beam_size_mm=str(data.get("beam_size_mm", "200x400")),
+        column_size_mm=str(data.get("column_size_mm", "200x200")),
+        foundation_type=str(data.get("foundation_type", "strip_footing")),
+        roof_type=str(data.get("roof_type", "gable_roof")),
+        roof_pitch_deg=float(data.get("roof_pitch_deg", 30.0)),
+        concrete_grade=str(data.get("concrete_grade", "fc24")),
+        steel_grade=str(data.get("steel_grade", "SD40")),
+        seismic_zone=int(data.get("seismic_zone", 1)),
+        wind_zone=int(data.get("wind_zone", 2)),
+        soil_bearing_capacity_kpa=float(data.get("soil_bearing_capacity_kpa", 120.0)),
+        design_life_years=int(data.get("design_life_years", 50)),
+        building_height_m=float(data.get("building_height_m", 6.0)),
+        building_area_sqm=float(data.get("building_area_sqm", 0.0)),
+        total_livable_area_sqm=float(data.get("total_livable_area_sqm", 0.0)),
+        notes=str(data.get("notes", "")),
+    )
+
+
+# ---------------------------------------------------------------------------
+# CAIR -> GeneratorInput translator
+# ---------------------------------------------------------------------------
+
+
+def _derive_room_dimensions(room: Room) -> tuple[float, float, float]:
+    """Derive width_m, length_m, and height_mm from room data.
+
+    If the room has wall data, compute bounding extents from wall points.
+    Otherwise fall back to sqrt(area) for an approximate square layout.
+
+    Returns
+    -------
+    tuple[float, float, float]
+        (width_m, length_m, height_mm)
+    """
+    if room.walls:
+        xs = [w.start.x for w in room.walls] + [w.end.x for w in room.walls]
+        ys = [w.start.y for w in room.walls] + [w.end.y for w in room.walls]
+        dx = max(xs) - min(xs) if xs else 0.0
+        dy = max(ys) - min(ys) if ys else 0.0
+        if dx > 0 and dy > 0:
+            width_m = dx / 1000.0
+            length_m = dy / 1000.0
+        elif dx > 0:
+            width_m = dx / 1000.0
+            length_m = room.area_sqm / width_m if width_m > 0 else math.sqrt(room.area_sqm)
+        elif dy > 0:
+            length_m = dy / 1000.0
+            width_m = room.area_sqm / length_m if length_m > 0 else math.sqrt(room.area_sqm)
+        else:
+            approx = math.sqrt(room.area_sqm)
+            width_m = approx
+            length_m = approx
+    else:
+        approx = math.sqrt(room.area_sqm)
+        width_m = approx
+        length_m = approx
+
+    # Height from wall start.z - since walls have z = floor elevation, we use a default room height
+    height_mm = 2700.0  # default ceiling height in mm
+    return width_m, length_m, height_mm
+
+
+# ---------------------------------------------------------------------------
+# Wire / breaker helpers
+# ---------------------------------------------------------------------------
+
+# Wire cross-section selection by current (Thai standard, approximate)
+_WIRE_MM2_TABLE: list[tuple[float, float]] = [
+    (15.0, 2.5),
+    (20.0, 4.0),
+    (30.0, 6.0),
+    (50.0, 10.0),
+    (70.0, 16.0),
+    (100.0, 25.0),
+]
+
+# Standard MCB ratings in amperes (Thai market)
+_STANDARD_MCB_A: list[float] = [10, 15, 16, 20, 25, 32, 40, 50, 63]
+
+
+def _wire_mm2_for_current(current_a: float) -> float:
+    """Look up the minimum wire cross-section for a given current."""
+    for threshold, mm2 in _WIRE_MM2_TABLE:
+        if current_a <= threshold:
+            return mm2
+    return 35.0  # >100A
+
+
+def _standard_breaker_a(current_a: float) -> float:
+    """Round up to the next standard MCB rating."""
+    for rating in _STANDARD_MCB_A:
+        if current_a <= rating:
+            return rating
+    return 63.0  # max standard
+
+
+def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
+    """Convert a ``CanonicalArtifactIR`` into a ``GeneratorInput``.
+
+    Parameters
+    ----------
+    cair : CanonicalArtifactIR
+        The canonical intermediate representation to translate.
+
+    Returns
+    -------
+    GeneratorInput
+        Populated input ready for any generator.
+    """
+    # -- Deterministic IDs --------------------------------------------------
+    project_id_str = deterministic_uuid(f"project.{cair.brief_hash}")
+    project_id = uuid.UUID(project_id_str)
+    design_run_id_str = deterministic_uuid(f"run.{cair.seed}")
+    design_run_id = uuid.UUID(design_run_id_str)
+
+    # -- Project metadata ---------------------------------------------------
+    if cair.report_ir.metadata is not None:
+        project_name = cair.report_ir.metadata.project_name or "SCAFFOLD Project"
+        project_code = cair.report_ir.metadata.document_number or "SCAFFOLD-001"
+    else:
+        project_name = "SCAFFOLD Project"
+        project_code = "SCAFFOLD-001"
+
+    # -- Rooms (flat list where each entry is a room tagged with floor info) -
+    rooms: list[dict[str, Any]] = []
+    for floor in cair.spatial_ir.floors:
+        floor_name = floor.name or f"Floor {floor.floor_number}"
+        for room in floor.rooms:
+            width_m, length_m, height_mm = _derive_room_dimensions(room)
+            room_dict: dict[str, Any] = {
+                "id": room.room_id,
+                "name": room.room_type,
+                "width_m": round(width_m, 3),
+                "length_m": round(length_m, 3),
+                "height_mm": height_mm,
+                "area_m2": room.area_sqm,
+                "type": room.room_type,
+                "room_type": room.room_type,
+                "room_id": room.room_id,
+                "room_code": room.room_code,
+                "area_sqm": room.area_sqm,
+                "floor_number": floor.floor_number,
+                "floor_id": floor.floor_id,
+                "floor_name": floor_name,
+            }
+            rooms.append(room_dict)
+
+    # -- calc_results -------------------------------------------------------
+    # architecture.rooms list (used by DXF / FloorPlanPDF / StructuralCalc)
+    arch_rooms: list[dict[str, Any]] = [
+        {
+            "name": r["name"],
+            "type": r["type"],
+            "room_type": r["room_type"],
+            "width_m": r["width_m"],
+            "length_m": r["length_m"],
+            "height_mm": r["height_mm"],
+            "area_m2": r["area_m2"],
+            "floor_number": r["floor_number"],
+            "floor_id": r["floor_id"],
+        }
+        for r in rooms
+    ]
+
+    total_area = sum(r.area_sqm for fl in cair.spatial_ir.floors for r in fl.rooms)
+
+    # Electrical loads
+    elec_loads: list[dict[str, Any]] = []
+    for ld in cair.load_ir.loads:
+        elec_loads.append({
+            "load_id": ld.load_id,
+            "load_type": ld.load_type,
+            "room_id": ld.room_id,
+            "component_id": ld.component_id,
+            "nominal_w": ld.nominal_w,
+            "quantity": ld.quantity,
+            "demand_factor": ld.demand_factor,
+            "load_category": ld.load_category,
+        })
+
+    elec_circuits: list[dict[str, Any]] = []
+    for ckt in cair.load_ir.circuits:
+        current_a = ckt.total_demand_w / ckt.voltage_v if ckt.voltage_v > 0 else 0.0
+        mcb_a = _standard_breaker_a(current_a)
+        elec_circuits.append({
+            "circuit_id": ckt.circuit_id,
+            "circuit_number": ckt.circuit_number,
+            "circuit_type": ckt.circuit_type,
+            "voltage_v": ckt.voltage_v,
+            "phases": ckt.phases,
+            "connected_load_ids": list(ckt.connected_load_ids),
+            "total_demand_w": ckt.total_demand_w,
+            # Generator-expected fields for SLD / ScheduleGenerator LOAD-SCHEDULE
+            "name": f"Circuit {ckt.circuit_number}",
+            "type": ckt.circuit_type,
+            "power_w": ckt.total_demand_w,
+            "current_a": round(current_a, 2),
+            "wire_mm2": _wire_mm2_for_current(current_a),
+            "mcb_a": mcb_a,
+            "utilization_pct": round((current_a / mcb_a * 100), 1) if mcb_a > 0 else 0.0,
+        })
+
+    # Load summary
+    if cair.load_ir.summary is not None:
+        total_demand_w = cair.load_ir.summary.total_demand_w
+        elec_summary = {
+            "total_connected_w": cair.load_ir.summary.total_connected_w,
+            "total_demand_w": total_demand_w,
+            "total_apparent_va": cair.load_ir.summary.total_apparent_va,
+            "total_ac_btu": cair.load_ir.summary.total_ac_btu,
+            "lighting_load_w": cair.load_ir.summary.lighting_load_w,
+            "power_load_w": cair.load_ir.summary.power_load_w,
+            "hvac_load_w": cair.load_ir.summary.hvac_load_w,
+            "special_load_w": cair.load_ir.summary.special_load_w,
+        }
+    else:
+        total_demand_w = 0.0
+        elec_summary = {}
+
+    # Top-level electrical derived fields (used by SLD and ScheduleGenerator)
+    main_current_a = total_demand_w / 220.0  # single-phase assumption
+    main_breaker_a = _standard_breaker_a(main_current_a * 1.25)
+
+    # Sanitary fixtures
+    components_by_discipline = cair.component_ir.by_discipline
+    plumb_components = components_by_discipline.get("plumb", [])
+    sanitary_fixtures: list[dict[str, Any]] = []
+    for comp in plumb_components:
+        sanitary_fixtures.append({
+            "component_id": comp.component_id,
+            "object_type": comp.object_type,
+            "room_id": comp.room_id,
+            "quantity": comp.quantity,
+            "description": comp.description,
+        })
+
+    # Determine if pump is required (bathroom fixtures exist)
+    pump_required = any(
+        comp.object_type in ("water_closet", "wash_basin", "shower")
+        for comp in plumb_components
+    )
+
+    # -- Sanitary derived fields --------------------------------------------
+    # DFU (Drainage Fixture Unit) lookup by object_type.
+    # Non-fixture plumbing components (pump, tank, heater) are assigned 0 DFU.
+    _DFU_TABLE: dict[str, float] = {
+        "water_closet": 4.0,
+        "toilet": 4.0,
+        "wash_basin": 1.0,
+        "sink": 1.0,
+        "shower": 2.0,
+        "kitchen_sink": 2.0,
+        "urinal": 2.0,
+        "floor_drain": 1.0,
+        "water_heater": 0.0,
+        "water_pump": 0.0,
+        "water_tank": 0.0,
+    }
+    # WSFU (Water Supply Fixture Unit) lookup by object_type.
+    # Non-fixture plumbing components get 0 WSFU.
+    _WSFU_TABLE: dict[str, float] = {
+        "water_closet": 3.0,
+        "toilet": 3.0,
+        "wash_basin": 1.0,
+        "sink": 1.0,
+        "shower": 2.0,
+        "kitchen_sink": 2.0,
+        "urinal": 3.0,
+        "water_heater": 2.0,
+        "floor_drain": 0.0,
+        "water_pump": 0.0,
+        "water_tank": 0.0,
+    }
+
+    # Count plumbing fixtures excluding non-fixture items (pump, tank, heater for count)
+    fixture_objects = {"water_closet", "toilet", "wash_basin", "sink", "shower",
+                        "kitchen_sink", "urinal", "floor_drain"}
+    fixture_count = sum(
+        comp.quantity for comp in plumb_components
+        if comp.object_type in fixture_objects
+    )
+    dfu_total = sum(
+        comp.quantity * _DFU_TABLE.get(comp.object_type, 0.0)
+        for comp in plumb_components
+    )
+    wsfu_total = sum(
+        comp.quantity * _WSFU_TABLE.get(comp.object_type, 0.0)
+        for comp in plumb_components
+    )
+    daily_demand_l = fixture_count * 150.0  # approximate per Thai standard
+    # Find water_tank component for capacity
+    tank_capacity_l = 0.0
+    for comp in plumb_components:
+        if "tank" in comp.object_type.lower():
+            # Try to parse catalog_item_id or description for capacity hint
+            if comp.quantity > 0:
+                tank_capacity_l = daily_demand_l * 1.5  # 1.5x daily as buffer
+            break
+    if tank_capacity_l == 0.0 and fixture_count > 0:
+        tank_capacity_l = daily_demand_l * 1.5
+    sanitary_pump_power_w = 750.0  # default 1HP pump
+
+    # Civil engineering
+    eng = cair.engineering_ir
+
+    # Solar / EV detection
+    has_solar = False
+    has_ev = False
+    for comp in cair.component_ir.components:
+        if comp.discipline == "solar" or "solar" in comp.object_type.lower():
+            has_solar = True
+        if comp.object_type == "ev_charger":
+            has_ev = True
+
+    # Solar data
+    solar_data: dict[str, Any] = {}
+    if has_solar:
+        solar_components = [
+            c for c in cair.component_ir.components
+            if c.discipline == "solar" or "solar" in c.object_type.lower()
+        ]
+        panel_count = sum(c.quantity for c in solar_components if "panel" in c.object_type.lower())
+        pv_kw = panel_count * 0.4  # approximate 400W per panel
+        solar_data = {
+            "panel_count": panel_count,
+            "pv_kw": round(pv_kw, 2),
+        }
+
+    calc_results: dict[str, Any] = {
+        "architecture": {
+            "rooms": arch_rooms,
+            "total_area_sqm": total_area,
+            "floors": [
+                {
+                    "floor_id": f.floor_id,
+                    "floor_number": f.floor_number,
+                    "name": f.name,
+                    "elevation_mm": f.elevation_mm,
+                }
+                for f in cair.spatial_ir.floors
+            ],
+        },
+        "electrical": {
+            "loads": elec_loads,
+            "circuits": elec_circuits,
+            "summary": elec_summary,
+            "has_solar": has_solar,
+            "has_ev": has_ev,
+            "main_breaker_a": main_breaker_a,
+            "main_current_a": round(main_current_a, 2),
+            "total_demand_w": total_demand_w,
+            "spare_capacity_pct": round((1.0 - main_current_a / main_breaker_a) * 100, 1) if main_breaker_a > 0 else 0.0,
+        },
+        "sanitary": {
+            "fixtures": sanitary_fixtures,
+            "pump_required": pump_required,
+            "fixture_count": fixture_count,
+            "dfu_total": round(dfu_total, 2),
+            "daily_demand_l": round(daily_demand_l, 2),
+            "tank": {
+                "capacity_l": round(tank_capacity_l, 2),
+            },
+            "pump_power_w": sanitary_pump_power_w,
+            "wsfu": round(wsfu_total, 2),
+        },
+        "civil": {
+            "concrete_grade": eng.concrete_grade,
+            "steel_grade": eng.steel_grade,
+            "slab_thickness_mm": eng.slab_thickness_mm,
+            "beam_size_mm": eng.beam_size_mm,
+            "column_size_mm": eng.column_size_mm,
+        },
+        "solar": solar_data,
+    }
+
+    # -- BOQ items ----------------------------------------------------------
+    boq_items: list[dict[str, Any]] = []
+    for item in cair.boq_ir.items:
+        boq_items.append({
+            "item_id": item.item_id,
+            "discipline": item.discipline,
+            "section": item.section,
+            "description": item.description_en,
+            "description_th": item.description_th,
+            "quantity": item.quantity,
+            "unit": item.unit,
+            "unit_price_thb": item.unit_price_thb,
+            "total_price_thb": item.total_price_thb,
+            "notes": item.notes,
+        })
+
+    # -- spec_json ----------------------------------------------------------
+    spec_json: dict[str, Any] = {
+        "ir_version": cair.ir_version,
+        "generator_version": cair.generator_version,
+        "seed": cair.seed,
+        "generated_at": cair.generated_at,
+        "brief_hash": cair.brief_hash,
+        "brief_language": cair.brief_language,
+        "currency_code": cair.currency_code,
+        "catalog_snapshot_hash": cair.catalog_snapshot_hash,
+        "tolerance_policy": {
+            "geometry_mm": cair.tolerance_policy.geometry_mm,
+            "currency_thb": cair.tolerance_policy.currency_thb,
+            "area_sqm": cair.tolerance_policy.area_sqm,
+            "rounding_policy": cair.tolerance_policy.rounding_policy,
+        },
+        "engineering": {
+            "floor_to_floor_m": eng.floor_to_floor_m,
+            "ceiling_height_m": eng.ceiling_height_m,
+            "wall_exterior_mm": eng.wall_exterior_mm,
+            "wall_interior_mm": eng.wall_interior_mm,
+            "concrete_grade": eng.concrete_grade,
+            "steel_grade": eng.steel_grade,
+            "seismic_zone": eng.seismic_zone,
+            "wind_zone": eng.wind_zone,
+            "soil_bearing_capacity_kpa": eng.soil_bearing_capacity_kpa,
+            "design_life_years": eng.design_life_years,
+        },
+        "lod_level": 100,  # default preliminary LOD
+    }
+
+    return GeneratorInput(
+        project_id=project_id,
+        project_name=project_name,
+        project_code=project_code,
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=rooms,
+        calc_results=calc_results,
+        boq_items=boq_items,
+        has_solar=has_solar,
+        has_ev=has_ev,
+        spec_json=spec_json,
+    )
