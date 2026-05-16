@@ -485,6 +485,20 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Build frontend Cloud Run image (verify Dockerfile.frontend-cloudrun)
+        if: github.event_name == 'push' || needs.detect.outputs.frontend == 'true' || needs.detect.outputs.infra == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Docker/Dockerfile.frontend-cloudrun
+          push: false
+          load: true
+          tags: scaffold-web-portal:ci
+          build-args: |
+            VITE_SCAFFOLD_API_BASE_URL=http://placeholder.local
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
       - name: Run Trivy vulnerability scanner (backend — non-blocking during CI bootstrap)
         continue-on-error: true
         uses: aquasecurity/trivy-action@master
