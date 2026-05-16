@@ -1,0 +1,54 @@
+# =============================================================================
+# Dockerfile.frontend-cloudrun — SCAFFOLD Frontend for Cloud Run
+# Multi-stage: builder (node:20-alpine) | production (nginx:1.25-alpine)
+#
+# Build from project root (context = .):
+#   docker build -f Docker/Dockerfile.frontend-cloudrun \
+#     --build-arg VITE_SCAFFOLD_API_BASE_URL=https://scaffold-gateway-xxxx.a.run.app \
+#     -t scaffold-web-portal .
+#
+# ARG VITE_SCAFFOLD_API_BASE_URL — API base URL injected at build time (REQUIRED)
+#   Must be non-empty — a build-time assertion enforces this.
+#   Cloud Run: set to the deployed gateway URL, e.g. https://scaffold-gateway-xxxx.a.run.app
+#   CI verify: set to http://placeholder.local (syntax check only)
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Stage 1: builder — install deps and build React SPA
+# ---------------------------------------------------------------------------
+FROM node:20-alpine AS builder
+
+ARG VITE_SCAFFOLD_API_BASE_URL
+ENV VITE_SCAFFOLD_API_BASE_URL=${VITE_SCAFFOLD_API_BASE_URL}
+
+WORKDIR /app
+
+# Install dependencies (layer caching)
+COPY src/frontend/package.json src/frontend/package-lock.json ./
+RUN npm ci
+
+# Copy source and build
+COPY src/frontend/ .
+RUN if [ -z "$VITE_SCAFFOLD_API_BASE_URL" ]; then \
+      echo "ERROR: VITE_SCAFFOLD_API_BASE_URL must be set at build time" && exit 1; \
+    fi
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Stage 2: production — nginx serving static SPA
+# ---------------------------------------------------------------------------
+FROM nginx:1.25-alpine AS production
+
+# Remove default config and copy our CloudRun-specific config
+RUN rm -rf /etc/nginx/conf.d/default.conf
+COPY Docker/nginx-cloudrun.conf /etc/nginx/nginx.conf
+
+# Copy built SPA assets from builder stage
+COPY --from=builder /app/dist /usr/share/nginx/html
+
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://localhost:80/health || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]
