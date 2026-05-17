@@ -264,12 +264,28 @@ async def test_artifact_pipeline_xlsx_export() -> None:
             f"Brief turn response missing 'mode'. "
             f"Response: {brief_resp}"
         )
-        # Extract spec_id from the brief response
-        spec_id: str = brief_resp.get("spec_id", "") or mapping.get("spec_id", "")
+        # Extract spec_id from the brief response or fetch from specs API
+        spec_id: str | None = brief_resp.get("spec_id")
+        if not spec_id:
+            # Brief may return spec_id=None when spec was just generated.
+            # Fall back: fetch the latest spec for this project.
+            specs_resp = await client.get(
+                f"/api/v1/projects/{project_id}/specs",
+                headers=headers,
+            )
+            assert specs_resp.status_code == 200, (
+                f"Failed to fetch specs: HTTP {specs_resp.status_code} {specs_resp.text[:300]}"
+            )
+            specs_list: list[dict[str, Any]] = specs_resp.json()
+            # API may return a list directly, or a dict with "items"/"data" key
+            if isinstance(specs_list, dict):
+                specs_list = specs_list.get("items", specs_list.get("data", []))
+            assert specs_list, f"No specs found for project {project_id}"
+            spec_id = specs_list[0].get("id")
         assert spec_id, (
-            f"Brief turn response missing 'spec_id' in response top-level "
-            f"or in 'mapping'. Response keys: {list(brief_resp.keys())}, "
-            f"Mapping keys: {list(mapping.keys())}"
+            f"Could not resolve spec_id from brief response or specs API. "
+            f"Brief keys: {list(brief_resp.keys())}, "
+            f"spec_id value: {brief_resp.get('spec_id')}"
         )
         print(f"  [Artifact Smoke] Brief submitted, spec_id={spec_id}")
 
