@@ -1,0 +1,39 @@
+# Phase 20 — IAM Bindings (names only — safe to persist)
+# Generated: 2026-05-18
+# Source: gcloud run services get-iam-policy + gcloud projects get-iam-policy (live-verified)
+
+# === Cloud Run Service IAM Policies ===
+
+# scaffold-gateway:
+bindings:
+- members:
+  - allUsers
+  role: roles/run.invoker
+
+# scaffold-rag:
+bindings:
+- members:
+  - allUsers
+  role: roles/run.invoker
+
+# scaffold-web-portal:
+bindings:
+- members:
+  - allUsers
+  role: roles/run.invoker
+
+# === Project-Level IAM Policy (gen-lang-client-0658701327) ===
+# (Full policy captured in inventory document — key SAs summarized below)
+
+# Runtime identity (all 3 Cloud Run services):
+#   203658178245-compute@developer.gserviceaccount.com
+#   → Has roles/editor (project-level) — OVER-BROAD
+
+# Deploy identities:
+#   github-deploy@gen-lang-client-0658701327.iam.gserviceaccount.com
+#   github-actions@gen-lang-client-0658701327.iam.gserviceaccount.com
+#   sigma-alpha-deployer@gen-lang-client-0658701327.iam.gserviceaccount.com
+#   spec-ci-deploy@gen-lang-client-0658701327.iam.gserviceaccount.com
+
+# Personal owner:
+#   pruek050201@gmail.com → roles/owner

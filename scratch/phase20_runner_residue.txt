@@ -1,0 +1,31 @@
+# Phase 20 — Self-Hosted Runner Credential Residue Scan
+# Generated: 2026-05-18
+# Source: WSL2 runner (~/home/elcomemaster) — live scan via wsl
+
+# === Checked Paths ===
+
+# ~/.config/gcloud/ — FOUND (HIGH priority)
+#   Contains: access_tokens.db (12288 bytes), credentials.db (12288 bytes),
+#   legacy_credentials/ (directory), active_config, configurations/
+#   → Cached GCP auth credentials on runner
+
+# ~/.docker/config.json — FOUND (104 bytes) — MEDIUM priority
+#   → May contain Artifact Registry auth token
+
+# ~/.gitconfig — FOUND (3570 bytes) — LOW priority (expected git config)
+
+# ~/.ssh/ — NOT FOUND
+
+# ~/.aws/ — FOUND (empty directory) — LOW priority
+
+# ~/.codex/ — NOT FOUND on WSL2 (Codex runs on Windows host)
+
+# === Credential-like files found via find ===
+# /home/elcomemaster/.hermes/.env — HIGH priority (potential secrets)
+# /home/elcomemaster/actions-runner/.env — HIGH priority (runner env, may contain tokens)
+
+# === Summary ===
+# HIGH priority findings: gcloud credentials cache, 2 .env files
+# MEDIUM priority findings: docker config (registry auth)
+# LOW priority findings: .gitconfig, empty .aws/
+# Remediation: Cleanup is a separate ops task (out of scope for Phase 20)

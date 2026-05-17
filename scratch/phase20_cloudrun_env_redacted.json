@@ -1,0 +1,33 @@
+# Phase 20 — Cloud Run Runtime Environment (redacted — names only)
+# Generated: 2026-05-18
+# Source: gcloud run services describe (live-verified)
+# Redaction: All values are non-secret constants except DATABASE_URL and SECRET_KEY which are secretRefs (safe — names only)
+
+## scaffold-gateway
+# Env vars:
+#   CORS_ORIGINS   https://scaffold-web-portal-rc5mtgajza-as.a.run.app,http://localhost:3000,http://localhost:5173
+#   DATABASE_SSL   true
+#   DEBUG          false
+#   ENVIRONMENT    production
+#   JWT_ALGORITHM  HS256
+# Secrets:
+#   DATABASE_URL   scaffold-database-url:1
+#   SECRET_KEY     scaffold-secret-key:1
+# Service account: 203658178245-compute@developer.gserviceaccount.com
+
+## scaffold-rag
+# Env vars:
+#   DATABASE_SSL   true
+#   DEBUG          false
+#   ENVIRONMENT    production
+#   JWT_ALGORITHM  HS256
+# (No secrets shown — JWT_SECRET not present as env var or secretRef)
+# Service account: 203658178245-compute@developer.gserviceaccount.com
+
+## scaffold-web-portal
+# (No runtime env vars — build-time VITE_SCAFFOLD_API_BASE_URL only)
+# Service account: 203658178245-compute@developer.gserviceaccount.com
+
+# Redaction note: gcloud run services describe --format=yaml(spec...) returned null due to query path mismatch.
+# Full gcloud describe output (text format) used instead. Only names and non-secret values captured.
+# NO secret values present in this file.

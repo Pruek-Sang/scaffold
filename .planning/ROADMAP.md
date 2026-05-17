@@ -676,7 +676,7 @@ Prevent large 16-document exports from timing out in request/response paths by i
 
 ---
 
-> **Next step:** Run `gsd:execute-phase 20` — Phase 20 SPEC + CONTEXT + PLAN exist and are verified.
+> **Phase 20 complete:** Inventory created at `src/docs/hardening/C1_SECRETS_IAM_INVENTORY.md`. Next step: `gsd:spec-phase 21` for service-to-service auth.
 
 ---
 
@@ -703,7 +703,7 @@ Prevent large 16-document exports from timing out in request/response paths by i
 | **Post-18** | Production Recovery (Track A) | ✅ COMPLETE | Cloud Run web portal live, frontend smoke 3/3 |
 | **Post-18** | Confidence Gate (Track B1) | ✅ COMPLETE | Golden 170 pre-deploy gate |
 | **Post-18** | Confidence Gate (Track B2-B4) | ⏳ PENDING | Runtime budget, weekly regression, cloud tests |
-| **Phase 20** | C1: Secrets & IAM Inventory | 📝 PLAN CREATED | P0, 0.5-1d, 1 plan |
+| **Phase 20** | C1: Secrets & IAM Inventory | ✅ COMPLETE | Inventory created, 10 findings, no secret leaks |
 | **Phase 21** | C3: Service-to-Service Auth | 📋 PLANNED | P0, 1-2d, deps: Phase 20 |
 | **Phase 22** | C2: Secret Manager Migration | 📋 PLANNED | P0, 1-2d, deps: Phase 20 |
 | **Phase 23** | C4: Rollback / Canary Deploy | 📋 PLANNED | P1, 1-2d |

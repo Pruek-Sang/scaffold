@@ -2,11 +2,11 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Post-Phase-18 production. Track A (Recovery) ✅ COMPLETE — CD 9/9 GREEN. Track B1 (Golden Gate) ✅ COMPLETE. Track C Phase 20 SPEC + CONTEXT + PLAN created via GSD workflow. Ready for `gsd:execute-phase 20`. |
+| **Current Stage** | Post-Phase-18 production. Track A (Recovery) ✅ COMPLETE — CD 9/9 GREEN. Track B1 (Golden Gate) ✅ COMPLETE. Track C Phase 20 (C1 Secrets & IAM Inventory) ✅ COMPLETE. Ready for `gsd:spec-phase 21`. |
 | **Date** | 2026-05-17 |
-| **Next Recommended Action** | Execute Track C Phase 20 via GSD workflow: `gsd:execute-phase 20` |
+| **Next Recommended Action** | Start Track C Phase 21 (C3 Service-to-Service Auth) via GSD workflow: `gsd:spec-phase 21` |
 | **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
-| **Latest Commit** | `05005e9` — retrigger CD after Docker Desktop restart; current planning updates are uncommitted working-tree changes |
+| **Latest Commit** | `f9d0637` — docs(phase-20): create secrets IAM inventory plan; current Phase 20 execution outputs are uncommitted until final commit |
 
 ## Current Snapshot — 2026-05-17 (all Phase 7-18 merged to main)
 
@@ -52,9 +52,10 @@
 | **Golden test harness** | PR #41 | 170 tests (CAIR schema + validators + bridge) as pre-deploy gate | 170/170 PASS |
 | **Cloud Run web portal** | PR #40 merged | Dockerfile.frontend-cloudrun + nginx-cloudrun.conf + CI/CD rewrite | deployed |
 | **Live smoke + golden gate** | PR #41 merged | Frontend smoke + artifact smoke + golden pre-deploy gate | CD 9/9 GREEN |
-| **Track C Phase 20 SPEC** | working tree | GSD spec-phase output for C1 Secrets & IAM Inventory | ambiguity 0.14 PASS |
-| **Track C Phase 20 CONTEXT** | working tree | GSD discuss-phase output with implementation decisions | ready for planning |
-| **Track C Phase 20 PLAN** | working tree | GSD plan-phase output: `20-01-PLAN.md` | ready for execution |
+| **Track C Phase 20 SPEC** | `f9d0637` | GSD spec-phase output for C1 Secrets & IAM Inventory | ambiguity 0.14 PASS |
+| **Track C Phase 20 CONTEXT** | `f9d0637` | GSD discuss-phase output with implementation decisions | captured |
+| **Track C Phase 20 PLAN** | `f9d0637` | GSD plan-phase output: `20-01-PLAN.md` | verified |
+| **Track C Phase 20 EXECUTION** | working tree | `src/docs/hardening/C1_SECRETS_IAM_INVENTORY.md` + `20-01-SUMMARY.md` | ✅ complete; no secret leaks |
 
 ### Test Summary
 ```
@@ -122,7 +123,7 @@ Track B — Confidence Gate (B1 COMPLETE, B2-B4 PENDING)
   B4. Move heavy test to cloud                               ⏳ pending
 
 Track C — Hardening (GSD PHASES 20-24; C6 EXCLUDED)
-  Phase 20 / C1. Inventory secrets/IAM/env vars              📝 SPEC + CONTEXT + PLAN created
+  Phase 20 / C1. Inventory secrets/IAM/env vars              ✅ COMPLETE
   Phase 21 / C3. Service-to-service auth gateway↔RAG         📋 planned
   Phase 22 / C2. Secret Manager migration                    📋 planned
   Phase 23 / C4. Rollback/canary                             📋 planned
@@ -134,12 +135,13 @@ Track C — Hardening (GSD PHASES 20-24; C6 EXCLUDED)
 
 | Item | Status | Owner Decision |
 |------|--------|----------------|
+| **Phase 11B Brief/Canvas/Catalog corrective** | PLAN CREATED | Fix production Brief visibility, account scoping, catalog-backed mapping, and Canvas API path before trusting UI behavior |
 | **Phase 19 Hardening** | EXCLUDED by user | Only start if user requests |
 | **Merge Cloud Run web portal PR** | ✅ complete | PR #40 merged |
 | **Merge live smoke + golden gate PR** | ✅ complete | PR #41 merged |
 | **RAG embedding generation** | 0/53 chunks embedded | Run embedding pipeline |
 | **Branch protection** | Needs manual restore | GitHub settings |
-| **Track C Phase 20** | 📝 SPEC + CONTEXT + PLAN created | Continue with `gsd:execute-phase 20` |
+| **Track C Phase 20** | ✅ complete | Continue with `gsd:spec-phase 21` |
 
 ### Known Issues & Tech Debt
 
@@ -219,7 +221,7 @@ Track C — Hardening (GSD PHASES 20-24; C6 EXCLUDED)
 - **Phase 19 Pre-launch Hardening** — EXCLUDED by user. Only start if explicitly requested.
 - **RAG embedding generation** — 53 chunks exist but 0 have embeddings. Need to run embedding pipeline.
 - **Branch protection** — needs manual restore at GitHub settings (ci-pass + 1 approval + enforce admins).
-- **Track C execution** — Phase 20 SPEC + CONTEXT + PLAN created; Phase 20 execute and Phases 21-24 remain pending. C6 excluded by user.
+- **Track C execution** — Phase 20 complete; Phases 21-24 remain pending. C6 excluded by user.
 
 ## Known Risks
 

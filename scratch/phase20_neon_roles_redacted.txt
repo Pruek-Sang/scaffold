@@ -1,0 +1,14 @@
+# Phase 20 — Neon/PostgreSQL Roles (redacted — unable to verify live)
+# Generated: 2026-05-18
+# Source: unable to verify live
+# Reason: psql CLI not installed in this runtime. Neon connection string exists in .env
+# (classification: non-placeholder-present) but was NOT loaded into env by safety policy.
+# A human must export NEON_DATABASE_URL into environment before running:
+#   psql "$NEON_DATABASE_URL" -c "\du"
+#
+# Connection-string locations (source-derived):
+#   DATABASE_URL       → Cloud Run secretRef scaffold-database-url:1 (gateway runtime)
+#   SECRET_KEY         → Cloud Run secretRef scaffold-secret-key:1 (gateway runtime)
+#   NEON_DATABASE_URL  → GitHub Actions secret (ci-required, ci-nightly)
+#   DATABASE_URL       → .env.example placeholder (local dev)
+#   DATABASE_URL       → docker-compose.yml env (local dev)
