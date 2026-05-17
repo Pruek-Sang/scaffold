@@ -267,25 +267,30 @@ async def test_artifact_pipeline_xlsx_export() -> None:
         # Extract spec_id from the brief response or fetch from specs API
         spec_id: str | None = brief_resp.get("spec_id")
         if not spec_id:
-            # Brief may return spec_id=None when spec was just generated.
-            # Fall back: fetch the latest spec for this project.
-            specs_resp = await client.get(
-                f"/api/v1/projects/{project_id}/specs",
-                headers=headers,
-            )
-            assert specs_resp.status_code == 200, (
-                f"Failed to fetch specs: HTTP {specs_resp.status_code} {specs_resp.text[:300]}"
-            )
-            specs_list: list[dict[str, Any]] = specs_resp.json()
-            # API may return a list directly, or a dict with "items"/"data" key
-            if isinstance(specs_list, dict):
-                specs_list = specs_list.get("items", specs_list.get("data", []))
-            assert specs_list, f"No specs found for project {project_id}"
-            spec_id = specs_list[0].get("id")
+            # Brief may return spec_id=None when spec generation is async.
+            # Retry fetching specs with a short delay.
+            import asyncio as _aio
+
+            for _attempt in range(6):
+                await _aio.sleep(2)
+                specs_resp = await client.get(
+                    f"/api/v1/projects/{project_id}/specs",
+                    headers=headers,
+                )
+                if specs_resp.status_code != 200:
+                    continue
+                specs_body = specs_resp.json()
+                specs_list: list[dict[str, Any]] = (
+                    specs_body if isinstance(specs_body, list)
+                    else specs_body.get("items", specs_body.get("data", []))
+                )
+                if specs_list:
+                    spec_id = specs_list[0].get("id")
+                    break
         assert spec_id, (
-            f"Could not resolve spec_id from brief response or specs API. "
-            f"Brief keys: {list(brief_resp.keys())}, "
-            f"spec_id value: {brief_resp.get('spec_id')}"
+            f"Could not resolve spec_id after brief + retries. "
+            f"Brief spec_id={brief_resp.get('spec_id')}, "
+            f"spec_generated={brief_resp.get('spec_generated')}"
         )
         print(f"  [Artifact Smoke] Brief submitted, spec_id={spec_id}")
 
