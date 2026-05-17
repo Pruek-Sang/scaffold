@@ -585,7 +585,7 @@ Week 2 — P1 Resilience (4-7 days):
 | **Phase 23** | C4 | Rollback / Canary Deploy | P1 | 1-2d | — |
 | **Phase 24** | C5 | Exporter Worker (Async) | P1 | 3-4d | — |
 
-## Phase 20: C1 Secrets & IAM Inventory — 📋 PLANNED
+## Phase 20: C1 Secrets & IAM Inventory — ✅ VERIFIED
 
 **Depends on:** Post-Phase-18 production deployment live ✅
 **Priority:** P0 security
