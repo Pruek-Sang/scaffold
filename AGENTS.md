@@ -135,6 +135,8 @@ D:\Linux_Work\SCAFFOLD\
 4. **Documents → `src/docs/`** — ทุกไฟล์ spec/plan/knowledge
 5. **Code → `src/<folder>/`** — ตาม file placement policy ด้านบน
 6. **Scratch → `scratch/`** — test scripts, search results, temporary files
+7. **Continuous Context Crosscheck** — ก่อนวางแผน/แก้โค้ด/รีวิว/ส่งมอบทุกครั้ง ต้อง crosscheck งานปัจจุบันกับ active GSD phase artifacts (`SPEC.md`, `CONTEXT.md`, `PLAN.md` ถ้ามี), `.planning/ROADMAP.md`, `.planning/STATE.md`, และเอกสาร BIM Native ที่เกี่ยวข้องใน `src/docs/BIM native Series/` รวมถึง `src/docs/SCAFFOLD_BIM_NATIVE*.md` หาก scope แตะ BIM/domain behavior
+8. **Post-Compaction Re-read** — หลัง session compaction หรือ context reset ทุกครั้ง ต้องอ่านไฟล์ critical context ใหม่ก่อนทำงานต่อ: `AGENTS.md`, active GSD `SPEC.md`/`CONTEXT.md`/`PLAN.md`, `C:\Users\Welcome\.config\opencode\skills\cipher-assistant\SKILL.md`, `C:\Users\Welcome\.config\opencode\skills\ecc-coding-core\SKILL.md`, `C:\Users\Welcome\.config\opencode\skills\deepseek-tui-integration\SKILL.md`, และเอกสารของ external coding skill อื่นที่ติดตั้งใช้งานอยู่ในขณะนั้น
 
 ---
 
