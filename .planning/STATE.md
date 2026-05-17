@@ -2,11 +2,11 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Post-Phase-18 production infrastructure. Phase 7–18 feature work COMPLETE. Two PRs pending merge: (1) `feat/cloud-run-web-portal` — Cloud Run frontend + strict health check + CORS, (2) `feat/live-smoke-and-golden-gate` — live smoke tests + golden pre-deploy gate. Phase 19 EXCLUDED by user. |
+| **Current Stage** | Post-Phase-18 production. Track A (Recovery) ✅ COMPLETE — CD 9/9 GREEN. Track B1 (Golden Gate) ✅ COMPLETE. Track C Phase 20 SPEC + CONTEXT + PLAN created via GSD workflow. Ready for `gsd:execute-phase 20`. |
 | **Date** | 2026-05-17 |
-| **Next Recommended Action** | Merge PR #1 (Cloud Run web portal) → rebase PR #2 (live smoke + golden gate) → merge PR #2 → trigger CD deploy → verify production frontend accessible. |
+| **Next Recommended Action** | Execute Track C Phase 20 via GSD workflow: `gsd:execute-phase 20` |
 | **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
-| **Latest Commit** | `8d93ed2` — Merge PR #39 (e2e catalog search strict mode fix) |
+| **Latest Commit** | `05005e9` — retrigger CD after Docker Desktop restart; current planning updates are uncommitted working-tree changes |
 
 ## Current Snapshot — 2026-05-17 (all Phase 7-18 merged to main)
 
@@ -14,11 +14,11 @@
 
 | Check | Result |
 |-------|--------|
-| Current branch | `main` (8d93ed2) |
-| `origin/main` | `8d93ed2` — up to date |
-| Pending PR branches | `feat/cloud-run-web-portal`, `feat/live-smoke-and-golden-gate` |
+| Current branch | `main` (`05005e9`) |
+| `origin/main` | `05005e9` — up to date |
+| Pending PR branches | none for Track A/B; PR #40 and PR #41 merged |
 | GitHub Variables | All set (GCP_PROJECT_ID, GCP_REGION, SCAFFOLD_GATEWAY_URL, SCAFFOLD_WEB_PORTAL_SERVICE, etc.) |
-| CI/CD status | Self-hosted runner operational, 5-gate CI + CD pipeline |
+| CI/CD status | Self-hosted runner operational, golden pre-deploy gate, CD run 25994723925 = 9/9 GREEN |
 
 ### Completed Phases (all merged to main)
 
@@ -49,9 +49,12 @@
 | **CI/CD pipeline** | `d499ddc`→`4b6e55a` | 5 convergence gates, null-safety/A-B tests, GPT review fixes | committed |
 | **Nightly NLP negatives** | `b67ecbb` | Nightly workflow + 17 negative/edge-case NLP tests | 17 tests |
 | **Post-deploy smoke RCA** | PR #31-#39 | Self-hosted runner, Playwright E2E fixes (5 bugs), CD fully green | 8/8 jobs |
-| **Golden test harness** | untracked files | 170 tests (CAIR schema + validators + bridge) | 170/170 PASS |
-| **Cloud Run web portal** | `feat/cloud-run-web-portal` | Dockerfile.frontend-cloudrun + nginx-cloudrun.conf + CI/CD rewrite | in PR |
-| **Live smoke + golden gate** | `feat/live-smoke-and-golden-gate` | Frontend smoke + artifact smoke + golden pre-deploy gate | in PR |
+| **Golden test harness** | PR #41 | 170 tests (CAIR schema + validators + bridge) as pre-deploy gate | 170/170 PASS |
+| **Cloud Run web portal** | PR #40 merged | Dockerfile.frontend-cloudrun + nginx-cloudrun.conf + CI/CD rewrite | deployed |
+| **Live smoke + golden gate** | PR #41 merged | Frontend smoke + artifact smoke + golden pre-deploy gate | CD 9/9 GREEN |
+| **Track C Phase 20 SPEC** | working tree | GSD spec-phase output for C1 Secrets & IAM Inventory | ambiguity 0.14 PASS |
+| **Track C Phase 20 CONTEXT** | working tree | GSD discuss-phase output with implementation decisions | ready for planning |
+| **Track C Phase 20 PLAN** | working tree | GSD plan-phase output: `20-01-PLAN.md` | ready for execution |
 
 ### Test Summary
 ```
@@ -63,8 +66,9 @@ Neon live smoke:        16/16 PASS
 Frontend lint:          PASS
 Frontend vitest:        11/11 PASS
 Frontend build:         PASS (main=234KB, lazy Canvas=12KB, lazy BriefChat=25KB)
-Golden tests:           170/170 PASS (schema + validators + bridge)
-CD deploy:              8/8 jobs GREEN (run 25930504099)
+Golden tests:           170/170 PASS (schema + validators + bridge, pre-deploy gate)
+Frontend smoke:         3/3 PASS
+CD deploy:              9/9 jobs GREEN (run 25994723925)
 ```
 
 ### Neon Live State
@@ -94,8 +98,8 @@ Extensions: pgcrypto, vector (pgvector)
 |-----------|---------|-------------|--------|
 | **API Gateway** | Cloud Run scaffold-gateway | `https://scaffold-gateway-rc5mtgajza-as.a.run.app` | ✅ live |
 | **RAG Service** | Cloud Run scaffold-rag | `https://scaffold-rag-*.a.run.app` | ✅ live |
-| **Frontend (GCS)** | GCS static bucket | `http://scaffold-frontend-*.storage.googleapis.com` | ⚠️ BROKEN (XML at root) |
-| **Frontend (Cloud Run)** | Cloud Run scaffold-web-portal | TBD (pending PR merge) | 🔄 in PR |
+| **Frontend (GCS)** | GCS static bucket | `http://scaffold-frontend-*.storage.googleapis.com` | ⚠️ legacy broken path; superseded by Cloud Run |
+| **Frontend (Cloud Run)** | Cloud Run scaffold-web-portal | `https://scaffold-web-portal-rc5mtgajza-as.a.run.app` | ✅ live |
 | **Artifact Registry** | GAR asia-southeast1 | `asia-southeast1-docker.pkg.dev/.../scaffold/` | ✅ active |
 | **CI Runner** | Self-hosted WSL2 Ubuntu | on local machine | ✅ operational |
 | **Database** | Neon PostgreSQL | pgvector enabled | ✅ live |
@@ -103,27 +107,27 @@ Extensions: pgcrypto, vector (pgvector)
 ### Production Recovery Plan (Track A/B/C)
 
 ```text
-Track A — Production Recovery (IN PR)
+Track A — Production Recovery (COMPLETE)
   A1. Drive C safety: ห้าม local heavy                      ✅ enforced
-  A2. Deploy scaffold-web-portal on Cloud Run                ✅ code ready (PR)
-  A3. Strict HTML health check (reject XML)                  ✅ code ready (PR)
-  A4. CORS with Cloud Run frontend URL                       ✅ code ready (PR)
-  A5. Live frontend smoke test                               ✅ code ready (PR)
-  A6. Live artifact smoke test (minimal)                     ✅ code ready (PR)
+  A2. Deploy scaffold-web-portal on Cloud Run                ✅ deployed
+  A3. Strict HTML health check (reject XML)                  ✅ deployed
+  A4. CORS with Cloud Run frontend URL                       ✅ deployed
+  A5. Live frontend smoke test                               ✅ 3/3 PASS
+  A6. Live artifact smoke test (minimal)                     ✅ non-blocking gate deployed
 
-Track B — Confidence Gate (IN PR)
-  B1. Golden full 170 tests as pre-deploy gate               ✅ code ready (PR)
-  B2. Runtime budget (< 5 min)                               ⏳ monitor after CI
-  B3. Weekly regression 1x/week                              ⏳ after deploy
-  B4. Move heavy test to cloud                               ⏳ after deploy
+Track B — Confidence Gate (B1 COMPLETE, B2-B4 PENDING)
+  B1. Golden full 170 tests as pre-deploy gate               ✅ 170/170 PASS
+  B2. Runtime budget (< 5 min)                               ⏳ monitor over multiple CI runs
+  B3. Weekly regression 1x/week                              ⏳ pending
+  B4. Move heavy test to cloud                               ⏳ pending
 
-Track C — Hardening (PLANNED — after web portal live)
-  C1. Inventory secrets/IAM/env vars                         📋 planned
-  C2. Secret Manager migration                               📋 planned
-  C3. Service-to-service auth gateway↔RAG                    📋 planned
-  C4. Rollback/canary                                        📋 planned
-  C5. scaffold-exporter worker evaluation                    📋 planned
-  C6. GCS+LB+CDN/custom domain evaluation                   📋 planned
+Track C — Hardening (GSD PHASES 20-24; C6 EXCLUDED)
+  Phase 20 / C1. Inventory secrets/IAM/env vars              📝 SPEC + CONTEXT + PLAN created
+  Phase 21 / C3. Service-to-service auth gateway↔RAG         📋 planned
+  Phase 22 / C2. Secret Manager migration                    📋 planned
+  Phase 23 / C4. Rollback/canary                             📋 planned
+  Phase 24 / C5. scaffold-exporter worker evaluation         📋 planned
+  C6. GCS+LB+CDN/custom domain evaluation                    ⛔ excluded by user
 ```
 
 ### Remaining Work
@@ -131,11 +135,11 @@ Track C — Hardening (PLANNED — after web portal live)
 | Item | Status | Owner Decision |
 |------|--------|----------------|
 | **Phase 19 Hardening** | EXCLUDED by user | Only start if user requests |
-| **Merge Cloud Run web portal PR** | ⏳ pending | `feat/cloud-run-web-portal` → merge |
-| **Merge live smoke + golden gate PR** | ⏳ pending | `feat/live-smoke-and-golden-gate` → rebase + merge |
+| **Merge Cloud Run web portal PR** | ✅ complete | PR #40 merged |
+| **Merge live smoke + golden gate PR** | ✅ complete | PR #41 merged |
 | **RAG embedding generation** | 0/53 chunks embedded | Run embedding pipeline |
 | **Branch protection** | Needs manual restore | GitHub settings |
-| **Track C hardening** | 📋 planned | After web portal live |
+| **Track C Phase 20** | 📝 SPEC + CONTEXT + PLAN created | Continue with `gsd:execute-phase 20` |
 
 ### Known Issues & Tech Debt
 
@@ -143,9 +147,9 @@ Track C — Hardening (PLANNED — after web portal live)
 |----|-------|--------|----------|
 | TD-004 | Phase 7B background jobs deferred — exports run synchronous | Export of all 16 docs may timeout on large projects | Medium |
 | TD-007 | RAG chunks have 0 embeddings — embedding pipeline not yet run | Semantic search won't work until embeddings generated | Medium |
-| WT-002 | Frontend GCS static hosting returns XML at root / | Fixed by Cloud Run web portal (pending merge) | High |
+| WT-002 | Frontend GCS static hosting returns XML at root / | ✅ resolved by Cloud Run web portal; GCS path is legacy only | Resolved |
 | — | Frontend code-splitting DONE — main chunk 234KB (was 661KB) | ✅ RESOLVED | — |
-| — | CD fully green — 8/8 jobs pass | ✅ RESOLVED | — |
+| — | CD fully green — 9/9 jobs pass | ✅ RESOLVED | — |
 
 ## What Has Been Done
 
@@ -215,7 +219,7 @@ Track C — Hardening (PLANNED — after web portal live)
 - **Phase 19 Pre-launch Hardening** — EXCLUDED by user. Only start if explicitly requested.
 - **RAG embedding generation** — 53 chunks exist but 0 have embeddings. Need to run embedding pipeline.
 - **Branch protection** — needs manual restore at GitHub settings (ci-pass + 1 approval + enforce admins).
-- **Track C hardening** — Secret Manager, IAM, CDN, exporter worker evaluation. Planned after web portal goes live.
+- **Track C execution** — Phase 20 SPEC + CONTEXT + PLAN created; Phase 20 execute and Phases 21-24 remain pending. C6 excluded by user.
 
 ## Known Risks
 
@@ -223,7 +227,7 @@ Track C — Hardening (PLANNED — after web portal live)
 - Neon connection pooling: single DB for all traffic — connection limit 100, currently 5-8 active connections
 - Synchronous export: generate_all (16 docs) runs in-process — may hit Cloud Run 60s timeout on complex projects (TD-004)
 - RAG chunks have 0 embeddings — semantic search non-functional until embedding pipeline runs (TD-007)
-- Drive C near full (~7GB free) — limits local build/test capacity, Docker VHDX bloat ongoing concern
+- Drive C recovered to ~26GB free after Docker VHDX compaction/manual cleanup; keep heavy verification on CI runner/cloud unless explicitly approved
 
 ### Phase 2: Catalog / Price / Standards Migration (LIVE — verified against Neon)
 

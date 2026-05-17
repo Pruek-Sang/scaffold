@@ -25,10 +25,10 @@
 | Calculators | ✅ 9 discipline calculators, cross-discipline orchestrator | Phase 12B/14 complete |
 | Document Gen | ✅ 16 generators + export API + package bundles | Phase 13/17 complete |
 | Engineer Sign-off | ✅ Per-discipline sign-off + liability events | Phase 18 complete |
-| CI/CD | ✅ 5-gate CI + CD deploy + self-hosted runner | PR #31-#39 merged |
+| CI/CD | ✅ 5-gate CI + CD deploy + self-hosted runner | CD 9/9 GREEN, PR #40-#41 merged |
 | Backend Deploy | ✅ Cloud Run scaffold-gateway | asia-southeast1 |
 | RAG Deploy | ✅ Cloud Run scaffold-rag | asia-southeast1 |
-| Frontend Deploy | 🔄 Cloud Run scaffold-web-portal (in PR) | Replaces broken GCS |
+| Frontend Deploy | ✅ Cloud Run scaffold-web-portal live | `https://scaffold-web-portal-rc5mtgajza-as.a.run.app` |
 | Golden Tests | ✅ 170 tests (schema+validators+bridge) | Pre-deploy gate |
 | Live Smoke | ✅ Frontend + artifact smoke tests | Post-deploy gate |
 | **Phase 19** | ⛔ EXCLUDED by user | Only start if requested |
@@ -537,37 +537,146 @@ Plus: Schedule/table view, package bundles
 | 44 bridge tests | ✅ | test_cair_to_generator.py |
 | **Total: 170 golden tests GREEN** | ✅ | All pass |
 
-### Production Recovery (Track A) — 🔄 IN PROGRESS
+### Production Recovery (Track A) — ✅ COMPLETE
 
 | Item | Status | Branch |
 |------|--------|--------|
 | A1: Drive C safety | ✅ | enforced |
-| A2: Cloud Run scaffold-web-portal | ✅ code ready | `feat/cloud-run-web-portal` |
-| A3: Strict HTML health check | ✅ code ready | included in A2 |
-| A4: CORS with Cloud Run frontend URL | ✅ code ready | included in A2 |
-| A5: Live frontend smoke test | ✅ code ready | `feat/live-smoke-and-golden-gate` |
-| A6: Live artifact smoke test | ✅ code ready | included in A5 branch |
-| **Merge & deploy** | ⏳ pending | needs PR merge |
+| A2: Cloud Run scaffold-web-portal | ✅ deployed | PR #40 merged |
+| A3: Strict HTML health check | ✅ deployed | rejects XML bucket listing |
+| A4: CORS with Cloud Run frontend URL | ✅ deployed | gateway includes web portal URL |
+| A5: Live frontend smoke test | ✅ deployed | 3/3 PASS |
+| A6: Live artifact smoke test | ✅ deployed | non-blocking; tracks NLP gap |
+| **Merge & deploy** | ✅ complete | CD run 25994723925 — 9/9 GREEN |
 
-### Confidence Gate (Track B) — 🔄 IN PROGRESS
+### Confidence Gate (Track B) — B1 ✅ COMPLETE, B2-B4 PENDING
 
 | Item | Status | Branch |
 |------|--------|--------|
-| B1: Golden 170 tests as pre-deploy gate | ✅ code ready | `feat/live-smoke-and-golden-gate` |
-| B2: Runtime budget (< 5 min) | ⏳ pending | monitor after first CI run |
-| B3: Weekly regression | ⏳ pending | after deploy |
-| B4: Move heavy tests to cloud | ⏳ pending | after deploy |
+| B1: Golden 170 tests as pre-deploy gate | ✅ deployed | PR #41 merged, 170/170 GREEN |
+| B2: Runtime budget (< 5 min) | ⏳ pending | monitor CI duration over multiple runs |
+| B3: Weekly regression | ⏳ pending | schedule 1x/week per user decision |
+| B4: Move heavy tests to cloud | ⏳ pending | keep local Drive C safe |
 
-### Hardening (Track C) — 📋 PLANNED (after web portal live)
+### Hardening (Track C) — 📋 GSD Phases 20-24 (C6 excluded by user)
 
-| Item | Status |
-|------|--------|
-| C1: Inventory secrets/IAM/env vars | 📋 planned |
-| C2: Secret Manager migration | 📋 planned |
-| C3: Service-to-service auth gateway↔RAG | 📋 planned |
-| C4: Rollback/canary | 📋 planned |
-| C5: scaffold-exporter worker evaluation | 📋 planned |
-| C6: GCS+LB+CDN/custom domain evaluation | 📋 planned |
+> **Based on:** Claude Opus CLI + GPT-5.5 CLI dual review (2026-05-17)
+> **Scope:** C1-C5 only. C6 (GCS+LB+CDN) excluded by user decision.
+> **Total effort:** ~7-12 days (P0: 3-5 days, P1: 4-7 days)
+> **Procedure:** Each phase goes through GSD spec → discuss → plan → execute → verify
+
+#### Execution Sequence
+
+```
+Week 1 — P0 Security (3-5 days):
+  Phase 20: C1 Inventory (0.5 day) → Phase 21: C3 Service Auth (1-2 days) → Phase 22: C2 Secret Manager (1-2 days)
+  Rationale: Know first → Lock first → Then migrate secrets safely
+
+Week 2 — P1 Resilience (4-7 days):
+  Phase 23: C4 Rollback (1-2 days) → Phase 24: C5 Exporter Worker (3-4 days)
+  Rationale: Safe deploy first → Then decouple heavy work
+```
+
+| GSD Phase | Track | Name | Priority | Effort | Depends On |
+|-----------|-------|------|----------|--------|------------|
+| **Phase 20** | C1 | Secrets & IAM Inventory | P0 | 0.5-1d | — |
+| **Phase 21** | C3 | Service-to-Service Auth | P0 | 1-2d | Phase 20 |
+| **Phase 22** | C2 | Secret Manager Migration | P0 | 1-2d | Phase 20 |
+| **Phase 23** | C4 | Rollback / Canary Deploy | P1 | 1-2d | — |
+| **Phase 24** | C5 | Exporter Worker (Async) | P1 | 3-4d | — |
+
+## Phase 20: C1 Secrets & IAM Inventory — 📋 PLANNED
+
+**Depends on:** Post-Phase-18 production deployment live ✅
+**Priority:** P0 security
+**Effort:** 0.5-1 day
+
+### Goal
+Create a names-only inventory of runtime secrets, GitHub secrets, Cloud Run environment variables, service accounts, IAM bindings, Neon roles, and local runner credential residue so later hardening phases can remove over-permissioning without guessing.
+
+### UAT Criteria
+- [ ] All 3 Cloud Run services' environment variable names and secret references are documented without exposing secret values
+- [ ] GitHub Secrets and Variables are enumerated by name only
+- [ ] IAM bindings and service accounts used by Cloud Run are documented
+- [ ] Neon roles / connection-string locations are documented without credential values
+- [ ] Findings explicitly flag over-permissioned service accounts, orphaned secrets, duplicated database URLs, and missing rotation owners
+
+---
+
+## Phase 21: C3 Service-to-Service Auth — 📋 PLANNED
+
+**Depends on:** Phase 20
+**Priority:** P0 security
+**Effort:** 1-2 days
+
+### Goal
+Change `scaffold-rag` from unauthenticated public access to authenticated Gateway-only access while preserving Gateway-to-RAG functionality and local development ergonomics.
+
+### UAT Criteria
+- [ ] Direct unauthenticated requests to the RAG service return 403
+- [ ] Gateway-to-RAG requests succeed using a valid Cloud Run ID token
+- [ ] Local development has an explicit opt-out path that cannot silently affect production
+- [ ] Health checks remain compatible with Cloud Run deployment requirements
+- [ ] Existing golden tests and live smoke tests remain green
+
+---
+
+## Phase 22: C2 Secret Manager Migration — 📋 PLANNED
+
+**Depends on:** Phase 20
+**Priority:** P0 security
+**Effort:** 1-2 days
+
+### Goal
+Move runtime secrets from plaintext Cloud Run environment variables / duplicated GitHub locations into GCP Secret Manager references with least-privilege service-account access.
+
+### UAT Criteria
+- [ ] Runtime secrets are referenced through Secret Manager, not stored as plaintext Cloud Run env vars
+- [ ] Each service runs with an appropriately scoped service account rather than a broad default compute service account
+- [ ] Deploy pipeline preserves secret-backed environment variables during updates
+- [ ] CD deploy remains green after migration
+- [ ] Old plaintext runtime secret locations are removed or explicitly documented as pending rotation exceptions
+
+---
+
+## Phase 23: C4 Rollback / Canary Deploy — 📋 PLANNED
+
+**Depends on:** Post-Phase-18 production deployment live ✅
+**Priority:** P1 resilience
+**Effort:** 1-2 days
+
+### Goal
+Add a safe Cloud Run deployment path that validates candidate revisions before traffic promotion and supports manual rollback to a previous revision.
+
+### UAT Criteria
+- [ ] Deploy creates a candidate revision without immediately shifting 100% production traffic
+- [ ] Smoke tests run against the candidate revision before promotion
+- [ ] Promotion to 100% traffic succeeds only after smoke success
+- [ ] Manual rollback workflow can shift traffic back to a selected previous revision
+- [ ] Rollback documentation explicitly covers database migration compatibility constraints
+
+---
+
+## Phase 24: C5 Exporter Worker (Async) — 📋 PLANNED
+
+**Depends on:** Post-Phase-18 export API and document generator complete ✅
+**Priority:** P1 resilience
+**Effort:** 3-4 days
+
+### Goal
+Prevent large 16-document exports from timing out in request/response paths by introducing an asynchronous export job contract with durable job status and generated-file storage.
+
+### UAT Criteria
+- [ ] Multi-document export request returns `202 Accepted` and a job identifier within 2 seconds
+- [ ] Worker processes the job asynchronously and records status progression
+- [ ] Generated artifacts are stored outside PostgreSQL binary blobs for large export bundles
+- [ ] Export processing is idempotent and retry-safe
+- [ ] Large all-document exports complete without Cloud Run request timeout
+- [ ] Existing single-document export compatibility is preserved or explicitly migrated with tests
+
+---
+
+> **Next step:** Run `gsd:execute-phase 20` — Phase 20 SPEC + CONTEXT + PLAN exist and are verified.
 
 ---
 
@@ -590,10 +699,15 @@ Plus: Schedule/table view, package bundles
 | 16 | RAG Pipeline | ✅ COMPLETE | pgvector, embeddings, Cloud Run RAG |
 | 17 | Doc Gen Complete + Schedule | ✅ COMPLETE | Package bundles |
 | 18 | Engineer Sign-off | ✅ COMPLETE | Liability events |
-| **Post-18** | CI/CD + Golden Tests | ✅ COMPLETE | 170 tests, 5-gate CI |
-| **Post-18** | Production Recovery (Track A) | 🔄 IN PR | Cloud Run web portal + smoke |
-| **Post-18** | Confidence Gate (Track B) | 🔄 IN PR | Golden pre-deploy gate |
-| **Post-18** | Hardening (Track C) | 📋 PLANNED | Secrets, CDN, exporter |
+| **Post-18** | CI/CD + Golden Tests | ✅ COMPLETE | 170 tests, 5-gate CI, CD 9/9 GREEN |
+| **Post-18** | Production Recovery (Track A) | ✅ COMPLETE | Cloud Run web portal live, frontend smoke 3/3 |
+| **Post-18** | Confidence Gate (Track B1) | ✅ COMPLETE | Golden 170 pre-deploy gate |
+| **Post-18** | Confidence Gate (Track B2-B4) | ⏳ PENDING | Runtime budget, weekly regression, cloud tests |
+| **Phase 20** | C1: Secrets & IAM Inventory | 📝 PLAN CREATED | P0, 0.5-1d, 1 plan |
+| **Phase 21** | C3: Service-to-Service Auth | 📋 PLANNED | P0, 1-2d, deps: Phase 20 |
+| **Phase 22** | C2: Secret Manager Migration | 📋 PLANNED | P0, 1-2d, deps: Phase 20 |
+| **Phase 23** | C4: Rollback / Canary Deploy | 📋 PLANNED | P1, 1-2d |
+| **Phase 24** | C5: Exporter Worker (Async) | 📋 PLANNED | P1, 3-4d |
 | 19 | Pre-launch Hardening | ⛔ EXCLUDED | Only if user requests |
 
 ---
