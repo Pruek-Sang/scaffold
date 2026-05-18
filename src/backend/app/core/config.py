@@ -5,7 +5,7 @@ Pydantic Settings with .env support
 Philosophy: All config via environment variables (12-Factor App)
 """
 import json
-from typing import List, Optional
+from typing import Any, List, Optional
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     LOG_LEVEL: str = "INFO"
+
+    # === Runtime Role ===
+    APP_RUNTIME_ROLE: str = Field(
+        default="gateway",
+        description="Runtime role for this process. 'gateway' = API gateway (can call external RAG), "
+                    "'rag' = standalone RAG service (no downstream RAG config required).",
+    )
 
     # === Server ===
     HOST: str = "0.0.0.0"
@@ -102,6 +109,57 @@ class Settings(BaseSettings):
     RAG_KNOWLEDGE_ROOT: str = "src/RAG Knowledge"
     RAG_EMBEDDING_MODEL: str = "gemini-embedding-2"
     RAG_EMBEDDING_DIM: int = 768
+
+    # === RAG Service (standalone scaffold-rag) ===
+    RAG_SERVICE_URL: str = Field(
+        default="",
+        description="URL of standalone scaffold-rag Cloud Run service. Empty = in-process / local.",
+    )
+    RAG_AUTH_MODE: str = Field(
+        default="local-bypass",
+        description="Auth mode for Gateway-to-RAG calls: 'local-bypass' or 'google-id-token'.",
+    )
+    RAG_TIMEOUT: int = Field(
+        default=30,
+        description="HTTP client timeout in seconds for Gateway-to-RAG calls.",
+    )
+
+    @field_validator("APP_RUNTIME_ROLE")
+    @classmethod
+    def validate_app_runtime_role(cls, v: str) -> str:
+        allowed = ("gateway", "rag")
+        if v not in allowed:
+            raise ValueError(
+                f"APP_RUNTIME_ROLE must be one of {allowed}, got '{v}'."
+            )
+        return v
+
+    @field_validator("RAG_AUTH_MODE")
+    @classmethod
+    def validate_rag_auth_mode(cls, v: str, info: Any) -> str:
+        allowed = ("local-bypass", "google-id-token")
+        if v not in allowed:
+            raise ValueError(
+                f"RAG_AUTH_MODE must be one of {allowed}, got '{v}'."
+            )
+        env = info.data.get("ENVIRONMENT", "development")
+        role = info.data.get("APP_RUNTIME_ROLE", "gateway")
+        # Production Gateway must use google-id-token with a configured URL.
+        # Production RAG (standalone) does not need downstream RAG config.
+        if env == "production" and role == "gateway":
+            if v == "local-bypass":
+                raise ValueError(
+                    "RAG_AUTH_MODE=local-bypass is not allowed in production "
+                    "for Gateway role. Set RAG_AUTH_MODE=google-id-token for "
+                    "production Gateway deployments."
+                )
+            rag_url = info.data.get("RAG_SERVICE_URL", "")
+            if not rag_url:
+                raise ValueError(
+                    "RAG_SERVICE_URL must be set in production for Gateway "
+                    "role when RAG_AUTH_MODE=google-id-token."
+                )
+        return v
 
     # === MCP Core ===
     MCP_CORE_URL: str = "http://localhost:5001"

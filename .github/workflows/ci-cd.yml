@@ -487,8 +487,11 @@ jobs:
   #
   # Deploy order (IMPORTANT):
   #   1. Frontend first — so we know its Cloud Run URL
-  #   2. Then gateway — with CORS_ORIGINS including the frontend URL
-  #   3. Then RAG
+  #   2. Phase 21 auth script — creates scaffold-gateway-sa, binds IAM
+  #   3. Deploy RAG (--no-allow-unauthenticated) — captures RAG URL
+  #   4. Deploy Gateway last — with scaffold-gateway-sa AND RAG_SERVICE_URL
+  #      pointing to the just-deployed RAG URL, so production Gateway
+  #      immediately uses external authenticated RAG.
   # ===========================================================================
   deploy:
     needs: [setup, build-push]
@@ -498,6 +501,7 @@ jobs:
     outputs:
       gateway_url: ${{ steps.deploy-gateway.outputs.deploy_url }}
       frontend_url: ${{ steps.deploy-frontend.outputs.deploy_url }}
+      rag_url: ${{ steps.deploy-rag.outputs.deploy_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -550,53 +554,20 @@ jobs:
           echo "Deployed frontend URL: ${URL}"
 
       # -----------------------------------------------------------------------
-      # STEP 2: Deploy backend gateway to Cloud Run with CORS including
-      #         the Cloud Run frontend URL
+      # STEP 2: Phase 21 auth — create scaffold-gateway-sa and bind IAM
       # -----------------------------------------------------------------------
-      - name: Deploy gateway to Cloud Run
-        id: deploy-gateway
-        run: |
-          IMAGE="${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
-          SERVICE="${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
-          REGION="${{ vars.GCP_REGION }}"
-          ENV="${{ needs.setup.outputs.environment }}"
-
-          # Capture frontend Cloud Run URL and build CORS_ORIGINS
-          FRONTEND_URL="${{ steps.deploy-frontend.outputs.deploy_url }}"
-          CORS_ORIGIN="${FRONTEND_URL},http://localhost:3000,http://localhost:5173"
-
-          echo "Deploying gateway image ${IMAGE} to Cloud Run..."
-          echo "  Service:    ${SERVICE}"
-          echo "  Region:     ${REGION}"
-          echo "  Env:        ${ENV}"
-          echo "  CORS origins: ${CORS_ORIGIN}"
-
-          gcloud run deploy "${SERVICE}" \
-            --image="${IMAGE}" \
-            --region="${REGION}" \
-            --platform=managed \
-            --allow-unauthenticated \
-            --cpu=1 \
-            --memory=512Mi \
-            --no-cpu-throttling \
-            --update-env-vars="ENVIRONMENT=${ENV}" \
-            --update-env-vars="JWT_ALGORITHM=HS256" \
-            --update-env-vars="DATABASE_SSL=true" \
-            --update-env-vars="DEBUG=false" \
-            --update-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}" \
-            --quiet
-
-          # Extract the deployed URL
-          URL=$(gcloud run services describe "${SERVICE}" \
-            --region="${REGION}" \
-            --format="value(status.url)" \
-            --quiet)
-
-          echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
-          echo "Deployed gateway URL: ${URL}"
+      - name: Configure RAG service auth (Phase 21)
+        run: bash src/deploy/infra/configure_rag_service_auth.sh
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          SCAFFOLD_RAG_SERVICE: ${{ vars.SCAFFOLD_RAG_SERVICE }}
+          SCAFFOLD_GATEWAY_SERVICE: ${{ vars.SCAFFOLD_GATEWAY_SERVICE }}
 
       # -----------------------------------------------------------------------
-      # STEP 3: Deploy RAG to Cloud Run
+      # STEP 3: Deploy RAG to Cloud Run (no public access)
+      #         Run BEFORE Gateway so that RAG URL is available to pass
+      #         to Gateway as RAG_SERVICE_URL.
       # -----------------------------------------------------------------------
       - name: Deploy RAG to Cloud Run
         id: deploy-rag
@@ -611,17 +582,24 @@ jobs:
           echo "  Region:    ${REGION}"
           echo "  Env:       ${ENV}"
 
-          # RAG service requires same DB and JWT config as gateway.
-          # DATABASE_URL and JWT_SECRET are already configured as secret references
-          # on the Cloud Run service (set via Cloud Console or prior deploy).
-          # Only non-secret env vars are passed via --update-env-vars so existing
-          # secret references (DATABASE_URL, JWT_SECRET) are preserved.
+          # RAG service requires same DB config as gateway.
+          # DATABASE_URL is configured as a secret reference on the Cloud Run
+          # service (set via Cloud Console or prior deploy). Only non-secret
+          # env vars are passed via --update-env-vars so existing secret
+          # references are preserved.
+          # APP_RUNTIME_ROLE=rag prevents startup validation from requiring
+          # RAG_SERVICE_URL/RAG_AUTH_MODE which only the Gateway needs.
+          # RAG_SERVICE_URL is explicitly cleared (empty) as defence-in-depth
+          # against stale env from prior deploys — the authoritative guard
+          # is APP_RUNTIME_ROLE enforcement in _get_rag_client_singleton().
           gcloud run deploy "${SERVICE}" \
             --image="${IMAGE}" \
             --region="${REGION}" \
             --platform=managed \
-            --allow-unauthenticated \
+            --no-allow-unauthenticated \
             --update-env-vars="ENVIRONMENT=${ENV}" \
+            --update-env-vars="APP_RUNTIME_ROLE=rag" \
+            --update-env-vars="RAG_SERVICE_URL=" \
             --update-env-vars="JWT_ALGORITHM=HS256" \
             --update-env-vars="DATABASE_SSL=true" \
             --update-env-vars="DEBUG=false" \
@@ -634,6 +612,64 @@ jobs:
 
           echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
           echo "Deployed RAG URL: ${URL}"
+
+      # -----------------------------------------------------------------------
+      # STEP 4: Deploy backend gateway to Cloud Run with CORS including
+      #         the Cloud Run frontend URL, using scaffold-gateway-sa, and
+      #         with RAG_SERVICE_URL + RAG_AUTH_MODE=google-id-token so that
+      #         production Gateway uses external authenticated RAG immediately.
+      # -----------------------------------------------------------------------
+      - name: Deploy gateway to Cloud Run
+        id: deploy-gateway
+        run: |
+          IMAGE="${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
+          SERVICE="${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
+          REGION="${{ vars.GCP_REGION }}"
+          ENV="${{ needs.setup.outputs.environment }}"
+
+          # Capture frontend Cloud Run URL and build CORS_ORIGINS
+          FRONTEND_URL="${{ steps.deploy-frontend.outputs.deploy_url }}"
+          CORS_ORIGIN="${FRONTEND_URL},http://localhost:3000,http://localhost:5173"
+
+          # Capture the just-deployed RAG URL for Gateway-to-RAG calls
+          RAG_URL="${{ steps.deploy-rag.outputs.deploy_url }}"
+
+          echo "Deploying gateway image ${IMAGE} to Cloud Run..."
+          echo "  Service:    ${SERVICE}"
+          echo "  Region:     ${REGION}"
+          echo "  Env:        ${ENV}"
+          echo "  CORS origins: ${CORS_ORIGIN}"
+          echo "  RAG URL:   ${RAG_URL}"
+          echo "  RAG auth:   google-id-token"
+
+          gcloud run deploy "${SERVICE}" \
+            --image="${IMAGE}" \
+            --region="${REGION}" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --cpu=1 \
+            --memory=512Mi \
+            --no-cpu-throttling \
+            --service-account="scaffold-gateway-sa@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
+            --update-env-vars="ENVIRONMENT=${ENV}" \
+            --update-env-vars="APP_RUNTIME_ROLE=gateway" \
+            --update-env-vars="JWT_ALGORITHM=HS256" \
+            --update-env-vars="DATABASE_SSL=true" \
+            --update-env-vars="DEBUG=false" \
+            --update-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}" \
+            --update-env-vars="RAG_SERVICE_URL=${RAG_URL}" \
+            --update-env-vars="RAG_AUTH_MODE=google-id-token" \
+            --update-env-vars="RAG_TIMEOUT=30" \
+            --quiet
+
+          # Extract the deployed URL
+          URL=$(gcloud run services describe "${SERVICE}" \
+            --region="${REGION}" \
+            --format="value(status.url)" \
+            --quiet)
+
+          echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "Deployed gateway URL: ${URL}"
 
       # -----------------------------------------------------------------------
       # Health checks after deploy — strict checks for frontend (Track A3)
@@ -682,17 +718,37 @@ jobs:
           
           echo "Frontend strict HTML health check PASSED."
 
-      - name: Health check RAG
+      - name: Health check RAG (revision metadata — Ready condition)
         run: |
-          URL="${{ steps.deploy-rag.outputs.deploy_url }}"
-          echo "Performing health check against ${URL}/health..."
-          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "${URL}/health")
-          echo "HTTP ${HTTP_CODE}"
-          if [ "${HTTP_CODE}" != "200" ]; then
-            echo "::error::RAG health check failed — expected HTTP 200, got ${HTTP_CODE}."
+          SERVICE="${{ vars.SCAFFOLD_RAG_SERVICE }}"
+          REGION="${{ vars.GCP_REGION }}"
+          echo "Verifying RAG service ${SERVICE} latest revision has Ready=True..."
+          READY_STATUS=$(gcloud run revisions list \
+            --service="${SERVICE}" \
+            --region="${REGION}" \
+            --format="value(status.conditions[?(@.type=='Ready')].status)" \
+            --limit=1 \
+            --sort-by=~metadata.creationTimestamp \
+            --quiet 2>&1 || true)
+          echo "Latest revision Ready condition: ${READY_STATUS}"
+          if [ "${READY_STATUS}" != "True" ]; then
+            echo "::error::RAG latest revision Ready condition is not True (got '${READY_STATUS}')."
+            # Print diagnostic info before failing
+            echo "--- Diagnostic: service describe ---"
+            gcloud run services describe "${SERVICE}" \
+              --region="${REGION}" \
+              --format="value(status.url)" \
+              --quiet 2>&1 || true
+            echo "--- Diagnostic: revision list ---"
+            gcloud run revisions list \
+              --service="${SERVICE}" \
+              --region="${REGION}" \
+              --format="table(name,status.conditions[?(@.type=='Ready')].status,metadata.creationTimestamp.date())" \
+              --limit=3 \
+              --quiet 2>&1 || true
             exit 1
           fi
-          echo "RAG health check PASSED."
+          echo "RAG service revision ready check PASSED."
 
       - name: Print deploy summary
         run: |
@@ -746,6 +802,12 @@ jobs:
       - name: API integration test (RAG + citations)
         run: pytest scratch/test_post_deploy_integration.py -v
         env:
+          LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
+
+      - name: RAG auth verification (Phase 21)
+        run: pytest scratch/test_post_deploy_rag_auth.py -v
+        env:
+          LIVE_RAG_URL: ${{ needs.deploy.outputs.rag_url }}
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
 
       - name: Setup Node.js for live E2E

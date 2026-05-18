@@ -603,7 +603,7 @@ Create a names-only inventory of runtime secrets, GitHub secrets, Cloud Run envi
 
 ---
 
-## Phase 21: C3 Service-to-Service Auth — 📋 PLANNED
+## Phase 21: C3 Service-to-Service Auth — ⚡ IN EXECUTION
 
 **Depends on:** Phase 20
 **Priority:** P0 security
@@ -619,64 +619,29 @@ Change `scaffold-rag` from unauthenticated public access to authenticated Gatewa
 - [ ] Health checks remain compatible with Cloud Run deployment requirements
 - [ ] Existing golden tests and live smoke tests remain green
 
----
-
-## Phase 22: C2 Secret Manager Migration — 📋 PLANNED
-
-**Depends on:** Phase 20
-**Priority:** P0 security
-**Effort:** 1-2 days
-
-### Goal
-Move runtime secrets from plaintext Cloud Run environment variables / duplicated GitHub locations into GCP Secret Manager references with least-privilege service-account access.
-
-### UAT Criteria
-- [ ] Runtime secrets are referenced through Secret Manager, not stored as plaintext Cloud Run env vars
-- [ ] Each service runs with an appropriately scoped service account rather than a broad default compute service account
-- [ ] Deploy pipeline preserves secret-backed environment variables during updates
-- [ ] CD deploy remains green after migration
-- [ ] Old plaintext runtime secret locations are removed or explicitly documented as pending rotation exceptions
+### Detailed Continuation Roadmap
+> A detailed Phase 22–24 continuation roadmap with dependencies, deliverables, verification gates, risk/rollback notes, and sequencing is available at:
+> `.planning/phases/21-c3-service-to-service-auth-planned/21-ROADMAP-TO-24.md`
+>
+> **This roadmap does not mark Phase 21 verified.** Phase 21 requires GSD review → deploy → live-smoke confirmation before Phase 22 execution begins.
 
 ---
 
-## Phase 23: C4 Rollback / Canary Deploy — 📋 PLANNED
-
-**Depends on:** Post-Phase-18 production deployment live ✅
-**Priority:** P1 resilience
-**Effort:** 1-2 days
-
-### Goal
-Add a safe Cloud Run deployment path that validates candidate revisions before traffic promotion and supports manual rollback to a previous revision.
-
-### UAT Criteria
-- [ ] Deploy creates a candidate revision without immediately shifting 100% production traffic
-- [ ] Smoke tests run against the candidate revision before promotion
-- [ ] Promotion to 100% traffic succeeds only after smoke success
-- [ ] Manual rollback workflow can shift traffic back to a selected previous revision
-- [ ] Rollback documentation explicitly covers database migration compatibility constraints
+## Phase 22: C2 Secret Manager Migration — 📋 PLANNED (see continuation roadmap)
 
 ---
 
-## Phase 24: C5 Exporter Worker (Async) — 📋 PLANNED
-
-**Depends on:** Post-Phase-18 export API and document generator complete ✅
-**Priority:** P1 resilience
-**Effort:** 3-4 days
-
-### Goal
-Prevent large 16-document exports from timing out in request/response paths by introducing an asynchronous export job contract with durable job status and generated-file storage.
-
-### UAT Criteria
-- [ ] Multi-document export request returns `202 Accepted` and a job identifier within 2 seconds
-- [ ] Worker processes the job asynchronously and records status progression
-- [ ] Generated artifacts are stored outside PostgreSQL binary blobs for large export bundles
-- [ ] Export processing is idempotent and retry-safe
-- [ ] Large all-document exports complete without Cloud Run request timeout
-- [ ] Existing single-document export compatibility is preserved or explicitly migrated with tests
+## Phase 23: C4 Rollback / Canary Deploy — 📋 PLANNED (see continuation roadmap)
 
 ---
 
-> **Phase 20 complete:** Inventory created at `src/docs/hardening/C1_SECRETS_IAM_INVENTORY.md`. Next step: `gsd:spec-phase 21` for service-to-service auth.
+## Phase 24: C5 Exporter Worker (Async) — 📋 PLANNED (see continuation roadmap)
+
+---
+
+> **Phase 20 complete:** Inventory created at `src/docs/hardening/C1_SECRETS_IAM_INVENTORY.md`.
+> **Phase 21 in execution:** Code changes under review. Continuation roadmap for Phases 22–24 at `21-ROADMAP-TO-24.md`.
+> **Phases 22–24:** Detailed planning artifacts in the continuation roadmap — go/no-go gate requires Phase 21 verification.
 
 ---
 
@@ -704,7 +669,7 @@ Prevent large 16-document exports from timing out in request/response paths by i
 | **Post-18** | Confidence Gate (Track B1) | ✅ COMPLETE | Golden 170 pre-deploy gate |
 | **Post-18** | Confidence Gate (Track B2-B4) | ⏳ PENDING | Runtime budget, weekly regression, cloud tests |
 | **Phase 20** | C1: Secrets & IAM Inventory | ✅ COMPLETE | Inventory created, 10 findings, no secret leaks |
-| **Phase 21** | C3: Service-to-Service Auth | 📋 PLANNED | P0, 1-2d, deps: Phase 20 |
+| **Phase 21** | C3: Service-to-Service Auth | ⚡ IN EXECUTION | P0, 1-2d, deps: Phase 20 |
 | **Phase 22** | C2: Secret Manager Migration | 📋 PLANNED | P0, 1-2d, deps: Phase 20 |
 | **Phase 23** | C4: Rollback / Canary Deploy | 📋 PLANNED | P1, 1-2d |
 | **Phase 24** | C5: Exporter Worker (Async) | 📋 PLANNED | P1, 3-4d |

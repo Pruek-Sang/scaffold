@@ -5,13 +5,14 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_role
 from app.core.database import get_db
 from app.models.admin import User
+from app.api.rag import _extract_user_jwt, _get_rag_client_singleton
 from app.models.bim_core import (
     BriefMappingRun,
     Conversation,
@@ -23,7 +24,7 @@ from app.models.bim_core import (
 from app.schemas.brief import BriefTurnRequest, BriefTurnResponse
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
-from app.services.rag import RagService
+from app.services.rag import RagClient, RagClientError, RagService
 from src.ai.nlp.conversation_state import (
     ConversationState,
     create_initial_state,
@@ -107,8 +108,62 @@ async def _get_compiler(db: AsyncSession) -> SpecCompiler:
     return _compiler  # type: ignore[return-value]
 
 
+def _get_rag_client_for_brief() -> RagClient | None:
+    """Return the singleton RagClient if RAG_SERVICE_URL is configured.
+
+    Reuses the same client instance from ``rag.py`` to avoid per-request
+    ``httpx.AsyncClient`` construction and connection leaks.
+    """
+    return _get_rag_client_singleton()
+
+
+async def _search_rag_for_brief(
+    content: str,
+    project_id: uuid.UUID,
+    current_user: User,
+    db: AsyncSession,
+    user_jwt: str | None = None,
+) -> Any:
+    """Search RAG corpus through external client or in-process path.
+
+    Returns a RagRetrievalResult-like object with .hits and supporting fields.
+    """
+    rag_client = _get_rag_client_for_brief()
+    if rag_client is not None:
+        try:
+            result = await rag_client.search(
+                content,
+                top_k=5,
+                intent="brief_mapping",
+                embedding_mode="none",
+                user_jwt=user_jwt,
+            )
+        except RagClientError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"RAG service unavailable: {exc.detail}",
+            ) from exc
+        # Wrap external response into a result-like object
+        hits_raw = result.get("hits", [])
+        return _RagBriefResult(
+            hits=[_hit_from_dict(h) for h in hits_raw],
+            query=result.get("query", content),
+            mode=result.get("mode", "external"),
+            latency_ms=result.get("latency_ms", 0),
+        )
+    return await RagService(db).search(
+        content,
+        top_k=5,
+        intent="brief_mapping",
+        project_id=project_id,
+        user_id=current_user.id,
+        embedding_mode="none",
+    )
+
+
 @router.post("/projects/{project_id}/turns", response_model=BriefTurnResponse, status_code=201)
 async def create_brief_turn(
+    request: Request,
     project_id: uuid.UUID,
     payload: BriefTurnRequest,
     db: AsyncSession = Depends(get_db),
@@ -163,7 +218,10 @@ async def create_brief_turn(
         try:
             correction_response = state.apply_correction(payload.input.content)
         except ValueError:
-            pass  # No pending correction — continue normal flow
+            # apply_correction raised ValueError: no pending correction to
+            # apply — continue with normal flow (correction_response stays
+            # None so the merge logic below runs).
+            correction_response = None
 
     # ── Step 4: Merge turn into conversation state ─────────────────────
     if correction_response is None:
@@ -180,14 +238,14 @@ async def create_brief_turn(
 
     state.conversation_id = conversation.id
 
-    # ── Step 5: RAG search (same as before) ────────────────────────────
-    rag_result = await RagService(db).search(
+    # ── Step 5: RAG search (external or in-process) ────────────────────
+    user_jwt = _extract_user_jwt(request)
+    rag_result = await _search_rag_for_brief(
         payload.input.content,
-        top_k=5,
-        intent="brief_mapping",
         project_id=project_id,
-        user_id=current_user.id,
-        embedding_mode="none",
+        current_user=current_user,
+        db=db,
+        user_jwt=user_jwt,
     )
 
     # If we have a correction response (prompt or confirmation), use it instead
@@ -405,13 +463,47 @@ def _compose_response_text(unresolved: list[str], citation_count: int) -> str:
 
 def _citation_from_hit(hit: Any) -> RagCitation:
     return RagCitation(
-        chunk_id=hit.chunk_id,
-        chunk_key=hit.chunk_key,
-        source_key=hit.source_key,
-        source_path=hit.source_path,
-        title=hit.title,
-        source_type=hit.source_type,
-        discipline=hit.discipline,
-        score=hit.score,
-        metadata=hit.metadata,
+        chunk_id=hit.chunk_id if hasattr(hit, "chunk_id") else hit.get("chunk_id", ""),
+        chunk_key=hit.chunk_key if hasattr(hit, "chunk_key") else hit.get("chunk_key", ""),
+        source_key=hit.source_key if hasattr(hit, "source_key") else hit.get("source_key", ""),
+        source_path=hit.source_path if hasattr(hit, "source_path") else hit.get("source_path", ""),
+        title=hit.title if hasattr(hit, "title") else hit.get("title", ""),
+        source_type=hit.source_type if hasattr(hit, "source_type") else hit.get("source_type", ""),
+        discipline=hit.discipline if hasattr(hit, "discipline") else hit.get("discipline"),
+        score=hit.score if hasattr(hit, "score") else hit.get("score", 0.0),
+        metadata=hit.metadata if hasattr(hit, "metadata") else hit.get("metadata", {}),
     )
+
+
+class _RagBriefResult:
+    """Lightweight result wrapper for external RAG client responses in brief mode."""
+
+    def __init__(
+        self,
+        hits: list[Any],
+        query: str,
+        mode: str,
+        latency_ms: int,
+    ) -> None:
+        self.hits = hits
+        self.query = query
+        self.mode = mode
+        self.latency_ms = latency_ms
+
+
+def _hit_from_dict(h: dict[str, Any]) -> Any:
+    """Convert a JSON hit dict to an object with dot-accessible attributes."""
+    import types
+
+    obj = types.SimpleNamespace()
+    obj.chunk_id = h.get("chunk_id", "")
+    obj.chunk_key = h.get("chunk_key", "")
+    obj.content = h.get("content", "")
+    obj.score = h.get("score", 0.0)
+    obj.source_key = h.get("source_key", "")
+    obj.source_path = h.get("source_path", "")
+    obj.title = h.get("title", "")
+    obj.source_type = h.get("source_type", "")
+    obj.discipline = h.get("discipline")
+    obj.metadata = h.get("metadata", {})
+    return obj

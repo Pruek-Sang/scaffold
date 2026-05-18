@@ -11,10 +11,12 @@ API gateway.
 Architecture:
    - Reuses the same `app.core.config.settings` and `app.core.database`
      modules from the backend package (copied into the Docker image).
-   - Mounts ONLY RAG-related routes: /api/v1/rag/* and /api/v1/brief/*.
-   - Auth is inherited from the mounted route modules (get_current_user,
-     require_role). The RAG service requires the same JWT_SECRET as the
-     gateway so that forwarded tokens validate correctly.
+    - Mounts ONLY RAG-related routes: /api/v1/rag/* and /api/v1/brief/*.
+    - User JWT authentication is inherited from the mounted route modules
+      (get_current_user, require_role). User tokens are validated using
+      SECRET_KEY (HS256) or PEM files (RS256), configured via env vars.
+      Cloud Run service-to-service authentication is handled by Cloud Run
+      IAM/proxy with Google-signed ID tokens — not JWT_SECRET.
 """
 
 from __future__ import annotations
