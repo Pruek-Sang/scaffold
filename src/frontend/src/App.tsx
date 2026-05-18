@@ -16,7 +16,6 @@ import {
   FileCheck2,
   FileText,
   FolderOpen,
-  Hammer,
   History,
   Home,
   KeyRound,
@@ -63,6 +62,7 @@ import {
 
 const LazyCanvasPage = lazy(() => import("./components/Canvas2D/CanvasPage"));
 const LazyBriefChat = lazy(() => import("./components/BriefMode/BriefChat"));
+const LazyDocumentsPage = lazy(() => import("./components/DocumentsPage"));
 
 class CanvasErrorBoundary extends Component<
   { children: ReactNode },
@@ -156,14 +156,6 @@ interface PipelineNode {
   title: string;
   subtitle: string;
   status: NodeStatus;
-  Icon: LucideIcon;
-}
-
-interface Artifact {
-  title: string;
-  type: string;
-  state: string;
-  detail: string;
   Icon: LucideIcon;
 }
 
@@ -468,69 +460,6 @@ const reviewGates: Gate[] = [
   },
 ];
 
-const documentArtifacts: Artifact[] = [
-  {
-    title: "Architectural CAD Plan",
-    type: "DXF",
-    state: "Fresh",
-    detail: "A-101/A-102 floor plans with BIM object layers and title blocks.",
-    Icon: Layers3,
-  },
-  {
-    title: "Electrical SLD",
-    type: "PDF",
-    state: "Needs update",
-    detail:
-      "Main board, branch circuits, breaker notes, and solar-ready tie-in.",
-    Icon: ShieldCheck,
-  },
-  {
-    title: "Load Schedule",
-    type: "XLSX",
-    state: "Fresh",
-    detail:
-      "Panel loads, demand factor, phase balance, and engineer-only checks.",
-    Icon: Archive,
-  },
-  {
-    title: "Solar Ready Layout",
-    type: "PDF",
-    state: "Queued",
-    detail: "5 kWp reserved roof zone, inverter allowance, and conduit route.",
-    Icon: Network,
-  },
-  {
-    title: "Sanitary & Plumbing Plan",
-    type: "DXF",
-    state: "Preliminary",
-    detail:
-      "Fixture points, pipe runs, wet-area routing, and shaft assumptions.",
-    Icon: FileCheck2,
-  },
-  {
-    title: "Civil Foundation Plan",
-    type: "DXF",
-    state: "Preliminary",
-    detail: "Grid, footing outline, soil-bearing default, and review notes.",
-    Icon: Hammer,
-  },
-  {
-    title: "BOQ Workbook",
-    type: "XLSX",
-    state: "Queued",
-    detail:
-      "Arch, electrical, sanitary, and civil quantities from model objects.",
-    Icon: ClipboardCheck,
-  },
-  {
-    title: "IFC / Revit Exchange",
-    type: "IFC",
-    state: "Locked",
-    detail: "Model source package generated from the current spec version.",
-    Icon: Code2,
-  },
-];
-
 function getInitialTheme(): ThemeMode {
   if (typeof window === "undefined") {
     return "night";
@@ -550,6 +479,12 @@ export default function App() {
         <Route path="/" element={<WorkspaceShell />} />
         <Route path="/catalog" element={<WorkspaceShell />} />
         <Route path="/projects/:projectId" element={<WorkspaceShell />} />
+        <Route path="/projects/:projectId/brief" element={<WorkspaceShell />} />
+        <Route path="/projects/:projectId/canvas" element={<WorkspaceShell />} />
+        <Route
+          path="/projects/:projectId/documents"
+          element={<WorkspaceShell />}
+        />
         <Route
           path="/projects/:projectId/schedule"
           element={<WorkspaceShell />}
@@ -903,13 +838,13 @@ function PageHeader({ activePage }: { activePage: ShellPage }) {
     },
     brief: {
       eyebrow: "Brief Mode",
-      title: "Intake conversation to initial BIM",
-      body: "Owner intent is converted into a structured, reviewable model without calling a backend service.",
+      title: "Chat intake to initial BIM",
+      body: "Owner intent is sent to the backend brief API, mapped into structured BIM parameters, and shown with live preview.",
     },
     canvas: {
       eyebrow: "Canvas 2D",
       title: "Model-first drawing surface",
-      body: "A high-fidelity static canvas mock showing rooms, validation overlays, source status, and object properties.",
+      body: "A rendered view of the current project model, scoped to the same project used by Brief Mode.",
     },
     command: {
       eyebrow: "Command Center",
@@ -919,7 +854,7 @@ function PageHeader({ activePage }: { activePage: ShellPage }) {
     documents: {
       eyebrow: "Documents",
       title: "Generated artifacts and bundles",
-      body: "Supabase/Vercel-style artifact cards for views that are generated from the model snapshot.",
+      body: "Real export rows, preview, and package downloads generated from the current design run.",
     },
     handoff: {
       eyebrow: "Handoff",
@@ -954,13 +889,15 @@ function PageHeader({ activePage }: { activePage: ShellPage }) {
 }
 
 function PageContent({ activePage }: { activePage: ShellPage }) {
+  const { projectId } = useParams();
+
   switch (activePage) {
     case "audit":
       return <AuditPage />;
     case "brief":
       return (
         <Suspense fallback={<FullPageStatus label="กำลังโหลด Brief Mode" />}>
-          <LazyBriefChat />
+          <LazyBriefChat projectId={projectId} />
         </Suspense>
       );
     case "catalog":
@@ -969,7 +906,7 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
       return (
         <CanvasErrorBoundary>
           <Suspense fallback={<FullPageStatus label="กำลังโหลด Canvas" />}>
-            <LazyCanvasPage />
+            <LazyCanvasPage projectId={projectId} />
           </Suspense>
         </CanvasErrorBoundary>
       );
@@ -978,7 +915,11 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
     case "dashboard":
       return <DashboardPage />;
     case "documents":
-      return <DocumentsPage />;
+      return (
+        <Suspense fallback={<FullPageStatus label="Loading Documents" />}>
+          <LazyDocumentsPage projectId={projectId} />
+        </Suspense>
+      );
     case "handoff":
       return <HandoffPage />;
     case "project":
@@ -2207,59 +2148,6 @@ function ValidationPage() {
   );
 }
 
-function DocumentsPage() {
-  return (
-    <div className="artifact-browser">
-      <aside className="integration-rail" aria-label="Document categories">
-        <label className="docs-search">
-          <Search aria-hidden="true" size={14} />
-          <span className="sr-only">Search artifacts</span>
-          <input type="search" placeholder="Search artifacts" />
-        </label>
-        {["CAD Set", "Electrical", "Sanitary", "Civil", "BOQ / Source"].map(
-          (item, index) => (
-            <button
-              className={index === 0 ? "rail-filter active" : "rail-filter"}
-              type="button"
-              key={item}
-            >
-              {item}
-            </button>
-          ),
-        )}
-      </aside>
-      <section className="artifact-grid" aria-label="Generated artifacts">
-        {documentArtifacts.map((artifact) => {
-          const Icon = artifact.Icon;
-          return (
-            <article
-              className="artifact-card"
-              data-format={artifact.type}
-              key={artifact.title}
-            >
-              <div className="artifact-thumb" data-format={artifact.type}>
-                <Icon aria-hidden="true" size={28} />
-                <span>{artifact.type}</span>
-              </div>
-              <div>
-                <h2>{artifact.title}</h2>
-                <p>{artifact.detail}</p>
-              </div>
-              <div className="artifact-footer">
-                <StatusBadge
-                  tone={artifactTone(artifact.state)}
-                  label={artifact.state}
-                />
-                <button type="button">Preview</button>
-              </div>
-            </article>
-          );
-        })}
-      </section>
-    </div>
-  );
-}
-
 function AuditPage() {
   const entries = [
     ["15:42", "Aether", "Generated validation report from model v0.8"],
@@ -2313,16 +2201,6 @@ function nodeStatusTone(status: NodeStatus): GateTone {
   return "warn";
 }
 
-function artifactTone(state: string): GateTone {
-  if (state === "Fresh" || state === "Locked") {
-    return "pass";
-  }
-  if (state === "Needs update" || state === "Preliminary") {
-    return "warn";
-  }
-  return "info";
-}
-
 function getActivePage(pathname: string): ShellPage {
   if (pathname === "/" || pathname === "") {
     return "dashboard";
@@ -2331,6 +2209,15 @@ function getActivePage(pathname: string): ShellPage {
     return "catalog";
   }
   if (pathname.startsWith("/projects/")) {
+    if (pathname.endsWith("/brief")) {
+      return "brief";
+    }
+    if (pathname.endsWith("/canvas")) {
+      return "canvas";
+    }
+    if (pathname.endsWith("/documents")) {
+      return "documents";
+    }
     if (pathname.endsWith("/schedule")) {
       return "schedule";
     }

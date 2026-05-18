@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   configureAuthTokenProvider,
+  downloadExportFile,
   downloadProjectPackage,
+  fetchDesignRunExports,
   fetchEngineerReview,
   fetchProjectSchedule,
+  generateDesignRunExport,
   revokeSignOff,
   signOffDisciplines,
 } from "./scaffoldApi";
@@ -21,6 +24,16 @@ function jsonResponse(payload: unknown): Response {
 function zipResponse(): Response {
   return new Response("zip-bytes", {
     headers: { "Content-Type": "application/zip" },
+    status: 200,
+  });
+}
+
+function binaryResponse(): Response {
+  return new Response("%PDF-test", {
+    headers: {
+      "Content-Disposition": 'attachment; filename="OWNER-SUMMARY.pdf"',
+      "Content-Type": "application/pdf",
+    },
     status: 200,
   });
 }
@@ -157,5 +170,43 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     expect(headers.get("Accept")).toBe("application/zip");
     expect(headers.get("Authorization")).toBe("Bearer frontend-contract-token");
     expect(blob.size).toBeGreaterThan(0);
+  });
+
+  it("lists design-run exports without duplicating the API prefix", async () => {
+    const fetchMock = mockFetch(jsonResponse([]));
+
+    await fetchDesignRunExports("run-1");
+
+    const { init, url } = firstRequest(fetchMock);
+
+    expect(url).toBe("/api/v1/design-runs/run-1/exports");
+    expect(url).not.toContain("/api/v1/api/v1");
+    expect(init.method).toBe("GET");
+  });
+
+  it("generates a single export through the design-run document endpoint", async () => {
+    const fetchMock = mockFetch(jsonResponse({ id: "export-1" }));
+
+    await generateDesignRunExport("run-1", "LOAD-SCHEDULE");
+
+    const { init, url } = firstRequest(fetchMock);
+
+    expect(url).toBe("/api/v1/design-runs/run-1/exports/LOAD-SCHEDULE");
+    expect(init.method).toBe("POST");
+  });
+
+  it("downloads an export file with content metadata for previews", async () => {
+    const fetchMock = mockFetch(binaryResponse());
+
+    const download = await downloadExportFile("export-1");
+
+    const { init, url } = firstRequest(fetchMock);
+    const headers = headersOf(init);
+
+    expect(url).toBe("/api/v1/exports/export-1/download");
+    expect(headers.get("Accept")).toBe("*/*");
+    expect(download.contentType).toBe("application/pdf");
+    expect(download.filename).toBe("OWNER-SUMMARY.pdf");
+    expect(download.blob.size).toBeGreaterThan(0);
   });
 });

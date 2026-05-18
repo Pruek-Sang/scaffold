@@ -1,0 +1,118 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as api from "../services/scaffoldApi";
+import { DocumentsPage } from "./DocumentsPage";
+
+function createWrapper() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  return ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+}
+
+const schedule: api.ProjectScheduleResponse = {
+  design_run_id: "run-001",
+  project_id: "proj-001",
+  project_name: "House Test",
+  rows: [
+    {
+      discipline: "architecture",
+      export_action: "/api/v1/design-runs/run-001/exports",
+      export_codes: ["OWNER-SUMMARY", "FLR-PLAN-PDF"],
+      floor: "Floor 1",
+      floor_number: 1,
+      room: "Living",
+      room_id: "room-1",
+      status: "ready",
+    },
+  ],
+};
+
+const exportsList: api.ExportRead[] = [
+  {
+    document_code: "OWNER-SUMMARY",
+    document_name: "Owner Summary",
+    exported_at: "2026-05-18T00:00:00Z",
+    file_format: "pdf",
+    file_size_bytes: 128,
+    id: "export-001",
+  },
+];
+
+describe("DocumentsPage", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: vi.fn(() => "blob:preview"),
+        revokeObjectURL: vi.fn(),
+      }),
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("renders documents from export API and opens a real preview modal", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue(exportsList);
+    vi.spyOn(api, "downloadExportFile").mockResolvedValue({
+      blob: new Blob(["%PDF-test"], { type: "application/pdf" }),
+      contentType: "application/pdf",
+      filename: "OWNER-SUMMARY.pdf",
+    });
+
+    render(<DocumentsPage projectId="proj-001" />, { wrapper: createWrapper() });
+
+    expect(await screen.findByText(/Design run run-001/i)).toBeInTheDocument();
+    expect(screen.getByText("Owner Summary")).toBeInTheDocument();
+    expect(await screen.findByText("live")).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Preview" }));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByTitle("Owner Summary")).toHaveAttribute(
+      "src",
+      "blob:preview",
+    );
+    expect(api.downloadExportFile).toHaveBeenCalledWith("export-001");
+  });
+
+  it("disables preview and offers generation when an export is missing", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue({
+      ...schedule,
+      rows: [],
+    });
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    vi.spyOn(api, "generateDesignRunExport").mockResolvedValue({
+      document_code: "OWNER-SUMMARY",
+      document_name: "Owner Summary",
+      exported_at: "2026-05-18T00:00:00Z",
+      file_format: "pdf",
+      file_size_bytes: 128,
+      id: "export-001",
+    });
+
+    render(<DocumentsPage projectId="proj-001" />, { wrapper: createWrapper() });
+
+    expect(await screen.findByText("Owner Summary")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Generate" })[0]!);
+
+    expect(api.generateDesignRunExport).toHaveBeenCalledWith(
+      "run-001",
+      "OWNER-SUMMARY",
+    );
+  });
+});

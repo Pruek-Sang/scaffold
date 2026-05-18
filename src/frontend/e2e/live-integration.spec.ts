@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+const runLiveIntegration = process.env.SCAFFOLD_LIVE_E2E === "1";
+
 let timestamp: string;
 let authEmail: string;
 let authPassword: string;
@@ -27,6 +29,11 @@ test.beforeAll(() => {
  *         → submit → dashboard → sidebar NavLinks → brief / catalog
  */
 test.describe("SCAFFOLD live integration (deployed)", () => {
+  test.skip(
+    !runLiveIntegration,
+    "Set SCAFFOLD_LIVE_E2E=1 and PLAYWRIGHT_BASE_URL to run no-mock deployed tests.",
+  );
+
   test("register, login, brief chat, catalog search", async ({ page }) => {
     // ===================================================================
     // Step 0: Bootstrap SPA — load /index.html from GCS

@@ -1,61 +1,53 @@
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type {
-  CanvasDataDTO,
-  FloorLayoutDTO,
-  RoomLayoutDTO,
-  DisciplineFilter,
-} from "./types";
+import { Link } from "react-router-dom";
+
 import {
-  apiRequest,
   fetchCanvasData,
+  fetchProjects,
   type ProjectRead,
 } from "../../services/scaffoldApi";
 import CanvasViewport from "./CanvasViewport";
-import FloorTabBar from "./FloorTabBar";
 import DisciplineFilterControl from "./DisciplineFilter";
+import FloorTabBar from "./FloorTabBar";
 import PropertyPanel from "./PropertyPanel";
+import type {
+  CanvasDataDTO,
+  DisciplineFilter,
+  FloorLayoutDTO,
+  RoomLayoutDTO,
+} from "./types";
 
-/**
- * CanvasPage — Page wrapper combining all canvas 2D components.
- *
- * Fetches canvas data from the API, manages floor tabs, discipline
- * layers, and room selection.
- */
-export default function CanvasPage() {
+export default function CanvasPage({ projectId }: { projectId?: string }) {
   const [activeFloorIndex, setActiveFloorIndex] = useState(0);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [disciplineFilter, setDisciplineFilter] =
     useState<DisciplineFilter>("all");
 
-  // Fetch canvas data — first, get a project using scaffoldApi auth handling
   const projectsQuery = useQuery({
-    queryFn: ({ signal }) =>
-      apiRequest<{ items: ProjectRead[] }>("/api/v1/projects?limit=1", {
-        signal,
-      }),
-    queryKey: ["projects", "minimal"],
+    enabled: !projectId,
+    queryFn: ({ signal }) => fetchProjects(signal),
+    queryKey: ["projects", "canvas-picker"],
   });
 
-  const firstProject: ProjectRead | null =
-    projectsQuery.data?.items?.[0] ?? null;
+  const firstProject: ProjectRead | null = projectsQuery.data?.items?.[0] ?? null;
+  const activeProjectId = projectId ?? firstProject?.id ?? null;
 
   const canvasQuery = useQuery({
+    enabled: Boolean(activeProjectId),
     queryFn: ({ signal }) =>
-      firstProject ? fetchCanvasData(firstProject.id, undefined, signal) : null,
-    queryKey: ["canvas-data", firstProject?.id],
-    enabled: Boolean(firstProject),
+      activeProjectId
+        ? fetchCanvasData(activeProjectId, undefined, signal)
+        : null,
+    queryKey: ["canvas-data", activeProjectId],
   });
 
   const canvasData: CanvasDataDTO | null = canvasQuery.data ?? null;
   const floors: FloorLayoutDTO[] = canvasData?.floors ?? [];
   const activeFloor: FloorLayoutDTO | null = floors[activeFloorIndex] ?? null;
-
-  // Find selected room
   const selectedRoom: RoomLayoutDTO | null =
-    activeFloor?.rooms.find((r) => r.room_id === selectedRoomId) ?? null;
+    activeFloor?.rooms.find((room) => room.room_id === selectedRoomId) ?? null;
 
-  // Reset selection when floor changes
   const handleSelectFloor = useCallback((index: number) => {
     setActiveFloorIndex(index);
     setSelectedRoomId(null);
@@ -65,106 +57,71 @@ export default function CanvasPage() {
     setSelectedRoomId(roomId);
   }, []);
 
+  if (projectsQuery.isPending && !activeProjectId) {
+    return <section className="panel data-state">Loading project context...</section>;
+  }
+
+  if (!activeProjectId) {
+    return (
+      <section className="canvas-empty-state" aria-label="No project for canvas">
+        <div className="brand-mark">SC</div>
+        <p className="eyebrow">Canvas 2D</p>
+        <h2>No project is selected</h2>
+        <p>Open or create a project before loading the BIM canvas.</p>
+        <Link to="/brief">Start from Brief Mode</Link>
+      </section>
+    );
+  }
+
+  if (canvasQuery.isError || !canvasData || floors.length === 0) {
+    return (
+      <section className="canvas-empty-state" aria-label="Canvas needs brief data">
+        <div className="brand-mark">SC</div>
+        <p className="eyebrow">Canvas 2D</p>
+        <h2>Canvas is waiting for a generated model</h2>
+        <p>
+          Finish the brief and generate the initial BIM model for this project.
+          The canvas will render rooms, floors, dimensions, and object properties.
+        </p>
+        <Link to={`/projects/${activeProjectId}/brief`}>Return to Brief Mode</Link>
+      </section>
+    );
+  }
+
   return (
-    <div className="canvas-grid-layout">
-      {/* Left toolbar */}
+    <div className="canvas-grid-layout" data-testid="canvas-workbench">
       <section className="panel tool-panel" aria-label="Canvas tools">
-        <h2 style={{ fontSize: "13px", margin: 0 }}>Type Catalog</h2>
+        <h2>Type Catalog</h2>
         {["Room", "Wall", "Door", "Window", "Sanitary", "Electrical"].map(
           (item) => (
-            <button
-              className="catalog-item"
-              type="button"
-              key={item}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                padding: "8px 10px",
-                border: "1px solid var(--line, #2b313c)",
-                borderRadius: "8px",
-                background: "var(--panel-2, #151922)",
-                color: "var(--text-soft, #c5ccd6)",
-                cursor: "pointer",
-                fontSize: "12px",
-              }}
-            >
+            <button className="catalog-item" type="button" key={item}>
               <span>{item}</span>
             </button>
           ),
         )}
 
-        <div style={{ marginTop: "16px" }}>
-          <h2
-            style={{
-              fontSize: "11px",
-              margin: "0 0 8px 0",
-              color: "var(--muted, #8b95a3)",
-            }}
-          >
-            Discipline Layers
-          </h2>
+        <div className="canvas-tool-section">
+          <h2>Discipline Layers</h2>
           <DisciplineFilterControl
             activeFilter={disciplineFilter}
             onFilterChange={setDisciplineFilter}
           />
         </div>
 
-        <div style={{ marginTop: "16px" }}>
-          <h2
-            style={{
-              fontSize: "11px",
-              margin: "0 0 8px 0",
-              color: "var(--muted, #8b95a3)",
-            }}
-          >
-            Project
-          </h2>
-          <p
-            style={{
-              fontSize: "11px",
-              color: "var(--text-soft, #c5ccd6)",
-              margin: 0,
-            }}
-          >
-            {canvasData?.project_name ?? "Loading..."}
-          </p>
-          <p
-            style={{
-              fontSize: "10px",
-              color: "var(--muted, #8b95a3)",
-              margin: "4px 0 0",
-            }}
-          >
-            Spec v{canvasData?.spec_version ?? "-"}
-          </p>
+        <div className="canvas-tool-section">
+          <h2>Project</h2>
+          <p>{canvasData.project_name}</p>
+          <small>Spec v{canvasData.spec_version}</small>
         </div>
       </section>
 
-      {/* Main canvas area */}
-      <section
-        className="panel canvas-panel"
-        aria-label="2D model canvas"
-        style={{ padding: "10px" }}
-      >
-        {/* Floor tabs */}
-        {floors.length > 0 && (
-          <FloorTabBar
-            floors={floors}
-            activeFloorIndex={activeFloorIndex}
-            onSelectFloor={handleSelectFloor}
-          />
-        )}
-
-        {/* Konva stage */}
-        <div
-          style={{
-            width: "100%",
-            overflow: "hidden",
-            borderRadius: "8px",
-            border: "1px solid var(--line, #2b313c)",
-          }}
-        >
+      <section className="panel canvas-panel" aria-label="2D model canvas">
+        <FloorTabBar
+          floors={floors}
+          activeFloorIndex={activeFloorIndex}
+          onSelectFloor={handleSelectFloor}
+        />
+        <div className="canvas-stage-frame">
           <CanvasViewport
             floor={activeFloor}
             selectedRoomId={selectedRoomId}
@@ -173,7 +130,6 @@ export default function CanvasPage() {
         </div>
       </section>
 
-      {/* Property panel */}
       <PropertyPanel selectedRoom={selectedRoom} floor={activeFloor} />
     </div>
   );

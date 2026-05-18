@@ -26,6 +26,7 @@
     "react-dom": "^19.0.0",
     "react-konva": "^18.2.14",
     "react-router-dom": "^7.0.0",
+    "read-excel-file": "^5.8.8",
     "zustand": "^5.0.13"
   },
   "devDependencies": {

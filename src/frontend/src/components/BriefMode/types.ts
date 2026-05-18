@@ -13,16 +13,35 @@ export type PropertyStatus =
   | "engineer_override"
   | "assumption";
 
+export type PropertyGroup =
+  | "program"
+  | "site"
+  | "budget"
+  | "catalog"
+  | "defaults"
+  | "unresolved"
+  | "other";
+
 export interface ExtractedProperty {
   id: string;
   label: string;
   value: string;
   unit: string;
   discipline: PropertyDiscipline;
+  group: PropertyGroup;
   confidence: ConfidenceLevel;
+  confidenceScore: number;
   status: PropertyStatus;
+  rawPath: string;
   source?: string;
   standardRef?: string;
+}
+
+export interface BriefCitation {
+  chunkId: string;
+  score: number;
+  sourcePath: string;
+  title: string;
 }
 
 export interface BriefTurnRequest {
@@ -39,6 +58,7 @@ export interface ChatMessage {
   properties?: ExtractedProperty[];
   followUpQuestions?: string[];
   corrections?: CorrectionProposal[];
+  citations?: BriefCitation[];
   specGenerated?: boolean;
   specId?: string;
 }
@@ -52,14 +72,6 @@ export interface CorrectionProposal {
   handled?: boolean;
 }
 
-export const DISCIPLINE_COLORS: Record<PropertyDiscipline, string> = {
-  arch: "bg-blue-500/15 text-blue-300 border-blue-500/30",
-  elec: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  sanitary: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
-  civil: "bg-stone-500/15 text-stone-300 border-stone-500/30",
-  legal: "bg-purple-500/15 text-purple-300 border-purple-500/30",
-};
-
 export const DISCIPLINE_ICON_LABELS: Record<PropertyDiscipline, string> = {
   arch: "ARC",
   elec: "ELC",
@@ -69,16 +81,26 @@ export const DISCIPLINE_ICON_LABELS: Record<PropertyDiscipline, string> = {
 };
 
 export const DISCIPLINE_LABELS: Record<PropertyDiscipline, string> = {
-  arch: "สถาปัตยกรรม",
-  elec: "ไฟฟ้า",
-  sanitary: "สุขาภิบาล",
-  civil: "โครงสร้าง",
-  legal: "กฎหมาย",
+  arch: "Architecture",
+  elec: "Electrical",
+  sanitary: "Sanitary",
+  civil: "Civil",
+  legal: "Legal",
 };
 
 export const PROPERTY_STATUS_LABELS: Record<PropertyStatus, string> = {
-  system_default: "ค่าเริ่มต้น",
-  user_provided: "จากผู้ใช้",
-  engineer_override: "วิศวกรแก้ไข",
-  assumption: "อนุมาน",
+  system_default: "Default",
+  user_provided: "Confirmed",
+  engineer_override: "Engineer",
+  assumption: "Needs check",
+};
+
+export const PROPERTY_GROUP_LABELS: Record<PropertyGroup, string> = {
+  program: "Program",
+  site: "Site",
+  budget: "Budget",
+  catalog: "Catalog",
+  defaults: "Engineer defaults",
+  unresolved: "Missing inputs",
+  other: "Other",
 };

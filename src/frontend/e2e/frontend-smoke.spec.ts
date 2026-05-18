@@ -138,6 +138,163 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
     }
 
     if (
+      request.method() === "POST"
+      && url.pathname === `/api/v1/brief/projects/${projectId}/turns`
+    ) {
+      await fulfillJson(route, {
+        assistant_message_id: "assistant-e2e",
+        citations: [
+          {
+            chunk_id: "chunk-e2e",
+            chunk_key: "brief-native-series",
+            discipline: "architecture",
+            metadata: {},
+            score: 0.91,
+            source_key: "bim-native-series",
+            source_path: "src/docs/BIM native Series/SCAFFOLD_AI_SERVICE_SPEC.md",
+            source_type: "doc",
+            title: "AI service spec",
+          },
+        ],
+        confidence: {
+          "program.bathroom_count": 0.88,
+          "program.bedroom_count": 0.92,
+          "program.floor_count": 0.94,
+          "site.front_orientation": 0.86,
+          "site.land_area_sqw": 0.9,
+        },
+        conversation_id: "conv-e2e",
+        follow_up_questions: ["Plot width", "Plot depth"],
+        mapping: {
+          budget_million_thb: 2.5,
+          program: {
+            bathroom_count: 2,
+            bedroom_count: 3,
+            floor_count: 2,
+            occupant_count: 4,
+            parking_count: 1,
+          },
+          site: {
+            front_orientation: "north",
+            land_area_sqw: 50,
+          },
+        },
+        mapping_run_id: "mapping-e2e",
+        mode: "brief",
+        project_id: projectId,
+        response_text: "Brief mapped into BIM parameters.",
+        spec_generated: true,
+        spec_id: "spec-e2e",
+        unresolved: ["plot_width", "plot_depth"],
+        user_message_id: "user-e2e",
+      });
+      return;
+    }
+
+    if (
+      request.method() === "GET"
+      && url.pathname === `/api/v1/projects/${projectId}/canvas-data`
+    ) {
+      await fulfillJson(route, {
+        floors: [
+          {
+            floor_id: "floor-1",
+            floor_name: "Floor 1",
+            floor_number: 1,
+            rooms: [
+              {
+                area_m2: 26,
+                length: 5.2,
+                name: "Living",
+                room_id: "room-living",
+                room_type: "living",
+                width: 5,
+                x: 1,
+                y: 1,
+              },
+              {
+                area_m2: 10,
+                length: 4,
+                name: "Kitchen",
+                room_id: "room-kitchen",
+                room_type: "kitchen",
+                width: 2.5,
+                x: 6.4,
+                y: 1,
+              },
+            ],
+            total_length: 8,
+            total_width: 10,
+          },
+          {
+            floor_id: "floor-2",
+            floor_name: "Floor 2",
+            floor_number: 2,
+            rooms: [
+              {
+                area_m2: 16,
+                length: 4,
+                name: "Bedroom",
+                room_id: "room-bedroom",
+                room_type: "bedroom",
+                width: 4,
+                x: 1,
+                y: 1,
+              },
+            ],
+            total_length: 8,
+            total_width: 10,
+          },
+        ],
+        project_id: projectId,
+        project_name: projectName,
+        run_id: "run-e2e",
+        spec_version: 1,
+      });
+      return;
+    }
+
+    if (
+      request.method() === "GET"
+      && url.pathname === "/api/v1/design-runs/run-e2e/exports"
+    ) {
+      await fulfillJson(route, [
+        {
+          document_code: "OWNER-SUMMARY",
+          document_name: "Owner Summary",
+          exported_at: "2026-05-18T00:00:00Z",
+          file_format: "pdf",
+          file_size_bytes: 128,
+          id: "export-owner-summary",
+        },
+        {
+          document_code: "LOAD-SCHEDULE",
+          document_name: "Load Schedule",
+          exported_at: "2026-05-18T00:00:00Z",
+          file_format: "xlsx",
+          file_size_bytes: 256,
+          id: "export-load-schedule",
+        },
+      ]);
+      return;
+    }
+
+    if (
+      request.method() === "GET"
+      && url.pathname === "/api/v1/exports/export-owner-summary/download"
+    ) {
+      await route.fulfill({
+        body: "%PDF-e2e",
+        contentType: "application/pdf",
+        headers: {
+          "content-disposition": "attachment; filename=owner-summary.pdf",
+        },
+        status: 200,
+      });
+      return;
+    }
+
+    if (
       request.method() === "GET"
       && url.pathname === `/api/v1/projects/${projectId}/engineer/review`
     ) {
@@ -225,7 +382,18 @@ test.describe("SCAFFOLD frontend smoke", () => {
     const routes = [
       { path: "/", visibleText: projectName },
       { path: "/catalog?theme=day", visibleText: "ปูนโครงสร้าง" },
-      { path: "/brief?theme=day", visibleText: "LOD 200 snapshot" },
+      {
+        path: `/projects/${projectId}/brief?theme=day`,
+        visibleText: "Natural language to BIM draft",
+      },
+      {
+        path: `/projects/${projectId}/canvas?theme=day`,
+        visibleText: "Spec v1",
+      },
+      {
+        path: `/projects/${projectId}/documents?theme=day`,
+        visibleText: "Owner Summary",
+      },
       { path: `/projects/${projectId}/schedule?theme=day`, visibleText: "Live schedule" },
       {
         path: `/projects/${projectId}/engineer/review?theme=day`,
@@ -253,6 +421,39 @@ test.describe("SCAFFOLD frontend smoke", () => {
     expect(calls).toContain(`GET /api/v1/projects/${projectId}/schedule`);
     expect(calls).toContain(`GET /api/v1/projects/${projectId}/engineer/review`);
     expect(calls.some((call) => call.includes("/auth/me"))).toBe(false);
+    expect(calls.some((call) => call.includes("/api/v1/api/v1"))).toBe(false);
+  });
+
+  test("renders Phase 11B brief, canvas, and document contracts from API responses", async ({
+    page,
+  }) => {
+    const calls = await mockScaffoldApi(page);
+
+    await page.goto(`/projects/${projectId}/brief?theme=day`);
+    await page.getByTestId("brief-input").fill(
+      "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ งบ 2.5 ล้าน",
+    );
+    await page.getByTestId("brief-send-button").click();
+    await expect(page.getByText("Brief mapped into BIM parameters.")).toBeVisible();
+    await expect(page.getByText("50 sq.wah")).toBeVisible();
+    await expect(page.getByText("2.5M THB").first()).toBeVisible();
+    await expect(page.getByText("AI service spec")).toBeVisible();
+
+    await page.goto(`/projects/${projectId}/canvas?theme=day`);
+    await expect(page.getByTestId("canvas-workbench")).toBeVisible();
+    await expect(page.getByText("Living").first()).toBeVisible();
+
+    await page.goto(`/projects/${projectId}/documents?theme=day`);
+    await expect(page.getByTestId("documents-browser")).toBeVisible();
+    await expect(page.getByText("Owner Summary")).toBeVisible();
+    await page.getByRole("button", { name: "Preview" }).first().click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+
+    expect(calls).toContain(`POST /api/v1/brief/projects/${projectId}/turns`);
+    expect(calls).toContain(`GET /api/v1/projects/${projectId}/canvas-data`);
+    expect(calls).toContain("GET /api/v1/design-runs/run-e2e/exports");
+    expect(calls).toContain("GET /api/v1/exports/export-owner-summary/download");
+    expect(calls.some((call) => call.includes("/api/v1/api/v1"))).toBe(false);
   });
 
   test("filters catalog client-side fast enough for the current smoke budget", async ({ page }) => {

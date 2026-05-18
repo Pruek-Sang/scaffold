@@ -1,0 +1,76 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import * as api from "../../services/scaffoldApi";
+import CanvasPage from "./CanvasPage";
+
+vi.mock("./CanvasViewport", () => ({
+  default: () => <div data-testid="canvas-viewport">Canvas viewport</div>,
+}));
+
+function createWrapper() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  return ({ children }: { children: ReactNode }) => (
+    <MemoryRouter>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </MemoryRouter>
+  );
+}
+
+describe("CanvasPage", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("uses the route-scoped project id and renders canvas data", async () => {
+    const fetchCanvasMock = vi.spyOn(api, "fetchCanvasData").mockResolvedValue({
+      floors: [
+        {
+          floor_id: "floor-1",
+          floor_name: "Floor 1",
+          floor_number: 1,
+          rooms: [],
+          total_length: 10,
+          total_width: 8,
+        },
+      ],
+      project_id: "proj-route",
+      project_name: "Route Project",
+      run_id: "run-1",
+      spec_version: 1,
+    });
+    const fetchProjectsMock = vi.spyOn(api, "fetchProjects");
+
+    render(<CanvasPage projectId="proj-route" />, { wrapper: createWrapper() });
+
+    expect(await screen.findByText("Route Project")).toBeInTheDocument();
+    expect(screen.getByTestId("canvas-viewport")).toBeInTheDocument();
+    expect(fetchCanvasMock).toHaveBeenCalledWith(
+      "proj-route",
+      undefined,
+      expect.any(AbortSignal),
+    );
+    expect(fetchProjectsMock).not.toHaveBeenCalled();
+  });
+
+  it("shows a guided brief action when the project has no canvas model", async () => {
+    vi.spyOn(api, "fetchCanvasData").mockRejectedValue(new Error("No floors"));
+
+    render(<CanvasPage projectId="proj-empty" />, { wrapper: createWrapper() });
+
+    expect(
+      await screen.findByText("Canvas is waiting for a generated model"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Return to Brief Mode" })).toHaveAttribute(
+      "href",
+      "/projects/proj-empty/brief",
+    );
+  });
+});

@@ -1,25 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Send } from "lucide-react";
+import {
+  ArrowRight,
+  CircleAlert,
+  Send,
+  ShieldCheck,
+  SlidersHorizontal,
+} from "lucide-react";
 import type { FC } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import {
-  createProject,
-  fetchProjects,
-  submitBriefTurn,
-} from "../../services/scaffoldApi";
-import type { BriefTurnResponse } from "../../services/scaffoldApi";
+import { fetchProjects, submitBriefTurn } from "../../services/scaffoldApi";
+import type { BriefTurnResponse, RagCitation } from "../../services/scaffoldApi";
 import { ChatBubble } from "./ChatBubble";
 import { PropertyPanel } from "./PropertyPanel";
 import type {
+  BriefCitation,
   ChatMessage,
+  ConfidenceLevel,
   CorrectionProposal,
   ExtractedProperty,
+  PropertyDiscipline,
+  PropertyGroup,
+  PropertyStatus,
 } from "./types";
-
-function cn(...classes: (string | false | null | undefined)[]): string {
-  return classes.filter(Boolean).join(" ");
-}
 
 let messageCounter = 0;
 
@@ -28,147 +31,33 @@ function nextMessageId(): string {
   return `msg-${messageCounter}-${Date.now()}`;
 }
 
+const GOLDEN_PROMPT =
+  "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ งบ 2.5 ล้าน อยู่ 4 คน จอดรถ 1 คัน";
+
 const WELCOME_MESSAGE: ChatMessage = {
   id: "welcome",
   role: "assistant",
   content:
-    "สวัสดีเจ้าค่ะ 🙏 ดิฉัน Omnia ผู้ช่วยออกแบบอาคารของคุณ\n\n" +
-    "ลองพิมพ์รายละเอียดอาคารของคุณเช่น:\n" +
-    '• "บ้าน两层 ชั้น 3 ห้องนอน 2 ห้องน้ำ พื้นที่ 50 ตร.ว."\n' +
-    '• "อาคารพาณิชย์ 4 ชั้น เขตบางกะปิ"\n' +
-    '• "ทาวน์โฮม 2 ชั้น งบ 3 ล้าน"\n\n' +
-    "ดิฉันจะช่วยสกัดค่าพารามิเตอร์และสร้างแบบจำลอง BIM ให้อัตโนมัติเจ้าค่ะ",
+    "สวัสดีค่ะ อาร์ทีเซียจะช่วยแปลง brief บ้านให้เป็น BIM draft ที่ตรวจสอบได้ ลองพิมพ์ความต้องการ เช่น จำนวนชั้น ห้องนอน ห้องน้ำ ขนาดที่ดิน ทิศถนน งบประมาณ คนอยู่ และที่จอดรถ",
   timestamp: new Date(),
 };
 
+type MappingRecord = Record<string, unknown>;
+
 interface ParsedApiMessage {
-  properties: ExtractedProperty[];
+  citations: BriefCitation[];
   corrections: CorrectionProposal[];
   followUpQuestions: string[];
+  properties: ExtractedProperty[];
+  unresolvedLabels: string[];
 }
 
-function parseApiResponse(response: BriefTurnResponse): ParsedApiMessage {
-  const properties: ExtractedProperty[] = [];
-  const corrections: CorrectionProposal[] = [];
-  const unresolvedFields: string[] = response.unresolved ?? [];
-
-  // Parse mapping into ExtractedProperty[]
-  // Use the raw field name as the canonical key (no prefix like "prop-" or "unresolved-")
-  const mapping = response.mapping ?? {};
-  if (typeof mapping === "object") {
-    const rawMapping = mapping as Record<string, unknown>;
-
-    // Detect corrections from the mapping key
-    for (const [key, value] of Object.entries(rawMapping)) {
-      if (key === "corrections" && Array.isArray(value)) {
-        for (const c of value as Record<string, string>[]) {
-          corrections.push({
-            field: c.field ?? key,
-            previousValue: c.previous ?? "",
-            newValue: c.new ?? String(c.value ?? ""),
-            confirmLabel: "ใช่",
-            rejectLabel: "ไม่",
-          });
-        }
-        continue;
-      }
-
-      // Build extracted property entries
-      if (key.startsWith("_") || key === "corrections") continue;
-
-      const isUnresolved = unresolvedFields.includes(key);
-      properties.push({
-        id: key, // canonical: raw field name
-        label: humanKey(key),
-        value: String(value ?? ""),
-        unit: "",
-        discipline: inferDiscipline(key),
-        confidence: isUnresolved ? "low" : "high",
-        status: isUnresolved ? "assumption" : "user_provided",
-      });
-    }
-  }
-
-  // Add unresolved fields that are NOT already in the mapping
-  // (canonical key = raw field name, avoids duplicate entries)
-  const mappedKeys = new Set(properties.map((p) => p.id));
-  for (const field of unresolvedFields) {
-    if (!mappedKeys.has(field)) {
-      properties.push({
-        id: field, // canonical: raw field name
-        label: humanKey(field),
-        value: "?",
-        unit: "",
-        discipline: inferDiscipline(field),
-        confidence: "low",
-        status: "assumption",
-      });
-    }
-  }
-
-  const followUpQuestions = response.follow_up_questions ?? [];
-
-  return { properties, corrections, followUpQuestions };
-}
-
-function humanKey(key: string): string {
-  return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function inferDiscipline(key: string): ExtractedProperty["discipline"] {
-  const lower = key.toLowerCase();
-  if (
-    lower.includes("electrical") ||
-    lower.includes("elec") ||
-    lower.includes("load") ||
-    lower.includes("watt") ||
-    lower.includes("breaker") ||
-    lower.includes("wire") ||
-    lower.includes("phase") ||
-    lower.includes("solar")
-  ) {
-    return "elec";
-  }
-  if (
-    lower.includes("sanitary") ||
-    lower.includes("pipe") ||
-    lower.includes("plumbing") ||
-    lower.includes("drain") ||
-    lower.includes("water") ||
-    lower.includes("sewer") ||
-    lower.includes("vent") ||
-    lower.includes("bathroom") ||
-    lower.includes("wc")
-  ) {
-    return "sanitary";
-  }
-  if (
-    lower.includes("civil") ||
-    lower.includes("foundation") ||
-    lower.includes("structure") ||
-    lower.includes("column") ||
-    lower.includes("beam") ||
-    lower.includes("slab") ||
-    lower.includes("footing") ||
-    lower.includes("steel") ||
-    lower.includes("concrete") ||
-    lower.includes("pile")
-  ) {
-    return "civil";
-  }
-  if (
-    lower.includes("legal") ||
-    lower.includes("zone") ||
-    lower.includes("setback") ||
-    lower.includes("far") ||
-    lower.includes("building_area") ||
-    lower.includes("permit") ||
-    lower.includes("law") ||
-    lower.includes("code")
-  ) {
-    return "legal";
-  }
-  return "arch";
+interface FlatMappingEntry {
+  key: string;
+  path: string;
+  pathParts: string[];
+  value: unknown;
+  descriptorConfidence?: number;
 }
 
 interface BriefChatProps {
@@ -183,72 +72,57 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   const [internalProjectId, setInternalProjectId] = useState<string | null>(
     projectId ?? null,
   );
-  const [createProjectError, setCreateProjectError] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
   const [inputValue, setInputValue] = useState("");
-  const [showMobilePanel, setShowMobilePanel] = useState(false);
+  const [propertiesById, setPropertiesById] = useState<
+    Map<string, ExtractedProperty>
+  >(new Map());
+  const [latestUnresolvedLabels, setLatestUnresolvedLabels] = useState<
+    string[]
+  >([]);
+  const [latestSpec, setLatestSpec] = useState<{
+    generated: boolean;
+    specId: string | null;
+  }>({ generated: false, specId: null });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef<string | null>(null);
 
-  // Error message helper — adds an assistant error bubble
-  // Defined before create-project useEffect to avoid TDZ (temporal dead zone)
-  const addErrorMessage = useCallback(
-    (errorText: string, retryContent?: string) => {
-      const errorMsg: ChatMessage = {
-        id: nextMessageId(),
-        role: "assistant",
-        content: `⚠️ ${errorText}`,
-        timestamp: new Date(),
-      };
-      if (retryContent) {
-        errorMsg.followUpQuestions = [`ลองอีกครั้ง: "${retryContent}"`];
-      }
-      setMessages((prev) => [...prev, errorMsg]);
-    },
-    [],
-  );
-
-  // Create a project if none exists
   const projectsQuery = useQuery({
-    queryKey: ["projects"],
+    enabled: !projectId,
     queryFn: ({ signal }) => fetchProjects(signal),
-    enabled: !internalProjectId,
+    queryKey: ["projects", "brief-picker"],
   });
 
   useEffect(() => {
-    if (internalProjectId) return;
-    if (!projectsQuery.data) return;
-    if (projectsQuery.data.items.length > 0 && projectsQuery.data.items[0]) {
-      setInternalProjectId(projectsQuery.data.items[0].id);
-    } else if (!projectsQuery.isFetching) {
-      // No projects exist — auto-create a default one.
-      // Omit owner_id so backend can inject the authenticated user.
-      createProject({
-        owner_id: "00000000-0000-0000-0000-000000000000",
-        code: "default",
-        name: "โครงการใหม่",
-      })
-        .then((newProject) => {
-          setInternalProjectId(newProject.id);
-          setCreateProjectError(false);
-        })
-        .catch(() => {
-          setCreateProjectError(true);
-          addErrorMessage("ไม่สามารถสร้างโปรเจกต์ได้ กรุณารีเฟรชหน้า");
-        });
+    if (projectId) {
+      setInternalProjectId(projectId);
+      return;
     }
-  }, [
-    internalProjectId,
-    projectsQuery.data,
-    projectsQuery.isFetching,
-    addErrorMessage,
-  ]);
 
-  // Turn mutation
+    const firstProject = projectsQuery.data?.items?.[0];
+    if (firstProject) {
+      setInternalProjectId(firstProject.id);
+    }
+  }, [projectId, projectsQuery.data]);
+
+  const activeProjectId = projectId ?? internalProjectId;
+
+  const addErrorMessage = useCallback((errorText: string) => {
+    setMessages((previous) => [
+      ...previous,
+      {
+        id: nextMessageId(),
+        role: "assistant",
+        content: errorText,
+        timestamp: new Date(),
+      },
+    ]);
+  }, []);
+
   const turnMutation = useMutation({
     mutationFn: (content: string) =>
-      submitBriefTurn(internalProjectId!, {
+      submitBriefTurn(activeProjectId!, {
         conversation_id: conversationIdRef.current,
         input: {
           type: "text",
@@ -256,540 +130,736 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
         },
       }),
     onSuccess: (data) => {
-      // Persist conversation_id for multi-turn (CRITICAL-2)
       if (data.conversation_id) {
         conversationIdRef.current = data.conversation_id;
       }
 
       const parsed = parseApiResponse(data);
-
-      // Use explicit spec_generated from API response (WARNING-2)
-      const specGenerated = data.spec_generated === true;
-      const specId: string | undefined = data.spec_id ?? undefined;
-
       const assistantMessage: ChatMessage = {
         id: nextMessageId(),
         role: "assistant",
-        content: data.response_text,
-        timestamp: new Date(),
-        properties: parsed.properties,
-        followUpQuestions: parsed.followUpQuestions,
+        citations: parsed.citations,
+        content: data.response_text || buildFallbackResponse(parsed.properties),
         corrections: parsed.corrections,
-        specGenerated,
-        specId,
+        followUpQuestions: parsed.followUpQuestions,
+        properties: parsed.properties,
+        specGenerated: data.spec_generated === true,
+        specId: data.spec_id ?? undefined,
+        timestamp: new Date(),
       };
 
-      setMessages((prev) => [...prev, assistantMessage]);
-
-      // Invalidate relevant queries
+      setMessages((previous) => [...previous, assistantMessage]);
+      setPropertiesById((previous) => {
+        const next = new Map(previous);
+        for (const property of parsed.properties) {
+          next.set(property.id, property);
+        }
+        return next;
+      });
+      setLatestUnresolvedLabels(parsed.unresolvedLabels);
+      setLatestSpec({
+        generated: data.spec_generated === true,
+        specId: data.spec_id,
+      });
       queryClient.invalidateQueries({ queryKey: ["project"] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
     },
     onError: () => {
-      addErrorMessage("เกิดข้อผิดพลาด กรุณาลองใหม่");
+      addErrorMessage(
+        "ระบบ brief API ตอบกลับไม่สำเร็จค่ะ ค่าที่อ่านได้ก่อนหน้านี้ยังคงอยู่ ลองส่งอีกครั้งหรือเติมข้อมูลให้สั้นลง",
+      );
     },
   });
 
-  // Auto-scroll
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, turnMutation.isPending]);
 
-  // ─── Single canonical property map — latest wins (CRITICAL-1) ───
-  // On each new assistant response, update the Map by canonical field key.
-  // Unresolved fields are derived ONLY from the latest API response.unresolved_fields,
-  // NOT accumulated from history (WARNING-3).
-  const propertiesMapRef = useRef<Map<string, ExtractedProperty>>(new Map());
-  const latestUnresolvedRef = useRef<string[]>([]);
-
-  // When a new assistant message arrives, update the canonical map
-  // and replace the unresolved list entirely
-  useEffect(() => {
-    // Find the latest assistant message with properties
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg: ChatMessage | undefined = messages[i];
-      if (!msg) continue;
-      if (msg.role === "assistant" && msg.properties) {
-        // Update each property into the canonical map (key = raw field name)
-        for (const prop of msg.properties) {
-          propertiesMapRef.current.set(prop.id, prop);
-        }
-        // Derive unresolved from this message's properties only
-        latestUnresolvedRef.current = msg.properties
-          .filter((p) => p.status === "assumption" || p.confidence === "low")
-          .map((p) => p.label);
-        break; // only the latest assistant message matters
-      }
-    }
-  }, [messages]);
-
-  // Derived list: always from the canonical Map
-  const allProperties = useMemo(
-    () => Array.from(propertiesMapRef.current.values()),
-    // Force recompute whenever messages changes (triggered by useEffect above)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [messages],
+  const properties = useMemo(
+    () => Array.from(propertiesById.values()),
+    [propertiesById],
   );
+  const stats = useMemo(() => buildBriefStats(properties), [properties]);
+  const isReadyForCanvas =
+    stats.floorCount > 0 &&
+    stats.bedroomCount > 0 &&
+    stats.bathroomCount > 0 &&
+    stats.landAreaSqw > 0;
+  const canvasHref = activeProjectId
+    ? `/projects/${activeProjectId}/canvas`
+    : "/canvas";
 
-  // Unresolved fields: ONLY from latest response (WARNING-3 fix)
-  const unresolvedFields = useMemo(
-    () => latestUnresolvedRef.current,
-    // Force recompute whenever messages changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [messages],
-  );
-
-  // Latest spec state
-  const latestSpec = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i];
-      if (msg && msg.role === "assistant" && msg.specGenerated) {
-        return { generated: true, specId: msg.specId ?? null };
-      }
-    }
-    return { generated: false, specId: null };
-  }, [messages]);
-
-  const isReady = latestSpec.generated;
-
-  // Submit handler
   const handleSubmit = useCallback(() => {
     const trimmed = inputValue.trim();
-    if (!trimmed || !internalProjectId || turnMutation.isPending) return;
+    if (!trimmed || !activeProjectId || turnMutation.isPending) {
+      return;
+    }
 
-    // Add user message
-    const userMessage: ChatMessage = {
-      id: nextMessageId(),
-      role: "user",
-      content: trimmed,
-      timestamp: new Date(),
-    };
-    setMessages((prev) => [...prev, userMessage]);
+    setMessages((previous) => [
+      ...previous,
+      {
+        id: nextMessageId(),
+        role: "user",
+        content: trimmed,
+        timestamp: new Date(),
+      },
+    ]);
     setInputValue("");
-
-    // Trigger API call
     turnMutation.mutate(trimmed);
-  }, [inputValue, internalProjectId, turnMutation]);
+  }, [activeProjectId, inputValue, turnMutation]);
 
-  // Send on Enter (without shift)
+  const handleInputChange = useCallback(
+    (event: React.ChangeEvent<HTMLTextAreaElement>) => {
+      setInputValue(event.target.value);
+      event.target.style.height = "auto";
+      event.target.style.height = `${Math.min(event.target.scrollHeight, 160)}px`;
+    },
+    [],
+  );
+
   const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
+    (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
         handleSubmit();
       }
     },
     [handleSubmit],
   );
 
-  // Auto-resize textarea
-  const handleInputChange = useCallback(
-    (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-      setInputValue(e.target.value);
-      // Reset height then set to scrollHeight for auto-grow
-      e.target.style.height = "auto";
-      e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
-    },
-    [],
-  );
-
-  // Follow-up question click
   const handleFollowUpClick = useCallback((question: string) => {
     setInputValue(question);
     inputRef.current?.focus();
   }, []);
 
-  // Mark a correction as handled in the latest assistant message (WARNING-4)
   const markCorrectionHandled = useCallback(
     (correction: CorrectionProposal) => {
-      setMessages((prev) => {
-        // Walk backwards to find the assistant message that owns this correction
-        for (let i = prev.length - 1; i >= 0; i--) {
-          const msg: ChatMessage | undefined = prev[i];
-          if (!msg) continue;
-          if (msg.role === "assistant" && msg.corrections) {
-            const idx = msg.corrections.indexOf(correction);
-            if (idx !== -1) {
-              const updated = [...prev];
-              const updatedCorrections = [...msg.corrections];
-              updatedCorrections[idx] = { ...correction, handled: true };
-              updated[i] = { ...msg, corrections: updatedCorrections };
-              return updated;
-            }
+      setMessages((previous) =>
+        previous.map((message) => {
+          if (!message.corrections?.includes(correction)) {
+            return message;
           }
-        }
-        return prev;
-      });
+          return {
+            ...message,
+            corrections: message.corrections.map((item) =>
+              item === correction ? { ...item, handled: true } : item,
+            ),
+          };
+        }),
+      );
     },
     [],
   );
 
-  // Correction handlers — both confirm and reject send structured messages to the API (CRITICAL-3)
-  const handleConfirmCorrection = useCallback(
-    (correction: CorrectionProposal) => {
-      // Prevent double-click if mutation is in flight (WARNING-4)
-      if (turnMutation.isPending) return;
-      const confirmText = `ยืนยัน: ${correction.field} = ${correction.newValue}`;
-      const msg: ChatMessage = {
-        id: nextMessageId(),
-        role: "user",
-        content: confirmText,
-        timestamp: new Date(),
-      };
-      markCorrectionHandled(correction);
-      setMessages((prev) => [...prev, msg]);
-      if (internalProjectId) {
-        turnMutation.mutate(confirmText);
+  const sendCorrection = useCallback(
+    (correction: CorrectionProposal, accepted: boolean) => {
+      if (turnMutation.isPending || !activeProjectId) {
+        return;
       }
+
+      const content = accepted
+        ? `Confirm ${correction.field} = ${correction.newValue}`
+        : `Keep ${correction.field} = ${correction.previousValue}`;
+      markCorrectionHandled(correction);
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: nextMessageId(),
+          role: "user",
+          content,
+          timestamp: new Date(),
+        },
+      ]);
+      turnMutation.mutate(content);
     },
-    [internalProjectId, turnMutation, markCorrectionHandled],
+    [activeProjectId, markCorrectionHandled, turnMutation],
   );
 
-  const handleRejectCorrection = useCallback(
-    (correction: CorrectionProposal) => {
-      // Prevent double-click if mutation is in flight (WARNING-4)
-      if (turnMutation.isPending) return;
-      const rejectText = `ปฏิเสธ: ${correction.field} คงค่าเดิม ${correction.previousValue}`;
-      const msg: ChatMessage = {
-        id: nextMessageId(),
-        role: "user",
-        content: rejectText,
-        timestamp: new Date(),
-      };
-      markCorrectionHandled(correction);
-      setMessages((prev) => [...prev, msg]);
-      if (internalProjectId) {
-        turnMutation.mutate(rejectText);
-      }
-    },
-    [internalProjectId, turnMutation, markCorrectionHandled],
-  );
-
-  // Confirm all
   const handleConfirmAll = useCallback(() => {
-    const msg: ChatMessage = {
-      id: nextMessageId(),
-      role: "user",
-      content: "ยืนยันค่าทั้งหมดเจ้าค่ะ",
-      timestamp: new Date(),
-    };
-    setMessages((prev) => [...prev, msg]);
-    if (internalProjectId) {
-      turnMutation.mutate("ยืนยันค่าทั้งหมด");
+    if (!activeProjectId || turnMutation.isPending) {
+      return;
     }
-  }, [internalProjectId, turnMutation]);
+    const content = "Confirm all extracted BIM parameters";
+    setMessages((previous) => [
+      ...previous,
+      {
+        id: nextMessageId(),
+        role: "user",
+        content,
+        timestamp: new Date(),
+      },
+    ]);
+    turnMutation.mutate(content);
+  }, [activeProjectId, turnMutation]);
 
-  // Property detail click — show a popover with property details (WARNING-4)
-  const [selectedProperty, setSelectedProperty] =
-    useState<ExtractedProperty | null>(null);
-  const propertyPopoverRef = useRef<HTMLDivElement | null>(null);
+  if (projectsQuery.isPending && !activeProjectId) {
+    return <div className="panel data-state">Preparing project context...</div>;
+  }
 
-  const handlePropertyClick = useCallback((property: ExtractedProperty) => {
-    setSelectedProperty((prev) => (prev?.id === property.id ? null : property));
-  }, []);
-
-  // Close popover on outside click
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (
-        propertyPopoverRef.current &&
-        !propertyPopoverRef.current.contains(e.target as Node)
-      ) {
-        setSelectedProperty(null);
-      }
-    }
-    if (selectedProperty) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [selectedProperty]);
-
-  const isLoading =
-    projectsQuery.isLoading || (projectsQuery.isLoading && !internalProjectId);
-
-  if (isLoading) {
+  if (!activeProjectId) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-slate-500">กำลังเตรียมโปรเจกต์...</p>
-      </div>
+      <section className="brief-intake-shell empty" aria-label="Brief mode empty state">
+        <div className="brief-empty-state large">
+          <CircleAlert aria-hidden="true" size={28} />
+          <strong>No project is available for Brief Mode</strong>
+          <p>Create or open a project first. The brief conversation must be scoped to one project so account data cannot mix.</p>
+        </div>
+      </section>
     );
   }
 
   return (
-    <div className={cn("flex h-full flex-col lg:flex-row", className)}>
-      {/* ─── Chat Area ─── */}
-      <section
-        className="flex flex-1 flex-col overflow-hidden"
-        aria-label="บทสนทนา"
-      >
-        {/* Messages */}
-        <div className="flex-1 overflow-y-auto px-4 py-4">
-          <div className="mx-auto max-w-3xl space-y-3">
-            {messages.map((message) => (
-              <ChatBubble
-                key={message.id}
-                message={message}
-                onPropertyClick={handlePropertyClick}
-                onConfirmCorrection={handleConfirmCorrection}
-                onRejectCorrection={handleRejectCorrection}
-                onFollowUpClick={handleFollowUpClick}
-                mutationsPending={turnMutation.isPending}
-              />
-            ))}
-
-            {/* Loading indicator */}
-            {turnMutation.isPending ? (
-              <div className="flex items-start gap-2">
-                <div className="rounded-xl bg-slate-800/50 px-4 py-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 animate-bounce rounded-full bg-emerald-500" />
-                    <span className="h-2 w-2 animate-bounce rounded-full bg-emerald-500 [animation-delay:0.1s]" />
-                    <span className="h-2 w-2 animate-bounce rounded-full bg-emerald-500 [animation-delay:0.2s]" />
-                    <span className="ml-1 text-xs text-slate-500">
-                      กำลังคิด...
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            <div ref={chatEndRef} />
+    <div className={className ? `brief-intake-shell ${className}` : "brief-intake-shell"} data-testid="brief-chat-shell">
+      <section className="brief-chat-column" aria-label="Brief conversation">
+        <div className="brief-chat-toolbar">
+          <div>
+            <p className="eyebrow">Brief conversation</p>
+            <h2>Natural language to BIM draft</h2>
           </div>
+          <button
+            type="button"
+            className="brief-seed-button"
+            onClick={() => {
+              setInputValue(GOLDEN_PROMPT);
+              inputRef.current?.focus();
+            }}
+          >
+            Use house test brief
+          </button>
         </div>
 
-        {/* Project creation error banner (WARNING-2) */}
-        {createProjectError ? (
-          <div className="mx-4 mb-1 mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-            ❌ ไม่สามารถสร้างโปรเจกต์ได้ กรุณารีเฟรชหน้า
-          </div>
-        ) : null}
-
-        {/* Input */}
-        <div className="border-t border-slate-700 bg-slate-900/80 px-4 py-3">
-          <div className="mx-auto flex max-w-3xl items-end gap-2">
-            <textarea
-              ref={inputRef}
-              value={inputValue}
-              onChange={handleInputChange}
-              onKeyDown={handleKeyDown}
-              placeholder="พิมพ์รายละเอียดอาคาร..."
-              rows={1}
-              className="max-h-[160px] min-h-[44px] flex-1 resize-none rounded-xl border border-slate-600 bg-slate-800 px-4 py-3 text-sm text-gray-100 placeholder-slate-500 outline-none transition-colors focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-              aria-label="ข้อความ"
-              disabled={turnMutation.isPending || createProjectError}
-            />
-            {/* Mobile: toggle property panel */}
-            <button
-              type="button"
-              onClick={() => setShowMobilePanel((v) => !v)}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-600 bg-slate-800 text-slate-400 hover:text-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 lg:hidden"
-              aria-label={
-                showMobilePanel ? "ซ่อนแผงคุณสมบัติ" : "แสดงแผงคุณสมบัติ"
+        <div className="brief-chat-thread" role="log" aria-live="polite">
+          {messages.map((message) => (
+            <ChatBubble
+              key={message.id}
+              message={message}
+              mutationsPending={turnMutation.isPending}
+              onConfirmCorrection={(correction) =>
+                sendCorrection(correction, true)
               }
-            >
-              <svg
-                aria-hidden="true"
-                className="h-5 w-5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4 6h16M4 12h16M4 18h16"
-                />
-              </svg>
-            </button>
-            {/* Send button */}
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={!inputValue.trim() || turnMutation.isPending}
-              className={cn(
-                "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
-                inputValue.trim() && !turnMutation.isPending
-                  ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                  : "bg-slate-800 text-slate-600 cursor-not-allowed",
-              )}
-              aria-label="ส่งข้อความ"
-            >
-              <Send aria-hidden="true" className="h-5 w-5" />
-            </button>
-          </div>
+              onFollowUpClick={handleFollowUpClick}
+              onPropertyClick={() => undefined}
+              onRejectCorrection={(correction) =>
+                sendCorrection(correction, false)
+              }
+            />
+          ))}
+
+          {turnMutation.isPending ? (
+            <div className="brief-message assistant pending" data-testid="brief-loading">
+              <div className="brief-avatar" aria-hidden="true">SC</div>
+              <div className="brief-message-body">
+                <p>กำลัง map brief เข้ากับ catalog และ BIM parameters...</p>
+                <span className="brief-typing-dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </div>
+            </div>
+          ) : null}
+          <div ref={chatEndRef} />
         </div>
+
+        <form
+          className="brief-composer"
+          aria-label="Brief message composer"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSubmit();
+          }}
+        >
+          <label className="sr-only" htmlFor="brief-input">
+            Describe the house brief
+          </label>
+          <textarea
+            id="brief-input"
+            ref={inputRef}
+            data-testid="brief-input"
+            value={inputValue}
+            rows={1}
+            placeholder="พิมพ์ brief บ้าน เช่น บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว..."
+            disabled={turnMutation.isPending}
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+          />
+          <button
+            type="submit"
+            data-testid="brief-send-button"
+            disabled={!inputValue.trim() || turnMutation.isPending}
+            aria-label="Send brief"
+          >
+            <Send aria-hidden="true" size={18} />
+          </button>
+        </form>
       </section>
 
-      {/* ─── Desktop Property Panel ─── */}
-      <aside
-        className="hidden w-[340px] shrink-0 border-l border-slate-700 bg-slate-900/60 lg:flex lg:flex-col"
-        aria-label="แผงคุณสมบัติ"
-      >
+      <aside className="brief-preview-column" aria-label="Live BIM preview">
+        <LiveStatsPanel
+          stats={stats}
+          latestSpec={latestSpec}
+          unresolvedCount={latestUnresolvedLabels.length}
+        />
+        <MiniFloorPlan stats={stats} isPending={turnMutation.isPending} />
         <PropertyPanel
-          properties={allProperties}
-          unresolvedFields={unresolvedFields}
+          properties={properties}
+          unresolvedFields={latestUnresolvedLabels}
           specGenerated={latestSpec.generated}
           specId={latestSpec.specId}
-          isReady={isReady}
+          isReady={latestSpec.generated}
           onConfirmAll={handleConfirmAll}
-          onPropertyClick={handlePropertyClick}
         />
-      </aside>
-
-      {/* ─── Mobile Property Panel (slide-up drawer) ─── */}
-      {showMobilePanel ? (
-        <>
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 z-30 bg-black/50 lg:hidden"
-            onClick={() => setShowMobilePanel(false)}
-            aria-hidden="true"
-          />
-          {/* Drawer */}
-          <div
-            className="fixed inset-x-0 bottom-0 z-40 max-h-[70vh] overflow-y-auto rounded-t-2xl border-t border-slate-700 bg-slate-900 shadow-2xl lg:hidden"
-            role="dialog"
-            aria-modal="true"
-            aria-label="แผงคุณสมบัติ"
+        <div className="brief-action-card" aria-label="Brief next actions">
+          <a
+            className={isReadyForCanvas ? "brief-primary-link" : "brief-primary-link disabled"}
+            href={canvasHref}
+            aria-disabled={!isReadyForCanvas}
+            title={
+              isReadyForCanvas
+                ? "Open the current project canvas"
+                : "Finish floors, bedrooms, bathrooms, and land area before opening Canvas"
+            }
+            onClick={(event) => {
+              if (!isReadyForCanvas) {
+                event.preventDefault();
+              }
+            }}
           >
-            <div className="sticky top-0 flex items-center justify-between border-b border-slate-700 bg-slate-900 px-4 py-3">
-              <span className="text-sm font-bold text-gray-100">
-                ค่าพารามิเตอร์อาคาร
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowMobilePanel(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                aria-label="ปิด"
-              >
-                <svg
-                  aria-hidden="true"
-                  className="h-5 w-5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            </div>
-            <PropertyPanel
-              properties={allProperties}
-              unresolvedFields={unresolvedFields}
-              specGenerated={latestSpec.generated}
-              specId={latestSpec.specId}
-              isReady={isReady}
-              onConfirmAll={handleConfirmAll}
-              onPropertyClick={handlePropertyClick}
-              mobile
-            />
-          </div>
-        </>
-      ) : null}
-
-      {/* ─── Property Detail Popover (WARNING-4) ─── */}
-      {selectedProperty ? (
-        <div
-          ref={propertyPopoverRef}
-          className="fixed bottom-20 left-1/2 z-50 w-72 -translate-x-1/2 rounded-xl border border-slate-600 bg-slate-800 p-4 shadow-2xl"
-          role="tooltip"
-        >
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-sm font-bold text-gray-100">
-              {selectedProperty.label}
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedProperty(null)}
-              className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:text-gray-100"
-              aria-label="ปิด"
-            >
-              <svg
-                aria-hidden="true"
-                className="h-4 w-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
-          </div>
-          <table className="w-full text-xs">
-            <tbody>
-              <tr className="border-b border-slate-700/50">
-                <td className="py-1 text-slate-400">ค่า</td>
-                <td className="py-1 text-right font-semibold text-gray-100">
-                  {selectedProperty.value}
-                  {selectedProperty.unit ? (
-                    <span className="ml-1 font-mono text-slate-500">
-                      {selectedProperty.unit}
-                    </span>
-                  ) : null}
-                </td>
-              </tr>
-              {selectedProperty.source ? (
-                <tr className="border-b border-slate-700/50">
-                  <td className="py-1 text-slate-400">แหล่งที่มา</td>
-                  <td className="py-1 text-right text-gray-100">
-                    {selectedProperty.source}
-                  </td>
-                </tr>
-              ) : null}
-              {selectedProperty.standardRef ? (
-                <tr className="border-b border-slate-700/50">
-                  <td className="py-1 text-slate-400">มาตรฐาน</td>
-                  <td className="py-1 text-right text-gray-100">
-                    {selectedProperty.standardRef}
-                  </td>
-                </tr>
-              ) : null}
-              <tr className="border-b border-slate-700/50">
-                <td className="py-1 text-slate-400">ความมั่นใจ</td>
-                <td className="py-1 text-right">
-                  <span
-                    className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                      selectedProperty.confidence === "high"
-                        ? "bg-emerald-500/15 text-emerald-300"
-                        : selectedProperty.confidence === "medium"
-                          ? "bg-amber-500/15 text-amber-300"
-                          : "bg-red-500/15 text-red-300"
-                    }`}
-                  >
-                    {selectedProperty.confidence === "high"
-                      ? "สูง"
-                      : selectedProperty.confidence === "medium"
-                        ? "ปานกลาง"
-                        : "ต่ำ"}
-                  </span>
-                </td>
-              </tr>
-              <tr>
-                <td className="py-1 text-slate-400">สถานะ</td>
-                <td className="py-1 text-right text-gray-100">
-                  {selectedProperty.status === "user_provided"
-                    ? "จากผู้ใช้"
-                    : selectedProperty.status === "assumption"
-                      ? "อนุมาน"
-                      : selectedProperty.status === "engineer_override"
-                        ? "วิศวกรแก้ไข"
-                        : "ค่าเริ่มต้น"}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+            Open Canvas
+            <ArrowRight aria-hidden="true" size={15} />
+          </a>
+          <button
+            type="button"
+            className="brief-secondary-action"
+            onClick={() => inputRef.current?.focus()}
+          >
+            <SlidersHorizontal aria-hidden="true" size={15} />
+            Adjust parameters
+          </button>
+          <button
+            type="button"
+            className="brief-secondary-action"
+            disabled={!latestSpec.generated}
+          >
+            <ShieldCheck aria-hidden="true" size={15} />
+            Send to engineer
+          </button>
         </div>
-      ) : null}
+      </aside>
     </div>
   );
 };
+
+function parseApiResponse(response: BriefTurnResponse): ParsedApiMessage {
+  const unresolved = response.unresolved ?? [];
+  const mapping = isRecord(response.mapping) ? response.mapping : {};
+  const corrections = extractCorrections(mapping);
+  const properties = flattenMapping(mapping)
+    .filter((entry) => entry.key !== "corrections")
+    .map((entry) => toExtractedProperty(entry, response.confidence, unresolved));
+  const knownPropertyIds = new Set(properties.map((property) => property.id));
+
+  for (const field of unresolved) {
+    const normalized = normalizeKey(field);
+    if (knownPropertyIds.has(normalized)) {
+      continue;
+    }
+    properties.push({
+      id: normalized,
+      confidence: "low",
+      confidenceScore: 0.25,
+      discipline: inferDiscipline(field),
+      group: "unresolved",
+      label: humanKey(field),
+      rawPath: field,
+      source: "Required follow-up",
+      status: "assumption",
+      unit: "",
+      value: "?",
+    });
+  }
+
+  return {
+    citations: response.citations.map(toBriefCitation),
+    corrections,
+    followUpQuestions: response.follow_up_questions ?? [],
+    properties,
+    unresolvedLabels: unresolved.map(humanKey),
+  };
+}
+
+function flattenMapping(value: unknown, pathParts: string[] = []): FlatMappingEntry[] {
+  if (!isRecord(value)) {
+    const key = pathParts[pathParts.length - 1] ?? "value";
+    return [{ key, path: pathParts.join("."), pathParts, value }];
+  }
+
+  if ("value" in value) {
+    const descriptorConfidence =
+      typeof value.confidence === "number" ? value.confidence : undefined;
+    const key = pathParts[pathParts.length - 1] ?? "value";
+    return [
+      {
+        descriptorConfidence,
+        key,
+        path: pathParts.join("."),
+        pathParts,
+        value: value.value,
+      },
+    ];
+  }
+
+  return Object.entries(value).flatMap(([key, childValue]) => {
+    if (key.startsWith("_")) {
+      return [];
+    }
+    return flattenMapping(childValue, [...pathParts, key]);
+  });
+}
+
+function toExtractedProperty(
+  entry: FlatMappingEntry,
+  confidenceMap: Record<string, number>,
+  unresolved: string[],
+): ExtractedProperty {
+  const id = normalizeKey(entry.key);
+  const confidenceScore =
+    entry.descriptorConfidence ??
+    lookupConfidence(confidenceMap, entry.pathParts, entry.key) ??
+    0.82;
+  const isUnresolved = unresolved.some((field) => {
+    const normalized = normalizeKey(field);
+    return normalized === id || field === entry.path;
+  });
+  const status = inferStatus(entry, confidenceScore, isUnresolved);
+
+  return {
+    id,
+    confidence: toConfidenceLevel(confidenceScore),
+    confidenceScore,
+    discipline: inferDiscipline(entry.path || entry.key),
+    group: inferGroup(entry.pathParts, entry.key, isUnresolved),
+    label: labelForKey(entry.key),
+    rawPath: entry.path,
+    source: status === "assumption" ? "Needs confirmation" : "Brief API",
+    status,
+    unit: unitForKey(entry.key),
+    value: formatValue(entry.key, entry.value),
+  };
+}
+
+function extractCorrections(mapping: MappingRecord): CorrectionProposal[] {
+  const value = mapping.corrections;
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.filter(isRecord).map((correction) => ({
+    field: String(correction.field ?? "field"),
+    newValue: String(correction.new ?? correction.value ?? ""),
+    previousValue: String(correction.previous ?? ""),
+  }));
+}
+
+function toBriefCitation(citation: RagCitation): BriefCitation {
+  return {
+    chunkId: citation.chunk_id,
+    score: citation.score,
+    sourcePath: citation.source_path,
+    title: citation.title,
+  };
+}
+
+function buildFallbackResponse(properties: ExtractedProperty[]): string {
+  if (properties.length === 0) {
+    return "ยังไม่มี parameter ที่มั่นใจพอค่ะ ลองเพิ่มจำนวนชั้น ห้องนอน ห้องน้ำ ขนาดที่ดิน ทิศถนน และงบประมาณ";
+  }
+  return `อ่านค่า BIM ได้ ${properties.length} รายการค่ะ ตรวจแผง Parameters ด้านขวาได้เลย`;
+}
+
+function isRecord(value: unknown): value is MappingRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeKey(key: string): string {
+  const normalized = key.replace(/\./g, "_").toLowerCase();
+  const aliases: Record<string, string> = {
+    bathrooms: "bathroom_count",
+    bedrooms: "bedroom_count",
+    floors: "floor_count",
+    land_area: "land_area_sqw",
+    parking: "parking_count",
+  };
+  return aliases[normalized] ?? normalized;
+}
+
+function labelForKey(key: string): string {
+  const labels: Record<string, string> = {
+    bathroom_count: "Bathrooms",
+    bathrooms: "Bathrooms",
+    bedroom_count: "Bedrooms",
+    bedrooms: "Bedrooms",
+    budget_million_thb: "Budget",
+    floor_count: "Floors",
+    floors: "Floors",
+    front_orientation: "Front orientation",
+    land_area_sqw: "Land area",
+    north_direction: "North direction",
+    occupant_count: "Occupants",
+    parking_count: "Parking",
+    plot_depth: "Plot depth",
+    plot_width: "Plot width",
+    road_orientation: "Road orientation",
+    style_profile: "Style profile",
+  };
+  return labels[normalizeKey(key)] ?? humanKey(key);
+}
+
+function humanKey(key: string): string {
+  return key
+    .replace(/\./g, "_")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+function unitForKey(key: string): string {
+  const units: Record<string, string> = {
+    bathroom_count: "rooms",
+    bedroom_count: "rooms",
+    budget_million_thb: "M THB",
+    floor_count: "floors",
+    land_area_sqw: "sq.wah",
+    occupant_count: "people",
+    parking_count: "cars",
+    plot_depth: "m",
+    plot_width: "m",
+  };
+  return units[normalizeKey(key)] ?? "";
+}
+
+function formatValue(key: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") {
+    return "?";
+  }
+  const normalized = normalizeKey(key);
+  if (normalized.includes("orientation") && typeof value === "string") {
+    return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item)).join(", ");
+  }
+  return String(value).replace(/_/g, " ");
+}
+
+function lookupConfidence(
+  confidenceMap: Record<string, number>,
+  pathParts: string[],
+  key: string,
+): number | null {
+  const candidates = [pathParts.join("."), key, normalizeKey(key)];
+  for (const candidate of candidates) {
+    const value = confidenceMap[candidate];
+    if (typeof value === "number") {
+      return value;
+    }
+  }
+  return null;
+}
+
+function inferStatus(
+  entry: FlatMappingEntry,
+  confidenceScore: number,
+  isUnresolved: boolean,
+): PropertyStatus {
+  if (isUnresolved || confidenceScore < 0.55 || entry.value === "?") {
+    return "assumption";
+  }
+  if (entry.pathParts.includes("defaults")) {
+    return "system_default";
+  }
+  return "user_provided";
+}
+
+function toConfidenceLevel(score: number): ConfidenceLevel {
+  if (score >= 0.8) {
+    return "high";
+  }
+  if (score >= 0.55) {
+    return "medium";
+  }
+  return "low";
+}
+
+function inferGroup(
+  pathParts: string[],
+  key: string,
+  isUnresolved: boolean,
+): PropertyGroup {
+  if (isUnresolved) {
+    return "unresolved";
+  }
+  const first = pathParts[0]?.toLowerCase();
+  const normalized = normalizeKey(key);
+  if (first === "program" || /floor|bedroom|bathroom|occupant|parking/.test(normalized)) {
+    return "program";
+  }
+  if (first === "site" || /land|plot|orientation|setback|road|north/.test(normalized)) {
+    return "site";
+  }
+  if (first === "catalog" || /style|profile|template|intent/.test(normalized)) {
+    return "catalog";
+  }
+  if (first === "defaults" || /default|assumption|head|septic|pump/.test(normalized)) {
+    return "defaults";
+  }
+  if (/budget|cost|price/.test(normalized)) {
+    return "budget";
+  }
+  return "other";
+}
+
+function inferDiscipline(key: string): PropertyDiscipline {
+  const lower = key.toLowerCase();
+  if (/electrical|elec|load|watt|breaker|wire|phase|solar|btu|air/.test(lower)) {
+    return "elec";
+  }
+  if (/sanitary|pipe|plumbing|drain|water|sewer|vent|bathroom|wc|septic|pump/.test(lower)) {
+    return "sanitary";
+  }
+  if (/civil|foundation|structure|column|beam|slab|footing|steel|concrete|soil/.test(lower)) {
+    return "civil";
+  }
+  if (/legal|zone|setback|far|permit|law|code/.test(lower)) {
+    return "legal";
+  }
+  return "arch";
+}
+
+interface BriefStats {
+  bathroomCount: number;
+  bedroomCount: number;
+  budgetMillion: number;
+  floorCount: number;
+  landAreaSqw: number;
+  orientation: string;
+  parkingCount: number;
+}
+
+function buildBriefStats(properties: ExtractedProperty[]): BriefStats {
+  return {
+    bathroomCount: findNumber(properties, ["bathroom_count", "bathrooms"]),
+    bedroomCount: findNumber(properties, ["bedroom_count", "bedrooms"]),
+    budgetMillion: findNumber(properties, ["budget_million_thb"]),
+    floorCount: findNumber(properties, ["floor_count", "floors"]),
+    landAreaSqw: findNumber(properties, ["land_area_sqw"]),
+    orientation:
+      findText(properties, ["front_orientation", "road_orientation"]) || "-",
+    parkingCount: findNumber(properties, ["parking_count"]),
+  };
+}
+
+function findNumber(properties: ExtractedProperty[], ids: string[]): number {
+  const normalizedIds = ids.map(normalizeKey);
+  const property = properties.find((item) => normalizedIds.includes(item.id));
+  if (!property) {
+    return 0;
+  }
+  const parsed = Number(property.value.replace(/[^\d.]/g, ""));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function findText(properties: ExtractedProperty[], ids: string[]): string {
+  const normalizedIds = ids.map(normalizeKey);
+  return properties.find((item) => normalizedIds.includes(item.id))?.value ?? "";
+}
+
+function LiveStatsPanel({
+  latestSpec,
+  stats,
+  unresolvedCount,
+}: {
+  latestSpec: { generated: boolean; specId: string | null };
+  stats: BriefStats;
+  unresolvedCount: number;
+}) {
+  return (
+    <section className="brief-live-stats" aria-label="Live model summary">
+      <div className="brief-panel-heading">
+        <div>
+          <p className="eyebrow">Live preview</p>
+          <h2>Initial BIM snapshot</h2>
+        </div>
+        <span className={latestSpec.generated ? "brief-live-dot ready" : "brief-live-dot"}>
+          {latestSpec.generated ? "spec ready" : "drafting"}
+        </span>
+      </div>
+      <dl>
+        <div>
+          <dt>Floors</dt>
+          <dd>{stats.floorCount || "-"}</dd>
+        </div>
+        <div>
+          <dt>Bedrooms</dt>
+          <dd>{stats.bedroomCount || "-"}</dd>
+        </div>
+        <div>
+          <dt>Bathrooms</dt>
+          <dd>{stats.bathroomCount || "-"}</dd>
+        </div>
+        <div>
+          <dt>Land</dt>
+          <dd>{stats.landAreaSqw ? `${stats.landAreaSqw} sq.wah` : "-"}</dd>
+        </div>
+        <div>
+          <dt>Budget</dt>
+          <dd>{stats.budgetMillion ? `${stats.budgetMillion}M THB` : "-"}</dd>
+        </div>
+        <div>
+          <dt>Missing</dt>
+          <dd>{unresolvedCount}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+function MiniFloorPlan({
+  isPending,
+  stats,
+}: {
+  isPending: boolean;
+  stats: BriefStats;
+}) {
+  const floorCount = Math.max(1, Math.min(3, Math.round(stats.floorCount || 1)));
+  const floors = Array.from({ length: floorCount }, (_, index) => index + 1);
+
+  return (
+    <section className="brief-mini-plan-card" aria-label="Mini floor plan">
+      <div className="brief-panel-heading">
+        <div>
+          <p className="eyebrow">Mini plan</p>
+          <h2>{stats.orientation !== "-" ? `Facing ${stats.orientation}` : "Waiting for orientation"}</h2>
+        </div>
+        {isPending ? <span className="brief-live-dot">rebuilding</span> : null}
+      </div>
+      <div className="brief-mini-plan">
+        {floors.map((floor) => (
+          <div className="brief-floor-plate" key={floor}>
+            <span className="brief-floor-label">F{floor}</span>
+            <div className="brief-plan-grid" aria-hidden="true" />
+            <span className="brief-room living">Living</span>
+            <span className="brief-room sleep">Bed {floor}</span>
+            <span className="brief-room wet">Bath</span>
+            {floor === 1 && stats.parkingCount > 0 ? (
+              <span className="brief-room parking">Parking</span>
+            ) : null}
+            <span className="brief-stair">ST</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

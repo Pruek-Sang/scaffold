@@ -170,6 +170,21 @@ export type ProjectScheduleResponse = {
   rows: ProjectScheduleRow[];
 };
 
+export type ExportRead = {
+  id: string;
+  document_code: string;
+  document_name: string;
+  file_format: string;
+  file_size_bytes: number;
+  exported_at: string;
+};
+
+export type ExportDownload = {
+  blob: Blob;
+  contentType: string;
+  filename: string;
+};
+
 export type DisciplineReviewStatus = {
   discipline: "architecture" | "electrical" | "sanitary" | "civil";
   status: string;
@@ -385,6 +400,40 @@ export async function fetchProjectSchedule(
   );
 }
 
+export async function fetchDesignRunExports(
+  designRunId: string,
+  signal?: AbortSignal,
+): Promise<ExportRead[]> {
+  return apiRequest<ExportRead[]>(`/design-runs/${designRunId}/exports`, {
+    signal,
+  });
+}
+
+export async function generateDesignRunExport(
+  designRunId: string,
+  documentCode: string,
+): Promise<ExportRead> {
+  return apiRequest<ExportRead>(
+    `/design-runs/${designRunId}/exports/${documentCode}`,
+    {
+      method: "POST",
+    },
+  );
+}
+
+export async function generateAllDesignRunExports(
+  designRunId: string,
+): Promise<{
+  design_run_id: string;
+  document_count: number;
+  message: string;
+  status: string;
+}> {
+  return apiRequest(`/design-runs/${designRunId}/exports`, {
+    method: "POST",
+  });
+}
+
 export async function fetchEngineerReview(
   projectId: string,
   signal?: AbortSignal,
@@ -429,6 +478,12 @@ export async function downloadProjectPackage(
   audience: PackageAudience,
 ): Promise<Blob> {
   return apiBlobRequest(`/projects/${projectId}/packages/${audience}.zip`);
+}
+
+export async function downloadExportFile(
+  exportId: string,
+): Promise<ExportDownload> {
+  return apiBinaryRequest(`/exports/${exportId}/download`, "*/*");
 }
 
 export async function fetchCommandSurfaceSnapshot(
@@ -607,6 +662,59 @@ async function apiBlobRequest(
   }
 
   return response.blob();
+}
+
+async function apiBinaryRequest(
+  path: string,
+  accept: string,
+  options: ApiRequestOptions = {},
+): Promise<ExportDownload> {
+  const token =
+    options.token === undefined ? authTokenProvider() : options.token;
+  const headers = new Headers({ Accept: accept });
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+    headers,
+    method: options.method ?? "GET",
+    signal: options.signal,
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+
+  const contentType =
+    response.headers.get("Content-Type") ?? "application/octet-stream";
+  const filename = parseContentDispositionFilename(
+    response.headers.get("Content-Disposition"),
+  );
+
+  return {
+    blob: await response.blob(),
+    contentType,
+    filename: filename ?? "export.bin",
+  };
+}
+
+function parseContentDispositionFilename(value: string | null): string | null {
+  if (!value) {
+    return null;
+  }
+
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(value);
+  if (utf8Match?.[1]) {
+    return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ""));
+  }
+
+  const filenameMatch = /filename="?([^";]+)"?/i.exec(value);
+  if (filenameMatch?.[1]) {
+    return filenameMatch[1].trim();
+  }
+
+  return null;
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
