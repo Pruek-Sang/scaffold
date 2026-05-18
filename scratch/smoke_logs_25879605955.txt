@@ -1,0 +1,290 @@
+﻿2026-05-14T19:15:41.6283738Z Current runner version: '2.334.0'
+2026-05-14T19:15:41.6316957Z ##[group]Runner Image Provisioner
+2026-05-14T19:15:41.6317736Z Hosted Compute Agent
+2026-05-14T19:15:41.6318389Z Version: 20260213.493
+2026-05-14T19:15:41.6318963Z Commit: 5c115507f6dd24b8de37d8bbe0bb4509d0cc0fa3
+2026-05-14T19:15:41.6319658Z Build Date: 2026-02-13T00:28:41Z
+2026-05-14T19:15:41.6320349Z Worker ID: {e34d080e-38d7-47f3-9bf3-06fa0241d133}
+2026-05-14T19:15:41.6321288Z Azure Region: northcentralus
+2026-05-14T19:15:41.6321915Z ##[endgroup]
+2026-05-14T19:15:41.6323430Z ##[group]Operating System
+2026-05-14T19:15:41.6324064Z Ubuntu
+2026-05-14T19:15:41.6324507Z 24.04.4
+2026-05-14T19:15:41.6325045Z LTS
+2026-05-14T19:15:41.6325483Z ##[endgroup]
+2026-05-14T19:15:41.6326022Z ##[group]Runner Image
+2026-05-14T19:15:41.6326609Z Image: ubuntu-24.04
+2026-05-14T19:15:41.6327160Z Version: 20260413.86.1
+2026-05-14T19:15:41.6328339Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20260413.86/images/ubuntu/Ubuntu2404-Readme.md
+2026-05-14T19:15:41.6329859Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20260413.86
+2026-05-14T19:15:41.6331139Z ##[endgroup]
+2026-05-14T19:15:41.6332617Z ##[group]GITHUB_TOKEN Permissions
+2026-05-14T19:15:41.6334606Z Actions: read
+2026-05-14T19:15:41.6335249Z Contents: read
+2026-05-14T19:15:41.6335760Z Metadata: read
+2026-05-14T19:15:41.6336311Z PullRequests: read
+2026-05-14T19:15:41.6336790Z SecurityEvents: write
+2026-05-14T19:15:41.6337426Z ##[endgroup]
+2026-05-14T19:15:41.6339569Z Secret source: Actions
+2026-05-14T19:15:41.6340343Z Prepare workflow directory
+2026-05-14T19:15:41.7034241Z Prepare all required actions
+2026-05-14T19:15:41.7089368Z Getting action download info
+2026-05-14T19:15:42.1572150Z Download action repository 'actions/checkout@v4' (SHA:34e114876b0b11c390a56381ad16ebd13914f8d5)
+2026-05-14T19:15:42.8925306Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-05-14T19:15:43.3327469Z Complete job name: post-deploy-smoke
+2026-05-14T19:15:43.4013901Z ##[group]Run actions/checkout@v4
+2026-05-14T19:15:43.4014994Z with:
+2026-05-14T19:15:43.4015650Z   repository: Pruek-Sang/scaffold
+2026-05-14T19:15:43.4016553Z   token: ***
+2026-05-14T19:15:43.4017184Z   ssh-strict: true
+2026-05-14T19:15:43.4017819Z   ssh-user: git
+2026-05-14T19:15:43.4018469Z   persist-credentials: true
+2026-05-14T19:15:43.4019177Z   clean: true
+2026-05-14T19:15:43.4019833Z   sparse-checkout-cone-mode: true
+2026-05-14T19:15:43.4020577Z   fetch-depth: 1
+2026-05-14T19:15:43.4021421Z   fetch-tags: false
+2026-05-14T19:15:43.4022070Z   show-progress: true
+2026-05-14T19:15:43.4022742Z   lfs: false
+2026-05-14T19:15:43.4023352Z   submodules: false
+2026-05-14T19:15:43.4023999Z   set-safe-directory: true
+2026-05-14T19:15:43.4024942Z env:
+2026-05-14T19:15:43.4025560Z   CI_DB_USER: postgres
+2026-05-14T19:15:43.4026282Z   CI_DB_PASSWORD: postgres
+2026-05-14T19:15:43.4027024Z   CI_DB_NAME: scaffold_ci
+2026-05-14T19:15:43.4027708Z   CI_DB_HOST: localhost
+2026-05-14T19:15:43.4028433Z   CI_DB_PORT: 5432
+2026-05-14T19:15:43.4029140Z   REGISTRY_HOST: asia-southeast1-docker.pkg.dev
+2026-05-14T19:15:43.4030354Z   GATEWAY_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway
+2026-05-14T19:15:43.4032294Z   RAG_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-rag
+2026-05-14T19:15:43.4033370Z ##[endgroup]
+2026-05-14T19:15:43.5237498Z Syncing repository: Pruek-Sang/scaffold
+2026-05-14T19:15:43.5241021Z ##[group]Getting Git version info
+2026-05-14T19:15:43.5245573Z Working directory is '/home/runner/work/scaffold/scaffold'
+2026-05-14T19:15:43.5248076Z [command]/usr/bin/git version
+2026-05-14T19:15:43.7917349Z git version 2.53.0
+2026-05-14T19:15:43.8099483Z ##[endgroup]
+2026-05-14T19:15:43.8108703Z Temporarily overriding HOME='/home/runner/work/_temp/46e677b7-f727-4541-92e8-e06efff1d357' before making global git config changes
+2026-05-14T19:15:43.8129572Z Adding repository directory to the temporary git global config as a safe directory
+2026-05-14T19:15:43.8133779Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/scaffold/scaffold
+2026-05-14T19:15:43.8147975Z Deleting the contents of '/home/runner/work/scaffold/scaffold'
+2026-05-14T19:15:43.8151527Z ##[group]Initializing the repository
+2026-05-14T19:15:43.8176031Z [command]/usr/bin/git init /home/runner/work/scaffold/scaffold
+2026-05-14T19:15:43.8178979Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-05-14T19:15:43.8188001Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-05-14T19:15:43.8191759Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-05-14T19:15:43.8194733Z hint: call:
+2026-05-14T19:15:43.8201754Z hint:
+2026-05-14T19:15:43.8211782Z hint: 	git config --global init.defaultBranch <name>
+2026-05-14T19:15:43.8213784Z hint:
+2026-05-14T19:15:43.8215898Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-05-14T19:15:43.8236634Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-05-14T19:15:43.8239085Z hint:
+2026-05-14T19:15:43.8240088Z hint: 	git branch -m <name>
+2026-05-14T19:15:43.8241653Z hint:
+2026-05-14T19:15:43.8245374Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-05-14T19:15:43.8248681Z Initialized empty Git repository in /home/runner/work/scaffold/scaffold/.git/
+2026-05-14T19:15:43.8273623Z [command]/usr/bin/git remote add origin https://github.com/Pruek-Sang/scaffold
+2026-05-14T19:15:43.8278838Z ##[endgroup]
+2026-05-14T19:15:43.8280462Z ##[group]Disabling automatic garbage collection
+2026-05-14T19:15:43.8282734Z [command]/usr/bin/git config --local gc.auto 0
+2026-05-14T19:15:43.8286516Z ##[endgroup]
+2026-05-14T19:15:43.8287983Z ##[group]Setting up auth
+2026-05-14T19:15:43.8289686Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-05-14T19:15:43.8297636Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-05-14T19:15:43.8577159Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-05-14T19:15:43.8592708Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-05-14T19:15:43.9635897Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-05-14T19:15:43.9642439Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-05-14T19:15:43.9648241Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-05-14T19:15:43.9653522Z ##[endgroup]
+2026-05-14T19:15:43.9655143Z ##[group]Fetching the repository
+2026-05-14T19:15:43.9658812Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +30eef0ad0995645aea127b6366a41da0d4352be0:refs/remotes/origin/main
+2026-05-14T19:15:46.7337693Z From https://github.com/Pruek-Sang/scaffold
+2026-05-14T19:15:46.7338972Z  * [new ref]         30eef0ad0995645aea127b6366a41da0d4352be0 -> origin/main
+2026-05-14T19:15:46.7368202Z ##[endgroup]
+2026-05-14T19:15:46.7369181Z ##[group]Determining the checkout info
+2026-05-14T19:15:46.7370706Z ##[endgroup]
+2026-05-14T19:15:46.7377864Z [command]/usr/bin/git sparse-checkout disable
+2026-05-14T19:15:46.7420177Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-05-14T19:15:46.7450238Z ##[group]Checking out the ref
+2026-05-14T19:15:46.7455231Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-05-14T19:15:47.2467723Z Switched to a new branch 'main'
+2026-05-14T19:15:47.2469801Z branch 'main' set up to track 'origin/main'.
+2026-05-14T19:15:47.2511444Z ##[endgroup]
+2026-05-14T19:15:47.2561763Z [command]/usr/bin/git log -1 --format=%H
+2026-05-14T19:15:47.2580121Z 30eef0ad0995645aea127b6366a41da0d4352be0
+2026-05-14T19:15:47.2814268Z ##[group]Run actions/setup-python@v5
+2026-05-14T19:15:47.2814556Z with:
+2026-05-14T19:15:47.2814742Z   python-version: 3.12
+2026-05-14T19:15:47.2814946Z   check-latest: false
+2026-05-14T19:15:47.2815260Z   token: ***
+2026-05-14T19:15:47.2815460Z   update-environment: true
+2026-05-14T19:15:47.2815691Z   allow-prereleases: false
+2026-05-14T19:15:47.2815909Z   freethreaded: false
+2026-05-14T19:15:47.2816094Z env:
+2026-05-14T19:15:47.2816259Z   CI_DB_USER: postgres
+2026-05-14T19:15:47.2816466Z   CI_DB_PASSWORD: postgres
+2026-05-14T19:15:47.2816692Z   CI_DB_NAME: scaffold_ci
+2026-05-14T19:15:47.2816895Z   CI_DB_HOST: localhost
+2026-05-14T19:15:47.2817114Z   CI_DB_PORT: 5432
+2026-05-14T19:15:47.2817342Z   REGISTRY_HOST: asia-southeast1-docker.pkg.dev
+2026-05-14T19:15:47.2817845Z   GATEWAY_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway
+2026-05-14T19:15:47.2818554Z   RAG_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-rag
+2026-05-14T19:15:47.2818974Z ##[endgroup]
+2026-05-14T19:15:47.4522648Z ##[group]Installed versions
+2026-05-14T19:15:47.4612607Z Successfully set up CPython (3.12.13)
+2026-05-14T19:15:47.4614011Z ##[endgroup]
+2026-05-14T19:15:47.4739502Z ##[group]Run pip install httpx pytest pytest-asyncio
+2026-05-14T19:15:47.4739969Z [36;1mpip install httpx pytest pytest-asyncio[0m
+2026-05-14T19:15:47.4782221Z shell: /usr/bin/bash -e {0}
+2026-05-14T19:15:47.4782492Z env:
+2026-05-14T19:15:47.4782675Z   CI_DB_USER: postgres
+2026-05-14T19:15:47.4782907Z   CI_DB_PASSWORD: postgres
+2026-05-14T19:15:47.4783132Z   CI_DB_NAME: scaffold_ci
+2026-05-14T19:15:47.4783347Z   CI_DB_HOST: localhost
+2026-05-14T19:15:47.4783547Z   CI_DB_PORT: 5432
+2026-05-14T19:15:47.4783786Z   REGISTRY_HOST: asia-southeast1-docker.pkg.dev
+2026-05-14T19:15:47.4784310Z   GATEWAY_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway
+2026-05-14T19:15:47.4784957Z   RAG_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-rag
+2026-05-14T19:15:47.4785457Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-14T19:15:47.4785909Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib/pkgconfig
+2026-05-14T19:15:47.4786312Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-14T19:15:47.4786677Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-14T19:15:47.4787064Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-14T19:15:47.4787445Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib
+2026-05-14T19:15:47.4787772Z ##[endgroup]
+2026-05-14T19:15:48.8885303Z Collecting httpx
+2026-05-14T19:15:48.9429232Z   Downloading httpx-0.28.1-py3-none-any.whl.metadata (7.1 kB)
+2026-05-14T19:15:48.9888648Z Collecting pytest
+2026-05-14T19:15:48.9925649Z   Downloading pytest-9.0.3-py3-none-any.whl.metadata (7.6 kB)
+2026-05-14T19:15:49.0134488Z Collecting pytest-asyncio
+2026-05-14T19:15:49.0171933Z   Downloading pytest_asyncio-1.3.0-py3-none-any.whl.metadata (4.1 kB)
+2026-05-14T19:15:49.0366634Z Collecting anyio (from httpx)
+2026-05-14T19:15:49.0407078Z   Downloading anyio-4.13.0-py3-none-any.whl.metadata (4.5 kB)
+2026-05-14T19:15:49.0603519Z Collecting certifi (from httpx)
+2026-05-14T19:15:49.0638503Z   Downloading certifi-2026.4.22-py3-none-any.whl.metadata (2.5 kB)
+2026-05-14T19:15:49.0811101Z Collecting httpcore==1.* (from httpx)
+2026-05-14T19:15:49.0843694Z   Downloading httpcore-1.0.9-py3-none-any.whl.metadata (21 kB)
+2026-05-14T19:15:49.1038077Z Collecting idna (from httpx)
+2026-05-14T19:15:49.1092720Z   Downloading idna-3.15-py3-none-any.whl.metadata (7.7 kB)
+2026-05-14T19:15:49.1224569Z Collecting h11>=0.16 (from httpcore==1.*->httpx)
+2026-05-14T19:15:49.1258153Z   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+2026-05-14T19:15:49.1399871Z Collecting iniconfig>=1.0.1 (from pytest)
+2026-05-14T19:15:49.1431541Z   Downloading iniconfig-2.3.0-py3-none-any.whl.metadata (2.5 kB)
+2026-05-14T19:15:49.1591763Z Collecting packaging>=22 (from pytest)
+2026-05-14T19:15:49.1624910Z   Downloading packaging-26.2-py3-none-any.whl.metadata (3.5 kB)
+2026-05-14T19:15:49.1761598Z Collecting pluggy<2,>=1.5 (from pytest)
+2026-05-14T19:15:49.1796549Z   Downloading pluggy-1.6.0-py3-none-any.whl.metadata (4.8 kB)
+2026-05-14T19:15:49.1991088Z Collecting pygments>=2.7.2 (from pytest)
+2026-05-14T19:15:49.2022638Z   Downloading pygments-2.20.0-py3-none-any.whl.metadata (2.5 kB)
+2026-05-14T19:15:49.2221422Z Collecting typing-extensions>=4.12 (from pytest-asyncio)
+2026-05-14T19:15:49.2256697Z   Downloading typing_extensions-4.15.0-py3-none-any.whl.metadata (3.3 kB)
+2026-05-14T19:15:49.2387495Z Downloading httpx-0.28.1-py3-none-any.whl (73 kB)
+2026-05-14T19:15:49.2496152Z Downloading httpcore-1.0.9-py3-none-any.whl (78 kB)
+2026-05-14T19:15:49.2558512Z Downloading pytest-9.0.3-py3-none-any.whl (375 kB)
+2026-05-14T19:15:49.2640055Z Downloading pluggy-1.6.0-py3-none-any.whl (20 kB)
+2026-05-14T19:15:49.2691638Z Downloading pytest_asyncio-1.3.0-py3-none-any.whl (15 kB)
+2026-05-14T19:15:49.2742678Z Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+2026-05-14T19:15:49.2796731Z Downloading iniconfig-2.3.0-py3-none-any.whl (7.5 kB)
+2026-05-14T19:15:49.2849910Z Downloading packaging-26.2-py3-none-any.whl (100 kB)
+2026-05-14T19:15:49.3008430Z Downloading pygments-2.20.0-py3-none-any.whl (1.2 MB)
+2026-05-14T19:15:49.3030411Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.2/1.2 MB 115.6 MB/s  0:00:00
+2026-05-14T19:15:49.3061351Z Downloading typing_extensions-4.15.0-py3-none-any.whl (44 kB)
+2026-05-14T19:15:49.3113654Z Downloading anyio-4.13.0-py3-none-any.whl (114 kB)
+2026-05-14T19:15:49.3169612Z Downloading idna-3.15-py3-none-any.whl (72 kB)
+2026-05-14T19:15:49.3231241Z Downloading certifi-2026.4.22-py3-none-any.whl (135 kB)
+2026-05-14T19:15:49.3636194Z Installing collected packages: typing-extensions, pygments, pluggy, packaging, iniconfig, idna, h11, certifi, pytest, httpcore, anyio, pytest-asyncio, httpx
+2026-05-14T19:15:50.8241469Z 
+2026-05-14T19:15:50.8263064Z Successfully installed anyio-4.13.0 certifi-2026.4.22 h11-0.16.0 httpcore-1.0.9 httpx-0.28.1 idna-3.15 iniconfig-2.3.0 packaging-26.2 pluggy-1.6.0 pygments-2.20.0 pytest-9.0.3 pytest-asyncio-1.3.0 typing-extensions-4.15.0
+2026-05-14T19:15:50.9276304Z 
+2026-05-14T19:15:50.9277013Z [notice] A new release of pip is available: 26.0.1 -> 26.1.1
+2026-05-14T19:15:50.9278159Z [notice] To update, run: pip install --upgrade pip
+2026-05-14T19:15:50.9783439Z ##[group]Run pytest scratch/test_post_deploy_brief.py -v
+2026-05-14T19:15:50.9783890Z [36;1mpytest scratch/test_post_deploy_brief.py -v[0m
+2026-05-14T19:15:50.9804909Z shell: /usr/bin/bash -e {0}
+2026-05-14T19:15:50.9805133Z env:
+2026-05-14T19:15:50.9805308Z   CI_DB_USER: postgres
+2026-05-14T19:15:50.9805521Z   CI_DB_PASSWORD: postgres
+2026-05-14T19:15:50.9805742Z   CI_DB_NAME: scaffold_ci
+2026-05-14T19:15:50.9805960Z   CI_DB_HOST: localhost
+2026-05-14T19:15:50.9806159Z   CI_DB_PORT: 5432
+2026-05-14T19:15:50.9806383Z   REGISTRY_HOST: asia-southeast1-docker.pkg.dev
+2026-05-14T19:15:50.9806896Z   GATEWAY_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway
+2026-05-14T19:15:50.9807551Z   RAG_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-rag
+2026-05-14T19:15:50.9808047Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-14T19:15:50.9808480Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib/pkgconfig
+2026-05-14T19:15:50.9808874Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-14T19:15:50.9809232Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-14T19:15:50.9809586Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-14T19:15:50.9809958Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib
+2026-05-14T19:15:50.9810356Z   LIVE_API_URL: https://scaffold-gateway-rc5mtgajza-as.a.run.app
+2026-05-14T19:15:50.9811022Z ##[endgroup]
+2026-05-14T19:15:51.6021262Z ============================= test session starts ==============================
+2026-05-14T19:15:51.6022610Z platform linux -- Python 3.12.13, pytest-9.0.3, pluggy-1.6.0 -- /opt/hostedtoolcache/Python/3.12.13/x64/bin/python
+2026-05-14T19:15:51.6023813Z cachedir: .pytest_cache
+2026-05-14T19:15:51.6024599Z rootdir: /home/runner/work/scaffold/scaffold
+2026-05-14T19:15:51.6025395Z configfile: pyproject.toml
+2026-05-14T19:15:51.6026095Z plugins: asyncio-1.3.0, anyio-4.13.0
+2026-05-14T19:15:51.6027362Z asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+2026-05-14T19:15:51.6417849Z collecting ... collected 2 items
+2026-05-14T19:15:51.6418424Z 
+2026-05-14T19:15:52.1502428Z scratch/test_post_deploy_brief.py::test_health_endpoint_ok PASSED        [ 50%]
+2026-05-14T19:15:53.7060489Z scratch/test_post_deploy_brief.py::test_brief_endpoint_returns_no_nulls FAILED [100%]
+2026-05-14T19:15:53.7061627Z 
+2026-05-14T19:15:53.7061974Z =================================== FAILURES ===================================
+2026-05-14T19:15:53.7062786Z _____________________ test_brief_endpoint_returns_no_nulls _____________________
+2026-05-14T19:15:53.7063339Z 
+2026-05-14T19:15:53.7063567Z     @pytest.mark.asyncio
+2026-05-14T19:15:53.7064153Z     async def test_brief_endpoint_returns_no_nulls() -> None:
+2026-05-14T19:15:53.7065136Z         """POST /api/v1/brief/projects/{project_id}/turns against live API must return complete response.
+2026-05-14T19:15:53.7066034Z     
+2026-05-14T19:15:53.7066618Z         Register a throw-away user, login, create a project, then submit a brief
+2026-05-14T19:15:53.7067497Z         turn and verify the response mapping has zero null values.
+2026-05-14T19:15:53.7068145Z         """
+2026-05-14T19:15:53.7068699Z         async with httpx.AsyncClient(base_url=URL, timeout=30) as client:
+2026-05-14T19:15:53.7069452Z             # --- Step 1: Register a test user ---
+2026-05-14T19:15:53.7070221Z             test_email = f"ci-smoke-{uuid.uuid4().hex[:8]}@scaffold-ci.example.com"
+2026-05-14T19:15:53.7071209Z             test_password = "SmokeTest!2026"
+2026-05-14T19:15:53.7071785Z             reg_resp = await client.post(
+2026-05-14T19:15:53.7072318Z                 "/api/v1/auth/register",
+2026-05-14T19:15:53.7073097Z                 json={"email": test_email, "password": test_password, "display_name": "CI Smoke"},
+2026-05-14T19:15:53.7073899Z             )
+2026-05-14T19:15:53.7074765Z             assert reg_resp.status_code in (200, 201), (
+2026-05-14T19:15:53.7075589Z                 f"Registration failed: {reg_resp.status_code} {reg_resp.text[:300]}"
+2026-05-14T19:15:53.7076307Z             )
+2026-05-14T19:15:53.7076691Z     
+2026-05-14T19:15:53.7077124Z             # --- Step 2: Login to get access token ---
+2026-05-14T19:15:53.7077727Z             login_resp = await client.post(
+2026-05-14T19:15:53.7078270Z                 "/api/v1/auth/login",
+2026-05-14T19:15:53.7078902Z                 json={"email": test_email, "password": test_password},
+2026-05-14T19:15:53.7079517Z             )
+2026-05-14T19:15:53.7079951Z >           assert login_resp.status_code == 200, (
+2026-05-14T19:15:53.7080681Z                 f"Login failed: {login_resp.status_code} {login_resp.text[:300]}"
+2026-05-14T19:15:53.7081664Z             )
+2026-05-14T19:15:53.7082189Z E           AssertionError: Login failed: 500 Internal Server Error
+2026-05-14T19:15:53.7082859Z E           assert 500 == 200
+2026-05-14T19:15:53.7083490Z E            +  where 500 = <Response [500 Internal Server Error]>.status_code
+2026-05-14T19:15:53.7084057Z 
+2026-05-14T19:15:53.7084369Z scratch/test_post_deploy_brief.py:53: AssertionError
+2026-05-14T19:15:53.7085091Z =========================== short test summary info ============================
+2026-05-14T19:15:53.7086360Z FAILED scratch/test_post_deploy_brief.py::test_brief_endpoint_returns_no_nulls - AssertionError: Login failed: 500 Internal Server Error
+2026-05-14T19:15:53.7087772Z assert 500 == 200
+2026-05-14T19:15:53.7088340Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+2026-05-14T19:15:53.7089118Z ========================= 1 failed, 1 passed in 2.08s ==========================
+2026-05-14T19:15:53.7407521Z ##[error]Process completed with exit code 1.
+2026-05-14T19:15:53.7514751Z Post job cleanup.
+2026-05-14T19:15:53.8501162Z [command]/usr/bin/git version
+2026-05-14T19:15:53.8543234Z git version 2.53.0
+2026-05-14T19:15:53.8602052Z Temporarily overriding HOME='/home/runner/work/_temp/404a7077-ee61-4ec8-9d17-f62f82cd40f6' before making global git config changes
+2026-05-14T19:15:53.8603702Z Adding repository directory to the temporary git global config as a safe directory
+2026-05-14T19:15:53.8608154Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/scaffold/scaffold
+2026-05-14T19:15:53.8662603Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-05-14T19:15:53.8696330Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-05-14T19:15:53.8962657Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-05-14T19:15:53.8979399Z http.https://github.com/.extraheader
+2026-05-14T19:15:53.8999407Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-05-14T19:15:53.9028326Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-05-14T19:15:53.9269421Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-05-14T19:15:53.9297250Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-05-14T19:15:53.9650375Z Cleaning up orphan processes
+2026-05-14T19:15:53.9994483Z ##[warning]Node.js 20 actions are deprecated. The following actions are running on Node.js 20 and may not work as expected: actions/checkout@v4, actions/setup-python@v5. Actions will be forced to run with Node.js 24 by default starting June 2nd, 2026. Node.js 20 will be removed from the runner on September 16th, 2026. Please check if updated versions of these actions are available that support Node.js 24. To opt into Node.js 24 now, set the FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true environment variable on the runner or in your workflow file. Once Node.js 24 becomes the default, you can temporarily opt out by setting ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION=true. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

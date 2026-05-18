@@ -1,0 +1,222 @@
+﻿Understood โ€” Iโ€ll inspect the repository artifacts for each claim and return a finding-by-finding verdict with exact file and line evidence.
+
+โ— Read AGENTS.md
+  โ”” 309 lines read
+
+โ— Search (glob)
+  โ” "**/*{ROADMAP,HANDOFF,DB_HANDOFF,REQUIREMENTS,Golden*,golden*,bim_core.py,mi
+  โ” gration*,*Brief*}*"
+  โ”” 13 files found
+
+โ— Search (grep)
+  โ” "47 defaults|defaults_applied|lod_level|LOD 100|LOD 200|BriefModeService|ori
+  โ” entation|land_area|occupants|R-023|R-046|Pending-Validation|Chat-only|Hybrid
+  โ” UX|Object-Oriented UX"
+  โ”” 9 lines found
+
+I found the key docs and code paths; next Iโ€ll extract precise line-level evidence for each finding from those specific files.
+
+โ— Search (glob)
+  โ” "**/*Golden*{test,Test}*.*"
+  โ”” No matches found
+
+โ— Search (grep)
+  โ” "47 defaults|Pending-Validation|Spec compilation|assumptions|Golden
+  โ” Test|BriefModeService|LOD 100|LOD 200" (.planning\ROADMAP.md)
+  โ”” 5 lines found
+
+โ— Search (glob)
+  โ” "**/*{003,010}*.py" in src\backend
+  โ”” No matches found
+
+โ— Search (grep)
+  โ” "47 defaults|S\.9|defaults|land_area_sqw|occupants|orientation|lod_level|R-0
+  โ” 23|R-046|Chat|form|Hybrid|Object-Oriented UX|LOD promotion|D\.5"
+  โ” (src\docs\SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md)
+  โ”” 44 lines found
+
+โ— Search (grep)
+  โ” "lod_level|defaults_applied|project_specs|BriefModeService|land_area_sqw|occ
+  โ” upants|orientation|LOD 100|LOD 200|47" (src\backend\app\models\bim_core.py,
+  โ” src\backend\tests\db)
+  โ”” 65 lines found
+
+โ— Search (grep)
+  โ” "D\.5|orientation|land_area_sqw|occupants|lod_level|R-023|R-046|Chat-only|fo
+  โ” rm|Canvas|Brief Mode|47 defaults"
+  โ” (src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md,
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF.md,
+  โ” src\docs\reference\SCAFFOLD_HANDOFF.md, src\docs\GSD_ROADMAP_BIM_NATIVE.md,
+  โ” .planning\REQUIREMENTS.md)
+  โ”” 150 lines found
+
+โ— Search (glob)
+  โ” "**/*phase*11*.*"
+  โ”” 2 files found
+
+โ— Search (glob)
+  โ” "**/migrations/**/*.py" in src\backend
+  โ”” No matches found
+
+โ— Search (glob)
+  โ” "**/*{golden,Golden}*.py" in src\backend
+  โ”” No matches found
+
+โ— Search (grep)
+  โ” "class BriefModeService|BriefModeService|defaults_applied|DEFAULTS|ASSUMPTIO
+  โ” NS|47|missing fields|required
+  โ” fields|land_area_sqw|occupants|orientation|floors|bedrooms|lod_level"
+  โ” (src\backend)
+  โ”” 8 lines found
+
+โ— Read copilot-tool-output-1778445635867-8ob97n.txt
+  โ” ~\AppData\Local\Temp\copilot-tool-output-1778445635867-8ob97n.txt
+  โ”” 1 line read
+
+โ— Read copilot-tool-output-1778445635867-8ob97n.txt
+  โ” ~\AppData\Local\Temp\copilot-tool-output-1778445635867-8ob97n.txt
+  โ”” L1:220 (162 lines read)
+
+โ— Search (glob)
+  โ” ".planning/phases/**/*"
+  โ”” 4 files found
+
+โ— Search (glob)
+  โ” "**/*brief*mode*.*"
+  โ”” 19 files found
+
+โ— Search (glob)
+  โ” "**/*brief*.*" in src
+  โ”” 2 files found
+
+โ— Search (glob)
+  โ” "**/*migration*.py" in src\backend
+  โ”” 1 file found
+
+โ— Read bim_core.py
+  โ” src\backend\app\models\bim_core.py
+  โ”” L140:260 (120 lines read)
+
+โ— Search (glob)
+  โ” "**/alembic/**/versions/*.py"
+  โ”” No matches found
+
+โ— Search (grep)
+  โ” "project_specs|lod_level|defaults_applied|assumptions|missing_inputs|CREATE
+  โ” TABLE|op.create_table" (src\backend\tests\db\test_wave_0_migration.py)
+  โ”” 5 lines found
+
+โ— Search (glob)
+  โ” "**/migrations/**/*.{py,sql}"
+  โ”” 11 files found
+
+โ— Read 003_bim_core_chat.py
+  โ” src\database\migrations\versions\003_bim_core_chat.py
+  โ”” 1 line read
+
+โ— Read OWNER_DECISIONS.md
+  โ” .planning\phases\11-brief-mode\OWNER_DECISIONS.md
+  โ”” 183 lines read
+
+โ— Read 010_model_runtime.py
+  โ” src\database\migrations\versions\010_model_runtime.py
+  โ”” 166 lines read
+
+โ— Search (grep)
+  โ” "defaults_applied|lod_level|Golden Test|golden
+  โ” test|Hybrid|Chat-only|Object-Oriented UX|form-based|47
+  โ” defaults|land_area_sqw|occupants|orientation|floors|bedrooms" (.planning)
+  โ”” 63 lines found
+
+โ— Read SCAFFOLD_BIM_NATIVE_HANDOFF.md
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF.md
+  โ”” L380:460 (81 lines read)
+
+โ— Read REQUIREMENTS.md
+  โ” .planning\REQUIREMENTS.md
+  โ”” L35:105 (71 lines read)
+
+โ— Read SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md
+  โ”” L790:845 (55 lines read)
+
+โ— Search (grep)
+  โ” "defaults_applied\s*==\s*47|defaults_applied|lod_level\s*==\s*200|assert
+  โ” model\['lod_level'\]|Golden Test|golden test"
+  โ”” 47 lines found
+
+โ— Read 003_bim_core_chat.py
+  โ” src\database\migrations\versions\003_bim_core_chat.py
+  โ”” L1:260 (260 lines read)
+
+โ— Read GSD_ROADMAP_BIM_NATIVE.md
+  โ” src\docs\GSD_ROADMAP_BIM_NATIVE.md
+  โ”” L214:226 (13 lines read)
+
+โ— Read SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md
+  โ”” L1230:1246 (16 lines read)
+
+โ— Read SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md
+  โ”” L80:105 (26 lines read)
+
+โ— Search (grep)
+  โ” "all 47|47 defaults|emit|null|deterministic|status=default|assumptions with
+  โ” status=default|defaults_applied"
+  โ” (src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md,
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md,
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md, .planning\ROADMAP.md)
+  โ”” 42 lines found
+
+โ— Read SCAFFOLD_BIM_NATIVE_HANDOFF.md
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF.md
+  โ”” L800:815 (16 lines read)
+
+โ— Read SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md
+  โ”” L600:640 (41 lines read)
+
+โ— Read SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md
+  โ”” L396:414 (19 lines read)
+
+โ— Read SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md
+  โ”” L1396:1410 (15 lines read)
+
+โ— Read SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md
+  โ” src\docs\SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md
+  โ”” L620:645 (25 lines read)
+
+Validated against repo artifacts: **5 findings are CONFIRMED, 1 is INCORRECT (partially unsupported).**
+
+1. **FINDING 1 โ€” CONFIRMED**  
+   Evidence: `src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF.md:415-440` shows only ~15 explicit `DEFAULT_VALUES` then `# 47 total defaults...`; `src\docs\GSD_ROADMAP_BIM_NATIVE.md:221-222` marks exact 47 list as `#Pending-Validation`; `src\docs\SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md:91` claims โ€47 defaults listed with valuesโ€ (S9); `.planning\phases\11-brief-mode\OWNER_DECISIONS.md:22-24` states only 15โ€“17 documented and S9 overstated.
+
+2. **FINDING 2 โ€” CONFIRMED**  
+   Evidence: `src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF.md:409-413` requires asked fields `land_area_sqw`, `occupants`, `orientation`; same section shows NLP extraction includes core fields including `floors`, `bedrooms` (`:445-447`). `src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md:814-817` (D.5) requires land area + occupants + orientation + 47 defaults for LOD 100โ’200.
+
+3. **FINDING 3 โ€” CONFIRMED**  
+   Evidence: `.planning\REQUIREMENTS.md:44` (R-023) requires LOD column on `project_specs`; `src\backend\app\models\bim_core.py:167-195` `ProjectSpec` has no `lod_level`; `src\database\migrations\versions\003_bim_core_chat.py:118-139` creates `project_specs` without `lod_level`; `src\database\migrations\versions\010_model_runtime.py:26-39, 165-166` adds/drops `is_latest` only, no `lod_level`; Golden test references it at `src\docs\SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md:1240`.
+
+4. **FINDING 4 โ€” CONFIRMED**  
+   Evidence: Research proposal itself is documented as hybrid in `.planning\phases\11-brief-mode\OWNER_DECISIONS.md:87` (โ€Hybrid UX...Form confirmationโ€). This conflicts with contract evidence: `.planning\REQUIREMENTS.md:92` R-046 โ€Object-Oriented UX (not form-based)โ€; `src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md:407` says user neednโ€t learn forms; `src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md:604-640` Flow 1 is chatโ’extractโ’compileโ’preview/questions; `src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF.md:806-810` chat flow with immediate defaults/preview and then Canvas CTA.
+
+5. **FINDING 5 โ€” CONFIRMED**  
+   Evidence: Golden test asserts both at `src\docs\SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md:1240-1241` (`lod_level == 200`, `defaults_applied == 47`). Current repo state makes this unsatisfiable: no `lod_level` column in model/migrations (evidence in Finding 3) and no complete 47-default canonical list (Finding 1 evidence).
+
+6. **FINDING 6 โ€” INCORRECT (partially unsupported)**  
+   Evidence: First half is true (`src\docs\SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md:814-817` requires land area + occupants + orientation + 47 defaults for LOD promotion).  
+   But the specific rule โ€**must emit all 47 even if null**โ€ is **not explicitly stated** in source-of-truth docs; instead DB design around defaults tracking is still open in places (e.g., `src\docs\SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md:448` decision pending on assumption-field tracking). The deterministic requirement is present (`src\docs\SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md:1241` exact count assertion), but โ€emit null entriesโ€ is an inferred implementation choice, not a documented mandate.
+
+gh : 
+At line:21 char:15
++ "@; $result = gh copilot -- -p $promptSummary 2>&1; $result | Out-Fil ...
++               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Changes   +0 -0
+Requests  1 Premium (1m 39s)
+Tokens    โ‘ 574.1k โ€ข โ“ 6.0k โ€ข 503.9k (cached) โ€ข 2.6k (reasoning)

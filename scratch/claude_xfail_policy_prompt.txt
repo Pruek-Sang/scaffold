@@ -1,0 +1,80 @@
+SYSTEM CONTEXT — SCAFFOLD BIM Platform
+
+You are advising on a real project. Here is the full picture before your recommendation.
+
+PROJECT: SCAFFOLD — BIM-native Thai residential platform (≤3 floors)
+STACK: Python FastAPI backend + Neon PostgreSQL + Cloud Run + GitHub Actions CI
+REPO: https://github.com/Pruek-Sang/scaffold
+
+PHASE STATUS:
+- Phase 0: DB foundation — DONE (Neon, 43 tables)
+- Phase 1-6: Catalog, BIM Core, Discipline Runtime, Run/Results, Drawing — DONE
+- Phase 7: Auth/Session/Rate-Limit — DONE, deployed to Cloud Run
+- Phase 8 Wave 1-3: Error codes, Filter/Sort, OpenAPI — DONE, deployed
+- Phase 8 Wave 4: Integration tests — PENDING (not written yet)
+- Phase 8 Wave 5: Harden (N+1 audit, CI drift) — PENDING
+- Phase 8B: Model Runtime (spec versioning, assumptions, events) — PENDING
+- Phase 10+: Frontend (React/TS) — NOT STARTED
+- Phase 12+: RAG/AI — NOT STARTED
+
+DATABASE:
+- Neon PostgreSQL (production) — 43 tables, 8 migrations applied
+- 3 roles (Project Owner, Design Engineer, Contractor)
+- 4,466 catalog entries (electrical=434, architectural=3,756, civil=203, sanitary=73)
+- 16 validation rules
+- All seeded and verified
+
+CI ARCHITECTURE (new — just completed):
+- ci-cd.yml split: backend-test-gate + frontend-test-gate (independent)
+- backend-test-gate: ruff → mypy → alembic upgrade head → seed roles → seed catalog → pytest
+- frontend-test-gate: no-op placeholder (Phase 10+)
+- All steps use ZERO mocks — real PostgreSQL 16-alpine service container, real migrations, real seed scripts
+- Trivy: exit-code 1 (blocking on HIGH/CRITICAL)
+
+CURRENT CI RESULTS:
+- ruff: PASS
+- mypy: PASS (64 errors fixed → 0 after 5 rounds)
+- alembic: PASS (8 migrations upgrade head on ephemeral PG)
+- seed roles: PASS (3 roles)
+- seed catalog: PASS (4,462 items)
+- frontend: SKIPPED (no-op)
+- pytest: 276 passed, 40 failed, 46 errors
+
+THE 86 NON-PASSING TESTS BREAKDOWN:
+- 40 FAILED: tests ran, assertions failed (real bugs)
+- 46 ERRORS: test machinery broke (fixture raised, import failed, conftest blew up)
+
+ROOT CAUSE CLUSTERS (estimated):
+1. asyncpg "another operation in progress" ~15 tests — connection pool race in conftest fixtures
+2. updated_at trigger tests ~3 — PG-alpine trigger behavior difference from production PG
+3. auth test assumptions ~5 — tests expect specific DB state that ephemeral PG doesn't have
+4. SQL syntax errors ~3 — test query bugs
+5. Import errors (email-validator missing) ~0 (fixed — was 89, now 0)
+6. Other pre-existing ~14
+
+WHAT WE'VE ALREADY DONE TODAY (this session):
+1. Plan B: fixed price catalog electrical classification (4→434 items)
+2. Phase 8 Wave 1-3: error codes + filter/sort + OpenAPI freeze
+3. CI split: monolithic test-gate → backend-test-gate + frontend-test-gate
+4. 5 rounds of lint fixes (24 F401 errors)
+5. 5 rounds of mypy fixes (64 → 0 errors)
+6. YAML emoji fix (broke CI parser)
+7. Added email-validator to requirements.txt
+8. Gemini Reader audit CI workflow files
+9. GPT CLI analysis of CI strategy
+10. Claude CLI review of CI remediation plan
+11. GPT CLI verdict: CI architecture PASS, test quality gate FAIL
+12. Claude CLI recommendation: Option C — triage → fix → xfail residual
+
+THE DECISION WE NEED FROM YOU:
+
+We want to xfail the pre-existing test failures to get CI GREEN. But we need clear criteria for WHEN to close those xfail. Specifically:
+
+Q1: What conditions must be met before we can remove each xfail marker?
+Q2: Should we wait for frontend (Phase 10+) before closing xfail on backend tests? Or are they independent?
+Q3: Should we wait for Phase 8B (Model Runtime) before closing xfail? Or are they independent?
+Q4: What is the MINIMUM set of things that must be GREEN before we consider the backend/database layer "closed"?
+Q5: Should the ratchet (xfail budget) be per-phase or global?
+Q6: What should the xfail→close workflow look like? (ticket creation → fix → PR → remove marker → verify CI still green)
+
+Give us a clear, actionable policy for xfail lifecycle management that fits our phase roadmap.

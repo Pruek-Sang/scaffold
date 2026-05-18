@@ -1,0 +1,20 @@
+## REMAINING CI DEBT — 4 Failures
+
+test-backend: 379 PASSED (green!). But 4 CI Required jobs still fail:
+
+### 1. actionlint (SC2193 at ci-cd.yml:226)
+We already fixed SC2193 at line 170 with shellcheck disable, and fixed ci-gate with env-var pattern. But new warnings at line 226 — still in ci-cd.yml. The safety guard section at the build-push job has bracket comparisons like [ "vars.X" = "value" ].
+
+### 2. lint-backend (ruff exits non-zero)
+Removed duplicate ruff==0.8.0 install from workflow. Only installs via requirements.txt which has ruff>=0.8.0. Locally `ruff check app/` passes (0 errors). In CI it fails. Version mismatch between local and CI?
+
+### 3. check-migrations (alembic downgrade)
+Runs alembic upgrade head → downgrade base → re-upgrade head. Downgrade fails because some migrations have empty downgrade() or use pass.
+
+### 4. build-verify (Docker build or Trivy)
+Trivy step has continue-on-error:true. Docker build may be failing too. No clear error log.
+
+### QUESTIONS
+For each: root cause, why it's still failing after initial fixes, and PERMANENT sustainable fix.
+Why does ruff pass locally but fail in CI? Is the versions truly aligned now?
+Is actionlint finding the SAME line or a NEW line? How to permanently eliminate SC2193 from this repo?

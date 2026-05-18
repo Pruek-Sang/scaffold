@@ -1,0 +1,1701 @@
+﻿2026-05-11T18:03:50.9625324Z Current runner version: '2.334.0'
+2026-05-11T18:03:50.9654217Z ##[group]Runner Image Provisioner
+2026-05-11T18:03:50.9655132Z Hosted Compute Agent
+2026-05-11T18:03:50.9655771Z Version: 20260213.493
+2026-05-11T18:03:50.9656418Z Commit: 5c115507f6dd24b8de37d8bbe0bb4509d0cc0fa3
+2026-05-11T18:03:50.9657342Z Build Date: 2026-02-13T00:28:41Z
+2026-05-11T18:03:50.9658137Z Worker ID: {b2fa861b-d103-489b-aad4-5df6c14477cb}
+2026-05-11T18:03:50.9658902Z Azure Region: westus
+2026-05-11T18:03:50.9659605Z ##[endgroup]
+2026-05-11T18:03:50.9661835Z ##[group]Operating System
+2026-05-11T18:03:50.9662582Z Ubuntu
+2026-05-11T18:03:50.9663070Z 24.04.4
+2026-05-11T18:03:50.9663707Z LTS
+2026-05-11T18:03:50.9664191Z ##[endgroup]
+2026-05-11T18:03:50.9664746Z ##[group]Runner Image
+2026-05-11T18:03:50.9665484Z Image: ubuntu-24.04
+2026-05-11T18:03:50.9666045Z Version: 20260413.86.1
+2026-05-11T18:03:50.9667538Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20260413.86/images/ubuntu/Ubuntu2404-Readme.md
+2026-05-11T18:03:50.9669313Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20260413.86
+2026-05-11T18:03:50.9670662Z ##[endgroup]
+2026-05-11T18:03:50.9672307Z ##[group]GITHUB_TOKEN Permissions
+2026-05-11T18:03:50.9674841Z Actions: read
+2026-05-11T18:03:50.9675548Z Contents: read
+2026-05-11T18:03:50.9676193Z Metadata: read
+2026-05-11T18:03:50.9676761Z PullRequests: read
+2026-05-11T18:03:50.9677354Z SecurityEvents: write
+2026-05-11T18:03:50.9677989Z ##[endgroup]
+2026-05-11T18:03:50.9680719Z Secret source: Actions
+2026-05-11T18:03:50.9681507Z Prepare workflow directory
+2026-05-11T18:03:51.2842581Z Prepare all required actions
+2026-05-11T18:03:51.2887797Z Getting action download info
+2026-05-11T18:03:51.7346634Z Download action repository 'actions/checkout@v4' (SHA:34e114876b0b11c390a56381ad16ebd13914f8d5)
+2026-05-11T18:03:53.6451674Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-05-11T18:03:56.6889240Z Complete job name: integration
+2026-05-11T18:03:56.7224401Z ##[group]Checking docker version
+2026-05-11T18:03:56.7234386Z ##[command]/usr/bin/docker version --format '{{.Server.APIVersion}}'
+2026-05-11T18:03:56.9164198Z '1.48'
+2026-05-11T18:03:56.9177024Z Docker daemon API version: '1.48'
+2026-05-11T18:03:56.9177419Z ##[command]/usr/bin/docker version --format '{{.Client.APIVersion}}'
+2026-05-11T18:03:56.9341615Z '1.48'
+2026-05-11T18:03:56.9351656Z Docker client API version: '1.48'
+2026-05-11T18:03:56.9355263Z ##[endgroup]
+2026-05-11T18:03:56.9357000Z ##[group]Clean up resources from previous jobs
+2026-05-11T18:03:56.9361059Z ##[command]/usr/bin/docker ps --all --quiet --no-trunc --filter "label=9275c1"
+2026-05-11T18:03:56.9524245Z ##[command]/usr/bin/docker network prune --force --filter "label=9275c1"
+2026-05-11T18:03:56.9637384Z ##[endgroup]
+2026-05-11T18:03:56.9637676Z ##[group]Create local container network
+2026-05-11T18:03:56.9645478Z ##[command]/usr/bin/docker network create --label 9275c1 github_network_7e3db2af3e134f26872e6cb99668bfbc
+2026-05-11T18:03:57.8050738Z c80209ccf24bd49c2e8eb55e36357c5b56acbb501e27011bac628803b4f319f4
+2026-05-11T18:03:57.8061402Z ##[endgroup]
+2026-05-11T18:03:57.8081171Z ##[group]Starting postgres service container
+2026-05-11T18:03:57.8097547Z ##[command]/usr/bin/docker pull pgvector/pgvector:pg16
+2026-05-11T18:03:59.1063216Z pg16: Pulling from pgvector/pgvector
+2026-05-11T18:03:59.3793097Z 84a2afebaf4d: Pulling fs layer
+2026-05-11T18:03:59.3838486Z ed0e000a8fd4: Pulling fs layer
+2026-05-11T18:03:59.3839818Z de1f62cfa678: Pulling fs layer
+2026-05-11T18:03:59.3860446Z 7b7e3b130d1d: Pulling fs layer
+2026-05-11T18:03:59.3861142Z 442906e7dc4a: Pulling fs layer
+2026-05-11T18:03:59.3861621Z 995d61980f0c: Pulling fs layer
+2026-05-11T18:03:59.3862114Z cf9c30bf9650: Pulling fs layer
+2026-05-11T18:03:59.3862610Z 63715795656b: Pulling fs layer
+2026-05-11T18:03:59.3862883Z 4d3a5f84c681: Pulling fs layer
+2026-05-11T18:03:59.3863314Z ed3a3e9d9431: Pulling fs layer
+2026-05-11T18:03:59.3863622Z b5671f4fb259: Pulling fs layer
+2026-05-11T18:03:59.3864383Z dffc6c281883: Pulling fs layer
+2026-05-11T18:03:59.3864797Z 70c8aaf9de13: Pulling fs layer
+2026-05-11T18:03:59.3865067Z 5532acd798e6: Pulling fs layer
+2026-05-11T18:03:59.3865337Z 8c20357c6451: Pulling fs layer
+2026-05-11T18:03:59.3865730Z 1a00de3f240e: Pulling fs layer
+2026-05-11T18:03:59.3865980Z 4d3a5f84c681: Waiting
+2026-05-11T18:03:59.3866192Z ed3a3e9d9431: Waiting
+2026-05-11T18:03:59.3866554Z b5671f4fb259: Waiting
+2026-05-11T18:03:59.3866767Z dffc6c281883: Waiting
+2026-05-11T18:03:59.3866990Z 70c8aaf9de13: Waiting
+2026-05-11T18:03:59.3867360Z 5532acd798e6: Waiting
+2026-05-11T18:03:59.3867579Z 8c20357c6451: Waiting
+2026-05-11T18:03:59.3867909Z 1a00de3f240e: Waiting
+2026-05-11T18:03:59.3868122Z 7b7e3b130d1d: Waiting
+2026-05-11T18:03:59.3868355Z 442906e7dc4a: Waiting
+2026-05-11T18:03:59.3868680Z 995d61980f0c: Waiting
+2026-05-11T18:03:59.3868913Z cf9c30bf9650: Waiting
+2026-05-11T18:03:59.3869134Z 63715795656b: Waiting
+2026-05-11T18:03:59.6303588Z ed0e000a8fd4: Verifying Checksum
+2026-05-11T18:03:59.6313891Z ed0e000a8fd4: Download complete
+2026-05-11T18:03:59.6403686Z de1f62cfa678: Verifying Checksum
+2026-05-11T18:03:59.6404519Z de1f62cfa678: Download complete
+2026-05-11T18:03:59.7058917Z 84a2afebaf4d: Verifying Checksum
+2026-05-11T18:03:59.7082605Z 84a2afebaf4d: Download complete
+2026-05-11T18:03:59.8785887Z 7b7e3b130d1d: Verifying Checksum
+2026-05-11T18:03:59.8786383Z 7b7e3b130d1d: Download complete
+2026-05-11T18:03:59.9425888Z 442906e7dc4a: Verifying Checksum
+2026-05-11T18:03:59.9426716Z 442906e7dc4a: Download complete
+2026-05-11T18:03:59.9533104Z 995d61980f0c: Verifying Checksum
+2026-05-11T18:03:59.9534262Z 995d61980f0c: Download complete
+2026-05-11T18:04:00.1207580Z cf9c30bf9650: Verifying Checksum
+2026-05-11T18:04:00.1207975Z cf9c30bf9650: Download complete
+2026-05-11T18:04:00.4101725Z 63715795656b: Verifying Checksum
+2026-05-11T18:04:00.4105849Z 63715795656b: Download complete
+2026-05-11T18:04:00.4159526Z ed3a3e9d9431: Verifying Checksum
+2026-05-11T18:04:00.4161141Z ed3a3e9d9431: Download complete
+2026-05-11T18:04:00.6569940Z dffc6c281883: Verifying Checksum
+2026-05-11T18:04:00.6575522Z dffc6c281883: Download complete
+2026-05-11T18:04:00.6631764Z b5671f4fb259: Verifying Checksum
+2026-05-11T18:04:00.6632351Z b5671f4fb259: Download complete
+2026-05-11T18:04:00.8414920Z 4d3a5f84c681: Verifying Checksum
+2026-05-11T18:04:00.8416030Z 4d3a5f84c681: Download complete
+2026-05-11T18:04:00.8988484Z 70c8aaf9de13: Verifying Checksum
+2026-05-11T18:04:00.8989264Z 70c8aaf9de13: Download complete
+2026-05-11T18:04:00.9106339Z 5532acd798e6: Verifying Checksum
+2026-05-11T18:04:00.9107049Z 5532acd798e6: Download complete
+2026-05-11T18:04:01.0941024Z 8c20357c6451: Verifying Checksum
+2026-05-11T18:04:01.0942469Z 8c20357c6451: Download complete
+2026-05-11T18:04:01.1584424Z 1a00de3f240e: Verifying Checksum
+2026-05-11T18:04:01.1584688Z 1a00de3f240e: Download complete
+2026-05-11T18:04:02.6680195Z 84a2afebaf4d: Pull complete
+2026-05-11T18:04:15.3284129Z ed0e000a8fd4: Pull complete
+2026-05-11T18:04:15.7240977Z de1f62cfa678: Pull complete
+2026-05-11T18:04:15.8371820Z 7b7e3b130d1d: Pull complete
+2026-05-11T18:04:16.5935649Z 442906e7dc4a: Pull complete
+2026-05-11T18:04:16.7610167Z 995d61980f0c: Pull complete
+2026-05-11T18:04:16.7714308Z cf9c30bf9650: Pull complete
+2026-05-11T18:04:16.7849439Z 63715795656b: Pull complete
+2026-05-11T18:04:24.7949556Z 4d3a5f84c681: Pull complete
+2026-05-11T18:04:24.8250739Z ed3a3e9d9431: Pull complete
+2026-05-11T18:04:24.8374261Z b5671f4fb259: Pull complete
+2026-05-11T18:04:24.8575784Z dffc6c281883: Pull complete
+2026-05-11T18:04:24.8855596Z 70c8aaf9de13: Pull complete
+2026-05-11T18:04:24.9062342Z 5532acd798e6: Pull complete
+2026-05-11T18:04:25.2523494Z 8c20357c6451: Pull complete
+2026-05-11T18:04:25.3730157Z 1a00de3f240e: Pull complete
+2026-05-11T18:04:25.3855078Z Digest: sha256:7d400e340efb42f4d8c9c12c6427adb253f726881a9985d2a471bf0eed824dff
+2026-05-11T18:04:25.3867622Z Status: Downloaded newer image for pgvector/pgvector:pg16
+2026-05-11T18:04:25.3887035Z docker.io/pgvector/pgvector:pg16
+2026-05-11T18:04:25.3939549Z ##[command]/usr/bin/docker create --name 0ea421cdf5234a1d8c9479b0b3841c29_pgvectorpgvectorpg16_66d1bc --label 9275c1 --network github_network_7e3db2af3e134f26872e6cb99668bfbc --network-alias postgres -p 5432:5432 --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10 -e "POSTGRES_USER=postgres" -e "POSTGRES_PASSWORD=postgres" -e "POSTGRES_DB=scaffold_ci" -e GITHUB_ACTIONS=true -e CI=true pgvector/pgvector:pg16
+2026-05-11T18:04:25.4336651Z a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:04:25.4358486Z ##[command]/usr/bin/docker start a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:04:25.7083796Z a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:04:25.7113547Z ##[command]/usr/bin/docker ps --all --filter id=a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4 --filter status=running --no-trunc --format "{{.ID}} {{.Status}}"
+2026-05-11T18:04:25.7230454Z a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4 Up Less than a second (health: starting)
+2026-05-11T18:04:25.7333712Z ##[command]/usr/bin/docker port a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:04:25.7480756Z 5432/tcp -> 0.0.0.0:5432
+2026-05-11T18:04:25.7481941Z 5432/tcp -> [::]:5432
+2026-05-11T18:04:25.7542389Z ##[endgroup]
+2026-05-11T18:04:25.7552302Z ##[group]Waiting for all services to be ready
+2026-05-11T18:04:25.7571541Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:04:25.7757831Z starting
+2026-05-11T18:04:25.7768469Z postgres service is starting, waiting 2 seconds before checking again.
+2026-05-11T18:04:27.7768663Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:04:27.7885767Z starting
+2026-05-11T18:04:27.7897955Z postgres service is starting, waiting 3 seconds before checking again.
+2026-05-11T18:04:31.6373491Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:04:31.6501396Z healthy
+2026-05-11T18:04:31.6515335Z postgres service is healthy.
+2026-05-11T18:04:31.6515945Z ##[endgroup]
+2026-05-11T18:04:31.6714283Z ##[group]Run actions/checkout@v4
+2026-05-11T18:04:31.6714645Z with:
+2026-05-11T18:04:31.6714813Z   repository: Pruek-Sang/scaffold
+2026-05-11T18:04:31.6715143Z   token: ***
+2026-05-11T18:04:31.6715301Z   ssh-strict: true
+2026-05-11T18:04:31.6715451Z   ssh-user: git
+2026-05-11T18:04:31.6715604Z   persist-credentials: true
+2026-05-11T18:04:31.6715776Z   clean: true
+2026-05-11T18:04:31.6715925Z   sparse-checkout-cone-mode: true
+2026-05-11T18:04:31.6716123Z   fetch-depth: 1
+2026-05-11T18:04:31.6716270Z   fetch-tags: false
+2026-05-11T18:04:31.6716438Z   show-progress: true
+2026-05-11T18:04:31.6716583Z   lfs: false
+2026-05-11T18:04:31.6716720Z   submodules: false
+2026-05-11T18:04:31.6716864Z   set-safe-directory: true
+2026-05-11T18:04:31.6717139Z env:
+2026-05-11T18:04:31.6717279Z   CI_DB_USER: postgres
+2026-05-11T18:04:31.6717431Z   CI_DB_PASSWORD: postgres
+2026-05-11T18:04:31.6717597Z   CI_DB_NAME: scaffold_ci
+2026-05-11T18:04:31.6717749Z   CI_DB_HOST: localhost
+2026-05-11T18:04:31.6717936Z   CI_DB_PORT: 5432
+2026-05-11T18:04:31.6718082Z ##[endgroup]
+2026-05-11T18:04:31.7715265Z Syncing repository: Pruek-Sang/scaffold
+2026-05-11T18:04:31.7716712Z ##[group]Getting Git version info
+2026-05-11T18:04:31.7717097Z Working directory is '/home/runner/work/scaffold/scaffold'
+2026-05-11T18:04:31.7717876Z [command]/usr/bin/git version
+2026-05-11T18:04:31.8037114Z git version 2.53.0
+2026-05-11T18:04:31.8058023Z ##[endgroup]
+2026-05-11T18:04:31.8071766Z Temporarily overriding HOME='/home/runner/work/_temp/c86caa62-0d78-461d-b1e7-5c51e8794013' before making global git config changes
+2026-05-11T18:04:31.8073211Z Adding repository directory to the temporary git global config as a safe directory
+2026-05-11T18:04:31.8078068Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/scaffold/scaffold
+2026-05-11T18:04:31.8109191Z Deleting the contents of '/home/runner/work/scaffold/scaffold'
+2026-05-11T18:04:31.8112446Z ##[group]Initializing the repository
+2026-05-11T18:04:31.8116362Z [command]/usr/bin/git init /home/runner/work/scaffold/scaffold
+2026-05-11T18:04:31.8192720Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-05-11T18:04:31.8195474Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-05-11T18:04:31.8200257Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-05-11T18:04:31.8201036Z hint: call:
+2026-05-11T18:04:31.8201438Z hint:
+2026-05-11T18:04:31.8201945Z hint: 	git config --global init.defaultBranch <name>
+2026-05-11T18:04:31.8202567Z hint:
+2026-05-11T18:04:31.8203087Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-05-11T18:04:31.8203903Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-05-11T18:04:31.8204792Z hint:
+2026-05-11T18:04:31.8205202Z hint: 	git branch -m <name>
+2026-05-11T18:04:31.8205639Z hint:
+2026-05-11T18:04:31.8206223Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-05-11T18:04:31.8207156Z Initialized empty Git repository in /home/runner/work/scaffold/scaffold/.git/
+2026-05-11T18:04:31.8208803Z [command]/usr/bin/git remote add origin https://github.com/Pruek-Sang/scaffold
+2026-05-11T18:04:31.8244874Z ##[endgroup]
+2026-05-11T18:04:31.8245578Z ##[group]Disabling automatic garbage collection
+2026-05-11T18:04:31.8248471Z [command]/usr/bin/git config --local gc.auto 0
+2026-05-11T18:04:31.8274967Z ##[endgroup]
+2026-05-11T18:04:31.8275615Z ##[group]Setting up auth
+2026-05-11T18:04:31.8281645Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-05-11T18:04:31.8309330Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-05-11T18:04:32.3099578Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-05-11T18:04:32.3114936Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-05-11T18:04:32.3314150Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-05-11T18:04:32.3341533Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-05-11T18:04:32.3540818Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-05-11T18:04:32.3570758Z ##[endgroup]
+2026-05-11T18:04:32.3571607Z ##[group]Fetching the repository
+2026-05-11T18:04:32.3577920Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +46d7754963f8a4eddc02b7dc953c2ca39b155966:refs/remotes/pull/2/merge
+2026-05-11T18:04:39.8555481Z From https://github.com/Pruek-Sang/scaffold
+2026-05-11T18:04:39.8558148Z  * [new ref]         46d7754963f8a4eddc02b7dc953c2ca39b155966 -> pull/2/merge
+2026-05-11T18:04:39.8641042Z ##[endgroup]
+2026-05-11T18:04:39.8649992Z ##[group]Determining the checkout info
+2026-05-11T18:04:39.8650736Z ##[endgroup]
+2026-05-11T18:04:39.8660807Z [command]/usr/bin/git sparse-checkout disable
+2026-05-11T18:04:39.8716595Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-05-11T18:04:39.8750862Z ##[group]Checking out the ref
+2026-05-11T18:04:39.8751459Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/2/merge
+2026-05-11T18:04:40.4886730Z Note: switching to 'refs/remotes/pull/2/merge'.
+2026-05-11T18:04:40.4889289Z 
+2026-05-11T18:04:40.4889988Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-05-11T18:04:40.4890822Z changes and commit them, and you can discard any commits you make in this
+2026-05-11T18:04:40.4891517Z state without impacting any branches by switching back to a branch.
+2026-05-11T18:04:40.4892006Z 
+2026-05-11T18:04:40.4892355Z If you want to create a new branch to retain commits you create, you may
+2026-05-11T18:04:40.4892997Z do so (now or later) by using -c with the switch command. Example:
+2026-05-11T18:04:40.4893444Z 
+2026-05-11T18:04:40.4893695Z   git switch -c <new-branch-name>
+2026-05-11T18:04:40.4894045Z 
+2026-05-11T18:04:40.4894268Z Or undo this operation with:
+2026-05-11T18:04:40.4894542Z 
+2026-05-11T18:04:40.4894749Z   git switch -
+2026-05-11T18:04:40.4895007Z 
+2026-05-11T18:04:40.4895362Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-05-11T18:04:40.4895881Z 
+2026-05-11T18:04:40.4896419Z HEAD is now at 46d7754 Merge db0e79a1bd5b35b5a30d2a90049d6a535306fd7b into 4b6e55a85a450f088b6c0c08e2fb97d84a887a8c
+2026-05-11T18:04:40.4898263Z ##[endgroup]
+2026-05-11T18:04:40.4939484Z [command]/usr/bin/git log -1 --format=%H
+2026-05-11T18:04:40.4960492Z 46d7754963f8a4eddc02b7dc953c2ca39b155966
+2026-05-11T18:04:40.5146419Z ##[group]Run actions/setup-python@v5
+2026-05-11T18:04:40.5146645Z with:
+2026-05-11T18:04:40.5146793Z   python-version: 3.12
+2026-05-11T18:04:40.5146959Z   cache: pip
+2026-05-11T18:04:40.5147144Z   cache-dependency-path: src/backend/requirements.txt
+2026-05-11T18:04:40.5147381Z   check-latest: false
+2026-05-11T18:04:40.5147627Z   token: ***
+2026-05-11T18:04:40.5147779Z   update-environment: true
+2026-05-11T18:04:40.5147962Z   allow-prereleases: false
+2026-05-11T18:04:40.5148121Z   freethreaded: false
+2026-05-11T18:04:40.5148270Z env:
+2026-05-11T18:04:40.5148400Z   CI_DB_USER: postgres
+2026-05-11T18:04:40.5148563Z   CI_DB_PASSWORD: postgres
+2026-05-11T18:04:40.5148733Z   CI_DB_NAME: scaffold_ci
+2026-05-11T18:04:40.5148894Z   CI_DB_HOST: localhost
+2026-05-11T18:04:40.5149048Z   CI_DB_PORT: 5432
+2026-05-11T18:04:40.5149189Z ##[endgroup]
+2026-05-11T18:04:40.6507815Z ##[group]Installed versions
+2026-05-11T18:04:40.6878454Z Successfully set up CPython (3.12.13)
+2026-05-11T18:04:40.6879334Z ##[endgroup]
+2026-05-11T18:04:40.7180297Z [command]/opt/hostedtoolcache/Python/3.12.13/x64/bin/pip cache dir
+2026-05-11T18:04:41.2780913Z /home/runner/.cache/pip
+2026-05-11T18:04:41.5571479Z Cache hit for: setup-python-Linux-x64-24.04-Ubuntu-python-3.12.13-pip-8f7896de2db63a12f3831ef3a4a07a9a9705507a81d1a155252a21c895aa4ba6
+2026-05-11T18:04:42.8383711Z Received 4194304 of 123720604 (3.4%), 4.0 MBs/sec
+2026-05-11T18:04:43.8412118Z Received 123720604 of 123720604 (100.0%), 58.9 MBs/sec
+2026-05-11T18:04:43.8413814Z Cache Size: ~118 MB (123720604 B)
+2026-05-11T18:04:43.8491806Z [command]/usr/bin/tar -xf /home/runner/work/_temp/d747403b-87c9-4bc7-bf40-fa3a2615a513/cache.tzst -P -C /home/runner/work/scaffold/scaffold --use-compress-program unzstd
+2026-05-11T18:04:44.0418573Z Cache restored successfully
+2026-05-11T18:04:44.0475092Z Cache restored from key: setup-python-Linux-x64-24.04-Ubuntu-python-3.12.13-pip-6ad8ebc9a4f489d3af878a000b2658655253e123b249ab2f84cb17766671b33b
+2026-05-11T18:04:44.0613016Z ##[group]Run pip install -r requirements.txt
+2026-05-11T18:04:44.0613344Z [36;1mpip install -r requirements.txt[0m
+2026-05-11T18:04:44.0636711Z shell: /usr/bin/bash -e {0}
+2026-05-11T18:04:44.0636910Z env:
+2026-05-11T18:04:44.0637066Z   CI_DB_USER: postgres
+2026-05-11T18:04:44.0637237Z   CI_DB_PASSWORD: postgres
+2026-05-11T18:04:44.0637410Z   CI_DB_NAME: scaffold_ci
+2026-05-11T18:04:44.0637573Z   CI_DB_HOST: localhost
+2026-05-11T18:04:44.0637728Z   CI_DB_PORT: 5432
+2026-05-11T18:04:44.0637942Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:04:44.0638309Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib/pkgconfig
+2026-05-11T18:04:44.0638831Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:04:44.0639114Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:04:44.0639392Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:04:44.0639967Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib
+2026-05-11T18:04:44.0640236Z ##[endgroup]
+2026-05-11T18:04:45.7430102Z Collecting fastapi<1.0.0,>=0.115.0 (from -r requirements.txt (line 6))
+2026-05-11T18:04:45.7442083Z   Using cached fastapi-0.136.1-py3-none-any.whl.metadata (28 kB)
+2026-05-11T18:04:45.7622163Z Collecting uvicorn<1.0.0,>=0.32.0 (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7))
+2026-05-11T18:04:45.7632611Z   Using cached uvicorn-0.46.0-py3-none-any.whl.metadata (6.7 kB)
+2026-05-11T18:04:45.8454594Z Collecting pydantic<3.0.0,>=2.10.0 (from -r requirements.txt (line 8))
+2026-05-11T18:04:45.8467727Z   Using cached pydantic-2.13.4-py3-none-any.whl.metadata (109 kB)
+2026-05-11T18:04:45.8588647Z Collecting pydantic-settings<3.0.0,>=2.7.0 (from -r requirements.txt (line 9))
+2026-05-11T18:04:45.8598650Z   Using cached pydantic_settings-2.14.1-py3-none-any.whl.metadata (3.4 kB)
+2026-05-11T18:04:45.8678785Z Collecting email-validator>=2.1.0 (from -r requirements.txt (line 10))
+2026-05-11T18:04:45.8688050Z   Using cached email_validator-2.3.0-py3-none-any.whl.metadata (26 kB)
+2026-05-11T18:04:46.0814750Z Collecting sqlalchemy<3.0.0,>=2.0.0 (from sqlalchemy[asyncio]<3.0.0,>=2.0.0->-r requirements.txt (line 13))
+2026-05-11T18:04:46.0827843Z   Using cached sqlalchemy-2.0.49-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (9.5 kB)
+2026-05-11T18:04:46.1121428Z Collecting asyncpg<1.0.0,>=0.30.0 (from -r requirements.txt (line 14))
+2026-05-11T18:04:46.1131690Z   Using cached asyncpg-0.31.0-cp312-cp312-manylinux_2_28_x86_64.whl.metadata (4.4 kB)
+2026-05-11T18:04:46.1473731Z Collecting alembic<2.0.0,>=1.14.0 (from -r requirements.txt (line 15))
+2026-05-11T18:04:46.1484651Z   Using cached alembic-1.18.4-py3-none-any.whl.metadata (7.2 kB)
+2026-05-11T18:04:46.1886214Z Collecting psycopg2-binary<3.0.0,>=2.9.9 (from -r requirements.txt (line 17))
+2026-05-11T18:04:46.1897440Z   Using cached psycopg2_binary-2.9.12-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (4.9 kB)
+2026-05-11T18:04:46.2054621Z Collecting redis<6.0.0,>=5.2.0 (from -r requirements.txt (line 20))
+2026-05-11T18:04:46.2064023Z   Using cached redis-5.3.1-py3-none-any.whl.metadata (9.2 kB)
+2026-05-11T18:04:46.3006849Z Collecting python-jose>=3.3.0 (from python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23))
+2026-05-11T18:04:46.3017953Z   Using cached python_jose-3.5.0-py2.py3-none-any.whl.metadata (5.5 kB)
+2026-05-11T18:04:46.3537295Z Collecting passlib>=1.7.4 (from passlib[bcrypt]>=1.7.4->-r requirements.txt (line 24))
+2026-05-11T18:04:46.3548085Z   Using cached passlib-1.7.4-py2.py3-none-any.whl.metadata (1.7 kB)
+2026-05-11T18:04:46.5265493Z Collecting argon2-cffi>=23.1.0 (from -r requirements.txt (line 26))
+2026-05-11T18:04:46.5277131Z   Using cached argon2_cffi-25.1.0-py3-none-any.whl.metadata (4.1 kB)
+2026-05-11T18:04:46.5358535Z Collecting python-multipart>=0.0.9 (from -r requirements.txt (line 27))
+2026-05-11T18:04:46.5368644Z   Using cached python_multipart-0.0.28-py3-none-any.whl.metadata (2.1 kB)
+2026-05-11T18:04:46.5434211Z Collecting pyotp<3.0.0,>=2.9.0 (from -r requirements.txt (line 30))
+2026-05-11T18:04:46.5443956Z   Using cached pyotp-2.9.0-py3-none-any.whl.metadata (9.8 kB)
+2026-05-11T18:04:46.6211263Z Collecting qrcode<8.0.0,>=7.4.2 (from qrcode[pil]<8.0.0,>=7.4.2->-r requirements.txt (line 31))
+2026-05-11T18:04:46.6221977Z   Using cached qrcode-7.4.2-py3-none-any.whl.metadata (17 kB)
+2026-05-11T18:04:46.6307557Z Collecting slowapi<1.0.0,>=0.1.9 (from -r requirements.txt (line 34))
+2026-05-11T18:04:46.6324260Z   Using cached slowapi-0.1.9-py3-none-any.whl.metadata (3.0 kB)
+2026-05-11T18:04:46.6435216Z Collecting httpx<1.0.0,>=0.28.0 (from -r requirements.txt (line 37))
+2026-05-11T18:04:46.6445175Z   Using cached httpx-0.28.1-py3-none-any.whl.metadata (7.1 kB)
+2026-05-11T18:04:46.6527173Z Collecting google-generativeai>=0.8.0 (from -r requirements.txt (line 40))
+2026-05-11T18:04:46.6537020Z   Using cached google_generativeai-0.8.6-py3-none-any.whl.metadata (3.9 kB)
+2026-05-11T18:04:46.6881141Z Collecting openai>=1.58.0 (from -r requirements.txt (line 41))
+2026-05-11T18:04:46.6891849Z   Using cached openai-2.36.0-py3-none-any.whl.metadata (31 kB)
+2026-05-11T18:04:46.7063284Z Collecting pythainlp>=5.0.0 (from -r requirements.txt (line 42))
+2026-05-11T18:04:46.7073548Z   Using cached pythainlp-5.3.4-py3-none-any.whl.metadata (23 kB)
+2026-05-11T18:04:46.7379267Z Collecting prometheus-fastapi-instrumentator>=7.0.0 (from -r requirements.txt (line 45))
+2026-05-11T18:04:46.7390534Z   Using cached prometheus_fastapi_instrumentator-7.1.0-py3-none-any.whl.metadata (13 kB)
+2026-05-11T18:04:46.7743756Z Collecting opentelemetry-api>=1.28.0 (from -r requirements.txt (line 46))
+2026-05-11T18:04:46.7754716Z   Using cached opentelemetry_api-1.41.1-py3-none-any.whl.metadata (1.5 kB)
+2026-05-11T18:04:46.7875517Z Collecting opentelemetry-sdk>=1.28.0 (from -r requirements.txt (line 47))
+2026-05-11T18:04:46.7885440Z   Using cached opentelemetry_sdk-1.41.1-py3-none-any.whl.metadata (1.7 kB)
+2026-05-11T18:04:46.7968845Z Collecting structlog>=24.4.0 (from -r requirements.txt (line 48))
+2026-05-11T18:04:46.7979328Z   Using cached structlog-25.5.0-py3-none-any.whl.metadata (9.5 kB)
+2026-05-11T18:04:46.8067518Z Collecting python-dotenv>=1.0.0 (from -r requirements.txt (line 51))
+2026-05-11T18:04:46.8077234Z   Using cached python_dotenv-1.2.2-py3-none-any.whl.metadata (27 kB)
+2026-05-11T18:04:46.8320669Z Collecting pyyaml>=6.0.0 (from -r requirements.txt (line 52))
+2026-05-11T18:04:46.8331523Z   Using cached pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.4 kB)
+2026-05-11T18:04:46.9325580Z Collecting tenacity>=9.0.0 (from -r requirements.txt (line 53))
+2026-05-11T18:04:46.9336611Z   Using cached tenacity-9.1.4-py3-none-any.whl.metadata (1.2 kB)
+2026-05-11T18:04:47.2343939Z Collecting openpyxl>=3.1.0 (from -r requirements.txt (line 54))
+2026-05-11T18:04:47.2786763Z   Downloading openpyxl-3.1.5-py2.py3-none-any.whl.metadata (2.5 kB)
+2026-05-11T18:04:47.6011950Z Collecting reportlab>=4.2.0 (from -r requirements.txt (line 55))
+2026-05-11T18:04:47.6042584Z   Downloading reportlab-4.5.0-py3-none-any.whl.metadata (1.7 kB)
+2026-05-11T18:04:47.7438484Z Collecting ezdxf>=1.3.0 (from -r requirements.txt (line 56))
+2026-05-11T18:04:47.7483419Z   Downloading ezdxf-1.4.3-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (9.9 kB)
+2026-05-11T18:04:47.9766834Z Collecting pytest<9.0.0,>=8.3.0 (from -r requirements.txt (line 59))
+2026-05-11T18:04:47.9776961Z   Using cached pytest-8.4.2-py3-none-any.whl.metadata (7.7 kB)
+2026-05-11T18:04:47.9915402Z Collecting pytest-asyncio>=0.24.0 (from -r requirements.txt (line 60))
+2026-05-11T18:04:47.9925234Z   Using cached pytest_asyncio-1.3.0-py3-none-any.whl.metadata (4.1 kB)
+2026-05-11T18:04:48.0010407Z Collecting pytest-cov>=6.0.0 (from -r requirements.txt (line 61))
+2026-05-11T18:04:48.0021956Z   Using cached pytest_cov-7.1.0-py3-none-any.whl.metadata (32 kB)
+2026-05-11T18:04:48.2661044Z Collecting ruff>=0.8.0 (from -r requirements.txt (line 63))
+2026-05-11T18:04:48.2673426Z   Using cached ruff-0.15.12-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (26 kB)
+2026-05-11T18:04:48.3629588Z Collecting mypy>=1.13.0 (from -r requirements.txt (line 64))
+2026-05-11T18:04:48.3641904Z   Using cached mypy-2.0.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.3 kB)
+2026-05-11T18:04:48.3804620Z Collecting starlette>=0.46.0 (from fastapi<1.0.0,>=0.115.0->-r requirements.txt (line 6))
+2026-05-11T18:04:48.3815057Z   Using cached starlette-1.0.0-py3-none-any.whl.metadata (6.3 kB)
+2026-05-11T18:04:48.3937911Z Collecting typing-extensions>=4.8.0 (from fastapi<1.0.0,>=0.115.0->-r requirements.txt (line 6))
+2026-05-11T18:04:48.3948896Z   Using cached typing_extensions-4.15.0-py3-none-any.whl.metadata (3.3 kB)
+2026-05-11T18:04:48.6492235Z Collecting typing-inspection>=0.4.2 (from fastapi<1.0.0,>=0.115.0->-r requirements.txt (line 6))
+2026-05-11T18:04:48.6503465Z   Using cached typing_inspection-0.4.2-py3-none-any.whl.metadata (2.6 kB)
+2026-05-11T18:04:48.6563254Z Collecting annotated-doc>=0.0.2 (from fastapi<1.0.0,>=0.115.0->-r requirements.txt (line 6))
+2026-05-11T18:04:48.6573252Z   Using cached annotated_doc-0.0.4-py3-none-any.whl.metadata (6.6 kB)
+2026-05-11T18:04:48.6683754Z Collecting click>=7.0 (from uvicorn<1.0.0,>=0.32.0->uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7))
+2026-05-11T18:04:48.6693685Z   Using cached click-8.3.3-py3-none-any.whl.metadata (2.6 kB)
+2026-05-11T18:04:48.6758781Z Collecting h11>=0.8 (from uvicorn<1.0.0,>=0.32.0->uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7))
+2026-05-11T18:04:48.6768513Z   Using cached h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+2026-05-11T18:04:48.6842630Z Collecting annotated-types>=0.6.0 (from pydantic<3.0.0,>=2.10.0->-r requirements.txt (line 8))
+2026-05-11T18:04:48.6852366Z   Using cached annotated_types-0.7.0-py3-none-any.whl.metadata (15 kB)
+2026-05-11T18:04:49.1947495Z Collecting pydantic-core==2.46.4 (from pydantic<3.0.0,>=2.10.0->-r requirements.txt (line 8))
+2026-05-11T18:04:49.1959804Z   Using cached pydantic_core-2.46.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (6.6 kB)
+2026-05-11T18:04:49.2876078Z Collecting greenlet>=1 (from sqlalchemy<3.0.0,>=2.0.0->sqlalchemy[asyncio]<3.0.0,>=2.0.0->-r requirements.txt (line 13))
+2026-05-11T18:04:49.2888553Z   Using cached greenlet-3.5.0-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl.metadata (3.7 kB)
+2026-05-11T18:04:49.3046756Z Collecting Mako (from alembic<2.0.0,>=1.14.0->-r requirements.txt (line 15))
+2026-05-11T18:04:49.3057799Z   Using cached mako-1.3.12-py3-none-any.whl.metadata (2.9 kB)
+2026-05-11T18:04:49.3165510Z Collecting PyJWT>=2.9.0 (from redis<6.0.0,>=5.2.0->-r requirements.txt (line 20))
+2026-05-11T18:04:49.3175254Z   Using cached pyjwt-2.12.1-py3-none-any.whl.metadata (4.1 kB)
+2026-05-11T18:04:49.3265133Z Collecting pypng (from qrcode<8.0.0,>=7.4.2->qrcode[pil]<8.0.0,>=7.4.2->-r requirements.txt (line 31))
+2026-05-11T18:04:49.3274718Z   Using cached pypng-0.20220715.0-py3-none-any.whl.metadata (13 kB)
+2026-05-11T18:04:49.3417726Z Collecting limits>=2.3 (from slowapi<1.0.0,>=0.1.9->-r requirements.txt (line 34))
+2026-05-11T18:04:49.3427510Z   Using cached limits-5.8.0-py3-none-any.whl.metadata (10 kB)
+2026-05-11T18:04:49.3555680Z Collecting anyio (from httpx<1.0.0,>=0.28.0->-r requirements.txt (line 37))
+2026-05-11T18:04:49.3565690Z   Using cached anyio-4.13.0-py3-none-any.whl.metadata (4.5 kB)
+2026-05-11T18:04:49.3720177Z Collecting certifi (from httpx<1.0.0,>=0.28.0->-r requirements.txt (line 37))
+2026-05-11T18:04:49.3731019Z   Using cached certifi-2026.4.22-py3-none-any.whl.metadata (2.5 kB)
+2026-05-11T18:04:49.3836619Z Collecting httpcore==1.* (from httpx<1.0.0,>=0.28.0->-r requirements.txt (line 37))
+2026-05-11T18:04:49.3846810Z   Using cached httpcore-1.0.9-py3-none-any.whl.metadata (21 kB)
+2026-05-11T18:04:49.3946244Z Collecting idna (from httpx<1.0.0,>=0.28.0->-r requirements.txt (line 37))
+2026-05-11T18:04:49.3957453Z   Using cached idna-3.14-py3-none-any.whl.metadata (8.0 kB)
+2026-05-11T18:04:49.4033606Z Collecting iniconfig>=1 (from pytest<9.0.0,>=8.3.0->-r requirements.txt (line 59))
+2026-05-11T18:04:49.4043724Z   Using cached iniconfig-2.3.0-py3-none-any.whl.metadata (2.5 kB)
+2026-05-11T18:04:49.4142839Z Collecting packaging>=20 (from pytest<9.0.0,>=8.3.0->-r requirements.txt (line 59))
+2026-05-11T18:04:49.4153289Z   Using cached packaging-26.2-py3-none-any.whl.metadata (3.5 kB)
+2026-05-11T18:04:49.4228846Z Collecting pluggy<2,>=1.5 (from pytest<9.0.0,>=8.3.0->-r requirements.txt (line 59))
+2026-05-11T18:04:49.4239272Z   Using cached pluggy-1.6.0-py3-none-any.whl.metadata (4.8 kB)
+2026-05-11T18:04:49.4373428Z Collecting pygments>=2.7.2 (from pytest<9.0.0,>=8.3.0->-r requirements.txt (line 59))
+2026-05-11T18:04:49.4388820Z   Using cached pygments-2.20.0-py3-none-any.whl.metadata (2.5 kB)
+2026-05-11T18:04:49.6430649Z Collecting pillow>=9.1.0 (from qrcode[pil]<8.0.0,>=7.4.2->-r requirements.txt (line 31))
+2026-05-11T18:04:49.6443148Z   Using cached pillow-12.2.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (8.8 kB)
+2026-05-11T18:04:49.7561929Z Collecting httptools>=0.6.3 (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7))
+2026-05-11T18:04:49.7574506Z   Using cached httptools-0.7.1-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (3.5 kB)
+2026-05-11T18:04:49.7837990Z Collecting uvloop>=0.15.1 (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7))
+2026-05-11T18:04:49.7850520Z   Using cached uvloop-0.22.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (4.9 kB)
+2026-05-11T18:04:49.8330727Z Collecting watchfiles>=0.20 (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7))
+2026-05-11T18:04:49.8342168Z   Using cached watchfiles-1.1.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (4.9 kB)
+2026-05-11T18:04:49.8909136Z Collecting websockets>=10.4 (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7))
+2026-05-11T18:04:49.8920500Z   Using cached websockets-16.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (6.8 kB)
+2026-05-11T18:04:49.9264723Z Collecting dnspython>=2.0.0 (from email-validator>=2.1.0->-r requirements.txt (line 10))
+2026-05-11T18:04:49.9274390Z   Using cached dnspython-2.8.0-py3-none-any.whl.metadata (5.7 kB)
+2026-05-11T18:04:49.9380331Z Collecting ecdsa!=0.15 (from python-jose>=3.3.0->python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23))
+2026-05-11T18:04:49.9389793Z   Using cached ecdsa-0.19.2-py2.py3-none-any.whl.metadata (29 kB)
+2026-05-11T18:04:49.9481333Z Collecting rsa!=4.1.1,!=4.4,<5.0,>=4.0 (from python-jose>=3.3.0->python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23))
+2026-05-11T18:04:49.9490422Z   Using cached rsa-4.9.1-py3-none-any.whl.metadata (5.6 kB)
+2026-05-11T18:04:49.9619425Z Collecting pyasn1>=0.5.0 (from python-jose>=3.3.0->python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23))
+2026-05-11T18:04:49.9628614Z   Using cached pyasn1-0.6.3-py3-none-any.whl.metadata (8.4 kB)
+2026-05-11T18:04:49.9731500Z Collecting argon2-cffi-bindings (from argon2-cffi>=23.1.0->-r requirements.txt (line 26))
+2026-05-11T18:04:49.9741275Z   Using cached argon2_cffi_bindings-25.1.0-cp39-abi3-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl.metadata (7.4 kB)
+2026-05-11T18:04:49.9849961Z Collecting google-ai-generativelanguage==0.6.15 (from google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:49.9859243Z   Using cached google_ai_generativelanguage-0.6.15-py3-none-any.whl.metadata (5.7 kB)
+2026-05-11T18:04:50.1254264Z Collecting google-api-core (from google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.1264846Z   Using cached google_api_core-2.30.3-py3-none-any.whl.metadata (3.1 kB)
+2026-05-11T18:04:50.1596431Z Collecting google-api-python-client (from google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.1608154Z   Using cached google_api_python_client-2.196.0-py3-none-any.whl.metadata (7.0 kB)
+2026-05-11T18:04:50.1810115Z Collecting google-auth>=2.15.0 (from google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.1819747Z   Using cached google_auth-2.52.0-py3-none-any.whl.metadata (5.5 kB)
+2026-05-11T18:04:50.2842430Z Collecting protobuf (from google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.2854145Z   Using cached protobuf-7.34.1-cp310-abi3-manylinux2014_x86_64.whl.metadata (595 bytes)
+2026-05-11T18:04:50.3122058Z Collecting tqdm (from google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.3132447Z   Using cached tqdm-4.67.3-py3-none-any.whl.metadata (57 kB)
+2026-05-11T18:04:50.3650370Z Collecting proto-plus<2.0.0dev,>=1.22.3 (from google-ai-generativelanguage==0.6.15->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.3659449Z   Using cached proto_plus-1.28.0-py3-none-any.whl.metadata (2.2 kB)
+2026-05-11T18:04:50.3763264Z Collecting protobuf (from google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.3774282Z   Using cached protobuf-5.29.6-cp38-abi3-manylinux2014_x86_64.whl.metadata (592 bytes)
+2026-05-11T18:04:50.3879056Z Collecting googleapis-common-protos<2.0.0,>=1.63.2 (from google-api-core->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.3888363Z   Using cached googleapis_common_protos-1.75.0-py3-none-any.whl.metadata (8.6 kB)
+2026-05-11T18:04:50.5216384Z Collecting requests<3.0.0,>=2.20.0 (from google-api-core->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.5227105Z   Using cached requests-2.33.1-py3-none-any.whl.metadata (4.8 kB)
+2026-05-11T18:04:50.9435701Z Collecting grpcio<2.0.0,>=1.33.2 (from google-api-core[grpc]!=2.0.*,!=2.1.*,!=2.10.*,!=2.2.*,!=2.3.*,!=2.4.*,!=2.5.*,!=2.6.*,!=2.7.*,!=2.8.*,!=2.9.*,<3.0.0dev,>=1.34.1->google-ai-generativelanguage==0.6.15->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.9447840Z   Using cached grpcio-1.80.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (3.8 kB)
+2026-05-11T18:04:50.9686152Z Collecting grpcio-status<2.0.0,>=1.33.2 (from google-api-core[grpc]!=2.0.*,!=2.1.*,!=2.10.*,!=2.2.*,!=2.3.*,!=2.4.*,!=2.5.*,!=2.6.*,!=2.7.*,!=2.8.*,!=2.9.*,<3.0.0dev,>=1.34.1->google-ai-generativelanguage==0.6.15->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.9696059Z   Using cached grpcio_status-1.80.0-py3-none-any.whl.metadata (1.3 kB)
+2026-05-11T18:04:50.9882109Z Collecting pyasn1-modules>=0.2.1 (from google-auth>=2.15.0->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:50.9920652Z   Using cached pyasn1_modules-0.4.2-py3-none-any.whl.metadata (3.5 kB)
+2026-05-11T18:04:51.1399370Z Collecting cryptography>=38.0.3 (from google-auth>=2.15.0->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:51.1411399Z   Using cached cryptography-48.0.0-cp311-abi3-manylinux_2_34_x86_64.whl.metadata (4.3 kB)
+2026-05-11T18:04:51.1550770Z INFO: pip is looking at multiple versions of grpcio-status to determine which version is compatible with other requirements. This could take a while.
+2026-05-11T18:04:51.1571068Z Collecting grpcio-status<2.0.0,>=1.33.2 (from google-api-core[grpc]!=2.0.*,!=2.1.*,!=2.10.*,!=2.2.*,!=2.3.*,!=2.4.*,!=2.5.*,!=2.6.*,!=2.7.*,!=2.8.*,!=2.9.*,<3.0.0dev,>=1.34.1->google-ai-generativelanguage==0.6.15->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:51.1572677Z   Using cached grpcio_status-1.78.0-py3-none-any.whl.metadata (1.3 kB)
+2026-05-11T18:04:51.1590237Z   Using cached grpcio_status-1.76.0-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:51.1630359Z   Using cached grpcio_status-1.75.1-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:51.1640254Z   Using cached grpcio_status-1.75.0-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:51.1666407Z   Using cached grpcio_status-1.74.0-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:51.1710511Z   Using cached grpcio_status-1.73.1-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:51.1766720Z   Using cached grpcio_status-1.73.0-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:51.1779308Z INFO: pip is still looking at multiple versions of grpcio-status to determine which version is compatible with other requirements. This could take a while.
+2026-05-11T18:04:51.1791347Z   Using cached grpcio_status-1.72.2-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:51.1812407Z   Using cached grpcio_status-1.72.1-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:51.1834012Z   Using cached grpcio_status-1.71.2-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:51.2591011Z Collecting charset_normalizer<4,>=2 (from requests<3.0.0,>=2.20.0->google-api-core->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:51.2610597Z   Using cached charset_normalizer-3.4.7-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (40 kB)
+2026-05-11T18:04:51.2777890Z Collecting urllib3<3,>=1.26 (from requests<3.0.0,>=2.20.0->google-api-core->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:51.2788146Z   Using cached urllib3-2.7.0-py3-none-any.whl.metadata (6.9 kB)
+2026-05-11T18:04:51.2918771Z Collecting distro<2,>=1.7.0 (from openai>=1.58.0->-r requirements.txt (line 41))
+2026-05-11T18:04:51.2928863Z   Using cached distro-1.9.0-py3-none-any.whl.metadata (6.8 kB)
+2026-05-11T18:04:51.3502399Z Collecting jiter<1,>=0.10.0 (from openai>=1.58.0->-r requirements.txt (line 41))
+2026-05-11T18:04:51.3514523Z   Using cached jiter-0.14.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (5.2 kB)
+2026-05-11T18:04:51.3608268Z Collecting sniffio (from openai>=1.58.0->-r requirements.txt (line 41))
+2026-05-11T18:04:51.3618069Z   Using cached sniffio-1.3.1-py3-none-any.whl.metadata (3.9 kB)
+2026-05-11T18:04:51.5046924Z Collecting prometheus-client<1.0.0,>=0.8.0 (from prometheus-fastapi-instrumentator>=7.0.0->-r requirements.txt (line 45))
+2026-05-11T18:04:51.5060921Z   Using cached prometheus_client-0.25.0-py3-none-any.whl.metadata (2.1 kB)
+2026-05-11T18:04:51.5097773Z Collecting starlette>=0.46.0 (from fastapi<1.0.0,>=0.115.0->-r requirements.txt (line 6))
+2026-05-11T18:04:51.5110062Z   Using cached starlette-0.52.1-py3-none-any.whl.metadata (6.3 kB)
+2026-05-11T18:04:51.5317955Z Collecting importlib-metadata<8.8.0,>=6.0 (from opentelemetry-api>=1.28.0->-r requirements.txt (line 46))
+2026-05-11T18:04:51.5329860Z   Using cached importlib_metadata-8.7.1-py3-none-any.whl.metadata (4.7 kB)
+2026-05-11T18:04:51.5450313Z Collecting zipp>=3.20 (from importlib-metadata<8.8.0,>=6.0->opentelemetry-api>=1.28.0->-r requirements.txt (line 46))
+2026-05-11T18:04:51.5461021Z   Using cached zipp-3.23.1-py3-none-any.whl.metadata (3.6 kB)
+2026-05-11T18:04:51.5579062Z Collecting opentelemetry-semantic-conventions==0.62b1 (from opentelemetry-sdk>=1.28.0->-r requirements.txt (line 47))
+2026-05-11T18:04:51.5590453Z   Using cached opentelemetry_semantic_conventions-0.62b1-py3-none-any.whl.metadata (2.5 kB)
+2026-05-11T18:04:51.5696777Z Collecting et-xmlfile (from openpyxl>=3.1.0->-r requirements.txt (line 54))
+2026-05-11T18:04:51.5727209Z   Downloading et_xmlfile-2.0.0-py3-none-any.whl.metadata (2.7 kB)
+2026-05-11T18:04:51.5943246Z Collecting pyparsing>=2.0.1 (from ezdxf>=1.3.0->-r requirements.txt (line 56))
+2026-05-11T18:04:51.5954590Z   Using cached pyparsing-3.3.2-py3-none-any.whl.metadata (5.8 kB)
+2026-05-11T18:04:51.7257448Z Collecting numpy (from ezdxf>=1.3.0->-r requirements.txt (line 56))
+2026-05-11T18:04:51.7288053Z   Downloading numpy-2.4.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (6.6 kB)
+2026-05-11T18:04:51.8793305Z Collecting fonttools (from ezdxf>=1.3.0->-r requirements.txt (line 56))
+2026-05-11T18:04:51.8827883Z   Downloading fonttools-4.62.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (117 kB)
+2026-05-11T18:04:52.1494835Z Collecting coverage>=7.10.6 (from coverage[toml]>=7.10.6->pytest-cov>=6.0.0->-r requirements.txt (line 61))
+2026-05-11T18:04:52.1507125Z   Using cached coverage-7.14.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (8.5 kB)
+2026-05-11T18:04:52.1742493Z Collecting mypy_extensions>=1.0.0 (from mypy>=1.13.0->-r requirements.txt (line 64))
+2026-05-11T18:04:52.1762065Z   Using cached mypy_extensions-1.1.0-py3-none-any.whl.metadata (1.1 kB)
+2026-05-11T18:04:52.1840345Z Collecting pathspec>=1.0.0 (from mypy>=1.13.0->-r requirements.txt (line 64))
+2026-05-11T18:04:52.1850167Z   Using cached pathspec-1.1.1-py3-none-any.whl.metadata (14 kB)
+2026-05-11T18:04:52.2613803Z Collecting librt>=0.10.0 (from mypy>=1.13.0->-r requirements.txt (line 64))
+2026-05-11T18:04:52.2626892Z   Using cached librt-0.11.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (1.3 kB)
+2026-05-11T18:04:52.2759072Z Collecting ast-serialize<1.0.0,>=0.3.0 (from mypy>=1.13.0->-r requirements.txt (line 64))
+2026-05-11T18:04:52.2769859Z   Using cached ast_serialize-0.3.0-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (1.3 kB)
+2026-05-11T18:04:52.6850627Z Collecting cffi>=2.0.0 (from cryptography>=38.0.3->google-auth>=2.15.0->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:52.6863228Z   Using cached cffi-2.0.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (2.6 kB)
+2026-05-11T18:04:52.6945003Z Collecting pycparser (from cffi>=2.0.0->cryptography>=38.0.3->google-auth>=2.15.0->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:52.6955139Z   Using cached pycparser-3.0-py3-none-any.whl.metadata (8.2 kB)
+2026-05-11T18:04:52.8155447Z Collecting six>=1.9.0 (from ecdsa!=0.15->python-jose>=3.3.0->python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23))
+2026-05-11T18:04:52.8166368Z   Using cached six-1.17.0-py2.py3-none-any.whl.metadata (1.7 kB)
+2026-05-11T18:04:52.8286670Z Collecting deprecated>=1.2 (from limits>=2.3->slowapi<1.0.0,>=0.1.9->-r requirements.txt (line 34))
+2026-05-11T18:04:52.8296549Z   Using cached deprecated-1.3.1-py2.py3-none-any.whl.metadata (5.9 kB)
+2026-05-11T18:04:52.9676667Z Collecting wrapt<3,>=1.10 (from deprecated>=1.2->limits>=2.3->slowapi<1.0.0,>=0.1.9->-r requirements.txt (line 34))
+2026-05-11T18:04:52.9688907Z   Using cached wrapt-2.1.2-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (7.4 kB)
+2026-05-11T18:04:52.9984581Z Collecting bcrypt>=3.1.0 (from passlib[bcrypt]>=1.7.4->-r requirements.txt (line 24))
+2026-05-11T18:04:52.9995441Z   Using cached bcrypt-5.0.0-cp39-abi3-manylinux_2_34_x86_64.whl.metadata (10 kB)
+2026-05-11T18:04:53.2676064Z Collecting httplib2<1.0.0,>=0.19.0 (from google-api-python-client->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:53.2687208Z   Using cached httplib2-0.31.2-py3-none-any.whl.metadata (2.2 kB)
+2026-05-11T18:04:53.2801473Z Collecting google-auth-httplib2<1.0.0,>=0.2.0 (from google-api-python-client->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:53.2811380Z   Using cached google_auth_httplib2-0.4.0-py3-none-any.whl.metadata (3.0 kB)
+2026-05-11T18:04:53.2875101Z Collecting uritemplate<5,>=3.0.1 (from google-api-python-client->google-generativeai>=0.8.0->-r requirements.txt (line 40))
+2026-05-11T18:04:53.2885897Z   Using cached uritemplate-4.2.0-py3-none-any.whl.metadata (2.6 kB)
+2026-05-11T18:04:53.3276787Z Collecting MarkupSafe>=0.9.2 (from Mako->alembic<2.0.0,>=1.14.0->-r requirements.txt (line 15))
+2026-05-11T18:04:53.3287947Z   Using cached markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.7 kB)
+2026-05-11T18:04:53.3360234Z Using cached fastapi-0.136.1-py3-none-any.whl (117 kB)
+2026-05-11T18:04:53.3370042Z Using cached uvicorn-0.46.0-py3-none-any.whl (70 kB)
+2026-05-11T18:04:53.3379389Z Using cached pydantic-2.13.4-py3-none-any.whl (472 kB)
+2026-05-11T18:04:53.3390639Z Using cached pydantic_core-2.46.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (2.1 MB)
+2026-05-11T18:04:53.3405552Z Using cached pydantic_settings-2.14.1-py3-none-any.whl (60 kB)
+2026-05-11T18:04:53.3415619Z Using cached sqlalchemy-2.0.49-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (3.4 MB)
+2026-05-11T18:04:53.3433973Z Using cached asyncpg-0.31.0-cp312-cp312-manylinux_2_28_x86_64.whl (3.5 MB)
+2026-05-11T18:04:53.3455251Z Using cached alembic-1.18.4-py3-none-any.whl (263 kB)
+2026-05-11T18:04:53.3465451Z Using cached psycopg2_binary-2.9.12-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (4.3 MB)
+2026-05-11T18:04:53.3487666Z Using cached redis-5.3.1-py3-none-any.whl (272 kB)
+2026-05-11T18:04:53.3497627Z Using cached pyotp-2.9.0-py3-none-any.whl (13 kB)
+2026-05-11T18:04:53.3506944Z Using cached qrcode-7.4.2-py3-none-any.whl (46 kB)
+2026-05-11T18:04:53.3516167Z Using cached slowapi-0.1.9-py3-none-any.whl (14 kB)
+2026-05-11T18:04:53.3525295Z Using cached httpx-0.28.1-py3-none-any.whl (73 kB)
+2026-05-11T18:04:53.3534734Z Using cached pytest-8.4.2-py3-none-any.whl (365 kB)
+2026-05-11T18:04:53.3544827Z Using cached httpcore-1.0.9-py3-none-any.whl (78 kB)
+2026-05-11T18:04:53.3554121Z Using cached pluggy-1.6.0-py3-none-any.whl (20 kB)
+2026-05-11T18:04:53.3563275Z Using cached email_validator-2.3.0-py3-none-any.whl (35 kB)
+2026-05-11T18:04:53.3572240Z Using cached python_jose-3.5.0-py2.py3-none-any.whl (34 kB)
+2026-05-11T18:04:53.3581367Z Using cached rsa-4.9.1-py3-none-any.whl (34 kB)
+2026-05-11T18:04:53.3590558Z Using cached passlib-1.7.4-py2.py3-none-any.whl (525 kB)
+2026-05-11T18:04:53.3601435Z Using cached argon2_cffi-25.1.0-py3-none-any.whl (14 kB)
+2026-05-11T18:04:53.3610499Z Using cached python_multipart-0.0.28-py3-none-any.whl (29 kB)
+2026-05-11T18:04:53.3619775Z Using cached google_generativeai-0.8.6-py3-none-any.whl (155 kB)
+2026-05-11T18:04:53.3629244Z Using cached google_ai_generativelanguage-0.6.15-py3-none-any.whl (1.3 MB)
+2026-05-11T18:04:53.3642091Z Using cached google_api_core-2.30.3-py3-none-any.whl (173 kB)
+2026-05-11T18:04:53.3651813Z Using cached google_auth-2.52.0-py3-none-any.whl (245 kB)
+2026-05-11T18:04:53.3661593Z Using cached googleapis_common_protos-1.75.0-py3-none-any.whl (300 kB)
+2026-05-11T18:04:53.3671732Z Using cached grpcio-1.80.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (6.8 MB)
+2026-05-11T18:04:53.3697947Z Using cached grpcio_status-1.71.2-py3-none-any.whl (14 kB)
+2026-05-11T18:04:53.3707144Z Using cached proto_plus-1.28.0-py3-none-any.whl (50 kB)
+2026-05-11T18:04:53.3716644Z Using cached protobuf-5.29.6-cp38-abi3-manylinux2014_x86_64.whl (320 kB)
+2026-05-11T18:04:53.3726639Z Using cached requests-2.33.1-py3-none-any.whl (64 kB)
+2026-05-11T18:04:53.3736705Z Using cached charset_normalizer-3.4.7-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (216 kB)
+2026-05-11T18:04:53.3746232Z Using cached idna-3.14-py3-none-any.whl (72 kB)
+2026-05-11T18:04:53.3755506Z Using cached typing_extensions-4.15.0-py3-none-any.whl (44 kB)
+2026-05-11T18:04:53.3765032Z Using cached urllib3-2.7.0-py3-none-any.whl (131 kB)
+2026-05-11T18:04:53.3774680Z Using cached openai-2.36.0-py3-none-any.whl (1.3 MB)
+2026-05-11T18:04:53.3787184Z Using cached anyio-4.13.0-py3-none-any.whl (114 kB)
+2026-05-11T18:04:53.3796526Z Using cached distro-1.9.0-py3-none-any.whl (20 kB)
+2026-05-11T18:04:53.3806002Z Using cached jiter-0.14.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (353 kB)
+2026-05-11T18:04:53.3816022Z Using cached pythainlp-5.3.4-py3-none-any.whl (19.8 MB)
+2026-05-11T18:04:53.3907292Z Using cached prometheus_fastapi_instrumentator-7.1.0-py3-none-any.whl (19 kB)
+2026-05-11T18:04:53.3908019Z Using cached prometheus_client-0.25.0-py3-none-any.whl (64 kB)
+2026-05-11T18:04:53.3908879Z Using cached starlette-0.52.1-py3-none-any.whl (74 kB)
+2026-05-11T18:04:53.3915768Z Using cached opentelemetry_api-1.41.1-py3-none-any.whl (69 kB)
+2026-05-11T18:04:53.3925965Z Using cached importlib_metadata-8.7.1-py3-none-any.whl (27 kB)
+2026-05-11T18:04:53.3935798Z Using cached opentelemetry_sdk-1.41.1-py3-none-any.whl (180 kB)
+2026-05-11T18:04:53.3945595Z Using cached opentelemetry_semantic_conventions-0.62b1-py3-none-any.whl (231 kB)
+2026-05-11T18:04:53.3955217Z Using cached structlog-25.5.0-py3-none-any.whl (72 kB)
+2026-05-11T18:04:53.3964567Z Using cached python_dotenv-1.2.2-py3-none-any.whl (22 kB)
+2026-05-11T18:04:53.3974319Z Using cached pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (807 kB)
+2026-05-11T18:04:53.3985401Z Using cached tenacity-9.1.4-py3-none-any.whl (28 kB)
+2026-05-11T18:04:53.4016214Z Downloading openpyxl-3.1.5-py2.py3-none-any.whl (250 kB)
+2026-05-11T18:04:53.4265533Z Downloading reportlab-4.5.0-py3-none-any.whl (2.0 MB)
+2026-05-11T18:04:53.6643029Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.0/2.0 MB 7.2 MB/s  0:00:00
+2026-05-11T18:04:53.6682996Z Downloading ezdxf-1.4.3-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (5.8 MB)
+2026-05-11T18:04:54.0640336Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.8/5.8 MB 14.2 MB/s  0:00:00
+2026-05-11T18:04:54.0651726Z Using cached pytest_asyncio-1.3.0-py3-none-any.whl (15 kB)
+2026-05-11T18:04:54.0661392Z Using cached pytest_cov-7.1.0-py3-none-any.whl (22 kB)
+2026-05-11T18:04:54.0671162Z Using cached ruff-0.15.12-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (11.3 MB)
+2026-05-11T18:04:54.0714303Z Using cached mypy-2.0.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (14.9 MB)
+2026-05-11T18:04:54.0763963Z Using cached ast_serialize-0.3.0-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (1.3 MB)
+2026-05-11T18:04:54.0775728Z Using cached annotated_doc-0.0.4-py3-none-any.whl (5.3 kB)
+2026-05-11T18:04:54.0784493Z Using cached annotated_types-0.7.0-py3-none-any.whl (13 kB)
+2026-05-11T18:04:54.0793336Z Using cached certifi-2026.4.22-py3-none-any.whl (135 kB)
+2026-05-11T18:04:54.0802211Z Using cached click-8.3.3-py3-none-any.whl (110 kB)
+2026-05-11T18:04:54.0811415Z Using cached coverage-7.14.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (254 kB)
+2026-05-11T18:04:54.0820745Z Using cached cryptography-48.0.0-cp311-abi3-manylinux_2_34_x86_64.whl (4.7 MB)
+2026-05-11T18:04:54.0842140Z Using cached cffi-2.0.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (219 kB)
+2026-05-11T18:04:54.0851219Z Using cached dnspython-2.8.0-py3-none-any.whl (331 kB)
+2026-05-11T18:04:54.0860874Z Using cached ecdsa-0.19.2-py2.py3-none-any.whl (150 kB)
+2026-05-11T18:04:54.0870047Z Using cached greenlet-3.5.0-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (611 kB)
+2026-05-11T18:04:54.0880169Z Using cached h11-0.16.0-py3-none-any.whl (37 kB)
+2026-05-11T18:04:54.0889081Z Using cached httptools-0.7.1-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (517 kB)
+2026-05-11T18:04:54.0898864Z Using cached iniconfig-2.3.0-py3-none-any.whl (7.5 kB)
+2026-05-11T18:04:54.0908402Z Using cached librt-0.11.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (513 kB)
+2026-05-11T18:04:54.0918204Z Using cached limits-5.8.0-py3-none-any.whl (60 kB)
+2026-05-11T18:04:54.0926954Z Using cached deprecated-1.3.1-py2.py3-none-any.whl (11 kB)
+2026-05-11T18:04:54.0935840Z Using cached wrapt-2.1.2-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (121 kB)
+2026-05-11T18:04:54.0944640Z Using cached mypy_extensions-1.1.0-py3-none-any.whl (5.0 kB)
+2026-05-11T18:04:54.0953104Z Using cached packaging-26.2-py3-none-any.whl (100 kB)
+2026-05-11T18:04:54.0962060Z Using cached bcrypt-5.0.0-cp39-abi3-manylinux_2_34_x86_64.whl (278 kB)
+2026-05-11T18:04:54.0971583Z Using cached pathspec-1.1.1-py3-none-any.whl (57 kB)
+2026-05-11T18:04:54.0980569Z Using cached pillow-12.2.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (7.1 MB)
+2026-05-11T18:04:54.1008081Z Using cached pyasn1-0.6.3-py3-none-any.whl (83 kB)
+2026-05-11T18:04:54.1016832Z Using cached pyasn1_modules-0.4.2-py3-none-any.whl (181 kB)
+2026-05-11T18:04:54.1026211Z Using cached pygments-2.20.0-py3-none-any.whl (1.2 MB)
+2026-05-11T18:04:54.1038305Z Using cached pyjwt-2.12.1-py3-none-any.whl (29 kB)
+2026-05-11T18:04:54.1046920Z Using cached pyparsing-3.3.2-py3-none-any.whl (122 kB)
+2026-05-11T18:04:54.1055833Z Using cached six-1.17.0-py2.py3-none-any.whl (11 kB)
+2026-05-11T18:04:54.1064442Z Using cached tqdm-4.67.3-py3-none-any.whl (78 kB)
+2026-05-11T18:04:54.1073351Z Using cached typing_inspection-0.4.2-py3-none-any.whl (14 kB)
+2026-05-11T18:04:54.1082316Z Using cached uvloop-0.22.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (4.4 MB)
+2026-05-11T18:04:54.1102791Z Using cached watchfiles-1.1.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (456 kB)
+2026-05-11T18:04:54.1113025Z Using cached websockets-16.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (184 kB)
+2026-05-11T18:04:54.1121903Z Using cached zipp-3.23.1-py3-none-any.whl (10 kB)
+2026-05-11T18:04:54.1130801Z Using cached argon2_cffi_bindings-25.1.0-cp39-abi3-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl (87 kB)
+2026-05-11T18:04:54.1159219Z Downloading et_xmlfile-2.0.0-py3-none-any.whl (18 kB)
+2026-05-11T18:04:54.1213634Z Downloading fonttools-4.62.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (5.0 MB)
+2026-05-11T18:04:54.4245208Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.0/5.0 MB 15.7 MB/s  0:00:00
+2026-05-11T18:04:54.4256403Z Using cached google_api_python_client-2.196.0-py3-none-any.whl (15.2 MB)
+2026-05-11T18:04:54.4310773Z Using cached google_auth_httplib2-0.4.0-py3-none-any.whl (9.5 kB)
+2026-05-11T18:04:54.4319312Z Using cached httplib2-0.31.2-py3-none-any.whl (91 kB)
+2026-05-11T18:04:54.4328407Z Using cached uritemplate-4.2.0-py3-none-any.whl (11 kB)
+2026-05-11T18:04:54.4337086Z Using cached mako-1.3.12-py3-none-any.whl (78 kB)
+2026-05-11T18:04:54.4346581Z Using cached markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (22 kB)
+2026-05-11T18:04:54.4381866Z Downloading numpy-2.4.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (16.6 MB)
+2026-05-11T18:04:54.7283095Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.6/16.6 MB 56.9 MB/s  0:00:00
+2026-05-11T18:04:54.7293954Z Using cached pycparser-3.0-py3-none-any.whl (48 kB)
+2026-05-11T18:04:54.7303193Z Using cached pypng-0.20220715.0-py3-none-any.whl (58 kB)
+2026-05-11T18:04:54.7312182Z Using cached sniffio-1.3.1-py3-none-any.whl (10 kB)
+2026-05-11T18:04:55.0510345Z Installing collected packages: pypng, passlib, zipp, wrapt, websockets, uvloop, urllib3, uritemplate, typing-extensions, tqdm, tenacity, structlog, sniffio, six, ruff, pyyaml, python-multipart, python-dotenv, pythainlp, pyparsing, pyotp, PyJWT, pygments, pycparser, pyasn1, psycopg2-binary, protobuf, prometheus-client, pluggy, pillow, pathspec, packaging, numpy, mypy_extensions, MarkupSafe, librt, jiter, iniconfig, idna, httptools, h11, greenlet, fonttools, et-xmlfile, dnspython, distro, coverage, click, charset_normalizer, certifi, bcrypt, asyncpg, ast-serialize, annotated-types, annotated-doc, uvicorn, typing-inspection, sqlalchemy, rsa, requests, reportlab, redis, qrcode, pytest, pydantic-core, pyasn1-modules, proto-plus, openpyxl, mypy, Mako, importlib-metadata, httplib2, httpcore, grpcio, googleapis-common-protos, ezdxf, email-validator, ecdsa, deprecated, cffi, anyio, watchfiles, starlette, python-jose, pytest-cov, pytest-asyncio, pydantic, opentelemetry-api, limits, httpx, grpcio-status, cryptography, argon2-cffi-bindings, alembic, slowapi, pydantic-settings, prometheus-fastapi-instrumentator, opentelemetry-semantic-conventions, openai, google-auth, fastapi, argon2-cffi, opentelemetry-sdk, google-auth-httplib2, google-api-core, google-api-python-client, google-ai-generativelanguage, google-generativeai
+2026-05-11T18:05:18.6742154Z 
+2026-05-11T18:05:18.6810155Z Successfully installed Mako-1.3.12 MarkupSafe-3.0.3 PyJWT-2.12.1 alembic-1.18.4 annotated-doc-0.0.4 annotated-types-0.7.0 anyio-4.13.0 argon2-cffi-25.1.0 argon2-cffi-bindings-25.1.0 ast-serialize-0.3.0 asyncpg-0.31.0 bcrypt-5.0.0 certifi-2026.4.22 cffi-2.0.0 charset_normalizer-3.4.7 click-8.3.3 coverage-7.14.0 cryptography-48.0.0 deprecated-1.3.1 distro-1.9.0 dnspython-2.8.0 ecdsa-0.19.2 email-validator-2.3.0 et-xmlfile-2.0.0 ezdxf-1.4.3 fastapi-0.136.1 fonttools-4.62.1 google-ai-generativelanguage-0.6.15 google-api-core-2.30.3 google-api-python-client-2.196.0 google-auth-2.52.0 google-auth-httplib2-0.4.0 google-generativeai-0.8.6 googleapis-common-protos-1.75.0 greenlet-3.5.0 grpcio-1.80.0 grpcio-status-1.71.2 h11-0.16.0 httpcore-1.0.9 httplib2-0.31.2 httptools-0.7.1 httpx-0.28.1 idna-3.14 importlib-metadata-8.7.1 iniconfig-2.3.0 jiter-0.14.0 librt-0.11.0 limits-5.8.0 mypy-2.0.0 mypy_extensions-1.1.0 numpy-2.4.4 openai-2.36.0 openpyxl-3.1.5 opentelemetry-api-1.41.1 opentelemetry-sdk-1.41.1 opentelemetry-semantic-conventions-0.62b1 packaging-26.2 passlib-1.7.4 pathspec-1.1.1 pillow-12.2.0 pluggy-1.6.0 prometheus-client-0.25.0 prometheus-fastapi-instrumentator-7.1.0 proto-plus-1.28.0 protobuf-5.29.6 psycopg2-binary-2.9.12 pyasn1-0.6.3 pyasn1-modules-0.4.2 pycparser-3.0 pydantic-2.13.4 pydantic-core-2.46.4 pydantic-settings-2.14.1 pygments-2.20.0 pyotp-2.9.0 pyparsing-3.3.2 pypng-0.20220715.0 pytest-8.4.2 pytest-asyncio-1.3.0 pytest-cov-7.1.0 pythainlp-5.3.4 python-dotenv-1.2.2 python-jose-3.5.0 python-multipart-0.0.28 pyyaml-6.0.3 qrcode-7.4.2 redis-5.3.1 reportlab-4.5.0 requests-2.33.1 rsa-4.9.1 ruff-0.15.12 six-1.17.0 slowapi-0.1.9 sniffio-1.3.1 sqlalchemy-2.0.49 starlette-0.52.1 structlog-25.5.0 tenacity-9.1.4 tqdm-4.67.3 typing-extensions-4.15.0 typing-inspection-0.4.2 uritemplate-4.2.0 urllib3-2.7.0 uvicorn-0.46.0 uvloop-0.22.1 watchfiles-1.1.1 websockets-16.0 wrapt-2.1.2 zipp-3.23.1
+2026-05-11T18:05:18.6849577Z 
+2026-05-11T18:05:18.6850144Z [notice] A new release of pip is available: 26.0.1 -> 26.1.1
+2026-05-11T18:05:18.6850814Z [notice] To update, run: pip install --upgrade pip
+2026-05-11T18:05:20.0278615Z ##[group]Run cd /home/runner/work/scaffold/scaffold/src/database/migrations
+2026-05-11T18:05:20.0279081Z [36;1mcd /home/runner/work/scaffold/scaffold/src/database/migrations[0m
+2026-05-11T18:05:20.0280131Z [36;1malembic -x "sqlalchemy.url=***localhost:5432/scaffold_ci" upgrade head[0m
+2026-05-11T18:05:20.0298463Z shell: /usr/bin/bash -e {0}
+2026-05-11T18:05:20.0298658Z env:
+2026-05-11T18:05:20.0298801Z   CI_DB_USER: postgres
+2026-05-11T18:05:20.0298983Z   CI_DB_PASSWORD: postgres
+2026-05-11T18:05:20.0299160Z   CI_DB_NAME: scaffold_ci
+2026-05-11T18:05:20.0299326Z   CI_DB_HOST: localhost
+2026-05-11T18:05:20.0299480Z   CI_DB_PORT: 5432
+2026-05-11T18:05:20.0299932Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:20.0300274Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib/pkgconfig
+2026-05-11T18:05:20.0300597Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:20.0300916Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:20.0301181Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:20.0301459Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib
+2026-05-11T18:05:20.0301921Z   DATABASE_URL: ***localhost:5432/scaffold_ci
+2026-05-11T18:05:20.0302135Z ##[endgroup]
+2026-05-11T18:05:21.1298094Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-05-11T18:05:21.1298935Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-05-11T18:05:21.1763449Z INFO  [alembic.runtime.migration] Running upgrade  -> 001_wave_0_foundation, Wave 0 Foundation — SCAFFOLD Neon DB
+2026-05-11T18:05:21.1764412Z =====================================
+2026-05-11T18:05:21.1764933Z Revision ID: 001_wave_0_foundation
+2026-05-11T18:05:21.1765383Z Revises: None (initial migration)
+2026-05-11T18:05:21.8521964Z INFO  [alembic.runtime.migration] Running upgrade 001_wave_0_foundation -> 002_catalog_price_reference, Wave 1 — Catalog, Price Book, Standard Profile & Validation Rules
+2026-05-11T18:05:21.8523298Z ==================================================================
+2026-05-11T18:05:21.8523901Z Revision ID: 002_wave_1_catalog_price_reference
+2026-05-11T18:05:21.8524472Z Revises: 001_wave_0_foundation
+2026-05-11T18:05:21.9951011Z INFO  [alembic.runtime.migration] Running upgrade 002_catalog_price_reference -> 003_bim_core_chat, Phase 3 — BIM Core + Chat (11 tables)
+2026-05-11T18:05:21.9952186Z =======================================
+2026-05-11T18:05:21.9954048Z Revision ID: 003_bim_core_chat
+2026-05-11T18:05:21.9954363Z Revises: 002_catalog_price_reference
+2026-05-11T18:05:22.8284468Z INFO  [alembic.runtime.migration] Running upgrade 003_bim_core_chat -> 004_discipline_runtime, Phase 4 — Discipline Runtime (7 tables)
+2026-05-11T18:05:22.8285181Z =========================================
+2026-05-11T18:05:22.8292028Z Revision ID: 004_discipline_runtime
+2026-05-11T18:05:22.8292684Z Revises: 003_bim_core_chat
+2026-05-11T18:05:23.2211158Z INFO  [alembic.runtime.migration] Running upgrade 004_discipline_runtime -> 005_run_results_boq, Phase 5 — Run/Results/BOQ (6 tables + Phase 4 FK additions)
+2026-05-11T18:05:23.2212256Z =============================================================
+2026-05-11T18:05:23.2212701Z Revision ID: 005_run_results_boq
+2026-05-11T18:05:23.2213104Z Revises: 004_discipline_runtime
+2026-05-11T18:05:23.6731861Z INFO  [alembic.runtime.migration] Running upgrade 005_run_results_boq -> 006_drawing_export_files, Phase 6 — Drawing/Export/Files + Admin Security (7 tables)
+2026-05-11T18:05:23.6732976Z ===========================================================
+2026-05-11T18:05:23.6733493Z Revision ID: 006_drawing_export_files
+2026-05-11T18:05:23.6733912Z Revises: 005_run_results_boq
+2026-05-11T18:05:23.8660152Z INFO  [alembic.runtime.migration] Running upgrade 006_drawing_export_files -> 007_price_source_meta, Add source_meta JSONB to bim.price_book_items
+2026-05-11T18:05:23.8685168Z INFO  [alembic.runtime.migration] Running upgrade 007_price_source_meta -> 008_auth_totp_fields, Add TOTP fields to admin.users and admin.auth_sessions, create totp_recovery_codes
+2026-05-11T18:05:23.8786932Z INFO  [alembic.runtime.migration] Running upgrade 008_auth_totp_fields -> 009_ops_security_runtime, Add operations and security runtime tables.
+2026-05-11T18:05:23.9470680Z INFO  [alembic.runtime.migration] Running upgrade 009_ops_security_runtime -> 010_model_runtime, Add model runtime fields: is_latest on project_specs, status on assumptions, sign_offs table.
+2026-05-11T18:05:23.9558517Z INFO  [alembic.runtime.migration] Running upgrade 010_model_runtime -> 011_lod_level_and_defaults, Add LOD level columns and DefaultValue reference table (Phase 11).
+2026-05-11T18:05:24.0833191Z INFO  [alembic.runtime.migration] Running upgrade 011_lod_level_and_defaults -> 012_ai_governance, Add AI governance request logging and quota runtime tables.
+2026-05-11T18:05:24.2041177Z INFO  [alembic.runtime.migration] Running upgrade 012_ai_governance -> 013_brief_mapping_catalog, Add brief mapping run audit table.
+2026-05-11T18:05:24.2281123Z INFO  [alembic.runtime.migration] Running upgrade 013_brief_mapping_catalog -> 014_rag_pgvector, Add curated RAG source and pgvector chunk tables.
+2026-05-11T18:05:24.2821367Z INFO  [alembic.runtime.migration] Running upgrade 014_rag_pgvector -> 015_ai_request_log_set_null_fk, Make append-only AI request logs survive user/project deletion.
+2026-05-11T18:05:24.2862774Z INFO  [alembic.runtime.migration] Running upgrade 015_ai_request_log_set_null_fk -> 016_ai_log_fk_nulling, Allow FK nulling on append-only AI request logs.
+2026-05-11T18:05:24.2870667Z INFO  [alembic.runtime.migration] Running upgrade 016_ai_log_fk_nulling -> 017_export_content_bytea, Add content BYTEA column to bim.exports for in-DB file storage.
+2026-05-11T18:05:24.2897950Z INFO  [alembic.runtime.migration] Running upgrade 017_export_content_bytea -> 018_fix_voltage_230v, Fix supply voltage from 220V to 230V per IEC/PEA nominal.
+2026-05-11T18:05:24.4088973Z ##[group]Run cd /home/runner/work/scaffold/scaffold
+2026-05-11T18:05:24.4089488Z [36;1mcd /home/runner/work/scaffold/scaffold[0m
+2026-05-11T18:05:24.4090152Z [36;1mpython src/database/seeds/seed_roles.py[0m
+2026-05-11T18:05:24.4090579Z [36;1mpython src/database/seeds/seed_catalog_price_v2.py[0m
+2026-05-11T18:05:24.4117037Z shell: /usr/bin/bash -e {0}
+2026-05-11T18:05:24.4117321Z env:
+2026-05-11T18:05:24.4117549Z   CI_DB_USER: postgres
+2026-05-11T18:05:24.4117835Z   CI_DB_PASSWORD: postgres
+2026-05-11T18:05:24.4118116Z   CI_DB_NAME: scaffold_ci
+2026-05-11T18:05:24.4118377Z   CI_DB_HOST: localhost
+2026-05-11T18:05:24.4118631Z   CI_DB_PORT: 5432
+2026-05-11T18:05:24.4118969Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:24.4119520Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib/pkgconfig
+2026-05-11T18:05:24.4120244Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:24.4121024Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:24.4121493Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:24.4121960Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib
+2026-05-11T18:05:24.4122761Z   DATABASE_URL: ***localhost:5432/scaffold_ci
+2026-05-11T18:05:24.4123104Z ##[endgroup]
+2026-05-11T18:05:24.8172770Z [[32m[1minfo     [0m] [1mseeded_role                   [0m [36mid[0m=[35m4230dde3-ec03-5635-915c-a5a18db218c9[0m [36mkey[0m=[35mowner[0m [36mname[0m=[35m'Project Owner'[0m
+2026-05-11T18:05:24.8176991Z [[32m[1minfo     [0m] [1mseeded_role                   [0m [36mid[0m=[35m7d19fbeb-9fcb-58fb-a3b5-d7d7a762f865[0m [36mkey[0m=[35mengineer[0m [36mname[0m=[35m'Design Engineer'[0m
+2026-05-11T18:05:24.8181548Z [[32m[1minfo     [0m] [1mseeded_role                   [0m [36mid[0m=[35m2b6db3b4-ad23-5cf1-be5f-8d7a6fd75dd7[0m [36mkey[0m=[35mcontractor[0m [36mname[0m=[35mContractor[0m
+2026-05-11T18:05:24.8218530Z 
+2026-05-11T18:05:24.8219017Z ✅ Seeded 3 roles (skipped existing)
+2026-05-11T18:05:25.1722719Z [[32m[1minfo     [0m] [1mloaded_seed_json              [0m [36mcount[0m=[35m4462[0m [36mpath[0m=[35m/home/runner/work/scaffold/scaffold/src/database/seeds/price_catalog_seed_v2.json[0m
+2026-05-11T18:05:25.1724291Z [[32m[1minfo     [0m] [1mseeding_start                 [0m [36mtotal_items[0m=[35m4462[0m
+2026-05-11T18:05:25.2024692Z [[32m[1minfo     [0m] [1mcreated_price_book            [0m [36mid[0m=[35mc5a4f184-2811-54a3-96cd-ba29df8a8a3c[0m [36mname[0m=[35m'ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์'[0m
+2026-05-11T18:05:25.4508503Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m200[0m [36mbatch_start[0m=[35m0[0m [36mcatalog_inserted[0m=[35m200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:25.6268549Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m400[0m [36mbatch_start[0m=[35m200[0m [36mcatalog_inserted[0m=[35m400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:25.8005266Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m600[0m [36mbatch_start[0m=[35m400[0m [36mcatalog_inserted[0m=[35m600[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m600[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:25.9695845Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m800[0m [36mbatch_start[0m=[35m600[0m [36mcatalog_inserted[0m=[35m800[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m800[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:26.1385919Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1000[0m [36mbatch_start[0m=[35m800[0m [36mcatalog_inserted[0m=[35m1000[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1000[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:26.3101622Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1200[0m [36mbatch_start[0m=[35m1000[0m [36mcatalog_inserted[0m=[35m1200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:26.4830541Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1400[0m [36mbatch_start[0m=[35m1200[0m [36mcatalog_inserted[0m=[35m1400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:26.6813933Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1600[0m [36mbatch_start[0m=[35m1400[0m [36mcatalog_inserted[0m=[35m1600[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1600[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:26.9673133Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1800[0m [36mbatch_start[0m=[35m1600[0m [36mcatalog_inserted[0m=[35m1800[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1800[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:27.1857917Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2000[0m [36mbatch_start[0m=[35m1800[0m [36mcatalog_inserted[0m=[35m2000[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2000[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:27.3744404Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2200[0m [36mbatch_start[0m=[35m2000[0m [36mcatalog_inserted[0m=[35m2200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:28.0045351Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2400[0m [36mbatch_start[0m=[35m2200[0m [36mcatalog_inserted[0m=[35m2400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:28.1747223Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2600[0m [36mbatch_start[0m=[35m2400[0m [36mcatalog_inserted[0m=[35m2600[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2600[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:28.3506603Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2800[0m [36mbatch_start[0m=[35m2600[0m [36mcatalog_inserted[0m=[35m2800[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2800[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:28.5233151Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3000[0m [36mbatch_start[0m=[35m2800[0m [36mcatalog_inserted[0m=[35m3000[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3000[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:28.7070903Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3200[0m [36mbatch_start[0m=[35m3000[0m [36mcatalog_inserted[0m=[35m3200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:28.8958314Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3400[0m [36mbatch_start[0m=[35m3200[0m [36mcatalog_inserted[0m=[35m3400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:29.0691956Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3600[0m [36mbatch_start[0m=[35m3400[0m [36mcatalog_inserted[0m=[35m3600[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3600[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:29.2369442Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3800[0m [36mbatch_start[0m=[35m3600[0m [36mcatalog_inserted[0m=[35m3800[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3800[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:29.4061781Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m4000[0m [36mbatch_start[0m=[35m3800[0m [36mcatalog_inserted[0m=[35m4000[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m4000[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:29.5788885Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m4200[0m [36mbatch_start[0m=[35m4000[0m [36mcatalog_inserted[0m=[35m4200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m4200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:29.7506874Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m4400[0m [36mbatch_start[0m=[35m4200[0m [36mcatalog_inserted[0m=[35m4400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m4400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:29.8148293Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m4462[0m [36mbatch_start[0m=[35m4400[0m [36mcatalog_inserted[0m=[35m4462[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m4462[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:29.8151154Z [[32m[1minfo     [0m] [1mseeding_complete              [0m [36mcatalog_inserted[0m=[35m4462[0m [36mcatalog_updated[0m=[35m0[0m [36mdiscipline_counts[0m=[35m{'civil': 203, 'architectural': 3756, 'electrical': 430, 'sanitary': 73}[0m [36mprice_book[0m=[35m1[0m [36mprice_item_inserted[0m=[35m4462[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-11T18:05:29.8230165Z 
+2026-05-11T18:05:29.8250729Z [OK] Seeded: 4462 catalog inserted, 0 catalog updated, 1 price book, 4462 price items inserted, 0 price items updated
+2026-05-11T18:05:29.8251292Z 
+2026-05-11T18:05:29.8258382Z Discipline breakdown:
+2026-05-11T18:05:29.8258807Z   architectural: 3756
+2026-05-11T18:05:29.8261290Z   civil: 203
+2026-05-11T18:05:29.8261929Z   electrical: 430
+2026-05-11T18:05:29.8262271Z   sanitary: 73
+2026-05-11T18:05:29.8710574Z ##[group]Run pytest tests/integration/ -v --tb=short
+2026-05-11T18:05:29.8711061Z [36;1mpytest tests/integration/ -v --tb=short[0m
+2026-05-11T18:05:29.8737095Z shell: /usr/bin/bash -e {0}
+2026-05-11T18:05:29.8737382Z env:
+2026-05-11T18:05:29.8737598Z   CI_DB_USER: postgres
+2026-05-11T18:05:29.8737861Z   CI_DB_PASSWORD: postgres
+2026-05-11T18:05:29.8738156Z   CI_DB_NAME: scaffold_ci
+2026-05-11T18:05:29.8738420Z   CI_DB_HOST: localhost
+2026-05-11T18:05:29.8738665Z   CI_DB_PORT: 5432
+2026-05-11T18:05:29.8738991Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:29.8739527Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib/pkgconfig
+2026-05-11T18:05:29.8740979Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:29.8741509Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:29.8741966Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.13/x64
+2026-05-11T18:05:29.8742488Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.13/x64/lib
+2026-05-11T18:05:29.8743529Z   DATABASE_URL: ***localhost:5432/scaffold_ci
+2026-05-11T18:05:29.8743887Z   ENVIRONMENT: test
+2026-05-11T18:05:29.8744187Z   PYTHONPATH: /home/runner/work/scaffold/scaffold
+2026-05-11T18:05:29.8744536Z ##[endgroup]
+2026-05-11T18:05:31.1629302Z ============================= test session starts ==============================
+2026-05-11T18:05:31.1630653Z platform linux -- Python 3.12.13, pytest-8.4.2, pluggy-1.6.0 -- /opt/hostedtoolcache/Python/3.12.13/x64/bin/python
+2026-05-11T18:05:31.1631674Z cachedir: .pytest_cache
+2026-05-11T18:05:31.1632201Z rootdir: /home/runner/work/scaffold/scaffold
+2026-05-11T18:05:31.1632729Z configfile: pyproject.toml
+2026-05-11T18:05:31.1633240Z plugins: asyncio-1.3.0, cov-7.1.0, anyio-4.13.0
+2026-05-11T18:05:31.1634130Z asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+2026-05-11T18:05:31.2277689Z collecting ... collected 34 items
+2026-05-11T18:05:31.2278226Z 
+2026-05-11T18:05:31.6741815Z tests/integration/test_api_smoke.py::TestAPISmoke::test_auth_register ERROR [  2%]
+2026-05-11T18:05:31.7311016Z tests/integration/test_api_smoke.py::TestAPISmoke::test_auth_login ERROR [  5%]
+2026-05-11T18:05:31.7845610Z tests/integration/test_api_smoke.py::TestAPISmoke::test_auth_refresh ERROR [  8%]
+2026-05-11T18:05:31.8396030Z tests/integration/test_api_smoke.py::TestAPISmoke::test_auth_logout ERROR [ 11%]
+2026-05-11T18:05:31.8941641Z tests/integration/test_api_smoke.py::TestAPISmoke::test_ping ERROR       [ 14%]
+2026-05-11T18:05:31.9496318Z tests/integration/test_api_smoke.py::TestAPISmoke::test_health ERROR     [ 17%]
+2026-05-11T18:05:32.0055279Z tests/integration/test_api_smoke.py::TestAPISmoke::test_me_current_user ERROR [ 20%]
+2026-05-11T18:05:32.0643299Z tests/integration/test_api_smoke.py::TestAPISmoke::test_projects_crud ERROR [ 23%]
+2026-05-11T18:05:32.1224114Z tests/integration/test_api_smoke.py::TestAPISmoke::test_floors_crud ERROR [ 26%]
+2026-05-11T18:05:32.2478590Z tests/integration/test_api_smoke.py::TestAPISmoke::test_rooms_crud ERROR [ 29%]
+2026-05-11T18:05:32.3039343Z tests/integration/test_api_smoke.py::TestAPISmoke::test_elements_crud ERROR [ 32%]
+2026-05-11T18:05:32.3619441Z tests/integration/test_api_smoke.py::TestAPISmoke::test_specs_crud ERROR [ 35%]
+2026-05-11T18:05:32.4186277Z tests/integration/test_api_smoke.py::TestAPISmoke::test_assumptions_crud ERROR [ 38%]
+2026-05-11T18:05:32.4770810Z tests/integration/test_api_smoke.py::TestAPISmoke::test_conversations_crud ERROR [ 41%]
+2026-05-11T18:05:32.5330495Z tests/integration/test_api_smoke.py::TestAPISmoke::test_catalog_crud ERROR [ 44%]
+2026-05-11T18:05:32.5913199Z tests/integration/test_api_smoke.py::TestAPISmoke::test_sessions_list ERROR [ 47%]
+2026-05-11T18:05:32.6477942Z tests/integration/test_api_smoke.py::TestAPISmoke::test_design_runs_list ERROR [ 50%]
+2026-05-11T18:05:32.7058569Z tests/integration/test_api_smoke.py::TestAPISmoke::test_rag_status ERROR [ 52%]
+2026-05-11T18:05:32.7634215Z tests/integration/test_api_smoke.py::TestAPISmoke::test_ai_governance_quota ERROR [ 55%]
+2026-05-11T18:05:32.8206789Z tests/integration/test_api_smoke.py::TestAPISmoke::test_project_surface_validation ERROR [ 58%]
+2026-05-11T18:05:32.8757660Z tests/integration/test_api_smoke.py::TestAPISmoke::test_project_surface_exports ERROR [ 61%]
+2026-05-11T18:05:32.9338014Z tests/integration/test_api_smoke.py::TestAPISmoke::test_exports_endpoints ERROR [ 64%]
+2026-05-11T18:05:32.9903890Z tests/integration/test_api_smoke.py::TestAPISmoke::test_validation_results ERROR [ 67%]
+2026-05-11T18:05:34.0402879Z tests/integration/test_brief_ab.py::TestBriefAB::test_short_input_extracts_core_fields PASSED [ 70%]
+2026-05-11T18:05:34.0423209Z tests/integration/test_brief_ab.py::TestBriefAB::test_long_input_extracts_more_than_short PASSED [ 73%]
+2026-05-11T18:05:34.0470579Z tests/integration/test_brief_ab.py::TestBriefAB::test_correction_replaces_old_values PASSED [ 76%]
+2026-05-11T18:05:34.0486610Z tests/integration/test_brief_ab.py::TestBriefAB::test_empty_input_no_crash PASSED [ 79%]
+2026-05-11T18:05:34.0502470Z tests/integration/test_brief_ab.py::TestBriefAB::test_garbage_input_no_false_positives PASSED [ 82%]
+2026-05-11T18:05:34.1150655Z tests/integration/test_session_flow.py::TestSessionFlow::test_register_user_returns_201 ERROR [ 85%]
+2026-05-11T18:05:34.1722612Z tests/integration/test_session_flow.py::TestSessionFlow::test_login_returns_tokens ERROR [ 88%]
+2026-05-11T18:05:34.2389213Z tests/integration/test_session_flow.py::TestSessionFlow::test_access_protected_with_token ERROR [ 91%]
+2026-05-11T18:05:34.2982370Z tests/integration/test_session_flow.py::TestSessionFlow::test_refresh_token_returns_new_tokens ERROR [ 94%]
+2026-05-11T18:05:34.3565993Z tests/integration/test_session_flow.py::TestSessionFlow::test_revoke_session_returns_200 ERROR [ 97%]
+2026-05-11T18:05:34.4130467Z tests/integration/test_session_flow.py::TestSessionFlow::test_revoked_token_returns_401 ERROR [100%]
+2026-05-11T18:05:34.4131311Z 
+2026-05-11T18:05:34.4134563Z ==================================== ERRORS ====================================
+2026-05-11T18:05:34.4135365Z ______________ ERROR at setup of TestAPISmoke.test_auth_register _______________
+2026-05-11T18:05:34.4136269Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4137045Z     return super().setup()
+2026-05-11T18:05:34.4137761Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4138535Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:743: in pytest_fixture_setup
+2026-05-11T18:05:34.4139351Z     hook_result = yield
+2026-05-11T18:05:34.4139907Z                   ^^^^^
+2026-05-11T18:05:34.4140691Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4141587Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4142085Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4142733Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4143422Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4143902Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4144619Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4145365Z     return future.result()
+2026-05-11T18:05:34.4145775Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4146460Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4147209Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4147657Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4148183Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4148748Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4149823Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4150643Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4151149Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4151910Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4152683Z     return ScriptDirectory(
+2026-05-11T18:05:34.4153405Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4154175Z     raise util.CommandError(
+2026-05-11T18:05:34.4155254Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4156479Z ________________ ERROR at setup of TestAPISmoke.test_auth_login ________________
+2026-05-11T18:05:34.4157398Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4158163Z     return super().setup()
+2026-05-11T18:05:34.4158580Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4159371Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4160500Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4161005Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4161632Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4162329Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4162825Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4163535Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4164298Z     return future.result()
+2026-05-11T18:05:34.4164715Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4165432Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4166215Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4166670Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4167205Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4167786Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4168729Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4169536Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4170235Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4171003Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4171787Z     return ScriptDirectory(
+2026-05-11T18:05:34.4172517Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4173306Z     raise util.CommandError(
+2026-05-11T18:05:34.4174393Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4175635Z _______________ ERROR at setup of TestAPISmoke.test_auth_refresh _______________
+2026-05-11T18:05:34.4176552Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4177327Z     return super().setup()
+2026-05-11T18:05:34.4177769Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4178625Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4179543Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4180304Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4180979Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4181859Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4182512Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4183271Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4184034Z     return future.result()
+2026-05-11T18:05:34.4184452Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4185160Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4185934Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4186387Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4186922Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4187505Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4188232Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4189032Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4189812Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4193956Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4194859Z     return ScriptDirectory(
+2026-05-11T18:05:34.4195611Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4196406Z     raise util.CommandError(
+2026-05-11T18:05:34.4197496Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4198747Z _______________ ERROR at setup of TestAPISmoke.test_auth_logout ________________
+2026-05-11T18:05:34.4199880Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4200697Z     return super().setup()
+2026-05-11T18:05:34.4201127Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4201930Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4202837Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4203378Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4204087Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4205009Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4205503Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4206229Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4206985Z     return future.result()
+2026-05-11T18:05:34.4207383Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4208051Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4208766Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4209178Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4209896Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4210424Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4211066Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4211782Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4212229Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4212909Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4213608Z     return ScriptDirectory(
+2026-05-11T18:05:34.4214226Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4214913Z     raise util.CommandError(
+2026-05-11T18:05:34.4216067Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4217157Z ___________________ ERROR at setup of TestAPISmoke.test_ping ___________________
+2026-05-11T18:05:34.4217948Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4218618Z     return super().setup()
+2026-05-11T18:05:34.4218970Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4219781Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4220573Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4221004Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4221576Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4222184Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4222615Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4223253Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4223898Z     return future.result()
+2026-05-11T18:05:34.4224248Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4224838Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4225516Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4225933Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4226386Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4226865Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4227466Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4228135Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4228558Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4229222Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4230272Z     return ScriptDirectory(
+2026-05-11T18:05:34.4230865Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4231517Z     raise util.CommandError(
+2026-05-11T18:05:34.4232582Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4233668Z __________________ ERROR at setup of TestAPISmoke.test_health __________________
+2026-05-11T18:05:34.4234430Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4235070Z     return super().setup()
+2026-05-11T18:05:34.4235395Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4236085Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4236839Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4237258Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4237786Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4238378Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4238793Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4239413Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4240155Z     return future.result()
+2026-05-11T18:05:34.4240490Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4241062Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4241707Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4242068Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4242630Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4243111Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4243940Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4244824Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4245378Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4246191Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4246972Z     return ScriptDirectory(
+2026-05-11T18:05:34.4247667Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4248528Z     raise util.CommandError(
+2026-05-11T18:05:34.4249578Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4250911Z _____________ ERROR at setup of TestAPISmoke.test_me_current_user ______________
+2026-05-11T18:05:34.4251882Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4252639Z     return super().setup()
+2026-05-11T18:05:34.4253106Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4253904Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4254796Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4255360Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4256029Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4256695Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4257239Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4258044Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4272252Z     return future.result()
+2026-05-11T18:05:34.4272862Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4278546Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4279291Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4280141Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4280617Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4281132Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4281777Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4282489Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4282932Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4283608Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4284334Z     return ScriptDirectory(
+2026-05-11T18:05:34.4284994Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4285723Z     raise util.CommandError(
+2026-05-11T18:05:34.4286705Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4287836Z ______________ ERROR at setup of TestAPISmoke.test_projects_crud _______________
+2026-05-11T18:05:34.4288642Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4289333Z     return super().setup()
+2026-05-11T18:05:34.4289875Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4290632Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4291576Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4292035Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4292620Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4293264Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4293690Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4294360Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4295062Z     return future.result()
+2026-05-11T18:05:34.4295423Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4296020Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4296739Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4297145Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4297627Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4298139Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4298784Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4299511Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4300097Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4300764Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4301479Z     return ScriptDirectory(
+2026-05-11T18:05:34.4302115Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4302813Z     raise util.CommandError(
+2026-05-11T18:05:34.4303800Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4304882Z _______________ ERROR at setup of TestAPISmoke.test_floors_crud ________________
+2026-05-11T18:05:34.4305691Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4306366Z     return super().setup()
+2026-05-11T18:05:34.4306713Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4307391Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4308296Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4308742Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4309298Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4310083Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4310508Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4311148Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4311792Z     return future.result()
+2026-05-11T18:05:34.4312153Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4312755Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4313424Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4313795Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4314252Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4314754Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4315377Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4316061Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4316497Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4317173Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4317880Z     return ScriptDirectory(
+2026-05-11T18:05:34.4318622Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4319402Z     raise util.CommandError(
+2026-05-11T18:05:34.4320508Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4321588Z ________________ ERROR at setup of TestAPISmoke.test_rooms_crud ________________
+2026-05-11T18:05:34.4322374Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4323026Z     return super().setup()
+2026-05-11T18:05:34.4323377Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4324077Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4324914Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4325345Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4325917Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4326528Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4326955Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4327577Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4328237Z     return future.result()
+2026-05-11T18:05:34.4328598Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4329193Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4329979Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4330365Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4330825Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4331302Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4331929Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4332616Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4333058Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4333718Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4334400Z     return ScriptDirectory(
+2026-05-11T18:05:34.4335152Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4335825Z     raise util.CommandError(
+2026-05-11T18:05:34.4336757Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4337837Z ______________ ERROR at setup of TestAPISmoke.test_elements_crud _______________
+2026-05-11T18:05:34.4338623Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4339297Z     return super().setup()
+2026-05-11T18:05:34.4339766Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4340461Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4341254Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4341710Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4342282Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4342897Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4343326Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4343954Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4344608Z     return future.result()
+2026-05-11T18:05:34.4344955Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4345695Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4346388Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4346786Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4347237Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4347736Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4348362Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4349060Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4349488Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4350269Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4350961Z     return ScriptDirectory(
+2026-05-11T18:05:34.4351594Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4352264Z     raise util.CommandError(
+2026-05-11T18:05:34.4353212Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4354295Z ________________ ERROR at setup of TestAPISmoke.test_specs_crud ________________
+2026-05-11T18:05:34.4355078Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4355746Z     return super().setup()
+2026-05-11T18:05:34.4356097Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4356790Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4357578Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4358016Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4358588Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4359200Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4359731Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4360360Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4361097Z     return future.result()
+2026-05-11T18:05:34.4361469Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4362231Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4362891Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4363275Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4363773Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4364260Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4364874Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4365560Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4366004Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4366674Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4367351Z     return ScriptDirectory(
+2026-05-11T18:05:34.4367976Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4368651Z     raise util.CommandError(
+2026-05-11T18:05:34.4369576Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4370791Z _____________ ERROR at setup of TestAPISmoke.test_assumptions_crud _____________
+2026-05-11T18:05:34.4371581Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4372234Z     return super().setup()
+2026-05-11T18:05:34.4372574Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4373383Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4374176Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4374601Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4375151Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4375755Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4376182Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4376804Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4377457Z     return future.result()
+2026-05-11T18:05:34.4377808Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4378397Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4379056Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4379445Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4380007Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4380495Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4381104Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4381788Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4382221Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4382892Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4383556Z     return ScriptDirectory(
+2026-05-11T18:05:34.4384169Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4384840Z     raise util.CommandError(
+2026-05-11T18:05:34.4385786Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4386879Z ____________ ERROR at setup of TestAPISmoke.test_conversations_crud ____________
+2026-05-11T18:05:34.4387674Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4388326Z     return super().setup()
+2026-05-11T18:05:34.4388800Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4389483Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4390402Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4390835Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4391403Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4392116Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4392630Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4393310Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4393992Z     return future.result()
+2026-05-11T18:05:34.4394357Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4394977Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4395678Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4396080Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4396549Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4397064Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4397720Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4398427Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4398870Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4399796Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4400525Z     return ScriptDirectory(
+2026-05-11T18:05:34.4401167Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4401855Z     raise util.CommandError(
+2026-05-11T18:05:34.4402864Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4404041Z _______________ ERROR at setup of TestAPISmoke.test_catalog_crud _______________
+2026-05-11T18:05:34.4404862Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4405550Z     return super().setup()
+2026-05-11T18:05:34.4405911Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4406613Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4407405Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4407848Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4408420Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4409037Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4409487Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4410255Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4410919Z     return future.result()
+2026-05-11T18:05:34.4411280Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4411902Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4412586Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4412988Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4413472Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4413980Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4414619Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4415321Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4415779Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4416639Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4417343Z     return ScriptDirectory(
+2026-05-11T18:05:34.4417971Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4418663Z     raise util.CommandError(
+2026-05-11T18:05:34.4419715Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4420827Z ______________ ERROR at setup of TestAPISmoke.test_sessions_list _______________
+2026-05-11T18:05:34.4421622Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4422309Z     return super().setup()
+2026-05-11T18:05:34.4422676Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4423374Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4424168Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4424613Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4425186Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4425806Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4426244Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4427060Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4427737Z     return future.result()
+2026-05-11T18:05:34.4428104Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4428715Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4429401Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4429942Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4430428Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4430942Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4431596Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4432314Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4432771Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4433506Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4434308Z     return ScriptDirectory(
+2026-05-11T18:05:34.4434979Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4435692Z     raise util.CommandError(
+2026-05-11T18:05:34.4436639Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4437754Z _____________ ERROR at setup of TestAPISmoke.test_design_runs_list _____________
+2026-05-11T18:05:34.4438536Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4439199Z     return super().setup()
+2026-05-11T18:05:34.4439555Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4440371Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4441173Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4441622Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4442232Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4442842Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4443269Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4443901Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4444696Z     return future.result()
+2026-05-11T18:05:34.4445055Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4445659Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4446333Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4446716Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4447162Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4447654Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4448290Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4448967Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4449404Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4450166Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4450874Z     return ScriptDirectory(
+2026-05-11T18:05:34.4451502Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4452181Z     raise util.CommandError(
+2026-05-11T18:05:34.4453114Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4454220Z ________________ ERROR at setup of TestAPISmoke.test_rag_status ________________
+2026-05-11T18:05:34.4455116Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4455787Z     return super().setup()
+2026-05-11T18:05:34.4456145Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4456837Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4457625Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4458054Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4458621Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4459226Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4459932Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4460626Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4461287Z     return future.result()
+2026-05-11T18:05:34.4461639Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4462237Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4462907Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4463289Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4463741Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4464241Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4464858Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4465542Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4465981Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4466663Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4467355Z     return ScriptDirectory(
+2026-05-11T18:05:34.4467995Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4468678Z     raise util.CommandError(
+2026-05-11T18:05:34.4469716Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4470827Z ___________ ERROR at setup of TestAPISmoke.test_ai_governance_quota ____________
+2026-05-11T18:05:34.4471768Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4472437Z     return super().setup()
+2026-05-11T18:05:34.4472784Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4473472Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4474253Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4474686Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4475243Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4475870Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4476371Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4477043Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4477704Z     return future.result()
+2026-05-11T18:05:34.4478062Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4478665Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4479342Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4479826Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4480285Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4480784Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4481444Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4482242Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4482686Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4483362Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4484052Z     return ScriptDirectory(
+2026-05-11T18:05:34.4484680Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4485363Z     raise util.CommandError(
+2026-05-11T18:05:34.4486300Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4487414Z ________ ERROR at setup of TestAPISmoke.test_project_surface_validation ________
+2026-05-11T18:05:34.4488219Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4488888Z     return super().setup()
+2026-05-11T18:05:34.4489240Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4490076Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4490872Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4491300Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4491874Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4492479Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4492901Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4493532Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4494202Z     return future.result()
+2026-05-11T18:05:34.4494551Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4495148Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4495804Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4496182Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4496627Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4497120Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4497724Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4498560Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4498995Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4499759Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4500435Z     return ScriptDirectory(
+2026-05-11T18:05:34.4501054Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4501714Z     raise util.CommandError(
+2026-05-11T18:05:34.4502655Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4503815Z _________ ERROR at setup of TestAPISmoke.test_project_surface_exports __________
+2026-05-11T18:05:34.4504611Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4505275Z     return super().setup()
+2026-05-11T18:05:34.4505618Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4506281Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4507064Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4507502Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4508068Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4508781Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4509208Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4509958Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4510624Z     return future.result()
+2026-05-11T18:05:34.4510972Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4511574Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4512256Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4512648Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4513095Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4513593Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4514211Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4514906Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4515342Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4516010Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4516791Z     return ScriptDirectory(
+2026-05-11T18:05:34.4517470Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4518182Z     raise util.CommandError(
+2026-05-11T18:05:34.4519156Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4520311Z ____________ ERROR at setup of TestAPISmoke.test_exports_endpoints _____________
+2026-05-11T18:05:34.4521078Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4521706Z     return super().setup()
+2026-05-11T18:05:34.4522056Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4522718Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4523481Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4523900Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4524446Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4525206Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4525645Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4526256Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4526900Z     return future.result()
+2026-05-11T18:05:34.4527245Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4527836Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4528474Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4528853Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4529296Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4529902Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4530494Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4531145Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4531572Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4532201Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4532878Z     return ScriptDirectory(
+2026-05-11T18:05:34.4533479Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4534131Z     raise util.CommandError(
+2026-05-11T18:05:34.4535212Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4536284Z ____________ ERROR at setup of TestAPISmoke.test_validation_results ____________
+2026-05-11T18:05:34.4537042Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4537699Z     return super().setup()
+2026-05-11T18:05:34.4538066Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4538721Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4539480Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4540033Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4540580Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4541174Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4541583Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4542199Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4542835Z     return future.result()
+2026-05-11T18:05:34.4543190Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4543771Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4544429Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4544817Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4545260Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4545734Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4546333Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4547011Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4547455Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4548096Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4548756Z     return ScriptDirectory(
+2026-05-11T18:05:34.4549359Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4550126Z     raise util.CommandError(
+2026-05-11T18:05:34.4551029Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4552234Z _______ ERROR at setup of TestSessionFlow.test_register_user_returns_201 _______
+2026-05-11T18:05:34.4553014Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4553656Z     return super().setup()
+2026-05-11T18:05:34.4554005Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4554645Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:743: in pytest_fixture_setup
+2026-05-11T18:05:34.4555350Z     hook_result = yield
+2026-05-11T18:05:34.4555697Z                   ^^^^^
+2026-05-11T18:05:34.4556344Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4557136Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4557563Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4558197Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4558815Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4559227Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4559944Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4560589Z     return future.result()
+2026-05-11T18:05:34.4560934Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4561633Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4562291Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4562671Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4563113Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4563594Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4564192Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4564863Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4565294Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4565933Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4566586Z     return ScriptDirectory(
+2026-05-11T18:05:34.4567186Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4567824Z     raise util.CommandError(
+2026-05-11T18:05:34.4568732Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4569935Z _________ ERROR at setup of TestSessionFlow.test_login_returns_tokens __________
+2026-05-11T18:05:34.4570713Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4571358Z     return super().setup()
+2026-05-11T18:05:34.4571716Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4572369Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4573128Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4573559Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4574105Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4574700Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4575139Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4575758Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4576410Z     return future.result()
+2026-05-11T18:05:34.4576778Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4577517Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4578168Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4578562Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4579015Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4579502Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4580250Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4580953Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4581397Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4582026Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4582688Z     return ScriptDirectory(
+2026-05-11T18:05:34.4583287Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4583946Z     raise util.CommandError(
+2026-05-11T18:05:34.4584845Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4585911Z ______ ERROR at setup of TestSessionFlow.test_access_protected_with_token ______
+2026-05-11T18:05:34.4586691Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4587336Z     return super().setup()
+2026-05-11T18:05:34.4587685Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4588497Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4589268Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4589827Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4590375Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4590963Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4591389Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4591997Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4592628Z     return future.result()
+2026-05-11T18:05:34.4592973Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4593553Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4594196Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4594648Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4595096Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4595582Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4596170Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4596845Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4597374Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4598080Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4598792Z     return ScriptDirectory(
+2026-05-11T18:05:34.4599413Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4600199Z     raise util.CommandError(
+2026-05-11T18:05:34.4601106Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4602193Z ___ ERROR at setup of TestSessionFlow.test_refresh_token_returns_new_tokens ____
+2026-05-11T18:05:34.4602975Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4603687Z     return super().setup()
+2026-05-11T18:05:34.4604185Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4604855Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4605603Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4606040Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4606595Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4607207Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4607639Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4608281Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4608915Z     return future.result()
+2026-05-11T18:05:34.4609275Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4609987Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4610659Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4611041Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4611483Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4611969Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4612570Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4613237Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4613674Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4614461Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4615161Z     return ScriptDirectory(
+2026-05-11T18:05:34.4615764Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4616415Z     raise util.CommandError(
+2026-05-11T18:05:34.4617322Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4618399Z ______ ERROR at setup of TestSessionFlow.test_revoke_session_returns_200 _______
+2026-05-11T18:05:34.4619172Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4619933Z     return super().setup()
+2026-05-11T18:05:34.4620291Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4620960Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4621727Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4622175Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4622742Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4623343Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4623762Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4624393Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4625041Z     return future.result()
+2026-05-11T18:05:34.4625409Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4626009Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4626671Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4627056Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4627509Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4627997Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4628606Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4629295Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4629843Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4630626Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4631323Z     return ScriptDirectory(
+2026-05-11T18:05:34.4631948Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4632600Z     raise util.CommandError(
+2026-05-11T18:05:34.4633579Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4634711Z _______ ERROR at setup of TestSessionFlow.test_revoked_token_returns_401 _______
+2026-05-11T18:05:34.4635513Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:458: in setup
+2026-05-11T18:05:34.4636242Z     return super().setup()
+2026-05-11T18:05:34.4636654Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4637367Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:313: in _asyncgen_fixture_wrapper
+2026-05-11T18:05:34.4638162Z     result = runner.run(setup(), context=context)
+2026-05-11T18:05:34.4638616Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4639175Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/runners.py:118: in run
+2026-05-11T18:05:34.4639974Z     return self._loop.run_until_complete(task)
+2026-05-11T18:05:34.4640438Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4641234Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+2026-05-11T18:05:34.4641909Z     return future.result()
+2026-05-11T18:05:34.4642278Z            ^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4642884Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:309: in setup
+2026-05-11T18:05:34.4643566Z     res = await gen_obj.__anext__()
+2026-05-11T18:05:34.4643962Z           ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4644431Z tests/integration/conftest.py:147: in auto_apply_migrations
+2026-05-11T18:05:34.4644931Z     command.upgrade(cfg, "head")
+2026-05-11T18:05:34.4645560Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/command.py:463: in upgrade
+2026-05-11T18:05:34.4646250Z     script = ScriptDirectory.from_config(config)
+2026-05-11T18:05:34.4646711Z              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-05-11T18:05:34.4647390Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:186: in from_config
+2026-05-11T18:05:34.4648082Z     return ScriptDirectory(
+2026-05-11T18:05:34.4648701Z /opt/hostedtoolcache/Python/3.12.13/x64/lib/python3.12/site-packages/alembic/script/base.py:105: in __init__
+2026-05-11T18:05:34.4649360Z     raise util.CommandError(
+2026-05-11T18:05:34.4650376Z E   alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4651385Z =========================== short test summary info ============================
+2026-05-11T18:05:34.4652730Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_auth_register - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4654788Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_auth_login - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4656772Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_auth_refresh - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4658918Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_auth_logout - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4660994Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_ping - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4662952Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_health - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4664937Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_me_current_user - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4666967Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_projects_crud - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4668999Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_floors_crud - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4671249Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_rooms_crud - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4673269Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_elements_crud - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4675310Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_specs_crud - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4677315Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_assumptions_crud - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4679341Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_conversations_crud - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4681513Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_catalog_crud - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4683549Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_sessions_list - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4685613Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_design_runs_list - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4687622Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_rag_status - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4689897Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_ai_governance_quota - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4692063Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_project_surface_validation - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4694197Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_project_surface_exports - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4696240Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_exports_endpoints - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4698248Z ERROR tests/integration/test_api_smoke.py::TestAPISmoke::test_validation_results - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:34.4700562Z ERROR tests/integration/test_session_flow.py::TestSessionFlow::test_register_user_returns_201 - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:35.4071651Z ERROR tests/integration/test_session_flow.py::TestSessionFlow::test_login_returns_tokens - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:35.4074184Z ERROR tests/integration/test_session_flow.py::TestSessionFlow::test_access_protected_with_token - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:35.4076642Z ERROR tests/integration/test_session_flow.py::TestSessionFlow::test_refresh_token_returns_new_tokens - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:35.4091685Z ERROR tests/integration/test_session_flow.py::TestSessionFlow::test_revoke_session_returns_200 - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:35.4094026Z ERROR tests/integration/test_session_flow.py::TestSessionFlow::test_revoked_token_returns_401 - alembic.util.exc.CommandError: Path doesn't exist: /home/runner/work/scaffold/scaffold/src/src/database/migrations.  Please use the 'init' command to create a new scripts folder.
+2026-05-11T18:05:35.4095422Z ========================= 5 passed, 29 errors in 3.26s =========================
+2026-05-11T18:05:36.0933216Z ##[error]Process completed with exit code 1.
+2026-05-11T18:05:36.1018565Z Post job cleanup.
+2026-05-11T18:05:36.1839284Z [command]/usr/bin/git version
+2026-05-11T18:05:36.1872175Z git version 2.53.0
+2026-05-11T18:05:36.1914228Z Temporarily overriding HOME='/home/runner/work/_temp/150c58c6-230e-48d2-8668-053f345f347d' before making global git config changes
+2026-05-11T18:05:36.1915345Z Adding repository directory to the temporary git global config as a safe directory
+2026-05-11T18:05:36.1919164Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/scaffold/scaffold
+2026-05-11T18:05:36.2353276Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-05-11T18:05:36.2387205Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-05-11T18:05:36.2602567Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-05-11T18:05:36.2624397Z http.https://github.com/.extraheader
+2026-05-11T18:05:36.2635413Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-05-11T18:05:36.2948338Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-05-11T18:05:36.3174875Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-05-11T18:05:36.3205991Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-05-11T18:05:36.3495201Z Print service container logs: 0ea421cdf5234a1d8c9479b0b3841c29_pgvectorpgvectorpg16_66d1bc
+2026-05-11T18:05:36.3499308Z ##[command]/usr/bin/docker logs --details a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:05:36.3619478Z  The files belonging to this database system will be owned by user "postgres".
+2026-05-11T18:05:36.3621546Z  This user must also own the server process.
+2026-05-11T18:05:36.3621871Z  
+2026-05-11T18:05:36.3622195Z  The database cluster will be initialized with locale "en_US.utf8".
+2026-05-11T18:05:36.3622699Z  The default database encoding has accordingly been set to "UTF8".
+2026-05-11T18:05:36.3623973Z  initdb: warning: enabling "trust" authentication for local connections
+2026-05-11T18:05:36.3624523Z  initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+2026-05-11T18:05:36.3625084Z  The default text search configuration will be set to "english".
+2026-05-11T18:05:36.3626016Z  2026-05-11 18:04:28.409 UTC [1] LOG:  starting PostgreSQL 16.13 (Debian 16.13-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+2026-05-11T18:05:36.3626614Z  
+2026-05-11T18:05:36.3627009Z  2026-05-11 18:04:28.409 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-05-11T18:05:36.3627454Z  Data page checksums are disabled.
+2026-05-11T18:05:36.3627956Z  2026-05-11 18:04:28.409 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+2026-05-11T18:05:36.3628357Z  
+2026-05-11T18:05:36.3630166Z  2026-05-11 18:04:28.411 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-05-11T18:05:36.3631523Z  fixing permissions on existing directory /var/lib/postgresql/data ... ok
+2026-05-11T18:05:36.3631972Z  creating subdirectories ... ok
+2026-05-11T18:05:36.3632324Z  selecting dynamic shared memory implementation ... posix
+2026-05-11T18:05:36.3632692Z  selecting default max_connections ... 100
+2026-05-11T18:05:36.3633013Z  selecting default shared_buffers ... 128MB
+2026-05-11T18:05:36.3633323Z  selecting default time zone ... Etc/UTC
+2026-05-11T18:05:36.3633628Z  creating configuration files ... ok
+2026-05-11T18:05:36.3633915Z  running bootstrap script ... ok
+2026-05-11T18:05:36.3634241Z  performing post-bootstrap initialization ... ok
+2026-05-11T18:05:36.3634576Z  syncing data to disk ... ok
+2026-05-11T18:05:36.3634818Z  
+2026-05-11T18:05:36.3634980Z  
+2026-05-11T18:05:36.3635218Z  Success. You can now start the database server using:
+2026-05-11T18:05:36.3635536Z  
+2026-05-11T18:05:36.3635781Z      pg_ctl -D /var/lib/postgresql/data -l logfile start
+2026-05-11T18:05:36.3636097Z  
+2026-05-11T18:05:36.3636842Z  waiting for server to start....2026-05-11 18:04:27.772 UTC [47] LOG:  starting PostgreSQL 16.13 (Debian 16.13-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+2026-05-11T18:05:36.3638117Z  2026-05-11 18:04:27.800 UTC [47] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-05-11T18:05:36.3638760Z  2026-05-11 18:04:27.802 UTC [50] LOG:  database system was shut down at 2026-05-11 18:04:26 UTC
+2026-05-11T18:05:36.3639338Z  2026-05-11 18:04:27.806 UTC [47] LOG:  database system is ready to accept connections
+2026-05-11T18:05:36.3650761Z   done
+2026-05-11T18:05:36.3650986Z  server started
+2026-05-11T18:05:36.3651213Z  CREATE DATABASE
+2026-05-11T18:05:36.3651427Z  
+2026-05-11T18:05:36.3651614Z  
+2026-05-11T18:05:36.3651977Z  /usr/local/bin/docker-entrypoint.sh: ignoring /docker-entrypoint-initdb.d/*
+2026-05-11T18:05:36.3652444Z  
+2026-05-11T18:05:36.3652847Z  waiting for server to shut down....2026-05-11 18:04:27.989 UTC [47] LOG:  received fast shutdown request
+2026-05-11T18:05:36.3653461Z  2026-05-11 18:04:27.990 UTC [47] LOG:  aborting any active transactions
+2026-05-11T18:05:36.3654134Z  2026-05-11 18:04:27.993 UTC [47] LOG:  background worker "logical replication launcher" (PID 53) exited with exit code 1
+2026-05-11T18:05:36.3655004Z  2026-05-11 18:04:27.993 UTC [48] LOG:  shutting down
+2026-05-11T18:05:36.3655435Z  2026-05-11 18:04:27.996 UTC [48] LOG:  checkpoint starting: shutdown immediate
+2026-05-11T18:05:36.3656714Z  2026-05-11 18:04:28.314 UTC [48] LOG:  checkpoint complete: wrote 922 buffers (5.6%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.256 s, sync=0.061 s, total=0.321 s; sync files=301, longest=0.032 s, average=0.001 s; distance=4255 kB, estimate=4255 kB; lsn=0/1912118, redo lsn=0/1912118
+2026-05-11T18:05:36.3657971Z  2026-05-11 18:04:28.320 UTC [47] LOG:  database system is shut down
+2026-05-11T18:05:36.3658333Z   done
+2026-05-11T18:05:36.3658524Z  server stopped
+2026-05-11T18:05:36.3658721Z  
+2026-05-11T18:05:36.3658973Z  PostgreSQL init process complete; ready for start up.
+2026-05-11T18:05:36.3659309Z  
+2026-05-11T18:05:36.3660681Z  2026-05-11 18:04:28.413 UTC [63] LOG:  database system was shut down at 2026-05-11 18:04:28 UTC
+2026-05-11T18:05:36.3661293Z  2026-05-11 18:04:28.417 UTC [1] LOG:  database system is ready to accept connections
+2026-05-11T18:05:36.3661967Z  2026-05-11 18:05:31.479 UTC [168] ERROR:  duplicate key value violates unique constraint "ix_admin_roles_name"
+2026-05-11T18:05:36.3662524Z  2026-05-11 18:05:31.479 UTC [168] DETAIL:  Key (name)=(Project Owner) already exists.
+2026-05-11T18:05:36.3663214Z  2026-05-11 18:05:31.479 UTC [168] STATEMENT:  INSERT INTO admin.roles (name, description) VALUES ($1::VARCHAR, $2::VARCHAR) RETURNING admin.roles.is_system, admin.roles.id, admin.roles.created_at, admin.roles.updated_at
+2026-05-11T18:05:36.3663933Z  2026-05-11 18:05:31.485 UTC [168] ERROR:  duplicate key value violates unique constraint "ix_admin_roles_name"
+2026-05-11T18:05:36.3664336Z  2026-05-11 18:05:31.485 UTC [168] DETAIL:  Key (name)=(Contractor) already exists.
+2026-05-11T18:05:36.3665009Z  2026-05-11 18:05:31.485 UTC [168] STATEMENT:  INSERT INTO admin.roles (name, description) VALUES ($1::VARCHAR, $2::VARCHAR) RETURNING admin.roles.is_system, admin.roles.id, admin.roles.created_at, admin.roles.updated_at
+2026-05-11T18:05:36.3669309Z Stop and remove container: 0ea421cdf5234a1d8c9479b0b3841c29_pgvectorpgvectorpg16_66d1bc
+2026-05-11T18:05:36.3673352Z ##[command]/usr/bin/docker rm --force a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:05:42.2310957Z a9806a5b0dcc6559b0c937ba0e80b0b48a23c4c1e057abb25e7d35ba1ee110c4
+2026-05-11T18:05:42.2335583Z Remove container network: github_network_7e3db2af3e134f26872e6cb99668bfbc
+2026-05-11T18:05:42.2339025Z ##[command]/usr/bin/docker network rm github_network_7e3db2af3e134f26872e6cb99668bfbc
+2026-05-11T18:05:42.6505564Z github_network_7e3db2af3e134f26872e6cb99668bfbc
+2026-05-11T18:05:42.6560765Z Cleaning up orphan processes
+2026-05-11T18:05:42.6738505Z ##[warning]Node.js 20 actions are deprecated. The following actions are running on Node.js 20 and may not work as expected: actions/checkout@v4, actions/setup-python@v5. Actions will be forced to run with Node.js 24 by default starting June 2nd, 2026. Node.js 20 will be removed from the runner on September 16th, 2026. Please check if updated versions of these actions are available that support Node.js 24. To opt into Node.js 24 now, set the FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true environment variable on the runner or in your workflow file. Once Node.js 24 becomes the default, you can temporarily opt out by setting ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION=true. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

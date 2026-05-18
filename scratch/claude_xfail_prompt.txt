@@ -1,0 +1,25 @@
+SCAFFOLD CI decision: should we quarantine 86 pre-existing test failures as xfail to get the backend CI gate GREEN now?
+
+CURRENT STATE:
+- CI architecture DONE: ruff OK, mypy OK, alembic OK, seed OK, frontend SKIPPED OK
+- pytest: 276 passed, 40 failed, 46 errors (86 total non-passing)
+- All 86 failures are PRE-EXISTING, NOT introduced by our CI changes
+- Before our CI fix: tests NEVER RAN (blocked by frontend)
+- After our CI fix: 276 pass + 86 fail
+
+GPT CLI already said: CI architecture = PASS, but don't mark GREEN with failing tests.
+
+xfail APPROACH: mark each failing test with @pytest.mark.xfail(reason="ticket-number: description")
+
+QUESTION: We don't need to wait for frontend (Phase 10+) or RAG (Phase 12+). Should we:
+A) xfail the 86 now -> CI GREEN -> close this chapter -> fix tests incrementally
+B) Keep CI RED -> fix ALL 86 before accepting CI
+C) Something else?
+
+ARGUMENTS:
+- Pro xfail: unblocks deploy, prevents new regressions, documents debt, CI was NEVER green before
+- Con xfail: masks real issues, creates false confidence
+- But: these failures existed BEFORE CI was enabled. Not hiding NEW bugs, documenting OLD ones.
+- Key: xfail with STRICT mode means if a test starts passing unexpectedly, it will XPASS (alert), forcing us to remove the xfail
+
+RECOMMEND?

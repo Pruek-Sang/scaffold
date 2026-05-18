@@ -1,0 +1,62 @@
+﻿[
+  {
+    "errorGroups": [
+      {
+        "id": "CLaK4qX2kNaqWQ"
+      }
+    ],
+    "insertId": "6a0617680005ef3813903f7e",
+    "labels": {
+      "instanceId": "0007b734d9e93f4f90a1d98c48e6ce07c56ef2c138edc1b136d74d081b1ec90cbedb5cb7b822a9bd2f878939c795165c421220a043fbfae1ab2d6cd543f6fc219045ebe102730033d680ab6ef357c203d07034"
+    },
+    "logName": "projects/gen-lang-client-0658701327/logs/run.googleapis.com%2Fstderr",
+    "receiveTimestamp": "2026-05-14T18:41:44.726025883Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "scaffold-gateway",
+        "location": "asia-southeast1",
+        "project_id": "gen-lang-client-0658701327",
+        "revision_name": "scaffold-gateway-00024-v28",
+        "service_name": "scaffold-gateway"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "ERROR",
+    "textPayload": "Traceback (most recent call last):\n  File \"/usr/local/lib/python3.12/site-packages/uvicorn/protocols/http/httptools_impl.py\", line 421, in run_asgi\n    result = await app(  # type: ignore[func-returns-value]\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/uvicorn/middleware/proxy_headers.py\", line 56, in __call__\n    return await self.app(scope, receive, send)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/fastapi/applications.py\", line 1159, in __call__\n    await super().__call__(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/applications.py\", line 107, in __call__\n    await self.middleware_stack(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py\", line 186, in __call__\n    raise exc\n  File \"/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py\", line 164, in __call__\n    await self.app(scope, receive, _send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/middleware/trustedhost.py\", line 36, in __call__\n    await self.app(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/middleware/cors.py\", line 87, in __call__\n    await self.app(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/middleware/base.py\", line 191, in __call__\n    with recv_stream, send_stream, collapse_excgroups():\n                                   ^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/_utils.py\", line 87, in collapse_excgroups\n    raise exc\n  File \"/usr/local/lib/python3.12/site-packages/starlette/middleware/base.py\", line 193, in __call__\n    response = await self.dispatch_func(request, call_next)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/slowapi/middleware.py\", line 128, in dispatch\n    return await call_next(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/starlette/middleware/base.py\", line 168, in call_next\n    raise app_exc from app_exc.__cause__ or app_exc.__context__\n  File \"/usr/local/lib/python3.12/site-packages/starlette/middleware/base.py\", line 144, in coro\n    await self.app(scope, receive_or_disconnect, send_no_error)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/middleware/exceptions.py\", line 63, in __call__\n    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py\", line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py\", line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py\", line 18, in __call__\n    await self.app(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/routing.py\", line 716, in __call__\n    await self.middleware_stack(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/routing.py\", line 736, in app\n    await route.handle(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/routing.py\", line 290, in handle\n    await self.app(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/fastapi/routing.py\", line 134, in app\n    await wrap_app_handling_exceptions(app, request)(scope, receive, send)\n  File \"/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py\", line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py\", line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/lib/python3.12/site-packages/fastapi/routing.py\", line 120, in app\n    response = await f(request)\n               ^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/fastapi/routing.py\", line 674, in app\n    raw_response = await run_endpoint_function(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/fastapi/routing.py\", line 328, in run_endpoint_function\n    return await dependant.call(**values)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/site-packages/slowapi/extension.py\", line 734, in async_wrapper\n    response = await func(*args, **kwargs)  # type: ignore\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app/api/auth.py\", line 90, in login\n    result = await service.login(\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app/services/auth.py\", line 154, in login\n    access_token = create_access_token(\n                   ^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app/auth/jwt.py\", line 118, in create_access_token\n    _load_keys()\n  File \"/app/app/auth/jwt.py\", line 83, in _load_keys\n    raise RuntimeError(\nRuntimeError: JWT key files not found at /etc/secrets/jwt/private.pem / /etc/secrets/jwt/public.pem. Production requires mounted secrets.",
+    "timestamp": "2026-05-14T18:41:44.388920Z"
+  },
+  {
+    "httpRequest": {
+      "latency": "0.387846640s",
+      "protocol": "HTTP/1.1",
+      "remoteIp": "52.225.25.56",
+      "requestMethod": "POST",
+      "requestSize": "432",
+      "requestUrl": "https://scaffold-gateway-rc5mtgajza-as.a.run.app/api/v1/auth/login",
+      "responseSize": "130",
+      "serverIp": "34.143.79.2",
+      "status": 500,
+      "userAgent": "python-httpx/0.28.1"
+    },
+    "insertId": "6a0617680005f1e5d2c04fef",
+    "labels": {
+      "instanceId": "0007b734d9e93f4f90a1d98c48e6ce07c56ef2c138edc1b136d74d081b1ec90cbedb5cb7b822a9bd2f878939c795165c421220a043fbfae1ab2d6cd543f6fc219045ebe102730033d680ab6ef357c203d07034"
+    },
+    "logName": "projects/gen-lang-client-0658701327/logs/run.googleapis.com%2Frequests",
+    "receiveTimestamp": "2026-05-14T18:41:44.509468791Z",
+    "resource": {
+      "labels": {
+        "configuration_name": "scaffold-gateway",
+        "location": "asia-southeast1",
+        "project_id": "gen-lang-client-0658701327",
+        "revision_name": "scaffold-gateway-00024-v28",
+        "service_name": "scaffold-gateway"
+      },
+      "type": "cloud_run_revision"
+    },
+    "severity": "ERROR",
+    "spanId": "86682de34ebae06a",
+    "timestamp": "2026-05-14T18:41:43.999830Z",
+    "trace": "projects/gen-lang-client-0658701327/traces/2ea947d71b5743078a9e6fc448116e87"
+  }
+]

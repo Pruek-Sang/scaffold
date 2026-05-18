@@ -1,0 +1,2581 @@
+﻿Review this SCAFFOLD frontend-only system mockup implementation.
+
+Requirements:
+- Whole frontend system mockup, no backend connection.
+- Use good parts from references: n8n workflow graph, Supabase dark developer console/cards, Mintlify/GitBook docs/handoff, Vercel/Linear command center density.
+- Persistent shell with pages: Command Center, Brief Mode, Canvas 2D, Workflow, Handoff, Validation, Documents, Audit.
+- React + TypeScript, static data only, no TODO/stubs, mobile responsive, accessible buttons/inputs.
+- Scope must stay under src/frontend.
+
+Verification already run locally:
+- npm run type-check: pass
+- npm run format:check -- --ignore-unknown: pass
+- npm run build: pass, only lucide-react use client Vite warning
+- Playwright smoke: clicked all 8 sidebar pages, toggled Day Review, no console/page errors, mobile overflow 0.
+- npm run lint: blocked by missing eslint.config.js in repo, not by implementation code.
+
+FILES:
+
+--- src/frontend/index.html ---
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="SCAFFOLD frontend system mockup for Thai residential BIM command, workflow, validation, documents, and audit surfaces."
+    />
+    <link
+      rel="icon"
+      href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="%23080a0d"/><path d="M16 18h32v8H16zm0 15h24v8H16z" fill="%23d8a23a"/><path d="M16 48h32" stroke="%234aa3ff" stroke-width="5" stroke-linecap="round"/></svg>'
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>SCAFFOLD System Mockup</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
+
+--- src/frontend/src/App.tsx ---
+import {
+  AlertTriangle,
+  Archive,
+  Bell,
+  BookOpen,
+  Bot,
+  Boxes,
+  Braces,
+  Building2,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  ClipboardCheck,
+  Clock3,
+  Code2,
+  FileCheck2,
+  FileText,
+  GitBranch,
+  GitCommitHorizontal,
+  Hammer,
+  History,
+  Home,
+  Layers3,
+  Lock,
+  MessageSquareText,
+  Moon,
+  Network,
+  PanelLeft,
+  PenTool,
+  Search,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  TerminalSquare,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+
+type AppPage =
+  | "command"
+  | "brief"
+  | "canvas"
+  | "workflow"
+  | "handoff"
+  | "validation"
+  | "documents"
+  | "audit";
+
+type ThemeMode = "night" | "day";
+type GateTone = "pass" | "warn" | "block" | "review" | "info";
+type NodeStatus = "done" | "active" | "review" | "queued";
+
+interface NavItem {
+  id: AppPage;
+  label: string;
+  Icon: LucideIcon;
+}
+
+interface Metric {
+  label: string;
+  value: string;
+  detail: string;
+  tone: GateTone;
+}
+
+interface Gate {
+  label: string;
+  status: string;
+  detail: string;
+  tone: GateTone;
+  Icon: LucideIcon;
+}
+
+interface PipelineNode {
+  id: string;
+  title: string;
+  subtitle: string;
+  status: NodeStatus;
+  Icon: LucideIcon;
+}
+
+interface Artifact {
+  title: string;
+  type: string;
+  state: string;
+  detail: string;
+  Icon: LucideIcon;
+}
+
+const navigation: NavItem[] = [
+  { id: "command", label: "Command Center", Icon: TerminalSquare },
+  { id: "brief", label: "Brief Mode", Icon: MessageSquareText },
+  { id: "canvas", label: "Canvas 2D", Icon: PenTool },
+  { id: "workflow", label: "Workflow", Icon: GitBranch },
+  { id: "handoff", label: "Handoff", Icon: BookOpen },
+  { id: "validation", label: "Validation", Icon: ClipboardCheck },
+  { id: "documents", label: "Documents", Icon: FileText },
+  { id: "audit", label: "Audit", Icon: History },
+];
+
+const commandMetrics: Metric[] = [
+  {
+    label: "Model maturity",
+    value: "LOD 240",
+    detail: "Target LOD 300 before engineer sign-off",
+    tone: "info",
+  },
+  {
+    label: "Phase",
+    value: "Initial BIM",
+    detail: "Brief locked, parser output under review",
+    tone: "review",
+  },
+  {
+    label: "Open issues",
+    value: "7",
+    detail: "2 critical, 5 advisory",
+    tone: "warn",
+  },
+  {
+    label: "Artifacts",
+    value: "12",
+    detail: "8 fresh, 4 need regeneration",
+    tone: "pass",
+  },
+];
+
+const qualityGates: Gate[] = [
+  {
+    label: "Type catalog mapping",
+    status: "Pass",
+    detail: "48 objects mapped to approved residential archetypes.",
+    tone: "pass",
+    Icon: CheckCircle2,
+  },
+  {
+    label: "Setback rule",
+    status: "Review",
+    detail: "South boundary needs engineer confirmation at 1.95 m.",
+    tone: "review",
+    Icon: ShieldCheck,
+  },
+  {
+    label: "Egress path",
+    status: "Blocked",
+    detail: "Second floor bedroom path conflicts with stair headroom.",
+    tone: "block",
+    Icon: TriangleAlert,
+  },
+  {
+    label: "Document bundle",
+    status: "Queued",
+    detail: "Owner pack waits for validation rerun and signature status.",
+    tone: "info",
+    Icon: FileCheck2,
+  },
+];
+
+const recentChanges = [
+  "Brief answer normalized into 2-floor residential program.",
+  "Kitchen type upgraded to heavy-use catalog entry.",
+  "Solar-ready roof zone reserved at 5 kWp future capacity.",
+  "Validation flagged stair clearance and south setback.",
+];
+
+const blockers = [
+  {
+    title: "Stair headroom conflict",
+    owner: "Engineer",
+    severity: "Critical",
+  },
+  {
+    title: "South setback source missing",
+    owner: "Owner",
+    severity: "Major",
+  },
+  {
+    title: "Bathroom vent path unresolved",
+    owner: "AI assist",
+    severity: "Minor",
+  },
+];
+
+const suggestions = [
+  {
+    title: "Run constraint explain",
+    body: "Generate a focused note on why the south setback is uncertain.",
+    Icon: Sparkles,
+  },
+  {
+    title: "Open Canvas with issue overlay",
+    body: "Jump to second floor stair conflict and show affected rooms.",
+    Icon: Layers3,
+  },
+  {
+    title: "Prepare handoff brief",
+    body: "Freeze current assumptions for engineer review.",
+    Icon: BookOpen,
+  },
+];
+
+const briefStats = [
+  ["Questions used", "3/5"],
+  ["Generated rooms", "9"],
+  ["Defaults applied", "47"],
+  ["Confidence", "82%"],
+] as const;
+
+const pipelineNodes: PipelineNode[] = [
+  {
+    id: "brief-intake",
+    title: "Brief intake",
+    subtitle: "Owner text, budget, family size",
+    status: "done",
+    Icon: MessageSquareText,
+  },
+  {
+    id: "model-parser",
+    title: "Model parser",
+    subtitle: "Normalize intent into BIM schema",
+    status: "done",
+    Icon: Braces,
+  },
+  {
+    id: "initial-bim",
+    title: "Initial BIM",
+    subtitle: "Rooms, floors, catalog objects",
+    status: "active",
+    Icon: Boxes,
+  },
+  {
+    id: "validation",
+    title: "Validation",
+    subtitle: "Rules, clashes, missing sources",
+    status: "review",
+    Icon: ClipboardCheck,
+  },
+  {
+    id: "engineer-review",
+    title: "Engineer Review",
+    subtitle: "Resolve engineer-only properties",
+    status: "queued",
+    Icon: ShieldCheck,
+  },
+  {
+    id: "documents",
+    title: "Documents",
+    subtitle: "Owner, engineer, contractor packs",
+    status: "queued",
+    Icon: FileText,
+  },
+];
+
+const handoffSections = [
+  {
+    title: "Project Intent",
+    detail:
+      "Two-floor Thai residential BIM from owner brief, optimized for engineer review before documents.",
+    Icon: Home,
+  },
+  {
+    title: "Architecture",
+    detail:
+      "BIM objects are the source of truth. Canvas and documents render versioned model views.",
+    Icon: Building2,
+  },
+  {
+    title: "Constraints",
+    detail:
+      "No backend connection in this mock; all data is static and local to the frontend.",
+    Icon: Lock,
+  },
+  {
+    title: "AI Instructions",
+    detail:
+      "AI may suggest defaults but must surface status, source, and confidence for review.",
+    Icon: Bot,
+  },
+  {
+    title: "Decision Log",
+    detail:
+      "Day Review and Night CAD themes kept; operational density favored over marketing layout.",
+    Icon: GitCommitHorizontal,
+  },
+  {
+    title: "Handoff Checklist",
+    detail:
+      "Brief, model, validation, documents, and audit views are represented as static system mockups.",
+    Icon: ClipboardCheck,
+  },
+];
+
+const documentArtifacts: Artifact[] = [
+  {
+    title: "Owner Concept Pack",
+    type: "PDF",
+    state: "Fresh",
+    detail: "Plan snapshot, assumptions, budget range, next decisions.",
+    Icon: FileText,
+  },
+  {
+    title: "Engineer Review Sheet",
+    type: "PDF",
+    state: "Needs update",
+    detail: "Critical issues, property sources, sign-off checklist.",
+    Icon: ShieldCheck,
+  },
+  {
+    title: "Room Schedule",
+    type: "XLSX",
+    state: "Fresh",
+    detail: "Room areas, finishes, ventilation and catalog defaults.",
+    Icon: Archive,
+  },
+  {
+    title: "Validation Report",
+    type: "HTML",
+    state: "Queued",
+    detail: "Rule references, causes, suggested fixes, issue anchors.",
+    Icon: ClipboardCheck,
+  },
+  {
+    title: "Contractor Starter Bundle",
+    type: "ZIP",
+    state: "Preliminary",
+    detail: "LOD-limited drawings and quantity outline for discussion.",
+    Icon: Hammer,
+  },
+  {
+    title: "Source Snapshot",
+    type: "JSON",
+    state: "Locked",
+    detail: "Versioned model payload for audit and repeat generation.",
+    Icon: Code2,
+  },
+];
+
+function getInitialTheme(): ThemeMode {
+  if (typeof window === "undefined") {
+    return "night";
+  }
+
+  return new URLSearchParams(window.location.search).get("theme") === "day"
+    ? "day"
+    : "night";
+}
+
+export default function App() {
+  const [activePage, setActivePage] = useState<AppPage>("command");
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+
+  const activeNav = useMemo(
+    () => navigation.find((item) => item.id === activePage) ?? navigation[0]!,
+    [activePage],
+  );
+
+  const handleThemeChange = (nextTheme: ThemeMode) => {
+    setTheme(nextTheme);
+
+    const url = new URL(window.location.href);
+    if (nextTheme === "night") {
+      url.searchParams.delete("theme");
+    } else {
+      url.searchParams.set("theme", nextTheme);
+    }
+    window.history.replaceState(null, "", url);
+  };
+
+  return (
+    <div className="app-shell" data-theme={theme}>
+      <TopBar
+        activeLabel={activeNav.label}
+        theme={theme}
+        onThemeChange={handleThemeChange}
+      />
+      <div className="workspace-shell">
+        <Sidebar activePage={activePage} onNavigate={setActivePage} />
+        <main className="main-surface" aria-labelledby="page-title">
+          <PageHeader activePage={activePage} />
+          <PageContent activePage={activePage} />
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function TopBar({
+  activeLabel,
+  theme,
+  onThemeChange,
+}: {
+  activeLabel: string;
+  theme: ThemeMode;
+  onThemeChange: (theme: ThemeMode) => void;
+}) {
+  return (
+    <header className="topbar">
+      <div className="brand-lockup" aria-label="SCAFFOLD">
+        <div className="brand-mark">SC</div>
+        <div className="brand-copy">
+          <span className="brand-name">SCAFFOLD</span>
+          <span className="brand-context">Aether BIM console</span>
+        </div>
+        <span className="topbar-tab" aria-current="page">
+          {activeLabel}
+        </span>
+      </div>
+      <label className="global-search">
+        <Search aria-hidden="true" size={15} />
+        <span className="sr-only">Search project</span>
+        <input type="search" placeholder="Search model, docs, issues" />
+      </label>
+      <div className="topbar-actions">
+        <div className="theme-switcher" aria-label="Theme mode">
+          <button
+            type="button"
+            className={
+              theme === "night" ? "theme-option active" : "theme-option"
+            }
+            aria-pressed={theme === "night"}
+            onClick={() => onThemeChange("night")}
+          >
+            <Moon aria-hidden="true" size={14} />
+            <span>Night CAD</span>
+          </button>
+          <button
+            type="button"
+            className={theme === "day" ? "theme-option active" : "theme-option"}
+            aria-pressed={theme === "day"}
+            onClick={() => onThemeChange("day")}
+          >
+            <Sun aria-hidden="true" size={14} />
+            <span>Day Review</span>
+          </button>
+        </div>
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="Notifications"
+        >
+          <Bell aria-hidden="true" size={16} />
+        </button>
+        <div className="save-state">
+          <Check aria-hidden="true" size={14} />
+          Static mock
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function Sidebar({
+  activePage,
+  onNavigate,
+}: {
+  activePage: AppPage;
+  onNavigate: (page: AppPage) => void;
+}) {
+  return (
+    <aside className="sidebar-shell" aria-label="Project pages">
+      <div className="rail-title">
+        <PanelLeft aria-hidden="true" size={15} />
+        <span>System</span>
+      </div>
+      <nav className="sidebar-nav">
+        {navigation.map((item) => {
+          const Icon = item.Icon;
+          const isActive = item.id === activePage;
+
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={isActive ? "nav-item active" : "nav-item"}
+              aria-current={isActive ? "page" : undefined}
+              onClick={() => onNavigate(item.id)}
+            >
+              <Icon aria-hidden="true" size={17} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </aside>
+  );
+}
+
+function PageHeader({ activePage }: { activePage: AppPage }) {
+  const copy: Record<
+    AppPage,
+    { eyebrow: string; title: string; body: string }
+  > = {
+    audit: {
+      eyebrow: "Audit trail",
+      title: "Versioned project history",
+      body: "Every assumption, validation run, document generation, and review action is visible as an immutable project record.",
+    },
+    brief: {
+      eyebrow: "Brief Mode",
+      title: "Intake conversation to initial BIM",
+      body: "Owner intent is converted into a structured, reviewable model without calling a backend service.",
+    },
+    canvas: {
+      eyebrow: "Canvas 2D",
+      title: "Model-first drawing surface",
+      body: "A high-fidelity static canvas mock showing rooms, validation overlays, source status, and object properties.",
+    },
+    command: {
+      eyebrow: "Command Center",
+      title: "Current project overview",
+      body: "Operational control room for phase state, quality gates, blockers, recent changes, and agent suggestions.",
+    },
+    documents: {
+      eyebrow: "Documents",
+      title: "Generated artifacts and bundles",
+      body: "Supabase/Vercel-style artifact cards for views that are generated from the model snapshot.",
+    },
+    handoff: {
+      eyebrow: "Handoff",
+      title: "Source-of-truth documentation",
+      body: "Mintlify/GitBook-style handoff notes for agents and humans to continue from the same project context.",
+    },
+    validation: {
+      eyebrow: "Validation",
+      title: "Rule checks and review actions",
+      body: "Static report surface for critical issues, discipline filters, and engineer-ready next actions.",
+    },
+    workflow: {
+      eyebrow: "Workflow",
+      title: "BIM and AI pipeline",
+      body: "n8n-inspired static pipeline from brief intake through documents, with tool and context links.",
+    },
+  };
+
+  return (
+    <section className="page-header">
+      <div>
+        <p className="eyebrow">{copy[activePage].eyebrow}</p>
+        <h1 id="page-title">{copy[activePage].title}</h1>
+        <p>{copy[activePage].body}</p>
+      </div>
+      <div className="project-pill" aria-label="Project summary">
+        <span>Project</span>
+        <strong>House Rattanathibet v0.8</strong>
+      </div>
+    </section>
+  );
+}
+
+function PageContent({ activePage }: { activePage: AppPage }) {
+  switch (activePage) {
+    case "audit":
+      return <AuditPage />;
+    case "brief":
+      return <BriefPage />;
+    case "canvas":
+      return <CanvasPage />;
+    case "command":
+      return <CommandCenterPage />;
+    case "documents":
+      return <DocumentsPage />;
+    case "handoff":
+      return <HandoffPage />;
+    case "validation":
+      return <ValidationPage />;
+    case "workflow":
+      return <WorkflowPage />;
+  }
+}
+
+function CommandCenterPage() {
+  return (
+    <div className="command-grid">
+      <section className="panel phase-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Active phase</p>
+            <h2>Initial BIM review</h2>
+          </div>
+          <StatusBadge tone="review" label="Review" />
+        </div>
+        <div className="phase-track" aria-label="Phase progress">
+          {["Brief", "Parser", "BIM", "Validate", "Engineer", "Docs"].map(
+            (step, index) => (
+              <div
+                className={index < 3 ? "phase-step done" : "phase-step"}
+                key={step}
+              >
+                <span>{index + 1}</span>
+                <strong>{step}</strong>
+              </div>
+            ),
+          )}
+        </div>
+        <div className="metrics-grid">
+          {commandMetrics.map((metric) => (
+            <MetricCard key={metric.label} metric={metric} />
+          ))}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Quality gates</h2>
+          <span className="panel-note">4 checks</span>
+        </div>
+        <div className="gate-list">
+          {qualityGates.map((gate) => (
+            <GateRow key={gate.label} gate={gate} />
+          ))}
+        </div>
+      </section>
+
+      <section className="panel blocker-panel">
+        <div className="panel-heading">
+          <h2>Blockers</h2>
+          <StatusBadge tone="block" label="2 critical" />
+        </div>
+        <div className="blocker-list">
+          {blockers.map((blocker) => (
+            <article className="blocker-row" key={blocker.title}>
+              <AlertTriangle aria-hidden="true" size={17} />
+              <div>
+                <strong>{blocker.title}</strong>
+                <span>
+                  {blocker.owner} / {blocker.severity}
+                </span>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Recent changes</h2>
+          <span className="panel-note">Last 24h</span>
+        </div>
+        <ol className="change-list">
+          {recentChanges.map((change) => (
+            <li key={change}>{change}</li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="panel suggestions-panel">
+        <div className="panel-heading">
+          <h2>Agent suggestions</h2>
+          <Bot aria-hidden="true" size={18} />
+        </div>
+        <div className="suggestion-list">
+          {suggestions.map((suggestion) => {
+            const Icon = suggestion.Icon;
+            return (
+              <button
+                className="suggestion-card"
+                type="button"
+                key={suggestion.title}
+              >
+                <Icon aria-hidden="true" size={18} />
+                <span>
+                  <strong>{suggestion.title}</strong>
+                  <small>{suggestion.body}</small>
+                </span>
+                <ChevronRight aria-hidden="true" size={16} />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function MetricCard({ metric }: { metric: Metric }) {
+  return (
+    <article className={`metric-card tone-${metric.tone}`}>
+      <span>{metric.label}</span>
+      <strong>{metric.value}</strong>
+      <small>{metric.detail}</small>
+    </article>
+  );
+}
+
+function GateRow({ gate }: { gate: Gate }) {
+  const Icon = gate.Icon;
+  return (
+    <article className="gate-row">
+      <div className={`gate-icon tone-${gate.tone}`}>
+        <Icon aria-hidden="true" size={17} />
+      </div>
+      <div>
+        <strong>{gate.label}</strong>
+        <span>{gate.detail}</span>
+      </div>
+      <StatusBadge tone={gate.tone} label={gate.status} />
+    </article>
+  );
+}
+
+function BriefPage() {
+  return (
+    <div className="brief-layout">
+      <section className="panel chat-panel" aria-label="Brief conversation">
+        <div className="chat-message owner">
+          <span>Owner</span>
+          <p>
+            Two floors, three bedrooms, two bathrooms, heavy kitchen, 2.5M THB
+            budget, future solar.
+          </p>
+        </div>
+        <div className="chat-message agent">
+          <span>Aether</span>
+          <p>
+            Initial model created with 47 Thai residential defaults. I only need
+            land size, occupants, and front orientation.
+          </p>
+          <div className="brief-stat-grid">
+            {briefStats.map(([label, value]) => (
+              <div key={label}>
+                <span>{label}</span>
+                <strong>{value}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+        <form className="chat-input" aria-label="Mock brief input">
+          <label className="sr-only" htmlFor="brief-input">
+            Add a brief instruction
+          </label>
+          <input
+            id="brief-input"
+            type="text"
+            placeholder="Ask for a model adjustment"
+          />
+          <button type="button" aria-label="Send brief instruction">
+            <Send aria-hidden="true" size={17} />
+          </button>
+        </form>
+      </section>
+
+      <section
+        className="panel live-preview"
+        aria-labelledby="brief-preview-title"
+      >
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Live model preview</p>
+            <h2 id="brief-preview-title">LOD 200 snapshot</h2>
+          </div>
+          <StatusBadge tone="info" label="Static" />
+        </div>
+        <MiniPlan />
+      </section>
+    </div>
+  );
+}
+
+function CanvasPage() {
+  return (
+    <div className="canvas-grid-layout">
+      <section className="panel tool-panel" aria-label="Canvas tools">
+        <h2>Type Catalog</h2>
+        {["Room", "Wall", "Door", "Window", "Sanitary", "Electrical"].map(
+          (item) => (
+            <button className="catalog-item" type="button" key={item}>
+              <Boxes aria-hidden="true" size={16} />
+              <span>{item}</span>
+            </button>
+          ),
+        )}
+      </section>
+      <section className="panel canvas-panel" aria-label="2D model canvas">
+        <MiniPlan large />
+        <div className="canvas-overlay issue-one">Stair headroom</div>
+        <div className="canvas-overlay issue-two">Setback source</div>
+      </section>
+      <aside
+        className="panel property-panel"
+        aria-label="Selected object properties"
+      >
+        <div className="panel-heading">
+          <h2>Selected object</h2>
+          <StatusBadge tone="review" label="Engineer" />
+        </div>
+        <PropertyRow label="Object" value="Stair core" status="confirmed" />
+        <PropertyRow label="Width" value="1.10 m" status="calculated" />
+        <PropertyRow label="Headroom" value="1.92 m" status="blocked" />
+        <PropertyRow label="Source" value="System default" status="default" />
+      </aside>
+    </div>
+  );
+}
+
+function WorkflowPage() {
+  return (
+    <section className="workflow-surface" aria-label="BIM AI workflow">
+      <div className="workflow-grid-bg" aria-hidden="true" />
+      <div className="workflow-nodes">
+        {pipelineNodes.map((node, index) => (
+          <PipelineNodeCard
+            key={node.id}
+            node={node}
+            showConnector={index < pipelineNodes.length - 1}
+          />
+        ))}
+      </div>
+      <div className="tool-links" aria-label="Tool and context links">
+        <ToolLink label="Type Catalog" value="48 mappings" />
+        <ToolLink label="Rule Context" value="7 checks" />
+        <ToolLink label="Document Engine" value="6 outputs" />
+      </div>
+    </section>
+  );
+}
+
+function PipelineNodeCard({
+  node,
+  showConnector,
+}: {
+  node: PipelineNode;
+  showConnector: boolean;
+}) {
+  const Icon = node.Icon;
+  return (
+    <div className="pipeline-node-wrap">
+      <article className={`pipeline-node status-${node.status}`}>
+        <div className="node-icon">
+          <Icon aria-hidden="true" size={20} />
+        </div>
+        <div>
+          <h2>{node.title}</h2>
+          <p>{node.subtitle}</p>
+        </div>
+        <StatusBadge tone={nodeStatusTone(node.status)} label={node.status} />
+      </article>
+      {showConnector ? (
+        <div className="node-connector" aria-hidden="true" />
+      ) : null}
+    </div>
+  );
+}
+
+function ToolLink({ label, value }: { label: string; value: string }) {
+  return (
+    <article className="tool-link">
+      <Network aria-hidden="true" size={16} />
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </article>
+  );
+}
+
+function HandoffPage() {
+  return (
+    <div className="docs-layout">
+      <aside className="docs-rail" aria-label="Handoff categories">
+        <label className="docs-search">
+          <Search aria-hidden="true" size={14} />
+          <span className="sr-only">Search handoff docs</span>
+          <input type="search" placeholder="Search docs" />
+        </label>
+        {handoffSections.map((section) => (
+          <a href={`#${slugify(section.title)}`} key={section.title}>
+            {section.title}
+          </a>
+        ))}
+      </aside>
+      <section className="docs-content" aria-label="Source of truth">
+        {handoffSections.map((section) => {
+          const Icon = section.Icon;
+          return (
+            <article
+              className="doc-section"
+              id={slugify(section.title)}
+              key={section.title}
+            >
+              <Icon aria-hidden="true" size={20} />
+              <div>
+                <h2>{section.title}</h2>
+                <p>{section.detail}</p>
+              </div>
+            </article>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+function ValidationPage() {
+  return (
+    <div className="validation-layout">
+      <section className="panel validation-summary">
+        <MetricCard
+          metric={{
+            label: "Critical",
+            value: "2",
+            detail: "Blocks document release",
+            tone: "block",
+          }}
+        />
+        <MetricCard
+          metric={{
+            label: "Major",
+            value: "3",
+            detail: "Engineer review required",
+            tone: "warn",
+          }}
+        />
+        <MetricCard
+          metric={{
+            label: "Advisory",
+            value: "12",
+            detail: "Can resolve after LOD 300",
+            tone: "info",
+          }}
+        />
+      </section>
+      <section className="panel issue-list">
+        {[
+          [
+            "Stair headroom below target",
+            "Cause: stair landing and ceiling plane intersect.",
+            "Critical",
+          ],
+          [
+            "South setback has weak source",
+            "Cause: owner brief lacks survey confirmation.",
+            "Major",
+          ],
+          [
+            "Bathroom vent path incomplete",
+            "Cause: sanitary shaft not selected on floor 2.",
+            "Advisory",
+          ],
+        ].map(([title, body, severity]) => (
+          <article className="issue-card" key={title}>
+            <TriangleAlert aria-hidden="true" size={18} />
+            <div>
+              <strong>{title}</strong>
+              <p>{body}</p>
+            </div>
+            <span>{severity}</span>
+          </article>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+function DocumentsPage() {
+  return (
+    <div className="artifact-browser">
+      <aside className="integration-rail" aria-label="Document categories">
+        <label className="docs-search">
+          <Search aria-hidden="true" size={14} />
+          <span className="sr-only">Search artifacts</span>
+          <input type="search" placeholder="Search artifacts" />
+        </label>
+        {["Owner Pack", "Engineer Pack", "Contractor Pack", "Source Data"].map(
+          (item, index) => (
+            <button
+              className={index === 0 ? "rail-filter active" : "rail-filter"}
+              type="button"
+              key={item}
+            >
+              {item}
+            </button>
+          ),
+        )}
+      </aside>
+      <section className="artifact-grid" aria-label="Generated artifacts">
+        {documentArtifacts.map((artifact) => {
+          const Icon = artifact.Icon;
+          return (
+            <article className="artifact-card" key={artifact.title}>
+              <div className="artifact-thumb">
+                <Icon aria-hidden="true" size={28} />
+                <span>{artifact.type}</span>
+              </div>
+              <div>
+                <h2>{artifact.title}</h2>
+                <p>{artifact.detail}</p>
+              </div>
+              <div className="artifact-footer">
+                <StatusBadge
+                  tone={artifactTone(artifact.state)}
+                  label={artifact.state}
+                />
+                <button type="button">Preview</button>
+              </div>
+            </article>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+function AuditPage() {
+  const entries = [
+    ["15:42", "Aether", "Generated validation report from model v0.8"],
+    ["15:36", "Owner", "Confirmed land area and orientation assumptions"],
+    ["15:21", "Parser", "Mapped heavy kitchen to catalog type K-HEAVY-01"],
+    ["15:04", "Engineer", "Marked stair headroom as critical review item"],
+    ["14:47", "Document engine", "Queued owner concept pack regeneration"],
+  ] as const;
+
+  return (
+    <section className="panel audit-panel" aria-label="Project audit timeline">
+      <div className="audit-filters">
+        {["All", "Model", "Validation", "Documents", "People"].map((item) => (
+          <button
+            className={item === "All" ? "active" : ""}
+            type="button"
+            key={item}
+          >
+            {item}
+          </button>
+        ))}
+      </div>
+      <ol className="audit-timeline">
+        {entries.map(([time, actor, action]) => (
+          <li key={`${time}-${actor}`}>
+            <Clock3 aria-hidden="true" size={16} />
+            <time>{time}</time>
+            <strong>{actor}</strong>
+            <span>{action}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function MiniPlan({ large = false }: { large?: boolean }) {
+  return (
+    <div
+      className={large ? "mini-plan large" : "mini-plan"}
+      role="img"
+      aria-label="Static residential floor plan"
+    >
+      <div className="plan-grid" aria-hidden="true" />
+      <div
+        className="plan-room living"
+        style={{ left: "7%", top: "8%", width: "39%", height: "78%" }}
+      >
+        Living
+        <strong>31 sqm</strong>
+      </div>
+      <div
+        className="plan-room wet"
+        style={{ left: "50%", top: "8%", width: "19%", height: "34%" }}
+      >
+        Kitchen
+        <strong>Heavy</strong>
+      </div>
+      <div
+        className="plan-room sleep"
+        style={{ left: "72%", top: "8%", width: "20%", height: "34%" }}
+      >
+        Bed
+        <strong>12 sqm</strong>
+      </div>
+      <div
+        className="plan-room wet"
+        style={{ left: "50%", top: "47%", width: "18%", height: "39%" }}
+      >
+        Bath
+        <strong>5 sqm</strong>
+      </div>
+      <div className="stair-core">ST</div>
+    </div>
+  );
+}
+
+function PropertyRow({
+  label,
+  value,
+  status,
+}: {
+  label: string;
+  value: string;
+  status: "confirmed" | "calculated" | "blocked" | "default";
+}) {
+  return (
+    <div className="property-row">
+      <span>{label}</span>
+      <strong>{value}</strong>
+      <small>{status}</small>
+    </div>
+  );
+}
+
+function StatusBadge({ tone, label }: { tone: GateTone; label: string }) {
+  return <span className={`status-badge tone-${tone}`}>{label}</span>;
+}
+
+function nodeStatusTone(status: NodeStatus): GateTone {
+  if (status === "done") {
+    return "pass";
+  }
+  if (status === "active") {
+    return "info";
+  }
+  if (status === "review") {
+    return "review";
+  }
+  return "warn";
+}
+
+function artifactTone(state: string): GateTone {
+  if (state === "Fresh" || state === "Locked") {
+    return "pass";
+  }
+  if (state === "Needs update" || state === "Preliminary") {
+    return "warn";
+  }
+  return "info";
+}
+
+function slugify(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, "-");
+}
+
+
+--- src/frontend/src/styles.css ---
+:root {
+  color-scheme: dark;
+  --bg: #080a0d;
+  --bg-deep: #050609;
+  --panel: #101318;
+  --panel-2: #151922;
+  --panel-3: #1c2029;
+  --text: #eef2f7;
+  --text-soft: #c5ccd6;
+  --muted: #8b95a3;
+  --line: #2b313c;
+  --line-strong: #444c59;
+  --gold: #d8a23a;
+  --gold-soft: rgba(216, 162, 58, 0.14);
+  --blue: #4aa3ff;
+  --cyan: #25c7b7;
+  --green: #4ade80;
+  --red: #fb7185;
+  --orange: #fb923c;
+  --purple: #a78bfa;
+  --shadow: 0 20px 70px rgba(0, 0, 0, 0.38);
+  --inset: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --font-body:
+    "IBM Plex Sans Thai", "Sarabun", "Segoe UI", ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono:
+    "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo,
+    Monaco, Consolas, monospace;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.45;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app-shell[data-theme="day"] {
+  color-scheme: light;
+  --bg: #eef2f5;
+  --bg-deep: #e5ebf1;
+  --panel: #ffffff;
+  --panel-2: #f7f9fb;
+  --panel-3: #edf2f7;
+  --text: #15202e;
+  --text-soft: #334155;
+  --muted: #687586;
+  --line: #d4dce6;
+  --line-strong: #a9b6c7;
+  --gold: #9a6700;
+  --gold-soft: rgba(154, 103, 0, 0.11);
+  --blue: #2563eb;
+  --cyan: #0f9488;
+  --green: #15803d;
+  --red: #dc2626;
+  --orange: #c2410c;
+  --purple: #6d28d9;
+  --shadow: 0 18px 50px rgba(15, 23, 42, 0.11);
+  --inset: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 320px;
+  background: var(--bg-deep);
+  color: var(--text);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.app-shell {
+  min-height: 100vh;
+  background:
+    linear-gradient(120deg, rgba(216, 162, 58, 0.08), transparent 38%),
+    linear-gradient(180deg, var(--bg), var(--bg-deep));
+  color: var(--text);
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: grid;
+  min-height: 60px;
+  grid-template-columns: minmax(230px, 1fr) minmax(220px, 440px) auto;
+  gap: 14px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  background: rgba(8, 10, 13, 0.88);
+  padding: 10px 16px;
+  backdrop-filter: blur(18px);
+  box-shadow: var(--inset);
+}
+
+.app-shell[data-theme="day"] .topbar {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.brand-lockup,
+.topbar-actions,
+.save-state,
+.theme-switcher,
+.project-pill,
+.panel-heading,
+.gate-row,
+.blocker-row,
+.suggestion-card,
+.catalog-item,
+.property-row,
+.issue-card,
+.audit-timeline li,
+.tool-link {
+  display: flex;
+  align-items: center;
+}
+
+.brand-lockup {
+  min-width: 0;
+  gap: 10px;
+}
+
+.brand-mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid rgba(216, 162, 58, 0.58);
+  border-radius: 8px;
+  background: linear-gradient(145deg, #282012, #0b0d12);
+  color: #f8d58a;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: var(--shadow);
+}
+
+.app-shell[data-theme="day"] .brand-mark {
+  background: #172033;
+}
+
+.brand-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.brand-name {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.brand-context {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-tab,
+.status-badge,
+.panel-note {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
+.global-search,
+.docs-search {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  padding: 0 10px;
+  box-shadow: var(--inset);
+}
+
+.global-search input,
+.docs-search input {
+  min-width: 0;
+  width: 100%;
+  height: 34px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+}
+
+.global-search input::placeholder,
+.docs-search input::placeholder,
+.chat-input input::placeholder {
+  color: var(--muted);
+}
+
+.topbar-actions {
+  min-width: 0;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.theme-switcher {
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  padding: 3px;
+}
+
+.theme-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.theme-option.active {
+  border-color: rgba(216, 162, 58, 0.5);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.icon-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-soft);
+}
+
+.save-state {
+  gap: 5px;
+  color: var(--green);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.workspace-shell {
+  display: grid;
+  min-height: calc(100vh - 60px);
+  grid-template-columns: 232px minmax(0, 1fr);
+}
+
+.sidebar-shell {
+  border-right: 1px solid var(--line);
+  background:
+    linear-gradient(180deg, rgba(216, 162, 58, 0.045), transparent 260px),
+    var(--bg-deep);
+  padding: 14px 10px;
+}
+
+.rail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 6px 12px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.sidebar-nav {
+  display: grid;
+  gap: 5px;
+}
+
+.nav-item {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  padding: 9px 10px;
+  text-align: left;
+}
+
+.nav-item span {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-item.active {
+  border-color: rgba(216, 162, 58, 0.4);
+  background: var(--gold-soft);
+  color: var(--text);
+}
+
+.main-surface {
+  min-width: 0;
+  padding: 16px;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.page-header > div:first-child {
+  min-width: 0;
+  max-width: 820px;
+}
+
+.eyebrow {
+  margin: 0 0 4px;
+  color: var(--gold);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 5px;
+  color: var(--text);
+  font-size: 25px;
+  line-height: 31px;
+}
+
+h2 {
+  margin-bottom: 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+p {
+  color: var(--text-soft);
+}
+
+.project-pill {
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 9px 11px;
+}
+
+.project-pill span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.project-pill strong {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.panel,
+.workflow-surface,
+.artifact-browser,
+.docs-layout {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(16, 19, 24, 0.92);
+  box-shadow: var(--shadow), var(--inset);
+}
+
+.app-shell[data-theme="day"] .panel,
+.app-shell[data-theme="day"] .workflow-surface,
+.app-shell[data-theme="day"] .artifact-browser,
+.app-shell[data-theme="day"] .docs-layout {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.panel {
+  padding: 14px;
+}
+
+.panel-heading {
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.command-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(320px, 0.9fr);
+  gap: 12px;
+}
+
+.phase-panel,
+.suggestions-panel {
+  grid-column: span 1;
+}
+
+.metrics-grid,
+.validation-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric-card {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding: 10px 0 0;
+}
+
+.metric-card span,
+.metric-card small {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.metric-card span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.metric-card strong {
+  display: block;
+  margin: 3px 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 19px;
+}
+
+.metric-card small {
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.phase-track {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.phase-step {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  padding: 9px;
+}
+
+.phase-step span {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.phase-step strong {
+  display: block;
+  min-width: 0;
+  margin-top: 8px;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phase-step.done {
+  border-color: rgba(74, 222, 128, 0.35);
+  background: rgba(74, 222, 128, 0.08);
+}
+
+.phase-step.done span {
+  background: rgba(74, 222, 128, 0.18);
+  color: var(--green);
+}
+
+.gate-list,
+.blocker-list,
+.suggestion-list,
+.issue-list {
+  display: grid;
+  gap: 9px;
+}
+
+.gate-row {
+  min-width: 0;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+
+.gate-row > div:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+
+.gate-row strong,
+.blocker-row strong,
+.suggestion-card strong,
+.doc-section h2,
+.artifact-card h2,
+.issue-card strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.gate-row span:not(.status-badge),
+.blocker-row span,
+.suggestion-card small,
+.property-row span,
+.property-row small,
+.issue-card p {
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.gate-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.blocker-row {
+  gap: 9px;
+  border: 1px solid rgba(251, 113, 133, 0.28);
+  border-radius: 8px;
+  background: rgba(251, 113, 133, 0.08);
+  padding: 10px;
+}
+
+.blocker-row svg {
+  color: var(--red);
+  flex: 0 0 auto;
+}
+
+.change-list {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-soft);
+}
+
+.suggestion-card {
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 10px;
+  text-align: left;
+}
+
+.suggestion-card > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.status-badge {
+  flex: 0 0 auto;
+  text-transform: capitalize;
+}
+
+.tone-pass {
+  color: var(--green);
+}
+
+.tone-warn {
+  color: var(--orange);
+}
+
+.tone-block {
+  color: var(--red);
+}
+
+.tone-review {
+  color: var(--purple);
+}
+
+.tone-info {
+  color: var(--blue);
+}
+
+.status-badge.tone-pass,
+.status-badge.tone-warn,
+.status-badge.tone-block,
+.status-badge.tone-review,
+.status-badge.tone-info {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.brief-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.8fr);
+  gap: 12px;
+}
+
+.chat-panel {
+  display: grid;
+  min-height: 560px;
+  grid-template-rows: auto auto 1fr;
+  align-content: start;
+  gap: 12px;
+}
+
+.chat-message {
+  max-width: 820px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  padding: 12px;
+}
+
+.chat-message.owner {
+  justify-self: end;
+  background: rgba(74, 163, 255, 0.1);
+}
+
+.chat-message.agent {
+  border-color: rgba(216, 162, 58, 0.32);
+  background: var(--gold-soft);
+}
+
+.chat-message span {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.chat-message p {
+  margin-bottom: 0;
+}
+
+.brief-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.brief-stat-grid div {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.brief-stat-grid strong {
+  display: block;
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
+.chat-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px;
+  gap: 8px;
+  align-self: end;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.chat-input input {
+  min-width: 0;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 0 12px;
+}
+
+.chat-input button {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid rgba(216, 162, 58, 0.54);
+  border-radius: 8px;
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.live-preview {
+  display: grid;
+  align-content: start;
+}
+
+.mini-plan {
+  position: relative;
+  min-height: 290px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: #08111a;
+}
+
+.app-shell[data-theme="day"] .mini-plan {
+  background: #edf2f7;
+}
+
+.mini-plan.large {
+  height: 100%;
+  min-height: 560px;
+}
+
+.plan-grid,
+.workflow-grid-bg {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(currentColor 1px, transparent 1px);
+  background-size: 18px 18px;
+  color: rgba(139, 149, 163, 0.34);
+}
+
+.plan-room,
+.stair-core {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  padding: 7px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
+}
+
+.plan-room strong {
+  margin-top: 2px;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-room.living {
+  background: rgba(74, 222, 128, 0.18);
+  color: var(--green);
+}
+
+.plan-room.wet {
+  background: rgba(37, 199, 183, 0.18);
+  color: var(--cyan);
+}
+
+.plan-room.sleep {
+  background: rgba(74, 163, 255, 0.18);
+  color: var(--blue);
+}
+
+.stair-core {
+  left: 70%;
+  top: 48%;
+  width: 18%;
+  height: 38%;
+  align-items: center;
+  background: rgba(216, 162, 58, 0.18);
+  color: var(--gold);
+  font-family: var(--font-mono);
+}
+
+.canvas-grid-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 280px;
+  gap: 12px;
+}
+
+.tool-panel,
+.property-panel {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.catalog-item {
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text-soft);
+  padding: 10px;
+}
+
+.canvas-panel {
+  position: relative;
+  min-height: 620px;
+  padding: 10px;
+}
+
+.canvas-overlay {
+  position: absolute;
+  z-index: 3;
+  border: 1px solid var(--red);
+  border-radius: 999px;
+  background: rgba(251, 113, 133, 0.12);
+  color: var(--red);
+  padding: 5px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.issue-one {
+  right: 13%;
+  bottom: 27%;
+}
+
+.issue-two {
+  left: 6%;
+  top: 7%;
+}
+
+.property-row {
+  min-width: 0;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+
+.property-row strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.property-row small {
+  flex: 0 0 auto;
+  color: var(--gold);
+  font-family: var(--font-mono);
+}
+
+.workflow-surface {
+  position: relative;
+  min-height: 640px;
+  overflow: hidden;
+  padding: 22px;
+  background:
+    linear-gradient(180deg, rgba(74, 163, 255, 0.06), transparent 40%),
+    var(--panel);
+}
+
+.workflow-nodes {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(220px, 1fr));
+  gap: 34px 42px;
+}
+
+.pipeline-node-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.pipeline-node {
+  display: grid;
+  min-height: 138px;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: rgba(16, 19, 24, 0.95);
+  padding: 14px;
+  box-shadow: var(--shadow), var(--inset);
+}
+
+.app-shell[data-theme="day"] .pipeline-node {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.pipeline-node .status-badge {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.node-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.pipeline-node h2 {
+  margin-bottom: 4px;
+}
+
+.pipeline-node p {
+  margin-bottom: 0;
+  font-size: 12px;
+}
+
+.node-connector {
+  position: absolute;
+  top: 69px;
+  right: -42px;
+  width: 42px;
+  border-top: 2px dashed var(--line-strong);
+}
+
+.tool-links {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 34px;
+}
+
+.tool-link {
+  gap: 9px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+  background: rgba(21, 25, 34, 0.85);
+  padding: 10px;
+}
+
+.tool-link span {
+  flex: 1;
+  color: var(--text-soft);
+}
+
+.tool-link strong {
+  color: var(--gold);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.docs-layout,
+.artifact-browser {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.docs-rail,
+.integration-rail {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  border-right: 1px solid var(--line);
+  background: var(--panel-2);
+  padding: 14px;
+}
+
+.docs-rail a,
+.rail-filter {
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  padding: 9px 10px;
+  text-align: left;
+  text-decoration: none;
+}
+
+.rail-filter.active,
+.docs-rail a:first-of-type {
+  border-color: rgba(216, 162, 58, 0.4);
+  background: var(--gold-soft);
+  color: var(--text);
+}
+
+.docs-content {
+  display: grid;
+  gap: 0;
+  padding: 4px 18px;
+}
+
+.doc-section {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 18px 0;
+}
+
+.doc-section svg {
+  color: var(--gold);
+}
+
+.doc-section p {
+  margin-bottom: 0;
+}
+
+.artifact-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px;
+}
+
+.artifact-card {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-2);
+  padding: 12px;
+}
+
+.artifact-thumb {
+  display: grid;
+  min-height: 126px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, rgba(216, 162, 58, 0.12), transparent 48%),
+    var(--panel);
+  color: var(--gold);
+}
+
+.artifact-thumb span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.artifact-card p {
+  margin-bottom: 0;
+  font-size: 12px;
+}
+
+.artifact-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.artifact-footer button,
+.audit-filters button {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--text-soft);
+  padding: 7px 9px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.validation-layout {
+  display: grid;
+  gap: 12px;
+}
+
+.validation-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.issue-card {
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-2);
+  padding: 12px;
+}
+
+.issue-card svg {
+  flex: 0 0 auto;
+  color: var(--orange);
+}
+
+.issue-card > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.issue-card p {
+  margin: 4px 0 0;
+}
+
+.issue-card > span {
+  flex: 0 0 auto;
+  color: var(--orange);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.audit-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.audit-filters button.active {
+  border-color: rgba(216, 162, 58, 0.4);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.audit-timeline {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.audit-timeline li {
+  min-width: 0;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding: 13px 0;
+}
+
+.audit-timeline time {
+  color: var(--gold);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.audit-timeline strong {
+  min-width: 110px;
+  color: var(--text);
+}
+
+.audit-timeline span {
+  min-width: 0;
+  color: var(--text-soft);
+}
+
+@media (max-width: 1180px) {
+  .topbar {
+    grid-template-columns: minmax(210px, 1fr) minmax(180px, 320px);
+  }
+
+  .topbar-actions {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+
+  .command-grid,
+  .brief-layout,
+  .canvas-grid-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .canvas-grid-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tool-panel {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tool-panel h2 {
+    grid-column: 1 / -1;
+  }
+
+  .property-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .property-panel .panel-heading {
+    grid-column: 1 / -1;
+  }
+
+  .artifact-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .workflow-nodes {
+    grid-template-columns: repeat(2, minmax(220px, 1fr));
+  }
+
+  .node-connector {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .topbar {
+    position: static;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .global-search {
+    order: 3;
+  }
+
+  .topbar-actions {
+    grid-column: auto;
+  }
+
+  .workspace-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar-shell {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 10px;
+  }
+
+  .rail-title {
+    display: none;
+  }
+
+  .sidebar-nav {
+    display: flex;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  .nav-item {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .page-header {
+    display: grid;
+  }
+
+  .project-pill {
+    width: 100%;
+  }
+
+  .metrics-grid,
+  .brief-stat-grid,
+  .phase-track,
+  .tool-links,
+  .validation-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .workflow-nodes,
+  .artifact-grid,
+  .docs-layout,
+  .artifact-browser {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .docs-rail,
+  .integration-rail {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 560px) {
+  .main-surface {
+    padding: 10px;
+  }
+
+  h1 {
+    font-size: 21px;
+    line-height: 27px;
+  }
+
+  .brand-context,
+  .topbar-tab,
+  .save-state,
+  .theme-option span {
+    display: none;
+  }
+
+  .topbar-actions {
+    justify-content: flex-start;
+  }
+
+  .metrics-grid,
+  .brief-stat-grid,
+  .phase-track,
+  .tool-panel,
+  .property-panel,
+  .tool-links,
+  .validation-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mini-plan,
+  .mini-plan.large {
+    min-height: 420px;
+  }
+
+  .gate-row,
+  .issue-card,
+  .audit-timeline li {
+    align-items: flex-start;
+  }
+
+  .audit-timeline li {
+    flex-wrap: wrap;
+  }
+}
+

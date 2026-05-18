@@ -1,0 +1,60 @@
+You are a senior code reviewer. Review the Phase 7 Wave 1 auth code for the SCAFFOLD project (Thai residential BIM platform).
+
+## CODE DELIVERED
+
+### Modified:
+1. config.py — JWT RS256, TOTP, Cookie, Rate Limit config; HS256→RS256, 30→15min
+2. models/admin.py — TOTP fields on User, 2FA fields on AuthSession, new TOTPRecoveryCode
+3. models/__init__.py — TOTPRecoveryCode import added
+4. requirements.txt — Added pyotp, qrcode[pil], slowapi
+
+### New:
+5. auth/__init__.py
+6. auth/constants.py — Error codes E401000-E429002
+7. auth/errors.py — raise_unauthorized, raise_forbidden, raise_rate_limited
+8. auth/password.py — argon2id (time_cost=3, memory_cost=65536, parallelism=4)
+9. auth/jwt.py — RS256 JWT create/decode, lazy PEM loading, dev keygen, rotation fallback
+10. schemas/auth.py — RegisterRequest (EmailStr, min 8), LoginRequest (optional TOTP), TokenResponse, SessionResponse
+11. schemas/totp.py — TOTPEnrollResponse, TOTPVerifyRequest/Response, TOTPRecoveryRequest/Response
+12. repositories/auth.py — UserRepository (get_by_email, get_active_by_id, get_with_roles), AuthSessionRepository (get_by_hash, revoke, revoke_all, list_active, create_session, cleanup_expired)
+13. migrations/008_auth_totp_fields.py — TOTP columns, totp_recovery_codes table, 2FA session columns
+
+## CRITICAL CONSTRAINT
+- NO Redis (TD-004 deferred) — rate limiting uses slowapi in-memory only
+- 2FA session flag stored in auth_sessions DB column (not Redis)
+
+## REVIEW CRITERIA
+
+### 1. Completeness
+- All files created? All methods implemented (no pass/TODO/stub)?
+- Edge cases: empty results, null inputs, expired tokens, revoked sessions?
+
+### 2. Logic Correctness
+- Argon2id params match OWASP (time_cost=3, memory_cost=65536, parallelism=4)?
+- JWT RS256 sign/verify correct? Key rotation fallback works?
+- Repository queries correct (joinedload for roles, hash lookup for sessions)?
+- Migration upgrade/downgrade order correct?
+
+### 3. Standards Compliance
+- Follows existing codebase patterns (BaseRepository generic, UUIDMixin, admin schema)?
+- Naming consistent with existing code?
+
+### 4. Robustness
+- Error handling in password verify (all exception types)?
+- Dev keygen fallback safe?
+- Null/empty handling in repositories?
+
+### 5. Performance
+- N+1 risk in get_with_roles? Index coverage?
+
+## OUTPUT FORMAT
+
+VERDICT: PASS|FAIL
+
+ISSUES FOUND:
+- [CRITICAL|WARNING|INFO] file — description — suggested fix
+
+RECOMMENDATIONS:
+- recommendation
+
+SUMMARY: one paragraph

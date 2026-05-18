@@ -1,0 +1,101 @@
+﻿# JWT Architecture: HS256 vs RS256 on Cloud Run
+
+## TL;DR Recommendation
+
+**Choose Option A (RS256 via Secret Manager)** เนโฌโ€ but only if you have **multiple services verifying tokens** or any public verification surface. If this is a **single backend service that both signs and verifies its own tokens**, **Option B (HS256)** is the pragmatic, secure, and simpler choice.
+
+---
+
+## Decision Framework
+
+The right answer hinges on one question: **Who needs to verify these JWTs?**
+
+| Scenario | Recommended |
+|---|---|
+| Single FastAPI service signs + verifies its own session/access tokens | **HS256** |
+| Multiple microservices verify tokens issued by this backend | **RS256** |
+| Mobile/SPA clients or third parties need to verify tokens | **RS256** |
+| Tokens cross a trust boundary (federation, partners) | **RS256** |
+| Pure first-party API with no external verifiers | **HS256** |
+
+---
+
+## Option A เนโฌโ€ RS256 via Secret Manager
+
+**Pros**
+- Asymmetric: public key can be distributed/served via JWKS without leaking signing capability
+- Industry standard for OAuth/OIDC interoperability
+- Compromise of a verifier (public key holder) cannot forge tokens
+- Easier key rotation in multi-service topologies (publish new public key, rotate private later)
+
+**Cons**
+- More moving parts: 2 secret entries (private + public), IAM bindings, mount/fetch logic
+- Larger key material; slower signing/verification (negligible at typical scale, but real)
+- Cold-start cost if pulling from Secret Manager at boot (mitigate with Cloud Run secret mounts)
+- You must own a rotation runbook
+
+**Production setup (advisory)**
+- Store keys in Secret Manager (`jwt-private-key`, `jwt-public-key`)
+- Mount via Cloud Run's native Secret Manager integration (not via env vars for private key) เนโ€ โ€ keys appear as files at e.g. `/secrets/jwt/private.pem`
+- Grant the Cloud Run runtime service account `roles/secretmanager.secretAccessor` scoped to specific secret resources
+- Pin secret version (`projects/.../secrets/.../versions/3`) so deploys are reproducible; bump on rotation
+- Keep `_load_keys()` reading from a configurable path, default to mount location
+
+---
+
+## Option B เนโฌโ€ HS256 with Shared Secret
+
+**Pros**
+- Minimal infrastructure: one secret, one env binding or mount
+- Matches your CD configuration already (smallest delta to ship)
+- Fast, simple, well-understood
+- Perfectly secure **when the same trust boundary signs and verifies**
+
+**Cons**
+- Symmetric: anyone who can verify can also forge. Don't share the secret across services unless they share trust.
+- Must enforce algorithm allow-list to prevent algorithm confusion attacks
+- Rotation is "stop-the-world" unless you support multiple active keys
+
+**Production hardening (advisory)**
+- Secret length: เนโ€ฐเธ… 32 bytes of CSPRNG entropy (256-bit)
+- Store in Secret Manager; inject into Cloud Run as a **secret-backed env var** or mounted file (prefer mount for rotation)
+- In `_load_keys()`, branch on `JWT_ALGORITHM`:
+  - HS256 เนโ€ โ€ load `JWT_SECRET`
+  - RS256 เนโ€ โ€ load PEM pair
+- In `jwt.decode(...)`, **always pass `algorithms=[settings.JWT_ALGORITHM]`** explicitly. Never trust the token header's `alg`.
+- Support `JWT_SECRET_CURRENT` and `JWT_SECRET_PREVIOUS` for graceful rotation
+
+---
+
+## My Recommendation for Your Situation
+
+Given:
+- Single FastAPI backend on Cloud Run
+- CD is already configured for HS256
+- You explicitly asked for **minimal infra complexity**
+
+เนโ€ โ€ **Go with Option B (HS256)**, *if and only if* no other service or client verifies these tokens.
+
+**Reasoning:** The security advantage of RS256 is the asymmetry. If only one process holds the key and that same process verifies, the asymmetry buys you nothing. You'd be paying the complexity tax (two secrets, mounts, rotation choreography) for a property you don't use. HS256 with a 256-bit secret from Secret Manager, an enforced algorithm allow-list, and reasonable token TTLs is a defensible production posture.
+
+**Switch to RS256 the moment** you add a second verifier, expose a JWKS endpoint, or federate with anything external.
+
+---
+
+## Critical Security Checks (Either Option)
+
+1. **Pin the algorithm** on decode เนโฌโ€ `algorithms=[...]` is a list, not "any"
+2. **Reject `alg: none`** เนโฌโ€ modern `python-jose`/`PyJWT` defaults are safe, but verify in tests
+3. **Validate `iss`, `aud`, `exp`, `nbf`, `iat`** explicitly
+4. **Short access-token lifetimes** (เนโ€ฐเธ15 min); use refresh tokens for longer sessions
+5. **Never log token bodies or secrets**
+6. **Bind secrets to specific secret versions** in Cloud Run for reproducibility
+7. **Audit IAM** on the secret เนโฌโ€ only the Cloud Run service account, nothing else
+
+---
+
+## What I'd Suggest as the Fix
+
+Rather than picking blindly, I'd recommend `_load_keys()` be made **algorithm-aware** so the codebase supports both, and the deployed configuration drives the choice. That eliminates the current drift between code (RS256) and CD (HS256) permanently, and lets you upgrade to RS256 later without a code change เนโฌโ€ just a secret swap and env var flip.
+
+Want me to sketch the conditional `_load_keys()` shape and the safe `decode()` call pattern as a diff proposal (advisory only, not applied)?

@@ -1,0 +1,156 @@
+﻿# Phase 11 Validation Report โ€” SCAFFOLD Brief Mode + Spec Compiler
+
+I checked each finding against the source-of-truth docs (`HANDOFF_v2`, `APPENDIX_v2`, `DB_HANDOFF`, `REQUIREMENTS.md`) and the live codebase (`src/backend/app/models/bim_core.py`).
+
+---
+
+## Finding 1 โ€” "47 defaults" are NOT fully defined
+
+**VERDICT: CONFIRMED (research is correct)**
+
+**EVIDENCE:**
+- `APPENDIX_v2.md:198-219` โ€” `BriefModeService.DEFAULT_VALUES` lists only **15 keys** then a comment `# 47 total defaults...`:
+  ```
+  Architecture (5): wall_thickness_interior=100, wall_thickness_exterior=200,
+                    ceiling_height=2700, floor_to_floor=3500, roof_overhang=1000
+  Electrical (4):   outlets_per_bedroom=4, outlets_per_bathroom=1,
+                    outlets_per_kitchen=8, lights_per_room_per_sqm=0.15
+  Sanitary (3):     water_demand_per_person=200, reserve_days=1,
+                    septic_retention_days=1.5
+  Civil (3):        soil_bearing_default=80, concrete_grade=fc24, rebar_grade=SD40
+  ```
+- `DB_HANDOFF.md:232-238` (ยง2.4) re-states the **same 15** under "47 default values documented" โ€” it is paraphrasing the Appendix, not adding new ones.
+- `GSD_ROADMAP_BIM_NATIVE.md:221` and `EXECUTION_SEQUENCE_CONVERGED.md:242` both list "Exact 47 defaults list" as `#Pending-Validation`.
+- `HANDOFF_v1` (`SCAFFOLD_BIM_NATIVE_HANDOFF.md:415-`): same 15-bucket dict with "47 fields" written only on the implementation checklist line 1034.
+
+**GAP:** ~32 defaults are referenced but unwritten anywhere. `DB_HANDOFF S.9` ("47 defaults listed with values โ’ Seed-ready") is **overstated** โ€” the 32 missing fields cannot be seeded today.
+
+**RECOMMENDATION:** Owner Decision 1 in `.planning/phases/11-brief-mode/OWNER_DECISIONS.md` is well-framed. Option (A) โ€” derive the 32 from Thai standards (เธงเธชเธ—., EIT) + the validation rules in APPENDIX `E.3`, then owner-review โ€” is the right path. Output to `src/docs/reference/BRIEF_MODE_DEFAULTS.md` BEFORE writing seed migration `005_seed_defaults`.
+
+---
+
+## Finding 2 โ€” Minimum viable input = 4 fields
+
+**VERDICT: INCORRECT (orientation is required, so it's 5 fields, not 4)**
+
+**EVIDENCE:**
+- `APPENDIX_v2.md:192-196` and `HANDOFF_v1:410-413` both define:
+  ```python
+  REQUIRED_QUESTIONS = ['land_area_sqw', 'occupants', 'orientation']
+  ```
+- `HANDOFF_v1:412` is explicit: `'orientation',  # เธ—เธดเธจ (เธเธณเน€เธเนเธเน€เธเธทเนเธญ solar/light)` โ€” required, not optional.
+- `HANDOFF_v2.md:814` LOD-promotion rule: `user has provided land area, occupants, orientation + 47 defaults applied` (one rule, all three named).
+- `GSD_ROADMAP_BIM_NATIVE.md:36`: `ask 3 unknowns: land, occupants, orientation`.
+- "3 questions max" / "โค5 questions" in HANDOFF refers to the **follow-up** questions after NLP extraction (not the total inputs); `floors` + `bedrooms` come from the Thai sentence via NLP, then 3 more are asked โ’ 5 total.
+
+**GAP:** Research collapsed the 3 asked questions + 2 NLP-extracted fields into "4 fields total" and dropped orientation entirely.
+
+**RECOMMENDATION:** Decision 2 / Option (A): **5 fields** (`floors`, `bedrooms` via NLP + `land_area_sqw`, `occupants`, `orientation` asked). Matches every doc and the `BriefModeService` contract.
+
+---
+
+## Finding 3 โ€” LOD 100โ’200 promotion criteria
+
+**VERDICT: PARTIALLY CORRECT (criteria right, but "47 defaults applied" is unsatisfiable today)**
+
+**EVIDENCE:** `HANDOFF_v2.md:809-817` (Part D.5 State Machine):
+```
+LOD 100 (Concept)
+  โ” user has provided land area, occupants, orientation
+  โ” + 47 defaults applied
+  โ–ผ
+LOD 200 (Schematic)  โ reachable from Brief Mode alone
+```
+Each promotion creates a new `bim.project_specs` row with `parent_version` reference; **no in-place LOD edits** (line 840).
+
+**GAP:** The rule binds promotion to "47 defaults applied", but the canonical 47 list does not exist (Finding 1). Either:
+- the 47 must be enumerated and ALL must be applied at once (current literal reading), or
+- the rule needs softening to "all required defaults for the project's discipline scope".
+
+**RECOMMENDATION:** Resolve Decision 1 first (canonical list), then keep Decision 4 (lod_level migration) tied to a state-machine check in code. Add a forward-only guard: `100โ’200โ’300โ’350โ’400โ’500`, no rollback. Implement promotion as an explicit service call (`promote_lod()`) creating a new `project_specs` row, not a column update โ€” matching ADR-002.
+
+---
+
+## Finding 4 โ€” Golden Test Case still valid
+
+**VERDICT: PARTIALLY CORRECT (test exists; assertions are unsatisfiable today)**
+
+**EVIDENCE:** `APPENDIX_v2.md:1238-1241`:
+```python
+assert len(model['rooms']) >= 8
+assert model['lod_level'] == 200
+assert model['defaults_applied'] == 47
+```
+Input: `"เธเนเธฒเธ 2 เธเธฑเนเธ 3 เธซเนเธญเธเธเธญเธ 50 เธ•เธฃ.เธง. เธ—เธดเธจ 2.5 เธฅเนเธฒเธ"`.
+
+**GAP:** Three blockers prevent this test from running:
+1. `model['lod_level']` โ€” column does not exist in DB or SQLAlchemy model (Finding 6).
+2. `model['defaults_applied'] == 47` โ€” only 15 defaults are defined (Finding 1).
+3. The input string in the prompt is partially mojibake (`???`) but the original Thai sentence is intact in the doc; that part is fine.
+
+**RECOMMENDATION:** Either:
+- **(A)** Resolve Decisions 1 + 4 first, then the test runs as written. Cleanest.
+- **(B)** Relax the assertion to `model['defaults_applied'] >= MIN_REQUIRED` per OWNER_DECISIONS Decision 1 / Option (C). Faster but weakens the seed-determinism contract.
+
+Recommend (A). The Golden Test is a load-bearing contract โ€” softening it loses the deterministic invariant the Spec Compiler depends on.
+
+---
+
+## Finding 5 โ€” Hybrid (Chat + Form confirmation) approach
+
+**VERDICT: INCORRECT (contradicts the documented contract)**
+
+**EVIDENCE:**
+- `APPENDIX_v2.md:221-260` (`BriefModeService.process_brief`) flow has **no form step**:
+  ```
+  user_text โ’ NLP extract โ’ identify_missing โ’
+    if missing: return status='need_input' + questions + preview_model
+    else:       apply DEFAULT_VALUES โ’ mark CONFIRMED vs DEFAULT โ’
+                return status='ready' + model + audit{confirmed_count, default_count, open_questions}
+  ```
+- `APPENDIX_v2.md:400-403` (Page 2 / Brief Mode UX): "Left (60%) Chat conversation; Right (40%) Live model preview; Critical: AI เธ–เธฒเธก โค5 เธเธณเธ–เธฒเธก, preview เธ—เธฑเธเธ—เธตเนเธกเนเธฃเธญเธ•เธญเธเธเธฃเธ" โ€” preview updates immediately, no form gate.
+- `REQUIREMENTS.md:92` โ€” **R-046: Object-Oriented UX (not form-based) โ€” CRITICAL**.
+- `APPENDIX_v2.md:463-464` Decisions table: `D1: BIM-Native UX เนเธกเนเนเธเน Form-Centric`, `D2: Brief Mode เธ–เธฒเธกเนเธเน 3 เธเธณเธ–เธฒเธก`.
+
+**GAP:** The "Hybrid" recommendation invents a form-confirmation surface that contradicts R-046 and adds Phase 10/11 UI complexity that isn't in the contract. The "confirmation surface" intended by HANDOFF is the **audit summary panel** (`X confirmed / Y defaults / Z open questions`) plus the Property Status badges in Canvas โ€” both already specified.
+
+**RECOMMENDATION:** Decision 3 / Option (A): match the HANDOFF contract. Chat โ’ NLP โ’ ask missing โ’ preview-with-defaults โ’ Canvas-edit. Treat the audit summary as the "review surface", not a form.
+
+---
+
+## Finding 6 โ€” `lod_level` column missing from `project_specs`
+
+**VERDICT: CONFIRMED (column genuinely missing in code)**
+
+**EVIDENCE:**
+- `src/backend/app/models/bim_core.py:151-213` (`class ProjectSpec`) defines columns: `project_id, version, status, spec_json, source_type, source_message_id, created_by, is_latest, created_at`. **No `lod_level`.**
+- `Grep "lod_level|LodLevel|LOD_LEVEL"` across `src/backend/` โ’ **0 matches**.
+- Yet the column is required by:
+  - `REQUIREMENTS.md R-023` โ€” "LOD progression 100โ€“500 with column on `project_specs` + per-room override" (MEDIUM)
+  - `DB_HANDOFF.md:86` (S4) โ€” "SpecVersion.lod_level (100โ€“500) maps to `project_specs.lod_level` column"
+  - `DB_HANDOFF.md:257` โ€” "SpecVersion.version, lod_level, status, created_at | `bim.project_specs` | โ… Direct"
+  - `DB_HANDOFF.md:307` โ€” "Check constraintsโ€ฆ e.g., `lod_level IN (100,200,300,350,400,500)`"
+  - `APPENDIX_v2.md:44` โ€” TypeScript `SpecVersion.lod_level: 100|200|300|350|400|500`
+  - `APPENDIX_v2.md:1240` โ€” Golden Test: `assert model['lod_level'] == 200`
+
+**GAP:** It was never migrated. The frontend types and tests assume it exists; the backend can't satisfy them.
+
+**RECOMMENDATION:** Approve OWNER_DECISIONS Decision 4's migration 011, with three small additions:
+1. Use `Mapped[int]` with a CHECK constraint (consistent with the rest of `bim_core.py`'s SQLAlchemy 2.0 typed style), not raw `SMALLINT NOT NULL DEFAULT 100`.
+2. Backfill explicitly in the same migration (`UPDATE bim.project_specs SET lod_level = 100`) before the NOT NULL is enforced โ€” protects against any pre-existing rows.
+3. Add the state-transition guard in the **service layer** (not a DB trigger): a `promote_lod()` that asserts `new > current` and creates a new `project_specs` row per ADR-002 (no in-place LOD edits per HANDOFF_v2 D.5 line 840).
+
+---
+
+## Summary Table
+
+| # | Finding | Verdict | Action |
+|---|---------|---------|--------|
+| 1 | 47 defaults gap | CONFIRMED | Derive 32 from standards โ’ `BRIEF_MODE_DEFAULTS.md` โ’ seed `005` |
+| 2 | 4-field minimum | INCORRECT | Use 5 fields (orientation required) |
+| 3 | LOD 100โ’200 promotion | PARTIALLY CORRECT | Criteria right, blocked by Finding 1 |
+| 4 | Golden Test valid | PARTIALLY CORRECT | Unblock via Decisions 1 + 4 |
+| 5 | Hybrid Chat+Form UX | INCORRECT | Chat-only; audit panel = confirmation surface |
+| 6 | `lod_level` missing | CONFIRMED | Approve migration 011 with the 3 additions above |
+
+The OWNER_DECISIONS.md document at `.planning/phases/11-brief-mode/OWNER_DECISIONS.md` already captures these correctly โ€” it is consistent with the source docs and the live code. No revisions to that document are needed; it just needs the four owner answers to unblock implementation.

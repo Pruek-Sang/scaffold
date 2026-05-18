@@ -1,0 +1,11 @@
+﻿python.exe : ERROR: (gcloud.run.services.describe) unrecognized arguments:
+At C:\Program Files (x86)\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.ps1:114 char:3
++   & "$cloudsdk_python" $run_args_array
++   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (ERROR: (gcloud....ized arguments::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --jq (did you mean '-q'?)
+  .spec.template.spec.containers[0].env
+  To search the help text of gcloud commands, run:
+  gcloud help -- SEARCH_TERMS
