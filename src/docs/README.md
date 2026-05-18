@@ -7,6 +7,14 @@
 - **Sequence Diagrams** — Complex flows (e.g., auth, payment)
 - **Runbooks** — Operational procedures (incident response, deployment)
 
+## Key Agent Governance Docs
+
+- `src/docs/governance/constitution.md` — operational constitution.
+- `src/docs/governance/skill.md` — subsystem execution playbook.
+- `src/docs/governance/REVIEW_PACKET_CONTRACT.md` — required evidence packet for code/config deliverables.
+- `src/docs/governance/FIRST_PASS_DEFINITION_OF_DONE.md` — first-pass quality bar.
+- `src/docs/governance/AGENT_DELIVERY_GOVERNANCE.md` — worker to reviewer to Cipher flow.
+
 ## ADR Template
 ```markdown
 # ADR-001: Use PostgreSQL over MongoDB

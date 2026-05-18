@@ -80,12 +80,18 @@ $systemPrefix = @"
 You are a senior code reviewer. Your job is to rigorously review code against its original requirements.
 Return ONLY a structured verdict in this format:
 
-VERDICT: PASS|FAIL
+VERDICT: PASS|FAIL|NEEDS_EVIDENCE
 ISSUES FOUND:
 - [CRITICAL|WARNING|INFO] description
 RECOMMENDATIONS:
 - recommendation
 SUMMARY: one-paragraph summary
+
+Evidence gate rule: Before issuing PASS, verify that every MUST requirement in the
+acceptance contract is backed by code evidence AND verification evidence (test log,
+screenshot, network trace, runtime log, etc.). If any MUST requirement lacks the
+required proof, return NEEDS_EVIDENCE — even if the code appears correct. Do not
+infer missing evidence. Do not treat mock-only tests as proof of live behavior.
 
 ---
 REVIEW TASK:
@@ -94,7 +100,7 @@ REVIEW TASK:
 $fullPrompt = $systemPrefix + $body
 
 # --------------------------------------------------------------------------------
-# Execute codex
+# Execute codex with timeout enforcement via System.Diagnostics.Process
 # --------------------------------------------------------------------------------
 $tempFile = [System.IO.Path]::GetTempFileName()
 try {
@@ -103,11 +109,66 @@ try {
 
     Write-Host "[invoke_gpt_reviewer] calling codex $cmd with model=$Model ..." -ForegroundColor Cyan
 
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $output = Get-Content -LiteralPath $tempFile -Raw | & codex $cmd $skipGit -c model="$Model" -
-    $sw.Stop()
+    $codexExe = (Get-Command codex -ErrorAction SilentlyContinue).Source
+    if (-not $codexExe) {
+        Write-Error "codex CLI not found on PATH."
+        exit 1
+    }
 
-    Write-Host "[invoke_gpt_reviewer] completed in $([math]::Round($sw.Elapsed.TotalSeconds,1))s" -ForegroundColor Green
+    # Build argument list for codex
+    $codexArgsList = @($cmd)
+    if ($skipGit) { $codexArgsList += $skipGit }
+    $codexArgsList += '-c', "model=$Model", '-'
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $codexExe
+    $psi.Arguments = $codexArgsList -join ' '
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.WorkingDirectory = $WorkDir
+
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    $proc.Start() | Out-Null
+
+    # Write prompt content to stdin and close
+    $stdinWriter = $proc.StandardInput
+    $fullPromptContent = Get-Content -LiteralPath $tempFile -Raw
+    $stdinWriter.Write($fullPromptContent)
+    $stdinWriter.Close()
+
+    # Read stdout/stderr asynchronously
+    $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+    $stderrTask = $proc.StandardError.ReadToEndAsync()
+
+    # Wait with timeout
+    $swElapsed = [Diagnostics.Stopwatch]::StartNew()
+    $exited = $proc.WaitForExit($TimeoutSeconds * 1000)
+    $swElapsed.Stop()
+
+    if (-not $exited) {
+        # Timed out — kill and exit 124
+        Write-Host "[invoke_gpt_reviewer] codex $cmd timed out after ${TimeoutSeconds}s -- killing process" -ForegroundColor Red
+        $proc.Kill()
+        $proc.WaitForExit(5000)
+        $stdoutTask.Wait(1000) | Out-Null
+        $stderrTask.Wait(1000) | Out-Null
+        exit 124
+    }
+
+    $output = $stdoutTask.Result
+    $stderrOutput = $stderrTask.Result
+    $codexExitCode = $proc.ExitCode
+
+    if ($codexExitCode -ne 0) {
+        Write-Host "[invoke_gpt_reviewer] codex $cmd FAILED with exit code $codexExitCode" -ForegroundColor Red
+        exit $codexExitCode
+    }
+
+    Write-Host "[invoke_gpt_reviewer] completed in $([math]::Round($swElapsed.Elapsed.TotalSeconds,1))s" -ForegroundColor Green
 
     # clean up stderr pollution from codex (it prints version info to stderr)
     return $output -replace "^OpenAI Codex.*\r?\n?", ""
@@ -117,6 +178,10 @@ catch {
     exit 4
 }
 finally {
+    if ($proc -and (-not $proc.HasExited)) {
+        $proc.Kill()
+    }
+    if ($proc) { $proc.Dispose() }
     if (Test-Path $tempFile) {
         Remove-Item $tempFile -Force -ErrorAction SilentlyContinue
     }

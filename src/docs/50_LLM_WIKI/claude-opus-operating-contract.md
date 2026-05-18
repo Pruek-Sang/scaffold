@@ -45,6 +45,22 @@ The review gate uses **two parallel reviewers with separate domains**:
 
 **Important:** If GPT passes but Opus fails on a frontend task, the implementer must fix UX/visual issues and re-request Opus review. The reverse also applies — GPT logic failures must be fixed first.
 
+## Evidence-Based UX Review
+
+Frontend review must be based on a review packet or equivalent evidence bundle
+following `src/docs/governance/REVIEW_PACKET_CONTRACT.md`.
+
+Claude Opus may return `PASS` only when the packet includes enough visual or
+runtime evidence to judge the user-facing behavior:
+
+- Screenshot, Playwright trace, browser screenshot, or equivalent visual artifact.
+- DOM assertion or accessibility evidence for the target state when relevant.
+- Network/API evidence when the UI depends on backend data.
+- Explicit loading, empty, error, and success state evidence for data-fetching UI.
+
+If the prompt contains only source code and no visual/runtime evidence for a
+frontend task, Claude Opus must return `NEEDS_EVIDENCE`, not `PASS`.
+
 ---
 
 ## Invocation

@@ -103,12 +103,18 @@ importance: core
 When invoked with `-FrontendReview`, Claude Opus MUST return structured feedback:
 
 ```
-VERDICT: PASS|FAIL
+VERDICT: PASS|FAIL|NEEDS_EVIDENCE
+
+REQUIREMENT TRACE:
+- R1: PASS|FAIL|NEEDS_EVIDENCE — evidence used or missing proof
 
 UX ISSUES FOUND:
 - [CRITICAL] area — description — suggested fix
 - [WARNING] area — description — suggested fix
 - [INFO] area — description — suggested fix
+
+REQUIRED NEXT EVIDENCE:
+- screenshot, DOM assertion, network trace, accessibility report, or "none"
 
 RECOMMENDATIONS:
 - recommendation 1
@@ -125,11 +131,13 @@ SUMMARY: one paragraph summarizing the UX/visual review.
 | **WARNING** | Significant usability friction, accessibility gap (below AAA but above AA), inconsistent design with rest of app, confusing copy, poor responsive behavior | Should fix before acceptance |
 | **INFO** | Polish suggestion, minor inconsistency, nice-to-have improvement, non-blocking optimization | Can defer, but document |
 
-### PASS/FAIL Rules
+### PASS/FAIL/NEEDS_EVIDENCE Rules
 
-- **PASS** if no CRITICAL or WARNING issues remain. INFO-level findings may remain.
+- **PASS** if no CRITICAL or WARNING issues remain and the review packet includes visual/runtime evidence for the target flow. INFO-level findings may remain.
 - **FAIL** if any CRITICAL or WARNING issue exists.
 - **FAIL** if the component/page is completely missing error/empty/loading states that are required for its functionality.
+- **NEEDS_EVIDENCE** if the prompt does not include enough screenshot, DOM, network, accessibility, or browser evidence to judge a frontend/UI change.
+- **NEEDS_EVIDENCE** if the UI depends on backend data but the packet contains only mocked component evidence while claiming live behavior.
 
 ---
 

@@ -22,6 +22,14 @@ The GPT Reviewer's primary source of truth is the **review prompt from Cipher** 
 
 ## Review Criteria (Supplemented from Ecosystem)
 
+### 0. Evidence Packet Gate
+
+For code or configuration deliverables, the review prompt should include a
+review packet following `src/docs/governance/REVIEW_PACKET_CONTRACT.md`. When no
+review packet or equivalent evidence matrix is provided, GPT Reviewer must not
+infer missing proof. Use `NEEDS_EVIDENCE` when the implementation might be
+correct but the packet does not prove it.
+
 ### 1. Did DeepSeek Follow Brain → Plan → Execute → Review?
 
 This ECC-converted ritual is the first check. The reviewer must verify:
@@ -86,10 +94,20 @@ When reviewing a specific DeepSeek role, focus on these additional dimensions:
 The GPT Reviewer MUST return this structured verdict:
 
 ```
-VERDICT: PASS|FAIL
+VERDICT: PASS|FAIL|NEEDS_EVIDENCE
+
+REQUIREMENT TRACE:
+- R1: PASS|FAIL|NEEDS_EVIDENCE - evidence used or missing proof
+- R2: PASS|FAIL|NEEDS_EVIDENCE - evidence used or missing proof
 
 ISSUES FOUND:
 - [CRITICAL|WARNING|INFO] file:line — description — suggested fix
+
+FALSE PASS RISKS:
+- risk that could make the apparent PASS wrong
+
+REQUIRED NEXT EVIDENCE:
+- evidence required before PASS, or "none"
 
 RECOMMENDATIONS:
 - recommendation 1
@@ -97,6 +115,18 @@ RECOMMENDATIONS:
 
 SUMMARY: one paragraph summarizing review, noting whether DeepSeek followed Brain→Plan→Execute→Review
 ```
+
+### PASS / FAIL / NEEDS_EVIDENCE Rules
+
+- **PASS** only when every `MUST` requirement in the acceptance contract has
+  code evidence and verification evidence.
+- **FAIL** when code/config contradicts a requirement, creates a security or
+  correctness bug, exceeds scope, or contains placeholders/secrets.
+- **NEEDS_EVIDENCE** when the code may be correct but the packet lacks required
+  proof such as test logs, auth/isolation proof, frontend screenshot/network
+  evidence, document file-open evidence, or live-runtime evidence for live claims.
+- Mock-only tests do not prove live behavior. If the handoff claims live behavior
+  from mock-only evidence, return `NEEDS_EVIDENCE` or `FAIL` depending on risk.
 
 ## Integration with Agent OS
 
