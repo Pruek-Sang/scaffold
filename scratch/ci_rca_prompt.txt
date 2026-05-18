@@ -1,0 +1,24 @@
+## PERMANENT + SUSTAINABLE CI FIX — No Impact to Other Workflows
+
+Current failing jobs in CI Required (push to main):
+1. actionlint — SC2193 at ci-cd.yml ci-gate job
+2. lint-backend — ruff version conflict
+3. check-migrations — downgrade not implemented
+4. build-verify — Docker or Trivy failure
+5. test-backend — ResponseValidationError in conversations messages
+
+### CONSTRAINTS
+- Fix must be PERMANENT — not a temporary workaround
+- Must NOT break ci-cd.yml or other workflows
+- Must be SUSTAINABLE — won't break again when dependencies update
+- Must follow GitHub Actions best practices
+
+### FOR EACH JOB
+Give the exact YAML/code change. Explain WHY this is permanent (won't regress). Explain WHY it won't impact other CI workflows.
+
+Specific questions:
+1. actionlint: env-var pattern vs shellcheck disable — which is more permanent?
+2. lint-backend: pin in requirements.txt vs remove from workflow — which prevents future drift?
+3. check-migrations: how to make downgrade robust (handle missing objects gracefully)?
+4. build-verify: how to make Docker build + Trivy truly non-blocking without hiding real failures?
+5. ci-pass gate: Claude suggested using native needs.*.result pattern — is this better than current shell loop?
