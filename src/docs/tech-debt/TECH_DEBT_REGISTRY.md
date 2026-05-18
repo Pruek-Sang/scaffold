@@ -267,6 +267,80 @@ Phase 7B เดิมใน ROADMAP: "Background Job Infrastructure (2 weeks)" �
 
 ---
 
+### TD-010: Track B B2 Runtime Budget
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Pending |
+| **Source** | `.planning/ROADMAP.md`, `.planning/STATE.md` |
+| **Decision date** | 2026-05-18 |
+| **Affected areas** | CI/CD pipeline, runtime budget, developer feedback loop |
+| **Why pending** | Monitoring and enforcing CI duration over multiple runs is pending. |
+| **Risk if ignored** | CI duration may exceed acceptable limits, slowing feedback loops and increasing cost. |
+| **Target fix** | Define runtime budget thresholds, collect timing evidence, and optimize or split tests when the budget is exceeded. |
+
+### TD-011: Track B B3 Weekly Regression Testing
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Pending |
+| **Source** | `.planning/ROADMAP.md`, `.planning/STATE.md` |
+| **Decision date** | 2026-05-18 |
+| **Affected areas** | Regression testing, CI scheduling, release confidence |
+| **Why pending** | Weekly regression schedule at 1x/week per user decision is pending. |
+| **Risk if ignored** | Regressions in existing functionality may remain undetected for too long. |
+| **Target fix** | Establish scheduled weekly regression workflow and publish pass/fail evidence. |
+
+### TD-012: Track B B4 Move Heavy Tests to Cloud
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Pending |
+| **Source** | `.planning/ROADMAP.md`, `.planning/STATE.md` |
+| **Decision date** | 2026-05-18 |
+| **Affected areas** | Testing infrastructure, Drive C safety, developer ergonomics |
+| **Why pending** | Heavy verification still needs to move to CI/cloud to keep local Drive C safe. |
+| **Risk if ignored** | Local heavy tests can consume disk/CPU, destabilize the development machine, and slow iteration. |
+| **Target fix** | Move computationally heavy verification to cloud/CI and keep local checks lightweight by default. |
+
+### TD-013: Branch Protection Manual Restore
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Pending |
+| **Source** | `.planning/STATE.md` |
+| **Decision date** | 2026-05-18 |
+| **Affected areas** | GitHub repository settings, merge safety |
+| **Why pending** | GitHub branch protection settings require manual restore. |
+| **Risk if ignored** | Required checks, approvals, or admin enforcement may remain inconsistent, allowing unsafe merges. |
+| **Target fix** | Restore branch protection manually, then document or automate the restoration procedure. |
+
+### TD-014: RAG Embedding Generation Outstanding
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Pending |
+| **Source** | `.planning/STATE.md`, `.planning/ROADMAP.md` |
+| **Decision date** | 2026-05-18 |
+| **Affected areas** | RAG pipeline, semantic search, retrieval quality |
+| **Why pending** | 53 chunks exist but 0 have embeddings; embedding pipeline has not yet been run. |
+| **Risk if ignored** | Semantic search and RAG query quality remain degraded or non-functional. |
+| **Target fix** | Execute and verify the RAG embedding pipeline for all document chunks. |
+
+### TD-015: Artifact Smoke Non-Blocking Due to `spec_generated=False`
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🟡 Pending |
+| **Source** | `.planning/ROADMAP.md`, `.planning/STATE.md` |
+| **Decision date** | 2026-05-18 |
+| **Affected areas** | CI/CD, artifact generation, NLP backend behavior |
+| **Why pending** | Artifact smoke is non-blocking while `spec_generated=False` tracks a backend NLP gap. |
+| **Risk if ignored** | Artifact generation regressions may be hidden by a non-blocking smoke gate. |
+| **Target fix** | Resolve the backend NLP gap causing `spec_generated=False`, then restore artifact smoke as a blocking confidence gate when appropriate. |
+
+---
+
 ## Review Schedule
 
 - **Before Phase 4 (Discipline Runtime):** Review TD-001 — codebase growing, worth it yet?
