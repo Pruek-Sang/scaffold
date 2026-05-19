@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import uuid
 from enum import Enum
-from typing import Callable
+from typing import Any, Awaitable, Callable
 
 from fastapi import Depends, HTTPException, Path, status
 from sqlalchemy import select
@@ -115,7 +115,7 @@ def _check_project_access(
 
 def require_project_access(
     policy: AccessPolicy = AccessPolicy.READ,
-) -> Callable[..., Project]:
+) -> Callable[..., Awaitable[Project]]:
     """FastAPI dependency factory that enforces project-level access.
 
     Args:
