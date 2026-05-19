@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
+from app.models.admin import User
 from app.services.brief_materialization import materialize_brief_to_rooms
 
 # Mark all tests as asyncio
@@ -29,10 +30,21 @@ pytestmark = pytest.mark.asyncio
 
 @pytest_asyncio.fixture
 async def test_project(test_session: AsyncSession) -> Project:
-    """Create a minimal project for testing."""
+    """Create a minimal project for testing. Includes a real User for FK."""
+    user = User(
+        id=uuid.uuid4(),
+        email=f"mat-test-{uuid.uuid4().hex[:8]}@scaffold.test",
+        password_hash="$argon2id$v=19$m=65536,t=3,p=4$test",
+        display_name="Materialization Test User",
+        is_active=True,
+        is_superuser=False,
+    )
+    test_session.add(user)
+    await test_session.flush()
+
     project = Project(
         id=uuid.uuid4(),
-        owner_id=uuid.uuid4(),
+        owner_id=user.id,
         code=f"test-{uuid.uuid4().hex[:8]}",
         name="Test Materialization Project",
         status="draft",
@@ -63,7 +75,7 @@ async def test_spec_2floor(test_session: AsyncSession, test_project: Project) ->
             },
         },
         source_type="brief_mode",
-        created_by=uuid.uuid4(),
+        created_by=test_project.owner_id,
         is_latest=True,
     )
     test_session.add(spec)
@@ -92,7 +104,7 @@ async def test_spec_1floor(test_session: AsyncSession, test_project: Project) ->
             },
         },
         source_type="brief_mode",
-        created_by=uuid.uuid4(),
+        created_by=test_project.owner_id,
         is_latest=True,
     )
     test_session.add(spec)
@@ -250,7 +262,7 @@ class TestBriefMaterialization:
                 },
             },
             source_type="brief_mode",
-            created_by=uuid.uuid4(),
+            created_by=test_project.owner_id,
             is_latest=True,
         )
         test_session.add(spec_v2)
