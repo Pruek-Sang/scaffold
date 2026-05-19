@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import uuid
 from enum import Enum
-from typing import Any, Awaitable, Callable
+from typing import Awaitable, Callable
 
 from fastapi import Depends, HTTPException, Path, status
 from sqlalchemy import select
