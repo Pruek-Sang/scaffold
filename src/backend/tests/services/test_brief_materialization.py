@@ -28,7 +28,7 @@ pytestmark = pytest.mark.asyncio
 
 
 @pytest_asyncio.fixture
-async def test_project(db: AsyncSession) -> Project:
+async def test_project(test_session: AsyncSession) -> Project:
     """Create a minimal project for testing."""
     project = Project(
         id=uuid.uuid4(),
@@ -37,13 +37,13 @@ async def test_project(db: AsyncSession) -> Project:
         name="Test Materialization Project",
         status="draft",
     )
-    db.add(project)
-    await db.flush()
+    test_session.add(project)
+    await test_session.flush()
     return project
 
 
 @pytest_asyncio.fixture
-async def test_spec_2floor(db: AsyncSession, test_project: Project) -> ProjectSpec:
+async def test_spec_2floor(test_session: AsyncSession, test_project: Project) -> ProjectSpec:
     """Create a 2-floor ProjectSpec."""
     spec = ProjectSpec(
         id=uuid.uuid4(),
@@ -66,13 +66,13 @@ async def test_spec_2floor(db: AsyncSession, test_project: Project) -> ProjectSp
         created_by=uuid.uuid4(),
         is_latest=True,
     )
-    db.add(spec)
-    await db.flush()
+    test_session.add(spec)
+    await test_session.flush()
     return spec
 
 
 @pytest_asyncio.fixture
-async def test_spec_1floor(db: AsyncSession, test_project: Project) -> ProjectSpec:
+async def test_spec_1floor(test_session: AsyncSession, test_project: Project) -> ProjectSpec:
     """Create a 1-floor ProjectSpec."""
     spec = ProjectSpec(
         id=uuid.uuid4(),
@@ -95,8 +95,8 @@ async def test_spec_1floor(db: AsyncSession, test_project: Project) -> ProjectSp
         created_by=uuid.uuid4(),
         is_latest=True,
     )
-    db.add(spec)
-    await db.flush()
+    test_session.add(spec)
+    await test_session.flush()
     return spec
 
 
@@ -106,10 +106,10 @@ async def test_spec_1floor(db: AsyncSession, test_project: Project) -> ProjectSp
 class TestBriefMaterialization:
     """Suite: materialize_brief_to_rooms() behaviour."""
 
-    async def test_creates_floors(self, db: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
+    async def test_creates_floors(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
         """Should create 2 Floor rows for a 2-floor spec."""
         summary = await materialize_brief_to_rooms(
-            db=db,
+            db=test_session,
             project=test_project,
             project_spec=test_spec_2floor,
             source_mapping_run_id=None,
@@ -124,7 +124,7 @@ class TestBriefMaterialization:
             .where(Floor.project_id == test_project.id)
             .order_by(Floor.floor_number)
         )
-        result = await db.execute(stmt)
+        result = await test_session.execute(stmt)
         floors = result.scalars().all()
 
         assert len(floors) == 2
@@ -137,10 +137,10 @@ class TestBriefMaterialization:
         assert floors[1].name == "Floor 2"
         assert floors[1].status == "preliminary"
 
-    async def test_creates_rooms(self, db: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
+    async def test_creates_rooms(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
         """Should create Room rows for each floor."""
         summary = await materialize_brief_to_rooms(
-            db=db,
+            db=test_session,
             project=test_project,
             project_spec=test_spec_2floor,
             source_mapping_run_id=None,
@@ -154,7 +154,7 @@ class TestBriefMaterialization:
             .where(Room.project_id == test_project.id)
             .order_by(Room.sort_order)
         )
-        result = await db.execute(stmt)
+        result = await test_session.execute(stmt)
         rooms = result.scalars().all()
 
         assert len(rooms) > 0
@@ -172,11 +172,11 @@ class TestBriefMaterialization:
         assert "bedroom" in room_types
         assert "bathroom" in room_types
 
-    async def test_idempotent(self, db: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
+    async def test_idempotent(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
         """Re-running materialization should not create duplicates."""
         # First run
         first = await materialize_brief_to_rooms(
-            db=db,
+            db=test_session,
             project=test_project,
             project_spec=test_spec_2floor,
             source_mapping_run_id=None,
@@ -184,7 +184,7 @@ class TestBriefMaterialization:
 
         # Second run
         second = await materialize_brief_to_rooms(
-            db=db,
+            db=test_session,
             project=test_project,
             project_spec=test_spec_2floor,
             source_mapping_run_id=None,
@@ -200,19 +200,19 @@ class TestBriefMaterialization:
             select(Floor)
             .where(Floor.project_id == test_project.id)
         )
-        result = await db.execute(stmt)
+        result = await test_session.execute(stmt)
         assert len(result.scalars().all()) == first.floors_created
 
     async def test_does_not_overwrite_confirmed_rooms(
         self,
-        db: AsyncSession,
+        test_session: AsyncSession,
         test_project: Project,
         test_spec_2floor: ProjectSpec,
     ) -> None:
         """Rooms with status=confirmed should not be overwritten."""
         # First run to create floors
         await materialize_brief_to_rooms(
-            db=db,
+            db=test_session,
             project=test_project,
             project_spec=test_spec_2floor,
             source_mapping_run_id=None,
@@ -224,12 +224,12 @@ class TestBriefMaterialization:
             .where(Room.project_id == test_project.id)
             .limit(1)
         )
-        result = await db.execute(stmt)
+        result = await test_session.execute(stmt)
         confirmed_room = result.scalars().first()
         assert confirmed_room is not None
         original_room_code = confirmed_room.room_code
         confirmed_room.status = "confirmed"
-        await db.flush()
+        await test_session.flush()
 
         # Second run using a different spec version
         spec_v2 = ProjectSpec(
@@ -253,11 +253,11 @@ class TestBriefMaterialization:
             created_by=uuid.uuid4(),
             is_latest=True,
         )
-        db.add(spec_v2)
-        await db.flush()
+        test_session.add(spec_v2)
+        await test_session.flush()
 
         second = await materialize_brief_to_rooms(
-            db=db,
+            db=test_session,
             project=test_project,
             project_spec=spec_v2,
             source_mapping_run_id=None,
@@ -268,7 +268,7 @@ class TestBriefMaterialization:
 
         # Verify the confirmed room wasn't changed
         stmt = select(Room).where(Room.id == confirmed_room.id)
-        result = await db.execute(stmt)
+        result = await test_session.execute(stmt)
         reloaded = result.scalars().first()
         assert reloaded is not None
         assert reloaded.status == "confirmed"
@@ -276,13 +276,13 @@ class TestBriefMaterialization:
 
     async def test_1floor_spec_creates_one_floor(
         self,
-        db: AsyncSession,
+        test_session: AsyncSession,
         test_project: Project,
         test_spec_1floor: ProjectSpec,
     ) -> None:
         """A 1-floor spec should create exactly 1 floor."""
         summary = await materialize_brief_to_rooms(
-            db=db,
+            db=test_session,
             project=test_project,
             project_spec=test_spec_1floor,
             source_mapping_run_id=None,
@@ -295,7 +295,7 @@ class TestBriefMaterialization:
             select(Floor)
             .where(Floor.project_id == test_project.id)
         )
-        result = await db.execute(stmt)
+        result = await test_session.execute(stmt)
         floors = result.scalars().all()
         assert len(floors) == 1
         assert floors[0].floor_number == 1
