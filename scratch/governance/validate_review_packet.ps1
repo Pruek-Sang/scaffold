@@ -99,6 +99,9 @@ if ($packet -match '(?i)(api[_-]?key|secret|token|password|credential)\s*[=:]\s*
 $inferFrontend = $Frontend -or ($packet -match '(?i)(src/frontend|\bfrontend\b|\bscreenshot\b|\bDOM\b|\bnetwork\b)')
 $inferBackend = $Backend -or ($packet -match '(?i)(src/backend|\bbackend\b|\bauth\b|\bownership\b|\bisolation\b)')
 $inferDocuments = $Documents -or ($packet -match '(?i)(\bdocuments\b|\bexports\b|\bdownload\b|\bpreview\b|\bxlsx\b|\bpdf\b|\bdxf\b|\bzip\b)')
+$inferLiveAcceptance = $packet -match '(?i)(live acceptance|LIVE_ACCEPTANCE_TEST_PROTOCOL|Brief/Canvas/Documents|Brief.*Canvas.*Documents|data lineage|scenario matrix)'
+$inferLiveDocuments = $inferLiveAcceptance -and ($packet -match '(?i)(\bdocuments\b|\bexports?\b|\bpackages?\b|\bdownload\b|\bpreview\b|\bxlsx\b|\bpdf\b|\bdxf\b|\bzip\b|\bfile-open\b)')
+$inferLiveIsolation = $inferLiveAcceptance -and ($packet -match '(?i)(\bauth\b|\bisolation\b|account isolation|user A|user B|cross-user|ownership)')
 
 if ($inferFrontend) {
     if (-not (Test-PositiveEvidenceLine $packet @('(?i)screenshot', '(?i)\bDOM\b', '(?i)network', '(?i)playwright', '(?i)browser'))) {
@@ -115,6 +118,33 @@ if ($inferBackend) {
 if ($inferDocuments) {
     if (-not (Test-PositiveEvidenceLine $packet @('(?i)file-open', '(?i)magic bytes', '(?i)content-type', '(?i)content-disposition', '(?i)opened successfully', '(?i)download 200', '(?i)preview modal'))) {
         Add-Issue $issues "Documents/export packet needs file-open, magic bytes, content-type, content-disposition, preview, or download evidence."
+    }
+}
+
+if ($inferLiveAcceptance) {
+    if (-not (Test-PositiveEvidenceLine $packet @('(?i)scenario', '(?i)\bcase\b', '(?i)matrix'))) {
+        Add-Issue $issues "Live acceptance packet needs scenario matrix or scenario id evidence."
+    }
+    if (-not (Test-PositiveEvidenceLine $packet @('(?i)project_id', '(?i)project id', '(?i)/projects/'))) {
+        Add-Issue $issues "Live acceptance packet needs project_id lineage evidence."
+    }
+    if (-not (Test-PositiveEvidenceLine $packet @('(?i)spec_id', '(?i)spec id', '(?i)project spec'))) {
+        Add-Issue $issues "Live acceptance packet needs spec_id or explicit project spec lineage evidence."
+    }
+    if (-not (Test-PositiveEvidenceLine $packet @('(?i)design_run_id', '(?i)design run id', '(?i)design-run', '(?i)design run'))) {
+        Add-Issue $issues "Live acceptance packet needs design_run_id lineage evidence."
+    }
+    if (-not (Test-PositiveEvidenceLine $packet @('(?i)screenshot', '(?i)\bDOM\b', '(?i)network', '(?i)\bHAR\b', '(?i)playwright'))) {
+        Add-Issue $issues "Live acceptance packet needs UI screenshot, DOM, network, HAR, or Playwright evidence."
+    }
+    if ($inferLiveDocuments -and -not (Test-PositiveEvidenceLine $packet @('(?i)export_id', '(?i)export id'))) {
+        Add-Issue $issues "Live documents/export acceptance needs export_id lineage evidence."
+    }
+    if ($inferLiveDocuments -and -not (Test-PositiveEvidenceLine $packet @('(?i)file-open', '(?i)opened successfully', '(?i)magic bytes', '(?i)\bhash\b', '(?i)parser', '(?i)PDF signature', '(?i)workbook opens', '(?i)archive opens'))) {
+        Add-Issue $issues "Live documents/export acceptance needs file-open, parser, hash, magic-byte, or open-result evidence."
+    }
+    if ($inferLiveIsolation -and -not (Test-PositiveEvidenceLine $packet @('(?i)user A', '(?i)user B', '(?i)cross-user', '(?i)other user', '(?i)\b403\b', '(?i)\b401\b', '(?i)\b404\b', '(?i)forbidden', '(?i)unauthorized'))) {
+        Add-Issue $issues "Live auth/isolation acceptance needs user A/user B or blocked cross-user evidence."
     }
 }
 
