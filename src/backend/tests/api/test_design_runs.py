@@ -285,14 +285,19 @@ class TestExecuteDesignRun:
         mock_spec.spec_json = {}
 
         # ── Mock Room ─────────────────────────────────────────────────
+        from unittest.mock import PropertyMock
+
         mock_room = MagicMock()
         mock_room.id = uuid.uuid4()
         mock_room.floor_id = uuid.uuid4()
         mock_room.name = "Living Room"
+        mock_room.name_th = None
         mock_room.width_m = 4.0
         mock_room.length_m = 5.0
         mock_room.room_type = "living_room"
         mock_room.sort_order = 0
+        mock_room.area_sqm = 20.0
+        type(mock_room).floor = PropertyMock(return_value=MagicMock(floor_number=1))
 
         # ── Sequential DB execute responses ───────────────────────────
         # execute_design_run calls db.execute in this order:
@@ -421,14 +426,19 @@ class TestExecuteDesignRun:
         mock_spec.spec_json = {}
 
         # ── Mock Room ─────────────────────────────────────────────────
+        from unittest.mock import PropertyMock
+
         mock_room = MagicMock()
         mock_room.id = uuid.uuid4()
         mock_room.floor_id = uuid.uuid4()
         mock_room.name = "Living Room"
+        mock_room.name_th = None
         mock_room.width_m = 4.0
         mock_room.length_m = 5.0
         mock_room.room_type = "living_room"
         mock_room.sort_order = 0
+        mock_room.area_sqm = 20.0
+        type(mock_room).floor = PropertyMock(return_value=MagicMock(floor_number=1))
 
         call_count = 0
 

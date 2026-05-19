@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 pytestmark = [
@@ -39,7 +40,11 @@ async def _create_user(
     db: AsyncSession,
     email: str,
 ) -> dict[str, Any]:
-    """Create a plain active user. Returns dict with id + email."""
+    """Create a plain active user. Returns dict with id + email.
+
+    The caller is responsible for committing so the user is visible
+    to the app's separate sessions.
+    """
     from app.models.admin import User
 
     user = User(
@@ -90,10 +95,26 @@ async def _make_spec(db: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
     return {"id": spec.id, "project_id": spec.project_id}
 
 
+async def _make_standard_profile(db: AsyncSession) -> dict[str, Any]:
+    """Create a standard profile for FK references. Returns profile dict."""
+    from app.models.catalog import StandardProfile
+
+    profile = StandardProfile(
+        name=f"test-profile-{uuid.uuid4().hex[:8]}",
+        version="1.0",
+        rules_json={"test": True},
+        is_active=True,
+    )
+    db.add(profile)
+    await db.flush()
+    return {"id": profile.id}
+
+
 async def _make_design_run(
     db: AsyncSession,
     project_id: uuid.UUID,
     spec_id: uuid.UUID,
+    standard_profile_id: uuid.UUID,
 ) -> dict[str, Any]:
     """Create a pending design run. Returns run dict."""
     from app.models.run_results import DesignRun
@@ -101,7 +122,7 @@ async def _make_design_run(
     run = DesignRun(
         project_id=project_id,
         spec_id=spec_id,
-        standard_profile_id=uuid.uuid4(),  # minimal; may fail if FK required
+        standard_profile_id=standard_profile_id,
         status="completed",
         input_snapshot={"test": True},
     )
@@ -153,7 +174,7 @@ def _make_session_factory(bind: AsyncEngine) -> async_sessionmaker[AsyncSession]
 
 
 @pytest_asyncio.fixture
-async def db_session(test_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+async def db_session(test_engine: AsyncEngine, auto_apply_migrations: None) -> AsyncIterator[AsyncSession]:
     """Per-test session (auto-rollback)."""
     factory = _make_session_factory(test_engine)
     async with factory() as session:
@@ -165,29 +186,74 @@ async def db_session(test_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
 
 
 @pytest_asyncio.fixture
-async def user_a(db_session: AsyncSession) -> dict[str, Any]:
-    """User A — the resource owner."""
-    return await _create_user(
-        db_session,
-        f"user-a-{uuid.uuid4().hex[:8]}@child-test.dev",
-    )
+async def user_a(test_engine: AsyncEngine) -> dict[str, Any]:
+    """User A — the resource owner.
+
+    Uses its own dedicated session and commits so the user is visible
+    to the app's separate sessions. Cleans up by deleting on teardown.
+    """
+    from app.models.admin import User
+
+    factory = _make_session_factory(test_engine)
+    user_data: dict[str, Any] = {}
+    async with factory() as session:
+        user = await _create_user(
+            session,
+            f"user-a-{uuid.uuid4().hex[:8]}@child-test.dev",
+        )
+        await session.commit()
+        await session.refresh(
+            await session.get(User, user["id"])
+        )
+        user_data = user
+    yield user_data
+    # Cleanup
+    async with factory() as session:
+        u = await session.get(User, user_data["id"])
+        if u:
+            await session.delete(u)
+            await session.commit()
 
 
 @pytest_asyncio.fixture
-async def user_b(db_session: AsyncSession) -> dict[str, Any]:
-    """User B — a different user with no access to User A's resources."""
-    return await _create_user(
-        db_session,
-        f"user-b-{uuid.uuid4().hex[:8]}@child-test.dev",
-    )
+async def user_b(test_engine: AsyncEngine) -> dict[str, Any]:
+    """User B — a different user with no access to User A's resources.
+
+    Uses its own dedicated session and commits so the user is visible
+    to the app's separate sessions. Cleans up by deleting on teardown.
+    """
+    from app.models.admin import User
+
+    factory = _make_session_factory(test_engine)
+    user_data: dict[str, Any] = {}
+    async with factory() as session:
+        user = await _create_user(
+            session,
+            f"user-b-{uuid.uuid4().hex[:8]}@child-test.dev",
+        )
+        await session.commit()
+        await session.refresh(
+            await session.get(User, user["id"])
+        )
+        user_data = user
+    yield user_data
+    # Cleanup
+    async with factory() as session:
+        u = await session.get(User, user_data["id"])
+        if u:
+            await session.delete(u)
+            await session.commit()
 
 
 @pytest_asyncio.fixture
 async def owned_resources(
-    db_session: AsyncSession,
     user_a: dict[str, Any],
+    test_engine: AsyncEngine,
 ) -> dict[str, Any]:
     """Create a complete resource tree owned by User A.
+
+    Uses a dedicated session and commits so resources are visible
+    to the app's separate sessions. Cleans up by deleting on teardown.
 
     Returns:
         {
@@ -197,20 +263,49 @@ async def owned_resources(
             "spec_id": ...,
         }
     """
-    proj = await _make_project(db_session, user_a["id"])
-    spec = await _make_spec(db_session, proj["id"])
-    run = await _make_design_run(db_session, proj["id"], spec["id"])
-    export = await _make_export(db_session, run["id"], proj["id"])
-    return {
-        "project_id": proj["id"],
-        "design_run_id": run["id"],
-        "export_id": export["id"],
-        "spec_id": spec["id"],
-    }
+    from app.models.bim_core import Project, ProjectSpec
+    from app.models.drawing_export import Export
+    from app.models.run_results import DesignRun
+
+    factory = _make_session_factory(test_engine)
+    resources: dict[str, Any] = {}
+    async with factory() as session:
+        proj = await _make_project(session, user_a["id"])
+        spec = await _make_spec(session, proj["id"])
+        profile = await _make_standard_profile(session)
+        run = await _make_design_run(session, proj["id"], spec["id"], profile["id"])
+        export = await _make_export(session, run["id"], proj["id"])
+        await session.commit()
+        resources = {
+            "project_id": proj["id"],
+            "design_run_id": run["id"],
+            "export_id": export["id"],
+            "spec_id": spec["id"],
+        }
+    yield resources
+    # Cleanup in reverse dependency order
+    async with factory() as session:
+        for e in (await session.execute(
+            select(Export).where(Export.id == resources["export_id"])
+        )).scalars().all():
+            await session.delete(e)
+        for r in (await session.execute(
+            select(DesignRun).where(DesignRun.id == resources["design_run_id"])
+        )).scalars().all():
+            await session.delete(r)
+        for s in (await session.execute(
+            select(ProjectSpec).where(ProjectSpec.id == resources["spec_id"])
+        )).scalars().all():
+            await session.delete(s)
+        for p in (await session.execute(
+            select(Project).where(Project.id == resources["project_id"])
+        )).scalars().all():
+            await session.delete(p)
+        await session.commit()
 
 
 @pytest_asyncio.fixture
-async def async_client(test_engine: AsyncEngine) -> AsyncIterator[AsyncClient]:
+async def async_client(test_engine: AsyncEngine, auto_apply_migrations: None) -> AsyncIterator[AsyncClient]:
     """Same pattern as conftest.py — patched engine, fresh sessions per request."""
     from app.core import database as db_module
     from main import create_application
