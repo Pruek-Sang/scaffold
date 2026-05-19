@@ -747,14 +747,7 @@ jobs:
             READY_STATUS=$(gcloud run revisions describe "${LATEST_REV}" \
               --region="${REGION}" \
               --format="json" \
-              --quiet 2>&1 | python3 -c "
-import json, sys
-data = json.load(sys.stdin)
-for c in data.get('status', {}).get('conditions', []):
-    if c.get('type') == 'Ready':
-        print(c.get('status', ''))
-        break
-" 2>&1 || true)
+              --quiet 2>&1 | python3 -c "import json,sys;data=json.load(sys.stdin);print(next((c.get('status','') for c in data.get('status',{}).get('conditions',[]) if c.get('type')=='Ready'),''))" 2>&1 || true)
             echo "  Ready condition: '${READY_STATUS}'"
 
             if [ "${READY_STATUS}" = "True" ]; then
