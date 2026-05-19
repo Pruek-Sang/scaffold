@@ -23,6 +23,7 @@ from app.models.bim_core import Project
 from app.models.run_results import DesignRun
 from app.security.project_access import (
     AccessPolicy,
+    require_design_run_access,
     require_project_access,
 )
 from app.schemas.design_runs import (
@@ -38,7 +39,6 @@ from app.services.design_runs import (
     execute_design_run,
     get_boq_for_run,
     get_calc_results_for_run,
-    get_design_run,
     list_design_runs,
 )
 
@@ -121,17 +121,11 @@ async def list_project_runs(
     description="Return a single design run by ID with result_summary.",
 )
 async def get_design_run_by_id(
-    design_run_id: uuid.UUID,
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> DesignRun:
     """Get a single design run by ID."""
-    run = await get_design_run(db, design_run_id)
-    if run is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"DesignRun {design_run_id} not found",
-        )
     return run
 
 
@@ -145,12 +139,12 @@ async def get_design_run_by_id(
     description="Return all calculation results for the given run.",
 )
 async def get_calc_results(
-    design_run_id: uuid.UUID,
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[CalcResultResponse]:
     """Get all calc results for a design run."""
-    results = await get_calc_results_for_run(db, design_run_id)
+    results = await get_calc_results_for_run(db, run.id)
     return [CalcResultResponse.model_validate(r) for r in results]
 
 
@@ -167,12 +161,12 @@ async def get_calc_results(
     ),
 )
 async def get_boq(
-    design_run_id: uuid.UUID,
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> BOQSummaryResponse:
     """Get all BOQ items for a design run with totals."""
-    items = await get_boq_for_run(db, design_run_id)
+    items = await get_boq_for_run(db, run.id)
     item_responses = [BOQItemResponse.model_validate(it) for it in items]
 
     # Compute totals

@@ -50,7 +50,9 @@ from sqlalchemy.orm import joinedload
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.admin import User
-from app.models.bim_core import Project
+from app.models.bim_core import Project, ProjectMember
+from app.models.drawing_export import Export
+from app.models.run_results import DesignRun
 
 
 class AccessPolicy(str, Enum):
@@ -161,5 +163,134 @@ def require_project_access(
             raise ProjectAccessError()
 
         return project
+
+    return _dep
+
+
+def require_design_run_access(
+    policy: AccessPolicy = AccessPolicy.READ,
+) -> Callable[..., Awaitable[DesignRun]]:
+    """FastAPI dependency factory that enforces project-level access via a
+    design_run_id path parameter.
+
+    Loads the DesignRun with the owning Project + ProjectMember eagerly
+    loaded, then checks ownership/membership using the same logic as
+    ``require_project_access``.
+
+    Because ``DesignRun`` has no ORM-level ``project`` relationship, we join
+    explicitly via the ``project_id`` column and load ``Project.members``.
+
+    Args:
+        policy: Required access level (default: READ).
+
+    Returns:
+        A FastAPI dependency that returns the validated ``DesignRun``.
+
+    Raises:
+        404: design run not found, or user has no relationship to its project.
+        403: user can access the project but lacks the required policy level.
+    """
+    async def _dep(
+        design_run_id: uuid.UUID = Path(..., description="DesignRun UUID"),
+        db: AsyncSession = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+    ) -> DesignRun:
+        stmt = select(DesignRun).where(DesignRun.id == design_run_id)
+        result = await db.execute(stmt)
+        run = result.unique().scalars().first()
+
+        if run is None:
+            raise ProjectAccessError("DesignRun not found")
+
+        # Re-fetch project to pass to _check_project_access (it's already in
+        # the identity map from the join, so this is a no-op DB round-trip).
+        proj_stmt = (
+            select(Project)
+            .where(Project.id == run.project_id)
+            .options(joinedload(Project.members))
+        )
+        proj_result = await db.execute(proj_stmt)
+        project = proj_result.unique().scalars().first()
+
+        if project is None:
+            raise ProjectAccessError("DesignRun not found")
+
+        if not _check_project_access(project, current_user, policy):
+            is_owner_or_member: bool = (
+                project.owner_id == current_user.id
+                or any(m.user_id == current_user.id for m in project.members)
+            )
+            if is_owner_or_member:
+                raise ProjectForbiddenError()
+            raise ProjectAccessError("DesignRun not found")
+
+        return run
+
+    return _dep
+
+
+def require_export_access(
+    policy: AccessPolicy = AccessPolicy.READ,
+) -> Callable[..., Awaitable[Export]]:
+    """FastAPI dependency factory that enforces project-level access via an
+    export_id path parameter.
+
+    Loads the Export, joins through DesignRun → Project + ProjectMember, and
+    checks ownership/membership using the same logic as ``require_project_access``.
+
+    Because ``Export`` has no ORM-level ``project`` relationship, we chain
+    through ``design_run_id`` → ``project_id``.
+
+    Args:
+        policy: Required access level (default: READ).
+
+    Returns:
+        A FastAPI dependency that returns the validated ``Export``.
+
+    Raises:
+        404: export not found, or user has no relationship to its project.
+        403: user can access the project but lacks the required policy level.
+    """
+    async def _dep(
+        export_id: uuid.UUID = Path(..., description="Export UUID"),
+        db: AsyncSession = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+    ) -> Export:
+        # Load Export + DesignRun + Project + ProjectMember in one query chain
+        stmt = (
+            select(Export)
+            .join(DesignRun, DesignRun.id == Export.design_run_id)
+            .join(Project, Project.id == DesignRun.project_id)
+            .where(Export.id == export_id)
+            .options(joinedload(Export.design_run))
+        )
+        result = await db.execute(stmt)
+        export = result.unique().scalars().first()
+
+        if export is None:
+            raise ProjectAccessError("Export not found")
+
+        # Re-fetch project to pass to _check_project_access
+        proj_stmt = (
+            select(Project)
+            .where(Project.id == export.design_run.project_id)
+            .options(joinedload(Project.members))
+        )
+        proj_result = await db.execute(proj_stmt)
+        project = proj_result.unique().scalars().first()
+
+        if project is None:
+            raise ProjectAccessError("Export not found")
+
+        if not _check_project_access(project, current_user, policy):
+            is_owner_or_member: bool = (
+                project.owner_id == current_user.id
+                or any(m.user_id == current_user.id for m in project.members)
+            )
+            if is_owner_or_member:
+                raise ProjectForbiddenError()
+            raise ProjectAccessError("Export not found")
+
+        return export
 
     return _dep
