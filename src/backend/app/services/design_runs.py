@@ -151,15 +151,18 @@ async def execute_design_run(
             select(Room)
             .where(Room.project_id == run.project_id)
             .order_by(Room.sort_order)
+            .options(selectinload(Room.floor))
         )
         rooms_result = await db.execute(rooms_stmt)
         rooms = rooms_result.scalars().all()
 
-        # ── 4. Build HouseSpec dict ──────────────────────────────────────
-        house_spec = _build_house_spec(spec.spec_json, list(rooms))
+        # ── 4. Build RuntimeHouseSpec via Wave 2 adapter ────────────────
+        from app.services.runtime_spec import compile_runtime_house_spec
 
-        # Store input_snapshot
-        run.input_snapshot = house_spec
+        runtime_spec = compile_runtime_house_spec(spec, list(rooms))
+        house_spec = runtime_spec.to_calculator_payload()
+        run.input_snapshot = runtime_spec.model_dump(mode="json")
+        run.assumptions = runtime_spec.assumptions()
         await db.commit()
 
         # ── 5. Run calculator engine ─────────────────────────────────────

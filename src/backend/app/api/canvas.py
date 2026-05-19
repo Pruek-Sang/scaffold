@@ -75,9 +75,12 @@ async def get_canvas_data(
     floors = floors_result.scalars().all()
 
     if not floors:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No floors found for project {project_id}",
+        return CanvasDataDTO(
+            project_id=project.id,
+            project_name=project.name,
+            floors=[],
+            spec_version=1,
+            run_id=None,
         )
 
     # ── 3. Load rooms ────────────────────────────────────────────────────

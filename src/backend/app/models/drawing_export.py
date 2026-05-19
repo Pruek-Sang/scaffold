@@ -214,6 +214,17 @@ class Export(UUIDMixin, SQLAlchemyBase):
         server_default=func.now(), nullable=False
     )
 
+    # ── Wave 2 provenance fields ──────────────────────────────────────────
+    scope: Mapped[str] = mapped_column(
+        String(20), server_default="project", nullable=False
+    )
+    room_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.rooms.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     # Relationships
     design_run: Mapped["DesignRun"] = relationship(  # noqa: F821
         back_populates="exports"

@@ -1,0 +1,301 @@
+"""
+Integration tests for ``materialize_brief_to_rooms`` — needs async DB session.
+=============================================================================
+Tests:
+  1. Creates floors (2 floors for a 2-floor spec).
+  2. Creates rooms.
+  3. Idempotent (no duplicate rows on re-run).
+  4. Does not overwrite confirmed rooms.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.bim_core import Floor, Project, ProjectSpec, Room
+from app.services.brief_materialization import materialize_brief_to_rooms
+
+# Mark all tests as asyncio
+pytestmark = pytest.mark.asyncio
+
+
+# ── Fixtures ─────────────────────────────────────────────────────────────────
+
+
+@pytest_asyncio.fixture
+async def test_project(db: AsyncSession) -> Project:
+    """Create a minimal project for testing."""
+    project = Project(
+        id=uuid.uuid4(),
+        owner_id=uuid.uuid4(),
+        code=f"test-{uuid.uuid4().hex[:8]}",
+        name="Test Materialization Project",
+        status="draft",
+    )
+    db.add(project)
+    await db.flush()
+    return project
+
+
+@pytest_asyncio.fixture
+async def test_spec_2floor(db: AsyncSession, test_project: Project) -> ProjectSpec:
+    """Create a 2-floor ProjectSpec."""
+    spec = ProjectSpec(
+        id=uuid.uuid4(),
+        project_id=test_project.id,
+        version=1,
+        status="draft",
+        lod_level=100,
+        spec_json={
+            "program": {
+                "floor_count": {"value": 2, "source": "user", "confidence": 1.0},
+                "bedroom_count": {"value": 3, "source": "user", "confidence": 1.0},
+                "bathroom_count": {"value": 2, "source": "user", "confidence": 1.0},
+            },
+            "site": {
+                "area_sqw": {"value": 80, "source": "user", "confidence": 1.0},
+                "front_orientation": {"value": "south", "source": "user", "confidence": 1.0},
+            },
+        },
+        source_type="brief_mode",
+        created_by=uuid.uuid4(),
+        is_latest=True,
+    )
+    db.add(spec)
+    await db.flush()
+    return spec
+
+
+@pytest_asyncio.fixture
+async def test_spec_1floor(db: AsyncSession, test_project: Project) -> ProjectSpec:
+    """Create a 1-floor ProjectSpec."""
+    spec = ProjectSpec(
+        id=uuid.uuid4(),
+        project_id=test_project.id,
+        version=2,
+        status="draft",
+        lod_level=100,
+        spec_json={
+            "program": {
+                "floor_count": {"value": 1, "source": "user", "confidence": 1.0},
+                "bedroom_count": {"value": 2, "source": "user", "confidence": 1.0},
+                "bathroom_count": {"value": 1, "source": "user", "confidence": 1.0},
+            },
+            "site": {
+                "area_sqw": {"value": 50, "source": "user", "confidence": 1.0},
+                "front_orientation": {"value": "north", "source": "user", "confidence": 1.0},
+            },
+        },
+        source_type="brief_mode",
+        created_by=uuid.uuid4(),
+        is_latest=True,
+    )
+    db.add(spec)
+    await db.flush()
+    return spec
+
+
+# ── Tests ────────────────────────────────────────────────────────────────────
+
+
+class TestBriefMaterialization:
+    """Suite: materialize_brief_to_rooms() behaviour."""
+
+    async def test_creates_floors(self, db: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
+        """Should create 2 Floor rows for a 2-floor spec."""
+        summary = await materialize_brief_to_rooms(
+            db=db,
+            project=test_project,
+            project_spec=test_spec_2floor,
+            source_mapping_run_id=None,
+        )
+
+        assert summary.floors_created == 2
+        assert summary.rooms_created > 0
+
+        # Verify floors in DB
+        stmt = (
+            select(Floor)
+            .where(Floor.project_id == test_project.id)
+            .order_by(Floor.floor_number)
+        )
+        result = await db.execute(stmt)
+        floors = result.scalars().all()
+
+        assert len(floors) == 2
+        assert floors[0].floor_number == 1
+        assert floors[0].name == "Ground Floor"
+        assert floors[0].status == "preliminary"
+        assert floors[0].source_spec_id == test_spec_2floor.id
+
+        assert floors[1].floor_number == 2
+        assert floors[1].name == "Floor 2"
+        assert floors[1].status == "preliminary"
+
+    async def test_creates_rooms(self, db: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
+        """Should create Room rows for each floor."""
+        summary = await materialize_brief_to_rooms(
+            db=db,
+            project=test_project,
+            project_spec=test_spec_2floor,
+            source_mapping_run_id=None,
+        )
+
+        assert summary.rooms_created > 0
+
+        # Verify rooms in DB
+        stmt = (
+            select(Room)
+            .where(Room.project_id == test_project.id)
+            .order_by(Room.sort_order)
+        )
+        result = await db.execute(stmt)
+        rooms = result.scalars().all()
+
+        assert len(rooms) > 0
+
+        # Check room properties on first room
+        first = rooms[0]
+        assert first.status == "preliminary"
+        assert first.source == "ai"
+        assert first.source_spec_id == test_spec_2floor.id
+        assert first.source_mapping_run_id is None
+
+        # Check that room types are populated correctly
+        room_types = {r.room_type for r in rooms}
+        assert "living_room" in room_types
+        assert "bedroom" in room_types
+        assert "bathroom" in room_types
+
+    async def test_idempotent(self, db: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
+        """Re-running materialization should not create duplicates."""
+        # First run
+        first = await materialize_brief_to_rooms(
+            db=db,
+            project=test_project,
+            project_spec=test_spec_2floor,
+            source_mapping_run_id=None,
+        )
+
+        # Second run
+        second = await materialize_brief_to_rooms(
+            db=db,
+            project=test_project,
+            project_spec=test_spec_2floor,
+            source_mapping_run_id=None,
+        )
+
+        # Second run should create nothing new
+        assert second.floors_created == 0
+        assert second.rooms_created == 0
+        assert second.rooms_preserved == 0
+
+        # Total floors should still be 2
+        stmt = (
+            select(Floor)
+            .where(Floor.project_id == test_project.id)
+        )
+        result = await db.execute(stmt)
+        assert len(result.scalars().all()) == first.floors_created
+
+    async def test_does_not_overwrite_confirmed_rooms(
+        self,
+        db: AsyncSession,
+        test_project: Project,
+        test_spec_2floor: ProjectSpec,
+    ) -> None:
+        """Rooms with status=confirmed should not be overwritten."""
+        # First run to create floors
+        await materialize_brief_to_rooms(
+            db=db,
+            project=test_project,
+            project_spec=test_spec_2floor,
+            source_mapping_run_id=None,
+        )
+
+        # Manually set one room to "confirmed"
+        stmt = (
+            select(Room)
+            .where(Room.project_id == test_project.id)
+            .limit(1)
+        )
+        result = await db.execute(stmt)
+        confirmed_room = result.scalars().first()
+        assert confirmed_room is not None
+        original_room_code = confirmed_room.room_code
+        confirmed_room.status = "confirmed"
+        await db.flush()
+
+        # Second run using a different spec version
+        spec_v2 = ProjectSpec(
+            id=uuid.uuid4(),
+            project_id=test_project.id,
+            version=2,
+            status="draft",
+            lod_level=100,
+            spec_json={
+                "program": {
+                    "floor_count": {"value": 2, "source": "user", "confidence": 1.0},
+                    "bedroom_count": {"value": 4, "source": "user", "confidence": 1.0},
+                    "bathroom_count": {"value": 3, "source": "user", "confidence": 1.0},
+                },
+                "site": {
+                    "area_sqw": {"value": 100, "source": "user", "confidence": 1.0},
+                    "front_orientation": {"value": "east", "source": "user", "confidence": 1.0},
+                },
+            },
+            source_type="brief_mode",
+            created_by=uuid.uuid4(),
+            is_latest=True,
+        )
+        db.add(spec_v2)
+        await db.flush()
+
+        second = await materialize_brief_to_rooms(
+            db=db,
+            project=test_project,
+            project_spec=spec_v2,
+            source_mapping_run_id=None,
+        )
+
+        # The confirmed room should be preserved
+        assert second.rooms_preserved >= 1
+
+        # Verify the confirmed room wasn't changed
+        stmt = select(Room).where(Room.id == confirmed_room.id)
+        result = await db.execute(stmt)
+        reloaded = result.scalars().first()
+        assert reloaded is not None
+        assert reloaded.status == "confirmed"
+        assert reloaded.room_code == original_room_code
+
+    async def test_1floor_spec_creates_one_floor(
+        self,
+        db: AsyncSession,
+        test_project: Project,
+        test_spec_1floor: ProjectSpec,
+    ) -> None:
+        """A 1-floor spec should create exactly 1 floor."""
+        summary = await materialize_brief_to_rooms(
+            db=db,
+            project=test_project,
+            project_spec=test_spec_1floor,
+            source_mapping_run_id=None,
+        )
+
+        assert summary.floors_created == 1
+        assert summary.rooms_created > 0
+
+        stmt = (
+            select(Floor)
+            .where(Floor.project_id == test_project.id)
+        )
+        result = await db.execute(stmt)
+        floors = result.scalars().all()
+        assert len(floors) == 1
+        assert floors[0].floor_number == 1

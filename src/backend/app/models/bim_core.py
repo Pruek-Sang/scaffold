@@ -432,7 +432,8 @@ class Floor(UUIDMixin, SQLAlchemyBase):
     Floor hierarchy within a project.
 
     UK on (project_id, floor_number) ensures one floor per number per
-    project. area_sqm is the total floor area.
+    project. area_sqm is the total floor area. ``status`` and
+    ``source_spec_id`` track provenance for Wave 2 data correctness.
     """
     __tablename__ = "floors"
     __table_args__ = (
@@ -459,6 +460,17 @@ class Floor(UUIDMixin, SQLAlchemyBase):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
+    # ── Wave 2 provenance fields ──────────────────────────────────────────
+    status: Mapped[str] = mapped_column(
+        String(20), server_default="preliminary", nullable=False
+    )
+    source_spec_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.project_specs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     # Relationships
     project: Mapped["Project"] = relationship(back_populates="floors")
     rooms: Mapped[list["Room"]] = relationship(
@@ -479,9 +491,13 @@ class Room(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     Has both floor_id FK (hierarchy) and project_id FK (direct access)
     for query flexibility. room_type classifies the space. room_code is
     a human-readable identifier unique within a floor.
+
+    Wave 2 adds provenance fields: status, source, confidence,
+    source_spec_id, source_mapping_run_id, name_th.
     """
     __tablename__ = "rooms"
     __table_args__ = (
+        UniqueConstraint("floor_id", "room_code", name="uq_bim_rooms_floor_room_code"),
         Index("ix_bim_rooms_floor_id_room_code", "floor_id", "room_code"),
         {"schema": "bim"},
     )
@@ -515,6 +531,31 @@ class Room(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     )
     lod_level_override: Mapped[Optional[int]] = mapped_column(
         Integer, nullable=True
+    )
+
+    # ── Wave 2 provenance fields ──────────────────────────────────────────
+    status: Mapped[str] = mapped_column(
+        String(20), server_default="preliminary", nullable=False
+    )
+    source: Mapped[str] = mapped_column(
+        String(20), server_default="ai", nullable=False
+    )
+    confidence: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(3, 2), nullable=True
+    )
+    source_spec_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.project_specs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    source_mapping_run_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.brief_mapping_runs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    name_th: Mapped[Optional[str]] = mapped_column(
+        String(200), nullable=True
     )
 
     # Relationships

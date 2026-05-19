@@ -312,6 +312,18 @@ async def create_brief_turn(
             # Link the mapping run to the generated spec
             mapping_run.resulting_project_spec_id = spec_id
 
+            # ── Wave 2: materialise spec into floors/rooms ────────────
+            from app.services.brief_materialization import (
+                materialize_brief_to_rooms,
+            )
+
+            await materialize_brief_to_rooms(
+                db=db,
+                project=project,
+                project_spec=spec,
+                source_mapping_run_id=mapping_run.id,
+            )
+
     # ── Step 8: Save assistant message ─────────────────────────────────
     assistant_message = Message(
         conversation_id=conversation.id,

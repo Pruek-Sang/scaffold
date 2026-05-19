@@ -87,6 +87,9 @@ class DesignRun(UUIDMixin, SQLAlchemyBase):
     result_summary: Mapped[Optional[dict[str, Any]]] = mapped_column(
         JSONB, nullable=True
     )
+    assumptions: Mapped[Optional[list[str]]] = mapped_column(
+        JSONB, nullable=True
+    )
     started_at: Mapped[Optional[datetime]] = mapped_column(
         nullable=True
     )
