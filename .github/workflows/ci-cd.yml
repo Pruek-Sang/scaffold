@@ -742,11 +742,12 @@ jobs:
 
           for i in $(seq 1 ${MAX_RETRIES}); do
             echo "Attempt ${i}/${MAX_RETRIES}: checking revision ${LATEST_REV}..."
-            # Describe the specific revision for reliable condition extraction
+            # Describe the specific revision and extract Ready condition
+            # using table format + grep to avoid JMESPath quirks
             READY_STATUS=$(gcloud run revisions describe "${LATEST_REV}" \
               --region="${REGION}" \
-              --format="value(status.conditions.filter(type,eq,Ready).map(&status).join(','))" \
-              --quiet 2>&1 || true)
+              --format="table[no-heading](status.conditions.type,status.conditions.status)" \
+              --quiet 2>&1 | grep "Ready" | awk '{print $2}' || true)
             echo "  Ready condition: '${READY_STATUS}'"
 
             if [ "${READY_STATUS}" = "True" ]; then
