@@ -1,35 +1,31 @@
-{
-  "schema_version": "1.0",
-  "task_id": "phase21-execute",
-  "source_agent": "deepseek-coder",
-  "stage": "gsd-execute-phase-21",
-  "timestamp_utc": "2026-05-18T00:00:00Z",
-  "status": "completed-pending-cipher-review",
-  "files": [
-    { "path": "src/backend/app/core/config.py", "type": "code", "summary": "Added RAG service auth settings and production fail-closed validation." },
-    { "path": "src/backend/app/services/rag/client.py", "type": "code", "summary": "Added Gateway-side RAG HTTP client with Cloud Run ID-token support." },
-    { "path": "src/backend/app/services/rag/__init__.py", "type": "code", "summary": "Exported RagClient and RagClientError." },
-    { "path": "src/backend/app/api/rag.py", "type": "code", "summary": "Added conditional external RAG client dispatch." },
-    { "path": "src/backend/app/api/brief.py", "type": "code", "summary": "Added brief-mode external RAG client adapter path." },
-    { "path": "src/backend/requirements.txt", "type": "dependency", "summary": "Added google-auth dependency if absent." },
-    { "path": "src/ai/main.py", "type": "code", "summary": "Corrected JWT_SECRET service-auth ambiguity comment." },
-    { "path": "src/backend/tests/unit/test_rag_auth_config.py", "type": "test", "summary": "Added config validation tests." },
-    { "path": "src/backend/tests/unit/test_rag_client.py", "type": "test", "summary": "Added RAG client unit tests." },
-    { "path": "src/deploy/infra/configure_rag_service_auth.sh", "type": "infra", "summary": "Added idempotent Gateway-only RAG IAM script." },
-    { "path": "src/deploy/infra/README.md", "type": "infra-doc", "summary": "Documented Phase 21 infra script." },
-    { "path": ".github/workflows/ci-cd.yml", "type": "ci", "summary": "Updated private RAG deploy, Gateway service account, health checks, and auth smoke step." },
-    { "path": "scratch/test_post_deploy_rag_auth.py", "type": "scratch-test", "summary": "Added post-deploy RAG auth smoke tests." },
-    { "path": ".planning/phases/21-c3-service-to-service-auth-planned/21-01-SUMMARY.md", "type": "planning", "summary": "Added execution summary." }
+﻿{
+  "task_id": "fix-review-issues",
+  "files_modified": [
+    "src/frontend/src/components/ProjectPickerPage.tsx",
+    "src/frontend/src/components/ProjectPickerPage.test.tsx"
   ],
-  "blockers": [],
-  "warnings": [
-    "Cipher GLM/GPT review gates are still pending.",
-    "Live Cloud Run verification and deployment were not run in this local execution step."
-  ],
-  "evidence": [
-    { "type": "pytest", "content": "RAG auth config/client unit tests passed per DeepSeek handoff." },
-    { "type": "lint", "content": "Ruff checks passed per DeepSeek handoff." },
-    { "type": "syntax", "content": "YAML, Python AST, and shell syntax checks passed per DeepSeek handoff." },
-    { "type": "mypy", "content": "No new mypy errors reported; existing yaml stub issue noted." }
+  "changes": {
+    "ProjectPickerPage.tsx": {
+      "description": "Changed ARIA label on section element from English to Thai for accessibility",
+      "diff": "Line 62: `Select a project for ${TARGET_LABELS[target]}` → `เลือกโปรเจกต์สำหรับ ${TARGET_LABELS[target]}`"
+    },
+    "ProjectPickerPage.test.tsx": {
+      "description": "Added useNavigate mock and navigation assertion to click test",
+      "diff": [
+        "Added top-level mockNavigate = vi.fn() and vi.mock('react-router-dom') to inject mocked useNavigate",
+        "Updated 'click on project navigates to the correct route' test to: click button + assert mockNavigate called with '/projects/proj-001/brief'"
+      ]
+    }
+  },
+  "reasoning": {
+    "issue_1_thai_labels": "Checked App.tsx sidebar navigation — 'Brief Mode', 'Canvas 2D', 'Documents' are used consistently in English across all nav items and page headers, so TARGET_LABELS kept as-is. Only the ARIA accessibility label on line 62 was changed to Thai (เลือกโปรเจกต์สำหรับ...) since it's a screen-reader label for Thai users.",
+    "issue_2_navigation_test": "Added vi.mock('react-router-dom') at top level (hoisted by Vitest) returning mocked useNavigate. The test now clicks the button and asserts mockNavigate was called with the correct path '/projects/proj-001/brief'. All 5 existing tests preserved and pass."
+  },
+  "test_results": "All 5 tests passed (✓ renders project list, ✓ click navigates, ✓ empty state, ✓ loading state, ✓ error state). TypeScript type-check clean.",
+  "confidence": "high",
+  "requires_cipher_verification": false,
+  "risks": [
+    "The vi.mock of react-router-dom applies globally to all tests in this file via hoisting — ensure no other test file imports from this module pattern and breaks. Currently no cross-test leakage since the mock is file-scoped.",
+    "The mockNavigate is a shared vi.fn() — vi.restoreAllMocks() in afterEach resets it per test, which is already in place."
   ]
 }

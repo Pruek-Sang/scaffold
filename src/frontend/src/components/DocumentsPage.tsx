@@ -17,7 +17,6 @@ import {
   downloadProjectPackage,
   fetchDesignRunExports,
   fetchProjectSchedule,
-  fetchProjects,
   generateAllDesignRunExports,
   generateDesignRunExport,
   type ExportDownload,
@@ -127,7 +126,7 @@ const DOCUMENTS: DocumentDefinition[] = [
 const FILTERS = ["All", "Owner Pack", "CAD Set", "Electrical", "Sanitary", "Civil", "BOQ", "Automation"];
 
 interface DocumentsPageProps {
-  projectId?: string;
+  projectId: string;
 }
 
 export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
@@ -136,12 +135,7 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
   const [search, setSearch] = useState("");
   const [preview, setPreview] = useState<PreviewState | null>(null);
 
-  const projectsQuery = useQuery({
-    enabled: !projectId,
-    queryFn: ({ signal }) => fetchProjects(signal),
-    queryKey: ["projects", "documents-picker"],
-  });
-  const activeProjectId = projectId ?? projectsQuery.data?.items?.[0]?.id ?? null;
+  const activeProjectId = projectId;
 
   const scheduleQuery = useQuery({
     enabled: Boolean(activeProjectId),
@@ -200,10 +194,6 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
       document.code.toLowerCase().includes(needle);
     return matchesFilter && matchesSearch;
   });
-
-  if (projectsQuery.isPending && !activeProjectId) {
-    return <section className="panel data-state">Loading project documents...</section>;
-  }
 
   if (!activeProjectId) {
     return (

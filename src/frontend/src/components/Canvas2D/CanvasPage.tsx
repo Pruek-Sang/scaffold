@@ -2,11 +2,7 @@ import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
-import {
-  fetchCanvasData,
-  fetchProjects,
-  type ProjectRead,
-} from "../../services/scaffoldApi";
+import { fetchCanvasData } from "../../services/scaffoldApi";
 import CanvasViewport from "./CanvasViewport";
 import DisciplineFilterControl from "./DisciplineFilter";
 import FloorTabBar from "./FloorTabBar";
@@ -18,20 +14,13 @@ import type {
   RoomLayoutDTO,
 } from "./types";
 
-export default function CanvasPage({ projectId }: { projectId?: string }) {
+export default function CanvasPage({ projectId }: { projectId: string }) {
   const [activeFloorIndex, setActiveFloorIndex] = useState(0);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [disciplineFilter, setDisciplineFilter] =
     useState<DisciplineFilter>("all");
 
-  const projectsQuery = useQuery({
-    enabled: !projectId,
-    queryFn: ({ signal }) => fetchProjects(signal),
-    queryKey: ["projects", "canvas-picker"],
-  });
-
-  const firstProject: ProjectRead | null = projectsQuery.data?.items?.[0] ?? null;
-  const activeProjectId = projectId ?? firstProject?.id ?? null;
+  const activeProjectId = projectId;
 
   const canvasQuery = useQuery({
     enabled: Boolean(activeProjectId),
@@ -56,10 +45,6 @@ export default function CanvasPage({ projectId }: { projectId?: string }) {
   const handleSelectRoom = useCallback((roomId: string | null) => {
     setSelectedRoomId(roomId);
   }, []);
-
-  if (projectsQuery.isPending && !activeProjectId) {
-    return <section className="panel data-state">Loading project context...</section>;
-  }
 
   if (!activeProjectId) {
     return (

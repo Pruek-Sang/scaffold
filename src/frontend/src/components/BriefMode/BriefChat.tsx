@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   CircleAlert,
@@ -9,7 +9,7 @@ import {
 import type { FC } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fetchProjects, submitBriefTurn } from "../../services/scaffoldApi";
+import { submitBriefTurn } from "../../services/scaffoldApi";
 import type { BriefTurnResponse, RagCitation } from "../../services/scaffoldApi";
 import { ChatBubble } from "./ChatBubble";
 import { PropertyPanel } from "./PropertyPanel";
@@ -61,7 +61,7 @@ interface FlatMappingEntry {
 }
 
 interface BriefChatProps {
-  projectId?: string;
+  projectId: string;
   className?: string;
 }
 
@@ -69,9 +69,6 @@ export { BriefChat as default };
 
 export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   const queryClient = useQueryClient();
-  const [internalProjectId, setInternalProjectId] = useState<string | null>(
-    projectId ?? null,
-  );
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
   const [inputValue, setInputValue] = useState("");
   const [propertiesById, setPropertiesById] = useState<
@@ -88,25 +85,7 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef<string | null>(null);
 
-  const projectsQuery = useQuery({
-    enabled: !projectId,
-    queryFn: ({ signal }) => fetchProjects(signal),
-    queryKey: ["projects", "brief-picker"],
-  });
-
-  useEffect(() => {
-    if (projectId) {
-      setInternalProjectId(projectId);
-      return;
-    }
-
-    const firstProject = projectsQuery.data?.items?.[0];
-    if (firstProject) {
-      setInternalProjectId(firstProject.id);
-    }
-  }, [projectId, projectsQuery.data]);
-
-  const activeProjectId = projectId ?? internalProjectId;
+  const activeProjectId = projectId;
 
   const addErrorMessage = useCallback((errorText: string) => {
     setMessages((previous) => [
@@ -291,10 +270,6 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
     ]);
     turnMutation.mutate(content);
   }, [activeProjectId, turnMutation]);
-
-  if (projectsQuery.isPending && !activeProjectId) {
-    return <div className="panel data-state">Preparing project context...</div>;
-  }
 
   if (!activeProjectId) {
     return (

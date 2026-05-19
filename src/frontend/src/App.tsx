@@ -63,6 +63,11 @@ import {
 const LazyCanvasPage = lazy(() => import("./components/Canvas2D/CanvasPage"));
 const LazyBriefChat = lazy(() => import("./components/BriefMode/BriefChat"));
 const LazyDocumentsPage = lazy(() => import("./components/DocumentsPage"));
+const ProjectPickerPage = lazy(() =>
+  import("./components/ProjectPickerPage").then((m) => ({
+    default: m.ProjectPickerPage,
+  })),
+);
 
 class CanvasErrorBoundary extends Component<
   { children: ReactNode },
@@ -895,6 +900,13 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
     case "audit":
       return <AuditPage />;
     case "brief":
+      if (!projectId) {
+        return (
+          <Suspense fallback={<FullPageStatus label="กำลังโหลด" />}>
+            <ProjectPickerPage target="brief" />
+          </Suspense>
+        );
+      }
       return (
         <Suspense fallback={<FullPageStatus label="กำลังโหลด Brief Mode" />}>
           <LazyBriefChat projectId={projectId} />
@@ -903,6 +915,13 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
     case "catalog":
       return <CatalogPage />;
     case "canvas":
+      if (!projectId) {
+        return (
+          <Suspense fallback={<FullPageStatus label="กำลังโหลด" />}>
+            <ProjectPickerPage target="canvas" />
+          </Suspense>
+        );
+      }
       return (
         <CanvasErrorBoundary>
           <Suspense fallback={<FullPageStatus label="กำลังโหลด Canvas" />}>
@@ -915,6 +934,13 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
     case "dashboard":
       return <DashboardPage />;
     case "documents":
+      if (!projectId) {
+        return (
+          <Suspense fallback={<FullPageStatus label="กำลังโหลด" />}>
+            <ProjectPickerPage target="documents" />
+          </Suspense>
+        );
+      }
       return (
         <Suspense fallback={<FullPageStatus label="Loading Documents" />}>
           <LazyDocumentsPage projectId={projectId} />
