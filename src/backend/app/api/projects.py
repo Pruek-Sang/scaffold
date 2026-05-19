@@ -16,7 +16,7 @@ from app.services.base import BaseService
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.schemas.filters import ProjectFilterParams, ProjectSortParams
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, require_role
 from app.security.project_access import (
     AccessPolicy,
     require_project_access,
@@ -43,12 +43,13 @@ def _get_service(
 async def create_project(
     payload: ProjectCreate,
     service: BaseService[Project, ProjectCreate, ProjectUpdate] = Depends(_get_service),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Project:
     """Create a project owned by the current user.
 
     The ``owner_id`` from the payload is overridden with the current
-    user's ID to prevent client-side owner impersonation.
+    user's ID to prevent client-side owner impersonation. Role check
+    is retained so users without a valid role receive 403.
     """
     payload.owner_id = current_user.id
     return await service.create(payload)
