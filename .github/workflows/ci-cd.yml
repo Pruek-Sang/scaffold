@@ -597,12 +597,15 @@ jobs:
             --region="${REGION}" \
             --platform=managed \
             --no-allow-unauthenticated \
+            --service-account="scaffold-rag-sa@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
             --update-env-vars="ENVIRONMENT=${ENV}" \
             --update-env-vars="APP_RUNTIME_ROLE=rag" \
             --update-env-vars="RAG_SERVICE_URL=" \
             --update-env-vars="JWT_ALGORITHM=HS256" \
             --update-env-vars="DATABASE_SSL=true" \
             --update-env-vars="DEBUG=false" \
+            --update-secrets="DATABASE_URL=scaffold-database-url:1" \
+            --update-secrets="SECRET_KEY=scaffold-secret-key:1" \
             --quiet
 
           URL=$(gcloud run services describe "${SERVICE}" \
