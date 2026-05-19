@@ -4,8 +4,6 @@ Project CRUD Routes — /api/v1/projects
 """
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Depends
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,8 +66,6 @@ async def list_projects(
 
     Returns projects where the user is the owner OR a ProjectMember.
     """
-    repo = BaseRepository(Project, db)
-
     # Build an owner-or-member WHERE clause
     filter_dict = filters.model_dump(exclude_none=True)
     # We need to bypass the generic get_multi_filtered for the

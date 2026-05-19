@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.admin import User
-from app.models.bim_core import Floor, Project, ProjectMember, Room
+from app.models.bim_core import Floor, Project, Room
 from app.models.run_results import CalcResult, DesignRun
 from app.security.project_access import (
     AccessPolicy,
