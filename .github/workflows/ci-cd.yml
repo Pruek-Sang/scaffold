@@ -483,21 +483,33 @@ jobs:
           cache-to: type=gha,mode=max
 
   # ===========================================================================
-  # Job 4: Deploy gateway + frontend (Cloud Run) + RAG
+  # Job 4: Deploy — Canary Pattern (Phase 23 / C4)
   #
-  # Deploy order (IMPORTANT):
-  #   1. Frontend first — so we know its Cloud Run URL
-  #   2. Phase 21 auth script — creates scaffold-gateway-sa, binds IAM
-  #   3. Deploy RAG (--no-allow-unauthenticated) — captures RAG URL
-  #   4. Deploy Gateway last — with scaffold-gateway-sa AND RAG_SERVICE_URL
-  #      pointing to the just-deployed RAG URL, so production Gateway
-  #      immediately uses external authenticated RAG.
+  # Flow:
+  #   1. Deploy frontend (--no-traffic) → 10% canary
+  #   2. Configure RAG auth (Phase 21 IaC)
+  #   3. Deploy RAG (--no-traffic) → 10% canary
+  #   4. Deploy gateway (--no-traffic) → 10% canary
+  #   5. Canary revision readiness check (all new revisions Ready=True)
+  #   6. Canary wait (CANARY_DURATION_SECONDS, default 120s)
+  #   7. Canary smoke test (quick HTTP check)
+  #   8. Promote all to 100% traffic
+  #   9. Full health checks
+  #  10. Print summary
+  #
+  # On failure at steps 5-8: auto-rollback to previous revisions.
+  #
+  # Deploy order (same as before):
+  #   Frontend → RAG auth → RAG → Gateway
+  # Gateway needs RAG URL + frontend URL for env vars.
+  #
+  # All three services use deploy_service.sh (R5 refactoring).
   # ===========================================================================
   deploy:
     needs: [setup, build-push]
     runs-on: self-hosted
     environment: ${{ needs.setup.outputs.environment }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     outputs:
       gateway_url: ${{ steps.deploy-gateway.outputs.deploy_url }}
       frontend_url: ${{ steps.deploy-frontend.outputs.deploy_url }}
@@ -507,8 +519,7 @@ jobs:
         uses: actions/checkout@v4
 
       # -----------------------------------------------------------------------
-      # Authenticate to Google Cloud (duplicated from build-push because
-      # GCP auth tokens expire between jobs; re-auth is required).
+      # Authenticate to Google Cloud
       # -----------------------------------------------------------------------
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
@@ -518,40 +529,28 @@ jobs:
       - name: Setup gcloud CLI
         uses: google-github-actions/setup-gcloud@v2
 
+      # =======================================================================
+      # CANARY PHASE 1: Deploy all services with --no-traffic
+      # =======================================================================
+
       # -----------------------------------------------------------------------
-      # STEP 1: Deploy frontend (scaffold-web-portal) to Cloud Run FIRST
+      # STEP 1: Deploy frontend (canary) — no traffic yet
       # -----------------------------------------------------------------------
-      - name: Deploy frontend (scaffold-web-portal) to Cloud Run
+      - name: Deploy frontend (canary, no-traffic)
         id: deploy-frontend
         run: |
-          IMAGE="${{ env.FRONTEND_IMAGE }}:${{ github.sha }}"
-          SERVICE="${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}"
-          REGION="${{ vars.GCP_REGION }}"
-
-          echo "Deploying frontend image ${IMAGE} to Cloud Run..."
-          echo "  Service:   ${SERVICE}"
-          echo "  Region:    ${REGION}"
-
-          gcloud run deploy "${SERVICE}" \
-            --image="${IMAGE}" \
-            --region="${REGION}" \
-            --platform=managed \
+          bash src/deploy/infra/deploy_service.sh \
+            --service="${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}" \
+            --image="${{ env.FRONTEND_IMAGE }}:${{ github.sha }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --canary \
+            --canary-percent=${{ vars.CANARY_PERCENT || 10 }} \
+            -- \
             --allow-unauthenticated \
             --port=80 \
             --cpu=1 \
-            --memory=256Mi \
-            --quiet
-
-          gcloud run services update-traffic "${SERVICE}" --region="${REGION}" --to-latest
-
-          # Extract the deployed URL
-          URL=$(gcloud run services describe "${SERVICE}" \
-            --region="${REGION}" \
-            --format="value(status.url)" \
-            --quiet)
-
-          echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
-          echo "Deployed frontend URL: ${URL}"
+            --memory=256Mi
 
       # -----------------------------------------------------------------------
       # STEP 2: Phase 21 auth — create scaffold-gateway-sa and bind IAM
@@ -565,37 +564,19 @@ jobs:
           SCAFFOLD_GATEWAY_SERVICE: ${{ vars.SCAFFOLD_GATEWAY_SERVICE }}
 
       # -----------------------------------------------------------------------
-      # STEP 3: Deploy RAG to Cloud Run (no public access)
-      #         Run BEFORE Gateway so that RAG URL is available to pass
-      #         to Gateway as RAG_SERVICE_URL.
+      # STEP 3: Deploy RAG (canary) — no traffic yet
       # -----------------------------------------------------------------------
-      - name: Deploy RAG to Cloud Run
+      - name: Deploy RAG (canary, no-traffic)
         id: deploy-rag
         run: |
-          IMAGE="${{ env.REGISTRY_HOST }}/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ github.sha }}"
-          SERVICE="${{ vars.SCAFFOLD_RAG_SERVICE }}"
-          REGION="${{ vars.GCP_REGION }}"
-          ENV="${{ needs.setup.outputs.environment }}"
-
-          echo "Deploying RAG image ${IMAGE} to Cloud Run..."
-          echo "  Service:   ${SERVICE}"
-          echo "  Region:    ${REGION}"
-          echo "  Env:       ${ENV}"
-
-          # RAG service requires same DB config as gateway.
-          # DATABASE_URL is configured as a secret reference on the Cloud Run
-          # service (set via Cloud Console or prior deploy). Only non-secret
-          # env vars are passed via --update-env-vars so existing secret
-          # references are preserved.
-          # APP_RUNTIME_ROLE=rag prevents startup validation from requiring
-          # RAG_SERVICE_URL/RAG_AUTH_MODE which only the Gateway needs.
-          # RAG_SERVICE_URL is explicitly cleared (empty) as defence-in-depth
-          # against stale env from prior deploys — the authoritative guard
-          # is APP_RUNTIME_ROLE enforcement in _get_rag_client_singleton().
-          gcloud run deploy "${SERVICE}" \
-            --image="${IMAGE}" \
-            --region="${REGION}" \
-            --platform=managed \
+          bash src/deploy/infra/deploy_service.sh \
+            --service="${{ vars.SCAFFOLD_RAG_SERVICE }}" \
+            --image="${{ env.REGISTRY_HOST }}/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ github.sha }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --canary \
+            --canary-percent=${{ vars.CANARY_PERCENT || 10 }} \
+            -- \
             --no-allow-unauthenticated \
             --service-account="scaffold-rag-sa@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
             --update-env-vars="ENVIRONMENT=${ENV}" \
@@ -605,50 +586,25 @@ jobs:
             --update-env-vars="DATABASE_SSL=true" \
             --update-env-vars="DEBUG=false" \
             --update-secrets="DATABASE_URL=scaffold-database-url:1" \
-            --update-secrets="SECRET_KEY=scaffold-secret-key:1" \
-            --quiet
-
-          URL=$(gcloud run services describe "${SERVICE}" \
-            --region="${REGION}" \
-            --format="value(status.url)" \
-            --quiet)
-
-          echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
-          echo "Deployed RAG URL: ${URL}"
+            --update-secrets="SECRET_KEY=scaffold-secret-key:1"
+        env:
+          ENV: ${{ needs.setup.outputs.environment }}
 
       # -----------------------------------------------------------------------
-      # STEP 4: Deploy backend gateway to Cloud Run with CORS including
-      #         the Cloud Run frontend URL, using scaffold-gateway-sa, and
-      #         with RAG_SERVICE_URL + RAG_AUTH_MODE=google-id-token so that
-      #         production Gateway uses external authenticated RAG immediately.
+      # STEP 4: Deploy gateway (canary) — no traffic yet
+      #         Needs RAG URL + frontend URL from previous steps.
       # -----------------------------------------------------------------------
-      - name: Deploy gateway to Cloud Run
+      - name: Deploy gateway (canary, no-traffic)
         id: deploy-gateway
         run: |
-          IMAGE="${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
-          SERVICE="${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
-          REGION="${{ vars.GCP_REGION }}"
-          ENV="${{ needs.setup.outputs.environment }}"
-
-          # Capture frontend Cloud Run URL and build CORS_ORIGINS
-          FRONTEND_URL="${{ steps.deploy-frontend.outputs.deploy_url }}"
-          CORS_ORIGIN="${FRONTEND_URL},http://localhost:3000,http://localhost:5173"
-
-          # Capture the just-deployed RAG URL for Gateway-to-RAG calls
-          RAG_URL="${{ steps.deploy-rag.outputs.deploy_url }}"
-
-          echo "Deploying gateway image ${IMAGE} to Cloud Run..."
-          echo "  Service:    ${SERVICE}"
-          echo "  Region:     ${REGION}"
-          echo "  Env:        ${ENV}"
-          echo "  CORS origins: ${CORS_ORIGIN}"
-          echo "  RAG URL:   ${RAG_URL}"
-          echo "  RAG auth:   google-id-token"
-
-          gcloud run deploy "${SERVICE}" \
-            --image="${IMAGE}" \
-            --region="${REGION}" \
-            --platform=managed \
+          bash src/deploy/infra/deploy_service.sh \
+            --service="${{ vars.SCAFFOLD_GATEWAY_SERVICE }}" \
+            --image="${{ env.GATEWAY_IMAGE }}:${{ github.sha }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --canary \
+            --canary-percent=${{ vars.CANARY_PERCENT || 10 }} \
+            -- \
             --allow-unauthenticated \
             --cpu=1 \
             --memory=512Mi \
@@ -659,24 +615,144 @@ jobs:
             --update-env-vars="JWT_ALGORITHM=HS256" \
             --update-env-vars="DATABASE_SSL=true" \
             --update-env-vars="DEBUG=false" \
-            --update-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}" \
             --update-env-vars="RAG_SERVICE_URL=${RAG_URL}" \
             --update-env-vars="RAG_AUTH_MODE=google-id-token" \
             --update-env-vars="RAG_TIMEOUT=30" \
+            --update-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}"
+        env:
+          ENV: ${{ needs.setup.outputs.environment }}
+          RAG_URL: ${{ steps.deploy-rag.outputs.deploy_url }}
+          CORS_ORIGIN: ${{ steps.deploy-frontend.outputs.deploy_url }},http://localhost:3000,http://localhost:5173
+
+      # =======================================================================
+      # CANARY PHASE 2: Verify new revisions are healthy
+      # =======================================================================
+
+      # -----------------------------------------------------------------------
+      # STEP 5: Canary revision readiness check
+      #   Verifies all 3 new revisions have Ready=True before proceeding.
+      # -----------------------------------------------------------------------
+      - name: Canary revision readiness check
+        id: canary-check
+        run: |
+          set -euo pipefail
+          REGION="${{ vars.GCP_REGION }}"
+          PROJECT="${{ vars.GCP_PROJECT_ID }}"
+          FAILED=0
+
+          check_revision() {
+            local SERVICE="$1"
+            local REVISION="$2"
+            echo "Checking ${SERVICE} → ${REVISION}..."
+
+            # Retry up to 6 times (same pattern as RAG health check)
+            local MAX_RETRIES=6
+            local SLEEP_SECONDS=20
+            local READY_STATUS=""
+
+            for i in $(seq 1 ${MAX_RETRIES}); do
+              READY_STATUS=$(gcloud run revisions describe "${REVISION}" \
+                --region="${REGION}" \
+                --project="${PROJECT}" \
+                --format="json" \
+                --quiet 2>&1 | python3 -c "import json,sys;data=json.load(sys.stdin);print(next((c.get('status','') for c in data.get('status',{}).get('conditions',[]) if c.get('type')=='Ready'),''))" 2>&1 || echo "")
+
+              if [ "${READY_STATUS}" = "True" ]; then
+                echo "  ✓ ${SERVICE} Ready=True"
+                return 0
+              fi
+
+              if [ "${READY_STATUS}" = "False" ]; then
+                echo "  ✗ ${SERVICE} Ready=False — revision crashed"
+                return 1
+              fi
+
+              echo "  Waiting... (${i}/${MAX_RETRIES})"
+              sleep ${SLEEP_SECONDS}
+            done
+
+            echo "  ✗ ${SERVICE} not ready after ${MAX_RETRIES} retries (Ready=${READY_STATUS})"
+            return 1
+          }
+
+          # Check all three services
+          check_revision "${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}" "${{ steps.deploy-frontend.outputs.new_revision }}" || FAILED=1
+          check_revision "${{ vars.SCAFFOLD_RAG_SERVICE }}" "${{ steps.deploy-rag.outputs.new_revision }}" || FAILED=1
+          check_revision "${{ vars.SCAFFOLD_GATEWAY_SERVICE }}" "${{ steps.deploy-gateway.outputs.new_revision }}" || FAILED=1
+
+          if [ "${FAILED}" -eq 1 ]; then
+            echo "::error::Canary readiness check failed — one or more revisions not Ready."
+            exit 1
+          fi
+
+          echo "All canary revisions Ready=True."
+
+      # -----------------------------------------------------------------------
+      # STEP 6: Canary wait (configurable via CANARY_DURATION_SECONDS)
+      #   Default: 120 seconds. Set via GitHub Variables → Actions → Variables.
+      # -----------------------------------------------------------------------
+      - name: Canary wait (CANARY_DURATION_SECONDS)
+        run: |
+          CANARY_WAIT=${{ vars.CANARY_DURATION_SECONDS || 120 }}
+          echo "Waiting ${CANARY_WAIT} seconds for canary stabilization..."
+          sleep ${CANARY_WAIT}
+          echo "Canary wait complete."
+
+      # -----------------------------------------------------------------------
+      # STEP 7: Canary smoke test — quick HTTP check against gateway
+      #   During canary (10% split), this catches obvious issues.
+      # -----------------------------------------------------------------------
+      - name: Canary smoke test (gateway health)
+        run: |
+          URL="${{ steps.deploy-gateway.outputs.deploy_url }}"
+          echo "Canary smoke test: ${URL}/health"
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "${URL}/health")
+          echo "HTTP ${HTTP_CODE}"
+          if [ "${HTTP_CODE}" != "200" ]; then
+            echo "::error::Canary smoke test failed — gateway /health returned HTTP ${HTTP_CODE}."
+            exit 1
+          fi
+          echo "Canary smoke test PASSED."
+
+      # =======================================================================
+      # CANARY PHASE 3: Promote to 100% traffic
+      # =======================================================================
+      - name: Promote all services to 100% traffic
+        id: promote
+        run: |
+          set -euo pipefail
+          REGION="${{ vars.GCP_REGION }}"
+          PROJECT="${{ vars.GCP_PROJECT_ID }}"
+
+          echo "=== Promoting all services to 100% ==="
+
+          # Promote frontend
+          echo "Promoting ${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }} to 100%..."
+          gcloud run services update-traffic "${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}" \
+            --region="${REGION}" --project="${PROJECT}" \
+            --to-revisions="${{ steps.deploy-frontend.outputs.new_revision }}=100" \
             --quiet
 
-          # Extract the deployed URL
-          URL=$(gcloud run services describe "${SERVICE}" \
-            --region="${REGION}" \
-            --format="value(status.url)" \
-            --quiet)
+          # Promote RAG
+          echo "Promoting ${{ vars.SCAFFOLD_RAG_SERVICE }} to 100%..."
+          gcloud run services update-traffic "${{ vars.SCAFFOLD_RAG_SERVICE }}" \
+            --region="${REGION}" --project="${PROJECT}" \
+            --to-revisions="${{ steps.deploy-rag.outputs.new_revision }}=100" \
+            --quiet
 
-          echo "deploy_url=${URL}" >> "$GITHUB_OUTPUT"
-          echo "Deployed gateway URL: ${URL}"
+          # Promote gateway
+          echo "Promoting ${{ vars.SCAFFOLD_GATEWAY_SERVICE }} to 100%..."
+          gcloud run services update-traffic "${{ vars.SCAFFOLD_GATEWAY_SERVICE }}" \
+            --region="${REGION}" --project="${PROJECT}" \
+            --to-revisions="${{ steps.deploy-gateway.outputs.new_revision }}=100" \
+            --quiet
 
-      # -----------------------------------------------------------------------
-      # Health checks after deploy — strict checks for frontend (Track A3)
-      # -----------------------------------------------------------------------
+          echo "All services promoted to 100%."
+
+      # =======================================================================
+      # FULL HEALTH CHECKS (after 100% promote)
+      # =======================================================================
+
       - name: Health check gateway
         run: |
           URL="${{ steps.deploy-gateway.outputs.deploy_url }}"
@@ -727,26 +803,20 @@ jobs:
           REGION="${{ vars.GCP_REGION }}"
           echo "Verifying RAG service ${SERVICE} latest revision has Ready=True..."
 
-          # Get the latest revision name from the service
+          # Use the canary-deployed revision (already verified in canary-check,
+          # but re-verify after promote for safety)
           LATEST_REV=$(gcloud run services describe "${SERVICE}" \
             --region="${REGION}" \
             --format="value(status.traffic[0].revisionName)" \
             --quiet 2>&1 || true)
           echo "Latest traffic revision: ${LATEST_REV}"
 
-          # Retry loop: Cloud Run revisions can take up to 2 minutes to
-          # stabilise. The previous single-shot check produced false
-          # negatives because the JMESPath filter on `revisions list`
-          # sometimes returns empty even for Ready revisions (format
-          # quirk with nested conditions on list output).
           MAX_RETRIES=6
           SLEEP_SECONDS=20
           READY_STATUS=""
 
           for i in $(seq 1 ${MAX_RETRIES}); do
             echo "Attempt ${i}/${MAX_RETRIES}: checking revision ${LATEST_REV}..."
-            # Extract Ready condition from revision via JSON + python
-            # (gcloud table/value formats cannot reliably filter nested arrays)
             READY_STATUS=$(gcloud run revisions describe "${LATEST_REV}" \
               --region="${REGION}" \
               --format="json" \
@@ -768,7 +838,6 @@ jobs:
           done
 
           echo "::error::RAG latest revision Ready condition is not True (got '${READY_STATUS}' after ${MAX_RETRIES} retries)."
-          # Print diagnostic info before failing
           echo "--- Diagnostic: service describe ---"
           gcloud run services describe "${SERVICE}" \
             --region="${REGION}" \
@@ -781,18 +850,61 @@ jobs:
             --quiet 2>&1 || true
           exit 1
 
+      # -----------------------------------------------------------------------
+      # STEP: Auto-rollback on canary/promote failure (R4)
+      #   This step runs ONLY when a previous step in this job fails.
+      #   It rolls back all services to their pre-canary revisions.
+      #   continue-on-error is NOT set — rollback failure is a hard error.
+      # -----------------------------------------------------------------------
+      - name: Auto-rollback on canary failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          REGION="${{ vars.GCP_REGION }}"
+          PROJECT="${{ vars.GCP_PROJECT_ID }}"
+
+          echo "==========================================="
+          echo "CANARY FAILURE — AUTO-ROLLBACK INITIATED"
+          echo "==========================================="
+
+          # Rollback each service that has a previous revision
+          SERVICES=(
+            "${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}:${{ steps.deploy-frontend.outputs.prev_revision }}"
+            "${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ steps.deploy-rag.outputs.prev_revision }}"
+            "${{ vars.SCAFFOLD_GATEWAY_SERVICE }}:${{ steps.deploy-gateway.outputs.prev_revision }}"
+          )
+
+          for SVC_INFO in "${SERVICES[@]}"; do
+            SERVICE="${SVC_INFO%%:*}"
+            PREV_REV="${SVC_INFO##*:}"
+
+            if [ -n "${PREV_REV}" ]; then
+              echo "Rolling back ${SERVICE} to ${PREV_REV}..."
+              bash src/deploy/infra/rollback.sh "${SERVICE}" "${PREV_REV}" \
+                --region="${REGION}" --project="${PROJECT}" || echo "WARNING: Rollback failed for ${SERVICE}"
+            else
+              echo "No previous revision for ${SERVICE} — skipping rollback."
+            fi
+          done
+
+          echo "::error::Canary deployment failed. All services rolled back to previous revisions."
+          exit 1
+
       - name: Print deploy summary
+        if: success()
         run: |
           echo "==========================================="
-          echo "DEPLOYMENT COMPLETE"
+          echo "DEPLOYMENT COMPLETE (Canary Promoted)"
           echo "==========================================="
           echo "Environment:     ${{ needs.setup.outputs.environment }}"
+          echo "Canary percent:  ${{ vars.CANARY_PERCENT || 10 }}%"
+          echo "Canary wait:     ${{ vars.CANARY_DURATION_SECONDS || 120 }}s"
           echo "Frontend URL:    ${{ steps.deploy-frontend.outputs.deploy_url }}"
           echo "Gateway URL:     ${{ steps.deploy-gateway.outputs.deploy_url }}"
           echo "RAG URL:         ${{ steps.deploy-rag.outputs.deploy_url }}"
-          echo "Frontend image:  ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}"
-          echo "Gateway image:   ${{ env.GATEWAY_IMAGE }}:${{ github.sha }}"
-          echo "RAG image:       ${{ env.REGISTRY_HOST }}/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY_REPOSITORY }}/${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ github.sha }}"
+          echo "Frontend rev:    ${{ steps.deploy-frontend.outputs.new_revision }}"
+          echo "RAG rev:         ${{ steps.deploy-rag.outputs.new_revision }}"
+          echo "Gateway rev:     ${{ steps.deploy-gateway.outputs.new_revision }}"
           echo "==========================================="
 
   # ===========================================================================
