@@ -618,7 +618,9 @@ jobs:
             --update-env-vars="RAG_SERVICE_URL=${RAG_URL}" \
             --update-env-vars="RAG_AUTH_MODE=google-id-token" \
             --update-env-vars="RAG_TIMEOUT=30" \
-            --update-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}"
+            --update-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}" \
+            --update-secrets="DATABASE_URL=scaffold-database-url:1" \
+            --update-secrets="SECRET_KEY=scaffold-secret-key:1"
         env:
           ENV: ${{ needs.setup.outputs.environment }}
           RAG_URL: ${{ steps.deploy-rag.outputs.deploy_url }}
@@ -867,27 +869,49 @@ jobs:
           echo "CANARY FAILURE — AUTO-ROLLBACK INITIATED"
           echo "==========================================="
 
-          # Rollback each service that has a previous revision
-          SERVICES=(
-            "${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}:${{ steps.deploy-frontend.outputs.prev_revision }}"
-            "${{ vars.SCAFFOLD_RAG_SERVICE }}:${{ steps.deploy-rag.outputs.prev_revision }}"
-            "${{ vars.SCAFFOLD_GATEWAY_SERVICE }}:${{ steps.deploy-gateway.outputs.prev_revision }}"
-          )
+          # Rollback each service that has a previous revision.
+          # Track individual failures for audit — rollback MUST succeed.
+          ROLLBACK_FAILURES=""
 
-          for SVC_INFO in "${SERVICES[@]}"; do
-            SERVICE="${SVC_INFO%%:*}"
-            PREV_REV="${SVC_INFO##*:}"
-
-            if [ -n "${PREV_REV}" ]; then
-              echo "Rolling back ${SERVICE} to ${PREV_REV}..."
-              bash src/deploy/infra/rollback.sh "${SERVICE}" "${PREV_REV}" \
-                --region="${REGION}" --project="${PROJECT}" || echo "WARNING: Rollback failed for ${SERVICE}"
-            else
-              echo "No previous revision for ${SERVICE} — skipping rollback."
+          # Rollback frontend
+          FE_PREV="${{ steps.deploy-frontend.outputs.prev_revision }}"
+          if [ -n "${FE_PREV}" ]; then
+            echo "Rolling back ${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }} to ${FE_PREV}..."
+            if ! bash src/deploy/infra/rollback.sh "${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}" "${FE_PREV}" \
+              --region="${REGION}" --project="${PROJECT}"; then
+              echo "::error::Rollback FAILED for ${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}"
+              ROLLBACK_FAILURES="${ROLLBACK_FAILURES} ${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}"
             fi
-          done
+          fi
 
-          echo "::error::Canary deployment failed. All services rolled back to previous revisions."
+          # Rollback RAG
+          RAG_PREV="${{ steps.deploy-rag.outputs.prev_revision }}"
+          if [ -n "${RAG_PREV}" ]; then
+            echo "Rolling back ${{ vars.SCAFFOLD_RAG_SERVICE }} to ${RAG_PREV}..."
+            if ! bash src/deploy/infra/rollback.sh "${{ vars.SCAFFOLD_RAG_SERVICE }}" "${RAG_PREV}" \
+              --region="${REGION}" --project="${PROJECT}"; then
+              echo "::error::Rollback FAILED for ${{ vars.SCAFFOLD_RAG_SERVICE }}"
+              ROLLBACK_FAILURES="${ROLLBACK_FAILURES} ${{ vars.SCAFFOLD_RAG_SERVICE }}"
+            fi
+          fi
+
+          # Rollback gateway
+          GW_PREV="${{ steps.deploy-gateway.outputs.prev_revision }}"
+          if [ -n "${GW_PREV}" ]; then
+            echo "Rolling back ${{ vars.SCAFFOLD_GATEWAY_SERVICE }} to ${GW_PREV}..."
+            if ! bash src/deploy/infra/rollback.sh "${{ vars.SCAFFOLD_GATEWAY_SERVICE }}" "${GW_PREV}" \
+              --region="${REGION}" --project="${PROJECT}"; then
+              echo "::error::Rollback FAILED for ${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
+              ROLLBACK_FAILURES="${ROLLBACK_FAILURES} ${{ vars.SCAFFOLD_GATEWAY_SERVICE }}"
+            fi
+          fi
+
+          if [ -n "${ROLLBACK_FAILURES}" ]; then
+            echo "::error::Rollback FAILED for:${ROLLBACK_FAILURES}. MANUAL INTERVENTION REQUIRED."
+          else
+            echo "All services rolled back successfully."
+          fi
+          echo "::error::Canary deployment failed. Rollback attempted for all services."
           exit 1
 
       - name: Print deploy summary
