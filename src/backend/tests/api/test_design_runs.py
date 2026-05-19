@@ -22,14 +22,7 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
-
-# Override global seed_roles fixture — these tests use mocked sessions
-@pytest.fixture(autouse=True)
-def seed_roles():
-    """No-op override: design_runs tests use mocked AsyncSession."""
-    return None
 
 from app.models.run_results import DesignRun
 from app.services.design_runs import (
@@ -40,6 +33,12 @@ from app.services.design_runs import (
     get_design_run,
     list_design_runs,
 )
+
+# Override global seed_roles fixture — these tests use mocked sessions
+@pytest.fixture(autouse=True)
+def seed_roles():
+    """No-op override: design_runs tests use mocked AsyncSession."""
+    return None
 
 
 pytestmark = pytest.mark.asyncio(scope="module")
