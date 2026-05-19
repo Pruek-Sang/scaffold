@@ -8,11 +8,12 @@
 
 ---
 
-## Gate Verdict: ⏳ PENDING RE-REVIEW (GPT fixes applied)
+## Gate Verdict: ✅ PASS
 
 > Round 1: GPT-5.5 = FAIL (3 CRITICAL), Claude Opus = PASS_WITH_CONDITIONS (2 LOW).
-> Fixes applied: (1) Gateway --update-secrets added, (2) Rollback error tracking hardened, (3) Gate document revised.
-> This gate requires **both** GPT-5.5 and Claude Opus re-review before PASS/FAIL/BLOCKED is finalized.
+> Fixes applied: (1) Gateway --update-secrets added, (2) Rollback error tracking hardened, (3) Phase 22 classified PARTIAL.
+> Round 2: GPT-5.5 = **PASS** (all 3 CRITICALs RESOLVED). Claude Opus = PASS_WITH_CONDITIONS (2 LOW, non-blocking).
+> **Both reviewers agree: Phase 24 may proceed.**
 
 ---
 
@@ -326,7 +327,7 @@ When Wave 2 is eventually implemented:
 | Wave 1 deployed + verified | ✅ PASS | IDOR proof, RBAC restored, 44 routes guarded |
 | Wave 2/3/4 compatibility | ✅ NO CONFLICT | Not started; Phase 24 is non-invasive |
 | Phase 24 prerequisites | ✅ ALL MET | Spec prerequisites satisfied (runtime-only) |
-| **OVERALL GATE** | **⏳ PENDING RE-REVIEW** | **Fixes applied. Awaiting GPT + Opus re-review.** |
+| **OVERALL GATE** | **✅ PASS** | **Both reviewers agree. Phase 24 may proceed.** |
 
 ### Reviewers Required
 
@@ -374,12 +375,19 @@ When Wave 2 is eventually implemented:
 | F2: Rollback hardening | Replaced `|| echo "WARNING"` with explicit failure tracking via `ROLLBACK_FAILURES` variable; rollback failure now reports `::error::` and is a hard error | `.github/workflows/ci-cd.yml` |
 | F3: Gate document | Classified Phase 22 as "PARTIAL — runtime PASS, CI WIF OPEN"; clarified CD run head SHAs; added CD YAML fix references | This document |
 
-### Round 2 — PENDING
+### Round 2 (2026-05-19)
 
-*Awaiting GPT-5.5 and Claude Opus re-review of this document + CD YAML fixes.*
+| Reviewer | Verdict | Notes |
+|----------|---------|-------|
+| GPT-5.5 (chatgpt-reviewer) | **PASS** | All 3 CRITICALs RESOLVED. 2 INFO notes (evidence wording, non-blocking). |
+| Claude Opus (advisor) | **PASS_WITH_CONDITIONS** | 2 LOW concerns (Phase 24 success criteria, operational readiness for benchmarks). Non-blocking. |
+
+### Final Verdict
+
+**GATE: PASS** — Both reviewers agree Phase 24 (evaluation-only) may proceed.
 
 ---
 
 *Document created: 2026-05-19*
-*Gate status: PENDING RE-REVIEW (Round 2)*
-*Next action: Push CD YAML fixes + dispatch re-review*
+*Gate status: ✅ PASS (Round 2 — both reviewers)*
+*Next action: Report to นายท่าน, then proceed to Phase 24*
