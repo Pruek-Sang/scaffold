@@ -22,8 +22,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.admin import User
-from app.models.bim_core import Floor, Project, Room
+from app.models.bim_core import Floor, Project, ProjectMember, Room
 from app.models.run_results import CalcResult, DesignRun
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 from app.schemas.canvas import (
     CanvasDataDTO,
     FloorLayoutDTO,
@@ -47,10 +51,10 @@ router = APIRouter(tags=["Canvas"])
     ),
 )
 async def get_canvas_data(
-    project_id: uuid.UUID,
     run_id: uuid.UUID | None = Query(
         default=None, description="Optional: specific design run to use"
     ),
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> CanvasDataDTO:
@@ -59,15 +63,7 @@ async def get_canvas_data(
     Merges DB rooms geometry (width_m, length_m) with calc results
     (calculated area_m2) and runs the layout engine for x/y coordinates.
     """
-    # ── 1. Load project ──────────────────────────────────────────────────
-    project_stmt = select(Project).where(Project.id == project_id)
-    project_result = await db.execute(project_stmt)
-    project = project_result.scalars().first()
-    if project is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Project {project_id} not found",
-        )
+    project_id = project.id
 
     # ── 2. Load floors ───────────────────────────────────────────────────
     floors_stmt = (
@@ -98,7 +94,10 @@ async def get_canvas_data(
     spec_version: int = 1
 
     if run_id is not None:
-        run_stmt = select(DesignRun).where(DesignRun.id == run_id)
+        run_stmt = select(DesignRun).where(
+            DesignRun.id == run_id,
+            DesignRun.project_id == project_id,
+        )
         run_result = await db.execute(run_stmt)
         target_run = run_result.scalars().first()
         if target_run is None:

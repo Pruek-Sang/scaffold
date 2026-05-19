@@ -28,6 +28,10 @@ from app.schemas.spec import ProjectSpecCreate, ProjectSpecRead, ProjectSpecUpda
 from app.schemas.filters import SpecFilterParams, SpecSortParams
 from app.auth.dependencies import require_role
 from app.services.spec_service import SpecService
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 
 router = APIRouter(
     prefix="/projects/{project_id}/specs",
@@ -35,27 +39,12 @@ router = APIRouter(
 )
 
 
-# ── Helpers ─────────────────────────────────────────────────────────
-
-async def _verify_project_exists(
-    project_id: uuid.UUID, db: AsyncSession
-) -> None:
-    """Verify project exists, raise 404 if not."""
-    stmt = select(Project).where(Project.id == project_id)
-    result = await db.execute(stmt)
-    if result.scalars().first() is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
-
-
 # ── Routes ──────────────────────────────────────────────────────────
 
 @router.post("", response_model=ProjectSpecRead, status_code=201)
 async def create_spec(
-    project_id: uuid.UUID,
     payload: ProjectSpecCreate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
@@ -68,7 +57,7 @@ async def create_spec(
     """
     service = SpecService(db)
     return await service.create_spec(
-        project_id=project_id,
+        project_id=project.id,
         current_user=current_user,
         **payload.model_dump(),
     )
@@ -76,7 +65,7 @@ async def create_spec(
 
 @router.get("", response_model=PaginatedResponse[ProjectSpecRead])
 async def list_specs(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     filters: SpecFilterParams = Depends(),
     sort: SpecSortParams = Depends(),
     pagination: PaginationParams = Depends(),
@@ -84,10 +73,9 @@ async def list_specs(
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ProjectSpecRead]:
     """List spec versions for a project with filtering, sorting, pagination."""
-    await _verify_project_exists(project_id, db)
     repo = BaseRepository(ProjectSpec, db)
     filter_dict = filters.model_dump(exclude_none=True)
-    filter_dict["project_id"] = str(project_id)
+    filter_dict["project_id"] = str(project.id)
     items, total = await repo.get_multi_filtered(
         offset=pagination.offset,
         limit=pagination.limit,
@@ -103,16 +91,15 @@ async def list_specs(
 
 @router.get("/{spec_id}", response_model=ProjectSpecRead)
 async def get_spec(
-    project_id: uuid.UUID,
     spec_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
     """Get a specific spec version by ID."""
-    await _verify_project_exists(project_id, db)
     stmt = select(ProjectSpec).where(
         ProjectSpec.id == spec_id,
-        ProjectSpec.project_id == project_id,
+        ProjectSpec.project_id == project.id,
     )
     result = await db.execute(stmt)
     spec = result.scalars().first()
@@ -126,9 +113,9 @@ async def get_spec(
 
 @router.patch("/{spec_id}", response_model=ProjectSpecRead)
 async def update_spec_status(
-    project_id: uuid.UUID,
     spec_id: uuid.UUID,
     payload: ProjectSpecUpdate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> ProjectSpec:
@@ -142,7 +129,7 @@ async def update_spec_status(
     service = SpecService(db)
     data = payload.model_dump(exclude_unset=True)
     return await service.update_spec(
-        project_id=project_id,
+        project_id=project.id,
         spec_id=spec_id,
         data=data,
         current_user=current_user,
@@ -151,8 +138,8 @@ async def update_spec_status(
 
 @router.post("/{spec_id}/finalize", response_model=ProjectSpecRead)
 async def finalize_spec(
-    project_id: uuid.UUID,
     spec_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer")),
 ) -> ProjectSpec:
@@ -162,7 +149,7 @@ async def finalize_spec(
     """
     service = SpecService(db)
     return await service.finalize_spec(
-        project_id=project_id,
+        project_id=project.id,
         spec_id=spec_id,
         current_user=current_user,
     )

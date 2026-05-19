@@ -19,6 +19,10 @@ from app.models.ops_security import ReviewTask
 from app.models.run_results import ValidationResult
 from app.schemas.common import PaginatedResponse, PaginationParams
 from app.schemas.project_surface import ExportRead, ReviewTaskRead, ValidationResultRead
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["Project Surface"])
 
@@ -51,17 +55,16 @@ async def _paginate(
 
 @router.get("/validation", response_model=PaginatedResponse[ValidationResultRead])
 async def list_project_validation_results(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ValidationResultRead]:
     """List validation results for one project."""
 
-    await _verify_project_exists(project_id, db)
     stmt = (
         select(ValidationResult)
-        .where(ValidationResult.project_id == project_id)
+        .where(ValidationResult.project_id == project.id)
         .order_by(desc(ValidationResult.created_at))
     )
     items, total = await _paginate(stmt, db, pagination)
@@ -73,17 +76,16 @@ async def list_project_validation_results(
 
 @router.get("/exports", response_model=PaginatedResponse[ExportRead])
 async def list_project_exports(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ExportRead]:
     """List generated exports for one project."""
 
-    await _verify_project_exists(project_id, db)
     stmt = (
         select(Export)
-        .where(Export.project_id == project_id)
+        .where(Export.project_id == project.id)
         .order_by(desc(Export.exported_at))
     )
     items, total = await _paginate(stmt, db, pagination)
@@ -95,17 +97,16 @@ async def list_project_exports(
 
 @router.get("/review-tasks", response_model=PaginatedResponse[ReviewTaskRead])
 async def list_project_review_tasks(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ReviewTaskRead]:
     """List review and approval tasks for one project."""
 
-    await _verify_project_exists(project_id, db)
     stmt = (
         select(ReviewTask)
-        .where(ReviewTask.project_id == project_id)
+        .where(ReviewTask.project_id == project.id)
         .order_by(desc(ReviewTask.created_at))
     )
     items, total = await _paginate(stmt, db, pagination)

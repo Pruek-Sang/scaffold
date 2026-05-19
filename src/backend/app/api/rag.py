@@ -349,14 +349,31 @@ async def run_rag_golden_eval(
 
 
 def _citation_from_hit(hit: Any) -> RagCitation:
+    # If hit is a dict with nested "citation", extract from sub-object
+    # Guard against null / non-dict citation from external RAG
+    if isinstance(hit, dict):
+        raw_citation = hit.get("citation", hit)
+        citation_data = raw_citation if isinstance(raw_citation, dict) else hit
+        return RagCitation(
+            chunk_id=citation_data.get("chunk_id", ""),
+            chunk_key=citation_data.get("chunk_key", ""),
+            source_key=citation_data.get("source_key", ""),
+            source_path=citation_data.get("source_path", ""),
+            title=citation_data.get("title", ""),
+            source_type=citation_data.get("source_type", ""),
+            discipline=citation_data.get("discipline"),
+            score=citation_data.get("score", 0.0),
+            metadata=citation_data.get("metadata", {}),
+        )
+    # Object path (in-process RagChunkHit with attributes)
     return RagCitation(
-        chunk_id=hit.get("chunk_id", "") if isinstance(hit, dict) else hit.chunk_id,
-        chunk_key=hit.get("chunk_key", "") if isinstance(hit, dict) else hit.chunk_key,
-        source_key=hit.get("source_key", "") if isinstance(hit, dict) else hit.source_key,
-        source_path=hit.get("source_path", "") if isinstance(hit, dict) else hit.source_path,
-        title=hit.get("title", "") if isinstance(hit, dict) else hit.title,
-        source_type=hit.get("source_type", "") if isinstance(hit, dict) else hit.source_type,
-        discipline=hit.get("discipline") if isinstance(hit, dict) else hit.discipline,
-        score=hit.get("score", 0.0) if isinstance(hit, dict) else hit.score,
-        metadata=hit.get("metadata", {}) if isinstance(hit, dict) else hit.metadata,
+        chunk_id=hit.chunk_id,
+        chunk_key=hit.chunk_key,
+        source_key=hit.source_key,
+        source_path=hit.source_path,
+        title=hit.title,
+        source_type=hit.source_type,
+        discipline=hit.discipline,
+        score=hit.score,
+        metadata=hit.metadata,
     )

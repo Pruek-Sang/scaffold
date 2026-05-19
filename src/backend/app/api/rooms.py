@@ -19,6 +19,10 @@ from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.room import RoomCreate, RoomRead, RoomUpdate
 from app.schemas.filters import RoomFilterParams, RoomSortParams
 from app.auth.dependencies import require_role
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 
 router = APIRouter(
     prefix="/projects/{project_id}/rooms",
@@ -27,19 +31,6 @@ router = APIRouter(
 
 
 # ── Helpers ─────────────────────────────────────────────────────────
-
-async def _verify_project_exists(
-    project_id: uuid.UUID, db: AsyncSession
-) -> None:
-    """Raise 404 if the parent project does not exist."""
-    stmt = select(Project).where(Project.id == project_id)
-    result = await db.execute(stmt)
-    if result.scalars().first() is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
-
 
 async def _verify_floor_belongs_to_project(
     floor_id: uuid.UUID, project_id: uuid.UUID, db: AsyncSession
@@ -81,34 +72,32 @@ async def _verify_room_belongs_to_project(
 
 @router.post("", response_model=RoomRead, status_code=201)
 async def create_room(
-    project_id: uuid.UUID,
     payload: RoomCreate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Room:
-    await _verify_project_exists(project_id, db)
-    await _verify_floor_belongs_to_project(payload.floor_id, project_id, db)
+    await _verify_floor_belongs_to_project(payload.floor_id, project.id, db)
     repo = BaseRepository(Room, db)
     return await repo.create(
-        project_id=project_id,
+        project_id=project.id,
         **payload.model_dump(),
     )
 
 
 @router.get("", response_model=PaginatedResponse[RoomRead])
 async def list_rooms(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     filters: RoomFilterParams = Depends(),
     sort: RoomSortParams = Depends(),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[RoomRead]:
-    await _verify_project_exists(project_id, db)
     repo = BaseRepository(Room, db)
     # Include project_id filter in addition to any query-param filters
     filter_dict = filters.model_dump(exclude_none=True)
-    filter_dict["project_id"] = str(project_id)
+    filter_dict["project_id"] = str(project.id)
     items, total = await repo.get_multi_filtered(
         offset=pagination.offset,
         limit=pagination.limit,
@@ -124,38 +113,38 @@ async def list_rooms(
 
 @router.get("/{room_id}", response_model=RoomRead)
 async def get_room(
-    project_id: uuid.UUID,
     room_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Room:
-    return await _verify_room_belongs_to_project(room_id, project_id, db)
+    return await _verify_room_belongs_to_project(room_id, project.id, db)
 
 
 @router.patch("/{room_id}", response_model=RoomRead)
 async def update_room(
-    project_id: uuid.UUID,
     room_id: uuid.UUID,
     payload: RoomUpdate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Room:
-    room = await _verify_room_belongs_to_project(room_id, project_id, db)
+    room = await _verify_room_belongs_to_project(room_id, project.id, db)
     data = payload.model_dump(exclude_unset=True)
     # If floor_id is being updated, validate the new floor belongs to this project
     if "floor_id" in data and data["floor_id"] is not None:
-        await _verify_floor_belongs_to_project(data["floor_id"], project_id, db)
+        await _verify_floor_belongs_to_project(data["floor_id"], project.id, db)
     repo = BaseRepository(Room, db)
     return await repo.update(room, **data)
 
 
 @router.delete("/{room_id}", status_code=204)
 async def delete_room(
-    project_id: uuid.UUID,
     room_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> None:
-    room = await _verify_room_belongs_to_project(room_id, project_id, db)
+    room = await _verify_room_belongs_to_project(room_id, project.id, db)
     repo = BaseRepository(Room, db)
     await repo.delete(room)

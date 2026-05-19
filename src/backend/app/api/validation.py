@@ -24,6 +24,10 @@ from app.models.bim_core import Project, ProjectSpec
 from app.models.run_results import DesignRun, ValidationResult
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 from app.services.validation import ValidationEngine
 
 router = APIRouter(
@@ -158,8 +162,8 @@ async def _get_or_create_design_run(
 
 @router.post("/specs/{spec_id}/validate", status_code=200)
 async def run_full_validation(
-    project_id: uuid.UUID,
     spec_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> dict[str, Any]:
@@ -172,16 +176,15 @@ async def run_full_validation(
     Returns a summary with total rules, pass/fail/skipped/error counts,
     and the list of results.
     """
-    await _verify_project_exists(project_id, db)
-    await _verify_spec_exists(project_id, spec_id, db)
+    await _verify_spec_exists(project.id, spec_id, db)
 
     design_run = await _get_or_create_design_run(
-        project_id, spec_id, db, current_user,
+        project.id, spec_id, db, current_user,
     )
 
     engine = ValidationEngine(db)
     results = await engine.run_full_validation(
-        project_id=project_id,
+        project_id=project.id,
         spec_id=spec_id,
         design_run_id=design_run.id,
     )
@@ -191,9 +194,9 @@ async def run_full_validation(
 
 @router.post("/specs/{spec_id}/validate-diff", status_code=200)
 async def run_diff_validation(
-    project_id: uuid.UUID,
     spec_id: uuid.UUID,
     payload: DiffValidationRequest,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> dict[str, Any]:
@@ -204,16 +207,15 @@ async def run_diff_validation(
 
     Returns a summary with affected rule count and results.
     """
-    await _verify_project_exists(project_id, db)
-    await _verify_spec_exists(project_id, spec_id, db)
+    await _verify_spec_exists(project.id, spec_id, db)
 
     design_run = await _get_or_create_design_run(
-        project_id, spec_id, db, current_user,
+        project.id, spec_id, db, current_user,
     )
 
     engine = ValidationEngine(db)
     results = await engine.run_diff_validation(
-        project_id=project_id,
+        project_id=project.id,
         spec_id=spec_id,
         design_run_id=design_run.id,
         changed_fields=set(payload.changed_fields),
@@ -224,7 +226,7 @@ async def run_diff_validation(
 
 @router.get("/results", response_model=PaginatedResponse[ValidationResultRead])
 async def list_validation_results(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
@@ -234,13 +236,11 @@ async def list_validation_results(
     Supports standard pagination. Results are ordered by creation date
     descending (most recent first).
     """
-    await _verify_project_exists(project_id, db)
-
     repo = BaseRepository(ValidationResult, db)
     items, total = await repo.get_multi_filtered(
         offset=pagination.offset,
         limit=pagination.limit,
-        filters={"project_id": str(project_id)},
+        filters={"project_id": str(project.id)},
         sort_by="created_at",
         order="desc",
     )

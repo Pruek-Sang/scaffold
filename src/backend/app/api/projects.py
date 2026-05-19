@@ -4,20 +4,25 @@ Project CRUD Routes — /api/v1/projects
 """
 from __future__ import annotations
 
-import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.models.admin import User
-from app.models.bim_core import Project
+from app.models.bim_core import Project, ProjectMember
 from app.repositories.base import BaseRepository
 from app.services.base import BaseService
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.schemas.filters import ProjectFilterParams, ProjectSortParams
-from app.auth.dependencies import require_role
+from app.auth.dependencies import get_current_user
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
@@ -40,8 +45,14 @@ def _get_service(
 async def create_project(
     payload: ProjectCreate,
     service: BaseService[Project, ProjectCreate, ProjectUpdate] = Depends(_get_service),
-    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+    current_user: User = Depends(get_current_user),
 ) -> Project:
+    """Create a project owned by the current user.
+
+    The ``owner_id`` from the payload is overridden with the current
+    user's ID to prevent client-side owner impersonation.
+    """
+    payload.owner_id = current_user.id
     return await service.create(payload)
 
 
@@ -51,47 +62,87 @@ async def list_projects(
     sort: ProjectSortParams = Depends(),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+    current_user: User = Depends(get_current_user),
 ) -> PaginatedResponse[ProjectRead]:
+    """List projects accessible to the current user.
+
+    Returns projects where the user is the owner OR a ProjectMember.
+    """
     repo = BaseRepository(Project, db)
+
+    # Build an owner-or-member WHERE clause
     filter_dict = filters.model_dump(exclude_none=True)
-    items, total = await repo.get_multi_filtered(
-        offset=pagination.offset,
-        limit=pagination.limit,
-        filters=filter_dict if filter_dict else None,
-        sort_by=sort.sort_by,
-        order=sort.order,
+    # We need to bypass the generic get_multi_filtered for the
+    # ownership filter — we query raw with scoping instead.
+    owner_member_filter = or_(
+        Project.owner_id == current_user.id,
+        Project.id.in_(
+            select(ProjectMember.project_id).where(
+                ProjectMember.user_id == current_user.id,
+            )
+        ),
     )
+
+    # Build the select query manually for safe scoping
+    stmt = select(Project).where(owner_member_filter)
+
+    if filter_dict:
+        for key, value in filter_dict.items():
+            column = getattr(Project, key, None)
+            if column is not None:
+                stmt = stmt.where(column == value)
+
+    # Sorting
+    sort_column = getattr(Project, sort.sort_by, Project.created_at)
+    if sort.order == "desc":
+        stmt = stmt.order_by(sort_column.desc())
+    else:
+        stmt = stmt.order_by(sort_column.asc())
+
+    # Pagination — count
+    count_stmt = select(Project.id).where(owner_member_filter)
+    if filter_dict:
+        for key, value in filter_dict.items():
+            column = getattr(Project, key, None)
+            if column is not None:
+                count_stmt = count_stmt.where(column == value)
+    count_result = await db.execute(count_stmt)
+    total = len(count_result.fetchall())
+
+    stmt = stmt.offset(pagination.offset).limit(pagination.limit)
+    result = await db.execute(stmt)
+    items: list[Project] = list(result.scalars().all())
+
     return PaginatedResponse(
-        items=items, total=total,  # type: ignore[arg-type]
+        items=items,  # type: ignore[arg-type]
+        total=total,
         offset=pagination.offset, limit=pagination.limit,
     )
 
 
 @router.get("/{project_id}", response_model=ProjectRead)
 async def get_project(
-    project_id: uuid.UUID,
-    service: BaseService[Project, ProjectCreate, ProjectUpdate] = Depends(_get_service),
-    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
 ) -> Project:
-    return await service.get_by_id(project_id)
+    """Get a single project. Returns 404 if not found or not accessible."""
+    return project
 
 
 @router.patch("/{project_id}", response_model=ProjectRead)
 async def update_project(
-    project_id: uuid.UUID,
     payload: ProjectUpdate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     service: BaseService[Project, ProjectCreate, ProjectUpdate] = Depends(_get_service),
-    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Project:
-    return await service.update(project_id, payload)
+    """Update a project. Requires WRITE access."""
+    return await service.update(project.id, payload)
 
 
 @router.delete("/{project_id}", status_code=204)
 async def delete_project(
-    project_id: uuid.UUID,
-    service: BaseService[Project, ProjectCreate, ProjectUpdate] = Depends(_get_service),
-    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+    project: Project = Depends(require_project_access(AccessPolicy.OWNER_ONLY)),
+    db: AsyncSession = Depends(get_db),
 ) -> None:
-    # service.delete() already raises 404 if not found
-    await service.delete(project_id)
+    """Delete a project. Only the project owner can delete."""
+    repo = BaseRepository(Project, db)
+    await repo.delete(project)

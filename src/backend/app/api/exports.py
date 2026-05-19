@@ -27,8 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.core.database import _get_session_factory, get_db
 from app.models.admin import User
+from app.models.bim_core import Project
 from app.models.run_results import DesignRun
 from app.repositories.auth import UserRepository
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 from app.services.exports import (
     ExportNotFoundError,
     ExportService,
@@ -119,7 +124,7 @@ async def generate_all_exports(
     Returns 202 Accepted immediately. The actual generation runs as a
     FastAPI BackgroundTask with its own DB session.
     """
-    # Verify design run exists first (fast synchronous check)
+    # Verify design run exists and user has project access
     stmt = select(DesignRun).where(DesignRun.id == design_run_id)
     result = await db.execute(stmt)
     design_run = result.scalars().first()
@@ -127,6 +132,24 @@ async def generate_all_exports(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"DesignRun {design_run_id} not found",
+        )
+
+    # Verify user has project-level access (not shared, direct check via
+    # the dependency logic to avoid import loop)
+    from app.models.bim_core import Project as BimProject
+
+    proj_stmt = select(BimProject).where(BimProject.id == design_run.project_id)
+    proj_result = await db.execute(proj_stmt)
+    proj = proj_result.scalars().first()
+    if proj is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+    if proj.owner_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
         )
 
     # Schedule background generation
@@ -152,6 +175,26 @@ async def generate_single_export(
     current_user: User = Depends(get_current_user),
 ) -> dict:
     """Generate a single document type (synchronous)."""
+    # Verify user has access to the design run's project
+    from app.models.bim_core import Project as BimProject
+
+    dr_stmt = select(DesignRun).where(DesignRun.id == design_run_id)
+    dr_result = await db.execute(dr_stmt)
+    design_run = dr_result.scalars().first()
+    if design_run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="DesignRun not found",
+        )
+    proj_stmt = select(BimProject).where(BimProject.id == design_run.project_id)
+    proj_result = await db.execute(proj_stmt)
+    proj = proj_result.scalars().first()
+    if proj is None or proj.owner_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+
     try:
         result = await export_service.generate_one(db, design_run_id, doc_code)
         return result
@@ -178,6 +221,26 @@ async def list_exports(
     current_user: User = Depends(get_current_user),
 ) -> list[dict]:
     """List all exports for a design run."""
+    # Verify user has access to the design run's project
+    from app.models.bim_core import Project as BimProject
+
+    dr_stmt = select(DesignRun).where(DesignRun.id == design_run_id)
+    dr_result = await db.execute(dr_stmt)
+    design_run = dr_result.scalars().first()
+    if design_run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="DesignRun not found",
+        )
+    proj_stmt = select(BimProject).where(BimProject.id == design_run.project_id)
+    proj_result = await db.execute(proj_stmt)
+    proj = proj_result.scalars().first()
+    if proj is None or proj.owner_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+
     return await export_service.list_exports(db, design_run_id)
 
 
@@ -187,14 +250,14 @@ async def list_exports(
     description="Downloads an owner, engineer, or contractor ZIP assembled from bim.exports.content.",
 )
 async def download_project_package(
-    project_id: uuid.UUID,
     audience: str,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Response:
     role_names = await _get_user_role_names(db, current_user)
     try:
-        package = await build_project_package(db, project_id, audience, role_names)
+        package = await build_project_package(db, project.id, audience, role_names)
     except PackageBundleError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.to_detail()) from exc
 
@@ -215,12 +278,12 @@ async def download_project_package(
     description="Returns room/floor/discipline schedule rows with export status.",
 )
 async def get_project_schedule(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, object]:
     try:
-        return await list_project_schedule(db, project_id)
+        return await list_project_schedule(db, project.id)
     except PackageBundleError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.to_detail()) from exc
 

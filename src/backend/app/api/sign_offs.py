@@ -25,6 +25,10 @@ from app.schemas.sign_off import (
     SignOffRead,
     SignOffUpdate,
 )
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 from app.services.engineer_signoff import (
     SignoffServiceError,
     get_engineer_review,
@@ -33,16 +37,6 @@ from app.services.engineer_signoff import (
 )
 
 router = APIRouter(tags=["Sign-Offs"])
-
-
-async def _verify_project_exists(project_id: uuid.UUID, db: AsyncSession) -> None:
-    stmt = select(Project).where(Project.id == project_id)
-    result = await db.execute(stmt)
-    if result.scalars().first() is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
 
 
 async def _verify_spec_belongs_to_project(
@@ -100,14 +94,13 @@ async def _get_user_role_names(db: AsyncSession, user: User) -> set[str]:
     status_code=201,
 )
 async def create_sign_off(
-    project_id: uuid.UUID,
     spec_id: uuid.UUID,
     payload: SignOffCreate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Design Engineer", "Engineer")),
 ) -> SignOffRead:
-    await _verify_project_exists(project_id, db)
-    await _verify_spec_belongs_to_project(project_id, spec_id, db)
+    await _verify_spec_belongs_to_project(project.id, spec_id, db)
 
     repo = BaseRepository(SignOff, db)
     sign_off = await repo.create(
@@ -126,16 +119,15 @@ async def create_sign_off(
     response_model=PaginatedResponse[SignOffRead],
 )
 async def list_sign_offs(
-    project_id: uuid.UUID,
     spec_id: uuid.UUID,
     pagination: PaginationParams = Depends(),
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(
         require_role("Project Owner", "Design Engineer", "Engineer", "Contractor")
     ),
 ) -> PaginatedResponse[SignOffRead]:
-    await _verify_project_exists(project_id, db)
-    await _verify_spec_belongs_to_project(project_id, spec_id, db)
+    await _verify_spec_belongs_to_project(project.id, spec_id, db)
 
     repo = BaseRepository(SignOff, db)
     items, total = await repo.get_multi_filtered(
@@ -156,15 +148,14 @@ async def list_sign_offs(
     response_model=SignOffRead,
 )
 async def update_sign_off(
-    project_id: uuid.UUID,
     spec_id: uuid.UUID,
     sign_off_id: uuid.UUID,
     payload: SignOffUpdate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Design Engineer", "Engineer")),
 ) -> SignOffRead:
-    await _verify_project_exists(project_id, db)
-    await _verify_spec_belongs_to_project(project_id, spec_id, db)
+    await _verify_spec_belongs_to_project(project.id, spec_id, db)
 
     sign_off = await _get_sign_off_or_404(sign_off_id, spec_id, db)
     update_kwargs: dict[str, str | datetime | None] = {}
@@ -202,14 +193,14 @@ async def update_sign_off(
     response_model=EngineerReviewResponse,
 )
 async def get_project_engineer_review(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(
         require_role("Project Owner", "Design Engineer", "Engineer", "Contractor", "Admin")
     ),
 ) -> EngineerReviewResponse:
     try:
-        payload = await get_engineer_review(db, project_id)
+        payload = await get_engineer_review(db, project.id)
         return EngineerReviewResponse.model_validate(payload)
     except SignoffServiceError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.to_detail()) from exc
@@ -221,8 +212,8 @@ async def get_project_engineer_review(
     status_code=201,
 )
 async def approve_project_disciplines(
-    project_id: uuid.UUID,
     payload: EngineerSignOffRequest,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> EngineerSignOffResponse:
@@ -230,7 +221,7 @@ async def approve_project_disciplines(
     try:
         result = await sign_disciplines(
             db=db,
-            project_id=project_id,
+            project_id=project.id,
             user_id=current_user.id,
             role_names=role_names,
             disciplines=payload.disciplines,
@@ -247,9 +238,9 @@ async def approve_project_disciplines(
     response_model=EngineerSignOffResponse,
 )
 async def revoke_project_signoff(
-    project_id: uuid.UUID,
     sign_off_id: uuid.UUID,
     payload: EngineerRevokeRequest,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> EngineerSignOffResponse:
@@ -257,7 +248,7 @@ async def revoke_project_signoff(
     try:
         result = await revoke_signoff(
             db=db,
-            project_id=project_id,
+            project_id=project.id,
             user_id=current_user.id,
             role_names=role_names,
             signoff_id=sign_off_id,

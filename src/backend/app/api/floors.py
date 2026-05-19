@@ -19,6 +19,10 @@ from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.floor import FloorCreate, FloorRead, FloorUpdate
 from app.schemas.filters import FloorFilterParams, FloorSortParams
 from app.auth.dependencies import require_role
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 
 router = APIRouter(
     prefix="/projects/{project_id}/floors",
@@ -27,19 +31,6 @@ router = APIRouter(
 
 
 # ── Helpers ─────────────────────────────────────────────────────────
-
-async def _verify_project_exists(
-    project_id: uuid.UUID, db: AsyncSession
-) -> None:
-    """Raise 404 if the parent project does not exist."""
-    stmt = select(Project).where(Project.id == project_id)
-    result = await db.execute(stmt)
-    if result.scalars().first() is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
-
 
 async def _verify_floor_belongs_to_project(
     floor_id: uuid.UUID, project_id: uuid.UUID, db: AsyncSession
@@ -63,30 +54,28 @@ async def _verify_floor_belongs_to_project(
 
 @router.post("", response_model=FloorRead, status_code=201)
 async def create_floor(
-    project_id: uuid.UUID,
     payload: FloorCreate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Floor:
-    await _verify_project_exists(project_id, db)
     repo = BaseRepository(Floor, db)
-    return await repo.create(project_id=project_id, **payload.model_dump())
+    return await repo.create(project_id=project.id, **payload.model_dump())
 
 
 @router.get("", response_model=PaginatedResponse[FloorRead])
 async def list_floors(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     filters: FloorFilterParams = Depends(),
     sort: FloorSortParams = Depends(),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[FloorRead]:
-    await _verify_project_exists(project_id, db)
     repo = BaseRepository(Floor, db)
     # Include project_id filter in addition to any query-param filters
     filter_dict = filters.model_dump(exclude_none=True)
-    filter_dict["project_id"] = str(project_id)
+    filter_dict["project_id"] = str(project.id)
     items, total = await repo.get_multi_filtered(
         offset=pagination.offset,
         limit=pagination.limit,
@@ -102,23 +91,23 @@ async def list_floors(
 
 @router.get("/{floor_id}", response_model=FloorRead)
 async def get_floor(
-    project_id: uuid.UUID,
     floor_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Floor:
-    return await _verify_floor_belongs_to_project(floor_id, project_id, db)
+    return await _verify_floor_belongs_to_project(floor_id, project.id, db)
 
 
 @router.patch("/{floor_id}", response_model=FloorRead)
 async def update_floor(
-    project_id: uuid.UUID,
     floor_id: uuid.UUID,
     payload: FloorUpdate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Floor:
-    floor = await _verify_floor_belongs_to_project(floor_id, project_id, db)
+    floor = await _verify_floor_belongs_to_project(floor_id, project.id, db)
     repo = BaseRepository(Floor, db)
     data = payload.model_dump(exclude_unset=True)
     return await repo.update(floor, **data)
@@ -126,11 +115,11 @@ async def update_floor(
 
 @router.delete("/{floor_id}", status_code=204)
 async def delete_floor(
-    project_id: uuid.UUID,
     floor_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> None:
-    floor = await _verify_floor_belongs_to_project(floor_id, project_id, db)
+    floor = await _verify_floor_belongs_to_project(floor_id, project.id, db)
     repo = BaseRepository(Floor, db)
     await repo.delete(floor)

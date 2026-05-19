@@ -34,23 +34,15 @@ from app.schemas.conversation import (
 )
 from app.schemas.filters import ConversationFilterParams, ConversationSortParams
 from app.auth.dependencies import require_role
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 
 router = APIRouter(tags=["Conversations"])
 
 
 # ── Helpers ─────────────────────────────────────────────────────────
-
-async def _verify_project_exists(
-    project_id: uuid.UUID, db: AsyncSession
-) -> None:
-    stmt = select(Project).where(Project.id == project_id)
-    result = await db.execute(stmt)
-    if result.scalars().first() is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
-
 
 async def _verify_conversation_exists(
     conv_id: uuid.UUID, db: AsyncSession
@@ -87,12 +79,12 @@ async def _get_next_conversation_no(
     status_code=201,
 )
 async def create_conversation(
-    project_id: uuid.UUID,
     payload: ConversationCreate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Conversation:
-    await _verify_project_exists(project_id, db)
+    project_id = project.id
     repo = BaseRepository(Conversation, db)
     # Retry loop: allocate conversation_no → INSERT; on IntegrityError,
     # rollback and retry once with a fresh number.
@@ -117,14 +109,14 @@ async def create_conversation(
     response_model=PaginatedResponse[ConversationRead],
 )
 async def list_conversations(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     filters: ConversationFilterParams = Depends(),
     sort: ConversationSortParams = Depends(),
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[ConversationRead]:
-    await _verify_project_exists(project_id, db)
+    project_id = project.id
     repo = BaseRepository(Conversation, db)
     # Include project_id filter in addition to any query-param filters
     filter_dict = filters.model_dump(exclude_none=True)
@@ -147,12 +139,12 @@ async def list_conversations(
     response_model=ConversationRead,
 )
 async def get_conversation(
-    project_id: uuid.UUID,
     conv_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Conversation:
-    await _verify_project_exists(project_id, db)
+    project_id = project.id
     conv = await _verify_conversation_exists(conv_id, db)
     if conv.project_id != project_id:
         raise HTTPException(
@@ -167,13 +159,13 @@ async def get_conversation(
     response_model=ConversationRead,
 )
 async def update_conversation(
-    project_id: uuid.UUID,
     conv_id: uuid.UUID,
     payload: ConversationUpdate,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Conversation:
-    await _verify_project_exists(project_id, db)
+    project_id = project.id
     conv = await _verify_conversation_exists(conv_id, db)
     if conv.project_id != project_id:
         raise HTTPException(
@@ -190,12 +182,12 @@ async def update_conversation(
     status_code=204,
 )
 async def delete_conversation(
-    project_id: uuid.UUID,
     conv_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> None:
-    await _verify_project_exists(project_id, db)
+    project_id = project.id
     conv = await _verify_conversation_exists(conv_id, db)
     if conv.project_id != project_id:
         raise HTTPException(

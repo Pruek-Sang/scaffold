@@ -19,7 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.admin import User
+from app.models.bim_core import Project
 from app.models.run_results import DesignRun
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 from app.schemas.design_runs import (
     BOQItemResponse,
     BOQSummaryResponse,
@@ -55,8 +60,8 @@ router = APIRouter(tags=["Design Runs"])
     ),
 )
 async def create_and_run_design(
-    project_id: uuid.UUID,
     payload: CreateDesignRunRequest,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> DesignRun:
@@ -64,7 +69,7 @@ async def create_and_run_design(
     # Create pending run
     run = await create_design_run(
         db=db,
-        project_id=project_id,
+        project_id=project.id,
         spec_id=payload.spec_id,
         user_id=current_user.id,
         price_book_id=payload.price_book_id,
@@ -94,12 +99,12 @@ async def create_and_run_design(
     description="Return all design runs for a project, newest first.",
 )
 async def list_project_runs(
-    project_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> DesignRunListResponse:
     """List design runs for a project."""
-    runs, total = await list_design_runs(db, project_id=project_id)
+    runs, total = await list_design_runs(db, project_id=project.id)
     return DesignRunListResponse(
         runs=[DesignRunResponse.model_validate(r) for r in runs],
         total=total,

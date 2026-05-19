@@ -21,6 +21,10 @@ from app.models.bim_core import (
     Project,
     ProjectSpec,
 )
+from app.security.project_access import (
+    AccessPolicy,
+    require_project_access,
+)
 from app.schemas.brief import BriefTurnRequest, BriefTurnResponse
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
@@ -164,12 +168,12 @@ async def _search_rag_for_brief(
 @router.post("/projects/{project_id}/turns", response_model=BriefTurnResponse, status_code=201)
 async def create_brief_turn(
     request: Request,
-    project_id: uuid.UUID,
     payload: BriefTurnRequest,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> BriefTurnResponse:
-    await _verify_project(project_id, db)
+    project_id = project.id
 
     governance = await AIGovernanceService(db).evaluate_request(
         current_user,
@@ -492,18 +496,28 @@ class _RagBriefResult:
 
 
 def _hit_from_dict(h: dict[str, Any]) -> Any:
-    """Convert a JSON hit dict to an object with dot-accessible attributes."""
+    """Convert a JSON hit dict to an object with dot-accessible attributes.
+
+    Handles both flat hit dicts and nested citation structure from external RAG:
+    - Nested: {"citation": {"chunk_id": ..., ...}, "content": "..."}
+    - Flat: {"chunk_id": ..., "content": "..."} (legacy/in-process)
+    """
     import types
 
+    # If hit has a nested "citation" key, extract fields from the citation sub-object
+    # Guard against null / non-dict citation from external RAG
+    raw_citation = h.get("citation", h)
+    citation_data = raw_citation if isinstance(raw_citation, dict) else h
+
     obj = types.SimpleNamespace()
-    obj.chunk_id = h.get("chunk_id", "")
-    obj.chunk_key = h.get("chunk_key", "")
+    obj.chunk_id = citation_data.get("chunk_id", "")
+    obj.chunk_key = citation_data.get("chunk_key", "")
     obj.content = h.get("content", "")
-    obj.score = h.get("score", 0.0)
-    obj.source_key = h.get("source_key", "")
-    obj.source_path = h.get("source_path", "")
-    obj.title = h.get("title", "")
-    obj.source_type = h.get("source_type", "")
-    obj.discipline = h.get("discipline")
-    obj.metadata = h.get("metadata", {})
+    obj.score = citation_data.get("score", 0.0)
+    obj.source_key = citation_data.get("source_key", "")
+    obj.source_path = citation_data.get("source_path", "")
+    obj.title = citation_data.get("title", "")
+    obj.source_type = citation_data.get("source_type", "")
+    obj.discipline = citation_data.get("discipline")
+    obj.metadata = citation_data.get("metadata", {})
     return obj
