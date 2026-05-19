@@ -72,13 +72,17 @@ describe("DocumentsPage", () => {
       filename: "OWNER-SUMMARY.pdf",
     });
 
-    render(<DocumentsPage projectId="proj-001" />, { wrapper: createWrapper() });
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
 
     expect(await screen.findByText(/Design run run-001/i)).toBeInTheDocument();
     expect(screen.getByText("Owner Summary")).toBeInTheDocument();
     expect(await screen.findByText("live")).toBeInTheDocument();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Preview" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Preview" }),
+    );
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(screen.getByTitle("Owner Summary")).toHaveAttribute(
@@ -103,12 +107,18 @@ describe("DocumentsPage", () => {
       id: "export-001",
     });
 
-    render(<DocumentsPage projectId="proj-001" />, { wrapper: createWrapper() });
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
 
     expect(await screen.findByText("Owner Summary")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Preview" }),
+    ).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getAllByRole("button", { name: "Generate" })[0]!);
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Generate" })[0]!,
+    );
 
     expect(api.generateDesignRunExport).toHaveBeenCalledWith(
       "run-001",

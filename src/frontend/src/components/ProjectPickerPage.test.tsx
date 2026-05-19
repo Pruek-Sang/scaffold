@@ -7,9 +7,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mockNavigate = vi.fn();
 
 vi.mock("react-router-dom", async () => {
-  const actual = await vi.importActual<typeof import("react-router-dom")>(
-    "react-router-dom",
-  );
+  const actual =
+    await vi.importActual<typeof import("react-router-dom")>(
+      "react-router-dom",
+    );
   return { ...actual, useNavigate: () => mockNavigate };
 });
 
@@ -75,7 +76,9 @@ describe("ProjectPickerPage", () => {
 
     render(<ProjectPickerPage target="brief" />, { wrapper: createWrapper() });
 
-    const firstButton = await screen.findByTestId("project-picker-item-proj-001");
+    const firstButton = await screen.findByTestId(
+      "project-picker-item-proj-001",
+    );
     expect(firstButton).toBeInTheDocument();
     expect(firstButton).toHaveTextContent("House Test");
 
@@ -110,10 +113,14 @@ describe("ProjectPickerPage", () => {
   });
 
   it("shows error state when fetch fails", async () => {
-    vi.spyOn(api, "fetchProjects").mockRejectedValue(new Error("Network error"));
+    vi.spyOn(api, "fetchProjects").mockRejectedValue(
+      new Error("Network error"),
+    );
 
     render(<ProjectPickerPage target="brief" />, { wrapper: createWrapper() });
 
-    expect(await screen.findByText("โหลดโปรเจกต์ไม่สำเร็จ")).toBeInTheDocument();
+    expect(
+      await screen.findByText("โหลดโปรเจกต์ไม่สำเร็จ"),
+    ).toBeInTheDocument();
   });
 });

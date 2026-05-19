@@ -46,7 +46,10 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
         <p>{message.content}</p>
 
         {message.properties && message.properties.length > 0 ? (
-          <div className="brief-message-card" aria-label="Extracted BIM parameters">
+          <div
+            className="brief-message-card"
+            aria-label="Extracted BIM parameters"
+          >
             <div className="brief-message-card-heading">
               <strong>Extracted BIM parameters</strong>
               <span>{message.properties.length} values</span>
@@ -72,7 +75,10 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
             <ol className="brief-question-list">
               {message.followUpQuestions.map((question) => (
                 <li key={question}>
-                  <button type="button" onClick={() => onFollowUpClick?.(question)}>
+                  <button
+                    type="button"
+                    onClick={() => onFollowUpClick?.(question)}
+                  >
                     {question}
                   </button>
                 </li>
@@ -86,7 +92,8 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
             <FileSearch aria-hidden="true" size={14} />
             {message.citations.slice(0, 3).map((citation) => (
               <span key={`${citation.chunkId}-${citation.sourcePath}`}>
-                {citation.title || citation.sourcePath} ({Math.round(citation.score * 100)}%)
+                {citation.title || citation.sourcePath} (
+                {Math.round(citation.score * 100)}%)
               </span>
             ))}
           </div>
@@ -95,7 +102,10 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
         {message.corrections && message.corrections.length > 0 ? (
           <div className="brief-correction-list">
             {message.corrections.map((correction) => (
-              <div className="brief-correction-card" key={`${correction.field}-${correction.newValue}`}>
+              <div
+                className="brief-correction-card"
+                key={`${correction.field}-${correction.newValue}`}
+              >
                 <p>
                   Change <strong>{correction.field}</strong> from{" "}
                   <span>{correction.previousValue}</span> to{" "}
@@ -127,7 +137,9 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
         ) : null}
 
         {message.specGenerated && message.specId ? (
-          <div className="brief-spec-pill">LOD 100 Draft / {message.specId}</div>
+          <div className="brief-spec-pill">
+            LOD 100 Draft / {message.specId}
+          </div>
         ) : null}
 
         <time dateTime={message.timestamp.toISOString()}>

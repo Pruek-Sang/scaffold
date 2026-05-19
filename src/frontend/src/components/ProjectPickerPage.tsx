@@ -29,7 +29,11 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
 
   if (projectsQuery.isPending) {
     return (
-      <section className="panel data-state" data-testid="project-picker" aria-label="กำลังโหลดรายการโปรเจกต์">
+      <section
+        className="panel data-state"
+        data-testid="project-picker"
+        aria-label="กำลังโหลดรายการโปรเจกต์"
+      >
         <Loader2 aria-hidden="true" size={22} />
         <span>กำลังโหลดรายการโปรเจกต์...</span>
       </section>
@@ -38,7 +42,11 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
 
   if (projectsQuery.isError) {
     return (
-      <section className="panel data-state" data-testid="project-picker" aria-label="โหลดโปรเจกต์ไม่สำเร็จ">
+      <section
+        className="panel data-state"
+        data-testid="project-picker"
+        aria-label="โหลดโปรเจกต์ไม่สำเร็จ"
+      >
         <p className="eyebrow">{TARGET_LABELS[target]}</p>
         <strong>โหลดโปรเจกต์ไม่สำเร็จ</strong>
         <p>กรุณาลองใหม่อีกครั้ง หรือติดต่อผู้ดูแลระบบ</p>
@@ -50,7 +58,11 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
 
   if (projects.length === 0) {
     return (
-      <section className="panel data-state" data-testid="project-picker" aria-label="ยังไม่มีโปรเจกต์">
+      <section
+        className="panel data-state"
+        data-testid="project-picker"
+        aria-label="ยังไม่มีโปรเจกต์"
+      >
         <p className="eyebrow">{TARGET_LABELS[target]}</p>
         <strong>ยังไม่มีโปรเจกต์</strong>
         <p>สร้างโปรเจกต์ใหม่ก่อนเริ่มใช้งาน {TARGET_LABELS[target]}</p>

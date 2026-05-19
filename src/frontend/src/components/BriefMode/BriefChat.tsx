@@ -10,7 +10,10 @@ import type { FC } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { submitBriefTurn } from "../../services/scaffoldApi";
-import type { BriefTurnResponse, RagCitation } from "../../services/scaffoldApi";
+import type {
+  BriefTurnResponse,
+  RagCitation,
+} from "../../services/scaffoldApi";
 import { ChatBubble } from "./ChatBubble";
 import { PropertyPanel } from "./PropertyPanel";
 import type {
@@ -273,18 +276,29 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
 
   if (!activeProjectId) {
     return (
-      <section className="brief-intake-shell empty" aria-label="Brief mode empty state">
+      <section
+        className="brief-intake-shell empty"
+        aria-label="Brief mode empty state"
+      >
         <div className="brief-empty-state large">
           <CircleAlert aria-hidden="true" size={28} />
           <strong>No project is available for Brief Mode</strong>
-          <p>Create or open a project first. The brief conversation must be scoped to one project so account data cannot mix.</p>
+          <p>
+            Create or open a project first. The brief conversation must be
+            scoped to one project so account data cannot mix.
+          </p>
         </div>
       </section>
     );
   }
 
   return (
-    <div className={className ? `brief-intake-shell ${className}` : "brief-intake-shell"} data-testid="brief-chat-shell">
+    <div
+      className={
+        className ? `brief-intake-shell ${className}` : "brief-intake-shell"
+      }
+      data-testid="brief-chat-shell"
+    >
       <section className="brief-chat-column" aria-label="Brief conversation">
         <div className="brief-chat-toolbar">
           <div>
@@ -321,8 +335,13 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
           ))}
 
           {turnMutation.isPending ? (
-            <div className="brief-message assistant pending" data-testid="brief-loading">
-              <div className="brief-avatar" aria-hidden="true">SC</div>
+            <div
+              className="brief-message assistant pending"
+              data-testid="brief-loading"
+            >
+              <div className="brief-avatar" aria-hidden="true">
+                SC
+              </div>
               <div className="brief-message-body">
                 <p>กำลัง map brief เข้ากับ catalog และ BIM parameters...</p>
                 <span className="brief-typing-dots" aria-hidden="true">
@@ -386,7 +405,11 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
         />
         <div className="brief-action-card" aria-label="Brief next actions">
           <a
-            className={isReadyForCanvas ? "brief-primary-link" : "brief-primary-link disabled"}
+            className={
+              isReadyForCanvas
+                ? "brief-primary-link"
+                : "brief-primary-link disabled"
+            }
             href={canvasHref}
             aria-disabled={!isReadyForCanvas}
             title={
@@ -431,7 +454,9 @@ function parseApiResponse(response: BriefTurnResponse): ParsedApiMessage {
   const corrections = extractCorrections(mapping);
   const properties = flattenMapping(mapping)
     .filter((entry) => entry.key !== "corrections")
-    .map((entry) => toExtractedProperty(entry, response.confidence, unresolved));
+    .map((entry) =>
+      toExtractedProperty(entry, response.confidence, unresolved),
+    );
   const knownPropertyIds = new Set(properties.map((property) => property.id));
 
   for (const field of unresolved) {
@@ -463,7 +488,10 @@ function parseApiResponse(response: BriefTurnResponse): ParsedApiMessage {
   };
 }
 
-function flattenMapping(value: unknown, pathParts: string[] = []): FlatMappingEntry[] {
+function flattenMapping(
+  value: unknown,
+  pathParts: string[] = [],
+): FlatMappingEntry[] {
   if (!isRecord(value)) {
     const key = pathParts[pathParts.length - 1] ?? "value";
     return [{ key, path: pathParts.join("."), pathParts, value }];
@@ -621,7 +649,9 @@ function formatValue(key: string, value: unknown): string {
     return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   }
   if (typeof value === "number") {
-    return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+    return Number.isInteger(value)
+      ? String(value)
+      : String(Number(value.toFixed(2)));
   }
   if (Array.isArray(value)) {
     return value.map((item) => String(item)).join(", ");
@@ -678,16 +708,25 @@ function inferGroup(
   }
   const first = pathParts[0]?.toLowerCase();
   const normalized = normalizeKey(key);
-  if (first === "program" || /floor|bedroom|bathroom|occupant|parking/.test(normalized)) {
+  if (
+    first === "program" ||
+    /floor|bedroom|bathroom|occupant|parking/.test(normalized)
+  ) {
     return "program";
   }
-  if (first === "site" || /land|plot|orientation|setback|road|north/.test(normalized)) {
+  if (
+    first === "site" ||
+    /land|plot|orientation|setback|road|north/.test(normalized)
+  ) {
     return "site";
   }
   if (first === "catalog" || /style|profile|template|intent/.test(normalized)) {
     return "catalog";
   }
-  if (first === "defaults" || /default|assumption|head|septic|pump/.test(normalized)) {
+  if (
+    first === "defaults" ||
+    /default|assumption|head|septic|pump/.test(normalized)
+  ) {
     return "defaults";
   }
   if (/budget|cost|price/.test(normalized)) {
@@ -698,13 +737,23 @@ function inferGroup(
 
 function inferDiscipline(key: string): PropertyDiscipline {
   const lower = key.toLowerCase();
-  if (/electrical|elec|load|watt|breaker|wire|phase|solar|btu|air/.test(lower)) {
+  if (
+    /electrical|elec|load|watt|breaker|wire|phase|solar|btu|air/.test(lower)
+  ) {
     return "elec";
   }
-  if (/sanitary|pipe|plumbing|drain|water|sewer|vent|bathroom|wc|septic|pump/.test(lower)) {
+  if (
+    /sanitary|pipe|plumbing|drain|water|sewer|vent|bathroom|wc|septic|pump/.test(
+      lower,
+    )
+  ) {
     return "sanitary";
   }
-  if (/civil|foundation|structure|column|beam|slab|footing|steel|concrete|soil/.test(lower)) {
+  if (
+    /civil|foundation|structure|column|beam|slab|footing|steel|concrete|soil/.test(
+      lower,
+    )
+  ) {
     return "civil";
   }
   if (/legal|zone|setback|far|permit|law|code/.test(lower)) {
@@ -748,7 +797,9 @@ function findNumber(properties: ExtractedProperty[], ids: string[]): number {
 
 function findText(properties: ExtractedProperty[], ids: string[]): string {
   const normalizedIds = ids.map(normalizeKey);
-  return properties.find((item) => normalizedIds.includes(item.id))?.value ?? "";
+  return (
+    properties.find((item) => normalizedIds.includes(item.id))?.value ?? ""
+  );
 }
 
 function LiveStatsPanel({
@@ -767,7 +818,11 @@ function LiveStatsPanel({
           <p className="eyebrow">Live preview</p>
           <h2>Initial BIM snapshot</h2>
         </div>
-        <span className={latestSpec.generated ? "brief-live-dot ready" : "brief-live-dot"}>
+        <span
+          className={
+            latestSpec.generated ? "brief-live-dot ready" : "brief-live-dot"
+          }
+        >
           {latestSpec.generated ? "spec ready" : "drafting"}
         </span>
       </div>
@@ -808,7 +863,10 @@ function MiniFloorPlan({
   isPending: boolean;
   stats: BriefStats;
 }) {
-  const floorCount = Math.max(1, Math.min(3, Math.round(stats.floorCount || 1)));
+  const floorCount = Math.max(
+    1,
+    Math.min(3, Math.round(stats.floorCount || 1)),
+  );
   const floors = Array.from({ length: floorCount }, (_, index) => index + 1);
 
   return (
@@ -816,7 +874,11 @@ function MiniFloorPlan({
       <div className="brief-panel-heading">
         <div>
           <p className="eyebrow">Mini plan</p>
-          <h2>{stats.orientation !== "-" ? `Facing ${stats.orientation}` : "Waiting for orientation"}</h2>
+          <h2>
+            {stats.orientation !== "-"
+              ? `Facing ${stats.orientation}`
+              : "Waiting for orientation"}
+          </h2>
         </div>
         {isPending ? <span className="brief-live-dot">rebuilding</span> : null}
       </div>

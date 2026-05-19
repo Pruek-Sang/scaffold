@@ -66,7 +66,9 @@ export const PropertyPanel: FC<PropertyPanelProps> = ({
         <section className="brief-warning-card" aria-label="Missing inputs">
           <HelpCircle aria-hidden="true" size={16} />
           <div>
-            <strong>{unresolvedFields.length} inputs still need confirmation</strong>
+            <strong>
+              {unresolvedFields.length} inputs still need confirmation
+            </strong>
             <p>{unresolvedFields.slice(0, 4).join(", ")}</p>
           </div>
         </section>
@@ -77,7 +79,10 @@ export const PropertyPanel: FC<PropertyPanelProps> = ({
           <div className="brief-empty-state">
             <SlidersHorizontal aria-hidden="true" size={24} />
             <strong>No BIM parameters yet</strong>
-            <p>Describe the house brief to extract floors, rooms, land, budget, and catalog matches.</p>
+            <p>
+              Describe the house brief to extract floors, rooms, land, budget,
+              and catalog matches.
+            </p>
           </div>
         ) : (
           visibleGroups.map((group) => (

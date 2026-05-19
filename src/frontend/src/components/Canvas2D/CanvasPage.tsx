@@ -48,7 +48,10 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
 
   if (!activeProjectId) {
     return (
-      <section className="canvas-empty-state" aria-label="No project for canvas">
+      <section
+        className="canvas-empty-state"
+        aria-label="No project for canvas"
+      >
         <div className="brand-mark">SC</div>
         <p className="eyebrow">Canvas 2D</p>
         <h2>No project is selected</h2>
@@ -60,15 +63,21 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
 
   if (canvasQuery.isError || !canvasData || floors.length === 0) {
     return (
-      <section className="canvas-empty-state" aria-label="Canvas needs brief data">
+      <section
+        className="canvas-empty-state"
+        aria-label="Canvas needs brief data"
+      >
         <div className="brand-mark">SC</div>
         <p className="eyebrow">Canvas 2D</p>
         <h2>Canvas is waiting for a generated model</h2>
         <p>
           Finish the brief and generate the initial BIM model for this project.
-          The canvas will render rooms, floors, dimensions, and object properties.
+          The canvas will render rooms, floors, dimensions, and object
+          properties.
         </p>
-        <Link to={`/projects/${activeProjectId}/brief`}>Return to Brief Mode</Link>
+        <Link to={`/projects/${activeProjectId}/brief`}>
+          Return to Brief Mode
+        </Link>
       </section>
     );
   }

@@ -485,7 +485,10 @@ export default function App() {
         <Route path="/catalog" element={<WorkspaceShell />} />
         <Route path="/projects/:projectId" element={<WorkspaceShell />} />
         <Route path="/projects/:projectId/brief" element={<WorkspaceShell />} />
-        <Route path="/projects/:projectId/canvas" element={<WorkspaceShell />} />
+        <Route
+          path="/projects/:projectId/canvas"
+          element={<WorkspaceShell />}
+        />
         <Route
           path="/projects/:projectId/documents"
           element={<WorkspaceShell />}

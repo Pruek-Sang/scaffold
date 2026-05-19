@@ -45,7 +45,8 @@ const DOCUMENTS: DocumentDefinition[] = [
     audience: "owner",
     category: "Owner Pack",
     code: "OWNER-SUMMARY",
-    description: "Owner-facing concept summary generated from the latest brief/spec.",
+    description:
+      "Owner-facing concept summary generated from the latest brief/spec.",
     format: "PDF",
     title: "Owner Summary",
   },
@@ -85,7 +86,8 @@ const DOCUMENTS: DocumentDefinition[] = [
     audience: "contractor",
     category: "Sanitary",
     code: "PIPE-LAYOUT",
-    description: "Fixture points, pipe runs, wet-area routing, and shaft assumptions.",
+    description:
+      "Fixture points, pipe runs, wet-area routing, and shaft assumptions.",
     format: "DXF",
     title: "Sanitary Pipe Layout",
   },
@@ -123,7 +125,16 @@ const DOCUMENTS: DocumentDefinition[] = [
   },
 ];
 
-const FILTERS = ["All", "Owner Pack", "CAD Set", "Electrical", "Sanitary", "Civil", "BOQ", "Automation"];
+const FILTERS = [
+  "All",
+  "Owner Pack",
+  "CAD Set",
+  "Electrical",
+  "Sanitary",
+  "Civil",
+  "BOQ",
+  "Automation",
+];
 
 interface DocumentsPageProps {
   projectId: string;
@@ -218,7 +229,9 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
         </label>
         {FILTERS.map((filter) => (
           <button
-            className={filter === activeFilter ? "rail-filter active" : "rail-filter"}
+            className={
+              filter === activeFilter ? "rail-filter active" : "rail-filter"
+            }
             type="button"
             key={filter}
             onClick={() => setActiveFilter(filter)}
@@ -257,7 +270,8 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
         />
         {scheduleQuery.isError ? (
           <div className="documents-inline-error">
-            Could not load project schedule. Documents need the latest project design run.
+            Could not load project schedule. Documents need the latest project
+            design run.
           </div>
         ) : null}
         <div className="artifact-grid">
@@ -307,7 +321,9 @@ function DocumentRunSummary({
   documents: DocumentViewModel[];
   schedule: ProjectScheduleResponse | null;
 }) {
-  const liveCount = documents.filter((document) => document.status === "live").length;
+  const liveCount = documents.filter(
+    (document) => document.status === "live",
+  ).length;
 
   return (
     <header className="documents-summary">
@@ -405,7 +421,10 @@ function DocumentPreviewModal({
           state: "ready",
         };
 
-        if (preview.document.format === "DXF" || preview.document.format === "LSP") {
+        if (
+          preview.document.format === "DXF" ||
+          preview.document.format === "LSP"
+        ) {
           nextPreview.textPreview = (await download.blob.text()).slice(0, 5000);
         }
 
@@ -463,17 +482,22 @@ function DocumentPreviewModal({
           ) : null}
           {preview.state === "error" ? (
             <div className="documents-inline-error">
-              This file could not be opened. The export may be stale or missing content.
+              This file could not be opened. The export may be stale or missing
+              content.
             </div>
           ) : null}
-          {preview.state === "ready" ? <PreviewContent preview={preview} /> : null}
+          {preview.state === "ready" ? (
+            <PreviewContent preview={preview} />
+          ) : null}
         </div>
 
         {preview.download ? (
           <footer>
             <button
               type="button"
-              onClick={() => downloadBlob(preview.download!.blob, preview.download!.filename)}
+              onClick={() =>
+                downloadBlob(preview.download!.blob, preview.download!.filename)
+              }
             >
               <Download aria-hidden="true" size={15} />
               Download {preview.download.filename}
@@ -494,7 +518,8 @@ function PreviewContent({ preview }: { preview: PreviewState }) {
     if (!preview.xlsxPreview?.length) {
       return (
         <div className="documents-preview-state">
-          XLSX file downloaded, but the browser could not extract a sheet preview.
+          XLSX file downloaded, but the browser could not extract a sheet
+          preview.
         </div>
       );
     }

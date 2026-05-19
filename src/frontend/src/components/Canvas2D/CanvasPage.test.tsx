@@ -68,9 +68,8 @@ describe("CanvasPage", () => {
     expect(
       await screen.findByText("Canvas is waiting for a generated model"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Return to Brief Mode" })).toHaveAttribute(
-      "href",
-      "/projects/proj-empty/brief",
-    );
+    expect(
+      screen.getByRole("link", { name: "Return to Brief Mode" }),
+    ).toHaveAttribute("href", "/projects/proj-empty/brief");
   });
 });
