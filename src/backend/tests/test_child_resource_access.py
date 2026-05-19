@@ -26,7 +26,6 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-from sqlalchemy.pool import NullPool
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -151,27 +150,6 @@ def _make_session_factory(bind: AsyncEngine) -> async_sessionmaker[AsyncSession]
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────
-
-
-@pytest_asyncio.fixture(scope="module")
-async def test_engine() -> AsyncIterator[AsyncEngine]:
-    """Module-scoped engine (same pattern as conftest.py)."""
-    from app.core import database as db_module
-
-    # Reuse the app's configured engine URL
-    engine = db_module._engine
-    if engine is None:
-        # Fallback: the default CI DB URL
-        from sqlalchemy.ext.asyncio import create_async_engine
-
-        engine = create_async_engine(
-            "postgresql+asyncpg://postgres:postgres@localhost:5432/scaffold_ci",
-            echo=False,
-            future=True,
-            poolclass=NullPool,
-        )
-    yield engine
-    # Do not dispose — the app engine is session-scoped
 
 
 @pytest_asyncio.fixture

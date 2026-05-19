@@ -20,6 +20,7 @@ References:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from app.models.bim_core import ProjectSpec, Room
@@ -34,7 +35,10 @@ from app.schemas.runtime_house_spec import (
 
 # ── Field map: flat name → (nested path tuple in spec_json, type, coercion) ──
 # Nested paths use the SpecCompiler output format.
-FIELD_MAP: dict[str, tuple[tuple[str, ...], type, callable]] = {
+# Type alias for field map entries: (nested_path, expected_type, coercer_function)
+_FieldMapEntry = tuple[tuple[str, ...], type | tuple[type, ...], Callable[[Any], Any]]
+
+FIELD_MAP: dict[str, _FieldMapEntry] = {
     "floors": (("program", "floor_count"), int, int),
     "bedroom_count": (("program", "bedroom_count"), int, int),
     "bathroom_count": (("program", "bathroom_count"), int, int),
