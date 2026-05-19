@@ -1,0 +1,1033 @@
+ File 5/5: Wave 4 — Semantic Tests
+
+# Wave 4 — Semantic Tests (Golden + Artifact + Isolation + Live E2E)
+
+**Document:** `04_WAVE4_SEMANTIC_TESTS.md`
+**Status:** READY FOR IMPLEMENTATION
+**Priority:** P1 (Verification)
+**Estimated Effort:** 4-5 days
+**Owner:** TBD (single agent)
+**Depends on:** Wave 1 (auth guard merged), Wave 2 (data contract merged), Wave 3 (frontend refactor merged or in parallel-merge state)
+**Blocks:** Deploy & live-verify
+
+**MANDATORY CURRENT-CODE OVERLAY:** Read
+`2026-05-19_REFACTOR_CODE_WIRING_CORRECTIONS.md` before implementing. Required
+artifact tests must fail when files are missing or semantically wrong. Do not
+use `pytest.skip(...)` for an artifact that the acceptance contract says is
+required.
+
+---
+
+## Table of Contents
+
+```
+0. Pre-Flight
+1. Problem Statement
+2. Solution Architecture
+3. The Canonical Brief (golden fixture)
+4. Golden Workflow Test (end-to-end)
+5. Semantic PDF Tests
+6. Semantic XLSX Tests
+7. Semantic DXF Tests
+8. Semantic ZIP Manifest Tests
+9. User Isolation Test Suite
+10. No-Mock Live E2E
+11. CI Integration
+12. Acceptance Criteria
+13. Rollback Plan
+14. Common Pitfalls
+```
+
+---
+
+## 0. Pre-Flight
+
+```
+1. Verify Waves 1, 2, 3 are merged on main
+1a. Read 2026-05-19_REFACTOR_CODE_WIRING_CORRECTIONS.md and apply the
+    no-skip/no-format-only test rules
+2. Run baseline: backend + frontend test suites green
+3. Read 00_REFACTOR_MASTER_PLAN.md §5.5, §9, §11
+4. Resolve pending decisions:
+   - §7-F: Live E2E credentials provisioned?
+        Need: test account on deployed env with at least 1 owned project
+   - §7-G: Git LFS for fixtures? Check biggest expected fixture size:
+        ls -lh src/backend/tests/fixtures/expected_artifacts/
+        If any > 100KB → enable Git LFS for that subdir
+5. Install Python deps if missing:
+   - pypdf (PDF text extraction)
+   - openpyxl (XLSX read)
+   - ezdxf (DXF parse)
+   - Already in backend deps; verify:
+     pip list | grep -E "pypdf|openpyxl|ezdxf"
+```
+
+---
+
+## 1. Problem Statement
+
+### 1.1 The Verification Gap
+
+```
+Phase 11B and Waves 1-3 deliver structural fixes:
+- Auth guard in place
+- Data contract unified through adapter
+- Frontend split for maintainability
+
+But NO test currently asserts:
+- Brief saying "north" → Final PDF actually contains "north"
+- Brief saying "50 sq.wah" → Final BOQ row uses 50, not 80
+- Brief saying "2 floors" → Final DXF has 2 floor layers
+- User A's exports stay inaccessible to User B
+- Deployed Cloud Run URL serves the same data as local
+```
+
+### 1.2 Why Format-Only Tests Are Not Enough
+
+```
+Existing generator tests check:
+- PDF starts with %PDF        → file is valid PDF
+- XLSX starts with PK\x03\x04 → file is valid ZIP/OOXML
+- Document code metadata     → file has metadata
+
+These pass even when:
+- PDF says "south" but brief said "north"
+- BOQ has 80 sq.wah default but user said 50
+- DXF has placeholder rooms not matching brief
+
+"Preview opens correctly" ≠ "Content is correct"
+```
+
+### 1.3 Impact
+
+```
+Severity:  HIGH (silent correctness regressions)
+Class:     Verification gap
+Trust:     Engineer signoff is meaningless if drawings differ from brief
+Risk:      Construction errors from incorrect drawings
+```
+
+---
+
+## 2. Solution Architecture
+
+### 2.1 Five Test Layers (additive — does not replace existing tests)
+
+```
+Layer 1: Canonical Brief Fixture
+   One brief that exercises every important field
+   Reused across all semantic tests
+
+Layer 2: Golden Workflow Test
+   Single end-to-end test: brief → spec → run → exports
+   Asserts same values appear at every stage
+
+Layer 3: Per-Artifact Semantic Tests
+   For each generated artifact (PDF/XLSX/DXF/ZIP):
+   parse the file → assert specific content matches brief
+
+Layer 4: Isolation Tests
+   For each project-scoped route:
+   User A creates resource → User B cannot access it
+   (already in Wave 1; this layer extends with new routes from Wave 2)
+
+Layer 5: No-Mock Live E2E
+   Against deployed Cloud Run URL
+   Real auth, real DB, real document generation
+```
+
+### 2.2 Tooling
+
+```
+Backend:
+- pypdf       (PDF text extraction)
+- openpyxl    (XLSX read)
+- ezdxf       (DXF parse + iterate entities)
+- zipfile     (stdlib; ZIP inspection)
+
+Frontend:
+- Playwright (already in Phase 11B for E2E)
+- SCAFFOLD_LIVE_E2E env var (Phase 11B added)
+```
+
+### 2.3 What Tests Do NOT Verify
+
+```
+✗ Visual rendering of PDF (no pixel comparison)
+✗ Style consistency (separate visual regression concern)
+✗ Performance (separate load-test concern)
+✗ LLM/AI conversational quality (subjective)
+
+What they DO verify:
+✓ Brief values appear in artifacts
+✓ Cross-account isolation
+✓ Deployed env behavior matches local
+✓ Generator pipeline is end-to-end correct
+```
+
+---
+
+## 3. The Canonical Brief
+
+### 3.1 New File: `src/backend/tests/fixtures/canonical_brief.json`
+
+Single source of truth for all semantic tests:
+
+```json
+{
+  "$schema": "canonical_brief.v1",
+  "description": "The canonical Thai residential brief used by all semantic tests.",
+  "version": "1.0",
+  "brief_text_th": "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ งบ 2.5 ล้าน อยู่ 4 คน จอดรถ 1 คัน",
+  "brief_text_en": "Two-story house, 3 bedrooms, 2 bathrooms, 50 sq.wah lot, facing north, budget 2.5 million THB, 4 occupants, 1 car.",
+  "expected_spec_values": {
+    "program.floor_count.value": 2,
+    "program.bedroom_count.value": 3,
+    "program.bathroom_count.value": 2,
+    "program.occupant_count.value": 4,
+    "program.car_count.value": 1,
+    "site.land_area_sqw.value": 50,
+    "site.front_orientation.value": "north",
+    "budget.total_thb.value": 2500000
+  },
+  "expected_runtime_spec": {
+    "floors.value": 2,
+    "bedroom_count.value": 3,
+    "bathroom_count.value": 2,
+    "occupants.value": 4,
+    "car_count.value": 1,
+    "land_area_sqw.value": 50,
+    "orientation.value": "north",
+    "budget_thb.value": 2500000,
+    "floors.provenance.is_assumption": false,
+    "orientation.provenance.is_assumption": false,
+    "land_area_sqw.provenance.is_assumption": false
+  },
+  "expected_materialization": {
+    "floor_count": 2,
+    "min_room_count": 5,
+    "must_contain_kinds": ["bedroom", "bathroom", "kitchen", "living"]
+  },
+  "expected_documents": {
+    "min_doc_count": 10,
+    "must_contain_codes": ["A1", "A5", "E1", "E2", "C1", "X1"],
+    "audience_owner_package_size_bytes_min": 100000,
+    "audience_engineer_package_size_bytes_min": 200000,
+    "audience_contractor_package_size_bytes_min": 150000
+  },
+  "expected_text_in_artifacts": {
+    "pdf_floor_plan_must_contain": ["2 floors", "north", "50", "sq.wah", "ห้องนอน"],
+    "pdf_load_schedule_must_contain": ["ห้องนอน", "Living", "Kitchen"],
+    "xlsx_boq_must_contain_columns": ["Code", "Description", "Quantity", "Unit", "Total"],
+    "xlsx_boq_row_count_min": 20,
+    "dxf_must_contain_layers": ["A-WALL", "A-DOOR", "A-WINDOW", "A-TEXT", "A-DIMS"],
+    "dxf_must_contain_text": ["ห้องนอน", "Master BR", "Floor 1", "Floor 2"]
+  }
+}
+```
+
+### 3.2 Loader Helper
+
+`src/backend/tests/fixtures/__init__.py`:
+
+```python
+"""Test fixtures loader."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+
+FIXTURE_DIR = Path(__file__).parent
+
+
+def load_canonical_brief() -> dict[str, Any]:
+    """Load the canonical brief fixture."""
+    path = FIXTURE_DIR / "canonical_brief.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def canonical_brief_text() -> str:
+    """Just the Thai brief text — convenience."""
+    return load_canonical_brief()["brief_text_th"]
+```
+
+### 3.3 Pattern Summary
+
+```
+Pattern: Single fixture file = single source of truth
+
+Why this works:
+- Every test reads the same canonical brief
+- Change the brief → all assertions update automatically
+- New assertions can be added to the JSON without touching test code
+- Documentation lives next to the data
+
+Anti-pattern (what we avoid):
+- Hardcoded "2 floors" scattered across 20 test files
+- Drift between what brief says and what tests check
+- Forgetting to update some tests when canonical changes
+```
+
+---
+
+## 4. Golden Workflow Test
+
+### 4.1 New File: `src/backend/tests/golden/test_canonical_brief_workflow.py`
+
+The flagship test — exercises the full pipeline.
+
+```python
+"""Golden workflow test.
+
+Submits the canonical brief and asserts the same values appear at
+every stage from Brief response → ProjectSpec → Floor/Room →
+DesignRun input_snapshot → CalcResult → Canvas DTO → Documents.
+
+This test is the canary for the entire data contract refactor.
+If it fails, somewhere in the pipeline a value is being lost or replaced.
+"""
+
+import pytest
+from uuid import UUID
+
+from tests.fixtures import load_canonical_brief, canonical_brief_text
+
+
+@pytest.mark.golden
+class TestCanonicalWorkflow:
+    """One brief, asserted at every stage."""
+
+    def test_full_pipeline(self, client, user_a, project_of_a, db_session):
+        canonical = load_canonical_brief()
+        expected_spec = canonical["expected_spec_values"]
+        expected_runtime = canonical["expected_runtime_spec"]
+        expected_material = canonical["expected_materialization"]
+        expected_docs = canonical["expected_documents"]
+
+        # -------- Stage 1: Submit brief --------
+        res = client.post(
+            f"/api/v1/projects/{project_of_a.id}/brief",
+            json={"message": canonical_brief_text()},
+            headers=auth_header(user_a),
+        )
+        assert res.status_code == 200, f"Brief submit failed: {res.json()}"
+        body = res.json()
+        spec_id = body["spec"]["id"]
+        mapping_run_id = body["mapping_run"]["id"]
+
+        # -------- Stage 2: Verify ProjectSpec --------
+        from app.models.project_spec import ProjectSpec
+        spec = db_session.query(ProjectSpec).filter_by(id=UUID(spec_id)).first()
+        assert spec is not None
+        spec_json = spec.spec_json
+
+        for path, expected_value in expected_spec.items():
+            actual = _walk(spec_json, path)
+            assert actual == expected_value, (
+                f"Spec stage: expected {path}={expected_value}, got {actual}"
+            )
+
+        # -------- Stage 3: Verify materialization --------
+        from app.models.floor import Floor
+        from app.models.room import Room
+
+        floors = db_session.query(Floor).filter_by(project_id=project_of_a.id).all()
+        assert len(floors) == expected_material["floor_count"], (
+            f"Materialization: expected {expected_material['floor_count']} floors, "
+            f"got {len(floors)}"
+        )
+
+        rooms = db_session.query(Room).filter_by(project_id=project_of_a.id).all()
+        assert len(rooms) >= expected_material["min_room_count"]
+
+        kinds = {r.kind for r in rooms}
+        for required_kind in expected_material["must_contain_kinds"]:
+            assert required_kind in kinds, (
+                f"Materialization missing required kind: {required_kind}"
+            )
+
+        # -------- Stage 4: Create DesignRun, verify input_snapshot --------
+        res = client.post(
+            f"/api/v1/projects/{project_of_a.id}/design-runs",
+            json={"spec_id": spec_id},
+            headers=auth_header(user_a),
+        )
+        assert res.status_code == 201, f"DesignRun create failed: {res.json()}"
+        run = res.json()
+        run_id = run["id"]
+
+        snapshot = run["input_snapshot"]
+        for path, expected_value in expected_runtime.items():
+            actual = _walk(snapshot, path)
+            assert actual == expected_value, (
+                f"DesignRun stage: expected {path}={expected_value}, got {actual}"
+            )
+
+        # -------- Stage 5: Verify no silent default override --------
+        # Critical: assert assumptions list does NOT include user-provided fields
+        assert "orientation" not in str(run.get("assumptions", [])), (
+            "Orientation was user-provided ('north') — must not be in assumptions"
+        )
+        assert "land_area_sqw" not in str(run.get("assumptions", [])), (
+            "Land area was user-provided (50 sq.wah) — must not be in assumptions"
+        )
+
+        # -------- Stage 6: Canvas DTO --------
+        res = client.get(
+            f"/api/v1/projects/{project_of_a.id}/canvas",
+            headers=auth_header(user_a),
+        )
+        assert res.status_code == 200
+        canvas = res.json()
+        assert canvas["state"] == "ok"
+        assert len(canvas["floors"]) == 2
+
+        # -------- Stage 7: Generate documents --------
+        res = client.post(
+            f"/api/v1/design-runs/{run_id}/exports",
+            json={"codes": expected_docs["must_contain_codes"]},
+            headers=auth_header(user_a),
+        )
+        assert res.status_code in (200, 202)
+
+        # Wait for generation (sync or polling — depends on impl)
+        _wait_for_exports(client, user_a, run_id, expected_docs["must_contain_codes"])
+
+        # -------- Stage 8: List exports --------
+        res = client.get(
+            f"/api/v1/design-runs/{run_id}/exports",
+            headers=auth_header(user_a),
+        )
+        assert res.status_code == 200
+        exports = res.json()
+        export_codes = {e["code"] for e in exports}
+
+        for required_code in expected_docs["must_contain_codes"]:
+            assert required_code in export_codes, (
+                f"Missing required export: {required_code}"
+            )
+
+
+def _walk(obj, dotted_path: str):
+    """Walk nested dict by dotted path."""
+    parts = dotted_path.split(".")
+    node = obj
+    for part in parts:
+        if node is None or not isinstance(node, dict):
+            return None
+        node = node.get(part)
+    return node
+
+
+def _wait_for_exports(client, user, run_id, codes, timeout_s=60):
+    """Poll exports endpoint until all requested codes are ready or timeout."""
+    import time
+
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        res = client.get(
+            f"/api/v1/design-runs/{run_id}/exports",
+            headers=auth_header(user),
+        )
+        if res.status_code == 200:
+            ready = {e["code"] for e in res.json() if e["status"] in ("live", "preliminary")}
+            if set(codes).issubset(ready):
+                return
+        time.sleep(2)
+
+    pytest.fail(f"Exports not ready within {timeout_s}s")
+```
+
+### 4.2 Pattern Summary
+
+```
+Pattern: One canonical input asserted at every stage
+
+Why this works:
+- If pipeline breaks anywhere, the test points to the exact stage
+- Adding a new stage = adding one block to this test
+- Single test = single run for the canary; fast feedback
+- Read top-to-bottom = read the pipeline
+
+Anti-pattern:
+- Separate tests per stage that don't share input
+- Unit tests that pass while integration breaks
+- "Brief works" + "Documents work" doesn't prove "Brief → Documents works"
+```
+
+---
+
+## 5. Semantic PDF Tests
+
+### 5.1 New File: `src/backend/tests/semantic/test_pdf_content.py`
+
+```python
+"""Semantic PDF tests.
+
+Parse generated PDFs and assert specific text content matches the brief.
+Uses pypdf for text extraction.
+
+These tests catch the failure mode where:
+- PDF opens correctly (format test passes)
+- PDF metadata is correct
+- BUT the rendered text says "south" when the user said "north"
+"""
+
+import io
+import pytest
+from pypdf import PdfReader
+
+from tests.fixtures import load_canonical_brief, canonical_brief_text
+
+
+def _extract_pdf_text(pdf_bytes: bytes) -> str:
+    """Return concatenated text of all pages."""
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    return "\n".join(page.extract_text() for page in reader.pages)
+
+
+@pytest.fixture
+def canonical_run_with_exports(client, user_a, project_of_a):
+    """Submit canonical brief and generate all expected exports.
+    Returns the run_id for tests to pull artifacts from.
+    """
+    # Submit brief
+    res = client.post(
+        f"/api/v1/projects/{project_of_a.id}/brief",
+        json={"message": canonical_brief_text()},
+        headers=auth_header(user_a),
+    )
+    assert res.status_code == 200
+    spec_id = res.json()["spec"]["id"]
+
+    # Create design run
+    res = client.post(
+        f"/api/v1/projects/{project_of_a.id}/design-runs",
+        json={"spec_id": spec_id},
+        headers=auth_header(user_a),
+    )
+    run_id = res.json()["id"]
+
+    # Generate exports
+    canonical = load_canonical_brief()
+    codes = canonical["expected_documents"]["must_contain_codes"]
+    res = client.post(
+        f"/api/v1/design-runs/{run_id}/exports",
+        json={"codes": codes},
+        headers=auth_header(user_a),
+    )
+
+    _wait_for_exports(client, user_a, run_id, codes)
+    return run_id
+
+
+def _download_export(client, user, run_id, code):
+    """Find export by code, download, return bytes."""
+    res = client.get(
+        f"/api/v1/design-runs/{run_id}/exports",
+        headers=auth_header(user),
+    )
+    exports = res.json()
+    export = next((e for e in exports if e["code"] == code), None)
+    assert export is not None, f"Export {code} not found"
+
+    res = client.get(
+        f"/api/v1/exports/{export['id']}/download",
+        headers=auth_header(user),
+    )
+    assert res.status_code == 200
+    return res.content
+
+
+class TestPdfFloorPlan:
+    """A1 — Floor Plans PDF."""
+
+    def test_pdf_contains_brief_values(self, client, user_a, canonical_run_with_exports):
+        run_id = canonical_run_with_exports
+        canonical = load_canonical_brief()
+
+        pdf_bytes = _download_export(client, user_a, run_id, "A1")
+        text = _extract_pdf_text(pdf_bytes)
+
+        for required in canonical["expected_text_in_artifacts"]["pdf_floor_plan_must_contain"]:
+            assert required in text, (
+                f"Floor plan PDF missing expected text: {required!r}\n"
+                f"Extracted (first 500 chars): {text[:500]}"
+            )
+
+    def test_pdf_does_not_contain_default_overrides(
+        self, client, user_a, canonical_run_with_exports
+    ):
+        """Negative assertion: south/80 must NOT appear since user said north/50."""
+        run_id = canonical_run_with_exports
+        pdf_bytes = _download_export(client, user_a, run_id, "A1")
+        text = _extract_pdf_text(pdf_bytes).lower()
+
+        # 'south' or '80' as orientation/land context — must not appear
+        # (Be precise — '80' could appear legitimately as a measurement.
+        #  Look for "land area 80" or "orientation south")
+        assert "orientation: south" not in text
+        assert "land area: 80" not in text
+
+    def test_pdf_has_audit_tag(self, client, user_a, canonical_run_with_exports):
+        """Every generated PDF must embed audit metadata."""
+        run_id = canonical_run_with_exports
+        pdf_bytes = _download_export(client, user_a, run_id, "A1")
+
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        metadata = reader.metadata
+        assert metadata is not None
+        # XMP keys may vary; check at least one identifier
+        meta_str = str(metadata)
+        assert "SCAFFOLD" in meta_str or "scaffold" in meta_str.lower()
+
+
+class TestPdfLoadSchedule:
+    """E2 — Load Schedule PDF or XLSX (varies)."""
+
+    def test_load_schedule_lists_rooms(self, client, user_a, canonical_run_with_exports):
+        run_id = canonical_run_with_exports
+        canonical = load_canonical_brief()
+
+        # E2 might be XLSX; check format and skip if not PDF
+        # (real assertion in test_xlsx_content.py)
+
+
+class TestPdfStructuralCalc:
+    """C1 — Structural Calculation PDF."""
+
+    def test_structural_calc_mentions_floors_and_seismic(
+        self, client, user_a, canonical_run_with_exports
+    ):
+        run_id = canonical_run_with_exports
+        pdf_bytes = _download_export(client, user_a, run_id, "C1")
+        text = _extract_pdf_text(pdf_bytes)
+
+        assert "2" in text  # 2 floors
+        # Bangkok seismic zone 1 should be mentioned
+        # (adjust expectation to whatever C1 template actually outputs)
+
+
+class TestPdfProjectSummary:
+    """X1 — Project Summary PDF (owner-facing)."""
+
+    def test_summary_includes_project_metadata(
+        self, client, user_a, canonical_run_with_exports
+    ):
+        run_id = canonical_run_with_exports
+        pdf_bytes = _download_export(client, user_a, run_id, "X1")
+        text = _extract_pdf_text(pdf_bytes)
+
+        # Must include user-provided values
+        assert "north" in text.lower()
+        assert "50" in text  # land area
+        assert "2,500,000" in text or "2.5" in text  # budget
+        assert "4" in text  # occupants
+```
+
+### 5.2 Pattern Summary
+
+```
+Pattern: Parse → Search → Assert
+
+Why this works:
+- Catches "PDF says south when user said north"
+- Catches "PDF missing project metadata"
+- Catches "PDF doesn't embed audit tag"
+- Easy to extend with more assertions
+
+Anti-pattern:
+- Only check file header (%PDF) — never catches content errors
+- Pixel-compare to baseline — too brittle, fails on rendering tweaks
+- No text extraction — can't assert semantic correctness
+```
+
+---
+
+## 6. Semantic XLSX Tests
+
+### 6.1 New File: `src/backend/tests/semantic/test_xlsx_content.py`
+
+```python
+"""Semantic XLSX tests.
+
+Parse generated XLSX files and assert BOQ rows, totals, and quantity traces
+match the brief.
+
+Uses openpyxl for read access.
+"""
+
+import io
+import pytest
+from openpyxl import load_workbook
+
+from tests.fixtures import load_canonical_brief, canonical_brief_text
+
+
+def _load_xlsx(xlsx_bytes: bytes):
+    return load_workbook(io.BytesIO(xlsx_bytes), data_only=True)
+
+
+class TestArchitectureBoq:
+    """A5 — Architecture BOQ."""
+
+    def test_boq_has_required_columns(self, client, user_a, canonical_run_with_exports):
+        run_id = canonical_run_with_exports
+        canonical = load_canonical_brief()
+
+        xlsx_bytes = _download_export(client, user_a, run_id, "A5")
+        wb = _load_xlsx(xlsx_bytes)
+        ws = wb.active
+
+        # Get header row
+        headers = [cell.value for cell in ws[1] if cell.value]
+        required = canonical["expected_text_in_artifacts"]["xlsx_boq_must_contain_columns"]
+
+        for col in required:
+            assert col in headers, (
+                f"BOQ missing column: {col}\nFound: {headers}"
+            )
+
+    def test_boq_has_minimum_rows(self, client, user_a, canonical_run_with_exports):
+        run_id = canonical_run_with_exports
+        canonical = load_canonical_brief()
+
+        xlsx_bytes = _download_export(client, user_a, run_id, "A5")
+        wb = _load_xlsx(xlsx_bytes)
+        ws = wb.active
+
+        # Count data rows (skip header)
+        data_rows = sum(1 for row in ws.iter_rows(min_row=2) if any(c.value for c in row))
+        expected_min = canonical["expected_text_in_artifacts"]["xlsx_boq_row_count_min"]
+
+        assert data_rows >= expected_min, (
+            f"BOQ has {data_rows} data rows; expected at least {expected_min}"
+        )
+
+    def test_boq_total_is_present_and_positive(self, client, user_a, canonical_run_with_exports):
+        run_id = canonical_run_with_exports
+        xlsx_bytes = _download_export(client, user_a, run_id, "A5")
+        wb = _load_xlsx(xlsx_bytes)
+        ws = wb.active
+
+        # Find a "Total" row (case-insensitive search)
+        total_found = False
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and "total" in cell.value.lower():
+                    # Look right for a numeric value
+                    for next_cell in ws[cell.row]:
+                        if isinstance(next_cell.value, (int, float)) and next_cell.value > 0:
+                            total_found = True
+                            break
+                if total_found:
+                    break
+            if total_found:
+                break
+
+        assert total_found, "BOQ has no Total row with positive numeric value"
+
+
+class TestElectricalLoadSchedule:
+    """E2 — Load Schedule XLSX."""
+
+    def test_load_schedule_lists_all_rooms(
+        self, client, user_a, canonical_run_with_exports, db_session
+    ):
+        run_id = canonical_run_with_exports
+        xlsx_bytes = _download_export(client, user_a, run_id, "E2")
+        wb = _load_xlsx(xlsx_bytes)
+        ws = wb.active
+
+        # Build set of room names that appear in the sheet
+        sheet_text = " ".join(
+            str(cell.value or "")
+            for row in ws.iter_rows()
+            for cell in row
+        ).lower()
+
+        # Brief said 3 bedrooms — at least one must be referenced
+        assert "ห้องนอน" in sheet_text or "bedroom" in sheet_text
+
+    def test_load_schedule_has_demand_calculation(
+        self, client, user_a, canonical_run_with_exports
+    ):
+        run_id = canonical_run_with_exports
+        xlsx_bytes = _download_export(client, user_a, run_id, "E2")
+        wb = _load_xlsx(xlsx_bytes)
+
+        # At least one numeric column for connected_load_W
+        ws = wb.active
+        has_load_column = False
+        for row in ws.iter_rows(max_row=1):
+            for cell in row:
+                if isinstance(cell.value, str) and "load" in cell.value.lower():
+                    has_load_column = True
+        assert has_load_column, "Load Schedule missing load column"
+
+
+class TestRebarSchedule:
+    """C2 — Rebar Schedule."""
+
+    def test_rebar_has_member_id_and_diameter(self, client, user_a, canonical_run_with_exports):
+        run_id = canonical_run_with_exports
+        xlsx_bytes = _download_export(client, user_a, run_id, "C2")
+        wb = _load_xlsx(xlsx_bytes)
+        ws = wb.active
+
+        headers = [str(cell.value or "").lower() for cell in ws[1]]
+        # Should include member id (column) and rebar specs
+        assert any("member" in h or "id" in h for h in headers)
+        assert any("dia" in h or "size" in h for h in headers)
+```
+
+### 6.2 Pattern Summary
+
+```
+Pattern: Open workbook → check structure → check content
+
+Why this works:
+- Catches "BOQ generated but rows are wrong"
+- Catches "Schedule missing columns"
+- Catches "Totals are zero"
+
+Anti-pattern:
+- Check file extension only
+- Trust that "the generator ran" means "the data is right"
+```
+
+---
+
+## 7. Semantic DXF Tests
+
+### 7.1 New File: `src/backend/tests/semantic/test_dxf_content.py`
+
+```python
+"""Semantic DXF tests.
+
+Parse generated DXF files with ezdxf and assert layers, entities, and
+text annotations match the brief.
+"""
+
+import io
+import pytest
+import ezdxf
+
+from tests.fixtures import load_canonical_brief, canonical_brief_text
+
+
+def _load_dxf(dxf_bytes: bytes):
+    """Load DXF from bytes."""
+    return ezdxf.read(io.StringIO(dxf_bytes.decode("utf-8")))
+
+
+class TestArchitectureDxf:
+    """If A1 has a DXF companion or DXF is in package."""
+
+    def test_dxf_has_required_layers(self, client, user_a, canonical_run_with_exports):
+        run_id = canonical_run_with_exports
+        canonical = load_canonical_brief()
+
+        # E5 (AutoLISP) might bundle a DXF; or A1 has DXF variant
+        # Adjust code per actual implementation
+        try:
+            dxf_bytes = _download_export(client, user_a, run_id, "A1_DXF")
+        except AssertionError:
+            pytest.skip("DXF artifact not generated for this code")
+
+        doc = _load_dxf(dxf_bytes)
+
+        layer_names = {layer.dxf.name for layer in doc.layers}
+        required = canonical["expected_text_in_artifacts"]["dxf_must_contain_layers"]
+
+        for layer in required:
+            assert layer in layer_names, (
+                f"DXF missing layer: {layer}\nFound: {sorted(layer_names)}"
+            )
+
+    def test_dxf_contains_room_text(self, client, user_a, canonical_run_with_exports):
+        run_id = canonical_run_with_exports
+        canonical = load_canonical_brief()
+
+        try:
+            dxf_bytes = _download_export(client, user_a, run_id, "A1_DXF")
+        except AssertionError:
+            pytest.skip("DXF artifact not generated for this code")
+
+        doc = _load_dxf(dxf_bytes)
+        modelspace = doc.modelspace()
+
+        # Collect all TEXT and MTEXT entity content
+        text_strings = []
+        for entity in modelspace.query("TEXT"):
+            text_strings.append(entity.dxf.text)
+        for entity in modelspace.query("MTEXT"):
+            text_strings.append(entity.text)
+
+        combined = " ".join(text_strings)
+        required = canonical["expected_text_in_artifacts"]["dxf_must_contain_text"]
+
+        for text in required:
+            assert text in combined, (
+                f"DXF missing text annotation: {text!r}"
+            )
+
+    def test_dxf_units_are_millimeters(self, client, user_a, canonical_run_with_exports):
+        run_id = canonical_run_with_exports
+        try:
+            dxf_bytes = _download_export(client, user_a, run_id, "A1_DXF")
+        except AssertionError:
+            pytest.skip()
+
+        doc = _load_dxf(dxf_bytes)
+
+        # $INSUNITS = 4 means millimeters in DXF spec
+        assert doc.header["$INSUNITS"] == 4, (
+            f"DXF should be in mm; got $INSUNITS={doc.header['$INSUNITS']}"
+        )
+
+    def test_dxf_has_xdata_with_scaffold_appid(
+        self, client, user_a, canonical_run_with_exports
+    ):
+        run_id = canonical_run_with_exports
+        try:
+            dxf_bytes = _download_export(client, user_a, run_id, "A1_DXF")
+        except AssertionError:
+            pytest.skip()
+
+        doc = _load_dxf(dxf_bytes)
+        modelspace = doc.modelspace()
+
+        # SCAFFOLD entities should carry XDATA with appid "SCAFFOLD"
+        appids = {appid.dxf.name for appid in doc.appids}
+        assert "SCAFFOLD" in appids, (
+            f"DXF missing SCAFFOLD XDATA appid\nFound: {sorted(appids)}"
+        )
+
+        # At least one entity should have SCAFFOLD XDATA
+        entities_with_xdata = 0
+        for entity in modelspace:
+            try:
+                xdata = entity.get_xdata("SCAFFOLD")
+                if xdata:
+                    entities_with_xdata += 1
+            except ezdxf.DXFValueError:
+                pass
+
+        assert entities_with_xdata > 0, "No entities have SCAFFOLD XDATA"
+```
+
+---
+
+## 8. Semantic ZIP Manifest Tests
+
+### 8.1 New File: `src/backend/tests/semantic/test_zip_manifest.py`
+
+```python
+"""Semantic ZIP package tests.
+
+Parse the ZIP packages (owner/engineer/contractor) and assert:
+- Manifest exists and references expected files
+- Audience-appropriate documents only (e.g., owner pack should NOT have
+  engineer-only content)
+- No empty files
+- Total size > minimum threshold
+"""
+
+import io
+import json
+import zipfile
+import pytest
+
+from tests.fixtures import load_canonical_brief, canonical_brief_text
+
+
+def _download_package(client, user, project_id, audience):
+    res = client.get(
+        f"/api/v1/projects/{project_id}/packages/{audience}",
+        headers=auth_header(user),
+    )
+    assert res.status_code == 200, f"Package download failed for {audience}"
+    return res.content
+
+
+# Audience policy (must match backend definition)
+AUDIENCE_ALLOWED_CODES = {
+    "owner": {"A1", "A2", "A5", "X1"},  # owner sees ownership + plans + summary
+    "engineer": {
+        "A1", "A2", "A3", "A4", "A5",
+        "E1", "E2", "E3", "E4", "E5",
+        "S1", "S2", "S3",
+        "C1", "C2", "C3",
+        "X1", "X2",
+    },
+    "contractor": {
+        "A1", "A2", "A3", "A4", "A5",
+        "E2", "E3", "E4",
+        "S1", "S2",
+        "C2",
+        "X1",
+    },
+}
+
+
+AUDIENCE_FORBIDDEN_CODES = {
+    "owner": {"E1", "E5", "C1", "C3", "X2"},     # SLD/AutoLISP/calc/validation report
+    "contractor": {"E1", "E5", "C1", "C3", "X2"},
+}
+
+
+@pytest.fixture
+def canonical_packages(client, user_a, project_of_a, canonical_run_with_exports):
+    """Generate all 3 packages."""
+    packages = {}
+    for audience in ("owner", "engineer", "contractor"):
+        packages[audience] = _download_package(client, user_a, project_of_a.id, audience)
+    return packages
+
+
+class TestPackageManifest:
+    def test_zip_is_valid(self, canonical_packages):
+        for audience, zip_bytes in canonical_packages.items():
+            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+                assert zf.testzip() is None, f"ZIP for {audience} is corrupted"
+
+    def test_zip_has_manifest(self, canonical_packages):
+        for audience, zip_bytes in canonical_packages.items():
+            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+                names = zf.namelist()
+                assert any("manifest" in n.lower() for n in names), (
+                    f"{audience} package missing manifest file"
+                )
+
+    def test_manifest_lists_all_files(self, canonical_packages):
+        for audience, zip_bytes in canonical_packages.items():
+            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+                names = zf.namelist()
+                manifest_name = next(n for n in names if "manifest" in n.lower())
+                manifest_data = json.loads(zf.read(manifest_name))
+
+                listed_files = {f["name"] for f in manifest_data.get("files", [])}
+                actual_files = set(names) - {manifest_name}
+
+                assert listed_files == actual_files, (
+                    f"{audience} manifest mismatch: "
+                    f"listed={listed_files}, actual={actual_files}"
+                )
+
+    def test_no_empty_files(self, canonical_packages):
+        for audience, zip_bytes in canonical_packages.items():
+            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    assert info.file_size > 0, (
+                        f"{audience}: empty file {info.filename}"
+                    )
+
+
+class TestAudienceContent:
+    """Each audience package contains only what they should see."""
+
+    def test_owner_package_excludes_engineer_only_content(self, canonical_packages):

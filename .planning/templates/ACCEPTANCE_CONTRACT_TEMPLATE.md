@@ -39,6 +39,19 @@ Forbidden folders:
 
 - <risk or edge case reviewer must check>
 
+## Live Acceptance (Optional)
+
+Use this section when the task touches Brief, Canvas, Documents, export/package,
+or auth/account-isolation pipeline acceptance. Otherwise write `not required`.
+
+- Live Acceptance Required: `<yes/no and why>`
+- Protocol: `src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md`
+- Scenario Matrix: `<scenario ids or not required>`
+- Data Lineage Required: `<project_id/spec_id/design_run_id/export_id or not applicable>`
+- Evidence Required: `<screenshots/network/file-open/account-isolation proof>`
+- Regression Scope: `<previously passing scenarios to rerun>`
+- Hard Fail Rules: `<mock/bypass/200-only/assertion weakening rules>`
+
 ## Acceptance
 
 This task is not ready for reviewer PASS until every `MUST` requirement has a

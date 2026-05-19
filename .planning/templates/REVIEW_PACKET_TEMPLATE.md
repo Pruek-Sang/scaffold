@@ -54,6 +54,16 @@ Date: <YYYY-MM-DD>
 - File-open/download evidence:
 - Logs:
 
+## Live Acceptance Evidence
+
+Fill this section when the packet claims Brief, Canvas, Documents,
+export/package, or auth/account-isolation pipeline acceptance. Otherwise write
+`not applicable`.
+
+| Scenario | project_id | spec_id | design_run_id | export_id | UI evidence | File-open evidence | Isolation evidence |
+|---|---|---|---|---|---|---|---|
+| `<case id>` | `<id/path>` | `<id/path>` | `<id/path>` | `<id/path>` | `<screenshot/network>` | `<parser/hash/download>` | `<user A/B proof>` |
+
 ## Known Risks
 
 - <risk>
