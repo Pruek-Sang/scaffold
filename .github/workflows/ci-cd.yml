@@ -718,37 +718,64 @@ jobs:
           
           echo "Frontend strict HTML health check PASSED."
 
-      - name: Health check RAG (revision metadata — Ready condition)
+      - name: Health check RAG (revision metadata — Ready condition, retry)
         run: |
           SERVICE="${{ vars.SCAFFOLD_RAG_SERVICE }}"
           REGION="${{ vars.GCP_REGION }}"
           echo "Verifying RAG service ${SERVICE} latest revision has Ready=True..."
-          READY_STATUS=$(gcloud run revisions list \
-            --service="${SERVICE}" \
+
+          # Get the latest revision name from the service
+          LATEST_REV=$(gcloud run services describe "${SERVICE}" \
             --region="${REGION}" \
-            --format="value(status.conditions[?(@.type=='Ready')].status)" \
-            --limit=1 \
-            --sort-by=~metadata.creationTimestamp \
+            --format="value(status.traffic[0].revisionName)" \
             --quiet 2>&1 || true)
-          echo "Latest revision Ready condition: ${READY_STATUS}"
-          if [ "${READY_STATUS}" != "True" ]; then
-            echo "::error::RAG latest revision Ready condition is not True (got '${READY_STATUS}')."
-            # Print diagnostic info before failing
-            echo "--- Diagnostic: service describe ---"
-            gcloud run services describe "${SERVICE}" \
+          echo "Latest traffic revision: ${LATEST_REV}"
+
+          # Retry loop: Cloud Run revisions can take up to 2 minutes to
+          # stabilise. The previous single-shot check produced false
+          # negatives because the JMESPath filter on `revisions list`
+          # sometimes returns empty even for Ready revisions (format
+          # quirk with nested conditions on list output).
+          MAX_RETRIES=6
+          SLEEP_SECONDS=20
+          READY_STATUS=""
+
+          for i in $(seq 1 ${MAX_RETRIES}); do
+            echo "Attempt ${i}/${MAX_RETRIES}: checking revision ${LATEST_REV}..."
+            # Describe the specific revision for reliable condition extraction
+            READY_STATUS=$(gcloud run revisions describe "${LATEST_REV}" \
               --region="${REGION}" \
-              --format="value(status.url)" \
-              --quiet 2>&1 || true
-            echo "--- Diagnostic: revision list ---"
-            gcloud run revisions list \
-              --service="${SERVICE}" \
-              --region="${REGION}" \
-              --format="table(name,status.conditions[?(@.type=='Ready')].status,metadata.creationTimestamp.date())" \
-              --limit=3 \
-              --quiet 2>&1 || true
-            exit 1
-          fi
-          echo "RAG service revision ready check PASSED."
+              --format="value(status.conditions.filter(type,eq,Ready).map(&status).join(','))" \
+              --quiet 2>&1 || true)
+            echo "  Ready condition: '${READY_STATUS}'"
+
+            if [ "${READY_STATUS}" = "True" ]; then
+              echo "RAG service revision ready check PASSED."
+              exit 0
+            fi
+
+            if [ "${READY_STATUS}" = "False" ]; then
+              echo "  Revision Ready=False — revision crashed."
+              break
+            fi
+
+            echo "  Not ready yet (or empty), waiting ${SLEEP_SECONDS}s..."
+            sleep ${SLEEP_SECONDS}
+          done
+
+          echo "::error::RAG latest revision Ready condition is not True (got '${READY_STATUS}' after ${MAX_RETRIES} retries)."
+          # Print diagnostic info before failing
+          echo "--- Diagnostic: service describe ---"
+          gcloud run services describe "${SERVICE}" \
+            --region="${REGION}" \
+            --format="value(status.url)" \
+            --quiet 2>&1 || true
+          echo "--- Diagnostic: revision describe ---"
+          gcloud run revisions describe "${LATEST_REV}" \
+            --region="${REGION}" \
+            --format="table(status.conditions.type,status.conditions.status,status.conditions.message)" \
+            --quiet 2>&1 || true
+          exit 1
 
       - name: Print deploy summary
         run: |
