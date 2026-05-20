@@ -329,9 +329,7 @@ export function buildFallbackResponse(properties: ExtractedProperty[]): string {
 
 // ─── Stats ─────────────────────────────────────────────────────
 
-export function buildBriefStats(
-  properties: ExtractedProperty[],
-): BriefStats {
+export function buildBriefStats(properties: ExtractedProperty[]): BriefStats {
   return {
     bathroomCount: findNumber(properties, ["bathroom_count", "bathrooms"]),
     bedroomCount: findNumber(properties, ["bedroom_count", "bedrooms"]),

@@ -4,7 +4,10 @@ import { useState } from "react";
 
 import { FILTERS } from "./documentsCatalog";
 import { DocumentCard } from "./DocumentCard";
-import { DocumentPreviewModal, type PreviewState } from "./DocumentPreviewModal";
+import {
+  DocumentPreviewModal,
+  type PreviewState,
+} from "./DocumentPreviewModal";
 import { DocumentRunSummary } from "./DocumentRunSummary";
 import { useDocumentsQuery } from "./useDocumentsQuery";
 

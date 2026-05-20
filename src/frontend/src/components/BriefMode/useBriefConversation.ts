@@ -37,9 +37,7 @@ interface LatestSpec {
   specId: string | null;
 }
 
-function parseApiResponse(
-  response: BriefTurnResponse,
-): {
+function parseApiResponse(response: BriefTurnResponse): {
   citations: import("./types").BriefCitation[];
   corrections: import("./types").CorrectionProposal[];
   followUpQuestions: string[];
@@ -216,9 +214,7 @@ export function useBriefConversation(
     stats.bedroomCount > 0 &&
     stats.bathroomCount > 0 &&
     stats.landAreaSqw > 0;
-  const canvasHref = projectId
-    ? `/projects/${projectId}/canvas`
-    : "/canvas";
+  const canvasHref = projectId ? `/projects/${projectId}/canvas` : "/canvas";
 
   const handleSubmit = useCallback(() => {
     const trimmed = inputValue.trim();

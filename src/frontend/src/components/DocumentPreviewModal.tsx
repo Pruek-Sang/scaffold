@@ -2,7 +2,10 @@ import { Download, Loader2 } from "lucide-react";
 import type { FC } from "react";
 import { useEffect } from "react";
 
-import { downloadExportFile, type ExportDownload } from "../services/scaffoldApi";
+import {
+  downloadExportFile,
+  type ExportDownload,
+} from "../services/scaffoldApi";
 import { downloadBlob, type DocumentViewModel } from "./documentsCatalog";
 
 export interface PreviewState {
@@ -188,5 +191,3 @@ async function readXlsxPreview(blob: Blob): Promise<string[][]> {
     return [];
   }
 }
-
-

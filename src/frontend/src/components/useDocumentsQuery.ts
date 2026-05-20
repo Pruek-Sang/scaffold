@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
-
 import {
   downloadProjectPackage,
   fetchDesignRunExports,
@@ -9,10 +8,7 @@ import {
   generateAllDesignRunExports,
   generateDesignRunExport,
 } from "../services/scaffoldApi";
-import {
-  buildDocuments,
-  downloadBlob,
-} from "./documentsCatalog";
+import { buildDocuments, downloadBlob } from "./documentsCatalog";
 
 export function useDocumentsQuery(projectId: string) {
   const queryClient = useQueryClient();

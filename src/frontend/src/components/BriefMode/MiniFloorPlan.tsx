@@ -6,10 +6,7 @@ interface MiniFloorPlanProps {
   stats: BriefStats;
 }
 
-export const MiniFloorPlan: FC<MiniFloorPlanProps> = ({
-  isPending,
-  stats,
-}) => {
+export const MiniFloorPlan: FC<MiniFloorPlanProps> = ({ isPending, stats }) => {
   const floorCount = Math.max(
     1,
     Math.min(3, Math.round(stats.floorCount || 1)),

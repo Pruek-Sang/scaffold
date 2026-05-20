@@ -1,6 +1,9 @@
 import { FileText, FileType, Table2, type LucideIcon } from "lucide-react";
 
-import type { ExportRead, ProjectScheduleResponse } from "../services/scaffoldApi";
+import type {
+  ExportRead,
+  ProjectScheduleResponse,
+} from "../services/scaffoldApi";
 
 export type DocumentStatus = "live" | "missing" | "preliminary" | "generating";
 
@@ -23,7 +26,8 @@ export const DOCUMENTS: DocumentDefinition[] = [
     audience: "owner",
     category: "Owner Pack",
     code: "OWNER-SUMMARY",
-    description: "Owner-facing concept summary generated from the latest brief/spec.",
+    description:
+      "Owner-facing concept summary generated from the latest brief/spec.",
     format: "PDF",
     title: "Owner Summary",
   },
@@ -63,7 +67,8 @@ export const DOCUMENTS: DocumentDefinition[] = [
     audience: "contractor",
     category: "Sanitary",
     code: "PIPE-LAYOUT",
-    description: "Fixture points, pipe runs, wet-area routing, and shaft assumptions.",
+    description:
+      "Fixture points, pipe runs, wet-area routing, and shaft assumptions.",
     format: "DXF",
     title: "Sanitary Pipe Layout",
   },
@@ -112,7 +117,9 @@ export const FILTERS = [
   "Automation",
 ];
 
-export function iconForFormat(format: DocumentDefinition["format"]): LucideIcon {
+export function iconForFormat(
+  format: DocumentDefinition["format"],
+): LucideIcon {
   if (format === "XLSX") {
     return Table2;
   }

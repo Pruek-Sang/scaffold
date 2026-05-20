@@ -1,7 +1,11 @@
 import { Loader2 } from "lucide-react";
 import type { FC } from "react";
 
-import { iconForFormat, statusTone, type DocumentViewModel } from "./documentsCatalog";
+import {
+  iconForFormat,
+  statusTone,
+  type DocumentViewModel,
+} from "./documentsCatalog";
 
 interface DocumentCardProps {
   document: DocumentViewModel;
