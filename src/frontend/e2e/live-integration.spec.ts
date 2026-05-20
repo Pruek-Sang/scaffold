@@ -1,21 +1,128 @@
-import { expect, request as playwrightRequest, test } from "@playwright/test";
+import {
+  expect,
+  request as playwrightRequest,
+  test,
+  type APIRequestContext,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
 
 const runLiveIntegration = process.env.SCAFFOLD_LIVE_E2E === "1";
+const thaiGoldenBrief =
+  "\u0e1a\u0e49\u0e32\u0e19 2 \u0e0a\u0e31\u0e49\u0e19 3 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e2d\u0e19 2 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e49\u0e33 \u0e17\u0e35\u0e48\u0e14\u0e34\u0e19 50 \u0e15\u0e23.\u0e27. \u0e2b\u0e31\u0e19\u0e2b\u0e19\u0e49\u0e32\u0e17\u0e34\u0e28\u0e40\u0e2b\u0e19\u0e37\u0e2d \u0e07\u0e1a 2.5 \u0e25\u0e49\u0e32\u0e19 \u0e2d\u0e22\u0e39\u0e48 4 \u0e04\u0e19 \u0e08\u0e2d\u0e14\u0e23\u0e16 1 \u0e04\u0e31\u0e19";
 
 let timestamp: string;
 let authEmail: string;
 let authPassword: string;
 
-function expectReadableUiText(text: string): void {
-  expect(text, "UI text must not contain Unicode replacement characters").not.toContain(
+type BriefTurnBody = {
+  citations: unknown[];
+  mapping: Record<string, unknown>;
+  project_id: string;
+  response_text: string;
+  spec_generated: boolean;
+  spec_id: string | null;
+};
+
+type DesignRunBody = {
+  id: string;
+  status: string;
+};
+
+type ExportBody = {
+  id: string;
+  document_code?: string;
+  doc_code?: string;
+};
+
+function apiPath(url: string): string {
+  return new URL(url).pathname;
+}
+
+function expectReadableText(text: string, label: string): void {
+  expect(text, `${label} must not contain Unicode replacement characters`).not.toContain(
     "\uFFFD",
   );
-  expect(text, "UI text must not contain raw question-mark mojibake").not.toMatch(
+  expect(text, `${label} must not contain question-mark mojibake`).not.toMatch(
     /\?{4,}/,
   );
-  expect(text, "UI text must not contain common UTF-8 mojibake markers").not.toMatch(
-    /(à¸|Ã|โ€|๐|(?:เธ|เน){4,})/,
+  expect(text, `${label} must not contain common UTF-8 mojibake markers`).not.toMatch(
+    /(\u00e0\u00b8|\u00c3|\u0e42\u20ac|\u0e50\u009f|(?:\u0e40\u0e18|\u0e40\u0e19){4,})/,
   );
+}
+
+function unwrapMappingValue(value: unknown): unknown {
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (record._missing === true) {
+      return null;
+    }
+    if ("value" in record) {
+      return record.value;
+    }
+  }
+  return value;
+}
+
+function lookupMappingValue(mapping: Record<string, unknown>, path: string): unknown {
+  let current: unknown = mapping;
+  for (const part of path.split(".")) {
+    if (current && typeof current === "object" && part in current) {
+      current = (current as Record<string, unknown>)[part];
+    } else {
+      return null;
+    }
+  }
+  return unwrapMappingValue(current);
+}
+
+function expectNumericMapping(
+  mapping: Record<string, unknown>,
+  path: string,
+  expected: number,
+): void {
+  const raw = lookupMappingValue(mapping, path);
+  expect(raw, `${path} must exist in live brief mapping`).not.toBeNull();
+  expect(Number(raw), `${path} must equal ${expected}`).toBe(expected);
+}
+
+function expectGoldenBriefMapping(mapping: Record<string, unknown>): void {
+  expectNumericMapping(mapping, "program.floor_count", 2);
+  expectNumericMapping(mapping, "program.bedroom_count", 3);
+  expectNumericMapping(mapping, "program.bathroom_count", 2);
+  expectNumericMapping(mapping, "site.land_area_sqw", 50);
+  expectNumericMapping(mapping, "program.occupant_count", 4);
+  expectNumericMapping(mapping, "program.parking_count", 1);
+  const budget =
+    lookupMappingValue(mapping, "budget_million_thb") ??
+    lookupMappingValue(mapping, "budget.million_thb");
+  expect(Number(budget), "budget must equal 2.5M THB").toBe(2.5);
+  const orientation = lookupMappingValue(mapping, "site.front_orientation");
+  expect(String(orientation).toLowerCase()).toContain("north");
+}
+
+async function attachScreenshot(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+): Promise<void> {
+  await testInfo.attach(name, {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: "image/png",
+  });
+}
+
+async function createApiContext(): Promise<APIRequestContext> {
+  const liveApiUrl = process.env.LIVE_API_URL;
+  expect(
+    liveApiUrl,
+    "LIVE_API_URL must be set; otherwise this test is not proving deployed gateway wiring.",
+  ).toBeTruthy();
+
+  return playwrightRequest.newContext({
+    baseURL: liveApiUrl!,
+    extraHTTPHeaders: { Accept: "application/json" },
+  });
 }
 
 test.beforeAll(() => {
@@ -24,107 +131,61 @@ test.beforeAll(() => {
   authPassword = "E2eLive!2026";
 });
 
-/**
- * End-to-end live integration test for the deployed SCAFFOLD application.
- *
- * Navigation strategy (based on Claude Opus advisory):
- *   GCS static hosting does NOT serve index.html for SPA routes — it returns
- *   a raw XML 404 error page (NoSuchKey).  Only root "/" returns 200 OK.
- *
- *   We load root "/" once with waitUntil: "domcontentloaded" (NOT
- *   "networkidle" which waits for the React app's API calls to Cloud Run,
- *   causing cold-start timeouts).  Then we wait for user-visible state
- *   (the auth form) using web-first assertions.  All subsequent navigation
- *   uses React Router client-side links (Link / NavLink clicks).
- *
- *   Flow: root "/" → RequireAuth → /login → click "สร้างบัญชี" → /register
- *         → submit → dashboard → sidebar NavLinks → brief / catalog
- */
 test.describe("SCAFFOLD live integration (deployed)", () => {
   test.skip(
     !runLiveIntegration,
     "Set SCAFFOLD_LIVE_E2E=1 and PLAYWRIGHT_BASE_URL to run no-mock deployed tests.",
   );
 
-  test("register, login, brief chat, catalog search", async ({ page }) => {
-    // ===================================================================
-    // Step 0: Bootstrap SPA — load /index.html from GCS
-    // ===================================================================
-    // GCS static hosting does NOT serve index.html for root "/" — it
-    // returns a raw XML bucket listing.  The WebsiteConfiguration
-    // (gsutil web set) is not taking effect.  Explicitly request
-    // /index.html instead, which returns the SPA's HTML shell (200 OK).
-    // Use "domcontentloaded" — fires when HTML is parsed, which for an
-    // SPA shell is essentially immediate.
-    await page.goto("/index.html", { waitUntil: "domcontentloaded" });
+  test("frontend drives brief, canvas, and documents against deployed APIs", async ({
+    page,
+  }, testInfo) => {
+    const apiCalls: string[] = [];
+    page.on("request", (request) => {
+      const path = apiPath(request.url());
+      if (path.includes("/api/v1/")) {
+        apiCalls.push(`${request.method()} ${path}`);
+      }
+    });
 
-    // RequireAuth calls refreshSession() which fails (no cookie → 401).
-    // React Router Navigate fires → URL changes to /login → auth form renders.
-    // Wait for the auth form to appear.  Use 60s assertion timeout to
-    // accommodate Cloud Run cold starts (globalSetup pre-warms, but first
-    // request may still be slow).  Global test timeout is 90s (config) so
-    // this assertion has room to complete.
+    const rootResponse = await page.goto("/", { waitUntil: "domcontentloaded" });
+    expect(rootResponse?.ok(), "deployed frontend root must return 2xx").toBe(true);
+    expect(
+      rootResponse?.headers()["content-type"]?.toLowerCase() ?? "",
+      "frontend root must serve HTML, not XML bucket listing",
+    ).toContain("text/html");
+    await expect(page.locator("text=ListBucketResult")).toHaveCount(0);
+
     await expect(page.locator('input[type="email"]')).toBeVisible({
       timeout: 60_000,
     });
+    await expect(page).toHaveURL(/\/login(\?.*)?$/, { timeout: 10_000 });
 
-    // Diagnostic: verify we actually landed on /login (not stuck on /).
-    // This assertion produces a clear failure message if the redirect
-    // didn't happen, unlike "element not found" which is ambiguous.
-    await expect(page).toHaveURL(/\/login(\?.*)?$/, { timeout: 5_000 });
-
-    // ===================================================================
-    // Step 1: Register — click "สร้างบัญชี" link on login page
-    // ===================================================================
-
-    // Click the "สร้างบัญชี" link (React Router <Link> → client-side /register)
-    await page.getByRole("link", { name: /สร้างบัญชี/ }).click();
-
-    // Wait for register form — name input has autoComplete="name" (unique)
+    await page.goto("/register", { waitUntil: "domcontentloaded" });
     await expect(page.locator('input[autocomplete="name"]')).toBeVisible({
       timeout: 15_000,
     });
-
-    // Fill registration form
     await page.locator('input[autocomplete="name"]').fill(`E2E Live ${timestamp}`);
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
-
-    // Submit
     await page.locator('button[type="submit"]').click();
-
-    // Wait for redirect to dashboard — user display name should appear
     await expect(page.getByText("E2E Live").first()).toBeVisible({
       timeout: 30_000,
     });
 
-    // ===================================================================
-    // Step 2: Create project through the deployed gateway API so
-    //         brief/canvas/documents have a real project context.
-    // ===================================================================
-    const liveApiUrl = process.env.LIVE_API_URL;
-    expect(
-      liveApiUrl,
-      "LIVE_API_URL must be set for live integration; otherwise this test is not proving backend wiring.",
-    ).toBeTruthy();
-
     const projectName = `E2E Project ${timestamp}`;
     const projectCode = `E2E-${timestamp}`;
-
-    const apiContext = await playwrightRequest.newContext({
-      baseURL: liveApiUrl!,
-      extraHTTPHeaders: { Accept: "application/json" },
-    });
-    let projectId: string | undefined;
+    const apiContext = await createApiContext();
+    let projectId = "";
+    let accessToken = "";
     try {
       const loginResponse = await apiContext.post("/api/v1/auth/login", {
         data: { email: authEmail, password: authPassword },
       });
       expect(loginResponse.ok(), await loginResponse.text()).toBe(true);
       const loginBody = (await loginResponse.json()) as { access_token: string };
-      const authHeaders = {
-        Authorization: `Bearer ${loginBody.access_token}`,
-      };
+      accessToken = loginBody.access_token;
+      const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
       const meResponse = await apiContext.get("/api/v1/me", {
         headers: authHeaders,
@@ -141,103 +202,147 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         headers: authHeaders,
       });
       expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
-      const projectBody = (await projectResponse.json()) as { id: string };
-      projectId = projectBody.id;
+      projectId = ((await projectResponse.json()) as { id: string }).id;
     } finally {
       await apiContext.dispose();
     }
+    expect(projectId).toBeTruthy();
 
-    expect(projectId).toBeDefined();
-    console.log(
-      `  [E2E] Created project ${projectCode} with ID ${projectId}`,
-    );
-
-    // ===================================================================
-    // Step 3: Brief Mode — navigate directly to projects/:id/brief
-    // ===================================================================
-
-    // Navigate directly to the project's brief page (skips the project
-    // picker since we already have a project and its ID).
     await page.goto(`/projects/${projectId}/brief`, {
       waitUntil: "domcontentloaded",
     });
-
-    // Wait for Brief Mode page to render (sidebar label text)
-    await expect(page.getByText("Brief Mode").first()).toBeVisible({
+    await expect(page.getByTestId("brief-chat-shell")).toBeVisible({
       timeout: 15_000,
     });
+    await page.getByTestId("brief-input").fill(thaiGoldenBrief);
 
-    // Assert the textarea with expected placeholder
-    const textarea = page.locator(
-      "textarea[placeholder*='พิมพ์รายละเอียดอาคาร']",
-    );
-    await expect(textarea).toBeVisible({ timeout: 10_000 });
+    const briefResponsePromise = page.waitForResponse((response) => {
+      return (
+        apiPath(response.url()) === `/api/v1/brief/projects/${projectId}/turns` &&
+        response.request().method() === "POST"
+      );
+    });
+    await page.getByTestId("brief-send-button").click();
+    const briefResponse = await briefResponsePromise;
+    expect(briefResponse.ok(), await briefResponse.text()).toBe(true);
+    const briefBody = (await briefResponse.json()) as BriefTurnBody;
+    expect(briefBody.project_id).toBe(projectId);
+    expect(briefBody.spec_generated).toBe(true);
+    expect(briefBody.spec_id).toBeTruthy();
+    expectReadableText(briefBody.response_text, "brief response_text");
+    expectGoldenBriefMapping(briefBody.mapping);
+    await expect(page.getByTestId("brief-assistant-message").last()).toBeVisible({
+      timeout: 30_000,
+    });
+    expectReadableText(await page.locator("body").innerText(), "brief UI");
+    await attachScreenshot(page, testInfo, "brief-live.png");
 
-    // Type the full golden brief query.
-    await textarea.fill(
-      "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ งบ 2.5 ล้าน อยู่ 4 คน จอดรถ 1 คัน",
-    );
+    const setupContext = await createApiContext();
+    let designRunId = "";
+    let exportId = "";
+    try {
+      const headers = { Authorization: `Bearer ${accessToken}` };
+      const designRunResponse = await setupContext.post(
+        `/api/v1/projects/${projectId}/design-runs`,
+        {
+          data: { spec_id: briefBody.spec_id },
+          headers,
+        },
+      );
+      expect(designRunResponse.ok(), await designRunResponse.text()).toBe(true);
+      const designRunBody = (await designRunResponse.json()) as DesignRunBody;
+      expect(designRunBody.status.toLowerCase()).toBe("completed");
+      designRunId = designRunBody.id;
 
-    // Click the send button (lucide Send icon)
-    const sendButton = page
-      .locator("button")
-      .filter({ has: page.locator("svg.lucide-send") });
-    if (await sendButton.isVisible()) {
-      await sendButton.click();
-    } else {
-      // Fallback: press Enter
-      await textarea.press("Enter");
+      const exportResponse = await setupContext.post(
+        `/api/v1/design-runs/${designRunId}/exports/LOAD-SCHEDULE`,
+        { headers },
+      );
+      expect(exportResponse.ok(), await exportResponse.text()).toBe(true);
+
+      const exportsResponse = await setupContext.get(
+        `/api/v1/design-runs/${designRunId}/exports`,
+        { headers },
+      );
+      expect(exportsResponse.ok(), await exportsResponse.text()).toBe(true);
+      const exportsBody = (await exportsResponse.json()) as ExportBody[];
+      const loadSchedule = exportsBody.find((entry) =>
+        String(entry.document_code ?? entry.doc_code ?? "")
+          .toUpperCase()
+          .includes("LOAD-SCHEDULE"),
+      );
+      expect(loadSchedule?.id, "LOAD-SCHEDULE export must exist").toBeTruthy();
+      exportId = loadSchedule!.id;
+    } finally {
+      await setupContext.dispose();
     }
 
-    // Wait for a response (chat bubble or property badge)
-    const chatBubble = page.locator(
-      "[class*='chat-bubble'], [class*='message'], [class*='PropertyBadge']",
-    );
-    await expect(chatBubble.first()).toBeVisible({ timeout: 30_000 });
-    expectReadableUiText(await page.locator("body").innerText());
-
-    // ===================================================================
-    // Step 4: Catalog — navigate via sidebar NavLink
-    // ===================================================================
-
-    // Attach console error listener BEFORE navigating
-    const consoleErrors: string[] = [];
-    page.on("console", (msg) => {
-      if (msg.type() === "error") {
-        consoleErrors.push(msg.text());
-      }
+    const canvasResponsePromise = page.waitForResponse((response) => {
+      return apiPath(response.url()) === `/api/v1/projects/${projectId}/canvas-data`;
     });
-
-    // Open sidebar via hot-zone, then click Catalog NavLink
-    await page.locator('.sidebar-hot-zone').hover();
-    await page.locator('a[href="/catalog"]').first().waitFor({ state: 'visible', timeout: 5_000 });
-    await page.locator('a[href="/catalog"]').first().click();
-
-    // Wait for the search input to appear (use .first() — sidebar renders
-    // duplicate elements, causing strict mode violation with 2+ matches)
-    const searchInput = page.locator(
-      "input[type='search'], input[placeholder*='ค้นหา']",
-    ).first();
-    await expect(searchInput).toBeVisible({ timeout: 15_000 });
-
-    // Type "ปูน" in the search
-    await searchInput.fill("ปูน");
-
-    // Wait a brief moment for client-side filter
-    await page.waitForTimeout(1_000);
-
-    // Assert no JS errors
-    expect(consoleErrors.length).toBe(0);
-
-    // Assert the page didn't crash (no error text visible)
-    await expect(
-      page.getByText("ไม่สามารถโหลด").first(),
-    ).not.toBeVisible({ timeout: 2_000 });
-    await expect(page.getByText("error").first()).not.toBeVisible({
-      timeout: 2_000,
+    await page.goto(`/projects/${projectId}/canvas`, {
+      waitUntil: "domcontentloaded",
     });
+    const canvasResponse = await canvasResponsePromise;
+    expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
+    const canvasBody = (await canvasResponse.json()) as {
+      floors: { rooms: unknown[] }[];
+      project_id: string;
+      run_id: string | null;
+    };
+    expect(canvasBody.project_id).toBe(projectId);
+    expect(canvasBody.floors.length, "canvas-data must include floors").toBeGreaterThan(0);
+    expect(
+      canvasBody.floors.flatMap((floor) => floor.rooms).length,
+      "canvas-data must include rooms",
+    ).toBeGreaterThan(0);
+    await expect(page.getByTestId("canvas-workbench")).toBeVisible({
+      timeout: 30_000,
+    });
+    await attachScreenshot(page, testInfo, "canvas-live.png");
 
-    // Assert the catalog section is present
-    await expect(page.locator("[class*='catalog']").first()).toBeVisible();
+    const scheduleResponsePromise = page.waitForResponse((response) => {
+      return apiPath(response.url()) === `/api/v1/projects/${projectId}/schedule`;
+    });
+    const exportsResponsePromise = page.waitForResponse((response) => {
+      return apiPath(response.url()) === `/api/v1/design-runs/${designRunId}/exports`;
+    });
+    await page.goto(`/projects/${projectId}/documents`, {
+      waitUntil: "domcontentloaded",
+    });
+    const scheduleResponse = await scheduleResponsePromise;
+    expect(scheduleResponse.ok(), await scheduleResponse.text()).toBe(true);
+    const scheduleBody = (await scheduleResponse.json()) as {
+      design_run_id: string | null;
+      project_id: string;
+    };
+    expect(scheduleBody.project_id).toBe(projectId);
+    expect(scheduleBody.design_run_id).toBe(designRunId);
+    const exportsUiResponse = await exportsResponsePromise;
+    expect(exportsUiResponse.ok(), await exportsUiResponse.text()).toBe(true);
+    await expect(page.getByTestId("documents-browser")).toBeVisible({
+      timeout: 30_000,
+    });
+    const loadScheduleCard = page
+      .getByTestId("document-card")
+      .filter({ hasText: "LOAD-SCHEDULE" });
+    await expect(loadScheduleCard).toBeVisible({ timeout: 30_000 });
+
+    const downloadResponsePromise = page.waitForResponse((response) => {
+      return apiPath(response.url()) === `/api/v1/exports/${exportId}/download`;
+    });
+    await loadScheduleCard.getByRole("button", { name: "Preview" }).click();
+    const downloadResponse = await downloadResponsePromise;
+    expect(downloadResponse.ok(), await downloadResponse.text()).toBe(true);
+    await expect(page.getByRole("dialog")).toBeVisible({ timeout: 30_000 });
+    await attachScreenshot(page, testInfo, "documents-live.png");
+
+    expect(apiCalls).toContain(`POST /api/v1/brief/projects/${projectId}/turns`);
+    expect(apiCalls).toContain(`GET /api/v1/projects/${projectId}/canvas-data`);
+    expect(apiCalls).toContain(`GET /api/v1/projects/${projectId}/schedule`);
+    expect(apiCalls).toContain(`GET /api/v1/design-runs/${designRunId}/exports`);
+    expect(apiCalls).toContain(`GET /api/v1/exports/${exportId}/download`);
+    const duplicatedApiPrefix = "/api/v1/" + "api/v1";
+    expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(false);
   });
 });

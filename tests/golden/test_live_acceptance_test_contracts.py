@@ -38,6 +38,17 @@ def test_live_integration_spec_uses_gateway_api_without_browser_mocks() -> None:
     assert "process.env.LIVE_API_URL" in spec
     assert "SCAFFOLD_LIVE_E2E" in spec
     assert "playwrightRequest.newContext" in spec
+    assert 'page.goto("/", { waitUntil: "domcontentloaded" })' in spec
+    assert "frontend root must serve HTML, not XML bucket listing" in spec
+    assert "thaiGoldenBrief" in spec
+    assert "expectGoldenBriefMapping(briefBody.mapping)" in spec
+    assert "`/api/v1/projects/${projectId}/canvas-data`" in spec
+    assert "`/api/v1/projects/${projectId}/schedule`" in spec
+    assert "`/api/v1/design-runs/${designRunId}/exports`" in spec
+    assert "`/api/v1/exports/${exportId}/download`" in spec
+    assert "brief-live.png" in spec
+    assert "canvas-live.png" in spec
+    assert "documents-live.png" in spec
     assert "page.route(" not in spec
     assert "__reactFiber" not in spec
     assert "/api/v1/api/v1" not in spec
