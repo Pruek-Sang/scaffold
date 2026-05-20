@@ -1,0 +1,91 @@
+import { ArrowRight, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import type { FC } from "react";
+
+import type { ExtractedProperty } from "./types";
+import type { BriefStats } from "./briefMappingAdapter";
+import { LiveStatsPanel } from "./LiveStatsPanel";
+import { MiniFloorPlan } from "./MiniFloorPlan";
+import { PropertyPanel } from "./PropertyPanel";
+
+interface BriefPreviewPanelProps {
+  stats: BriefStats;
+  isPending: boolean;
+  properties: ExtractedProperty[];
+  latestUnresolvedLabels: string[];
+  latestSpec: { generated: boolean; specId: string | null };
+  isReadyForCanvas: boolean;
+  canvasHref: string;
+  onConfirmAll: () => void;
+  onFocusInput: () => void;
+}
+
+export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
+  stats,
+  isPending,
+  properties,
+  latestUnresolvedLabels,
+  latestSpec,
+  isReadyForCanvas,
+  canvasHref,
+  onConfirmAll,
+  onFocusInput,
+}) => {
+  return (
+    <aside className="brief-preview-column" aria-label="Live BIM preview">
+      <LiveStatsPanel
+        stats={stats}
+        latestSpec={latestSpec}
+        unresolvedCount={latestUnresolvedLabels.length}
+      />
+      <MiniFloorPlan stats={stats} isPending={isPending} />
+      <PropertyPanel
+        properties={properties}
+        unresolvedFields={latestUnresolvedLabels}
+        specGenerated={latestSpec.generated}
+        specId={latestSpec.specId}
+        isReady={latestSpec.generated}
+        onConfirmAll={onConfirmAll}
+      />
+      <div className="brief-action-card" aria-label="Brief next actions">
+        <a
+          className={
+            isReadyForCanvas
+              ? "brief-primary-link"
+              : "brief-primary-link disabled"
+          }
+          href={canvasHref}
+          aria-disabled={!isReadyForCanvas}
+          title={
+            isReadyForCanvas
+              ? "Open the current project canvas"
+              : "Finish floors, bedrooms, bathrooms, and land area before opening Canvas"
+          }
+          onClick={(event) => {
+            if (!isReadyForCanvas) {
+              event.preventDefault();
+            }
+          }}
+        >
+          Open Canvas
+          <ArrowRight aria-hidden="true" size={15} />
+        </a>
+        <button
+          type="button"
+          className="brief-secondary-action"
+          onClick={onFocusInput}
+        >
+          <SlidersHorizontal aria-hidden="true" size={15} />
+          Adjust parameters
+        </button>
+        <button
+          type="button"
+          className="brief-secondary-action"
+          disabled={!latestSpec.generated}
+        >
+          <ShieldCheck aria-hidden="true" size={15} />
+          Send to engineer
+        </button>
+      </div>
+    </aside>
+  );
+};
