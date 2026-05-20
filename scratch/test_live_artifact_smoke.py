@@ -287,7 +287,7 @@ def _assert_golden_brief_mapping(mapping: dict[str, Any]) -> None:
         "land_area_sqw",
     )
     _assert_number(
-        _lookup_mapping_value(mapping, "budget_million_thb", "budget.million_thb"),
+        _lookup_mapping_value(mapping, "program.budget_million_thb", "budget_million_thb", "budget.million_thb"),
         2.5,
         "budget_million_thb",
     )
