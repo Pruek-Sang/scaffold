@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     # === Cookie ===
     COOKIE_REFRESH_NAME: str = "refresh_token"
     COOKIE_PATH: str = "/api/v1/auth"
-    COOKIE_SAME_SITE: str = "lax"
+    COOKIE_SAME_SITE: str = "none"
     COOKIE_SECURE: bool = True
 
     # === Rate Limiting (slowapi in-memory — Redis upgrade deferred to TD-004) ===
