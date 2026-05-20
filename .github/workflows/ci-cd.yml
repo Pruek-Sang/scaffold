@@ -710,13 +710,22 @@ jobs:
         run: |
           URL="${{ steps.deploy-gateway.outputs.deploy_url }}"
           echo "Canary smoke test: ${URL}/health"
-          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "${URL}/health")
-          echo "HTTP ${HTTP_CODE}"
-          if [ "${HTTP_CODE}" != "200" ]; then
-            echo "::error::Canary smoke test failed — gateway /health returned HTTP ${HTTP_CODE}."
-            exit 1
-          fi
-          echo "Canary smoke test PASSED."
+          # Cloud Run cold start can take 15-30s; retry up to 3 times with 10s gaps
+          MAX_RETRIES=3
+          for i in $(seq 1 $MAX_RETRIES); do
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "${URL}/health")
+            echo "Attempt ${i}/${MAX_RETRIES}: HTTP ${HTTP_CODE}"
+            if [ "${HTTP_CODE}" = "200" ]; then
+              echo "Canary smoke test PASSED."
+              exit 0
+            fi
+            if [ "$i" -lt "$MAX_RETRIES" ]; then
+              echo "Retrying in 10s..."
+              sleep 10
+            fi
+          done
+          echo "::error::Canary smoke test failed — gateway /health returned HTTP ${HTTP_CODE} after ${MAX_RETRIES} attempts."
+          exit 1
 
       # =======================================================================
       # CANARY PHASE 3: Promote to 100% traffic
@@ -761,22 +770,42 @@ jobs:
         run: |
           URL="${{ steps.deploy-gateway.outputs.deploy_url }}"
           echo "Performing health check against ${URL}/health..."
-          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "${URL}/health")
-          echo "HTTP ${HTTP_CODE}"
-          if [ "${HTTP_CODE}" != "200" ]; then
-            echo "::error::Gateway health check failed — expected HTTP 200, got ${HTTP_CODE}."
-            exit 1
-          fi
-          echo "Gateway health check PASSED."
+          # Retry up to 3 times for Cloud Run cold start
+          MAX_RETRIES=3
+          for i in $(seq 1 $MAX_RETRIES); do
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "${URL}/health")
+            echo "Attempt ${i}/${MAX_RETRIES}: HTTP ${HTTP_CODE}"
+            if [ "${HTTP_CODE}" = "200" ]; then
+              echo "Gateway health check PASSED."
+              exit 0
+            fi
+            if [ "$i" -lt "$MAX_RETRIES" ]; then
+              echo "Retrying in 10s..."
+              sleep 10
+            fi
+          done
+          echo "::error::Gateway health check failed — expected HTTP 200, got ${HTTP_CODE} after ${MAX_RETRIES} attempts."
+          exit 1
 
       - name: Health check frontend (strict HTML check)
         run: |
           URL="${{ steps.deploy-frontend.outputs.deploy_url }}"
           echo "Performing strict HTML health check against ${URL}..."
           
-          # Get both HTTP code and body
-          RESPONSE=$(curl -s -w "\n%{http_code}" --max-time 15 "${URL}")
-          HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+          # Get both HTTP code and body (retry for Cloud Run cold start)
+          MAX_RETRIES=3
+          for i in $(seq 1 $MAX_RETRIES); do
+            RESPONSE=$(curl -s -w "\n%{http_code}" --max-time 30 "${URL}")
+            HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+            echo "Attempt ${i}/${MAX_RETRIES}: HTTP ${HTTP_CODE}"
+            if [ "${HTTP_CODE}" = "200" ]; then
+              break
+            fi
+            if [ "$i" -lt "$MAX_RETRIES" ]; then
+              echo "Retrying in 10s..."
+              sleep 10
+            fi
+          done
           BODY=$(echo "$RESPONSE" | sed '$d')
           
           echo "HTTP ${HTTP_CODE}"
