@@ -78,7 +78,7 @@ async def _ensure_exports_in_db(
 
     missing = required_codes - export_codes
     if missing:
-        pytest.skip(
+        pytest.fail(
             f"Required export codes missing from DB: {missing}. "
             f"Present: {export_codes}. "
             f"The generate_all background task may not have completed."
@@ -163,8 +163,8 @@ class TestOwnerPackage:
             headers=auth_headers_with_role,
         )
         if resp.status_code == 409:
-            pytest.skip(
-                f"Owner package not ready yet: {resp.text[:300]}"
+            pytest.fail(
+                f"Owner package not ready yet (409): {resp.text[:300]}"
             )
         assert resp.status_code == 200, (
             f"Owner package download failed: {resp.status_code}: {resp.text[:300]}"
@@ -223,7 +223,7 @@ class TestOwnerPackage:
             headers=auth_headers_with_role,
         )
         if resp.status_code != 200:
-            pytest.skip(f"Owner package not available: {resp.status_code}")
+            pytest.fail(f"Owner package not available: {resp.status_code}: {resp.text[:200]}")
 
         with ZipFile(BytesIO(resp.content)) as zf:
             all_text = " ".join(zf.namelist()).lower()
@@ -272,7 +272,7 @@ class TestOwnerPackage:
             headers=auth_headers_with_role,
         )
         if resp.status_code != 200:
-            pytest.skip(f"Owner package not available: {resp.status_code}")
+            pytest.fail(f"Owner package not available: {resp.status_code}: {resp.text[:200]}")
 
         with ZipFile(BytesIO(resp.content)) as zf:
             for name in zf.namelist():
@@ -363,8 +363,8 @@ class TestEngineerPackage:
             headers=eng_headers,
         )
         if resp.status_code == 409:
-            pytest.skip(
-                f"Engineer package not ready: {resp.text[:300]}"
+            pytest.fail(
+                f"Engineer package not ready (409): {resp.text[:300]}"
             )
         assert resp.status_code == 200, (
             f"Engineer package download failed: {resp.status_code}: {resp.text[:300]}"

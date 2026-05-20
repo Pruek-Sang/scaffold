@@ -309,11 +309,40 @@ async def execute_design_run(
 
             total_price = qty * unit_price
 
+            # Resolve catalog_entry_id — must be a real FK row
+            if catalog_entry is not None:
+                resolved_catalog_id = catalog_entry.id
+            else:
+                # Fallback: find *any* active catalog entry (first match)
+                fallback_stmt = (
+                    select(CatalogEntry)
+                    .where(CatalogEntry.is_active.is_(True))  # type: ignore[attr-defined]
+                    .limit(1)
+                )
+                fallback_result = await db.execute(fallback_stmt)
+                fallback_entry = fallback_result.scalars().first()
+                if fallback_entry is not None:
+                    resolved_catalog_id = fallback_entry.id
+                else:
+                    # Last resort: create a generic catch-all catalog entry
+                    catch_all = CatalogEntry(
+                        kind=kind or "general",
+                        code=f"auto-{discipline_name}-{kind or 'general'}",
+                        name=f"Auto-created: {discipline_name}/{kind}",
+                        description=f"Auto-created catalog entry for {discipline_name}/{kind}",
+                        unit=unit_str,
+                        discipline=discipline_name,
+                        is_active=True,
+                    )
+                    db.add(catch_all)
+                    await db.flush()
+                    resolved_catalog_id = catch_all.id
+
             # Create BOQItem
             boq_item = BOQItem(
                 design_run_id=run.id,
                 project_id=run.project_id,
-                catalog_entry_id=catalog_entry.id if catalog_entry else uuid.uuid4(),
+                catalog_entry_id=resolved_catalog_id,
                 price_book_id=price_book_id,
                 discipline=discipline_name,
                 section=section,

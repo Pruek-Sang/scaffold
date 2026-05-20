@@ -197,32 +197,63 @@ async def standard_profile(test_engine: AsyncEngine) -> dict[str, Any]:
 
 
 @pytest_asyncio.fixture
-async def catalog_entry(test_engine: AsyncEngine) -> dict[str, Any]:
-    """Create a catalog entry so the design run BOQ pricing does not crash."""
+async def catalog_entries(test_engine: AsyncEngine) -> dict[str, Any]:
+    """Create catalog entries covering all disciplines and kinds used by BOQ.
+
+    The BOQ generator in design_runs.py creates items for:
+      - architecture / floor_finish
+      - electrical / cable
+      - boq / general  (fallback)
+      - civil / general, sanitary / general, etc.
+
+    We create one entry per (discipline, kind) pair so _find_catalog_entry
+    always finds a match and never falls through to the auto-create path.
+    """
     factory = _make_session_factory(test_engine)
-    entry_data: dict[str, Any] = {}
+    entry_ids: dict[str, uuid.UUID] = {}
+
+    required_combos = [
+        ("architecture", "floor_finish"),
+        ("architecture", "general"),
+        ("electrical", "cable"),
+        ("electrical", "general"),
+        ("boq", "general"),
+        ("civil", "general"),
+        ("sanitary", "general"),
+        ("structural", "general"),
+    ]
+
     async with factory() as session:
-        # Check for any active entry
-        stmt = select(CatalogEntry).limit(1)
-        result = await session.execute(stmt)
-        existing = result.scalars().first()
-        if existing:
-            entry_data = {"id": existing.id}
-        else:
-            entry = CatalogEntry(
-                kind="general",
-                code=f"sem-test-{uuid.uuid4().hex[:6]}",
-                name="Test Catalog Entry",
-                description="Test entry for semantic tests",
-                unit="ea",
-                discipline="architecture",
-                is_active=True,
+        for discipline, kind in required_combos:
+            # Check if one already exists
+            stmt = (
+                select(CatalogEntry)
+                .where(CatalogEntry.discipline == discipline)
+                .where(CatalogEntry.kind == kind)
+                .where(CatalogEntry.is_active.is_(True))  # type: ignore[attr-defined]
+                .limit(1)
             )
-            session.add(entry)
-            await session.flush()
-            await session.commit()
-            entry_data = {"id": entry.id}
-    yield entry_data
+            result = await session.execute(stmt)
+            existing = result.scalars().first()
+            if existing:
+                entry_ids[f"{discipline}/{kind}"] = existing.id
+            else:
+                entry = CatalogEntry(
+                    kind=kind,
+                    code=f"sem-{discipline}-{kind}",
+                    name=f"Test {discipline} {kind}",
+                    description=f"Test catalog entry for {discipline}/{kind}",
+                    unit="ea",
+                    discipline=discipline,
+                    is_active=True,
+                )
+                session.add(entry)
+                await session.flush()
+                entry_ids[f"{discipline}/{kind}"] = entry.id
+
+        await session.commit()
+
+    yield {"ids": entry_ids}
 
 
 @pytest_asyncio.fixture
@@ -232,6 +263,7 @@ async def design_run(
     test_spec: dict[str, Any],
     test_user: dict[str, Any],
     standard_profile: dict[str, Any],
+    catalog_entries: dict[str, Any],
 ) -> dict[str, Any]:
     """Materialize rooms, create + execute a design run.
 
