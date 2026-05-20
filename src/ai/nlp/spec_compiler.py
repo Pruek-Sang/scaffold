@@ -255,7 +255,8 @@ class SpecCompiler:
             user_val = user_values.get(field_key)
 
             if user_val is not None:
-                # User provided this field → create entry with source="user_input"
+                # User provided this field → create entry with source="user"
+                # (must match FieldSource enum: "user", not "user_input")
                 field_conf = confidence.get(field_key, confidence.get("overall", 0.9))
                 if isinstance(field_conf, str):
                     try:
@@ -264,7 +265,7 @@ class SpecCompiler:
                         field_conf = 0.9
                 entry: dict[str, Any] = {
                     "value": user_val,
-                    "source": "user_input",
+                    "source": "user",
                     "confidence": field_conf,
                 }
 

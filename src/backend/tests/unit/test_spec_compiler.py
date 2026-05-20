@@ -249,11 +249,11 @@ class TestSpecCompilerUserOverrides:
         # User value should win
         prog = spec.get("program", {})
         assert prog["floor_count"]["value"] == 3
-        assert prog["floor_count"]["source"] == "user_input"
+        assert prog["floor_count"]["source"] == "user"
 
         site = spec.get("site", {})
         assert site["land_area_sqw"]["value"] == 100
-        assert site["land_area_sqw"]["source"] == "user_input"
+        assert site["land_area_sqw"]["source"] == "user"
 
         # Non-overridden defaults should still be present
         arch = spec.get("architecture", {})
@@ -274,7 +274,7 @@ class TestSpecCompilerUserOverrides:
         # User provided floor_count
         prog = spec.get("program", {})
         assert prog["floor_count"]["value"] == 3
-        assert prog["floor_count"]["source"] == "user_input"
+        assert prog["floor_count"]["source"] == "user"
 
         # No user-overrides for architecture defaults
         arch = spec.get("architecture", {})
