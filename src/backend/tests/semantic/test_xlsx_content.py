@@ -108,8 +108,9 @@ class TestBOQArchXLSX:
             data_sheet = wb[wb.sheetnames[0]]
 
         # Check for key expected columns/headers
+        # Generator places header info in rows 1-7, column headers at row 8-10
         header_row_text = ""
-        for row in data_sheet.iter_rows(min_row=1, max_row=3, values_only=True):
+        for row in data_sheet.iter_rows(min_row=1, max_row=10, values_only=True):
             row_text = " ".join(str(c or "") for c in row).lower()
             header_row_text += row_text + " "
 
