@@ -1017,7 +1017,7 @@ jobs:
         working-directory: src/frontend
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
 
       - name: Live E2E test against deployed frontend
         working-directory: src/frontend
