@@ -87,14 +87,109 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     });
 
     // ===================================================================
-    // Step 2: Brief Mode — navigate via sidebar NavLink
+    // Step 2: Create project via API so brief/canvas/documents
+    //         have a project context.
+    // ===================================================================
+    // The auth token is stored in Zustand (in-memory) not localStorage.
+    // We extract it from the Zustand store via page.evaluate by
+    // accessing the React fiber internals on the root element.
+    const projectName = `E2E Project ${timestamp}`;
+    const projectCode = `E2E-${timestamp}`;
+    const apiBase = new URL(page.url()).origin;
+
+    const createResult: { projectId?: string; error?: string } =
+      await page.evaluate(
+        async ({ apiBase, projectName, projectCode }) => {
+          // The Zustand store's getState() is accessible by importing
+          // the store module. In the bundled app, the store instance
+          // is captured via the React fiber tree on the root element.
+          // Walk up from the app root to find a key whose value has
+          // getState() with accessToken.
+          const rootEl = document.getElementById("root");
+          if (!rootEl) {
+            return { error: "root element not found" };
+          }
+          const fiberKey = Object.keys(rootEl).find((k) =>
+            k.startsWith("__reactFiber$"),
+          );
+          if (!fiberKey) {
+            return { error: "react fiber not found on root" };
+          }
+          let fiber: Record<string, unknown> | null =
+            (rootEl as Record<string, unknown>)[fiberKey] as Record<
+              string,
+              unknown
+            > | null;
+          // Walk up to find the nearest store with accessToken
+          let accessToken: string | null = null;
+          let depth = 0;
+          while (fiber && depth < 100 && !accessToken) {
+            const memoizedState = fiber.memoizedState as
+              | Record<string, unknown>
+              | undefined;
+            if (memoizedState?.queue) {
+              const queue = memoizedState.queue as
+                | Record<string, unknown>
+                | undefined;
+              if (queue?.lastRenderedState) {
+                const state = queue.lastRenderedState as Record<
+                  string,
+                  unknown
+                >;
+                if (typeof state.accessToken === "string") {
+                  accessToken = state.accessToken;
+                }
+              }
+            }
+            fiber = fiber.return as Record<string, unknown> | null;
+            depth++;
+          }
+          if (!accessToken) {
+            return { error: "accessToken not found in fiber tree" };
+          }
+
+          try {
+            const resp = await fetch(`${apiBase}/api/v1/projects`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify({
+                name: projectName,
+                code: projectCode,
+              }),
+            });
+            if (!resp.ok) {
+              const text = await resp.text();
+              return { error: `API ${resp.status}: ${text.slice(0, 200)}` };
+            }
+            const data = (await resp.json()) as { id: string };
+            return { projectId: data.id };
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            return { error: msg };
+          }
+        },
+        { apiBase, projectName, projectCode },
+      );
+
+    // Assert project creation succeeded
+    expect(createResult.error).toBeUndefined();
+    expect(createResult.projectId).toBeDefined();
+    console.log(
+      `  [E2E] Created project ${projectCode} with ID ${createResult.projectId}`,
+    );
+
+    // ===================================================================
+    // Step 3: Brief Mode — navigate directly to projects/:id/brief
     // ===================================================================
 
-    // The sidebar auto-hides (isSidebarOpen starts false).  Hover the
-    // hot-zone to open it, then click the NavLink once it's visible.
-    await page.locator('.sidebar-hot-zone').hover();
-    await page.locator('a[href="/brief"]').first().waitFor({ state: 'visible', timeout: 5_000 });
-    await page.locator('a[href="/brief"]').first().click();
+    // Navigate directly to the project's brief page (skips the project
+    // picker since we already have a project and its ID).
+    await page.goto(`/projects/${createResult.projectId}/brief`, {
+      waitUntil: "domcontentloaded",
+    });
 
     // Wait for Brief Mode page to render (sidebar label text)
     await expect(page.getByText("Brief Mode").first()).toBeVisible({
@@ -128,7 +223,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await expect(chatBubble.first()).toBeVisible({ timeout: 30_000 });
 
     // ===================================================================
-    // Step 3: Catalog — navigate via sidebar NavLink
+    // Step 4: Catalog — navigate via sidebar NavLink
     // ===================================================================
 
     // Attach console error listener BEFORE navigating

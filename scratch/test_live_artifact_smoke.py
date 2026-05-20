@@ -19,6 +19,7 @@ Envs:  LIVE_API_URL (set in CD workflow post-deploy-smoke job)
 
 from __future__ import annotations
 
+import json as _json
 import os
 import uuid
 from typing import Any
@@ -40,7 +41,10 @@ TIMEOUT_BRIEF: int = 120  # Brief turn can be slow due to AI/RAG calls
 TIMEOUT_DESIGN_RUN: int = 300  # Design run executes synchronously but may take time
 TIMEOUT_DOWNLOAD: int = 30
 
-GOLDEN_BRIEF: str = "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ งบ 2.5 ล้าน ที่ดิน 50 ตร.ว."
+GOLDEN_BRIEF: str = (
+    "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. "
+    "หันหน้าทิศเหนือ งบ 2.5 ล้าน อยู่ 4 คน จอดรถ 1 คัน"
+)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -119,10 +123,16 @@ async def _submit_brief_turn(
             "content": GOLDEN_BRIEF,
         },
     }
+    # Explicit UTF-8 encoding to avoid httpx/Windows corrupting Thai text
+    body_bytes: bytes = _json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    utf8_headers: dict[str, str] = {
+        **headers,
+        "Content-Type": "application/json; charset=utf-8",
+    }
     resp = await client.post(
         f"/api/v1/brief/projects/{project_id}/turns",
-        json=payload,
-        headers=headers,
+        content=body_bytes,
+        headers=utf8_headers,
     )
     assert resp.status_code in (200, 201), (
         f"Brief turn failed: HTTP {resp.status_code} {resp.text[:500]}"
