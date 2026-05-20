@@ -130,7 +130,7 @@ async def execute_design_run(
 
     # ── 2. Mark running ──────────────────────────────────────────────────
     run.status = "running"
-    run.started_at = datetime.now(timezone.utc)
+    run.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await db.commit()
 
     try:
@@ -361,7 +361,7 @@ async def execute_design_run(
         }
 
         run.status = "completed"
-        run.finished_at = datetime.now(timezone.utc)
+        run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await db.commit()
         await db.refresh(run)
 
@@ -384,7 +384,7 @@ async def execute_design_run(
             "boq_grand_total_thb": 0.0,
             "warnings": [],
         }
-        run.finished_at = datetime.now(timezone.utc)
+        run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await db.commit()
         await db.refresh(run)
         raise
