@@ -94,6 +94,7 @@ function expectGoldenBriefMapping(mapping: Record<string, unknown>): void {
   expectNumericMapping(mapping, "program.occupant_count", 4);
   expectNumericMapping(mapping, "program.parking_count", 1);
   const budget =
+    lookupMappingValue(mapping, "program.budget_million_thb") ??
     lookupMappingValue(mapping, "budget_million_thb") ??
     lookupMappingValue(mapping, "budget.million_thb");
   expect(Number(budget), "budget must equal 2.5M THB").toBe(2.5);
