@@ -452,7 +452,6 @@ class TestAccessDenial:
     """Validate cross-audience and unauthorized access."""
 
     @pytest_asyncio.fixture
-    @pytest_asyncio.fixture
     async def owner_headers(
         self, test_engine: AsyncEngine, test_user: dict[str, Any]
     ) -> dict[str, str]:
