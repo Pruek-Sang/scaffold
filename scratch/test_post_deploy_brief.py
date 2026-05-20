@@ -107,6 +107,12 @@ async def test_brief_endpoint_returns_no_nulls() -> None:
             f"spec_generated must be a bool, got {type(spec_gen)}"
         )
 
+        response_text = body.get("response_text", "")
+        assert isinstance(response_text, str), (
+            f"response_text must be a string, got {type(response_text)}"
+        )
+        _assert_readable_response_text(response_text)
+
         # Assert correct basic fields
         assert body.get("project_id") == project_id
         assert body.get("mode") is not None
@@ -123,3 +129,12 @@ def _assert_no_none(mapping: dict[str, Any], path: str = "") -> None:
             _assert_no_none(v, cur)
         elif v is None:
             pytest.fail(f"Null found at {cur}")
+
+
+def _assert_readable_response_text(value: str) -> None:
+    """Catch obvious server-side mojibake without requiring Thai-only output."""
+    assert "\ufffd" not in value, "response_text contains Unicode replacement characters"
+    assert "????" not in value, "response_text contains question-mark mojibake"
+    assert "à¸" not in value and "Ã" not in value, (
+        f"response_text contains common UTF-8 mojibake markers: {value[:120]!r}"
+    )

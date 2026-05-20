@@ -22,6 +22,8 @@ from __future__ import annotations
 import json as _json
 import os
 import uuid
+import zipfile
+from io import BytesIO
 from typing import Any
 
 import httpx
@@ -225,6 +227,103 @@ async def _download_export(
     return resp
 
 
+def _unwrap_mapping_value(value: Any) -> Any:
+    """Return a scalar from either raw mapping values or Property-like dicts."""
+    if isinstance(value, dict):
+        if value.get("_missing") is True:
+            return None
+        if "value" in value:
+            return value["value"]
+    return value
+
+
+def _lookup_mapping_value(mapping: dict[str, Any], *paths: str) -> Any:
+    """Look up a value across accepted current/legacy mapping paths."""
+    for path in paths:
+        current: Any = mapping
+        found = True
+        for part in path.split("."):
+            if isinstance(current, dict) and part in current:
+                current = current[part]
+            else:
+                found = False
+                break
+        if found:
+            value = _unwrap_mapping_value(current)
+            if value is not None:
+                return value
+    return None
+
+
+def _assert_number(value: Any, expected: float, label: str) -> None:
+    assert value is not None, f"{label} missing from brief mapping"
+    try:
+        actual = float(value)
+    except (TypeError, ValueError) as exc:
+        raise AssertionError(f"{label} is not numeric: {value!r}") from exc
+    assert actual == expected, f"{label}={actual!r}, expected {expected!r}"
+
+
+def _assert_golden_brief_mapping(mapping: dict[str, Any]) -> None:
+    """Prove the live NLP output contains the fields needed for export lineage."""
+    _assert_number(
+        _lookup_mapping_value(mapping, "program.floor_count", "floor_count"),
+        2,
+        "floor_count",
+    )
+    _assert_number(
+        _lookup_mapping_value(mapping, "program.bedroom_count", "bedroom_count"),
+        3,
+        "bedroom_count",
+    )
+    _assert_number(
+        _lookup_mapping_value(mapping, "program.bathroom_count", "bathroom_count"),
+        2,
+        "bathroom_count",
+    )
+    _assert_number(
+        _lookup_mapping_value(mapping, "site.land_area_sqw", "land_area_sqw"),
+        50,
+        "land_area_sqw",
+    )
+    _assert_number(
+        _lookup_mapping_value(mapping, "budget_million_thb", "budget.million_thb"),
+        2.5,
+        "budget_million_thb",
+    )
+    _assert_number(
+        _lookup_mapping_value(mapping, "program.occupant_count", "occupant_count"),
+        4,
+        "occupant_count",
+    )
+    _assert_number(
+        _lookup_mapping_value(mapping, "program.parking_count", "parking_count"),
+        1,
+        "parking_count",
+    )
+    orientation = _lookup_mapping_value(
+        mapping, "site.front_orientation", "front_orientation"
+    )
+    assert orientation is not None, "front_orientation missing from brief mapping"
+    assert "north" in str(orientation).lower(), (
+        f"front_orientation={orientation!r}, expected north"
+    )
+
+
+def _assert_xlsx_package_opens(body: bytes) -> None:
+    """XLSX is a ZIP package; verify it is openable, not just PK-prefixed bytes."""
+    try:
+        with zipfile.ZipFile(BytesIO(body)) as workbook_zip:
+            names = set(workbook_zip.namelist())
+            assert "[Content_Types].xml" in names, "XLSX missing [Content_Types].xml"
+            assert "xl/workbook.xml" in names, "XLSX missing xl/workbook.xml"
+            assert any(name.startswith("xl/worksheets/") for name in names), (
+                "XLSX missing worksheet XML files"
+            )
+    except zipfile.BadZipFile as exc:
+        raise AssertionError("Downloaded XLSX is not an openable ZIP package") from exc
+
+
 # ── Tests ──────────────────────────────────────────────────────────────────────
 
 
@@ -269,6 +368,7 @@ async def test_artifact_pipeline_xlsx_export() -> None:
             f"Unstructured/empty response suggests brief pipeline failure. "
             f"Response keys: {list(brief_resp.keys())}"
         )
+        _assert_golden_brief_mapping(mapping)
         mode: str = brief_resp.get("mode", "")
         assert mode, (
             f"Brief turn response missing 'mode'. "
@@ -392,6 +492,7 @@ async def test_artifact_pipeline_xlsx_export() -> None:
         f"The file is not a valid XLSX (ZIP) archive. "
         f"Export ID: {export_id}"
     )
+    _assert_xlsx_package_opens(body)
 
     # Validate Content-Disposition — must have "attachment" and a .xlsx filename
     content_disposition: str = download_resp.headers.get("content-disposition", "")
@@ -421,4 +522,4 @@ async def test_artifact_pipeline_xlsx_export() -> None:
     )
     print(f"  [Artifact Smoke] Export {export_id}: "
           f"{len(body)} bytes downloaded, "
-          f"Content-Type={content_type}")
+          f"Content-Type={content_type_raw}")

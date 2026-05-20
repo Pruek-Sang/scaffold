@@ -1,10 +1,22 @@
-import { expect, test } from "@playwright/test";
+import { expect, request as playwrightRequest, test } from "@playwright/test";
 
 const runLiveIntegration = process.env.SCAFFOLD_LIVE_E2E === "1";
 
 let timestamp: string;
 let authEmail: string;
 let authPassword: string;
+
+function expectReadableUiText(text: string): void {
+  expect(text, "UI text must not contain Unicode replacement characters").not.toContain(
+    "\uFFFD",
+  );
+  expect(text, "UI text must not contain raw question-mark mojibake").not.toMatch(
+    /\?{4,}/,
+  );
+  expect(text, "UI text must not contain common UTF-8 mojibake markers").not.toMatch(
+    /(à¸|Ã|โ€|๐|(?:เธ|เน){4,})/,
+  );
+}
 
 test.beforeAll(() => {
   timestamp = Date.now().toString();
@@ -87,98 +99,57 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     });
 
     // ===================================================================
-    // Step 2: Create project via API so brief/canvas/documents
-    //         have a project context.
+    // Step 2: Create project through the deployed gateway API so
+    //         brief/canvas/documents have a real project context.
     // ===================================================================
-    // The auth token is stored in Zustand (in-memory) not localStorage.
-    // We extract it from the Zustand store via page.evaluate by
-    // accessing the React fiber internals on the root element.
+    const liveApiUrl = process.env.LIVE_API_URL;
+    expect(
+      liveApiUrl,
+      "LIVE_API_URL must be set for live integration; otherwise this test is not proving backend wiring.",
+    ).toBeTruthy();
+
     const projectName = `E2E Project ${timestamp}`;
     const projectCode = `E2E-${timestamp}`;
-    const apiBase = new URL(page.url()).origin;
 
-    const createResult: { projectId?: string; error?: string } =
-      await page.evaluate(
-        async ({ apiBase, projectName, projectCode }) => {
-          // The Zustand store's getState() is accessible by importing
-          // the store module. In the bundled app, the store instance
-          // is captured via the React fiber tree on the root element.
-          // Walk up from the app root to find a key whose value has
-          // getState() with accessToken.
-          const rootEl = document.getElementById("root");
-          if (!rootEl) {
-            return { error: "root element not found" };
-          }
-          const fiberKey = Object.keys(rootEl).find((k) =>
-            k.startsWith("__reactFiber$"),
-          );
-          if (!fiberKey) {
-            return { error: "react fiber not found on root" };
-          }
-          let fiber: Record<string, unknown> | null =
-            (rootEl as Record<string, unknown>)[fiberKey] as Record<
-              string,
-              unknown
-            > | null;
-          // Walk up to find the nearest store with accessToken
-          let accessToken: string | null = null;
-          let depth = 0;
-          while (fiber && depth < 100 && !accessToken) {
-            const memoizedState = fiber.memoizedState as
-              | Record<string, unknown>
-              | undefined;
-            if (memoizedState?.queue) {
-              const queue = memoizedState.queue as
-                | Record<string, unknown>
-                | undefined;
-              if (queue?.lastRenderedState) {
-                const state = queue.lastRenderedState as Record<
-                  string,
-                  unknown
-                >;
-                if (typeof state.accessToken === "string") {
-                  accessToken = state.accessToken;
-                }
-              }
-            }
-            fiber = fiber.return as Record<string, unknown> | null;
-            depth++;
-          }
-          if (!accessToken) {
-            return { error: "accessToken not found in fiber tree" };
-          }
+    const apiContext = await playwrightRequest.newContext({
+      baseURL: liveApiUrl!,
+      extraHTTPHeaders: { Accept: "application/json" },
+    });
+    let projectId: string | undefined;
+    try {
+      const loginResponse = await apiContext.post("/api/v1/auth/login", {
+        data: { email: authEmail, password: authPassword },
+      });
+      expect(loginResponse.ok(), await loginResponse.text()).toBe(true);
+      const loginBody = (await loginResponse.json()) as { access_token: string };
+      const authHeaders = {
+        Authorization: `Bearer ${loginBody.access_token}`,
+      };
 
-          try {
-            const resp = await fetch(`${apiBase}/api/v1/projects`, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${accessToken}`,
-              },
-              body: JSON.stringify({
-                name: projectName,
-                code: projectCode,
-              }),
-            });
-            if (!resp.ok) {
-              const text = await resp.text();
-              return { error: `API ${resp.status}: ${text.slice(0, 200)}` };
-            }
-            const data = (await resp.json()) as { id: string };
-            return { projectId: data.id };
-          } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : String(err);
-            return { error: msg };
-          }
+      const meResponse = await apiContext.get("/api/v1/me", {
+        headers: authHeaders,
+      });
+      expect(meResponse.ok(), await meResponse.text()).toBe(true);
+      const me = (await meResponse.json()) as { id: string };
+
+      const projectResponse = await apiContext.post("/api/v1/projects", {
+        data: {
+          code: projectCode,
+          name: projectName,
+          owner_id: me.id,
         },
-        { apiBase, projectName, projectCode },
-      );
+        headers: authHeaders,
+      });
+      expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
+      const projectBody = (await projectResponse.json()) as { id: string };
+      projectId = projectBody.id;
+    } finally {
+      await apiContext.dispose();
+    }
 
-    // Assert project creation succeeded
-    expect(createResult.error).toBeUndefined();
-    expect(createResult.projectId).toBeDefined();
+    expect(projectId).toBeDefined();
     console.log(
-      `  [E2E] Created project ${projectCode} with ID ${createResult.projectId}`,
+      `  [E2E] Created project ${projectCode} with ID ${projectId}`,
     );
 
     // ===================================================================
@@ -187,7 +158,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     // Navigate directly to the project's brief page (skips the project
     // picker since we already have a project and its ID).
-    await page.goto(`/projects/${createResult.projectId}/brief`, {
+    await page.goto(`/projects/${projectId}/brief`, {
       waitUntil: "domcontentloaded",
     });
 
@@ -202,8 +173,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     );
     await expect(textarea).toBeVisible({ timeout: 10_000 });
 
-    // Type a brief query
-    await textarea.fill("บ้าน 2 ชั้น 3 ห้องนอน");
+    // Type the full golden brief query.
+    await textarea.fill(
+      "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ งบ 2.5 ล้าน อยู่ 4 คน จอดรถ 1 คัน",
+    );
 
     // Click the send button (lucide Send icon)
     const sendButton = page
@@ -221,6 +194,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       "[class*='chat-bubble'], [class*='message'], [class*='PropertyBadge']",
     );
     await expect(chatBubble.first()).toBeVisible({ timeout: 30_000 });
+    expectReadableUiText(await page.locator("body").innerText());
 
     // ===================================================================
     // Step 4: Catalog — navigate via sidebar NavLink

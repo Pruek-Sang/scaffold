@@ -69,3 +69,7 @@ secrets.yml
 .pytest_cache/
 htmlcov/
 .tox/
+playwright-report/
+test-results/
+src/frontend/playwright-report/
+src/frontend/test-results/

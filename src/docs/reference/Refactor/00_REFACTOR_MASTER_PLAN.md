@@ -8,6 +8,12 @@
 **Audience:** Next AI agent (Codex / Claude Code / any) taking over refactor work
 **Status:** Ready for implementation
 
+**CURRENT PRE-PHASE-24 READ ANCHOR:** Before using this master plan after a
+compaction/context reset, read
+`2026-05-20_REFACTOR_READ_ORDER_AND_SOURCE_OF_TRUTH.md`. That file defines the
+required read order, Phase 22/23/Refactor/Phase 24 interpretation, and source
+hierarchy for this run.
+
 **MANDATORY CURRENT-CODE OVERLAY:** Before copying or implementing any code
 snippet from this refactor set, read
 `2026-05-19_REFACTOR_CODE_WIRING_CORRECTIONS.md`. That file maps the plan to

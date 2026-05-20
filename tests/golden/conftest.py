@@ -21,12 +21,18 @@ Reference: SCAFFOLD Artifact Golden Test Strategy v1.1
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 GOLDEN_ROOT: Path = Path(__file__).resolve().parent
+REPO_ROOT: Path = GOLDEN_ROOT.parents[1]
+BACKEND_ROOT: Path = REPO_ROOT / "src" / "backend"
+
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────

@@ -6,7 +6,9 @@ import {
   downloadProjectPackage,
   fetchDesignRunExports,
   fetchEngineerReview,
+  fetchCanvasData,
   fetchProjectSchedule,
+  submitBriefTurn,
   generateDesignRunExport,
   revokeSignOff,
   signOffDisciplines,
@@ -180,6 +182,70 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     const { init, url } = firstRequest(fetchMock);
 
     expect(url).toBe("/api/v1/design-runs/run-1/exports");
+    expect(url).not.toContain("/api/v1/api/v1");
+    expect(init.method).toBe("GET");
+  });
+
+  it("posts brief turns to the project-scoped endpoint with structured input", async () => {
+    const fetchMock = mockFetch(
+      jsonResponse({
+        assistant_message_id: "assistant-1",
+        citations: [],
+        confidence: {},
+        conversation_id: "conversation-1",
+        follow_up_questions: [],
+        mapping: {},
+        mapping_run_id: "mapping-1",
+        mode: "brief",
+        project_id: "project-1",
+        response_text: "Mapped brief.",
+        spec_generated: false,
+        spec_id: null,
+        unresolved: [],
+        user_message_id: "user-message-1",
+      }),
+    );
+
+    await submitBriefTurn("project-1", {
+      conversation_id: null,
+      input: {
+        content:
+          "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ",
+        type: "text",
+      },
+    });
+
+    const { init, url } = firstRequest(fetchMock);
+
+    expect(url).toBe("/api/v1/brief/projects/project-1/turns");
+    expect(url).not.toContain("/api/v1/api/v1");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      conversation_id: null,
+      input: {
+        content:
+          "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ",
+        type: "text",
+      },
+    });
+  });
+
+  it("fetches canvas data from the project-scoped canvas endpoint", async () => {
+    const fetchMock = mockFetch(
+      jsonResponse({
+        floors: [],
+        project_id: "project-1",
+        project_name: "House Test",
+        run_id: null,
+        spec_version: 1,
+      }),
+    );
+
+    await fetchCanvasData("project-1");
+
+    const { init, url } = firstRequest(fetchMock);
+
+    expect(url).toBe("/api/v1/projects/project-1/canvas-data");
     expect(url).not.toContain("/api/v1/api/v1");
     expect(init.method).toBe("GET");
   });

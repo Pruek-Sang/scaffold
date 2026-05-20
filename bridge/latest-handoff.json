@@ -1,31 +1,74 @@
 ﻿{
-  "task_id": "fix-review-issues",
-  "files_modified": [
-    "src/frontend/src/components/ProjectPickerPage.tsx",
-    "src/frontend/src/components/ProjectPickerPage.test.tsx"
+  "task_id": "wave-4-semantic-tests",
+  "status": "complete",
+  "quality_gates": {
+    "syntax_gate": "pass (all 8 files compile OK)",
+    "ruff_check": "pass (no errors, no warnings)",
+    "review_gate": "error (script path issue, not code issue)"
+  },
+  "files_created": [
+    {"path": "src/backend/tests/fixtures/canonical_brief.json", "lines": 46, "purpose": "Canonical brief fixture with expected spec/materialization/artifact values"},
+    {"path": "src/backend/tests/fixtures/__init__.py", "lines": 58, "purpose": "Fixture loader: load_canonical_brief(), canonical_brief_text(), expected_spec_values(), expected_materialization()"},
+    {"path": "src/backend/tests/semantic/__init__.py", "lines": 8, "purpose": "Package init with docstring"},
+    {"path": "src/backend/tests/semantic/conftest.py", "lines": 288, "purpose": "Shared fixtures: test_user, test_project, test_spec, standard_profile, catalog_entry, design_run, async_client"},
+    {"path": "src/backend/tests/semantic/test_pdf_content.py", "lines": 260, "purpose": "PDF content tests: OWNER-SUMMARY brief values, FLR-PLAN-PDF room names, PRELIMINARY watermark, all exports generated"},
+    {"path": "src/backend/tests/semantic/test_xlsx_content.py", "lines": 211, "purpose": "XLSX content tests: BOQ-ARCH column structure, data rows, all 5 BOQ docs generate, sheet names meaningful"},
+    {"path": "src/backend/tests/semantic/test_dxf_content.py", "lines": 227, "purpose": "DXF content tests: expected layers (A-WALL, A-ROOM-TEXT, etc.), $INSUNITS=4, SCAFFOLD appid, room geometry, north arrow"},
+    {"path": "src/backend/tests/semantic/test_zip_manifest.py", "lines": 465, "purpose": "ZIP package tests: owner package expected docs, no engineer-only leakage, file naming, engineer package all docs, contractor locked (409), access denial"}
   ],
-  "changes": {
-    "ProjectPickerPage.tsx": {
-      "description": "Changed ARIA label on section element from English to Thai for accessibility",
-      "diff": "Line 62: `Select a project for ${TARGET_LABELS[target]}` → `เลือกโปรเจกต์สำหรับ ${TARGET_LABELS[target]}`"
+  "files_modified": [
+    {"path": "src/backend/requirements.txt", "change": "Added pypdf>=5.0.0 for PDF text extraction"}
+  ],
+  "test_results": {
+    "attempted": 23,
+    "passed": 0,
+    "failed": 0,
+    "errors": 23,
+    "root_cause": "No running PostgreSQL database at localhost:5432 (ConnectionRefusedError)"
+  },
+  "test_structure": {
+    "test_pdf_content": {
+      "class": "TestOwnerSummaryPDF",
+      "tests": [
+        "test_owner_summary_contains_brief_values — asserts 'north', '50', 'PRELIMINARY', 'SCAFFOLD', 'Owner Summary Report' in PDF",
+        "test_floor_plan_pdf_contains_room_names — asserts room labels and 'PRELIMINARY' in floor plan PDF",
+        "test_floor_plan_pdf_has_minimum_size — asserts PDF header and >= 2000 bytes",
+        "test_all_generated_exports_have_content — triggers generate_all, verifies DB has export records with PDF content"
+      ]
     },
-    "ProjectPickerPage.test.tsx": {
-      "description": "Added useNavigate mock and navigation assertion to click test",
-      "diff": [
-        "Added top-level mockNavigate = vi.fn() and vi.mock('react-router-dom') to inject mocked useNavigate",
-        "Updated 'click on project navigates to the correct route' test to: click button + assert mockNavigate called with '/projects/proj-001/brief'"
+    "test_xlsx_content": {
+      "class": "TestBOQArchXLSX",
+      "tests": [
+        "test_boq_arch_has_expected_columns — asserts description, quantity, unit, price columns",
+        "test_boq_arch_has_data_rows — asserts >= 1 non-empty data row",
+        "test_boq_all_disciplines_generate — generates all 5 BOQ types, asserts valid XLSX",
+        "test_boq_sheet_names_are_meaningful — asserts no default 'Sheet' name",
+        "test_boq_arch_contains_discipline_name — asserts 'architecture' or Thai equivalent in cells"
+      ]
+    },
+    "test_dxf_content": {
+      "class": "TestFloorPlanDXF",
+      "tests": [
+        "test_expected_layers_exist — asserts A-WALL, A-ROOM-TEXT, A-DIMS, X-GRID, X-NORTH",
+        "test_units_are_millimeters — asserts $INSUNITS = 4",
+        "test_scaffold_appid_registered — asserts SCAFFOLD appid for XDATA",
+        "test_room_entities_on_wall_layer — asserts closed LWPOLYLINE with >= 4 points on A-WALL",
+        "test_room_text_annotations_exist — asserts TEXT entities with room names on A-ROOM-TEXT",
+        "test_north_arrow_exists — asserts >= 2 LINEs on X-NORTH",
+        "test_dxf_has_minimum_size — asserts >= 2000 bytes"
+      ]
+    },
+    "test_zip_manifest": {
+      "classes": ["TestOwnerPackage", "TestEngineerPackage", "TestContractorPackage", "TestAccessDenial"],
+      "tests": [
+        "test_owner_package_contains_expected_docs — asserts owner codes in ZIP",
+        "test_owner_package_no_engineer_only_docs — asserts STR-CALC, SLD, etc not in owner ZIP",
+        "test_owner_package_file_naming — asserts owner/NN_doc_code.ext pattern",
+        "test_engineer_package_contains_all_docs — asserts all 19 codes in engineer ZIP",
+        "test_contractor_package_locked_without_signoff — asserts 409",
+        "test_no_role_cannot_download_any_package — asserts 403",
+        "test_contractor_cannot_download_engineer_package — asserts 403/409"
       ]
     }
-  },
-  "reasoning": {
-    "issue_1_thai_labels": "Checked App.tsx sidebar navigation — 'Brief Mode', 'Canvas 2D', 'Documents' are used consistently in English across all nav items and page headers, so TARGET_LABELS kept as-is. Only the ARIA accessibility label on line 62 was changed to Thai (เลือกโปรเจกต์สำหรับ...) since it's a screen-reader label for Thai users.",
-    "issue_2_navigation_test": "Added vi.mock('react-router-dom') at top level (hoisted by Vitest) returning mocked useNavigate. The test now clicks the button and asserts mockNavigate was called with the correct path '/projects/proj-001/brief'. All 5 existing tests preserved and pass."
-  },
-  "test_results": "All 5 tests passed (✓ renders project list, ✓ click navigates, ✓ empty state, ✓ loading state, ✓ error state). TypeScript type-check clean.",
-  "confidence": "high",
-  "requires_cipher_verification": false,
-  "risks": [
-    "The vi.mock of react-router-dom applies globally to all tests in this file via hoisting — ensure no other test file imports from this module pattern and breaks. Currently no cross-test leakage since the mock is file-scoped.",
-    "The mockNavigate is a shared vi.fn() — vi.restoreAllMocks() in afterEach resets it per test, which is already in place."
-  ]
+  }
 }

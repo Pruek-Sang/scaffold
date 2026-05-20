@@ -6,6 +6,12 @@ warn_return_any = true
 warn_unused_configs = true
 warn_unused_ignores = false
 
+[tool.pytest.ini_options]
+markers = [
+    "golden_fast: quick golden/static acceptance tests",
+    "golden_full: full golden artifact validation tests",
+]
+
 # ============================================================================
 # Pre-existing type debt — baselined per GPT review recommendation
 # These modules have pre-existing mypy errors (forward refs, Cast(), etc.)
