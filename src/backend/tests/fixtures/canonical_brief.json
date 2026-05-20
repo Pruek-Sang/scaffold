@@ -1,0 +1,46 @@
+{
+  "brief_text_th": "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ งบ 2.5 ล้าน อยู่ 4 คน จอดรถ 1 คัน",
+  "brief_text_en": "2-storey house, 3 bedrooms, 2 bathrooms, land 50 sq.wah, facing north, budget 2.5 million, 4 occupants, 1 car parking",
+  "expected_spec_values": {
+    "program.floor_count": 2,
+    "program.bedroom_count": 3,
+    "program.bathroom_count": 2,
+    "program.occupant_count": 4,
+    "program.car_parking": 1,
+    "site.area_sqw": 50,
+    "site.front_orientation": "north",
+    "budget.total_thb": 2500000
+  },
+  "expected_materialization": {
+    "floor_count": 2,
+    "min_room_count": 5,
+    "must_contain_kinds": ["bedroom", "bathroom", "living_room", "parking"],
+    "room_type_counts": {
+      "bedroom": 3,
+      "bathroom": 2
+    }
+  },
+  "expected_text_in_artifacts": {
+    "owner_summary_pdf": [
+      "2-storey",
+      "north",
+      "50",
+      "2.5",
+      "million",
+      "SCAFFOLD",
+      "Owner Summary Report",
+      "PRELIMINARY"
+    ],
+    "boq_arch_xlsx": [
+      "BOQ",
+      "สถาปัตยกรรม",
+      "Architecture"
+    ],
+    "floor_plan_dxf": [
+      "A-WALL",
+      "A-ROOM-TEXT",
+      "A-DIMS",
+      "X-NORTH"
+    ]
+  }
+}
