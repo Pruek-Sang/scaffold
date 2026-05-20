@@ -8,7 +8,7 @@ cross-audience leakage.
 Key assertions:
   - Owner package contains: FLR-PLAN-PDF, BOQ-ARCH, BOQ-ELEC, BOQ-SAN,
     BOQ-CONC, OWNER-SUMMARY
-  - Engineer package contains all 16+ document codes
+  - Engineer package contains all 16 document codes
   - Contractor package is locked until signoff (409)
   - File names follow the pattern: <audience>/NN_<doc_code>.<ext>
   - No unexpected files in the ZIP
@@ -344,7 +344,7 @@ class TestEngineerPackage:
         async_client: AsyncClient,
         eng_headers: dict[str, str],
     ) -> None:
-        """Engineer package must contain all 19 document types."""
+        """Engineer package must contain all 16 document types."""
         await _generate_all_exports(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),

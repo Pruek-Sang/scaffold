@@ -21,7 +21,7 @@ from app.services.package_bundles import (
 
 def test_package_bundle_counts_match_contract() -> None:
     assert len(PACKAGE_DOCUMENT_CODES["owner"]) == 6
-    assert len(PACKAGE_DOCUMENT_CODES["engineer"]) == 19
+    assert len(PACKAGE_DOCUMENT_CODES["engineer"]) == 16
     assert len(PACKAGE_DOCUMENT_CODES["contractor"]) == 10
 
 

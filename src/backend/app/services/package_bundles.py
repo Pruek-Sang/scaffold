@@ -42,12 +42,7 @@ PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
         "BOQ-CONC",
         "OWNER-SUMMARY",
     ),
-    "engineer": (
-        *DOCUMENT_GENERATOR_CODES,
-        "VALIDATION-REPORT",
-        "AUDIT-PACK",
-        "CALC-APPENDIX",
-    ),
+    "engineer": DOCUMENT_GENERATOR_CODES,
     "contractor": (
         "FLR-PLAN-PDF",
         "FLR-PLAN-DXF",

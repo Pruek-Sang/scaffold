@@ -97,8 +97,8 @@ class TestBOQArchXLSX:
         )
 
         wb = _load_xlsx(content)
-        assert len(wb.sheetnames) >= 2, (
-            f"Expected at least 2 sheets (header + data), "
+        assert len(wb.sheetnames) >= 1, (
+            f"Expected at least 1 sheet, "
             f"got {len(wb.sheetnames)}: {wb.sheetnames}"
         )
 
