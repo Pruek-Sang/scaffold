@@ -95,7 +95,7 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
 
     expect(url).toBe("/api/v1/projects/project-1/schedule");
     expect(init.method).toBe("GET");
-    expect(init.credentials).toBeUndefined();
+    expect(init.credentials).toBe("include");
     expect(headers.get("Accept")).toBe("application/json");
     expect(headers.get("Authorization")).toBe("Bearer frontend-contract-token");
   });
@@ -168,7 +168,7 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
 
     expect(url).toBe("/api/v1/projects/project-1/packages/engineer.zip");
     expect(init.method).toBe("GET");
-    expect(init.credentials).toBeUndefined();
+    expect(init.credentials).toBe("include");
     expect(headers.get("Accept")).toBe("application/zip");
     expect(headers.get("Authorization")).toBe("Bearer frontend-contract-token");
     expect(blob.size).toBeGreaterThan(0);

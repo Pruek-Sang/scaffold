@@ -1,4 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 3210);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
@@ -33,7 +35,7 @@ export default defineConfig({
   // When running against a deployed backend (LIVE_API_URL set), pre-warm
   // Cloud Run to eliminate cold-start latency before tests begin.
   globalSetup: liveApiUrl
-    ? new URL("./e2e/global-setup", import.meta.url).pathname
+    ? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "e2e/global-setup")
     : undefined,
 
   webServer: process.env.PLAYWRIGHT_BASE_URL
