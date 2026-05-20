@@ -33,7 +33,7 @@ export default defineConfig({
   // When running against a deployed backend (LIVE_API_URL set), pre-warm
   // Cloud Run to eliminate cold-start latency before tests begin.
   globalSetup: liveApiUrl
-    ? require.resolve("./e2e/global-setup")
+    ? new URL("./e2e/global-setup", import.meta.url).pathname
     : undefined,
 
   webServer: process.env.PLAYWRIGHT_BASE_URL
