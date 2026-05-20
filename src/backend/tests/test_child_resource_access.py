@@ -207,12 +207,16 @@ async def user_a(test_engine: AsyncEngine) -> dict[str, Any]:
         )
         user_data = user
     yield user_data
-    # Cleanup
-    async with factory() as session:
-        u = await session.get(User, user_data["id"])
-        if u:
-            await session.delete(u)
-            await session.commit()
+    # Cleanup — swallow errors because the DB row may already be gone
+    # (CASCADE deletes from project teardown, or test DB reset).
+    try:
+        async with factory() as session:
+            u = await session.get(User, user_data["id"])
+            if u:
+                await session.delete(u)
+                await session.commit()
+    except Exception:
+        pass  # teardown is best-effort
 
 
 @pytest_asyncio.fixture
@@ -237,12 +241,15 @@ async def user_b(test_engine: AsyncEngine) -> dict[str, Any]:
         )
         user_data = user
     yield user_data
-    # Cleanup
-    async with factory() as session:
-        u = await session.get(User, user_data["id"])
-        if u:
-            await session.delete(u)
-            await session.commit()
+    # Cleanup — swallow errors because the DB row may already be gone
+    try:
+        async with factory() as session:
+            u = await session.get(User, user_data["id"])
+            if u:
+                await session.delete(u)
+                await session.commit()
+    except Exception:
+        pass  # teardown is best-effort
 
 
 @pytest_asyncio.fixture
@@ -283,25 +290,28 @@ async def owned_resources(
             "spec_id": spec["id"],
         }
     yield resources
-    # Cleanup in reverse dependency order
-    async with factory() as session:
-        for e in (await session.execute(
-            select(Export).where(Export.id == resources["export_id"])
-        )).scalars().all():
-            await session.delete(e)
-        for r in (await session.execute(
-            select(DesignRun).where(DesignRun.id == resources["design_run_id"])
-        )).scalars().all():
-            await session.delete(r)
-        for s in (await session.execute(
-            select(ProjectSpec).where(ProjectSpec.id == resources["spec_id"])
-        )).scalars().all():
-            await session.delete(s)
-        for p in (await session.execute(
-            select(Project).where(Project.id == resources["project_id"])
-        )).scalars().all():
-            await session.delete(p)
-        await session.commit()
+    # Cleanup in reverse dependency order — best-effort teardown
+    try:
+        async with factory() as session:
+            for e in (await session.execute(
+                select(Export).where(Export.id == resources["export_id"])
+            )).scalars().all():
+                await session.delete(e)
+            for r in (await session.execute(
+                select(DesignRun).where(DesignRun.id == resources["design_run_id"])
+            )).scalars().all():
+                await session.delete(r)
+            for s in (await session.execute(
+                select(ProjectSpec).where(ProjectSpec.id == resources["spec_id"])
+            )).scalars().all():
+                await session.delete(s)
+            for p in (await session.execute(
+                select(Project).where(Project.id == resources["project_id"])
+            )).scalars().all():
+                await session.delete(p)
+            await session.commit()
+    except Exception:
+        pass  # teardown is best-effort
 
 
 @pytest_asyncio.fixture
