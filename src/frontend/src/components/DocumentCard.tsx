@@ -1,0 +1,55 @@
+import { Loader2 } from "lucide-react";
+import type { FC } from "react";
+
+import { iconForFormat, statusTone, type DocumentViewModel } from "./documentsCatalog";
+
+interface DocumentCardProps {
+  document: DocumentViewModel;
+  isGenerating: boolean;
+  onGenerate: () => void;
+  onPreview: () => void;
+}
+
+export const DocumentCard: FC<DocumentCardProps> = ({
+  document,
+  isGenerating,
+  onGenerate,
+  onPreview,
+}) => {
+  const Icon = iconForFormat(document.format);
+  const canPreview = document.status === "live" && document.export !== null;
+
+  return (
+    <article
+      className="artifact-card"
+      data-format={document.format}
+      data-status={document.status}
+      data-testid="document-card"
+    >
+      <div className="artifact-thumb" data-format={document.format}>
+        <Icon aria-hidden="true" size={28} />
+        <span>{document.format}</span>
+      </div>
+      <div>
+        <h2>{document.title}</h2>
+        <p>{document.description}</p>
+        <small className="document-code">{document.code}</small>
+      </div>
+      <div className="artifact-footer">
+        <span className={`status-badge ${statusTone(document.status)}`}>
+          {isGenerating ? "generating" : document.status}
+        </span>
+        {canPreview ? (
+          <button type="button" onClick={onPreview}>
+            Preview
+          </button>
+        ) : (
+          <button type="button" disabled={isGenerating} onClick={onGenerate}>
+            {isGenerating ? <Loader2 aria-hidden="true" size={13} /> : null}
+            Generate
+          </button>
+        )}
+      </div>
+    </article>
+  );
+};

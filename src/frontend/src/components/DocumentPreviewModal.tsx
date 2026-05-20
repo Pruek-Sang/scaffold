@@ -1,0 +1,192 @@
+import { Download, Loader2 } from "lucide-react";
+import type { FC } from "react";
+import { useEffect } from "react";
+
+import { downloadExportFile, type ExportDownload } from "../services/scaffoldApi";
+import { downloadBlob, type DocumentViewModel } from "./documentsCatalog";
+
+export interface PreviewState {
+  document: DocumentViewModel;
+  download?: ExportDownload;
+  objectUrl?: string;
+  state: "loading" | "ready" | "error";
+  textPreview?: string;
+  xlsxPreview?: string[][];
+}
+
+interface DocumentPreviewModalProps {
+  onClose: () => void;
+  onPreviewChange: (next: PreviewState | null) => void;
+  preview: PreviewState;
+}
+
+export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
+  onClose,
+  onPreviewChange,
+  preview,
+}) => {
+  useEffect(() => {
+    let isMounted = true;
+    let objectUrl: string | undefined;
+
+    async function loadPreview() {
+      if (!preview.document.export) {
+        onPreviewChange({ ...preview, state: "error" });
+        return;
+      }
+
+      try {
+        const download = await downloadExportFile(preview.document.export.id);
+        objectUrl = URL.createObjectURL(download.blob);
+        const nextPreview: PreviewState = {
+          document: preview.document,
+          download,
+          objectUrl,
+          state: "ready",
+        };
+
+        if (
+          preview.document.format === "DXF" ||
+          preview.document.format === "LSP"
+        ) {
+          nextPreview.textPreview = (await download.blob.text()).slice(0, 5000);
+        }
+
+        if (preview.document.format === "XLSX") {
+          nextPreview.xlsxPreview = await readXlsxPreview(download.blob);
+        }
+
+        if (isMounted) {
+          onPreviewChange(nextPreview);
+        }
+      } catch {
+        if (isMounted) {
+          onPreviewChange({ ...preview, state: "error" });
+        }
+      }
+    }
+
+    if (preview.state === "loading") {
+      void loadPreview();
+    }
+
+    return () => {
+      isMounted = false;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [onPreviewChange, preview]);
+
+  return (
+    <div className="document-preview-backdrop" role="presentation">
+      <section
+        className="document-preview-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="document-preview-title"
+      >
+        <header>
+          <div>
+            <p className="eyebrow">Preview</p>
+            <h2 id="document-preview-title">{preview.document.title}</h2>
+            <span>{preview.document.code}</span>
+          </div>
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
+        </header>
+
+        <div className="document-preview-body">
+          {preview.state === "loading" ? (
+            <div className="documents-preview-state">
+              <Loader2 aria-hidden="true" size={22} />
+              Loading file from API...
+            </div>
+          ) : null}
+          {preview.state === "error" ? (
+            <div className="documents-inline-error">
+              This file could not be opened. The export may be stale or missing
+              content.
+            </div>
+          ) : null}
+          {preview.state === "ready" ? (
+            <PreviewContent preview={preview} />
+          ) : null}
+        </div>
+
+        {preview.download ? (
+          <footer>
+            <button
+              type="button"
+              onClick={() =>
+                downloadBlob(preview.download!.blob, preview.download!.filename)
+              }
+            >
+              <Download aria-hidden="true" size={15} />
+              Download {preview.download.filename}
+            </button>
+          </footer>
+        ) : null}
+      </section>
+    </div>
+  );
+};
+
+function PreviewContent({ preview }: { preview: PreviewState }) {
+  if (preview.document.format === "PDF" && preview.objectUrl) {
+    return <iframe title={preview.document.title} src={preview.objectUrl} />;
+  }
+
+  if (preview.document.format === "XLSX") {
+    if (!preview.xlsxPreview?.length) {
+      return (
+        <div className="documents-preview-state">
+          XLSX file downloaded, but the browser could not extract a sheet
+          preview.
+        </div>
+      );
+    }
+    return (
+      <div className="xlsx-preview-table">
+        <table>
+          <tbody>
+            {preview.xlsxPreview.map((row, rowIndex) => (
+              <tr key={rowIndex}>
+                {row.map((cell, cellIndex) => (
+                  <td key={`${rowIndex}-${cellIndex}`}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  if (preview.textPreview) {
+    return <pre className="text-export-preview">{preview.textPreview}</pre>;
+  }
+
+  return (
+    <div className="documents-preview-state">
+      Preview is available as a download for this file type.
+    </div>
+  );
+}
+
+async function readXlsxPreview(blob: Blob): Promise<string[][]> {
+  try {
+    const { default: readXlsxFile } = await import("read-excel-file");
+    const rows = await readXlsxFile(blob);
+    return rows
+      .slice(0, 12)
+      .map((row) =>
+        row.slice(0, 8).map((cell) => (cell === null ? "" : String(cell))),
+      );
+  } catch {
+    return [];
+  }
+}
+
+
