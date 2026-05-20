@@ -334,7 +334,7 @@ jobs:
   build-push:
     needs: [setup, backend-test-gate, frontend-test-gate, ai-test-gate, golden-test-gate]
     runs-on: self-hosted
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
