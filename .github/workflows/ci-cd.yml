@@ -398,6 +398,8 @@ jobs:
 
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: network=host
 
       # --- Extract Docker metadata (gateway) ---
       - name: Extract Docker metadata (gateway)
