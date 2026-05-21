@@ -510,6 +510,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await page.locator('button[type="submit"]').click();
     await expect(page.getByText("User A").first()).toBeVisible({ timeout: 30_000 });
 
+    // Wait for rate limit reset before creating API context (5 registrations/min)
+    await page.waitForTimeout(70_000);
+
     // Create project + brief turn + design run + export for User A via API
     const apiContextA = await createApiContext();
     let userAProjectId = "";
@@ -575,7 +578,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(userADesignRunId).toBeTruthy();
     expect(userAExportId).toBeTruthy();
 
-    // 2. Register User B via API
+    // 2. Register User B via API (wait for rate limit reset)
+    // Rate limit is 5 registrations/min — User A registration + API calls may have consumed slots
+    await page.waitForTimeout(70_000);
     const apiContextB = await createApiContext();
     let userBAccessToken = "";
     let userBId = "";
