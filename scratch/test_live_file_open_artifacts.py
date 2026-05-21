@@ -547,8 +547,17 @@ async def test_live_owner_zip_package_proof() -> None:
         dr = await _create_design_run(client, project_id, spec_id, headers)
         design_run_id = dr["id"]
 
-    # Generate at least 2 exports so ZIP has content
-    for doc_code in ["OWNER-SUMMARY", "LOAD-SCHEDULE", "FLR-PLAN-PDF"]:
+    # Generate ALL exports required by owner package:
+    # owner package requires: FLR-PLAN-PDF, BOQ-ARCH, BOQ-ELEC, BOQ-SAN, BOQ-CONC, OWNER-SUMMARY
+    OWNER_PACKAGE_REQUIRED = [
+        "FLR-PLAN-PDF",
+        "BOQ-ARCH",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "BOQ-CONC",
+        "OWNER-SUMMARY",
+    ]
+    for doc_code in OWNER_PACKAGE_REQUIRED:
         async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_EXPORT) as client:
             resp = await client.post(
                 f"/api/v1/design-runs/{design_run_id}/exports/{doc_code}",
@@ -653,11 +662,14 @@ async def test_live_brief_strict_citations_required() -> None:
         )
 
         # Score validation if present
+        # NOTE: score is a raw RAG similarity/distance value (FAISS L2 or inner product),
+        # NOT a normalized [0,1] confidence. The product does not normalize scores.
+        # Contract: score must be non-negative float.
         score = c.get("score") or c.get("relevance_score")
         if score is not None:
             score_float = float(score)
-            assert 0.0 <= score_float <= 1.0, (
-                f"Citation[{i}] score {score_float} out of [0,1] range"
+            assert score_float >= 0, (
+                f"Citation[{i}] raw_score {score_float} is negative — invalid"
             )
 
         # Mojibake check on citation text

@@ -1121,7 +1121,7 @@ jobs:
 
   post-deploy-live-e2e:
     needs: deploy
-    runs-on: self-hosted
+    runs-on: [self-hosted, playwright]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
