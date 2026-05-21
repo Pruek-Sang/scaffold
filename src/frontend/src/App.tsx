@@ -71,13 +71,20 @@ const ProjectPickerPage = lazy(() =>
 
 class CanvasErrorBoundary extends Component<
   { children: ReactNode },
-  { hasError: boolean }
+  { hasError: boolean; error: Error | null }
 > {
-  state: { hasError: boolean } = { hasError: false };
-  static getDerivedStateFromError = () => ({ hasError: true });
+  state: { hasError: boolean; error: Error | null } = { hasError: false, error: null };
+  static getDerivedStateFromError = (error: Error) => ({ hasError: true, error });
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error("[CanvasErrorBoundary]", error, info.componentStack);
+  }
   render() {
     if (this.state.hasError) {
-      return <FullPageStatus label="ไม่สามารถโหลด Canvas ได้ กรุณารีเฟรช" />;
+      return (
+        <FullPageStatus
+          label={`ไม่สามารถโหลด Canvas ได้ — ${this.state.error?.message ?? "unknown error"}`}
+        />
+      );
     }
     return this.props.children;
   }

@@ -24,7 +24,7 @@
     "lucide-react": "^1.14.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-konva": "^18.2.14",
+    "react-konva": "^19.2.4",
     "react-router-dom": "^7.0.0",
     "read-excel-file": "^5.8.8",
     "zustand": "^5.0.13"

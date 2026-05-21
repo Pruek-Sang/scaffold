@@ -142,11 +142,20 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     page,
   }, testInfo) => {
     const apiCalls: string[] = [];
+    const consoleErrors: string[] = [];
     page.on("request", (request) => {
       const path = apiPath(request.url());
       if (path.includes("/api/v1/")) {
         apiCalls.push(`${request.method()} ${path}`);
       }
+    });
+    page.on("console", (msg) => {
+      if (msg.type() === "error" || msg.type() === "warning") {
+        consoleErrors.push(`[${msg.type()}] ${msg.text()}`);
+      }
+    });
+    page.on("pageerror", (error) => {
+      consoleErrors.push(`[pageerror] ${error.message}\n${error.stack ?? ""}`);
     });
 
     const rootResponse = await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -286,6 +295,20 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await page.goto(`/projects/${projectId}/canvas`, {
       waitUntil: "domcontentloaded",
     });
+    // Wait a bit to capture any render errors before the timeout
+    await page.waitForTimeout(5_000);
+    // Log console errors for diagnostics
+    if (consoleErrors.length > 0) {
+      console.log(
+        `[canvas-diagnostics] Console errors after canvas navigation:\n${consoleErrors.join("\n")}`,
+      );
+    }
+    // Log all API calls made so far
+    console.log(
+      `[canvas-diagnostics] API calls before canvas-data wait:\n${apiCalls.join("\n")}`,
+    );
+    // Take diagnostic screenshot of canvas state
+    await attachScreenshot(page, testInfo, "canvas-before-wait.png");
     const canvasResponse = await canvasResponsePromise;
     expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
     const canvasBody = (await canvasResponse.json()) as {

@@ -27,9 +27,14 @@ export default defineConfig({
     baseURL,
     navigationTimeout: 45_000,
     actionTimeout: 15_000,
-    screenshot: "only-on-failure",
-    trace: "retain-on-failure",
-    video: "retain-on-failure",
+    // Capture ALL artifacts for live E2E evidence (not just on-failure)
+    screenshot: process.env.SCAFFOLD_LIVE_E2E === "1" ? "on" : "only-on-failure",
+    trace: process.env.SCAFFOLD_LIVE_E2E === "1" ? "on" : "retain-on-failure",
+    video: process.env.SCAFFOLD_LIVE_E2E === "1" ? "on" : "retain-on-failure",
+    // Capture HAR for network evidence in live E2E
+    ...(process.env.SCAFFOLD_LIVE_E2E === "1"
+      ? { har: "e2e/evidence/live-e2e.har" }
+      : {}),
   },
 
   // When running against a deployed backend (LIVE_API_URL set), pre-warm
