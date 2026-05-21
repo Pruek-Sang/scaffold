@@ -586,6 +586,76 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
 
   # ===========================================================================
+  # GATE 5.5 — DOCUMENT SEMANTIC GATE (generator + export validation)
+  # Runs backend semantic and generator tests against real Postgres to prove
+  # document generation pipeline works before deploy.
+  # ===========================================================================
+
+  document-semantic-gate:
+    needs: detect
+    if: |
+      github.event_name == 'push' ||
+      needs.detect.outputs.backend == 'true' ||
+      needs.detect.outputs.database == 'true'
+    runs-on: [self-hosted, docker]
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ${{ env.CI_DB_USER }}
+          POSTGRES_PASSWORD: ${{ env.CI_DB_PASSWORD }}
+          POSTGRES_DB: ${{ env.CI_DB_NAME }}
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: src/backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: src/backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Alembic migrations
+        run: |
+          cd ${{ github.workspace }}/src/database/migrations
+          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}" upgrade head
+        env:
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
+
+      - name: Seed reference data
+        run: |
+          cd ${{ github.workspace }}
+          python src/database/seeds/seed_roles.py
+          python src/database/seeds/seed_catalog_price_v2.py
+        env:
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
+
+      - name: Run generator + semantic tests
+        run: pytest tests/generators tests/semantic -v --tb=short
+        env:
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
+          ENVIRONMENT: test
+          PYTHONPATH: ${{ github.workspace }}
+
+      - name: Document semantic gate passed
+        run: echo "[PASS] Generator + semantic document tests passed."
+
+  # ===========================================================================
   # FINAL CONVERGENCE — all gates must pass or skip
   # ===========================================================================
 
@@ -601,6 +671,7 @@ jobs:
       - check-migrations
       - build-verify
       - live-regression
+      - document-semantic-gate
     if: always()
     runs-on: self-hosted
     steps:

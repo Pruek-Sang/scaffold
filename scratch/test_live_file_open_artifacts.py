@@ -1,0 +1,510 @@
+"""Live file-open artifact proof — deployed Cloud Run file download/open/parse validation.
+
+Proves that deployed gateway returns real downloadable/openable files with:
+  - Correct HTTP headers (Content-Type, Content-Disposition)
+  - Correct magic bytes / file signatures
+  - Real parser-open success (openpyxl, ezdxf, pypdf, zipfile)
+  - No mojibake in Thai/English text
+  - Evidence JSON saved for review packet
+
+This is the LIVE counterpart to backend semantic tests.
+Backend semantic tests prove generator behavior in CI.
+This test proves deployed download/open behavior in production.
+
+Run:   pytest scratch/test_live_file_open_artifacts.py -v
+Envs:  LIVE_API_URL (set in CD workflow post-deploy-live-file-open job)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+import zipfile
+from datetime import datetime, timezone
+from io import BytesIO, StringIO
+from typing import Any
+
+import httpx
+import pytest
+
+LIVE_API_URL = os.environ.get("LIVE_API_URL", "")
+
+pytestmark = pytest.mark.skipif(
+    not LIVE_API_URL,
+    reason="LIVE_API_URL not set — skipping live file-open tests",
+)
+
+# ── Timeouts ──────────────────────────────────────────────────────────────────
+
+TIMEOUT_AUTH = 15
+TIMEOUT_BRIEF = 120
+TIMEOUT_DESIGN_RUN = 300
+TIMEOUT_EXPORT = 120
+TIMEOUT_DOWNLOAD = 60
+
+# ── Golden brief (Thai) ──────────────────────────────────────────────────────
+
+GOLDEN_BRIEF: str = (
+    "\u0e1a\u0e49\u0e32\u0e19 2 \u0e0a\u0e31\u0e49\u0e19 3 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e2d\u0e19 "
+    "2 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e49\u0e33 \u0e17\u0e35\u0e48\u0e14\u0e34\u0e19 50 \u0e15\u0e23.\u0e27. "
+    "\u0e2b\u0e31\u0e19\u0e2b\u0e19\u0e49\u0e32\u0e17\u0e34\u0e28\u0e40\u0e2b\u0e19\u0e37\u0e2d "
+    "\u0e07\u0e1a 2.5 \u0e25\u0e49\u0e32\u0e19 \u0e2d\u0e22\u0e39\u0e48 4 \u0e04\u0e19 \u0e08\u0e2d\u0e14\u0e23\u0e16 1 \u0e04\u0e31\u0e19"
+)
+
+# ── Mojibake markers ─────────────────────────────────────────────────────────
+
+MOJIBAKE_MARKERS = ["\ufffd", "\u00ef\u00bf\u00bd", "???", "\u00c3\u00a0", "\u00e2\u20ac"]
+
+# ── Document codes to test ───────────────────────────────────────────────────
+
+DOC_CODES: list[dict[str, str]] = [
+    {"code": "LOAD-SCHEDULE", "ext": "xlsx", "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+    {"code": "FLR-PLAN-DXF", "ext": "dxf", "mime": "application/dxf"},
+    {"code": "FLR-PLAN-PDF", "ext": "pdf", "mime": "application/pdf"},
+    {"code": "OWNER-SUMMARY", "ext": "pdf", "mime": "application/pdf"},
+]
+
+# ── Evidence collector ────────────────────────────────────────────────────────
+
+evidence_records: list[dict[str, Any]] = []
+lineage: dict[str, str] = {}
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+
+def _make_email() -> str:
+    return f"ci-fileopen-{uuid.uuid4().hex[:12]}@scaffold-ci.example.com"
+
+
+async def _register(client: httpx.AsyncClient) -> dict[str, Any]:
+    payload = {
+        "email": _make_email(),
+        "password": "FileOpen!2026",
+        "display_name": "CI File Open",
+    }
+    resp = await client.post("/api/v1/auth/register", json=payload)
+    assert resp.status_code in (200, 201), f"Register failed: {resp.status_code} {resp.text[:300]}"
+    return resp.json()
+
+
+async def _login(client: httpx.AsyncClient, email: str, password: str) -> str:
+    resp = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert resp.status_code == 200, f"Login failed: {resp.status_code} {resp.text[:300]}"
+    return resp.json()["access_token"]
+
+
+async def _create_project(client: httpx.AsyncClient, owner_id: str, headers: dict[str, str]) -> str:
+    payload = {
+        "owner_id": owner_id,
+        "name": f"FileOpen {uuid.uuid4().hex[:8]}",
+        "code": f"FO-{uuid.uuid4().hex[:6].upper()}",
+    }
+    resp = await client.post("/api/v1/projects", json=payload, headers=headers)
+    assert resp.status_code in (200, 201), f"Project failed: {resp.status_code} {resp.text[:300]}"
+    return resp.json()["id"]
+
+
+async def _submit_brief(client: httpx.AsyncClient, project_id: str, headers: dict[str, str]) -> dict[str, Any]:
+    payload = {
+        "conversation_id": None,
+        "input": {"type": "text", "content": GOLDEN_BRIEF},
+    }
+    body_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    utf8_headers = {**headers, "Content-Type": "application/json; charset=utf-8"}
+    resp = await client.post(
+        f"/api/v1/brief/projects/{project_id}/turns",
+        content=body_bytes,
+        headers=utf8_headers,
+    )
+    assert resp.status_code in (200, 201), f"Brief failed: {resp.status_code} {resp.text[:500]}"
+    return resp.json()
+
+
+async def _resolve_spec_id(client: httpx.AsyncClient, project_id: str, brief_resp: dict[str, Any], headers: dict[str, str]) -> str:
+    spec_id = brief_resp.get("spec_id")
+    if spec_id:
+        return spec_id
+    import asyncio
+    for _ in range(6):
+        await asyncio.sleep(2)
+        resp = await client.get(f"/api/v1/projects/{project_id}/specs", headers=headers)
+        if resp.status_code != 200:
+            continue
+        data = resp.json()
+        items = data if isinstance(data, list) else data.get("items", data.get("data", []))
+        if items:
+            return items[0]["id"]
+    pytest.fail(f"Could not resolve spec_id. brief spec_id={brief_resp.get('spec_id')}")
+
+
+async def _create_design_run(client: httpx.AsyncClient, project_id: str, spec_id: str, headers: dict[str, str]) -> dict[str, Any]:
+    resp = await client.post(
+        f"/api/v1/projects/{project_id}/design-runs",
+        json={"spec_id": spec_id, "price_book_id": None},
+        headers=headers,
+    )
+    assert resp.status_code in (200, 201), f"Design run failed: {resp.status_code} {resp.text[:500]}"
+    return resp.json()
+
+
+async def _generate_export(client: httpx.AsyncClient, design_run_id: str, doc_code: str, headers: dict[str, str]) -> dict[str, Any]:
+    resp = await client.post(
+        f"/api/v1/design-runs/{design_run_id}/exports/{doc_code}",
+        headers=headers,
+    )
+    assert resp.status_code == 200, f"Export {doc_code} failed: {resp.status_code} {resp.text[:500]}"
+    return resp.json()
+
+
+async def _list_exports(client: httpx.AsyncClient, design_run_id: str, headers: dict[str, str]) -> list[dict[str, Any]]:
+    resp = await client.get(f"/api/v1/design-runs/{design_run_id}/exports", headers=headers)
+    assert resp.status_code == 200, f"List exports failed: {resp.status_code}"
+    data = resp.json()
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        return data.get("exports", data.get("data", []))
+    return []
+
+
+async def _download(client: httpx.AsyncClient, export_id: str, headers: dict[str, str]) -> httpx.Response:
+    resp = await client.get(f"/api/v1/exports/{export_id}/download", headers=headers)
+    return resp
+
+
+def _check_mojibake(text: str, label: str) -> None:
+    for marker in MOJIBAKE_MARKERS:
+        assert marker not in text, (
+            f"Mojibake marker '{marker}' found in {label}. "
+            f"Text snippet: {text[:200]}"
+        )
+
+
+def _parse_xlsx(body: bytes) -> dict[str, Any]:
+    """Open XLSX with openpyxl and return sheet/row info."""
+    try:
+        import openpyxl
+    except ImportError:
+        pytest.skip("openpyxl not installed")
+    wb = openpyxl.load_workbook(BytesIO(body), read_only=True)
+    sheets = wb.sheetnames
+    rows = 0
+    for sheet_name in sheets:
+        ws = wb[sheet_name]
+        for _ in ws.iter_rows(max_row=5):
+            rows += 1
+        break  # just first sheet sample
+    wb.close()
+    return {"parser": "openpyxl", "sheets": sheets, "sample_rows": rows, "status": "PASS"}
+
+
+def _parse_dxf(body: bytes) -> dict[str, Any]:
+    """Parse DXF with ezdxf and return layer/entity info."""
+    try:
+        import ezdxf
+    except ImportError:
+        pytest.skip("ezdxf not installed")
+    text = body.decode("utf-8", errors="replace")
+    doc = ezdxf.read(StringIO(text))
+    layers = sorted(layer.dxf.name for layer in doc.layers)
+    msp = doc.modelspace()
+    entity_types = sorted(set(e.dxftype() for e in msp))
+    # Check Thai/mojibake in text entities
+    text_content = " ".join(
+        e.dxf.text for e in msp.query("TEXT") if hasattr(e.dxf, "text")
+    )
+    return {
+        "parser": "ezdxf",
+        "layers": layers[:10],
+        "entity_types": entity_types,
+        "text_sample": text_content[:200] if text_content else "(no text entities)",
+        "status": "PASS",
+    }
+
+
+def _parse_pdf(body: bytes) -> dict[str, Any]:
+    """Parse PDF with pypdf and return page/metadata info."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        pytest.skip("pypdf not installed")
+    reader = PdfReader(BytesIO(body))
+    pages = len(reader.pages)
+    text_parts = []
+    for page in reader.pages[:3]:
+        t = page.extract_text()
+        if t:
+            text_parts.append(t)
+    full_text = "\n".join(text_parts)
+    meta = {}
+    if reader.metadata:
+        meta = {k: str(v) for k, v in reader.metadata.items() if v}
+    return {
+        "parser": "pypdf",
+        "pages": pages,
+        "text_sample": full_text[:300] if full_text else "(no extractable text)",
+        "metadata": meta,
+        "status": "PASS",
+    }
+
+
+def _parse_zip(body: bytes) -> dict[str, Any]:
+    """Open ZIP and return file manifest."""
+    zf = zipfile.ZipFile(BytesIO(body))
+    names = zf.namelist()
+    zf.close()
+    return {"parser": "zipfile", "file_count": len(names), "files": names[:15], "status": "PASS"}
+
+
+def _get_parser(doc_info: dict[str, str], body: bytes) -> dict[str, Any]:
+    ext = doc_info["ext"]
+    if ext == "xlsx":
+        return _parse_xlsx(body)
+    if ext == "dxf":
+        return _parse_dxf(body)
+    if ext == "pdf":
+        return _parse_pdf(body)
+    if ext == "zip":
+        return _parse_zip(body)
+    return {"parser": "none", "status": "SKIP", "reason": f"unknown ext {ext}"}
+
+
+# ── Test ──────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_live_file_open_all_artifacts() -> None:
+    """Full pipeline: register → brief → design run → generate → download → parse → evidence.
+
+    Validates XLSX/DXF/PDF file-open proof against deployed Cloud Run gateway.
+    """
+    # ── Auth ───────────────────────────────────────────────────────────────
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user = await _register(client)
+        user_id = user["id"]
+        email = user["email"]
+        token = await _login(client, email, "FileOpen!2026")
+        headers = {"Authorization": f"Bearer {token}"}
+
+    lineage["user_id"] = user_id
+
+    # ── Project ────────────────────────────────────────────────────────────
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        project_id = await _create_project(client, user_id, headers)
+    lineage["project_id"] = project_id
+
+    # ── Brief ──────────────────────────────────────────────────────────────
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
+        brief_resp = await _submit_brief(client, project_id, headers)
+        spec_id = await _resolve_spec_id(client, project_id, brief_resp, headers)
+    lineage["spec_id"] = spec_id
+
+    # Verify brief mapping has Thai values and no mojibake
+    mapping_text = json.dumps(brief_resp, ensure_ascii=False)
+    _check_mojibake(mapping_text, "brief response JSON")
+
+    # ── Design run ─────────────────────────────────────────────────────────
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DESIGN_RUN) as client:
+        dr = await _create_design_run(client, project_id, spec_id, headers)
+        design_run_id = dr["id"]
+    lineage["design_run_id"] = design_run_id
+
+    # ── Generate + download + parse each artifact ─────────────────────────
+    for doc_info in DOC_CODES:
+        doc_code = doc_info["code"]
+        expected_ext = doc_info["ext"]
+        expected_mime = doc_info["mime"]
+
+        # Generate
+        async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_EXPORT) as client:
+            await _generate_export(client, design_run_id, doc_code, headers)
+
+        # Find export ID
+        async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+            exports = await _list_exports(client, design_run_id, headers)
+
+        export_id = ""
+        for exp in exports:
+            dc = exp.get("doc_code", exp.get("document_code", "")).upper()
+            if doc_code in dc:
+                export_id = exp.get("id", "")
+                break
+        assert export_id, (
+            f"{doc_code} export not found. Available: "
+            f"{[e.get('doc_code', e.get('document_code', '')) for e in exports]}"
+        )
+
+        # Download
+        async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DOWNLOAD) as client:
+            dl_resp = await _download(client, export_id, headers)
+
+        # ── HTTP assertions ───────────────────────────────────────────────
+        assert dl_resp.status_code == 200, (
+            f"{doc_code} download HTTP {dl_resp.status_code}, expected 200. "
+            f"Body: {dl_resp.text[:200]}"
+        )
+
+        body = dl_resp.content
+        assert len(body) > 0, f"{doc_code} download body is empty"
+
+        # Content-Type
+        ct_raw = dl_resp.headers.get("content-type", "")
+        ct_media = ct_raw.split(";", 1)[0].strip().lower()
+        assert ct_media == expected_mime, (
+            f"{doc_code} Content-Type '{ct_media}' != expected '{expected_mime}'"
+        )
+
+        # Content-Disposition
+        cd = dl_resp.headers.get("content-disposition", "")
+        assert "attachment" in cd.lower(), (
+            f"{doc_code} Content-Disposition missing 'attachment': {cd}"
+        )
+        assert "filename=" in cd, (
+            f"{doc_code} Content-Disposition missing 'filename=': {cd}"
+        )
+
+        # Extract filename
+        filename = ""
+        for part in cd.split(";"):
+            part = part.strip()
+            if part.lower().startswith("filename="):
+                filename = part[len("filename="):].strip().strip('"')
+                break
+        assert filename, f"{doc_code} could not parse filename from: {cd}"
+        assert filename.lower().endswith(f".{expected_ext}"), (
+            f"{doc_code} filename '{filename}' does not end with .{expected_ext}"
+        )
+
+        # ── Parser-open proof ────────────────────────────────────────────
+        parser_result = _get_parser(doc_info, body)
+
+        # ── Mojibake check on extractable text ───────────────────────────
+        text_sample = parser_result.get("text_sample", "")
+        if text_sample:
+            _check_mojibake(text_sample, f"{doc_code} parsed text")
+
+        # ── Record evidence ───────────────────────────────────────────────
+        record: dict[str, Any] = {
+            "document_code": doc_code,
+            "export_id": export_id,
+            "content_type": ct_raw,
+            "filename": filename,
+            "byte_size": len(body),
+            "parser": parser_result.get("parser", "unknown"),
+            "parser_status": parser_result.get("status", "UNKNOWN"),
+            "text_sample": text_sample[:300] if text_sample else "",
+            "mojibake_check": "PASS" if text_sample else "NO_TEXT",
+        }
+        # Add parser-specific fields
+        for key in ("sheets", "pages", "layers", "entity_types", "files", "file_count", "sample_rows"):
+            if key in parser_result:
+                record[key] = parser_result[key]
+
+        evidence_records.append(record)
+        print(f"  [FileOpen] {doc_code}: {len(body)} bytes, "
+              f"parser={parser_result.get('status')}, "
+              f"filename={filename}")
+
+    # ── Save evidence JSON ────────────────────────────────────────────────
+    _save_evidence_json()
+
+
+def _save_evidence_json() -> None:
+    """Write evidence JSON to scratch/acceptance-runs/."""
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    dir_path = os.path.join("scratch", "acceptance-runs", f"post-cd-live-{ts}")
+    os.makedirs(dir_path, exist_ok=True)
+    evidence = {
+        "timestamp": ts,
+        "live_api_url": LIVE_API_URL,
+        "lineage": lineage,
+        "artifacts": evidence_records,
+    }
+    out_path = os.path.join(dir_path, "file-open-evidence.json")
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(evidence, f, ensure_ascii=False, indent=2)
+    print(f"  [FileOpen] Evidence saved to {out_path}")
+
+
+@pytest.mark.asyncio
+async def test_live_brief_has_mapping_and_citations() -> None:
+    """Prove deployed brief returns structured mapping + citations (if available)."""
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user = await _register(client)
+        token = await _login(client, user["email"], "FileOpen!2026")
+        headers = {"Authorization": f"Bearer {token}"}
+        project_id = await _create_project(client, user["id"], headers)
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
+        brief_resp = await _submit_brief(client, project_id, headers)
+
+    mapping = brief_resp.get("mapping", {})
+    assert mapping, f"Brief response missing mapping. Keys: {list(brief_resp.keys())}"
+
+    # Verify core Thai brief mapped correctly
+    text = json.dumps(mapping, ensure_ascii=False)
+    _check_mojibake(text, "brief mapping JSON")
+
+    # Check floor_count is 2 (from golden brief)
+    fc = mapping.get("program", {}).get("floor_count", {})
+    if isinstance(fc, dict):
+        fc = fc.get("value", fc)
+    assert fc is not None, "floor_count missing from mapping"
+    assert int(fc) == 2, f"floor_count={fc}, expected 2"
+
+    # Citations may or may not be present depending on RAG health
+    citations = brief_resp.get("citations", [])
+    if citations:
+        print(f"  [Brief] {len(citations)} citations returned")
+        # Verify citations have source metadata
+        for c in citations[:3]:
+            assert c.get("source") or c.get("title") or c.get("text"), (
+                f"Citation has no identifiable source: {c}"
+            )
+    else:
+        print("  [Brief] No citations returned (RAG may be cold)")
+
+
+@pytest.mark.asyncio
+async def test_live_canvas_data_not_empty() -> None:
+    """Prove deployed canvas-data API returns non-empty rooms/floors."""
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user = await _register(client)
+        token = await _login(client, user["email"], "FileOpen!2026")
+        headers = {"Authorization": f"Bearer {token}"}
+        project_id = await _create_project(client, user["id"], headers)
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
+        brief_resp = await _submit_brief(client, project_id, headers)
+        spec_id = await _resolve_spec_id(client, project_id, brief_resp, headers)
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DESIGN_RUN) as client:
+        dr = await _create_design_run(client, project_id, spec_id, headers)
+        design_run_id = dr["id"]
+
+    # Fetch canvas-data
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        resp = await client.get(
+            f"/api/v1/projects/{project_id}/canvas-data",
+            headers=headers,
+        )
+
+    assert resp.status_code == 200, (
+        f"canvas-data HTTP {resp.status_code}: {resp.text[:300]}"
+    )
+    data = resp.json()
+
+    rooms = data.get("rooms", [])
+    floors = data.get("floors", [])
+    assert len(rooms) > 0, f"canvas-data has 0 rooms. Response keys: {list(data.keys())}"
+    assert len(floors) > 0, f"canvas-data has 0 floors. Response keys: {list(data.keys())}"
+
+    # Verify room data is not placeholder
+    for room in rooms[:3]:
+        assert room.get("name") or room.get("room_name"), f"Room has no name: {room}"
+        assert room.get("width_m") or room.get("width"), f"Room has no width: {room}"
+
+    text = json.dumps(data, ensure_ascii=False)
+    _check_mojibake(text, "canvas-data JSON")

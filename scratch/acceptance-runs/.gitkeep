@@ -1,0 +1,3 @@
+# This directory holds live acceptance test evidence JSON files.
+# Each subdirectory is named: post-cd-live-{timestamp}
+# Each contains: file-open-evidence.json with parser results and mojibake checks.
