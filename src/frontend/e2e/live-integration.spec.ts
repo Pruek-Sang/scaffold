@@ -278,9 +278,11 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       await setupContext.dispose();
     }
 
-    const canvasResponsePromise = page.waitForResponse((response) => {
-      return apiPath(response.url()) === `/api/v1/projects/${projectId}/canvas-data`;
-    });
+    const canvasResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/projects/${projectId}/canvas-data`,
+      { timeout: 60_000 },
+    );
     await page.goto(`/projects/${projectId}/canvas`, {
       waitUntil: "domcontentloaded",
     });
@@ -302,12 +304,16 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     });
     await attachScreenshot(page, testInfo, "canvas-live.png");
 
-    const scheduleResponsePromise = page.waitForResponse((response) => {
-      return apiPath(response.url()) === `/api/v1/projects/${projectId}/schedule`;
-    });
-    const exportsResponsePromise = page.waitForResponse((response) => {
-      return apiPath(response.url()) === `/api/v1/design-runs/${designRunId}/exports`;
-    });
+    const scheduleResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/projects/${projectId}/schedule`,
+      { timeout: 60_000 },
+    );
+    const exportsResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/design-runs/${designRunId}/exports`,
+      { timeout: 60_000 },
+    );
     await page.goto(`/projects/${projectId}/documents`, {
       waitUntil: "domcontentloaded",
     });
