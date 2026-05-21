@@ -518,3 +518,155 @@ async def test_live_canvas_data_not_empty() -> None:
 
     text = json.dumps(data, ensure_ascii=False)
     _check_mojibake(text, "canvas-data JSON")
+
+
+@pytest.mark.asyncio
+async def test_live_owner_zip_package_proof() -> None:
+    """Follow-up A: Live ZIP package proof — download owner.zip, parse with zipfile.
+
+    Proves:
+    - GET /api/v1/projects/{project_id}/packages/owner.zip returns HTTP 200
+    - Content-Type: application/zip
+    - Content-Disposition: filename ends with .zip
+    - zipfile can open it without error
+    - Manifest has >= 2 entries (at least 2 export files)
+    - No zero-byte files inside
+    - No mojibake in readable text entries
+    """
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user = await _register(client)
+        token = await _login(client, user["email"], "FileOpen!2026")
+        headers = {"Authorization": f"Bearer {token}"}
+        project_id = await _create_project(client, user["id"], headers)
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
+        brief_resp = await _submit_brief(client, project_id, headers)
+        spec_id = await _resolve_spec_id(client, project_id, brief_resp, headers)
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DESIGN_RUN) as client:
+        dr = await _create_design_run(client, project_id, spec_id, headers)
+        design_run_id = dr["id"]
+
+    # Generate at least 2 exports so ZIP has content
+    for doc_code in ["OWNER-SUMMARY", "LOAD-SCHEDULE", "FLR-PLAN-PDF"]:
+        async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_EXPORT) as client:
+            resp = await client.post(
+                f"/api/v1/design-runs/{design_run_id}/exports/{doc_code}",
+                headers=headers,
+            )
+            assert resp.status_code == 200, (
+                f"Export {doc_code} failed: {resp.status_code} {resp.text[:300]}"
+            )
+
+    # Download owner.zip package
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DOWNLOAD) as client:
+        resp = await client.get(
+            f"/api/v1/projects/{project_id}/packages/owner.zip",
+            headers=headers,
+        )
+
+    assert resp.status_code == 200, (
+        f"owner.zip HTTP {resp.status_code}: {resp.text[:300]}"
+    )
+
+    body = resp.content
+    assert len(body) > 0, "owner.zip body is empty"
+
+    # Content-Type
+    ct_raw = resp.headers.get("content-type", "")
+    ct_media = ct_raw.split(";", 1)[0].strip().lower()
+    assert ct_media == "application/zip", (
+        f"owner.zip Content-Type '{ct_media}' != expected 'application/zip'"
+    )
+
+    # Content-Disposition
+    cd = resp.headers.get("content-disposition", "")
+    assert "attachment" in cd.lower(), f"owner.zip missing attachment in CD: {cd}"
+    assert "filename=" in cd, f"owner.zip missing filename in CD: {cd}"
+    filename = ""
+    for part in cd.split(";"):
+        part = part.strip()
+        if part.lower().startswith("filename="):
+            filename = part[len("filename="):].strip().strip('"')
+            break
+    assert filename, f"Could not parse filename from: {cd}"
+    assert filename.lower().endswith(".zip"), f"filename '{filename}' not .zip"
+
+    # Parse with zipfile
+    zf = zipfile.ZipFile(BytesIO(body))
+    names = zf.namelist()
+    assert len(names) >= 2, (
+        f"owner.zip has only {len(names)} entries, expected >= 2. Files: {names}"
+    )
+
+    # Check no zero-byte files
+    for info in zf.infolist():
+        assert info.file_size > 0, f"Zero-byte file in ZIP: {info.filename}"
+
+    # Mojibake check on readable text entries
+    for name in names:
+        if name.lower().endswith((".txt", ".csv", ".json", ".md")):
+            content = zf.read(name).decode("utf-8", errors="replace")
+            _check_mojibake(content, f"ZIP entry {name}")
+
+    zf.close()
+    print(f"  [ZIP] owner.zip: {len(body)} bytes, {len(names)} files: {names[:10]}")
+
+
+@pytest.mark.asyncio
+async def test_live_brief_strict_citations_required() -> None:
+    """Follow-up B: Strict RAG citation proof — citations MUST be non-empty with metadata.
+
+    For Phase gate lineage, at least one live path MUST return:
+    - citations is a non-empty list
+    - citation has source metadata (chunk_id/source_path/title/score or equivalent)
+    - score is valid when present
+    - No mojibake in response text or citation/source text
+    """
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user = await _register(client)
+        token = await _login(client, user["email"], "FileOpen!2026")
+        headers = {"Authorization": f"Bearer {token}"}
+        project_id = await _create_project(client, user["id"], headers)
+
+    # Submit Thai golden brief
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
+        brief_resp = await _submit_brief(client, project_id, headers)
+
+    citations = brief_resp.get("citations", [])
+    assert len(citations) > 0, (
+        "STRICT CITATION CHECK: Brief returned 0 citations. "
+        "For Phase gate, RAG must return at least 1 citation. "
+        f"Response keys: {list(brief_resp.keys())}"
+    )
+
+    # Check citation structure
+    for i, c in enumerate(citations[:5]):
+        # Must have at least one source identifier
+        has_source = any([
+            c.get("chunk_id"), c.get("source_path"), c.get("source"),
+            c.get("title"), c.get("document_id"), c.get("text"),
+        ])
+        assert has_source, (
+            f"Citation[{i}] has no source metadata. Keys: {list(c.keys())}. "
+            f"Content: {json.dumps(c, ensure_ascii=False)[:200]}"
+        )
+
+        # Score validation if present
+        score = c.get("score") or c.get("relevance_score")
+        if score is not None:
+            score_float = float(score)
+            assert 0.0 <= score_float <= 1.0, (
+                f"Citation[{i}] score {score_float} out of [0,1] range"
+            )
+
+        # Mojibake check on citation text
+        cit_text = json.dumps(c, ensure_ascii=False)
+        _check_mojibake(cit_text, f"citation[{i}]")
+
+    # Mojibake check on full response text
+    response_text = brief_resp.get("text", brief_resp.get("message", ""))
+    if response_text:
+        _check_mojibake(str(response_text), "brief response text")
+
+    print(f"  [Strict Citation] {len(citations)} citations verified with metadata")
