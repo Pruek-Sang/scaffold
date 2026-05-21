@@ -1,0 +1,13 @@
+{
+  "code_version": {
+    "branch": "main",
+    "commit_sha": "e821607b1b32303f80ea88e6537d2a4698b1eca3"
+  },
+  "deployment_url": null,
+  "environment": "scratch",
+  "fingerprint_sha256": "sha256:513d8c30e83c7e3c38449fa2a135c4156bd5242cb7c298d7307d1f6ae4cd5535",
+  "run_at": "2026-05-20T00:00:00Z",
+  "scenario_id": "A",
+  "scenario_name": "canonical_2f_3br_2bath_50sqwah_north",
+  "schema": "scaffold.fingerprint.v1"
+}

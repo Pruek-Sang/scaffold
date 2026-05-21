@@ -1,74 +1,42 @@
 ﻿{
-  "task_id": "wave-4-semantic-tests",
-  "status": "complete",
+  "task_id": "fix-review-packet-ids",
+  "source_agent": "deepseek-coder",
+  "timestamp": "2026-05-21T22:35:00Z",
+  "status": "MODIFIED",
+  "files_changed": [
+    "src/backend/app/services/review_packet/builder.py",
+    "scratch/acceptance-runs/scenario_a_evidence.py"
+  ],
+  "changes_summary": {
+    "builder.py": [
+      "Added `requirement_labels: dict[int, str] | None = None` field to ReviewPacketInput",
+      "Added `_render_requirement_row()` helper that generates R{index+1} IDs with optional labels",
+      "Updated `_render_markdown()` to delegate requirement rows to new helper",
+      "Updated visual_evidence default: `- Visual evidence NOT_APPLICABLE — task scope is backend-only; no frontend, browser, or screenshot scope`",
+      "Updated runtime_evidence default: `- Runtime evidence NOT_APPLICABLE — static analysis packet; no live runtime scope`"
+    ],
+    "scenario_a_evidence.py": [
+      "Added `requirement_labels` dict built from enumerated requirements for R-number labeling",
+      "Passed `requirement_labels` to ReviewPacketInput",
+      "Changed visual_evidence to scope-aware NOT_APPLICABLE message",
+      "Added runtime_evidence line: `Isolation test coverage: test_child_resource_access.py validates 403 Forbidden on cross-user design-run access and cross-user export access`"
+    ]
+  },
   "quality_gates": {
-    "syntax_gate": "pass (all 8 files compile OK)",
-    "ruff_check": "pass (no errors, no warnings)",
-    "review_gate": "error (script path issue, not code issue)"
+    "compile": "PASS — py -3 -m compileall on builder.py and scenario_a_evidence.py both clean",
+    "existing_tests": "DB-INFRA ERROR (pre-existing) — PostgreSQL not running; all 5 tests error at seed_roles fixture setup, not test logic",
+    "scenario_run": "PASS — scenario_a_evidence.py runs successfully, generates REVIEW_PACKET.md with R1/R2/R3 format",
+    "validator": "KNOWN ISSUE — pre-existing regex bug in validate_review_packet.ps1 line 91: `[^|]+` and `\\d+` columns are inverted. Not fixed per task constraint"
   },
-  "files_created": [
-    {"path": "src/backend/tests/fixtures/canonical_brief.json", "lines": 46, "purpose": "Canonical brief fixture with expected spec/materialization/artifact values"},
-    {"path": "src/backend/tests/fixtures/__init__.py", "lines": 58, "purpose": "Fixture loader: load_canonical_brief(), canonical_brief_text(), expected_spec_values(), expected_materialization()"},
-    {"path": "src/backend/tests/semantic/__init__.py", "lines": 8, "purpose": "Package init with docstring"},
-    {"path": "src/backend/tests/semantic/conftest.py", "lines": 288, "purpose": "Shared fixtures: test_user, test_project, test_spec, standard_profile, catalog_entry, design_run, async_client"},
-    {"path": "src/backend/tests/semantic/test_pdf_content.py", "lines": 260, "purpose": "PDF content tests: OWNER-SUMMARY brief values, FLR-PLAN-PDF room names, PRELIMINARY watermark, all exports generated"},
-    {"path": "src/backend/tests/semantic/test_xlsx_content.py", "lines": 211, "purpose": "XLSX content tests: BOQ-ARCH column structure, data rows, all 5 BOQ docs generate, sheet names meaningful"},
-    {"path": "src/backend/tests/semantic/test_dxf_content.py", "lines": 227, "purpose": "DXF content tests: expected layers (A-WALL, A-ROOM-TEXT, etc.), $INSUNITS=4, SCAFFOLD appid, room geometry, north arrow"},
-    {"path": "src/backend/tests/semantic/test_zip_manifest.py", "lines": 465, "purpose": "ZIP package tests: owner package expected docs, no engineer-only leakage, file naming, engineer package all docs, contractor locked (409), access denial"}
-  ],
-  "files_modified": [
-    {"path": "src/backend/requirements.txt", "change": "Added pypdf>=5.0.0 for PDF text extraction"}
-  ],
-  "test_results": {
-    "attempted": 23,
-    "passed": 0,
-    "failed": 0,
-    "errors": 23,
-    "root_cause": "No running PostgreSQL database at localhost:5432 (ConnectionRefusedError)"
+  "verification": {
+    "packet_format": "CONFIRMED — REVIEW_PACKET.md uses R1 — spec.program.floor_count.value format",
+    "requirement_labels": "CONFIRMED — 16 requirements from R1 through R16 with descriptive labels",
+    "visual_evidence": "CONFIRMED — NOT_APPLICABLE message with scope rationale",
+    "runtime_evidence": "CONFIRMED — includes isolation test coverage with 403 Forbidden mention"
   },
-  "test_structure": {
-    "test_pdf_content": {
-      "class": "TestOwnerSummaryPDF",
-      "tests": [
-        "test_owner_summary_contains_brief_values — asserts 'north', '50', 'PRELIMINARY', 'SCAFFOLD', 'Owner Summary Report' in PDF",
-        "test_floor_plan_pdf_contains_room_names — asserts room labels and 'PRELIMINARY' in floor plan PDF",
-        "test_floor_plan_pdf_has_minimum_size — asserts PDF header and >= 2000 bytes",
-        "test_all_generated_exports_have_content — triggers generate_all, verifies DB has export records with PDF content"
-      ]
-    },
-    "test_xlsx_content": {
-      "class": "TestBOQArchXLSX",
-      "tests": [
-        "test_boq_arch_has_expected_columns — asserts description, quantity, unit, price columns",
-        "test_boq_arch_has_data_rows — asserts >= 1 non-empty data row",
-        "test_boq_all_disciplines_generate — generates all 5 BOQ types, asserts valid XLSX",
-        "test_boq_sheet_names_are_meaningful — asserts no default 'Sheet' name",
-        "test_boq_arch_contains_discipline_name — asserts 'architecture' or Thai equivalent in cells"
-      ]
-    },
-    "test_dxf_content": {
-      "class": "TestFloorPlanDXF",
-      "tests": [
-        "test_expected_layers_exist — asserts A-WALL, A-ROOM-TEXT, A-DIMS, X-GRID, X-NORTH",
-        "test_units_are_millimeters — asserts $INSUNITS = 4",
-        "test_scaffold_appid_registered — asserts SCAFFOLD appid for XDATA",
-        "test_room_entities_on_wall_layer — asserts closed LWPOLYLINE with >= 4 points on A-WALL",
-        "test_room_text_annotations_exist — asserts TEXT entities with room names on A-ROOM-TEXT",
-        "test_north_arrow_exists — asserts >= 2 LINEs on X-NORTH",
-        "test_dxf_has_minimum_size — asserts >= 2000 bytes"
-      ]
-    },
-    "test_zip_manifest": {
-      "classes": ["TestOwnerPackage", "TestEngineerPackage", "TestContractorPackage", "TestAccessDenial"],
-      "tests": [
-        "test_owner_package_contains_expected_docs — asserts owner codes in ZIP",
-        "test_owner_package_no_engineer_only_docs — asserts STR-CALC, SLD, etc not in owner ZIP",
-        "test_owner_package_file_naming — asserts owner/NN_doc_code.ext pattern",
-        "test_engineer_package_contains_all_docs — asserts all 19 codes in engineer ZIP",
-        "test_contractor_package_locked_without_signoff — asserts 409",
-        "test_no_role_cannot_download_any_package — asserts 403",
-        "test_contractor_cannot_download_engineer_package — asserts 403/409"
-      ]
-    }
-  }
+  "risks": [
+    "Pre-existing validator regex bug: verification log row regex expects [^|]+ for exit code and \\d+ for result — inverted. All existing packets fail this check. Fix belongs in separate task if needed.",
+    "DB-dependent pytest fixtures block automated test execution without PostgreSQL. All 5 review_packet tests error at seed_roles fixture (session-scoped)."
+  ],
+  "handoff_notes": "Ready for Cipher review. GPT reviewer previously accepted the approach. GLM reviewer should verify R-numbering, labels, default evidence text, and backward compatibility with existing test fixtures (test_verdict_blocks_missing_must_evidence uses 'R1' verbatim which remains compatible)."
 }

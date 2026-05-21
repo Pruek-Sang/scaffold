@@ -1,0 +1,13 @@
+{
+  "code_version": {
+    "branch": "main",
+    "commit_sha": "e821607b1b32303f80ea88e6537d2a4698b1eca3"
+  },
+  "deployment_url": null,
+  "environment": "test",
+  "fingerprint_sha256": "sha256:93f566e0c78d60be66a34558be376e26b260471f3b937c49a4bf1d94ff0e8f5a",
+  "run_at": "2026-05-21T15:45:35.596000+00:00",
+  "scenario_id": "TEST",
+  "scenario_name": "test_default",
+  "schema": "scaffold.fingerprint.v1"
+}

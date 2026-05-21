@@ -29,7 +29,7 @@ import os
 import re
 import uuid
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Callable
 
 import pytest
 import pytest_asyncio
@@ -42,6 +42,17 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.pool import NullPool
+
+
+class DeterministicUuidFactory:
+    """Small deterministic UUID source for reproducible scenario tests."""
+
+    def __init__(self) -> None:
+        self._counter = 0
+
+    def __call__(self) -> uuid.UUID:
+        self._counter += 1
+        return uuid.UUID(f"00000000-0000-0000-0000-{self._counter:012d}")
 
 
 # ---------------------------------------------------------------------------
@@ -100,6 +111,107 @@ def _make_session_factory(bind: AsyncEngine) -> async_sessionmaker[AsyncSession]
         expire_on_commit=False,
         autoflush=False,
     )
+
+
+@pytest.fixture
+def deterministic_clock() -> Callable[[], str]:
+    """Return a stable UTC timestamp for reproducible evidence fingerprints."""
+
+    return lambda: "2026-05-20T00:00:00Z"
+
+
+@pytest.fixture
+def deterministic_uuids() -> DeterministicUuidFactory:
+    """Return deterministic UUIDs in a stable sequence."""
+
+    return DeterministicUuidFactory()
+
+
+@pytest.fixture
+def production_safety_check() -> Callable[[str, str], None]:
+    """Validate that live tests target a safe non-production test tenant."""
+
+    def _check(live_api_url: str, test_email: str) -> None:
+        if not live_api_url:
+            raise AssertionError("LIVE_API_URL is required for live safety checks")
+        lowered_url = live_api_url.lower()
+        allow_prod = os.environ.get("SCAFFOLD_ALLOW_PROD_LIVE_TESTS") == "1"
+        prod_markers = ("scaffold-gateway-rc5mtgajza-as.a.run.app", "scaffold.prueksang.com")
+        if not allow_prod and any(marker in lowered_url for marker in prod_markers):
+            raise AssertionError("Refusing to run live tests against production-like URL")
+        allowed_domains = ("@throwaway.scaffold.dev", "@scaffold-ci.example.com")
+        if not test_email.endswith(allowed_domains):
+            raise AssertionError("Live test email must use a throwaway test domain")
+
+    return _check
+
+
+@pytest.fixture
+def review_packet_builder(
+    deterministic_clock: Callable[[], str],
+    tmp_path: Path,
+) -> Callable[..., Path]:
+    """Build a review packet with deterministic evidence timestamps."""
+
+    from app.services.review_packet import (
+        ReviewPacketInput,
+        RequirementResult,
+        build_review_packet,
+    )
+
+    def _build(**overrides: Any) -> str:
+        requirements = overrides.pop(
+            "requirements",
+            [
+                RequirementResult(
+                    requirement="R1",
+                    level="MUST",
+                    status="PASS",
+                    evidence="tests and targeted pytest",
+                    gap="none",
+                ),
+            ],
+        )
+        packet_input = ReviewPacketInput(
+            scenario_id=overrides.pop("scenario_id", "A"),
+            scenario_name=overrides.pop("scenario_name", "test hardening"),
+            environment=overrides.pop("environment", "test"),
+            authority_references=overrides.pop(
+                "authority_references",
+                (
+                    "AGENTS.md",
+                    "src/docs/governance/constitution.md",
+                    "src/docs/governance/skill.md",
+                ),
+            ),
+            changed_files=overrides.pop(
+                "changed_files",
+                ("src/backend/tests/review_packet/test_review_packet_service.py",),
+            ),
+            requirements=tuple(requirements),
+            verification_commands=overrides.pop(
+                "verification_commands",
+                (("pytest src/backend/tests/review_packet -q", 0),),
+            ),
+            lineage=overrides.pop(
+                "lineage",
+                {
+                    "project_id": str(uuid.UUID("00000000-0000-0000-0000-000000000001")),
+                    "spec_id": str(uuid.UUID("00000000-0000-0000-0000-000000000002")),
+                    "design_run_id": str(uuid.UUID("00000000-0000-0000-0000-000000000003")),
+                    "export_id": str(uuid.UUID("00000000-0000-0000-0000-000000000004")),
+                },
+            ),
+            visual_evidence=overrides.pop("visual_evidence", ("not applicable",)),
+            runtime_evidence=overrides.pop("runtime_evidence", ("unit evidence only",)),
+            risks=overrides.pop("risks", ("none",)),
+            unverified_items=overrides.pop("unverified_items", ("none",)),
+            run_at=overrides.pop("run_at", deterministic_clock()),
+        )
+        packet_dir = overrides.pop("packet_dir", tmp_path / "review-packet")
+        return build_review_packet(packet_dir, packet_input)
+
+    return _build
 
 
 # ---------------------------------------------------------------------------
@@ -350,6 +462,10 @@ async def seed_roles(test_engine: AsyncEngine) -> AsyncIterator[list[dict[str, A
 
     Creates: Project Owner, Engineer, Contractor (matching Phase 7 RBAC roles).
     """
+    if os.environ.get("SCAFFOLD_SKIP_DB_SEED") == "1":
+        yield []
+        return
+
     from app.models.admin import Role
     from sqlalchemy import select
 
@@ -536,10 +652,8 @@ async def get_auth_client(
     from app.core import database as db_module
     from main import create_application
 
-    original_engine = db_module._engine
     db_module._engine = test_engine
 
-    original_get_db = db_module.get_db
     factory = _make_session_factory(test_engine)
 
     async def _patched_get_db() -> AsyncIterator[AsyncSession]:

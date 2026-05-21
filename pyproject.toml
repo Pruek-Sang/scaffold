@@ -8,8 +8,17 @@ warn_unused_ignores = false
 
 [tool.pytest.ini_options]
 markers = [
+    "current: test asserts behavior that must pass on current code",
+    "future: documented gap test that must not block CI/CD until the linked gap is implemented",
+    "live: test requires a deployed live environment",
+    "isolation: user A/B or tenant isolation test",
+    "evidence: test produces evidence artifacts under scratch/acceptance-runs",
     "golden_fast: quick golden/static acceptance tests",
     "golden_full: full golden artifact validation tests",
+    "rag: RAG retrieval, corpus, or embedding behavior",
+    "encoding: Thai/English encoding and mojibake guard",
+    "governance: production safety, pollution, retention, or review-packet governance",
+    "flaky: test that is known to be flaky and should be excluded from CI by default",
 ]
 
 # ============================================================================

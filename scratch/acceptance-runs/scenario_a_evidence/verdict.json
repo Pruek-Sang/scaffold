@@ -1,0 +1,156 @@
+{
+  "$schema": "https://scaffold.dev/schemas/verdict.v1.json",
+  "criteria_evaluated": [
+    {
+      "criterion": "spec.program.floor_count.value",
+      "detail": "Scenario A defines program.floor_count.value = 2",
+      "status": "PASS"
+    },
+    {
+      "criterion": "spec.program.bedroom_count.value",
+      "detail": "Scenario A defines program.bedroom_count.value = 3",
+      "status": "PASS"
+    },
+    {
+      "criterion": "spec.program.bathroom_count.value",
+      "detail": "Scenario A defines program.bathroom_count.value = 2",
+      "status": "PASS"
+    },
+    {
+      "criterion": "spec.program.occupant_count.value",
+      "detail": "Scenario A defines program.occupant_count.value = 4",
+      "status": "PASS"
+    },
+    {
+      "criterion": "spec.program.car_parking.value",
+      "detail": "Scenario A defines program.car_parking.value = 1",
+      "status": "PASS"
+    },
+    {
+      "criterion": "spec.site.area_sqw.value",
+      "detail": "Scenario A defines site.area_sqw.value = 50",
+      "status": "PASS"
+    },
+    {
+      "criterion": "spec.site.front_orientation.value",
+      "detail": "Scenario A defines site.front_orientation.value = north",
+      "status": "PASS"
+    },
+    {
+      "criterion": "spec.budget.total_thb.value",
+      "detail": "Scenario A defines budget.total_thb.value = 2500000",
+      "status": "PASS"
+    },
+    {
+      "criterion": "document.FLR-PLAN-PDF",
+      "detail": "live export/download not yet proven \u2014 static IDs only",
+      "status": "NEEDS_EVIDENCE"
+    },
+    {
+      "criterion": "document.FLR-PLAN-DXF",
+      "detail": "live export/download not yet proven \u2014 static IDs only",
+      "status": "NEEDS_EVIDENCE"
+    },
+    {
+      "criterion": "document.BOQ-ARCH",
+      "detail": "live export/download not yet proven \u2014 static IDs only",
+      "status": "NEEDS_EVIDENCE"
+    },
+    {
+      "criterion": "document.BOQ-ELEC",
+      "detail": "live export/download not yet proven \u2014 static IDs only",
+      "status": "NEEDS_EVIDENCE"
+    },
+    {
+      "criterion": "document.BOQ-SAN",
+      "detail": "live export/download not yet proven \u2014 static IDs only",
+      "status": "NEEDS_EVIDENCE"
+    },
+    {
+      "criterion": "document.BOQ-CONC",
+      "detail": "live export/download not yet proven \u2014 static IDs only",
+      "status": "NEEDS_EVIDENCE"
+    },
+    {
+      "criterion": "document.OWNER-SUMMARY",
+      "detail": "live export/download not yet proven \u2014 static IDs only",
+      "status": "NEEDS_EVIDENCE"
+    },
+    {
+      "criterion": "account_isolation",
+      "detail": "requires SCAFFOLD_LIVE_E2E=1 against deployed backend",
+      "status": "NEEDS_EVIDENCE"
+    }
+  ],
+  "decided_at": "2026-05-20T00:00:00Z",
+  "failures": [],
+  "needs_evidence_items": [
+    {
+      "evidence": "Scenario A requires FLR-PLAN-PDF",
+      "gap": "live export/download not yet proven \u2014 static IDs only",
+      "level": "MUST",
+      "requirement": "document.FLR-PLAN-PDF",
+      "status": "NEEDS_EVIDENCE",
+      "verification": "see Verification Log"
+    },
+    {
+      "evidence": "Scenario A requires FLR-PLAN-DXF",
+      "gap": "live export/download not yet proven \u2014 static IDs only",
+      "level": "MUST",
+      "requirement": "document.FLR-PLAN-DXF",
+      "status": "NEEDS_EVIDENCE",
+      "verification": "see Verification Log"
+    },
+    {
+      "evidence": "Scenario A requires BOQ-ARCH",
+      "gap": "live export/download not yet proven \u2014 static IDs only",
+      "level": "MUST",
+      "requirement": "document.BOQ-ARCH",
+      "status": "NEEDS_EVIDENCE",
+      "verification": "see Verification Log"
+    },
+    {
+      "evidence": "Scenario A requires BOQ-ELEC",
+      "gap": "live export/download not yet proven \u2014 static IDs only",
+      "level": "MUST",
+      "requirement": "document.BOQ-ELEC",
+      "status": "NEEDS_EVIDENCE",
+      "verification": "see Verification Log"
+    },
+    {
+      "evidence": "Scenario A requires BOQ-SAN",
+      "gap": "live export/download not yet proven \u2014 static IDs only",
+      "level": "MUST",
+      "requirement": "document.BOQ-SAN",
+      "status": "NEEDS_EVIDENCE",
+      "verification": "see Verification Log"
+    },
+    {
+      "evidence": "Scenario A requires BOQ-CONC",
+      "gap": "live export/download not yet proven \u2014 static IDs only",
+      "level": "MUST",
+      "requirement": "document.BOQ-CONC",
+      "status": "NEEDS_EVIDENCE",
+      "verification": "see Verification Log"
+    },
+    {
+      "evidence": "Scenario A requires OWNER-SUMMARY",
+      "gap": "live export/download not yet proven \u2014 static IDs only",
+      "level": "MUST",
+      "requirement": "document.OWNER-SUMMARY",
+      "status": "NEEDS_EVIDENCE",
+      "verification": "see Verification Log"
+    },
+    {
+      "evidence": "test_child_resource_access.py exists but live A/B probe not run",
+      "gap": "requires SCAFFOLD_LIVE_E2E=1 against deployed backend",
+      "level": "MUST",
+      "requirement": "account_isolation",
+      "status": "NEEDS_EVIDENCE",
+      "verification": "see Verification Log"
+    }
+  ],
+  "scenario_id": "A",
+  "verdict": "NEEDS_EVIDENCE",
+  "warnings": []
+}

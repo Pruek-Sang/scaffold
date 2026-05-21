@@ -1,0 +1,12 @@
+﻿{
+    "timestamp":  "2026-05-21T13:02:06.6842553+07:00",
+    "automation_id":  "scaffold-opencode-guard",
+    "status":  "command still pending; watchdog re-enabled with command grace window",
+    "evidence":  {
+                     "command_id":  "codex-to-opencode-20260521-125746",
+                     "status_json":  "WORKING stale; not yet updated with command_id",
+                     "active_github_actions":  0,
+                     "worker_count":  0,
+                     "watchdog":  "enabled"
+                 }
+}

@@ -1,0 +1,23 @@
+﻿{
+    "command_id":  "codex-to-opencode-20260521-125746",
+    "created_at":  "2026-05-21T12:57:46+07:00",
+    "mode":  "OPENCODE_MUST_ACT",
+    "owner":  "OpenCode/Cipher",
+    "source_status_file":  "D:\\Linux_Work\\SCAFFOLD\\scratch\\opencode-handoff\\STATUS.json",
+    "status_required_by":  "2026-05-21T13:02:46+07:00",
+    "action":  "Resume from stale WORKING handoff and perform next_for_codex tasks. Codex is not implementing product changes in this step.",
+    "tasks":  [
+                  "Fix live Playwright E2E timing issue in src/frontend/e2e/live-integration.spec.ts; latest observed failure is canvas-data waitForResponse timeout; inspect all waitForResponse sites.",
+                  "Investigate Thai mojibake in Canvas heading/error context and fix only if proven.",
+                  "Rerun standalone live E2E with SCAFFOLD_LIVE_E2E=1, PLAYWRIGHT_BASE_URL, LIVE_API_URL.",
+                  "Update current post-CD REVIEW_PACKET.md with exact evidence.",
+                  "Run validate_review_packet.ps1 with -Frontend -Backend -Documents -LiveAcceptance.",
+                  "Report READY_FOR_PHASE_24=YES only if CI, CD deploy, live sweep, and validator all pass; otherwise NO with blockers."
+              ],
+    "status_update_contract":  [
+                                   "Update STATUS.json within 5 minutes.",
+                                   "Use WORKING with fresh updated_at and command_id if continuing.",
+                                   "Use DONE with evidence path and final verdict if complete.",
+                                   "Use BLOCKED with exact blocker and evidence path if blocked."
+                               ]
+}

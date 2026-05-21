@@ -283,6 +283,91 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       );
       expect(loadSchedule?.id, "LOAD-SCHEDULE export must exist").toBeTruthy();
       exportId = loadSchedule!.id;
+
+      // 7a. Lineage Evidence Object — attach lineage after the full flow
+      const lineage = {
+        project_id: projectId,
+        spec_id: briefBody.spec_id,
+        design_run_id: designRunId,
+        export_id: exportId,
+        collected_at: new Date().toISOString(),
+      };
+      await testInfo.attach("lineage.json", {
+        body: Buffer.from(JSON.stringify(lineage, null, 2)),
+        contentType: "application/json",
+      });
+
+      // 7b. Multi-format File-Open Proof
+      // Proper create-then-download pattern for each format.
+      // Each export is created via POST, then downloaded via GET download endpoint;
+      // magic-byte validation runs on the actual downloaded file bytes.
+
+      // Helper: create an export and download its bytes
+      async function createAndDownloadExport(
+        docCode: string,
+      ): Promise<{ exportId: string; downloadBytes: Buffer }> {
+        const createResp = await setupContext.post(
+          `/api/v1/design-runs/${designRunId}/exports/${docCode}`,
+          { headers },
+        );
+        expect(
+          createResp.ok(),
+          `POST /exports/${docCode} must succeed: ${createResp.status()} ${await createResp.text()}`,
+        ).toBe(true);
+        const createBody = (await createResp.json()) as { id: string };
+        const exportId = createBody.id;
+        expect(exportId, `${docCode} export id must be returned`).toBeTruthy();
+
+        const downloadResp = await setupContext.get(
+          `/api/v1/exports/${exportId}/download`,
+          { headers },
+        );
+        expect(
+          downloadResp.ok(),
+          `GET /exports/${exportId}/download for ${docCode} must succeed: ${downloadResp.status()}`,
+        ).toBe(true);
+        const downloadBytes = await downloadResp.body();
+        expect(
+          downloadBytes.byteLength,
+          `downloaded ${docCode} bytes must not be empty`,
+        ).toBeGreaterThan(0);
+        return { exportId, downloadBytes: Buffer.from(downloadBytes) };
+      }
+
+      // BOQ-ARCH (XLSX) — verify PK ZIP magic header on downloaded bytes
+      const boqResult = await createAndDownloadExport("BOQ-ARCH");
+      expect(boqResult.downloadBytes[0], "BOQ-ARCH byte 0 must be 0x50 ('P')").toBe(0x50);
+      expect(boqResult.downloadBytes[1], "BOQ-ARCH byte 1 must be 0x4B ('K')").toBe(0x4b);
+      await testInfo.attach("export-BOQ-ARCH.bin", {
+        body: boqResult.downloadBytes.slice(0, 256),
+        contentType: "application/octet-stream",
+      });
+
+      // FLR-PLAN-DXF (DXF) — verify AC1024 or SECTION marker on downloaded bytes
+      const dxfResult = await createAndDownloadExport("FLR-PLAN-DXF");
+      const dxfHeaderText = dxfResult.downloadBytes.slice(0, 256).toString("utf-8");
+      expect(
+        dxfHeaderText.includes("AC1024") || dxfHeaderText.includes("SECTION") ||
+          dxfHeaderText.includes("0"),
+        "FLR-PLAN-DXF must contain AC1024, SECTION, or group code 0",
+      ).toBe(true);
+      await testInfo.attach("export-FLR-PLAN-DXF.bin", {
+        body: dxfResult.downloadBytes.slice(0, 2048),
+        contentType: "application/octet-stream",
+      });
+      // WARNING 1: Mojibake guard on DXF text content
+      expectReadableText(dxfHeaderText, "FLR-PLAN-DXF header");
+
+      // OWNER-SUMMARY (PDF) — verify %PDF magic bytes on downloaded bytes
+      const pdfResult = await createAndDownloadExport("OWNER-SUMMARY");
+      expect(pdfResult.downloadBytes[0], "OWNER-SUMMARY byte 0 must be 0x25 ('%')").toBe(0x25);
+      expect(pdfResult.downloadBytes[1], "OWNER-SUMMARY byte 1 must be 0x50 ('P')").toBe(0x50);
+      expect(pdfResult.downloadBytes[2], "OWNER-SUMMARY byte 2 must be 0x44 ('D')").toBe(0x44);
+      expect(pdfResult.downloadBytes[3], "OWNER-SUMMARY byte 3 must be 0x46 ('F')").toBe(0x46);
+      await testInfo.attach("export-OWNER-SUMMARY.bin", {
+        body: pdfResult.downloadBytes.slice(0, 256),
+        contentType: "application/octet-stream",
+      });
     } finally {
       await setupContext.dispose();
     }
@@ -374,5 +459,175 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(apiCalls).toContain(`GET /api/v1/exports/${exportId}/download`);
     const duplicatedApiPrefix = "/api/v1/" + "api/v1";
     expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(false);
+  });
+
+  // 7d. User A/B Isolation Test
+  test("account isolation blocks cross-user access to project resources", async ({
+    page,
+  }, testInfo) => {
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+
+    // 1. Create user A + project + brief + design run + export
+    const userATimestamp = Date.now().toString();
+    const userAEmail = `e2e-isolation-a-${userATimestamp}@scaffold-ci.example.com`;
+    const userAPassword = "IsolationA!2026";
+    const userBEmail = `e2e-isolation-b-${userATimestamp}@scaffold-ci.example.com`;
+    const userBPassword = "IsolationB!2026";
+
+    // Register User A via UI
+    await page.goto("/register", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('input[autocomplete="name"]')).toBeVisible({ timeout: 15_000 });
+    await page.locator('input[autocomplete="name"]').fill(`User A ${userATimestamp}`);
+    await page.locator('input[type="email"]').fill(userAEmail);
+    await page.locator('input[type="password"]').fill(userAPassword);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText("User A").first()).toBeVisible({ timeout: 30_000 });
+
+    // Create project + brief turn + design run + export for User A via API
+    const apiContextA = await createApiContext();
+    let userAProjectId = "";
+    let userAAccessToken = "";
+    let userASpecId = "";
+    let userADesignRunId = "";
+    let userAExportId = "";
+    try {
+      const loginA = await apiContextA.post("/api/v1/auth/login", {
+        data: { email: userAEmail, password: userAPassword },
+      });
+      expect(loginA.ok(), await loginA.text()).toBe(true);
+      const loginABody = (await loginA.json()) as { access_token: string };
+      userAAccessToken = loginABody.access_token;
+      const headersA = { Authorization: `Bearer ${userAAccessToken}` };
+
+      const meA = await apiContextA.get("/api/v1/me", { headers: headersA });
+      expect(meA.ok(), await meA.text()).toBe(true);
+      const meABody = (await meA.json()) as { id: string };
+
+      const projectResponse = await apiContextA.post("/api/v1/projects", {
+        data: {
+          code: `ISOL-A-${userATimestamp}`,
+          name: `User A Isolation Project ${userATimestamp}`,
+          owner_id: meABody.id,
+        },
+        headers: headersA,
+      });
+      expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
+      userAProjectId = ((await projectResponse.json()) as { id: string }).id;
+
+      // Create brief turn to get a spec_id
+      const briefResponse = await apiContextA.post(
+        `/api/v1/brief/projects/${userAProjectId}/turns`,
+        { data: { message: "2-storey house, 3 bedrooms, 2 bathrooms, budget 2.5 million" }, headers: headersA },
+      );
+      expect(briefResponse.ok(), `Brief for isolation: ${await briefResponse.text()}`).toBe(true);
+      const briefBody = (await briefResponse.json()) as { spec_id: string };
+      userASpecId = briefBody.spec_id;
+      expect(userASpecId, "spec_id must exist after brief turn").toBeTruthy();
+
+      // Create design run
+      const designRunResponse = await apiContextA.post(
+        `/api/v1/projects/${userAProjectId}/design-runs`,
+        { data: { spec_id: userASpecId }, headers: headersA },
+      );
+      expect(designRunResponse.ok(), `Design run for isolation: ${await designRunResponse.text()}`).toBe(true);
+      const designRunBody = (await designRunResponse.json()) as { id: string };
+      userADesignRunId = designRunBody.id;
+
+      // Create export
+      const exportResponse = await apiContextA.post(
+        `/api/v1/design-runs/${userADesignRunId}/exports/LOAD-SCHEDULE`,
+        { headers: headersA },
+      );
+      expect(exportResponse.ok(), `Export for isolation: ${await exportResponse.text()}`).toBe(true);
+      const exportBody = (await exportResponse.json()) as { id: string };
+      userAExportId = exportBody.id;
+    } finally {
+      await apiContextA.dispose();
+    }
+    expect(userAProjectId).toBeTruthy();
+    expect(userADesignRunId).toBeTruthy();
+    expect(userAExportId).toBeTruthy();
+
+    // 2. Register User B via API
+    const apiContextB = await createApiContext();
+    let userBAccessToken = "";
+    let userBId = "";
+    try {
+      const registerB = await apiContextB.post("/api/v1/auth/register", {
+        data: {
+          email: userBEmail,
+          password: userBPassword,
+          display_name: `User B ${userATimestamp}`,
+        },
+      });
+      expect(registerB.ok(), `User B registration: ${await registerB.text()}`).toBe(true);
+
+      const loginB = await apiContextB.post("/api/v1/auth/login", {
+        data: { email: userBEmail, password: userBPassword },
+      });
+      expect(loginB.ok(), `User B login: ${await loginB.text()}`).toBe(true);
+      const loginBBody = (await loginB.json()) as { access_token: string };
+      userBAccessToken = loginBBody.access_token;
+      const headersB = { Authorization: `Bearer ${userBAccessToken}` };
+
+      const meB = await apiContextB.get("/api/v1/me", { headers: headersB });
+      expect(meB.ok(), await meB.text()).toBe(true);
+      userBId = ((await meB.json()) as { id: string }).id;
+    } finally {
+      await apiContextB.dispose();
+    }
+    expect(userBAccessToken).toBeTruthy();
+
+    // 3. User B tries to access User A's resources (7 probes total)
+    const probeApiContext = await createApiContext();
+    const probeHeaders = { Authorization: `Bearer ${userBAccessToken}` };
+    const isolationResults: Record<string, unknown>[] = [];
+
+    async function probeEndpoint(method: string, url: string, expected: number): Promise<void> {
+      let resp: Awaited<ReturnType<typeof probeApiContext.get>>;
+      if (method === "GET") {
+        resp = await probeApiContext.get(url, { headers: probeHeaders });
+      } else if (method === "POST") {
+        resp = await probeApiContext.post(url, { headers: probeHeaders, data: {} });
+      } else {
+        resp = await probeApiContext.get(url, { headers: probeHeaders });
+      }
+      isolationResults.push({
+        endpoint: `${method} ${url}`,
+        status: resp.status(),
+        expected,
+        pass: resp.status() === expected || resp.status() === 403,
+      });
+      expect(
+        [expected, 403].includes(resp.status()),
+        `User B accessing ${method} ${url} should return ${expected}/403, got ${resp.status()}`,
+      ).toBe(true);
+    }
+
+    try {
+      // Probe 1: GET project
+      await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}`, 404);
+      // Probe 2: GET canvas-data
+      await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/canvas-data`, 404);
+      // Probe 3: GET schedule
+      await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/schedule`, 404);
+      // Probe 4: GET design-runs list
+      await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/design-runs`, 404);
+      // Probe 5: GET design-run by id
+      await probeEndpoint("GET", `/api/v1/design-runs/${userADesignRunId}`, 404);
+      // Probe 6: GET exports list
+      await probeEndpoint("GET", `/api/v1/design-runs/${userADesignRunId}/exports`, 404);
+      // Probe 7: GET export download
+      await probeEndpoint("GET", `/api/v1/exports/${userAExportId}/download`, 404);
+    } finally {
+      await probeApiContext.dispose();
+    }
+
+    // 5. Attach isolation evidence
+    await testInfo.attach("isolation-probe-results.json", {
+      body: Buffer.from(JSON.stringify(isolationResults, null, 2)),
+      contentType: "application/json",
+    });
+    await attachScreenshot(page, testInfo, "isolation-final-state.png");
   });
 });

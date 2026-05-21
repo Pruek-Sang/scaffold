@@ -1,0 +1,33 @@
+flags:
+  - id: baseline
+    has_solar: false
+    has_ev: false
+    accessibility: false
+  - id: solar
+    has_solar: true
+    has_ev: false
+    accessibility: false
+  - id: ev
+    has_solar: false
+    has_ev: true
+    accessibility: false
+  - id: solar_ev
+    has_solar: true
+    has_ev: true
+    accessibility: false
+  - id: accessibility
+    has_solar: false
+    has_ev: false
+    accessibility: true
+  - id: solar_accessibility
+    has_solar: true
+    has_ev: false
+    accessibility: true
+  - id: ev_accessibility
+    has_solar: false
+    has_ev: true
+    accessibility: true
+  - id: solar_ev_accessibility
+    has_solar: true
+    has_ev: true
+    accessibility: true

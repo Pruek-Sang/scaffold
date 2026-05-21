@@ -1,0 +1,110 @@
+scenarios:
+  - id: A
+    name: canonical_2f_3br_2bath_50sqwah_north
+    brief_en: "2-storey house, 3 bedrooms, 2 bathrooms, land 50 sq.wah, facing north, budget 2.5 million, 4 occupants, 1 car parking"
+    expected_spec:
+      program.floor_count.value: 2
+      program.bedroom_count.value: 3
+      program.bathroom_count.value: 2
+      program.occupant_count.value: 4
+      program.car_parking.value: 1
+      site.area_sqw.value: 50
+      site.front_orientation.value: north
+      budget.total_thb.value: 2500000
+    required_documents:
+      - FLR-PLAN-PDF
+      - FLR-PLAN-DXF
+      - BOQ-ARCH
+      - BOQ-ELEC
+      - BOQ-SAN
+      - BOQ-CONC
+      - OWNER-SUMMARY
+  - id: B
+    name: larger_3f_4br_1bath_50sqwah_north
+    brief_en: "3-storey house, 4 bedrooms, 1 bathroom, land 50 sq.wah, facing north, budget 5 million, 4 occupants, 2 car parking"
+    expected_spec:
+      program.floor_count.value: 3
+      program.bedroom_count.value: 4
+      program.bathroom_count.value: 1
+      program.occupant_count.value: 4
+      program.car_parking.value: 2
+      site.area_sqw.value: 50
+      site.front_orientation.value: north
+      budget.total_thb.value: 5000000
+    required_documents:
+      - FLR-PLAN-PDF
+      - FLR-PLAN-DXF
+      - BOQ-ARCH
+      - OWNER-SUMMARY
+  - id: C
+    name: compact_1f_2br_1bath_35sqwah_east
+    brief_en: "1-storey compact house, 2 bedrooms, 1 bathroom, land 35 sq.wah, facing east, budget 1.8 million, 3 occupants, 1 car parking"
+    expected_spec:
+      program.floor_count.value: 1
+      program.bedroom_count.value: 2
+      program.bathroom_count.value: 1
+      program.occupant_count.value: 3
+      program.car_parking.value: 1
+      site.area_sqw.value: 35
+      site.front_orientation.value: east
+      budget.total_thb.value: 1800000
+    required_documents:
+      - FLR-PLAN-PDF
+      - BOQ-ARCH
+      - OWNER-SUMMARY
+  - id: D
+    name: family_2f_4br_3bath_65sqwah_west
+    brief_en: "2-storey family house, 4 bedrooms, 3 bathrooms, land 65 sq.wah, facing west, budget 3.8 million, 5 occupants, 2 car parking"
+    expected_spec:
+      program.floor_count.value: 2
+      program.bedroom_count.value: 4
+      program.bathroom_count.value: 3
+      program.occupant_count.value: 5
+      program.car_parking.value: 2
+      site.area_sqw.value: 65
+      site.front_orientation.value: west
+      budget.total_thb.value: 3800000
+    required_documents:
+      - FLR-PLAN-PDF
+      - BOQ-ARCH
+      - BOQ-SAN
+      - OWNER-SUMMARY
+  - id: E
+    name: solar_ev_2f_3br_2bath_55sqwah_south
+    brief_en: "2-storey house with solar and EV charger, 3 bedrooms, 2 bathrooms, land 55 sq.wah, facing south, budget 3.2 million, 4 occupants, 2 car parking"
+    expected_spec:
+      program.floor_count.value: 2
+      program.bedroom_count.value: 3
+      program.bathroom_count.value: 2
+      program.occupant_count.value: 4
+      program.car_parking.value: 2
+      site.area_sqw.value: 55
+      site.front_orientation.value: south
+      budget.total_thb.value: 3200000
+    flags:
+      has_solar: true
+      has_ev: true
+    required_documents:
+      - FLR-PLAN-PDF
+      - BOQ-ELEC
+      - LOAD-SCHEDULE
+      - OWNER-SUMMARY
+  - id: F
+    name: accessibility_1f_2br_2bath_45sqwah_northeast
+    brief_en: "1-storey accessible house, 2 bedrooms, 2 bathrooms, land 45 sq.wah, facing northeast, budget 2.4 million, 3 occupants, 1 car parking"
+    expected_spec:
+      program.floor_count.value: 1
+      program.bedroom_count.value: 2
+      program.bathroom_count.value: 2
+      program.occupant_count.value: 3
+      program.car_parking.value: 1
+      site.area_sqw.value: 45
+      site.front_orientation.value: northeast
+      budget.total_thb.value: 2400000
+    flags:
+      accessibility: true
+    required_documents:
+      - FLR-PLAN-PDF
+      - BOQ-ARCH
+      - FIXTURE-SCHEDULE
+      - OWNER-SUMMARY

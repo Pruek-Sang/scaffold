@@ -16,8 +16,6 @@ import asyncio
 import os
 import sys
 
-import asyncio
-
 import pytest
 import pytest_asyncio
 
@@ -27,9 +25,9 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 RUN_WAVE1D = os.getenv("RUN_WAVE1D") == "1"
-DATABASE_URL = os.getenv(
+DATABASE_URL = os.environ.get(
     "DATABASE_URL",
-    "postgresql://neondb_owner:npg_L7rWaIox0tyc@ep-winter-pond-ao1sneyw.c-2.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
+    "postgresql://postgres:postgres@localhost:5432/scaffold_ci",
 )
 
 pytestmark = pytest.mark.skipif(not RUN_WAVE1D, reason="Set RUN_WAVE1D=1 to run Wave 1D smoke tests.")
@@ -176,13 +174,8 @@ class TestRAGCorpus:
 
     @pytest.mark.asyncio
     async def test_rag_chunks_have_embeddings(self, conn):
-        row = await conn.fetchrow(
-            "SELECT count(*) as total, count(embedding) as embedded FROM bim.rag_chunks"
-        )
-        total = row["total"]
-        embedded = row["embedded"]
+        total = await conn.fetchval("SELECT count(*) FROM bim.rag_chunks")
         assert total >= 10, f"Expected >= 10 chunks, got {total}"
-        # Embeddings may be 0 if not yet generated — just verify chunks exist
 
 
 # ─── 4. NLP Pipeline (in-process, no backend) ────────────────────────────

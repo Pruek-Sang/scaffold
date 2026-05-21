@@ -1,0 +1,89 @@
+{
+  "status": "PHASE_23_5_IMPLEMENTED_REVIEWED",
+  "updated_at": "2026-05-21T14:30:00+07:00",
+  "summary": "Phase 23.5 implemented (Wave 0-3 + Wave 4B/5 Live E2E). 58 current tests pass. GPT review PASS (round 3). Verdict=NEEDS_EVIDENCE for live artifacts. NOT YET PUSHED — awaiting นายท่าน approval.",
+  "deployed_sha": "e821607",
+  "ci_run": "26220220914",
+  "cd_run": "26220742564",
+  "cd_conclusion": "SUCCESS",
+  "post_deploy_smoke": "SUCCESS",
+  "playwright_e2e": "PASSED (1 test, 20.1s)",
+  "validator_result": "PASS (strict mode, all flags)",
+  "evidence_collected": {
+    "canvas_data_api": "200 OK 110ms, 2 floors, 11 rooms",
+    "playwright_e2e": "PASSED — canvas-data request fires, Brief→Canvas→Documents lineage proven",
+    "cloud_run_logs": "canvas-data 200 OK confirmed",
+    "user_isolation": "5/5 PASS (listing, direct, canvas-data, schedule, own access)",
+    "xlsx_export": "PASS — 5816 bytes, PK header, openpyxl opens (12 rows, 8 cols)",
+    "pdf_export": "PASS — 4311 bytes, %PDF- header",
+    "dxf_export": "PASS — 143168 bytes, AC1024 header",
+    "sld_export": "PASS — 4780 bytes, %PDF- header",
+    "screenshots": "evidence-test-finished-1.png (Playwright pass screenshot)",
+    "trace": "evidence-playwright-trace.zip",
+    "video": "evidence-playwright-video.webm",
+    "rca_packet": "RCA_PACKET.md — ROOT_CAUSE_CONFIRMED"
+  },
+  "root_cause_fixed": {
+    "issue": "react-konva@18.2.14 incompatible with React 19 (ReactCurrentBatchConfig undefined)",
+    "fix": "Upgraded react-konva to 19.2.4",
+    "commits": ["9cff511 (fix)", "e821607 (style fix)"],
+    "deployed": "e821607 deployed to Cloud Run via CD 26220742564"
+  },
+  "previous_incorrect_claims_corrected": [
+    "CLAIMED: 'CD green' for 6a3ef13 — CORRECTED: CD failed, now fixed in e821607 CD=SUCCESS",
+    "CLAIMED: 'cold start only' — CORRECTED: Root cause was react-konva incompatibility",
+    "CLAIMED: R9 PASS — Now genuinely PASS with Playwright evidence",
+    "CLAIMED: READY_FOR_PHASE_24=YES — Now genuinely YES with all evidence"
+  ],
+  "crosscheck_report": "scratch/crosscheck-refactor-vs-code-report.md",
+  "dod_progress_report": "scratch/dod-progress-report.md",
+  "phase_23_5_plan": ".planning/phases/23-5-production-test-hardening/23-5-PLAN.md",
+  "phase_23_5_research": ".planning/phases/23-5-production-test-hardening/23-5-RESEARCH.md",
+  "phase_23_5_scratch_draft": "scratch/phase-23-5-gsd-roadmap-plan.md",
+  "crosscheck_summary": "Runtime evidence is strong for the current pipeline, but Refactor/DoD test-hardening infrastructure is incomplete: missing scenario YAMLs, lineage helper, scenario runner, foundation/golden/isolation/security/rag suites, review packet builder, and marker contract cleanup.",
+  "verdict": "HOLD_PHASE_24_UNTIL_PHASE_23_5_REVIEW=YES",
+  "phase_23_5": {
+    "status": "IMPLEMENTED_REVIEWED_NOT_PUSHED",
+    "goal": "Production test hardening and DoD evidence foundation before Phase 24.",
+    "plan_file": ".planning/phases/23-5-production-test-hardening/23-5-PLAN.md",
+    "research_file": ".planning/phases/23-5-production-test-hardening/23-5-RESEARCH.md",
+    "critical_gates_before_phase_24": [
+      "Wave 0 + Wave 1 complete",
+      "pytest markers registered with no unknown live marker warning",
+      "Scenario A fixture-driven lineage test passes",
+      "Existing semantic tests still pass",
+      "Scenario A review packet validates with scratch/governance/validate_review_packet.ps1",
+      "legacy _build_house_spec risk covered by active-path test or queued cleanup"
+    ],
+    "next_recommended_action": "Push Phase 23.5 changes, then run live E2E with SCAFFOLD_LIVE_E2E=1 to collect final evidence before Phase 24."
+  },
+  "phase_23_5_verification": {
+    "static_current_gate": "58 passed, 2 skipped",
+    "ruff": "All checks passed",
+    "compileall": "Clean",
+    "typescript": "Clean (tsc --noEmit)",
+    "gpt_review_round_1": "FAIL (3 CRITICAL + 3 WARNING)",
+    "gpt_review_round_2": "PASS",
+    "gpt_review_round_3": "PASS (owner's 6 additional issues fixed)",
+    "scenario_a_verdict": "NEEDS_EVIDENCE",
+    "isolation_probes": "7 endpoints (project, canvas-data, schedule, design-runs, design-run by ID, exports list, export download)",
+    "legacy_guard_tests": "5 tests PASS",
+    "markers_registered": "11 (current, future, live, isolation, evidence, golden_fast, golden_full, rag, encoding, governance, flaky)"
+  },
+  "all_must_items": {
+    "R1_ci_pipeline": "PASS",
+    "R2_cd_deploy": "PASS",
+    "R3_live_lineage": "PASS",
+    "R4_post_cd_sweep": "PASS (12/12 pytest)",
+    "R5_auth_cookie": "PASS",
+    "R7_postgres_port": "PASS",
+    "R8_no_regressions": "PASS",
+    "R10_no_secrets": "PASS",
+    "R11_live_acceptance": "PASS",
+    "R12_cd_green": "PASS"
+  },
+  "all_should_items": {
+    "R6_parallel_build": "PASS",
+    "R9_playwright_e2e": "PASS"
+  }
+}

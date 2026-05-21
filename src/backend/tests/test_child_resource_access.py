@@ -30,6 +30,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 pytestmark = [
     pytest.mark.asyncio,
+    pytest.mark.current,
+    pytest.mark.isolation,
 ]
 
 

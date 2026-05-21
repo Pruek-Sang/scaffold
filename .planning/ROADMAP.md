@@ -572,9 +572,9 @@ Week 1 — P0 Security (3-5 days):
   Phase 20: C1 Inventory (0.5 day) → Phase 21: C3 Service Auth (1-2 days) → Phase 22: C2 Secret Manager (1-2 days)
   Rationale: Know first → Lock first → Then migrate secrets safely
 
-Week 2 — P1 Resilience (4-7 days):
-  Phase 23: C4 Rollback (1-2 days) → Phase 24: C5 Exporter Worker (3-4 days)
-  Rationale: Safe deploy first → Then decouple heavy work
+Week 2 — P1 Resilience + Evidence Hardening:
+  Phase 23: C4 Rollback (1-2 days) → Phase 23.5: Production Test Hardening / DoD Evidence Foundation → Phase 24: C5 Exporter Worker (3-4 days)
+  Rationale: Safe deploy first → prove reproducible evidence/DoD foundation → then decouple heavy export work
 ```
 
 | GSD Phase | Track | Name | Priority | Effort | Depends On |
@@ -583,6 +583,7 @@ Week 2 — P1 Resilience (4-7 days):
 | **Phase 21** | C3 | Service-to-Service Auth | P0 | 1-2d | Phase 20 |
 | **Phase 22** | C2 | Secret Manager Migration | P0 | 1-2d | Phase 20 |
 | **Phase 23** | C4 | Rollback / Canary Deploy | P1 | 1-2d | — |
+| **Phase 23.5** | Evidence | Production Test Hardening / DoD Evidence Foundation | P0.5 | 1-2d | Phase 23 |
 | **Phase 24** | C5 | Exporter Worker (Async) | P1 | 3-4d | — |
 
 ## Phase 20: C1 Secrets & IAM Inventory — ✅ VERIFIED
@@ -635,6 +636,29 @@ Change `scaffold-rag` from unauthenticated public access to authenticated Gatewa
 
 ---
 
+## Phase 23.5: Production Test Hardening / DoD Evidence Foundation — 📋 PLANNED
+
+**Depends on:** Phase 23 runtime/deploy evidence and current Refactor + DoD crosscheck  
+**Priority:** P0.5 evidence gate before Phase 24  
+**Effort:** 1-2 days  
+**Plan:** `.planning/phases/23-5-production-test-hardening/23-5-PLAN.md`  
+**Scratch working draft:** `scratch/phase-23-5-gsd-roadmap-plan.md`
+
+### Goal
+
+Build the reusable test/evidence foundation required to safely continue into Phase 24: scenario fixtures, lineage helper, scenario runner, marker contract, semantic current/future split, RAG/encoding guardrails, and Scenario A review packet validation.
+
+### UAT Criteria
+- [ ] Scenario fixtures A-F load from YAML with orientation and flag permutations
+- [ ] Lineage helper validates `project_id → spec_id → design_run_id → export_id`
+- [ ] Scenario runner can execute Scenario A through current supported export/document codes
+- [ ] Pytest markers are registered: `current`, `future`, `live`, `golden_fast`, `golden_full`, `isolation`, `evidence`, `flaky`
+- [ ] Existing semantic tests still pass after fixture/helper integration
+- [ ] At least one Scenario A review packet validates with `scratch/governance/validate_review_packet.ps1 -Strict`
+- [ ] Known missing DoD/product capabilities are marked `@future` with rationale, not skipped or downgraded
+
+---
+
 ## Phase 24: C5 Exporter Worker (Async) — 📋 PLANNED (see continuation roadmap)
 
 ---
@@ -672,6 +696,7 @@ Change `scaffold-rag` from unauthenticated public access to authenticated Gatewa
 | **Phase 21** | C3: Service-to-Service Auth | ⚡ IN EXECUTION | P0, 1-2d, deps: Phase 20 |
 | **Phase 22** | C2: Secret Manager Migration | 📋 PLANNED | P0, 1-2d, deps: Phase 20 |
 | **Phase 23** | C4: Rollback / Canary Deploy | 📋 PLANNED | P1, 1-2d |
+| **Phase 23.5** | Production Test Hardening / DoD Evidence Foundation | 📋 PLANNED | Hold Phase 24 until evidence foundation reviewed |
 | **Phase 24** | C5: Exporter Worker (Async) | 📋 PLANNED | P1, 3-4d |
 | 19 | Pre-launch Hardening | ⛔ EXCLUDED | Only if user requests |
 
