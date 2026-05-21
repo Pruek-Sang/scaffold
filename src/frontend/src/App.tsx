@@ -73,8 +73,14 @@ class CanvasErrorBoundary extends Component<
   { children: ReactNode },
   { hasError: boolean; error: Error | null }
 > {
-  state: { hasError: boolean; error: Error | null } = { hasError: false, error: null };
-  static getDerivedStateFromError = (error: Error) => ({ hasError: true, error });
+  state: { hasError: boolean; error: Error | null } = {
+    hasError: false,
+    error: null,
+  };
+  static getDerivedStateFromError = (error: Error) => ({
+    hasError: true,
+    error,
+  });
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error("[CanvasErrorBoundary]", error, info.componentStack);
   }
