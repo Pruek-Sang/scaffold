@@ -154,6 +154,18 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
+      - name: Clean stale containers on port 5432
+        run: |
+          echo "Checking for stale containers on port 5432..."
+          STALE=$(docker ps -aq --filter "publish=5432" 2>/dev/null || true)
+          if [ -n "$STALE" ]; then
+            echo "Found stale containers, removing: $STALE"
+            echo "$STALE" | xargs docker rm -f 2>/dev/null || true
+            sleep 2
+          else
+            echo "No stale containers on port 5432"
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -1089,6 +1101,12 @@ jobs:
         run: |
           npm ci
           npx playwright install chromium
+
+      - name: Wait for login rate limit reset before E2E
+        run: |
+          echo "Sleeping 120s to reset login rate limit (5/min)..."
+          sleep 120
+          echo "Rate limit window should be clear now"
 
       - name: Live E2E test against deployed frontend
         working-directory: src/frontend
