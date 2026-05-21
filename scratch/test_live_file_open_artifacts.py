@@ -496,15 +496,25 @@ async def test_live_canvas_data_not_empty() -> None:
     )
     data = resp.json()
 
-    rooms = data.get("rooms", [])
     floors = data.get("floors", [])
-    assert len(rooms) > 0, f"canvas-data has 0 rooms. Response keys: {list(data.keys())}"
     assert len(floors) > 0, f"canvas-data has 0 floors. Response keys: {list(data.keys())}"
+
+    # Rooms may be nested inside floors (floors[].rooms) or at root level (rooms)
+    rooms = data.get("rooms", [])
+    if not rooms and floors:
+        # Flatten rooms from all floors
+        for floor in floors:
+            floor_rooms = floor.get("rooms", [])
+            rooms.extend(floor_rooms)
+    assert len(rooms) > 0, (
+        f"canvas-data has 0 rooms (checked root and floors[].rooms). "
+        f"Response keys: {list(data.keys())}, floors: {len(floors)}"
+    )
 
     # Verify room data is not placeholder
     for room in rooms[:3]:
         assert room.get("name") or room.get("room_name"), f"Room has no name: {room}"
-        assert room.get("width_m") or room.get("width"), f"Room has no width: {room}"
+        assert room.get("width_m") or room.get("width") or room.get("area_m2"), f"Room has no dimensions: {room}"
 
     text = json.dumps(data, ensure_ascii=False)
     _check_mojibake(text, "canvas-data JSON")

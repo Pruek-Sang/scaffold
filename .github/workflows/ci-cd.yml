@@ -1049,6 +1049,11 @@ jobs:
           python-version: "3.12"
       - name: Install minimal deps
         run: pip install httpx pytest pytest-asyncio
+      - name: Wait for rate limit reset (parallel post-deploy jobs)
+        run: |
+          echo "Sleeping 70s to reset auth rate limit (5 registrations/min) — 3 parallel post-deploy jobs compete"
+          sleep 70
+          echo "Rate limit window should be clear for this job"
       - name: Brief smoke test against live API
         run: pytest scratch/test_post_deploy_brief.py -v
         env:
@@ -1088,7 +1093,7 @@ jobs:
   post-deploy-live-file-open:
     needs: deploy
     runs-on: self-hosted
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Setup Python 3.12
@@ -1097,6 +1102,11 @@ jobs:
           python-version: "3.12"
       - name: Install deps (httpx + file parsers)
         run: pip install httpx pytest pytest-asyncio openpyxl ezdxf pypdf
+      - name: Wait for rate limit reset (parallel post-deploy jobs)
+        run: |
+          echo "Sleeping 140s to stagger behind other post-deploy jobs (rate limit: 5 registrations/min)"
+          sleep 140
+          echo "Rate limit window should be clear for this job"
       - name: Live file-open artifact proof
         run: pytest scratch/test_live_file_open_artifacts.py -v --tb=short
         env:
