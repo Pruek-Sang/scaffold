@@ -176,23 +176,23 @@ jobs:
       - name: Run Alembic migrations (test DB)
         run: |
           cd ${{ github.workspace }}/src/database/migrations
-          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}" upgrade head
+          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}" upgrade head
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
 
       - name: Seed reference data (roles + catalog)
         run: |
           python src/database/seeds/seed_roles.py
           python src/database/seeds/seed_catalog_price_v2.py
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
 
       # --- Backend tests ---
       - name: Run backend tests
         working-directory: src/backend
         run: pytest tests/ --ignore=tests/live/ -v --cov=app --cov-report=xml --cov-report=term
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
           ENVIRONMENT: test
           PYTHONPATH: ${{ github.workspace }}
 
