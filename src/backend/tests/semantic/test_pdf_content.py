@@ -12,17 +12,19 @@ Key assertions:
 
 from __future__ import annotations
 
+from io import BytesIO
 from typing import Any
 
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
+from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.drawing_export import Export
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.current, pytest.mark.golden_full]
 
 
 async def _download_export_content(
@@ -61,10 +63,6 @@ async def _download_export_content(
 
 def _extract_pdf_text(pdf_bytes: bytes) -> str:
     """Extract all text from a PDF using pypdf."""
-    from io import BytesIO
-
-    from pypdf import PdfReader
-
     reader = PdfReader(BytesIO(pdf_bytes))
     text_parts: list[str] = []
     for page in reader.pages:
@@ -219,6 +217,43 @@ class TestOwnerSummaryPDF:
         # The floor plan PDF generator draws an 'N' for north arrow
         assert "n" in text_lower, (
             "Expected north indicator in floor plan PDF"
+        )
+
+        # ── Convention: A3 landscape page size ───────────────────────────
+        reader = PdfReader(BytesIO(content))
+        assert len(reader.pages) >= 1, "Expected at least one floor-plan PDF page"
+        for page in reader.pages:
+            assert float(page.mediabox.width) == pytest.approx(1190.55, abs=1.0), (
+                f"Expected A3 landscape width ~1190.55, got {page.mediabox.width}"
+            )
+            assert float(page.mediabox.height) == pytest.approx(841.89, abs=1.0), (
+                f"Expected A3 landscape height ~841.89, got {page.mediabox.height}"
+            )
+            assert (page.extract_text() or "").strip(), (
+                "Floor-plan PDF contains a blank page"
+            )
+
+        # ── Convention: audit metadata in PDF info dict ──────────────────
+        metadata_text = " ".join(str(value) for value in reader.metadata.values())
+        assert "SCAFFOLD" in metadata_text, (
+            "Expected 'SCAFFOLD' in PDF metadata"
+        )
+        assert "SCAFFOLD-BIM-GEOMETRY-v1.0" in metadata_text, (
+            "Expected convention version in PDF metadata"
+        )
+        assert ":exp-" in metadata_text, (
+            "Expected export_id lineage in PDF metadata"
+        )
+
+        # ── Convention: drawing content keywords ─────────────────────────
+        assert "floor plan" in text_lower, (
+            "Expected 'floor plan' text in floor plan PDF"
+        )
+        assert "scale 1:50" in text_lower, (
+            "Expected 'scale 1:50' text in floor plan PDF"
+        )
+        assert "scaffold-run" in text_lower, (
+            "Expected audit tag text in floor plan PDF"
         )
 
     async def test_floor_plan_pdf_has_minimum_size(

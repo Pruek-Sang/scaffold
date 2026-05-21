@@ -25,6 +25,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import select
@@ -150,12 +151,24 @@ def _build_generator_input(
         {
             "id": r.id,
             "name": r.name,
+            "type": r.room_type,
             "room_type": r.room_type,
             "width_m": float(r.width_m) if r.width_m else 3.0,
             "length_m": float(r.length_m) if r.length_m else 4.0,
+            "area_m2": (
+                float(r.area_sqm)
+                if getattr(r, "area_sqm", None)
+                else (
+                    (float(r.width_m) if r.width_m else 3.0)
+                    * (float(r.length_m) if r.length_m else 4.0)
+                )
+            ),
             "floor_id": r.floor_id,
-            "floor_name": "",  # Filled below if available
-            "floor_number": 1,
+            "floor_name": (
+                str(getattr(r, "_floor_name", "") or "")
+                or f"Floor {getattr(r, '_floor_number', 1) or 1}"
+            ),
+            "floor_number": int(getattr(r, "_floor_number", 1) or 1),
         }
         for r in rooms
     ]
@@ -283,19 +296,28 @@ class ExportService:
 
         class _DocGenResult:
             """Structured result preserving doc_code for both success and failure."""
-            __slots__ = ("doc_code", "result", "error")
-            def __init__(self, doc_code: str, result: Any = None, error: Exception | None = None) -> None:
+            __slots__ = ("doc_code", "export_id", "result", "error")
+            def __init__(
+                self,
+                doc_code: str,
+                export_id: uuid.UUID,
+                result: Any = None,
+                error: Exception | None = None,
+            ) -> None:
                 self.doc_code = doc_code
+                self.export_id = export_id
                 self.result = result
                 self.error = error
 
         async def _safe_generate(doc_code: str, factory: Any) -> _DocGenResult:
+            export_id = uuid.uuid4()
             try:
                 gen = factory()
-                gen_result = await gen.generate(generator_input)
-                return _DocGenResult(doc_code=doc_code, result=gen_result)
+                doc_input = replace(generator_input, export_id=export_id)
+                gen_result = await gen.generate(doc_input)
+                return _DocGenResult(doc_code=doc_code, export_id=export_id, result=gen_result)
             except Exception as exc:
-                return _DocGenResult(doc_code=doc_code, error=exc)
+                return _DocGenResult(doc_code=doc_code, export_id=export_id, error=exc)
 
         gather_tasks = [
             _safe_generate(code, factory)
@@ -321,6 +343,7 @@ class ExportService:
             result = gr.result
 
             export = Export(
+                id=gr.export_id,
                 project_id=design_run.project_id,
                 design_run_id=design_run.id,
                 format=result.file_format,
@@ -400,10 +423,13 @@ class ExportService:
         gen = gen_factory()
 
         # Generate
+        export_id = uuid.uuid4()
+        generator_input = replace(generator_input, export_id=export_id)
         gen_result = await gen.generate(generator_input)
 
         # Create export record with content in BYTEA
         export = Export(
+            id=export_id,
             project_id=design_run.project_id,
             design_run_id=design_run.id,
             format=gen_result.file_format,

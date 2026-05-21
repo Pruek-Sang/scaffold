@@ -1,54 +1,51 @@
-"""
-DXF Generator — AutoCAD R2010 (AC1024) Compatible Floor Plans
-==============================================================
-Uses ezdxf to create DXF files from layout engine geometry.
-
-Layers:
-  - A-WALL: Room outlines (closed polylines)
-  - A-ROOM-TEXT: Room labels (TEXT entities)
-  - A-DIMS: Dimension lines
-  - X-GRID: Grid lines
-  - X-NORTH: North arrow
-
-Units: millimeters
-XDATA on every entity: appid="SCAFFOLD", object_id, type_code
-
-อ้างอิง: AutoLISP Reference, DXF Reference R2010
-"""
+"""DXF generator for convention-compliant floor plan drawings."""
 
 from __future__ import annotations
 
 import io
 import logging
-import uuid
+import math
 from typing import Any
 
 import ezdxf
-from ezdxf import colors as dxf_colors
 from ezdxf.enums import TextEntityAlignment
+from ezdxf.lldxf.const import DXFTableEntryError
 from ezdxf.math import Vec2
 
-from app.services.generators.base import (
-    BaseGenerator,
-    GeneratorInput,
-    GeneratorResult,
-)
 from app.services.calculators.layout_engine import generate_layout
+from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
+from app.services.generators.drawing_conventions import (
+    A3_LANDSCAPE_MM,
+    APPID_SCAFFOLD,
+    CANONICAL_LAYER_SPECS,
+    COARSE_SNAP_MM,
+    CONVENTION_VERSION,
+    DEFAULT_DRAWING_SCALE,
+    LEGACY_LAYER_NAMES,
+    SCALE_BAR_LENGTH_MM,
+    SCALE_BAR_MODEL_LENGTH_M,
+    SCALE_BAR_SEGMENTS,
+    SHEET_MARGIN_MM,
+    TITLE_BLOCK_HEIGHT_MM,
+    TITLE_BLOCK_SHEET_NO,
+    TITLE_BLOCK_TITLE,
+    TITLE_BLOCK_WIDTH_MM,
+    build_audit_tag,
+    coerce_uuid,
+    extract_orientation,
+    meters_to_snapped_mm,
+    north_arrow_rotation_deg,
+    safe_float,
+    safe_int,
+    snap_mm,
+    xdata_strings,
+)
 
 logger = logging.getLogger("scaffold.generators.dxf")
 
-SCALE_FACTOR = 1000.0  # meters → mm
-LAYER_CONFIG: list[dict[str, Any]] = [
-    {"name": "A-WALL", "color": dxf_colors.WHITE, "linetype": "CONTINUOUS", "description": "Wall outlines"},
-    {"name": "A-DIMS", "color": dxf_colors.CYAN, "linetype": "CONTINUOUS", "description": "Dimension lines"},
-    {"name": "A-ROOM-TEXT", "color": dxf_colors.YELLOW, "linetype": "CONTINUOUS", "description": "Room labels"},
-    {"name": "X-GRID", "color": dxf_colors.BLUE, "linetype": "DOT", "description": "Grid lines"},
-    {"name": "X-NORTH", "color": dxf_colors.RED, "linetype": "CONTINUOUS", "description": "North arrow"},
-]
-
 
 class DXFGenerator(BaseGenerator):
-    """Generate AutoCAD DXF (R2010) floor plans."""
+    """Generate AutoCAD R2010 DXF floor plans."""
 
     def document_code(self) -> str:
         return "FLR-PLAN-DXF"
@@ -60,210 +57,43 @@ class DXFGenerator(BaseGenerator):
         return "dxf"
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
-        """Generate DXF file with floor plan geometry."""
-        doc = ezdxf.new(dxfversion="AC1024")  # AutoCAD R2010
-        msp = doc.modelspace()
+        """Generate DXF content with model geometry and paper-space evidence."""
 
-        # ── Create layers ───────────────────────────────────────────────
-        for lc in LAYER_CONFIG:
-            layer = doc.layers.new(name=lc["name"], dxfattribs={
-                "color": lc["color"],
-                "linetype": lc["linetype"],
-            })
-            layer.description = lc["description"]
+        doc = ezdxf.new(dxfversion="AC1024")
+        doc.header["$INSUNITS"] = 4
+        doc.header["$MEASUREMENT"] = 1
+        doc.header["$LIMMIN"] = (0.0, 0.0)
+        doc.header["$LIMMAX"] = A3_LANDSCAPE_MM
 
-        # ── Set unit to millimeters ─────────────────────────────────────
-        doc.header["$INSUNITS"] = 4  # Millimeters
+        self._ensure_appid(doc)
+        self._ensure_linetypes(doc)
+        self._ensure_layers(doc)
 
-        # ── Generate layouts for each floor ─────────────────────────────
-        arch_data = input_data.calc_results.get("architecture", {})
-        rooms_list = arch_data.get("rooms", []) if isinstance(arch_data, dict) else []
-
-        floor_rooms_map: dict[str, list[dict[str, Any]]] = {}
-        for room in input_data.rooms:
-            floor_id = str(room.get("floor_id", ""))
-            if floor_id not in floor_rooms_map:
-                floor_rooms_map[floor_id] = []
-            matching = [r for r in rooms_list if r.get("name") == room.get("name")]
-            room_area = float(matching[0].get("area_m2", 0)) if matching else 0
-            floor_rooms_map[floor_id].append({
-                "id": room.get("id"),
-                "name": room.get("name", ""),
-                "width_m": float(room.get("width_m", 3.0)),
-                "length_m": float(room.get("length_m", 4.0)),
-                "area_m2": room_area,
-                "type": room.get("type", "unknown"),
-            })
-
-        # Register XDATA appid
-        doc.appids.new("SCAFFOLD")
-
+        audit_tag = build_audit_tag(
+            input_data.project_code,
+            input_data.spec_version,
+            input_data.design_run_id,
+            input_data.export_id,
+        )
+        orientation = extract_orientation(input_data.spec_json)
         is_prelim = self.is_preliminary(input_data.spec_json)
+
+        msp = doc.modelspace()
+        floor_layouts = self._build_floor_layouts(input_data)
         object_counter = 0
-        for floor in input_data.rooms:
-            fid = str(floor.get("floor_id"))
-            floor_rooms = floor_rooms_map.get(fid, [])
-            if not floor_rooms:
-                continue
 
-            floor_name = floor.get("floor_name", f"Floor {floor.get('floor_number', 1)}")
-            floor_number = floor.get("floor_number", 1)
-
-            floor_layout = generate_layout(
-                rooms=floor_rooms,
-                floor_id=uuid.UUID(fid) if fid else uuid.uuid4(),
-                floor_name=floor_name,
-                floor_number=floor_number,
-            )
-
-            # ── Draw grid ───────────────────────────────────────────────
-            grid_step = 1.0 * SCALE_FACTOR  # 1m grid
-            total_w = floor_layout.total_width * SCALE_FACTOR
-            total_h = floor_layout.total_length * SCALE_FACTOR
-
-            for gx in range(0, int(total_w) + int(grid_step), int(grid_step)):
-                p1: tuple[float, float] = (float(gx), 0.0)
-                p2: tuple[float, float] = (float(gx), total_h)
-                msp.add_line(p1, p2, dxfattribs={"layer": "X-GRID"})
-
-            for gy in range(0, int(total_h) + int(grid_step), int(grid_step)):
-                msp.add_line((0.0, float(gy)), (total_w, float(gy)), dxfattribs={"layer": "X-GRID"})
-
-            # ── Draw rooms ──────────────────────────────────────────────
-            for layout_room in floor_layout.rooms:
+        for floor_layout in floor_layouts:
+            total_w = meters_to_snapped_mm(floor_layout.total_width)
+            total_h = meters_to_snapped_mm(floor_layout.total_length)
+            self._draw_grid(msp, total_w, total_h, audit_tag)
+            for room in floor_layout.rooms:
                 object_counter += 1
-                rx = layout_room.x * SCALE_FACTOR
-                ry = layout_room.y * SCALE_FACTOR
-                rw = layout_room.width * SCALE_FACTOR
-                rh = layout_room.length * SCALE_FACTOR
+                self._draw_room(msp, room, object_counter, audit_tag)
+            self._draw_north_arrow(msp, total_w, total_h, orientation, audit_tag)
+            self._draw_model_notes(msp, floor_layout, total_h, is_prelim, audit_tag)
 
-                # Room outline as closed polyline (A-WALL layer)
-                points = [
-                    Vec2(rx, ry),
-                    Vec2(rx + rw, ry),
-                    Vec2(rx + rw, ry + rh),
-                    Vec2(rx, ry + rh),
-                ]
-                polyline = msp.add_lwpolyline(
-                    points,
-                    close=True,
-                    dxfattribs={"layer": "A-WALL"},
-                )
-                # XDATA tagging
-                polyline.set_xdata(
-                    "SCAFFOLD",
-                    [(1005, str(object_counter)), (1000, layout_room.name), (1000, layout_room.room_type)],
-                )
+        self._draw_paper_space(doc, input_data, audit_tag, len(floor_layouts))
 
-                # Room label (A-ROOM-TEXT layer)
-                text_content = f"{layout_room.name}\n{layout_room.area_m2:.1f} m²"
-                text = msp.add_text(
-                    text_content,
-                    dxfattribs={
-                        "layer": "A-ROOM-TEXT",
-                        "height": 250,  # 250mm text height
-                    },
-                )
-                text.set_placement(
-                    Vec2(rx + rw / 2, ry + rh / 2),
-                    align=TextEntityAlignment.CENTER,
-                )
-                text.set_xdata(
-                    "SCAFFOLD",
-                    [(1005, str(object_counter)), (1000, layout_room.name), (1000, "LABEL")],
-                )
-
-                # ── Dimension lines (A-DIMS layer) ──────────────────────
-                dim_offset = 300  # 300mm offset from wall
-                # Width dimension (top)
-                msp.add_line(
-                    (rx, ry + rh + dim_offset),
-                    (rx + rw, ry + rh + dim_offset),
-                    dxfattribs={"layer": "A-DIMS"},
-                )
-                msp.add_line(
-                    (rx, ry + rh),
-                    (rx, ry + rh + dim_offset),
-                    dxfattribs={"layer": "A-DIMS"},
-                )
-                msp.add_line(
-                    (rx + rw, ry + rh),
-                    (rx + rw, ry + rh + dim_offset),
-                    dxfattribs={"layer": "A-DIMS"},
-                )
-                dim_text_w = msp.add_text(
-                    f"{layout_room.width:.2f}m",
-                    dxfattribs={"layer": "A-DIMS", "height": 180},
-                )
-                dim_text_w.set_placement(
-                    Vec2(rx + rw / 2, ry + rh + dim_offset + 50),
-                    align=TextEntityAlignment.CENTER,
-                )
-
-                # Length dimension (right)
-                msp.add_line(
-                    (rx + rw + dim_offset, ry),
-                    (rx + rw + dim_offset, ry + rh),
-                    dxfattribs={"layer": "A-DIMS"},
-                )
-                msp.add_line(
-                    (rx + rw, ry),
-                    (rx + rw + dim_offset, ry),
-                    dxfattribs={"layer": "A-DIMS"},
-                )
-                msp.add_line(
-                    (rx + rw, ry + rh),
-                    (rx + rw + dim_offset, ry + rh),
-                    dxfattribs={"layer": "A-DIMS"},
-                )
-                dim_text_l = msp.add_text(
-                    f"{layout_room.length:.2f}m",
-                    dxfattribs={"layer": "A-DIMS", "height": 180},
-                )
-                dim_text_l.set_placement(
-                    Vec2(rx + rw + dim_offset + 100, ry + rh / 2),
-                    align=TextEntityAlignment.CENTER,
-                )
-
-            # ── North arrow ─────────────────────────────────────────────
-            na_x = total_w - 500
-            na_y = total_h - 500
-            na_size = 200
-            # Arrow stem
-            msp.add_line(
-                (na_x, na_y), (na_x, na_y + na_size),
-                dxfattribs={"layer": "X-NORTH"},
-            )
-            # Arrow head
-            msp.add_line(
-                (na_x, na_y + na_size), (na_x - na_size * 0.6, na_y + na_size * 0.7),
-                dxfattribs={"layer": "X-NORTH"},
-            )
-            msp.add_line(
-                (na_x, na_y + na_size), (na_x + na_size * 0.6, na_y + na_size * 0.7),
-                dxfattribs={"layer": "X-NORTH"},
-            )
-            north_label = msp.add_text(
-                "N",
-                dxfattribs={"layer": "X-NORTH", "height": 250},
-            )
-            north_label.set_placement(
-                Vec2(na_x, na_y + na_size + 100),
-                align=TextEntityAlignment.CENTER,
-            )
-
-            # ── PRELIMINARY note in title block (when LOD < 300) ────────
-            if is_prelim:
-                prelim_text = msp.add_text(
-                    "*** PRELIMINARY ***",
-                    dxfattribs={"layer": "A-ROOM-TEXT", "height": 400},
-                )
-                prelim_text.set_placement(
-                    Vec2(total_w / 2, total_h + 1000),
-                    align=TextEntityAlignment.CENTER,
-                )
-
-        # ── Write to bytes ──────────────────────────────────────────────
         buf = io.StringIO()
         doc.write(buf)
         content = buf.getvalue().encode("utf-8")
@@ -275,7 +105,260 @@ class DXFGenerator(BaseGenerator):
             content=content,
             file_size_bytes=len(content),
             metadata={
-                "layer_count": len(LAYER_CONFIG),
+                "layer_count": len(CANONICAL_LAYER_SPECS),
+                "layer_names": [layer.name for layer in CANONICAL_LAYER_SPECS],
+                "legacy_layers": sorted(LEGACY_LAYER_NAMES),
                 "object_count": object_counter,
+                "floor_count": len(floor_layouts),
+                "audit_tag": audit_tag,
+                "convention_version": CONVENTION_VERSION,
+                "sheet_size": "A3",
+                "sheet_size_mm": A3_LANDSCAPE_MM,
+                "scale": f"1:{DEFAULT_DRAWING_SCALE}",
+                "orientation": orientation,
             },
         )
+
+    def _ensure_appid(self, doc: Any) -> None:
+        try:
+            doc.appids.get(APPID_SCAFFOLD)
+        except DXFTableEntryError:
+            doc.appids.new(APPID_SCAFFOLD)
+
+    def _ensure_linetypes(self, doc: Any) -> None:
+        try:
+            doc.linetypes.get("CENTER")
+        except DXFTableEntryError:
+            doc.linetypes.new(
+                "CENTER",
+                dxfattribs={
+                    "description": "Center ____ _ ____",
+                    "pattern": [2.0, 1.25, -0.25, 0.25, -0.25],
+                },
+            )
+
+    def _ensure_layers(self, doc: Any) -> None:
+        for spec in CANONICAL_LAYER_SPECS:
+            try:
+                layer = doc.layers.get(spec.name)
+                layer.dxf.color = spec.color
+                layer.dxf.linetype = spec.linetype
+            except DXFTableEntryError:
+                layer = doc.layers.new(
+                    name=spec.name,
+                    dxfattribs={"color": spec.color, "linetype": spec.linetype},
+                )
+            layer.description = spec.description
+
+    def _build_floor_layouts(self, input_data: GeneratorInput) -> list[Any]:
+        arch_data = input_data.calc_results.get("architecture", {})
+        arch_rooms = arch_data.get("rooms", []) if isinstance(arch_data, dict) else []
+        area_by_name = {
+            str(room.get("name", "")).casefold(): safe_float(room.get("area_m2"), 0.0)
+            for room in arch_rooms
+            if isinstance(room, dict)
+        }
+
+        floors: dict[str, dict[str, Any]] = {}
+        for room in input_data.rooms:
+            floor_number = safe_int(room.get("floor_number"), 1)
+            floor_key = str(room.get("floor_id") or f"floor-{floor_number}")
+            floor_entry = floors.setdefault(
+                floor_key,
+                {
+                    "floor_id": coerce_uuid(room.get("floor_id") or floor_key, "floor"),
+                    "floor_name": str(room.get("floor_name") or f"Floor {floor_number}"),
+                    "floor_number": floor_number,
+                    "rooms": [],
+                },
+            )
+            width_m = safe_float(room.get("width_m"), 3.0)
+            length_m = safe_float(room.get("length_m"), 4.0)
+            name = str(room.get("name") or "Room")
+            room_area = safe_float(
+                room.get("area_m2"),
+                area_by_name.get(name.casefold(), width_m * length_m),
+            )
+            if room_area <= 0:
+                room_area = area_by_name.get(name.casefold(), width_m * length_m)
+            floor_entry["rooms"].append(
+                {
+                    "id": coerce_uuid(room.get("id") or name, f"{floor_key}:room"),
+                    "name": name,
+                    "width_m": width_m,
+                    "length_m": length_m,
+                    "area_m2": room_area,
+                    "type": str(room.get("type") or room.get("room_type") or "unknown"),
+                }
+            )
+
+        floor_entries = sorted(
+            floors.values(),
+            key=lambda floor: (
+                safe_int(floor.get("floor_number"), 1),
+                str(floor.get("floor_name", "")),
+            ),
+        )
+        return [
+            generate_layout(
+                rooms=floor["rooms"],
+                floor_id=floor["floor_id"],
+                floor_name=floor["floor_name"],
+                floor_number=floor["floor_number"],
+            )
+            for floor in floor_entries
+            if floor["rooms"]
+        ]
+
+    def _draw_grid(self, msp: Any, total_w: float, total_h: float, audit_tag: str) -> None:
+        grid_step = 1000
+        for gx in range(0, int(total_w) + grid_step, grid_step):
+            line = msp.add_line((float(gx), 0.0), (float(gx), total_h), dxfattribs={"layer": "A-GRID"})
+            line.set_xdata(APPID_SCAFFOLD, xdata_strings("GRID", audit_tag))
+        for gy in range(0, int(total_h) + grid_step, grid_step):
+            line = msp.add_line((0.0, float(gy)), (total_w, float(gy)), dxfattribs={"layer": "A-GRID"})
+            line.set_xdata(APPID_SCAFFOLD, xdata_strings("GRID", audit_tag))
+
+    def _draw_room(self, msp: Any, room: Any, object_counter: int, audit_tag: str) -> None:
+        rx = meters_to_snapped_mm(room.x)
+        ry = meters_to_snapped_mm(room.y)
+        rw = max(COARSE_SNAP_MM, meters_to_snapped_mm(room.width))
+        rh = max(COARSE_SNAP_MM, meters_to_snapped_mm(room.length))
+        points = [
+            Vec2(rx, ry),
+            Vec2(snap_mm(rx + rw), ry),
+            Vec2(snap_mm(rx + rw), snap_mm(ry + rh)),
+            Vec2(rx, snap_mm(ry + rh)),
+        ]
+        xdata = xdata_strings(
+            "ROOM",
+            f"object-{object_counter}",
+            f"room_id={room.room_id}",
+            f"name={room.name}",
+            f"type={room.room_type}",
+            audit_tag,
+        )
+
+        wall = msp.add_lwpolyline(points, close=True, dxfattribs={"layer": "A-WALL"})
+        wall.set_xdata(APPID_SCAFFOLD, xdata)
+        area = msp.add_lwpolyline(points, close=True, dxfattribs={"layer": "A-ROOM-AREA"})
+        area.set_xdata(APPID_SCAFFOLD, xdata)
+
+        cx = rx + rw / 2.0
+        cy = ry + rh / 2.0
+        name_text = msp.add_text(room.name, dxfattribs={"layer": "A-ROOM-NAME", "height": 250})
+        name_text.set_placement(Vec2(cx, cy + 150), align=TextEntityAlignment.CENTER)
+        name_text.set_xdata(APPID_SCAFFOLD, xdata)
+
+        area_text = msp.add_text(f"{room.area_m2:.1f} m\u00b2", dxfattribs={"layer": "A-ROOM-NAME", "height": 180})
+        area_text.set_placement(Vec2(cx, cy - 150), align=TextEntityAlignment.CENTER)
+        area_text.set_xdata(APPID_SCAFFOLD, xdata)
+        self._draw_dimensions(msp, rx, ry, rw, rh, room)
+
+    def _draw_dimensions(self, msp: Any, rx: float, ry: float, rw: float, rh: float, room: Any) -> None:
+        dim_offset = 300.0
+        msp.add_line((rx, ry + rh + dim_offset), (rx + rw, ry + rh + dim_offset), dxfattribs={"layer": "A-DIMS"})
+        msp.add_line((rx, ry + rh), (rx, ry + rh + dim_offset), dxfattribs={"layer": "A-DIMS"})
+        msp.add_line((rx + rw, ry + rh), (rx + rw, ry + rh + dim_offset), dxfattribs={"layer": "A-DIMS"})
+        dim_w = msp.add_text(f"{room.width:.2f} m", dxfattribs={"layer": "A-DIMS", "height": 180})
+        dim_w.set_placement(Vec2(rx + rw / 2.0, ry + rh + dim_offset + 80), align=TextEntityAlignment.CENTER)
+
+        msp.add_line((rx + rw + dim_offset, ry), (rx + rw + dim_offset, ry + rh), dxfattribs={"layer": "A-DIMS"})
+        msp.add_line((rx + rw, ry), (rx + rw + dim_offset, ry), dxfattribs={"layer": "A-DIMS"})
+        msp.add_line((rx + rw, ry + rh), (rx + rw + dim_offset, ry + rh), dxfattribs={"layer": "A-DIMS"})
+        dim_l = msp.add_text(f"{room.length:.2f} m", dxfattribs={"layer": "A-DIMS", "height": 180})
+        dim_l.set_placement(Vec2(rx + rw + dim_offset + 150, ry + rh / 2.0), align=TextEntityAlignment.CENTER)
+
+    def _draw_north_arrow(self, msp: Any, total_w: float, total_h: float, orientation: str, audit_tag: str) -> None:
+        rotation = north_arrow_rotation_deg(orientation)
+        angle = math.radians(rotation)
+        size = 800.0
+        x = max(1000.0, total_w - 1200.0)
+        y = max(1000.0, total_h - 1200.0)
+        tip = (x + math.cos(angle) * size, y + math.sin(angle) * size)
+        base = (x, y)
+        stem = msp.add_line(base, tip, dxfattribs={"layer": "A-NORTH"})
+        stem.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", f"orientation={orientation}", audit_tag))
+        for head_angle in (angle + math.radians(150), angle - math.radians(150)):
+            head = (
+                tip[0] + math.cos(head_angle) * size * 0.35,
+                tip[1] + math.sin(head_angle) * size * 0.35,
+            )
+            line = msp.add_line(tip, head, dxfattribs={"layer": "A-NORTH"})
+            line.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", audit_tag))
+        label = msp.add_text("N", dxfattribs={"layer": "A-NORTH", "height": 300})
+        label.set_placement(Vec2(tip[0], tip[1] + 250), align=TextEntityAlignment.CENTER)
+        label.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", audit_tag))
+
+    def _draw_model_notes(self, msp: Any, floor_layout: Any, total_h: float, is_prelim: bool, audit_tag: str) -> None:
+        lines = [
+            f"{floor_layout.floor_name} - origin at bottom-left building footprint",
+            f"{CONVENTION_VERSION} / SCALE 1:{DEFAULT_DRAWING_SCALE}",
+        ]
+        if is_prelim:
+            lines.append("PRELIMINARY - pending engineer sign-off")
+        for index, text_value in enumerate(lines):
+            text = msp.add_text(text_value, dxfattribs={"layer": "A-ANNO-NOTE", "height": 220})
+            text.set_placement(Vec2(0.0, total_h + 700.0 + (index * 350.0)), align=TextEntityAlignment.LEFT)
+            text.set_xdata(APPID_SCAFFOLD, xdata_strings("NOTE", audit_tag))
+
+    def _draw_paper_space(self, doc: Any, input_data: GeneratorInput, audit_tag: str, floor_count: int) -> None:
+        psp = doc.layout("Layout1")
+        try:
+            psp.delete_all_entities()
+        except AttributeError:
+            logger.debug("Layout1 does not support delete_all_entities")
+
+        sheet_w, _sheet_h = A3_LANDSCAPE_MM
+        tb_x = sheet_w - SHEET_MARGIN_MM - TITLE_BLOCK_WIDTH_MM
+        tb_y = SHEET_MARGIN_MM
+        title = psp.add_lwpolyline(
+            [
+                Vec2(tb_x, tb_y),
+                Vec2(tb_x + TITLE_BLOCK_WIDTH_MM, tb_y),
+                Vec2(tb_x + TITLE_BLOCK_WIDTH_MM, tb_y + TITLE_BLOCK_HEIGHT_MM),
+                Vec2(tb_x, tb_y + TITLE_BLOCK_HEIGHT_MM),
+            ],
+            close=True,
+            dxfattribs={"layer": "A-TITLE"},
+        )
+        title.set_xdata(APPID_SCAFFOLD, xdata_strings("TITLE_BLOCK", audit_tag))
+
+        rows = [
+            (TITLE_BLOCK_TITLE, 7.0),
+            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", 4.0),
+            (f"SHEET {TITLE_BLOCK_SHEET_NO}", 4.0),
+            (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", 3.5),
+            (f"FLOORS {floor_count}", 3.5),
+            (audit_tag, 2.3),
+        ]
+        for index, (text_value, height) in enumerate(rows):
+            text = psp.add_text(str(text_value), dxfattribs={"layer": "A-TITLE", "height": height})
+            text.set_placement(
+                Vec2(tb_x + 5.0, tb_y + TITLE_BLOCK_HEIGHT_MM - 10.0 - index * 10.0),
+                align=TextEntityAlignment.LEFT,
+            )
+            text.set_xdata(APPID_SCAFFOLD, xdata_strings("TITLE_TEXT", audit_tag))
+
+        self._draw_scale_bar(psp, tb_x, tb_y + TITLE_BLOCK_HEIGHT_MM + 10.0, audit_tag)
+
+    def _draw_scale_bar(self, psp: Any, x: float, y: float, audit_tag: str) -> None:
+        segment_w = SCALE_BAR_LENGTH_MM / SCALE_BAR_SEGMENTS
+        for index in range(SCALE_BAR_SEGMENTS):
+            rect = psp.add_lwpolyline(
+                [
+                    Vec2(x + index * segment_w, y),
+                    Vec2(x + (index + 1) * segment_w, y),
+                    Vec2(x + (index + 1) * segment_w, y + 5.0),
+                    Vec2(x + index * segment_w, y + 5.0),
+                ],
+                close=True,
+                dxfattribs={"layer": "X-SCAL-BAR"},
+            )
+            rect.set_xdata(APPID_SCAFFOLD, xdata_strings("SCALE_BAR", audit_tag))
+        label = psp.add_text(
+            f"0 1 2 3 4 {int(SCALE_BAR_MODEL_LENGTH_M)} m  SCALE 1:{DEFAULT_DRAWING_SCALE}",
+            dxfattribs={"layer": "X-SCAL-BAR", "height": 3.0},
+        )
+        label.set_placement(Vec2(x, y - 5.0), align=TextEntityAlignment.LEFT)
+        label.set_xdata(APPID_SCAFFOLD, xdata_strings("SCALE_BAR", audit_tag))

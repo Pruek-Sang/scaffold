@@ -4,11 +4,11 @@ Wave 4 Semantic Test — DXF Content Validation
 Tests that generated DXF exports have the expected layers and geometry.
 
 Key assertions:
-  - FLR-PLAN-DXF has expected layers: A-WALL, A-ROOM-TEXT, A-DIMS, X-GRID, X-NORTH
+  - FLR-PLAN-DXF has expected convention layers
   - Text annotations contain room names
   - Units are millimeters ($INSUNITS = 4)
   - XDATA appid "SCAFFOLD" is registered
-  - Room outline polylines exist on A-WALL layer
+  - Room area polylines exist on A-ROOM-AREA layer
 """
 
 from __future__ import annotations
@@ -22,16 +22,25 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.current, pytest.mark.golden_full]
 
-# Expected DXF layers from DXFGenerator.LAYER_CONFIG
 EXPECTED_DXF_LAYERS: set[str] = {
     "A-WALL",
-    "A-ROOM-TEXT",
+    "A-DOOR",
+    "A-WINDOW",
+    "A-OPENING",
+    "A-ROOM-AREA",
+    "A-ROOM-NAME",
+    "A-TEXT",
     "A-DIMS",
-    "X-GRID",
-    "X-NORTH",
+    "A-GRID",
+    "A-GRID-IDEN",
+    "A-NORTH",
+    "A-TITLE",
+    "A-ANNO-NOTE",
+    "X-SCAL-BAR",
 }
+LEGACY_LAYER_NAMES: set[str] = {"A-ROOM-TEXT", "X-GRID", "X-NORTH"}
 
 
 async def _download_dxf_export(
@@ -153,7 +162,7 @@ class TestFloorPlanDXF:
             f"Expected 'SCAFFOLD' appid in DXF, found: {sorted(appid_names)}"
         )
 
-    async def test_room_entities_on_wall_layer(
+    async def test_room_entities_on_room_area_layer(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -161,7 +170,7 @@ class TestFloorPlanDXF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """DXF must have LWPOLYLINE entities on the A-WALL layer."""
+        """DXF must have closed room area polygons on A-ROOM-AREA."""
         content = await _download_dxf_export(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
@@ -171,18 +180,18 @@ class TestFloorPlanDXF:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        wall_entities = list(msp.query('LWPOLYLINE[layer=="A-WALL"]'))
-        assert len(wall_entities) >= 1, (
-            "Expected at least 1 LWPOLYLINE on A-WALL layer"
+        room_entities = list(msp.query('LWPOLYLINE[layer=="A-ROOM-AREA"]'))
+        assert len(room_entities) >= 1, (
+            "Expected at least 1 LWPOLYLINE on A-ROOM-AREA layer"
         )
 
         # Each room should have a closed polyline with 4 points
-        for ent in wall_entities:
+        for ent in room_entities:
             assert ent.closed, (
-                "A-WALL polyline must be closed"
+                "A-ROOM-AREA polyline must be closed"
             )
             assert len(ent) >= 4, (
-                f"A-WALL polyline has {len(ent)} points, expected >= 4"
+                f"A-ROOM-AREA polyline has {len(ent)} points, expected >= 4"
             )
 
     async def test_room_text_annotations_exist(
@@ -193,7 +202,7 @@ class TestFloorPlanDXF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """DXF must have TEXT entities on A-ROOM-TEXT layer with room labels."""
+        """DXF must have TEXT entities on A-ROOM-NAME layer with room labels."""
         content = await _download_dxf_export(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
@@ -203,14 +212,14 @@ class TestFloorPlanDXF:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        text_entities = list(msp.query('TEXT[layer=="A-ROOM-TEXT"]'))
+        text_entities = list(msp.query('TEXT[layer=="A-ROOM-NAME"]'))
         assert len(text_entities) >= 1, (
-            "Expected at least 1 TEXT entity on A-ROOM-TEXT layer"
+            "Expected at least 1 TEXT entity on A-ROOM-NAME layer"
         )
 
         # Text should contain room-related labels
         all_text = " ".join(t.dxf.text.lower() for t in text_entities)
-        room_terms = ["m²", "room", "bedroom", "living", "bathroom", "kitchen", "parking"]
+        room_terms = ["m\u00b2", "room", "bedroom", "living", "bathroom", "kitchen", "parking"]
         assert any(rt in all_text for rt in room_terms), (
             f"Room TEXT annotations do not contain expected terms. "
             f"Text: {all_text[:500]}"
@@ -224,7 +233,7 @@ class TestFloorPlanDXF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """DXF must have LINE entities on X-NORTH layer."""
+        """DXF must have LINE entities on A-NORTH layer."""
         content = await _download_dxf_export(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
@@ -234,10 +243,76 @@ class TestFloorPlanDXF:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        north_lines = list(msp.query('LINE[layer=="X-NORTH"]'))
+        north_lines = list(msp.query('LINE[layer=="A-NORTH"]'))
         assert len(north_lines) >= 2, (
-            f"Expected at least 2 LINEs on X-NORTH layer, "
+            f"Expected at least 2 LINEs on A-NORTH layer, "
             f"found {len(north_lines)}"
+        )
+
+    async def test_title_block_scale_bar_and_audit_xdata_exist(
+        self,
+        test_engine: AsyncEngine,
+        test_user: dict[str, Any],
+        design_run: dict[str, Any],
+        async_client: AsyncClient,
+        auth_headers: dict[str, str],
+    ) -> None:
+        """DXF must include paper-space title block, scale bar, and audit XDATA."""
+        content = await _download_dxf_export(
+            async_client=async_client,
+            design_run_id=str(design_run["design_run_id"]),
+            headers=auth_headers,
+        )
+
+        doc = _load_dxf(content)
+        paper = doc.layout("Layout1")
+        title_entities = [
+            entity
+            for entity in paper
+            if getattr(entity.dxf, "layer", "") == "A-TITLE"
+        ]
+        scale_bar_entities = [
+            entity
+            for entity in paper
+            if getattr(entity.dxf, "layer", "") == "X-SCAL-BAR"
+        ]
+        assert title_entities, "Expected A-TITLE title block entities in paper space"
+        assert scale_bar_entities, "Expected X-SCAL-BAR entities in paper space"
+
+        def _xdata_text(entity: Any) -> str:
+            try:
+                return " ".join(str(tag.value) for tag in entity.get_xdata("SCAFFOLD"))
+            except Exception:
+                return ""
+
+        assert any(":exp-" in _xdata_text(entity) for entity in title_entities), (
+            "Expected export_id lineage in title-block SCAFFOLD XDATA"
+        )
+
+    async def test_legacy_layers_are_not_used(
+        self,
+        test_engine: AsyncEngine,
+        test_user: dict[str, Any],
+        design_run: dict[str, Any],
+        async_client: AsyncClient,
+        auth_headers: dict[str, str],
+    ) -> None:
+        """DXF entities must not use legacy non-convention layers."""
+        content = await _download_dxf_export(
+            async_client=async_client,
+            design_run_id=str(design_run["design_run_id"]),
+            headers=auth_headers,
+        )
+
+        doc = _load_dxf(content)
+        entity_layers = {
+            entity.dxf.layer
+            for layout in (doc.modelspace(), doc.layout("Layout1"))
+            for entity in layout
+            if entity.dxftype() != "VIEWPORT"
+        }
+        assert not entity_layers.intersection(LEGACY_LAYER_NAMES), (
+            f"Legacy DXF layers still used: {entity_layers.intersection(LEGACY_LAYER_NAMES)}"
         )
 
     async def test_dxf_has_minimum_size(

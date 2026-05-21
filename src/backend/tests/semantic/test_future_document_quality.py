@@ -48,6 +48,42 @@ def test_dxf_exports_round_trip_without_geometry_loss() -> None:
     )
 
 
+@pytest.mark.skip(reason="GitHub #43: current room model has no wall-face graph.")
+def test_dxf_floor_plan_uses_two_face_wall_lines_from_wall_graph() -> None:
+    """Construction DXF should draw both wall faces from canonical wall data."""
+
+    raise AssertionError(
+        "Generate A-WALL face lines from a wall graph, not room rectangle centerlines."
+    )
+
+
+@pytest.mark.skip(reason="GitHub #43: exterior wall loop model is not available yet.")
+def test_dxf_exterior_wall_loop_is_closed_from_canonical_wall_model() -> None:
+    """Exterior wall loop must close from canonical wall topology."""
+
+    raise AssertionError(
+        "Assert a closed exterior A-WALL loop after canonical walls are persisted."
+    )
+
+
+@pytest.mark.skip(reason="GitHub #43: RoomElement has no wall placement for openings yet.")
+def test_dxf_door_and_window_blocks_carry_object_xdata() -> None:
+    """Door/window blocks must include opening lineage and placement XDATA."""
+
+    raise AssertionError(
+        "Assert A-DOOR/A-WINDOW block inserts with source object XDATA."
+    )
+
+
+@pytest.mark.skip(reason="GitHub #43: Sarabun font asset is not committed yet.")
+def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
+    """Thai-capable PDF output should embed Sarabun once the asset is present."""
+
+    raise AssertionError(
+        "Inspect PDF font resources and require embedded Sarabun for Thai text."
+    )
+
+
 @pytest.mark.skip(reason="GitHub #43: package manifest checksums are pending.")
 def test_zip_manifest_hashes_match_archive_entries() -> None:
     """ZIP manifest checksums must match the bytes of every archived artifact."""

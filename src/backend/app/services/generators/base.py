@@ -39,6 +39,7 @@ class GeneratorInput:
     project_code: str
     design_run_id: uuid.UUID
     spec_version: int
+    export_id: uuid.UUID | None = None
     rooms: list[dict[str, Any]] = field(default_factory=list)
     calc_results: dict[str, Any] = field(default_factory=dict)
     boq_items: list[dict[str, Any]] = field(default_factory=list)
@@ -55,6 +56,11 @@ class GeneratorInput:
             project_code=str(data.get("project_code", "")),
             design_run_id=uuid.UUID(str(data["design_run_id"])),
             spec_version=int(data.get("spec_version", 1)),
+            export_id=(
+                uuid.UUID(str(data["export_id"]))
+                if data.get("export_id") is not None
+                else None
+            ),
             rooms=list(data.get("rooms", [])),
             calc_results=dict(data.get("calc_results", {})),
             boq_items=list(data.get("boq_items", [])),
