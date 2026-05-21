@@ -220,7 +220,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ env.CI_DB_PASSWORD }}
           POSTGRES_DB: ${{ env.CI_DB_NAME }}
         ports:
-          - 5432:5432
+          - 5432/tcp
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -246,9 +246,9 @@ jobs:
       - name: Run Alembic migrations
         run: |
           cd ${{ github.workspace }}/src/database/migrations
-          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}" upgrade head
+          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}" upgrade head
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
 
       - name: Seed reference data
         run: |
@@ -256,12 +256,12 @@ jobs:
           python src/database/seeds/seed_roles.py
           python src/database/seeds/seed_catalog_price_v2.py
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
 
       - name: Run pytest (unit + NLP E2E)
         run: pytest tests/unit/ -v --cov=app --cov-report=xml --cov-report=term --tb=short
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
           ENVIRONMENT: test
           PYTHONPATH: ${{ github.workspace }}
 
@@ -339,7 +339,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ env.CI_DB_PASSWORD }}
           POSTGRES_DB: ${{ env.CI_DB_NAME }}
         ports:
-          - 5432:5432
+          - 5432/tcp
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -365,9 +365,9 @@ jobs:
       - name: Run Alembic migrations
         run: |
           cd ${{ github.workspace }}/src/database/migrations
-          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}" upgrade head
+          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}" upgrade head
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
 
       - name: Seed reference data
         run: |
@@ -375,12 +375,12 @@ jobs:
           python src/database/seeds/seed_roles.py
           python src/database/seeds/seed_catalog_price_v2.py
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
 
       - name: Run integration tests
         run: pytest tests/integration/ -v --tb=short
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
           ENVIRONMENT: test
           PYTHONPATH: ${{ github.workspace }}
 
@@ -403,7 +403,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ env.CI_DB_PASSWORD }}
           POSTGRES_DB: ${{ env.CI_DB_NAME }}
         ports:
-          - 5432:5432
+          - 5432/tcp
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -426,23 +426,23 @@ jobs:
       - name: Verify migrations upgrade cleanly
         run: |
           cd ${{ github.workspace }}/src/database/migrations
-          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}" upgrade head
+          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}" upgrade head
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
 
       - name: Verify migrations rollback cleanly
         run: |
           cd ${{ github.workspace }}/src/database/migrations
-          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}" downgrade base
+          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}" downgrade base
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
 
       - name: Verify migration idempotency (re-upgrade)
         run: |
           cd ${{ github.workspace }}/src/database/migrations
-          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}" upgrade head
+          alembic -x "sqlalchemy.url=postgresql+psycopg2://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}" upgrade head
         env:
-          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ env.CI_DB_PORT }}/${{ env.CI_DB_NAME }}
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports[5432] }}/${{ env.CI_DB_NAME }}
 
   build-verify:
     needs: [detect]
@@ -543,7 +543,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ env.CI_DB_PASSWORD }}
           POSTGRES_DB: ${{ env.CI_DB_NAME }}
         ports:
-          - 5432:5432
+          - 5432/tcp
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
