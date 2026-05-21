@@ -1104,8 +1104,8 @@ jobs:
         run: pip install httpx pytest pytest-asyncio openpyxl ezdxf pypdf
       - name: Wait for rate limit reset (parallel post-deploy jobs)
         run: |
-          echo "Sleeping 140s to stagger behind other post-deploy jobs (rate limit: 5 registrations/min)"
-          sleep 140
+          echo "Sleeping 200s to stagger behind smoke job (rate limit: 5 registrations/min)"
+          sleep 200
           echo "Rate limit window should be clear for this job"
       - name: Live file-open artifact proof
         run: pytest scratch/test_live_file_open_artifacts.py -v --tb=short
@@ -1140,8 +1140,8 @@ jobs:
 
       - name: Wait for login rate limit reset before E2E
         run: |
-          echo "Sleeping 120s to reset login rate limit (5/min)..."
-          sleep 120
+          echo "Sleeping 180s to stagger behind smoke + file-open jobs (rate limit: 5 registrations/min)..."
+          sleep 180
           echo "Rate limit window should be clear now"
 
       - name: Live E2E test against deployed frontend
