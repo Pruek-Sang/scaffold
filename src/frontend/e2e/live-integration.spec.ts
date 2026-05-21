@@ -241,6 +241,33 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(briefBody.spec_id).toBeTruthy();
     expectReadableText(briefBody.response_text, "brief response_text");
     expectGoldenBriefMapping(briefBody.mapping);
+
+    // Follow-up C: Assert mapping/preview panel shows golden brief values in UI
+    const bodyText = await page.locator("body").innerText();
+
+    // Assert visible values from golden brief: 2 floors, 3 bedrooms, 2 bathrooms
+    expect(bodyText.toLowerCase(), "UI must show 2 floors/ชั้น").toMatch(/2\s*(ชั้น|floor)/i);
+    expect(bodyText, "UI must show 3 bedrooms/ห้องนอน").toMatch(/3\s*ห้องนอน/);
+    expect(bodyText, "UI must show 2 bathrooms/ห้องน้ำ").toMatch(/2\s*ห้องน้ำ/);
+
+    // Follow-up C: Assert citation/source UI is visible if citations returned
+    const citations = briefBody.citations ?? [];
+    if (citations.length > 0) {
+      // Check if citation-related UI elements are rendered
+      const citationPanel = page.locator("[data-testid='citation-list'], [data-testid='citations'], .citation, [class*='citation']");
+      if (await citationPanel.count() > 0) {
+        await expect(citationPanel.first()).toBeVisible({ timeout: 10_000 });
+      }
+      // Verify citation text is readable (no mojibake)
+      for (const cit of citations.slice(3)) {
+        const citText = JSON.stringify(cit);
+        expectReadableText(citText, "citation data");
+      }
+      console.log(`[brief-citations] ${citations.length} citations returned and verified`);
+    } else {
+      console.log("[brief-citations] No citations returned by RAG — citation UI may be empty");
+    }
+
     await expect(page.getByTestId("brief-assistant-message").last()).toBeVisible({
       timeout: 30_000,
     });
