@@ -22,8 +22,11 @@
 #
 # Canary mode (--canary):
 #   1. Saves previous revision name (for rollback)
-#   2. Deploys with --no-traffic
-#   3. Routes canary-percent to new revision (rest to previous)
+#   2. Early output: script writes prev_revision + deploy_url
+#      to GITHUB_OUTPUT before deploy, so the CD pipeline rollback step
+#      has baseline data even if deploy fails.
+#   3. Deploys with --no-traffic
+#   4. Routes canary-percent to new revision (rest to previous)
 #
 # Non-canary mode (default):
 #   Deploys normally with 100% traffic to latest.
@@ -129,6 +132,21 @@ echo "Extra flags:    ${#DEPLOY_ARGS[@]}"
 echo ""
 
 # ---------------------------------------------------------------------------
+# Pre-deploy: save service URL (known before deploy)
+# ---------------------------------------------------------------------------
+SERVICE_URL=$(gcloud run services describe "${SERVICE}" \
+  --region="${REGION}" \
+  --project="${PROJECT}" \
+  --format="value(status.url)" \
+  --quiet 2>/dev/null || echo "")
+if [ -z "${SERVICE_URL}" ]; then
+  echo "WARNING: Could not get service URL for ${SERVICE} before deploy. Early deploy_url output will be empty."
+else
+  echo "Service URL: ${SERVICE_URL}"
+fi
+echo ""
+
+# ---------------------------------------------------------------------------
 # Step 1: Save previous revision (canary rollback target)
 # ---------------------------------------------------------------------------
 PREV_REVISION=""
@@ -138,7 +156,7 @@ if [ "${CANARY}" = "true" ]; then
     --region="${REGION}" \
     --project="${PROJECT}" \
     --format="value(status.traffic[0].revisionName)" \
-    --quiet 2>&1 || echo "")
+    --quiet 2>/dev/null || echo "")
 
   if [ -z "${PREV_REVISION}" ]; then
     echo "No previous revision found (first deploy). Canary will route 100% to new."
@@ -147,6 +165,19 @@ if [ "${CANARY}" = "true" ]; then
   fi
   echo ""
 fi
+
+# ---------------------------------------------------------------------------
+# Early output: write prev_revision + deploy_url to GITHUB_OUTPUT before
+# the deploy step. This ensures that if gcloud run deploy fails, the CD
+# pipeline rollback step can still consume these values from the step
+# outputs. Final output block (after success) will overwrite with the
+# full set including new_revision.
+# ---------------------------------------------------------------------------
+OUTPUT_FILE="${GITHUB_OUTPUT:-/dev/null}"
+{
+  echo "prev_revision=${PREV_REVISION}"
+  echo "deploy_url=${SERVICE_URL}"
+} >> "${OUTPUT_FILE}"
 
 # ---------------------------------------------------------------------------
 # Step 2: Deploy with --no-traffic (canary) or normal
@@ -180,7 +211,7 @@ NEW_REVISION=$(gcloud run revisions list \
   --limit=1 \
   --sort-by=~metadata.creationTimestamp \
   --format="value(name)" \
-  --quiet 2>&1)
+  --quiet 2>/dev/null || echo "")
 
 if [ -z "${NEW_REVISION}" ]; then
   echo "FAIL: Could not find new revision for ${SERVICE}"
@@ -190,21 +221,10 @@ echo "New revision: ${NEW_REVISION}"
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 4: Get service URL
-# ---------------------------------------------------------------------------
-SERVICE_URL=$(gcloud run services describe "${SERVICE}" \
-  --region="${REGION}" \
-  --project="${PROJECT}" \
-  --format="value(status.url)" \
-  --quiet 2>&1)
-echo "Service URL: ${SERVICE_URL}"
-echo ""
-
-# ---------------------------------------------------------------------------
-# Step 5: Route canary traffic (canary mode only)
+# Step 4: Route canary traffic (canary mode only)
 # ---------------------------------------------------------------------------
 if [ "${CANARY}" = "true" ]; then
-  echo "--- Step 5: Route canary traffic ---"
+  echo "--- Step 4: Route canary traffic ---"
   if [ -n "${PREV_REVISION}" ]; then
     REMAINING=$((100 - CANARY_PERCENT))
     echo "Routing: ${CANARY_PERCENT}% → ${NEW_REVISION}, ${REMAINING}% → ${PREV_REVISION}"
@@ -226,14 +246,28 @@ if [ "${CANARY}" = "true" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Output to GitHub Actions
+# Step 5: Refresh service URL after successful deploy/traffic routing
 # ---------------------------------------------------------------------------
-OUTPUT_FILE="${GITHUB_OUTPUT:-/dev/null}"
+SERVICE_URL=$(gcloud run services describe "${SERVICE}" \
+  --region="${REGION}" \
+  --project="${PROJECT}" \
+  --format="value(status.url)" \
+  --quiet 2>/dev/null || echo "")
+if [ -z "${SERVICE_URL}" ]; then
+  echo "FAIL: Could not get service URL for ${SERVICE} after deploy"
+  exit 1
+fi
+echo "Service URL: ${SERVICE_URL}"
+echo ""
+
+# ---------------------------------------------------------------------------
+# Final output to GitHub Actions (overwrites early output with full set)
+# ---------------------------------------------------------------------------
 {
   echo "prev_revision=${PREV_REVISION}"
   echo "new_revision=${NEW_REVISION}"
   echo "deploy_url=${SERVICE_URL}"
-} >> "${OUTPUT_FILE}"
+} > "${OUTPUT_FILE}"
 
 echo "======================================================="
 echo "Deploy complete: ${SERVICE}"

@@ -1,0 +1,49 @@
+﻿VERDICT: ROOT_CAUSE_CONFIRMED
+
+PROVEN_ROOT_CAUSE:
+The deploy failure is a deploy-script reconciliation failure after a stale Cloud Run revision error, not a proven startup failure in the fixed `50e35ee` RAG image. `gcloud run deploy` exited 1 while naming old failed revision `scaffold-rag-00070-cs7`; Cloud Run then showed newer revision `scaffold-rag-00071-vbv` for the target service/image with `Ready=True`, but `src/deploy/infra/deploy_service.sh` runs deploy under `set -euo pipefail` and exits before revision discovery and canary routing, so the deploy job fails and all post-deploy gates are skipped.
+
+DISPROVEN_HYPOTHESES:
+- Previous `parents[5]` code fix failed: current code no longer uses `parents[5]`; packet also shows production `import main` printed `42`, and revision `00071-vbv` is `Ready=True`.
+- Port misconfiguration remains for `50e35ee`: Dockerfile production CMD binds uvicorn to `0.0.0.0:8080`; packet startup error and logs reference old revision `00070-cs7`, while `00071-vbv` is Ready with no startup log output.
+
+EVIDENCE_USED:
+- `scratch/rca_cd_26295850808_deploy_failed.md:57-69`
+- `scratch/rca_cd_26295850808_deploy_failed.md:71-93`
+- `scratch/rca_cd_26295850808_deploy_failed.md:111-187`
+- `src/deploy/infra/deploy_service.sh:66`
+- `src/deploy/infra/deploy_service.sh:132-167`
+- `src/deploy/infra/deploy_service.sh:173-222`
+- `.github/workflows/ci-cd.yml:642-662`
+- `.github/workflows/ci-cd.yml:1040-1243`
+- `src/backend/app/services/generators/floor_plan_pdf_generator.py:46-63`
+- `Docker/Dockerfile.backend:48-83`
+
+FAIL_PATH:
+CD Deploy `26295850808` -> `deploy` job -> `Deploy RAG (canary, no-traffic)` -> `deploy_service.sh` saves previous `00069-pr5` -> `gcloud run deploy --no-traffic` for `scaffold-rag:50e35ee` exits 1 while referencing stale failed `00070-cs7` -> `set -euo pipefail` aborts before Step 3 revision lookup and Step 5 traffic routing -> post-deploy jobs skipped.
+
+MINIMAL_FIX:
+Patch `deploy_service.sh` to handle nonzero `gcloud run deploy` only through a guarded reconciliation path: query the latest revision created after deploy start, verify it belongs to the target service, verify image tag/digest matches the requested image, verify `Ready=True`, then continue to Step 3/Step 5; otherwise fail normally. Immediate recovery may route canary to `00071-vbv` only after rechecking current revision readiness and image digest.
+
+REGRESSION_TESTS:
+- `bash -n src/deploy/infra/deploy_service.sh`
+- Stubbed `gcloud` scenario: deploy exits 1, newer matching revision is `Ready=True`, script continues to canary routing.
+- Stubbed `gcloud` scenario: deploy exits 1, latest revision missing/wrong image/not Ready, script exits nonzero.
+- CD rerun or manual gate run must pass: `deploy`, `post-deploy-smoke`, `post-deploy-live-file-open`, `post-deploy-live-e2e`, `post-deploy-catalog-guard`, `post-deploy-live-gate`.
+
+DO_NOT_TOUCH:
+- Product RAG/backend/frontend code for this RCA.
+- Secrets, Cloud credentials, DB URLs, IAM/service accounts.
+- Post-deploy/live gate semantics.
+- Unrelated dirty files under `bridge/`, `src/docs/`, and `scratch/`.
+- Failed revision `00070-cs7` until evidence is captured and rollback safety is confirmed.
+
+NEXT_COMMANDS:
+- `gcloud run services describe scaffold-rag --region=asia-southeast1 --project=gen-lang-client-0658701327 --format="yaml(status.conditions,status.latestCreatedRevisionName,status.latestReadyRevisionName,status.traffic,spec.template.spec.containers[0].image)"`
+- `gcloud run revisions describe scaffold-rag-00071-vbv --region=asia-southeast1 --project=gen-lang-client-0658701327 --format="yaml(metadata.creationTimestamp,status.conditions,spec.containers[0].image)"`
+- `gcloud artifacts docker tags list asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-rag --filter="tag:50e35eef20b351b30cc439e64d3a4b0d04d31b22" --format="table(tag,version)"`
+- `gcloud run services update-traffic scaffold-rag --region=asia-southeast1 --project=gen-lang-client-0658701327 --to-revisions=scaffold-rag-00071-vbv=10,scaffold-rag-00069-pr5=90 --quiet`
+- Rerun CD or run the four post-deploy gate suites against the recovered canary before promotion.
+
+CONFIDENCE:
+HIGH

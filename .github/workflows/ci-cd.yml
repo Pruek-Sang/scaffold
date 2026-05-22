@@ -603,6 +603,71 @@ jobs:
         uses: google-github-actions/setup-gcloud@v2
 
       # =======================================================================
+      # ROLLBACK BASELINE + TRAFFIC NORMALIZATION
+      #
+      # Captures pre-deploy baseline revisions for all 3 services and
+      # normalizes spec.traffic if it references any non-Ready revision.
+      # This prevents repeated CD deploy failures caused by stale failed
+      # revisions lingering in spec.traffic (as observed in run 26295850808).
+      #
+      # Outputs: frontend_prev, rag_prev, gateway_prev
+      # =======================================================================
+      - name: Capture rollback baselines and normalize traffic specs
+        id: rollback-baseline
+        run: |
+          set -euo pipefail
+          REGION="${{ vars.GCP_REGION }}"
+          PROJECT="${{ vars.GCP_PROJECT_ID }}"
+          HELPER="src/deploy/infra/capture_baseline.py"
+
+          echo "=== Capture rollback baselines + normalize spec.traffic ==="
+
+          capture_and_normalize() {
+            local SERVICE="$1"
+            local OUTPUT_NAME="$2"
+            echo ""
+            echo "--- Service: ${SERVICE} ---"
+
+            # Get full JSON describe
+            local DESCRIBE
+            if ! DESCRIBE=$(gcloud run services describe "${SERVICE}" \
+              --region="${REGION}" --project="${PROJECT}" \
+              --format="json" --quiet 2>/dev/null); then
+              echo "  WARNING: Could not describe ${SERVICE} — skipping"
+              echo "${OUTPUT_NAME}=" >> "$GITHUB_OUTPUT"
+              return 0
+            fi
+            if [ -z "${DESCRIBE}" ] || [ "${DESCRIBE}" = "{}" ]; then
+              echo "  WARNING: Empty describe output for ${SERVICE} — skipping"
+              echo "${OUTPUT_NAME}=" >> "$GITHUB_OUTPUT"
+              return 0
+            fi
+
+            # Use Python helper to extract baseline + normalize if needed
+            local BASELINE
+            BASELINE=$(echo "${DESCRIBE}" | \
+              SCAFFOLD_SERVICE="${SERVICE}" \
+              GCP_REGION="${REGION}" \
+              GCP_PROJECT_ID="${PROJECT}" \
+              python3 "${HELPER}" --normalize-if-needed)
+            echo "  Baseline revision (status.traffic): ${BASELINE:-<none>}"
+
+            # Write baseline to GITHUB_OUTPUT
+            echo "${OUTPUT_NAME}=${BASELINE}" >> "$GITHUB_OUTPUT"
+
+            if [ -z "${BASELINE}" ]; then
+              echo "  No baseline found — skipping normalization"
+            fi
+          }
+
+          capture_and_normalize "${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}" "frontend_prev"
+          capture_and_normalize "${{ vars.SCAFFOLD_RAG_SERVICE }}" "rag_prev"
+          capture_and_normalize "${{ vars.SCAFFOLD_GATEWAY_SERVICE }}" "gateway_prev"
+
+          echo ""
+          echo "=== Rollback baselines captured + traffic normalized ==="
+
+      # =======================================================================
       # CANARY PHASE 1: Deploy all services with --no-traffic
       # =======================================================================
 
@@ -972,11 +1037,17 @@ jobs:
           echo "==========================================="
 
           # Rollback each service that has a previous revision.
+          # Prefer baseline revision from rollback-baseline step (captured
+          # before any deploy step), fall back to deploy step output if
+          # baseline is empty.
           # Track individual failures for audit — rollback MUST succeed.
           ROLLBACK_FAILURES=""
 
           # Rollback frontend
-          FE_PREV="${{ steps.deploy-frontend.outputs.prev_revision }}"
+          FE_PREV="${{ steps.rollback-baseline.outputs.frontend_prev }}"
+          if [ -z "${FE_PREV}" ]; then
+            FE_PREV="${{ steps.deploy-frontend.outputs.prev_revision }}"
+          fi
           if [ -n "${FE_PREV}" ]; then
             echo "Rolling back ${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }} to ${FE_PREV}..."
             if ! bash src/deploy/infra/rollback.sh "${{ vars.SCAFFOLD_WEB_PORTAL_SERVICE }}" "${FE_PREV}" \
@@ -987,7 +1058,10 @@ jobs:
           fi
 
           # Rollback RAG
-          RAG_PREV="${{ steps.deploy-rag.outputs.prev_revision }}"
+          RAG_PREV="${{ steps.rollback-baseline.outputs.rag_prev }}"
+          if [ -z "${RAG_PREV}" ]; then
+            RAG_PREV="${{ steps.deploy-rag.outputs.prev_revision }}"
+          fi
           if [ -n "${RAG_PREV}" ]; then
             echo "Rolling back ${{ vars.SCAFFOLD_RAG_SERVICE }} to ${RAG_PREV}..."
             if ! bash src/deploy/infra/rollback.sh "${{ vars.SCAFFOLD_RAG_SERVICE }}" "${RAG_PREV}" \
@@ -998,7 +1072,10 @@ jobs:
           fi
 
           # Rollback gateway
-          GW_PREV="${{ steps.deploy-gateway.outputs.prev_revision }}"
+          GW_PREV="${{ steps.rollback-baseline.outputs.gateway_prev }}"
+          if [ -z "${GW_PREV}" ]; then
+            GW_PREV="${{ steps.deploy-gateway.outputs.prev_revision }}"
+          fi
           if [ -n "${GW_PREV}" ]; then
             echo "Rolling back ${{ vars.SCAFFOLD_GATEWAY_SERVICE }} to ${GW_PREV}..."
             if ! bash src/deploy/infra/rollback.sh "${{ vars.SCAFFOLD_GATEWAY_SERVICE }}" "${GW_PREV}" \
