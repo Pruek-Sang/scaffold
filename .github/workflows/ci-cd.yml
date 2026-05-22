@@ -1094,6 +1094,19 @@ jobs:
           echo "::error::Canary deployment failed. Rollback attempted for all services."
           exit 1
 
+      # -----------------------------------------------------------------------
+      # STEP: Seed E2E test accounts into Neon DB
+      #   Pre-creates accounts so E2E tests can login directly without
+      #   burning register rate-limit slots. Idempotent (ON CONFLICT DO UPDATE
+      #   resets password_hash, display_name, is_active to known-good state).
+      # -----------------------------------------------------------------------
+      - name: Seed E2E test accounts
+        run: |
+          pip install argon2-cffi sqlalchemy asyncpg structlog 2>/dev/null || true
+          python src/database/seeds/seed_e2e_test_accounts.py
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+
       - name: Print deploy summary
         if: success()
         run: |
@@ -1109,6 +1122,7 @@ jobs:
           echo "Frontend rev:    ${{ steps.deploy-frontend.outputs.new_revision }}"
           echo "RAG rev:         ${{ steps.deploy-rag.outputs.new_revision }}"
           echo "Gateway rev:     ${{ steps.deploy-gateway.outputs.new_revision }}"
+          echo "E2E accounts:    seeded"
           echo "==========================================="
 
   # ===========================================================================
@@ -1233,11 +1247,11 @@ jobs:
           fi
           echo "libatk check passed"
 
-      - name: Wait for login rate limit reset before E2E
+      - name: Wait for deployment readiness
         run: |
-          echo "Sleeping 180s to stagger behind smoke + file-open jobs (rate limit: 5 registrations/min)..."
-          sleep 180
-          echo "Rate limit window should be clear now"
+          echo "Waiting 30s for deployment to stabilize..."
+          sleep 30
+          echo "Proceeding with E2E tests (seed accounts — no registration needed)"
 
       - name: Live E2E test against deployed frontend
         working-directory: src/frontend

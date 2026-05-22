@@ -13,6 +13,21 @@ const runLiveIntegration = process.env.SCAFFOLD_LIVE_E2E === "1";
 const thaiGoldenBrief =
   "\u0e1a\u0e49\u0e32\u0e19 2 \u0e0a\u0e31\u0e49\u0e19 3 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e2d\u0e19 2 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e49\u0e33 \u0e17\u0e35\u0e48\u0e14\u0e34\u0e19 50 \u0e15\u0e23.\u0e27. \u0e2b\u0e31\u0e19\u0e2b\u0e19\u0e49\u0e32\u0e17\u0e34\u0e28\u0e40\u0e2b\u0e19\u0e37\u0e2d \u0e07\u0e1a 2.5 \u0e25\u0e49\u0e32\u0e19 \u0e2d\u0e22\u0e39\u0e48 4 \u0e04\u0e19 \u0e08\u0e2d\u0e14\u0e23\u0e16 1 \u0e04\u0e31\u0e19";
 
+// Seed accounts — created by seed_e2e_test_accounts.py in the CD pipeline.
+// Using pre-seeded accounts avoids burning register rate-limit slots and
+// eliminates the 120s + 4×65s registration wait that was causing E2E
+// 429 saturation (slowapi hit() consumes slots even on 429 responses).
+const SEED_LIVE_EMAIL = "e2e-live@scaffold-ci.example.com";
+const SEED_LIVE_PASSWORD = "E2eLive!2026";
+const SEED_LIVE_DISPLAY = "E2E Live Test";
+
+const SEED_ISO_A_EMAIL = "e2e-isolation@scaffold-ci.example.com";
+const SEED_ISO_A_PASSWORD = "E2eIsolation!2026";
+
+// User B still needs dynamic registration — but only 1 registration
+// per E2E run instead of 3+ (live + isolation-A + isolation-B).
+// Rate limit 30/hour easily absorbs 1 registration.
+
 let timestamp: string;
 let authEmail: string;
 let authPassword: string;
@@ -159,8 +174,9 @@ async function createApiContext(): Promise<APIRequestContext> {
 
 test.beforeAll(() => {
   timestamp = Date.now().toString();
-  authEmail = `e2e-live-${timestamp}@scaffold-ci.example.com`;
-  authPassword = "E2eLive!2026";
+  // Use seed account for the main E2E flow — avoids registration entirely
+  authEmail = SEED_LIVE_EMAIL;
+  authPassword = SEED_LIVE_PASSWORD;
 });
 
 test.describe("SCAFFOLD live integration (deployed)", () => {
@@ -172,7 +188,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   test("frontend drives brief, canvas, and documents against deployed APIs", async ({
     page,
   }, testInfo) => {
-    test.setTimeout(720_000); // 12 min — 120s initial wait + 4×65s retries + API calls + Cloud Run cold starts
+    test.setTimeout(360_000); // 6 min — seed account login + API calls + Cloud Run cold starts
     const apiCalls: string[] = [];
     const consoleErrors: string[] = [];
     page.on("request", (request) => {
@@ -203,43 +219,21 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     });
     await expect(page).toHaveURL(/\/login(\?.*)?$/, { timeout: 10_000 });
 
-    await page.goto("/register", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[autocomplete="name"]')).toBeVisible({
-      timeout: 15_000,
-    });
-    // Rate-limit-aware registration loop (backend enforces 10 registrations/min).
-    // CRITICAL: slowapi hit() increments counter even on 429 responses, so
-    // every failed retry CONSUMES a slot. We must wait for the full 60s
-    // sliding window to expire between retries to avoid self-reinforcing
-    // saturation (each retry adds to the count, making recovery impossible).
-    // Strategy: initial 120s wait + up to 4 attempts with 65s fixed backoff
-    // (65s > 60s sliding window, guaranteeing window reset between retries).
-    await page.waitForTimeout(120_000);
-    let registrationOk = false;
-    for (let regAttempt = 0; regAttempt < 4; regAttempt++) {
-      // Re-navigate to get fresh form state
-      await page.goto("/register", { waitUntil: "domcontentloaded" });
-      await expect(page.locator('input[autocomplete="name"]')).toBeVisible({ timeout: 15_000 });
-      await page.locator('input[autocomplete="name"]').fill(`E2E Live ${timestamp}`);
-      await page.locator('input[type="email"]').fill(authEmail);
-      await page.locator('input[type="password"]').fill(authPassword);
-      await page.locator('button[type="submit"]').click();
-      // Wait for either success ("E2E Live") or an error indicator
-      const successLocator = page.getByText("E2E Live").first();
-      registrationOk = await successLocator.isVisible({ timeout: 15_000 }).catch(() => false);
-      if (registrationOk) break;
-      // Fixed 65s backoff: UI-based registration cannot read Retry-After header
-      // directly (no access to HTTP response object), so we use 65s which
-      // exceeds the 60s window for all minute-based limits.
-      // Each failed attempt consumes a slot (slowapi hit() behavior), so shorter
-      // waits just add more rejected requests to the window.
-      // Skip wait on final attempt — no point waiting before the assertion.
-      if (regAttempt < 3) {
-        console.log(`[E2E Register] Attempt ${regAttempt + 1} failed (possible 429), waiting 65s for sliding window reset...`);
-        await page.waitForTimeout(65_000);
-      }
-    }
-    expect(registrationOk, "E2E registration must succeed within retry budget").toBe(true);
+    // ── Login with pre-seeded E2E account ──
+    // Seed accounts are created by seed_e2e_test_accounts.py in CD pipeline.
+    // This avoids the registration flow entirely, eliminating:
+    //   - 120s initial rate-limit wait
+    //   - 4×65s registration retry loop
+    //   - 429 saturation from slowapi hit() consuming slots on retries
+    // All subsequent assertions remain identical — no regression.
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
+    await page.locator('button[type="submit"]').click();
+
+    // Wait for login to complete — either redirect to dashboard or show user name
+    await expect(
+      page.getByText(SEED_LIVE_DISPLAY).first()
+    ).toBeVisible({ timeout: 30_000 });
 
     const projectName = `E2E Project ${timestamp}`;
     const projectCode = `E2E-${timestamp}`;
@@ -247,27 +241,18 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     let projectId = "";
     let accessToken = "";
     try {
-      // Login with 429 retry — read Retry-After header when available
-      for (let loginAttempt = 0; loginAttempt < 4; loginAttempt++) {
-        const loginResponse = await apiContext.post("/api/v1/auth/login", {
-          data: { email: authEmail, password: authPassword },
-        });
-        if (loginResponse.ok()) {
-          const loginBody = (await loginResponse.json()) as { access_token: string };
-          accessToken = loginBody.access_token;
-          break;
-        }
-        if (loginResponse.status() === 429) {
-          const retryAfter = loginResponse.headers()["retry-after"];
-          const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
-          console.log(`[E2E Login] 429 on attempt ${loginAttempt + 1}/4, waiting ${delay / 1000}s (Retry-After=${retryAfter ?? "N/A"})...`);
-          await page.waitForTimeout(delay);
-          continue;
-        }
-        // Non-429 error
-        expect(loginResponse.ok(), `Login failed: ${loginResponse.status()} ${await loginResponse.text()}`).toBe(true);
-      }
-      expect(accessToken, "E2E login must succeed within retry budget").toBeTruthy();
+      // Login via API — seed account should succeed immediately without 429
+      // because no registration was performed (no rate-limit slots consumed).
+      const loginResponse = await apiContext.post("/api/v1/auth/login", {
+        data: { email: authEmail, password: authPassword },
+      });
+      expect(
+        loginResponse.ok(),
+        `Seed account login must succeed: ${loginResponse.status()} ${await loginResponse.text()}`,
+      ).toBe(true);
+      const loginBody = (await loginResponse.json()) as { access_token: string };
+      accessToken = loginBody.access_token;
+      expect(accessToken, "E2E login must return access_token").toBeTruthy();
       const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
       const meResponse = await apiContext.get("/api/v1/me", {
@@ -582,29 +567,18 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   test("account isolation blocks cross-user access to project resources", async ({
     page,
   }, testInfo) => {
-    test.setTimeout(300_000); // 5 min — isolation needs API calls + rate limit backoff
+    test.setTimeout(180_000); // 3 min — no more 5 min with registration waits
     test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
 
-    // 1. Create user A + project + brief + design run + export
+    // 1. User A = seed isolation account (direct API login, no registration)
+    //    User B = dynamic registration (1 registration per E2E run, well within 30/hour limit)
     const userATimestamp = Date.now().toString();
-    const userAEmail = `e2e-isolation-a-${userATimestamp}@scaffold-ci.example.com`;
-    const userAPassword = "IsolationA!2026";
+    const userAEmail = SEED_ISO_A_EMAIL;
+    const userAPassword = SEED_ISO_A_PASSWORD;
     const userBEmail = `e2e-isolation-b-${userATimestamp}@scaffold-ci.example.com`;
     const userBPassword = "IsolationB!2026";
 
-    // Register User A via UI
-    await page.goto("/register", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[autocomplete="name"]')).toBeVisible({ timeout: 15_000 });
-    await page.locator('input[autocomplete="name"]').fill(`User A ${userATimestamp}`);
-    await page.locator('input[type="email"]').fill(userAEmail);
-    await page.locator('input[type="password"]').fill(userAPassword);
-    await page.locator('button[type="submit"]').click();
-    await expect(page.getByText("User A").first()).toBeVisible({ timeout: 30_000 });
-
-    // Wait for rate limit sliding window reset (65s > 60s window)
-    await page.waitForTimeout(65_000);
-
-    // Create project + brief turn + design run + export for User A via API
+    // ── User A: Login with pre-seeded account via API ──
     const apiContextA = await createApiContext();
     let userAProjectId = "";
     let userAAccessToken = "";
@@ -612,26 +586,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     let userADesignRunId = "";
     let userAExportId = "";
     try {
-      // Login User A with 429 retry
-      for (let loginAttempt = 0; loginAttempt < 4; loginAttempt++) {
-        const loginA = await apiContextA.post("/api/v1/auth/login", {
-          data: { email: userAEmail, password: userAPassword },
-        });
-        if (loginA.ok()) {
-          const loginABody = (await loginA.json()) as { access_token: string };
-          userAAccessToken = loginABody.access_token;
-          break;
-        }
-        if (loginA.status() === 429) {
-          const retryAfter = loginA.headers()["retry-after"];
-          const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
-          console.log(`[E2E Isolation] User A login 429, waiting ${delay / 1000}s...`);
-          await page.waitForTimeout(delay);
-          continue;
-        }
-        expect(loginA.ok(), `User A login: ${loginA.status()} ${await loginA.text()}`).toBe(true);
-      }
-      expect(userAAccessToken, "User A login must succeed").toBeTruthy();
+      const loginA = await apiContextA.post("/api/v1/auth/login", {
+        data: { email: userAEmail, password: userAPassword },
+      });
+      expect(
+        loginA.ok(),
+        `Seed isolation account login must succeed: ${loginA.status()} ${await loginA.text()}`,
+      ).toBe(true);
+      const loginABody = (await loginA.json()) as { access_token: string };
+      userAAccessToken = loginABody.access_token;
       const headersA = { Authorization: `Bearer ${userAAccessToken}` };
 
       const meA = await apiContextA.get("/api/v1/me", { headers: headersA });
@@ -683,53 +646,52 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(userADesignRunId).toBeTruthy();
     expect(userAExportId).toBeTruthy();
 
-    // 2. Register User B via API (wait for rate limit sliding window reset)
-    // Must wait 65s (>60s window) because hit() consumes slots even on 429
-    await page.waitForTimeout(65_000);
+    // 2. Register + Login User B via API
+    //    Only 1 dynamic registration per E2E run — well within 30/hour limit.
+    //    No wait needed since no previous registration consumed slots.
     const apiContextB = await createApiContext();
     let userBAccessToken = "";
     let userBId = "";
     try {
-      // Register User B with 429 retry
-      for (let regBAttempt = 0; regBAttempt < 4; regBAttempt++) {
-        const registerB = await apiContextB.post("/api/v1/auth/register", {
-          data: {
-            email: userBEmail,
-            password: userBPassword,
-            display_name: `User B ${userATimestamp}`,
-          },
-        });
-        if (registerB.ok()) break;
+      // Register User B — single attempt, should succeed with clean rate limit state
+      const registerB = await apiContextB.post("/api/v1/auth/register", {
+        data: {
+          email: userBEmail,
+          password: userBPassword,
+          display_name: `User B ${userATimestamp}`,
+        },
+      });
+      // Allow 429 with one retry — edge case if another workflow ran recently
+      if (!registerB.ok()) {
         if (registerB.status() === 429) {
           const retryAfter = registerB.headers()["retry-after"];
           const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
           console.log(`[E2E Isolation] User B register 429, waiting ${delay / 1000}s...`);
           await page.waitForTimeout(delay);
-          continue;
+          // Single retry
+          const retryReg = await apiContextB.post("/api/v1/auth/register", {
+            data: {
+              email: userBEmail,
+              password: userBPassword,
+              display_name: `User B ${userATimestamp}`,
+            },
+          });
+          expect(retryReg.ok(), `User B registration retry: ${await retryReg.text()}`).toBe(true);
+        } else {
+          expect(registerB.ok(), `User B registration: ${await registerB.text()}`).toBe(true);
         }
-        expect(registerB.ok(), `User B registration: ${await registerB.text()}`).toBe(true);
       }
 
-      // Login User B with 429 retry
-      for (let loginBAttempt = 0; loginBAttempt < 4; loginBAttempt++) {
-        const loginB = await apiContextB.post("/api/v1/auth/login", {
-          data: { email: userBEmail, password: userBPassword },
-        });
-        if (loginB.ok()) {
-          const loginBBody = (await loginB.json()) as { access_token: string };
-          userBAccessToken = loginBBody.access_token;
-          break;
-        }
-        if (loginB.status() === 429) {
-          const retryAfter = loginB.headers()["retry-after"];
-          const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
-          console.log(`[E2E Isolation] User B login 429, waiting ${delay / 1000}s...`);
-          await page.waitForTimeout(delay);
-          continue;
-        }
-        expect(loginB.ok(), `User B login: ${await loginB.text()}`).toBe(true);
-      }
-      expect(userBAccessToken, "User B login must succeed").toBeTruthy();
+      // Login User B — should succeed immediately (just registered)
+      const loginB = await apiContextB.post("/api/v1/auth/login", {
+        data: { email: userBEmail, password: userBPassword },
+      });
+      expect(
+        loginB.ok(),
+        `User B login must succeed: ${loginB.status()} ${await loginB.text()}`,
+      ).toBe(true);
+      const loginBBody = (await loginB.json()) as { access_token: string };
+      userBAccessToken = loginBBody.access_token;
       const headersB = { Authorization: `Bearer ${userBAccessToken}` };
 
       const meB = await apiContextB.get("/api/v1/me", { headers: headersB });

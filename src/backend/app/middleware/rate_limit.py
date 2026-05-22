@@ -8,6 +8,13 @@ Storage priority:
   1. REDIS_URL env var → Redis Cloud (shared across Cloud Run instances)
   2. Fallback → in-memory (single-instance only, rate limits reset on restart)
 
+Strategy: moving-window — prevents boundary-burst attacks that fixed-window
+allows (e.g. 30 requests in the last second of window + 30 in the first
+second of the next window = 60 requests in 2 seconds).
+
+Key prefix: "scaffold:rl" — namespaces all Redis keys so slowapi counters
+don't collide with other SCAFFOLD Redis usage (auth throttle, session cache).
+
 If REDIS_URL is set but Redis is unreachable at startup, the limiter
 gracefully falls back to in-memory storage and logs a warning.
 If Redis becomes unavailable AFTER startup (runtime failure), the
@@ -16,7 +23,7 @@ through (fail-open for rate limiting, never block on Redis outage).
 
 Usage in routes:
     @router.post("/auth/login")
-    @limiter.limit("5/minute")
+    @limiter.limit("20/minute")
     async def login(request: Request, ...):
         ...
 """
@@ -108,10 +115,34 @@ def _resolve_storage_uri() -> str:
 
 
 # Global limiter singleton — Redis if available, in-memory fallback
+#
+# strategy="moving-window": uses a sliding window instead of fixed buckets.
+#   Prevents boundary-burst attacks where a client sends 2x the limit by
+#   splitting requests across the boundary of two adjacent windows.
+#   This is critical for the register/login endpoints because the old
+#   fixed-window strategy allowed slowapi hit() to saturate counters
+#   at window boundaries, making retries consume fresh slots immediately.
+#
+# key_prefix="scaffold:rl": all Redis keys are prefixed so slowapi
+#   counters don't collide with auth throttle keys (scaffold:auth:*)
+#   or other application keys. Also makes Redis key inspection easier.
+#
+# storage_options: passed through to the underlying limits storage
+#   backend (redis). socket_connect_timeout prevents slow Redis
+#   connections from blocking request processing.
+
+_storage_uri = _resolve_storage_uri()
+_storage_options: dict[str, str] = {}
+if _storage_uri != "memory://":
+    _storage_options = {"socket_connect_timeout": "3"}
+
 limiter = Limiter(
     key_func=_keyfunc,
     default_limits=[],
-    storage_uri=_resolve_storage_uri(),
+    storage_uri=_storage_uri,
+    strategy="moving-window",
+    key_prefix="scaffold:rl",
+    storage_options=_storage_options,
     # fail-open: if the storage backend (Redis) is unreachable at request
     # time, allow the request through instead of returning 500.
     # This prevents a Redis outage from blocking the entire service.
