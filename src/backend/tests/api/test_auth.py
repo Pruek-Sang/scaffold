@@ -334,10 +334,14 @@ class TestRateLimit:
         test_session: AsyncSession,
         auth_user: dict[str, Any],
     ) -> None:
-        """Sending many requests should eventually return 429."""
-        # Hit the register endpoint rapidly (rate limit is 5/min)
+        """Sending many requests should eventually return 429.
+
+        Exercises the real slowapi rate limiter with real in-memory storage.
+        Register endpoint is limited to 30/hour (moving-window), so sending
+        31 rapid requests should trigger at least one 429.
+        """
         responses_429 = 0
-        for i in range(15):
+        for i in range(31):
             email = _unique_email(f"test_auth_rl_{i}")
             payload = {
                 "email": email,
