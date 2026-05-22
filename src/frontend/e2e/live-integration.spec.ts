@@ -141,7 +141,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   test("frontend drives brief, canvas, and documents against deployed APIs", async ({
     page,
   }, testInfo) => {
-    test.setTimeout(300_000); // 5 min — registration retry + Cloud Run cold starts + AI processing
+    test.setTimeout(600_000); // 10 min — initial 90s rate-limit wait + exponential backoff retries + Cloud Run cold starts + AI processing
     const apiCalls: string[] = [];
     const consoleErrors: string[] = [];
     page.on("request", (request) => {
@@ -177,9 +177,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       timeout: 15_000,
     });
     // Rate-limit-aware registration loop (backend enforces 5 registrations/min).
-    // On 429 the UI shows an error; detect it and retry with backoff.
+    // CD runs file-open tests first (5+ registrations), so we need a long initial
+    // wait to ensure the rate limit window has fully reset before attempting.
+    // Strategy: initial 90s wait + up to 6 retries with exponential backoff.
+    await page.waitForTimeout(90_000);
     let registrationOk = false;
     for (let regAttempt = 0; regAttempt < 6; regAttempt++) {
+      // Re-navigate to get fresh form state
+      await page.goto("/register", { waitUntil: "domcontentloaded" });
+      await expect(page.locator('input[autocomplete="name"]')).toBeVisible({ timeout: 15_000 });
       await page.locator('input[autocomplete="name"]').fill(`E2E Live ${timestamp}`);
       await page.locator('input[type="email"]').fill(authEmail);
       await page.locator('input[type="password"]').fill(authPassword);
@@ -188,11 +194,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const successLocator = page.getByText("E2E Live").first();
       registrationOk = await successLocator.isVisible({ timeout: 15_000 }).catch(() => false);
       if (registrationOk) break;
-      console.log(`[E2E Register] Attempt ${regAttempt + 1} failed (possible 429), waiting 15s before retry...`);
-      await page.waitForTimeout(15_000);
-      // Re-navigate to clear form state
-      await page.goto("/register", { waitUntil: "domcontentloaded" });
-      await expect(page.locator('input[autocomplete="name"]')).toBeVisible({ timeout: 15_000 });
+      // Exponential backoff: 20s, 30s, 40s, 50s, 60s (total ~200s beyond initial 90s)
+      const backoffMs = (regAttempt + 2) * 10_000;
+      console.log(`[E2E Register] Attempt ${regAttempt + 1} failed (possible 429), waiting ${backoffMs / 1000}s before retry...`);
+      await page.waitForTimeout(backoffMs);
     }
     expect(registrationOk, "E2E registration must succeed within retry budget").toBe(true);
 
