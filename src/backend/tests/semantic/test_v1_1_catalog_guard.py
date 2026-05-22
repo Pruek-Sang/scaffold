@@ -17,7 +17,6 @@ This test is the "barking dog" that prevents v1.1 scope from rotting.
 
 from __future__ import annotations
 
-import importlib
 import os
 from pathlib import Path
 
@@ -189,14 +188,56 @@ def _validate_justified_gaps() -> list[str]:
 
 
 def _get_document_generator_codes() -> set[str]:
-    """Load DOCUMENT_GENERATORS from exports.py and return registered codes."""
-    try:
-        exports_module = importlib.import_module("app.services.exports")
-        generators = getattr(exports_module, "DOCUMENT_GENERATORS", {})
-        return set(generators.keys())
-    except (ImportError, AttributeError):
-        # If we can't import, return empty — test will report all as missing
+    """Extract DOCUMENT_GENERATOR keys from exports.py WITHOUT importing it.
+
+    Importing app.services.exports triggers the full SQLAlchemy engine creation
+    chain, which fails on runners without PostgreSQL (e.g. DO droplet).
+    Parsing the source file avoids the DB dependency entirely.
+    """
+    import ast
+
+    exports_path = (
+        Path(__file__).parent.parent.parent
+        / "app" / "services" / "exports.py"
+    )
+    if not exports_path.exists():
         return set()
+
+    try:
+        tree = ast.parse(exports_path.read_text(encoding="utf-8"))
+    except (SyntaxError, OSError):
+        return set()
+
+    for node in ast.walk(tree):
+        dict_value: ast.Dict | None = None
+
+        # Handle both plain assignment and annotated assignment
+        #   DOCUMENT_GENERATORS = { ... }           → ast.Assign
+        #   DOCUMENT_GENERATORS: dict[str, Any] = { ... } → ast.AnnAssign
+        if isinstance(node, ast.Assign):
+            if (
+                len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id == "DOCUMENT_GENERATORS"
+                and isinstance(node.value, ast.Dict)
+            ):
+                dict_value = node.value
+        elif isinstance(node, ast.AnnAssign):
+            if (
+                isinstance(node.target, ast.Name)
+                and node.target.id == "DOCUMENT_GENERATORS"
+                and isinstance(node.value, ast.Dict)
+            ):
+                dict_value = node.value
+
+        if dict_value is not None:
+            codes: set[str] = set()
+            for key in dict_value.keys:
+                if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    codes.add(key.value)
+            return codes
+
+    return set()
 
 
 def _get_future_skip_test_names() -> set[str]:
