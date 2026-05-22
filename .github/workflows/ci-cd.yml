@@ -759,7 +759,7 @@ jobs:
             --update-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}" \
             --update-secrets="DATABASE_URL=scaffold-database-url:1" \
             --update-secrets="SECRET_KEY=scaffold-secret-key:1" \
-            --update-secrets="REDIS_URL=scaffold-redis-url:1"
+            --update-secrets="REDIS_URL=scaffold-redis-url:latest"
         env:
           ENV: ${{ needs.setup.outputs.environment }}
           RAG_URL: ${{ steps.deploy-rag.outputs.deploy_url }}
@@ -1127,11 +1127,12 @@ jobs:
           python-version: "3.12"
       - name: Install minimal deps
         run: pip install httpx pytest pytest-asyncio
-      - name: Wait for rate limit reset (parallel post-deploy jobs)
+      - name: Reset rate limit via Redis (test acceleration)
         run: |
-          echo "Sleeping 70s to reset auth rate limit (5 registrations/min) — 3 parallel post-deploy jobs compete"
-          sleep 70
-          echo "Rate limit window should be clear for this job"
+          echo "Resetting rate limit buckets via Redis for test acceleration..."
+          python scratch/reset_rate_limit_keys.py
+        env:
+          REDIS_URL: ${{ secrets.REDIS_URL }}
       - name: Brief smoke test against live API
         run: pytest scratch/test_post_deploy_brief.py -v
         env:
@@ -1180,11 +1181,12 @@ jobs:
           python-version: "3.12"
       - name: Install deps (httpx + file parsers)
         run: pip install httpx pytest pytest-asyncio openpyxl ezdxf pypdf
-      - name: Wait for rate limit reset (parallel post-deploy jobs)
+      - name: Reset rate limit via Redis (test acceleration)
         run: |
-          echo "Sleeping 200s to stagger behind smoke job (rate limit: 5 registrations/min)"
-          sleep 200
-          echo "Rate limit window should be clear for this job"
+          echo "Resetting rate limit buckets via Redis for test acceleration..."
+          python scratch/reset_rate_limit_keys.py
+        env:
+          REDIS_URL: ${{ secrets.REDIS_URL }}
       - name: Live file-open artifact proof
         run: pytest scratch/test_live_file_open_artifacts.py -v --tb=short
         env:

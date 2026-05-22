@@ -117,13 +117,15 @@ async def _register(
     client: httpx.AsyncClient,
     *,
     max_retries: int = 6,
-    base_delay: float = 15.0,
+    min_backoff: float = 65.0,
     custom_creds: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Register with retry on rate-limit 429 — backend enforces 10 registrations/min.
 
-    Uses linear backoff: delay = base_delay * (attempt + 1).
-    With defaults: 15s, 30s, 45s, 60s, 75s, 90s — total worst-case ~5.25 min.
+    Reads Retry-After header from 429 response if present.
+    Falls back to min_backoff (65s > 60s sliding window) to guarantee reset.
+
+    With defaults: 65s per attempt × 6 = ~6.5 min worst case.
     """
     import asyncio
 
@@ -137,9 +139,11 @@ async def _register(
         if resp.status_code in (200, 201):
             return resp.json()
         if resp.status_code == 429:
-            delay = base_delay * (attempt + 1)
+            retry_after = resp.headers.get("Retry-After")
+            delay = max(min_backoff, float(retry_after)) if retry_after else min_backoff
             print(f"  [RateLimit] Register 429, waiting {delay:.0f}s "
-                  f"(attempt {attempt + 1}/{max_retries})...")
+                  f"(attempt {attempt + 1}/{max_retries}, "
+                  f"Retry-After={retry_after or 'N/A'})...")
             await asyncio.sleep(delay)
             continue
         # Non-429 error — fail immediately
@@ -155,12 +159,15 @@ async def _login(
     password: str,
     *,
     max_retries: int = 4,
-    base_delay: float = 15.0,
+    min_backoff: float = 65.0,
 ) -> str:
     """Login with retry on rate-limit 429 — backend enforces 5 logins/min.
 
-    Uses fixed backoff: delay = base_delay * (attempt + 1).
-    With defaults: 15s, 30s, 45s, 60s — total worst-case ~2.5 min.
+    Reads Retry-After header from 429 response if present (seconds).
+    Falls back to min_backoff (65s > 60s sliding window) to guarantee
+    the rate limit window resets between retries.
+
+    With defaults: 65s, 65s, 65s, 65s — total worst-case ~4.3 min.
     """
     import asyncio
 
@@ -172,9 +179,12 @@ async def _login(
         if resp.status_code == 200:
             return resp.json()["access_token"]
         if resp.status_code == 429:
-            delay = base_delay * (attempt + 1)
+            # Prefer server-advertised Retry-After, ensure >60s window reset
+            retry_after = resp.headers.get("Retry-After")
+            delay = max(min_backoff, float(retry_after)) if retry_after else min_backoff
             print(f"  [RateLimit] Login 429, waiting {delay:.0f}s "
-                  f"(attempt {attempt + 1}/{max_retries})...")
+                  f"(attempt {attempt + 1}/{max_retries}, "
+                  f"Retry-After={retry_after or 'N/A'})...")
             await asyncio.sleep(delay)
             continue
         # Non-429 error — fail immediately

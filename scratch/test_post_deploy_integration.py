@@ -82,9 +82,11 @@ async def auth_context(
                 token = login_resp.json()["access_token"]
                 break
             if login_resp.status_code == 429:
-                delay = 15.0 * (attempt + 1)
+                retry_after = login_resp.headers.get("Retry-After")
+                delay = max(65.0, float(retry_after)) if retry_after else 65.0
                 print(f"  [RateLimit] Login 429 in auth_context, waiting {delay:.0f}s "
-                      f"(attempt {attempt + 1}/4)...")
+                      f"(attempt {attempt + 1}/4, "
+                      f"Retry-After={retry_after or 'N/A'})...")
                 await asyncio.sleep(delay)
                 continue
             assert False, (

@@ -109,7 +109,16 @@ limiter = Limiter(
 async def rate_limit_exceeded_handler(
     request: Request, exc: RateLimitExceeded
 ) -> JSONResponse:
-    """Custom rate-limit-exceeded handler with structured JSON response."""
+    """Custom rate-limit-exceeded handler with structured JSON + Retry-After.
+
+    Returns a machine-readable 429 with:
+    - Content-Type: application/json
+    - Retry-After header (60 seconds, matching the sliding window)
+    - Structured error body with detail string
+
+    Clients (including post-deploy tests) should read Retry-After and wait
+    before retrying, rather than polling blindly.
+    """
     logger.warning(
         "Rate limit exceeded: client=%s path=%s detail=%s",
         request.client.host if request.client else "unknown",
@@ -119,4 +128,5 @@ async def rate_limit_exceeded_handler(
     return JSONResponse(
         status_code=429,
         content={"detail": "Too many requests. Please try again later."},
+        headers={"Retry-After": "60"},
     )

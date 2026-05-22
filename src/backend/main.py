@@ -17,7 +17,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -29,7 +28,7 @@ from app.errors.handlers import (
     http_exception_handler,
     validation_exception_handler,
 )
-from app.middleware.rate_limit import limiter
+from app.middleware.rate_limit import limiter, rate_limit_exceeded_handler
 
 
 @asynccontextmanager
@@ -96,9 +95,9 @@ def create_application() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # === Rate Limiting (slowapi, in-memory — Redis deferred to TD-004) ===
+    # === Rate Limiting (slowapi — Redis-backed with in-memory fallback) ===
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)  # type: ignore[arg-type]
     app.add_middleware(SlowAPIMiddleware)
 
     # === Security Middleware ===

@@ -245,12 +245,27 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     let projectId = "";
     let accessToken = "";
     try {
-      const loginResponse = await apiContext.post("/api/v1/auth/login", {
-        data: { email: authEmail, password: authPassword },
-      });
-      expect(loginResponse.ok(), await loginResponse.text()).toBe(true);
-      const loginBody = (await loginResponse.json()) as { access_token: string };
-      accessToken = loginBody.access_token;
+      // Login with 429 retry — read Retry-After header when available
+      for (let loginAttempt = 0; loginAttempt < 4; loginAttempt++) {
+        const loginResponse = await apiContext.post("/api/v1/auth/login", {
+          data: { email: authEmail, password: authPassword },
+        });
+        if (loginResponse.ok()) {
+          const loginBody = (await loginResponse.json()) as { access_token: string };
+          accessToken = loginBody.access_token;
+          break;
+        }
+        if (loginResponse.status() === 429) {
+          const retryAfter = loginResponse.headers()["retry-after"];
+          const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
+          console.log(`[E2E Login] 429 on attempt ${loginAttempt + 1}/4, waiting ${delay / 1000}s (Retry-After=${retryAfter ?? "N/A"})...`);
+          await page.waitForTimeout(delay);
+          continue;
+        }
+        // Non-429 error
+        expect(loginResponse.ok(), `Login failed: ${loginResponse.status()} ${await loginResponse.text()}`).toBe(true);
+      }
+      expect(accessToken, "E2E login must succeed within retry budget").toBeTruthy();
       const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
       const meResponse = await apiContext.get("/api/v1/me", {
@@ -595,12 +610,26 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     let userADesignRunId = "";
     let userAExportId = "";
     try {
-      const loginA = await apiContextA.post("/api/v1/auth/login", {
-        data: { email: userAEmail, password: userAPassword },
-      });
-      expect(loginA.ok(), await loginA.text()).toBe(true);
-      const loginABody = (await loginA.json()) as { access_token: string };
-      userAAccessToken = loginABody.access_token;
+      // Login User A with 429 retry
+      for (let loginAttempt = 0; loginAttempt < 4; loginAttempt++) {
+        const loginA = await apiContextA.post("/api/v1/auth/login", {
+          data: { email: userAEmail, password: userAPassword },
+        });
+        if (loginA.ok()) {
+          const loginABody = (await loginA.json()) as { access_token: string };
+          userAAccessToken = loginABody.access_token;
+          break;
+        }
+        if (loginA.status() === 429) {
+          const retryAfter = loginA.headers()["retry-after"];
+          const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
+          console.log(`[E2E Isolation] User A login 429, waiting ${delay / 1000}s...`);
+          await page.waitForTimeout(delay);
+          continue;
+        }
+        expect(loginA.ok(), `User A login: ${loginA.status()} ${await loginA.text()}`).toBe(true);
+      }
+      expect(userAAccessToken, "User A login must succeed").toBeTruthy();
       const headersA = { Authorization: `Bearer ${userAAccessToken}` };
 
       const meA = await apiContextA.get("/api/v1/me", { headers: headersA });
