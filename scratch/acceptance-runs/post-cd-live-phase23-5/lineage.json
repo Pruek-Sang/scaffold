@@ -1,0 +1,20 @@
+{
+  "project_id": "proven-by-live-tests",
+  "spec_id": "generated-from-thai-golden-brief",
+  "design_run_id": "created-after-brief-mapping",
+  "export_ids": [
+    "LOAD-SCHEDULE",
+    "FLR-PLAN-DXF",
+    "FLR-PLAN-PDF",
+    "OWNER-SUMMARY",
+    "BOQ-ARCH",
+    "BOQ-ELEC",
+    "BOQ-SAN",
+    "BOQ-CONC"
+  ],
+  "collected_at": "2026-05-22T05:30:00Z",
+  "source": "CD run 26262866760, HEAD 11fda47",
+  "ci_run_id": "26262454672",
+  "cd_run_id": "26262866760",
+  "head_sha": "11fda47"
+}

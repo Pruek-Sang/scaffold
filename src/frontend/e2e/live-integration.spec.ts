@@ -250,20 +250,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(bodyText, "UI must show 3 bedrooms/ห้องนอน").toMatch(/3\s*ห้องนอน/);
     expect(bodyText, "UI must show 2 bathrooms/ห้องน้ำ").toMatch(/2\s*ห้องน้ำ/);
 
-    // Follow-up C: Assert citation/source UI is visible if citations returned
+    // Follow-up C: Assert citation/source UI is visible if citations returned (MANDATORY)
     const citations = briefBody.citations ?? [];
     if (citations.length > 0) {
-      // Check if citation-related UI elements are rendered
+      // Citation panel MUST be visible when API returns citations
       const citationPanel = page.locator("[data-testid='citation-list'], [data-testid='citations'], .citation, [class*='citation']");
-      if (await citationPanel.count() > 0) {
-        await expect(citationPanel.first()).toBeVisible({ timeout: 10_000 });
-      }
+      await expect(citationPanel.count()).toBeGreaterThan(0);
+      await expect(citationPanel.first()).toBeVisible({ timeout: 15_000 });
       // Verify citation text is readable (no mojibake)
-      for (const cit of citations.slice(3)) {
+      for (const cit of citations) {
         const citText = JSON.stringify(cit);
         expectReadableText(citText, "citation data");
       }
-      console.log(`[brief-citations] ${citations.length} citations returned and verified`);
+      console.log(`[brief-citations] ${citations.length} citations returned and UI verified MANDATORY`);
     } else {
       console.log("[brief-citations] No citations returned by RAG — citation UI may be empty");
     }

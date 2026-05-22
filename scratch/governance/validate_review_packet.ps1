@@ -148,6 +148,157 @@ if ($inferLiveAcceptance) {
     }
 }
 
+# ARTIFACT FILE CHECKS (Strict mode only)
+# Resolve packet directory for sibling artifact validation
+$packetDir = Split-Path -Path $PacketPath -Parent
+
+if ($Strict) {
+    # Define required artifact files and their conditional predicates
+    $artifactFiles = @(
+        @{ Name = 'runner-evidence.json'; Required = $true }
+    )
+
+    # Check packet mentions for optional artifact files
+    $packetMentionsLineage = $packet -match '(?i)\blineage\b'
+    $packetMentionsVerdict = $packet -match '(?i)\bverdict\b'
+    $packetMentionsFingerprint = $packet -match '(?i)\bfingerprint\b'
+    $packetClaimsFileOpen = $packet -match '(?i)(file-open|file.?open|parser.?evidence|parser.?proof)'
+    $packetClaimsScreenshotHar = $packet -match '(?i)(screenshot|\.png|\.har|har evidence|visual evidence)'
+
+    # Add conditional artifacts
+    if ($packetMentionsLineage) {
+        $artifactFiles += @{ Name = 'lineage.json'; Required = $false }
+    }
+    if ($packetMentionsVerdict) {
+        $artifactFiles += @{ Name = 'verdict.json'; Required = $false }
+    }
+    if ($packetMentionsFingerprint) {
+        $artifactFiles += @{ Name = 'fingerprint.json'; Required = $false }
+    }
+    if ($packetClaimsFileOpen) {
+        $artifactFiles += @{ Name = 'file-open-evidence.json'; Required = $false }
+    }
+
+    # Validate each artifact file
+    foreach ($af in $artifactFiles) {
+        $afPath = Join-Path -Path $packetDir -ChildPath $af.Name
+        if (-not (Test-Path -LiteralPath $afPath)) {
+            Add-Issue $issues "Artifact file missing or invalid: $($af.Name) not found in $packetDir"
+        } else {
+            # Check file size > 0
+            $afItem = Get-Item -LiteralPath $afPath
+            if ($afItem.Length -eq 0) {
+                Add-Issue $issues "Artifact file missing or invalid: $($af.Name) exists but is empty (0 bytes)"
+            }
+
+            # Validate JSON files parse correctly
+            if ($af.Name -match '\.json$') {
+                try {
+                    $null = Get-Content -LiteralPath $afPath -Raw | ConvertFrom-Json
+                } catch {
+                    Add-Issue $issues "Artifact file missing or invalid: $($af.Name) is not valid JSON: $($_.Exception.Message)"
+                }
+            }
+        }
+    }
+
+    # Check for screenshot/HAR files mentioned by name in the packet
+    if ($packetClaimsScreenshotHar) {
+        # Extract named *.png and *.har file references from the packet
+        $screenshotHarMatches = [regex]::Matches($packet, '(?i)([\w\-\.]+\.(png|har))')
+        $harEvidenceFound = $false
+        if ($screenshotHarMatches.Count -gt 0) {
+            foreach ($match in $screenshotHarMatches) {
+                $refFile = $match.Groups[1].Value
+                $refPath = Join-Path -Path $packetDir -ChildPath $refFile
+                if (Test-Path -LiteralPath $refPath) {
+                    $harEvidenceFound = $true
+                    break
+                }
+            }
+        }
+        if (-not $harEvidenceFound) {
+            Add-Issue $issues "Artifact file missing or invalid: packet claims screenshot/HAR evidence but no matching .png or .har file found in $packetDir"
+        }
+    }
+
+    # CROSS-CHECK: runner-evidence.json fields vs REVIEW_PACKET.md content
+    $runnerEvidencePath = Join-Path -Path $packetDir -ChildPath 'runner-evidence.json'
+    if (Test-Path -LiteralPath $runnerEvidencePath) {
+        try {
+            # Parse runner-evidence.json into a hashtable for flexible key lookup
+            $runnerRaw = Get-Content -LiteralPath $runnerEvidencePath -Raw
+            $runnerData = $runnerRaw | ConvertFrom-Json
+
+            # Defensive: wrap in PSObject for property enumeration
+            $runnerObj = [PSCustomObject]$runnerData
+
+            # Extract cd_run_id: try multiple key names
+            $cdRunId = $null
+            foreach ($key in @('cd_run_id', 'run_id', 'cd_run', 'ci_run_id', 'workflow_run_id')) {
+                try {
+                    $val = $runnerObj.$key
+                    if ($null -ne $val -and "$val" -ne '') {
+                        $cdRunId = "$val"
+                        break
+                    }
+                } catch {
+                    continue
+                }
+            }
+            # Also try direct property enumeration for hashtable-style objects
+            if ($null -eq $cdRunId -or "$cdRunId" -eq '') {
+                $props = $runnerData.PSObject.Properties
+                foreach ($prop in $props) {
+                    if ($prop.Name -match 'cd_run_id|run_id') {
+                        $cdRunId = "$($prop.Value)"
+                        break
+                    }
+                }
+            }
+
+            # Extract head_sha: try multiple key names
+            $headSha = $null
+            foreach ($key in @('head_sha', 'sha', 'commit', 'commit_sha', 'git_sha', 'deploy_sha')) {
+                try {
+                    $val = $runnerObj.$key
+                    if ($null -ne $val -and "$val" -ne '') {
+                        $headSha = "$val"
+                        break
+                    }
+                } catch {
+                    continue
+                }
+            }
+            if ($null -eq $headSha -or "$headSha" -eq '') {
+                $props = $runnerData.PSObject.Properties
+                foreach ($prop in $props) {
+                    if ($prop.Name -match 'head_sha|sha|commit') {
+                        $headSha = "$($prop.Value)"
+                        break
+                    }
+                }
+            }
+
+            # Cross-check cd_run_id against packet content
+            if ($null -ne $cdRunId -and "$cdRunId" -ne '') {
+                if ($packet -notmatch [regex]::Escape($cdRunId)) {
+                    Add-Issue $issues "runner-evidence.json cd_run_id=$cdRunId does not match any value in REVIEW_PACKET.md"
+                }
+            }
+
+            # Cross-check head_sha against packet content
+            if ($null -ne $headSha -and "$headSha" -ne '') {
+                if ($packet -notmatch [regex]::Escape($headSha)) {
+                    Add-Issue $issues "runner-evidence.json head_sha=$headSha does not match any value in REVIEW_PACKET.md"
+                }
+            }
+        } catch {
+            Add-Issue $issues "runner-evidence.json could not be parsed for cross-check: $($_.Exception.Message)"
+        }
+    }
+}
+
 if ($Strict -and $packet -match '\bNEEDS_EVIDENCE\b|\bNOT_RUN\b|\bNOT_VERIFIED\b') {
     Add-Issue $issues "Strict mode blocks packets with NEEDS_EVIDENCE, NOT_RUN, or NOT_VERIFIED."
 }

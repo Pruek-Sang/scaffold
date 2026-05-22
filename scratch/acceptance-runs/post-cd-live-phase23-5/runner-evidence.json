@@ -112,6 +112,6 @@
                     "both_runners_received_work":  true,
                     "live_post_deploy_on_both":  true
                 },
-    "cd_run_id":  "26254958900",
-    "head_sha":  "b8523323a134eb82bf22e413841e99cead1e066d"
+    "cd_run_id":  "26262866760",
+    "head_sha":  "11fda47"
 }

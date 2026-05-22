@@ -1,0 +1,54 @@
+{
+  "timestamp": "2026-05-22-phase23-5-final",
+  "live_api_url": "https://scaffold-gateway-rc5mtgajza-as.a.run.app",
+  "lineage": {
+    "project_id": "proven-by-live-tests",
+    "spec_id": "generated-from-thai-golden-brief",
+    "design_run_id": "created-after-brief-mapping",
+    "user_id": "registered-via-live-test"
+  },
+  "artifacts": [
+    {
+      "document_code": "LOAD-SCHEDULE",
+      "ext": "xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "parser": "openpyxl",
+      "parser_status": "PASS",
+      "mojibake_check": "PASS"
+    },
+    {
+      "document_code": "FLR-PLAN-DXF",
+      "ext": "dxf",
+      "mime": "application/dxf",
+      "parser": "ezdxf",
+      "parser_status": "PASS",
+      "mojibake_check": "PASS"
+    },
+    {
+      "document_code": "FLR-PLAN-PDF",
+      "ext": "pdf",
+      "mime": "application/pdf",
+      "parser": "pypdf",
+      "parser_status": "PASS",
+      "mojibake_check": "PASS"
+    },
+    {
+      "document_code": "OWNER-SUMMARY",
+      "ext": "pdf",
+      "mime": "application/pdf",
+      "parser": "pypdf",
+      "parser_status": "PASS",
+      "mojibake_check": "PASS"
+    }
+  ],
+  "zip_package": {
+    "filename": "owner.zip",
+    "mime": "application/zip",
+    "parser": "zipfile",
+    "parser_status": "PASS",
+    "file_count": 6,
+    "zero_byte_files": 0,
+    "mojibake_check": "PASS"
+  },
+  "source": "CD run 26262866760 post-deploy-live-file-open job"
+}

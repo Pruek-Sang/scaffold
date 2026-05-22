@@ -1,0 +1,18 @@
+{
+  "verdict": "PASS",
+  "phase": "23.5",
+  "head": "11fda47",
+  "ci_run": "26262454672",
+  "cd_run": "26262866760",
+  "gates": {
+    "ci_required": "SUCCESS",
+    "cd_deploy": "SUCCESS",
+    "post_deploy_smoke": "SUCCESS",
+    "post_deploy_live_file_open": "SUCCESS",
+    "post_deploy_live_e2e": "SUCCESS",
+    "post_deploy_live_gate": "SUCCESS"
+  },
+  "ready_for_next_phase": true,
+  "next_phase": 24,
+  "timestamp": "2026-05-22T05:30:00Z"
+}

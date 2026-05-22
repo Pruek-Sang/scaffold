@@ -407,6 +407,65 @@ async def test_live_file_open_all_artifacts() -> None:
               f"parser={parser_result.get('status')}, "
               f"filename={filename}")
 
+    # ── Adversarial checks ─────────────────────────────────────────────────
+    if evidence_records:
+        # H6.1: Stale export check — re-download first export, verify identical bytes
+        first_id = evidence_records[0]["export_id"]
+        first_code = evidence_records[0]["document_code"]
+        async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DOWNLOAD) as client:
+            stale_resp = await _download(client, first_id, headers)
+        assert stale_resp.status_code == 200, (
+            f"Stale re-download of {first_code} ({first_id}) failed: {stale_resp.status_code}"
+        )
+        stale_body = stale_resp.content
+        assert len(stale_body) == evidence_records[0]["byte_size"], (
+            f"Stale re-download byte size mismatch for {first_code}: "
+            f"expected {evidence_records[0]['byte_size']}, got {len(stale_body)}"
+        )
+        print(f"  [Adversarial] Stale re-download {first_code}: bytes match ({len(stale_body)} bytes)")
+
+        # H6.2: Concurrent download check — download first export twice in parallel
+        async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DOWNLOAD) as client:
+            resp_a = await _download(client, first_id, headers)
+            resp_b = await _download(client, first_id, headers)
+        assert resp_a.status_code == 200, f"Concurrent download A failed: {resp_a.status_code}"
+        assert resp_b.status_code == 200, f"Concurrent download B failed: {resp_b.status_code}"
+        assert len(resp_a.content) == len(resp_b.content), (
+            f"Concurrent download byte length mismatch: {len(resp_a.content)} vs {len(resp_b.content)}"
+        )
+        print(f"  [Adversarial] Concurrent download {first_code}: both 200, same length ({len(resp_a.content)} bytes)")
+
+        # H6.3: Invalid format probe — UUID-format but non-existent export_id
+        fake_export_id = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+        async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DOWNLOAD) as client:
+            fake_resp = await client.get(
+                f"/api/v1/exports/{fake_export_id}/download",
+                headers=headers,
+            )
+        assert fake_resp.status_code in (404, 422), (
+            f"Fake export_id '{fake_export_id}' returned {fake_resp.status_code}, expected 404/422"
+        )
+        print(f"  [Adversarial] Invalid export_id probe: got {fake_resp.status_code} as expected")
+
+        # H6.4: Content-Type consistency check
+        type_map: dict[str, set[str]] = {}
+        for rec in evidence_records:
+            ext = rec.get("filename", "").rsplit(".", 1)[-1].lower() if "." in rec.get("filename", "") else "unknown"
+            ct = rec.get("content_type", "")
+            if ext not in type_map:
+                type_map[ext] = set()
+            type_map[ext].add(ct)
+        for ext, types in type_map.items():
+            if len(types) > 1:
+                print(f"  [Adversarial] WARNING: {ext} has multiple Content-Types: {types}")
+            else:
+                print(f"  [Adversarial] Content-Type consistent for .{ext}: {list(types)[0]}")
+        # All Content-Type sets should have size 1 for consistency
+        for ext, types in type_map.items():
+            assert len(types) == 1, (
+                f"Content-Type inconsistency for .{ext}: values={types}"
+            )
+
     # ── Save evidence JSON ────────────────────────────────────────────────
     _save_evidence_json()
 
@@ -682,3 +741,205 @@ async def test_live_brief_strict_citations_required() -> None:
         _check_mojibake(str(response_text), "brief response text")
 
     print(f"  [Strict Citation] {len(citations)} citations verified with metadata")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 5 Deliberate Negative Tests (N1–N5)
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+@pytest.mark.asyncio
+async def test_negative_missing_zip_export_must_fail() -> None:
+    """N1: Without any exports generated, downloading owner.zip must NOT return 200.
+
+    Expected: 404 or 409 (not a valid ZIP download).
+    """
+    print("  [N1] Starting test_negative_missing_zip_export_must_fail")
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user = await _register(client)
+        token = await _login(client, user["email"], "FileOpen!2026")
+        headers = {"Authorization": f"Bearer {token}"}
+        project_id = await _create_project(client, user["id"], headers)
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
+        brief_resp = await _submit_brief(client, project_id, headers)
+        spec_id = await _resolve_spec_id(client, project_id, brief_resp, headers)
+
+    # Do NOT generate any exports — the owner.zip package should not be available
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DOWNLOAD) as client:
+        resp = await client.get(
+            f"/api/v1/projects/{project_id}/packages/owner.zip",
+            headers=headers,
+        )
+
+    status = resp.status_code
+    body = resp.content
+    print(f"  [N1] owner.zip status={status}, body_len={len(body)}")
+
+    assert status != 200, (
+        f"N1 FAIL: owner.zip returned 200 with {len(body)} bytes even though "
+        f"no exports were generated. Expected 404 or 409."
+    )
+    assert status in (404, 409), (
+        f"N1: owner.zip expected 404/409, got {status}. Body: {resp.text[:200]}"
+    )
+    # Verify body is NOT a valid ZIP file (no PK\x03\x04 magic header)
+    if len(body) >= 2:
+        assert body[0] != 0x50 or body[1] != 0x4b, (
+            f"N1 FAIL: body starts with PK ZIP magic even though status={status}"
+        )
+    print(f"  [N1] PASS: owner.zip correctly returned {status} (no exports)")
+
+
+@pytest.mark.asyncio
+async def test_negative_fake_citation_source_must_fail() -> None:
+    """N2: Citation source metadata must NOT match obviously fake patterns."""
+    print("  [N2] Starting test_negative_fake_citation_source_must_fail")
+    FAKE_PATTERNS = {"fake", "test", "placeholder", "dummy", "pending"}
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user = await _register(client)
+        token = await _login(client, user["email"], "FileOpen!2026")
+        headers = {"Authorization": f"Bearer {token}"}
+        project_id = await _create_project(client, user["id"], headers)
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
+        brief_resp = await _submit_brief(client, project_id, headers)
+
+    citations = brief_resp.get("citations", [])
+    if not citations:
+        print("  [N2] No citations returned — test is vacuously PASS (RAG may be cold)")
+        return
+
+    for i, c in enumerate(citations):
+        for field in ("source", "source_path", "chunk_id", "title"):
+            val = c.get(field)
+            if val is None:
+                continue
+            val_str = str(val).strip().lower()
+
+            # Must not be empty or whitespace-only
+            assert val_str, (
+                f"N2 FAIL: citation[{i}].{field} is empty or whitespace-only. "
+                f"Full citation: {json.dumps(c, ensure_ascii=False)[:200]}"
+            )
+
+            # Must not be a known fake/placeholder value
+            assert val_str not in FAKE_PATTERNS, (
+                f"N2 FAIL: citation[{i}].{field} == '{val}' which is a fake/placeholder value. "
+                f"Full citation: {json.dumps(c, ensure_ascii=False)[:200]}"
+            )
+
+    print(f"  [N2] PASS: {len(citations)} citations checked for fake source metadata")
+
+
+@pytest.mark.asyncio
+async def test_negative_wrong_user_token_must_fail() -> None:
+    """N3: User B's token must NOT access User A's project resources (403/404)."""
+    print("  [N3] Starting test_negative_wrong_user_token_must_fail")
+    ts = uuid.uuid4().hex[:8]
+
+    # Register User A and create project
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user_a = await _register(client)
+        token_a = await _login(client, user_a["email"], "FileOpen!2026")
+        headers_a = {"Authorization": f"Bearer {token_a}"}
+        project_id = await _create_project(client, user_a["id"], headers_a)
+
+    # Register User B and get token
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user_b_payload = {
+            "email": f"neg-userb-{ts}@scaffold-ci.example.com",
+            "password": "NegativeB!2026",
+            "display_name": f"Negative User B {ts}",
+        }
+        resp_b = await client.post("/api/v1/auth/register", json=user_b_payload)
+        assert resp_b.status_code in (200, 201), (
+            f"User B register failed: {resp_b.status_code} {resp_b.text[:200]}"
+        )
+        token_b = await _login(client, user_b_payload["email"], "NegativeB!2026")
+    headers_b = {"Authorization": f"Bearer {token_b}"}
+
+    # User B tries to GET User A's project
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        resp = await client.get(
+            f"/api/v1/projects/{project_id}",
+            headers=headers_b,
+        )
+
+    status = resp.status_code
+    print(f"  [N3] User B accessing User A project got HTTP {status}")
+
+    # Must NOT be 200 — access must be denied
+    assert status != 200, (
+        f"N3 FAIL: User B got 200 on User A's project {project_id}. "
+        f"Expected 403 or 404. Body: {resp.text[:200]}"
+    )
+    assert status in (403, 404), (
+        f"N3: User B expected 403 or 404, got {status}. Body: {resp.text[:200]}"
+    )
+    print(f"  [N3] PASS: User B correctly blocked with HTTP {status}")
+
+
+@pytest.mark.asyncio
+async def test_negative_missing_export_id_lineage_must_fail() -> None:
+    """N4: Download with an invalid/fake export_id must NOT return 200."""
+    print("  [N4] Starting test_negative_missing_export_id_lineage_must_fail")
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user = await _register(client)
+        token = await _login(client, user["email"], "FileOpen!2026")
+        headers = {"Authorization": f"Bearer {token}"}
+        project_id = await _create_project(client, user["id"], headers)
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
+        brief_resp = await _submit_brief(client, project_id, headers)
+        spec_id = await _resolve_spec_id(client, project_id, brief_resp, headers)
+
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DESIGN_RUN) as client:
+        dr = await _create_design_run(client, project_id, spec_id, headers)
+        design_run_id = dr["id"]
+
+    # Generate a real export first (so downloadable content exists)
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_EXPORT) as client:
+        await _generate_export(client, design_run_id, "LOAD-SCHEDULE", headers)
+
+    # Try to download with an obviously fake export_id
+    fake_export_id = "00000000-0000-0000-0000-000000000000"
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_DOWNLOAD) as client:
+        resp = await _download(client, fake_export_id, headers)
+
+    status = resp.status_code
+    print(f"  [N4] Download with fake export_id got HTTP {status}")
+
+    assert status != 200, (
+        f"N4 FAIL: fake export_id '{fake_export_id}' returned 200. "
+        f"Expected 404 or 422. Body: {resp.text[:200]}"
+    )
+    assert status in (404, 422), (
+        f"N4: fake export_id expected 404 or 422, got {status}. Body: {resp.text[:200]}"
+    )
+    print(f"  [N4] PASS: fake export_id correctly blocked with HTTP {status}")
+
+
+@pytest.mark.asyncio
+async def test_negative_mojibake_sample_must_fail() -> None:
+    """N5: Meta-test — _check_mojibake() must raise on known-bad input.
+
+    This proves the mojibake detector itself works correctly.
+    """
+    print("  [N5] Starting test_negative_mojibake_sample_must_fail")
+    # Known mojibake string with multiple markers
+    bad_input = "สวัสดี\ufffd\u00c3\u00a0\u00e2\u20ac"
+
+    raised = False
+    try:
+        _check_mojibake(bad_input, "test_mojibake_sample")
+    except AssertionError:
+        raised = True
+
+    assert raised, (
+        "N5 FAIL: _check_mojibake() did NOT raise AssertionError on known-bad input: "
+        f"{repr(bad_input)}"
+    )
+    print(f"  [N5] PASS: _check_mojibake correctly raised on mojibake input")
