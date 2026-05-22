@@ -78,15 +78,34 @@ def _make_email() -> str:
     return f"ci-fileopen-{uuid.uuid4().hex[:12]}@scaffold-ci.example.com"
 
 
-async def _register(client: httpx.AsyncClient) -> dict[str, Any]:
+async def _register(client: httpx.AsyncClient, *, max_retries: int = 6, base_delay: float = 15.0) -> dict[str, Any]:
+    """Register with retry on rate-limit 429 — backend enforces 5 registrations/min.
+
+    Uses exponential backoff: delay = base_delay * (attempt + 1).
+    With defaults: 15s, 30s, 45s, 60s, 75s, 90s — total worst-case ~5.25 min.
+    """
+    import asyncio
+
     payload = {
         "email": _make_email(),
         "password": "FileOpen!2026",
         "display_name": "CI File Open",
     }
-    resp = await client.post("/api/v1/auth/register", json=payload)
-    assert resp.status_code in (200, 201), f"Register failed: {resp.status_code} {resp.text[:300]}"
-    return resp.json()
+    for attempt in range(max_retries):
+        resp = await client.post("/api/v1/auth/register", json=payload)
+        if resp.status_code in (200, 201):
+            return resp.json()
+        if resp.status_code == 429:
+            delay = base_delay * (attempt + 1)
+            print(f"  [RateLimit] Register 429, waiting {delay:.0f}s "
+                  f"(attempt {attempt + 1}/{max_retries})...")
+            await asyncio.sleep(delay)
+            continue
+        # Non-429 error — fail immediately
+        assert False, (
+            f"Register failed: {resp.status_code} {resp.text[:300]}"
+        )
+    pytest.fail(f"Register failed after {max_retries} retries (rate limit exhausted)")
 
 
 async def _login(client: httpx.AsyncClient, email: str, password: str) -> str:

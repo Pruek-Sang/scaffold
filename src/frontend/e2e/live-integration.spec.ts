@@ -141,6 +141,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   test("frontend drives brief, canvas, and documents against deployed APIs", async ({
     page,
   }, testInfo) => {
+    test.setTimeout(300_000); // 5 min — registration retry + Cloud Run cold starts + AI processing
     const apiCalls: string[] = [];
     const consoleErrors: string[] = [];
     page.on("request", (request) => {
@@ -175,13 +176,25 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await expect(page.locator('input[autocomplete="name"]')).toBeVisible({
       timeout: 15_000,
     });
-    await page.locator('input[autocomplete="name"]').fill(`E2E Live ${timestamp}`);
-    await page.locator('input[type="email"]').fill(authEmail);
-    await page.locator('input[type="password"]').fill(authPassword);
-    await page.locator('button[type="submit"]').click();
-    await expect(page.getByText("E2E Live").first()).toBeVisible({
-      timeout: 30_000,
-    });
+    // Rate-limit-aware registration loop (backend enforces 5 registrations/min).
+    // On 429 the UI shows an error; detect it and retry with backoff.
+    let registrationOk = false;
+    for (let regAttempt = 0; regAttempt < 6; regAttempt++) {
+      await page.locator('input[autocomplete="name"]').fill(`E2E Live ${timestamp}`);
+      await page.locator('input[type="email"]').fill(authEmail);
+      await page.locator('input[type="password"]').fill(authPassword);
+      await page.locator('button[type="submit"]').click();
+      // Wait for either success ("E2E Live") or an error indicator
+      const successLocator = page.getByText("E2E Live").first();
+      registrationOk = await successLocator.isVisible({ timeout: 15_000 }).catch(() => false);
+      if (registrationOk) break;
+      console.log(`[E2E Register] Attempt ${regAttempt + 1} failed (possible 429), waiting 15s before retry...`);
+      await page.waitForTimeout(15_000);
+      // Re-navigate to clear form state
+      await page.goto("/register", { waitUntil: "domcontentloaded" });
+      await expect(page.locator('input[autocomplete="name"]')).toBeVisible({ timeout: 15_000 });
+    }
+    expect(registrationOk, "E2E registration must succeed within retry budget").toBe(true);
 
     const projectName = `E2E Project ${timestamp}`;
     const projectCode = `E2E-${timestamp}`;
@@ -255,8 +268,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     if (citations.length > 0) {
       // Citation panel MUST be visible when API returns citations
       const citationPanel = page.locator("[data-testid='citation-list'], [data-testid='citations'], .citation, [class*='citation']");
-      await expect(citationPanel.count()).toBeGreaterThan(0);
-      await expect(citationPanel.first()).toBeVisible({ timeout: 15_000 });
+      // Playwright-native: toBeVisible auto-retries until timeout — avoids
+      // the Promise<number> trap of citationPanel.count().toBeGreaterThan(0).
+      await expect(citationPanel.first(), "Citation panel must be visible when API returns citations").toBeVisible({ timeout: 15_000 });
       // Verify citation text is readable (no mojibake)
       for (const cit of citations) {
         const citText = JSON.stringify(cit);
