@@ -1168,14 +1168,43 @@ jobs:
           SCAFFOLD_LIVE_E2E: "1"
 
   # ===========================================================================
-  # Post-deploy 4: LIVE GATE — final acceptance gate
+  # Post-deploy 4: v1.1 Catalog Guard — DoD scope integrity check
   #
-  # This job is the CD acceptance gate. It only passes when ALL three
+  # Runs the v1.1 catalog guard test suite against deployed code to prove
+  # that no DoD requirement has silently vanished into @future skip or
+  # missing generators. This is a post-deploy integrity check, not just CI.
+  # ===========================================================================
+
+  post-deploy-catalog-guard:
+    needs: deploy
+    runs-on: self-hosted
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend deps
+        run: pip install -r src/backend/requirements.txt pytest
+      - name: Run v1.1 catalog guard tests
+        run: py -3 -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -v --tb=short
+        env:
+          CI_DB_HOST: localhost
+          CI_DB_PORT: 5432
+          CI_DB_USER: postgres
+          CI_DB_PASSWORD: postgres
+          CI_DB_NAME: scaffold_ci
+
+  # ===========================================================================
+  # Post-deploy 5: LIVE GATE — final acceptance gate
+  #
+  # This job is the CD acceptance gate. It only passes when ALL four
   # post-deploy jobs pass. CD is not "done" until this job is green.
   # ===========================================================================
 
   post-deploy-live-gate:
-    needs: [post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e]
+    needs: [post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard]
     runs-on: self-hosted
     timeout-minutes: 5
     steps:
@@ -1187,9 +1216,10 @@ jobs:
           echo "post-deploy-smoke:        ${{ needs.post-deploy-smoke.result }}"
           echo "post-deploy-live-file-open: ${{ needs.post-deploy-live-file-open.result }}"
           echo "post-deploy-live-e2e:     ${{ needs.post-deploy-live-e2e.result }}"
+          echo "post-deploy-catalog-guard: ${{ needs.post-deploy-catalog-guard.result }}"
           echo ""
           echo "200 OK is not acceptance."
-          echo "File-open proof, parser validation, and E2E all passed."
+          echo "File-open proof, parser validation, E2E, and catalog guard all passed."
           echo "==========================================="
 
       - name: Verify all jobs succeeded
@@ -1204,6 +1234,10 @@ jobs:
           fi
           if [ "${{ needs.post-deploy-live-e2e.result }}" != "success" ]; then
             echo "::error::post-deploy-live-e2e did not pass (${{ needs.post-deploy-live-e2e.result }})"
+            exit 1
+          fi
+          if [ "${{ needs.post-deploy-catalog-guard.result }}" != "success" ]; then
+            echo "::error::post-deploy-catalog-guard did not pass (${{ needs.post-deploy-catalog-guard.result }})"
             exit 1
           fi
           echo "ALL LIVE GATES PASSED."

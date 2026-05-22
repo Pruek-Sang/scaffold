@@ -21,7 +21,7 @@ def test_pdf_exports_validate_against_pdfa_profile() -> None:
     )
 
 
-@pytest.mark.skip(reason="GitHub #43: door/window schedule exports are not complete yet.")
+@pytest.mark.skip(reason="M2 (2026-08-01): Door/window schedule exports depend on DB schema door/window placement data. GitHub #43.")
 def test_architecture_door_and_window_schedules_match_brief() -> None:
     """Door and window schedule rows must match scenario room/program intent."""
 
@@ -30,7 +30,7 @@ def test_architecture_door_and_window_schedules_match_brief() -> None:
     )
 
 
-@pytest.mark.skip(reason="GitHub #43: formula-level workbook assertions are pending.")
+@pytest.mark.skip(reason="M2 (2026-08-01): BOQ XLSX formula-level assertions depend on formula engine. GitHub #43.")
 def test_xlsx_exports_preserve_formulas_units_and_totals() -> None:
     """BOQ workbooks must preserve formulas, units, quantities, and totals."""
 
@@ -75,7 +75,7 @@ def test_dxf_door_and_window_blocks_carry_object_xdata() -> None:
     )
 
 
-@pytest.mark.skip(reason="GitHub #43: Sarabun font asset is not committed yet.")
+@pytest.mark.skip(reason="M9 GA (2027-03-01): Sarabun TTF font asset must be licensed, bundled in Docker, and registered in Reportlab. v1.1 §4 requires Thai-readable output. GitHub #43.")
 def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
     """Thai-capable PDF output should embed Sarabun once the asset is present."""
 
@@ -84,7 +84,7 @@ def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
     )
 
 
-@pytest.mark.skip(reason="GitHub #43: package manifest checksums are pending.")
+@pytest.mark.skip(reason="M5 (2026-11-01): ZIP manifest SHA-256 checksums depend on manifest checksum pipeline. v1.1 §4 format integrity. GitHub #43.")
 def test_zip_manifest_hashes_match_archive_entries() -> None:
     """ZIP manifest checksums must match the bytes of every archived artifact."""
 
