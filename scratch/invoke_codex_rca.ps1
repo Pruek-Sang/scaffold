@@ -139,6 +139,12 @@ try {
     [System.IO.File]::WriteAllText($tempFile, $fullPrompt, [System.Text.Encoding]::UTF8)
 
     $codexExe = (Get-Command codex -ErrorAction Stop).Source
+    if ($codexExe.EndsWith(".ps1", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $cmdShim = [System.IO.Path]::ChangeExtension($codexExe, ".cmd")
+        if (Test-Path -LiteralPath $cmdShim) {
+            $codexExe = $cmdShim
+        }
+    }
     $args = @("exec")
     if ($SkipGitRepoCheck) {
         $args += "--skip-git-repo-check"
@@ -150,8 +156,15 @@ try {
     Write-Host "[invoke_codex_rca] calling codex exec with model=$Model ..." -ForegroundColor Cyan
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $codexExe
-    $psi.Arguments = $args -join " "
+    if ($codexExe.EndsWith(".ps1", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $psi.FileName = "powershell.exe"
+        $quotedCodex = '"' + $codexExe.Replace('"', '\"') + '"'
+        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File $quotedCodex " + ($args -join " ")
+    }
+    else {
+        $psi.FileName = $codexExe
+        $psi.Arguments = $args -join " "
+    }
     $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
@@ -224,8 +237,15 @@ catch {
     exit 4
 }
 finally {
-    if ($proc -and (-not $proc.HasExited)) {
-        $proc.Kill()
+    if ($proc) {
+        try {
+            if (-not $proc.HasExited) {
+                $proc.Kill()
+            }
+        }
+        catch {
+            # Process may never have been associated with a native process if launch failed.
+        }
     }
     if ($proc) {
         $proc.Dispose()

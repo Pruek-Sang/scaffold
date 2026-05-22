@@ -43,20 +43,21 @@ from app.services.generators.drawing_conventions import (
 
 logger = logging.getLogger("scaffold.generators.floor_plan_pdf")
 
-SCAFFOLD_ROOT = Path(__file__).resolve().parents[5]
+GENERATOR_DIR = Path(__file__).resolve().parent
+APP_DIR = GENERATOR_DIR.parents[1]
 THAI_FONT_NAME = "Sarabun"
 THAI_FONT_BOLD_NAME = "Sarabun-Bold"
 FALLBACK_FONT_NAME = "Helvetica"
 FALLBACK_FONT_BOLD_NAME = "Helvetica-Bold"
 THAI_FONT_CANDIDATES: tuple[Path, ...] = (
-    SCAFFOLD_ROOT / "src" / "backend" / "app" / "assets" / "fonts" / "Sarabun-Regular.ttf",
-    SCAFFOLD_ROOT / "src" / "backend" / "app" / "assets" / "fonts" / "THSarabunNew.ttf",
+    APP_DIR / "assets" / "fonts" / "Sarabun-Regular.ttf",
+    APP_DIR / "assets" / "fonts" / "THSarabunNew.ttf",
     Path("/usr/share/fonts/truetype/sarabun/Sarabun-Regular.ttf"),
     Path("/usr/share/fonts/truetype/thai/Sarabun-Regular.ttf"),
 )
 THAI_BOLD_FONT_CANDIDATES: tuple[Path, ...] = (
-    SCAFFOLD_ROOT / "src" / "backend" / "app" / "assets" / "fonts" / "Sarabun-Bold.ttf",
-    SCAFFOLD_ROOT / "src" / "backend" / "app" / "assets" / "fonts" / "THSarabunNew-Bold.ttf",
+    APP_DIR / "assets" / "fonts" / "Sarabun-Bold.ttf",
+    APP_DIR / "assets" / "fonts" / "THSarabunNew-Bold.ttf",
     Path("/usr/share/fonts/truetype/sarabun/Sarabun-Bold.ttf"),
     Path("/usr/share/fonts/truetype/thai/Sarabun-Bold.ttf"),
 )

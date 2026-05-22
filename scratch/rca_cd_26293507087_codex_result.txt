@@ -1,0 +1,52 @@
+﻿VERDICT: ROOT_CAUSE_CONFIRMED
+
+PROVEN_ROOT_CAUSE:
+`scaffold-rag` revision `scaffold-rag-00070-cs7` exits during Python import because `src/backend/app/services/generators/floor_plan_pdf_generator.py:46` computes `SCAFFOLD_ROOT = Path(__file__).resolve().parents[5]`; in the production image the file is deployed as `/app/app/services/generators/floor_plan_pdf_generator.py`, so `parents[5]` is out of range and raises `IndexError` before uvicorn can import `main:app`. Cloud Run then reports the generic PORT=8080 startup failure during canary traffic routing.
+
+DISPROVEN_HYPOTHESES:
+- Port misconfiguration or timeout: `Docker/Dockerfile.backend:83` starts uvicorn with `--port 8080`, and Cloud Run logs show `IndexError: 5` followed by `Container called exit(1)` before the startup probe failure.
+- Missing Sarabun font asset: the crash occurs at `floor_plan_pdf_generator.py:46` while building `SCAFFOLD_ROOT`; font existence checks are later at `floor_plan_pdf_generator.py:76-80`, so missing fonts are not the immediate failure.
+- Secrets/DB/runtime env issue: the stack trace occurs during module import before request handling; inspected import chain reaches generator import through API/sign-off modules, not DB connection or secret access.
+- Post-deploy live tests caused the incident: packet evidence says all post-deploy jobs were skipped after `deploy=failure`; they did not run.
+
+EVIDENCE_USED:
+- RCA packet: CD Deploy `26293507087`, failed job `deploy`, failed step `Deploy RAG (canary, no-traffic)`, revision `scaffold-rag-00070-cs7`, `gcloud.run.services.update-traffic` startup failure.
+- RCA packet: Cloud Run revision log stack trace ending at `/app/app/services/generators/floor_plan_pdf_generator.py`, line 46, `Path(__file__).resolve().parents[5]`, `IndexError: 5`, then `Container called exit(1)` and startup TCP probe failure.
+- `git rev-parse HEAD`: `3baddc7baef27c6cc2e984549e02fad8d77fa5e9`, matching packet HEAD.
+- `Docker/Dockerfile.backend:46-61`: production image `WORKDIR /app`, copies `src/backend/app/` to `./app/`, copies `src/backend/main.py` to `/app/main.py`.
+- `Docker/Dockerfile.backend:78-83`: exposes 8080 and starts `uvicorn main:app --host 0.0.0.0 --port 8080`.
+- `src/backend/app/services/generators/floor_plan_pdf_generator.py:46-62`: fixed parent index and font candidate construction.
+- `src/backend/app/services/generators/floor_plan_pdf_generator.py:76-80`: font `.exists()` checks happen after the crashing root calculation.
+- `src/backend/main.py:26,123,144`: imports API router and creates `app`.
+- `src/backend/app/api/__init__.py:18,29`, `src/backend/app/api/sign_offs.py:32`, `src/backend/app/services/engineer_signoff.py:17`, `src/backend/app/services/generators/__init__.py:21`: import path to `floor_plan_pdf_generator`.
+
+FAIL_PATH:
+`CD Deploy 26293507087 deploy` -> `Deploy RAG canary` -> Cloud Run starts `scaffold-rag-00070-cs7` -> `uvicorn main:app` -> `main.py` imports/includes API router -> `app.api.sign_offs` -> `app.services.engineer_signoff` -> `app.services.generators` package init -> `floor_plan_pdf_generator.py:46` -> `parents[5]` raises `IndexError` -> container exits -> Cloud Run startup TCP probe fails -> `gcloud run services update-traffic` fails -> auto-rollback -> post-deploy jobs skipped.
+
+MINIMAL_FIX:
+Change only `src/backend/app/services/generators/floor_plan_pdf_generator.py` path logic: derive the app package directory from the current file path without fixed out-of-range repo-root indexing, e.g. `GENERATOR_DIR = Path(__file__).resolve().parent` and `APP_DIR = GENERATOR_DIR.parents[1]`, then build packaged font candidates as `APP_DIR / "assets" / "fonts" / ...` plus existing system-font fallbacks. Add a regression import/startup test that exercises the production image layout.
+
+REGRESSION_TESTS:
+- `docker build -f Docker/Dockerfile.backend --target production -t scaffold-rag:rca-26293507087 .`
+- `docker run --rm --entrypoint python scaffold-rag:rca-26293507087 -c "import main; print('main imported')"`
+- `py -3 -m py_compile src/backend/app/services/generators/floor_plan_pdf_generator.py`
+- `py -3 -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -q`
+- `py -3 -m pytest src/backend/tests/golden/test_live_acceptance_test_contracts.py -q`
+- `py -3 -m pytest src/backend/tests/exports/test_a6_a7_c4_x3_future.py --collect-only -q`
+
+DO_NOT_TOUCH:
+- `Docker/Dockerfile.backend` port/CMD/timeout settings unless new Cloud Run logs contradict this RCA.
+- `.github/workflows/*` deploy gates and post-deploy live acceptance semantics.
+- Secrets, Cloud credentials, DB URLs, service accounts, IAM, and Cloud Run auth.
+- Frontend code.
+- Unrelated dirty/untracked docs, scratch files, and `bridge/latest-handoff.json`.
+- Sarabun tracking guard behavior; fix path construction only.
+
+NEXT_COMMANDS:
+- `git diff -- src/backend/app/services/generators/floor_plan_pdf_generator.py src/backend/tests`
+- `docker build -f Docker/Dockerfile.backend --target production -t scaffold-rag:rca-26293507087 .`
+- `docker run --rm --entrypoint python scaffold-rag:rca-26293507087 -c "import main; print('main imported')"`
+- `gcloud logging read "resource.type=cloud_run_revision AND resource.labels.service_name=scaffold-rag AND resource.labels.revision_name=scaffold-rag-00070-cs7" --project="gen-lang-client-0658701327" --limit=80 --format="value(timestamp,severity,textPayload)"`
+
+CONFIDENCE:
+HIGH
