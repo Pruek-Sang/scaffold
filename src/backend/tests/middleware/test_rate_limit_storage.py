@@ -1,7 +1,8 @@
 """Unit tests for rate_limit._parse_retry_after_from_detail + storage logging.
 
 Tests the REAL production function by importing only the pure parsing
-function and testing logging via isolated module import.
+function and testing logging via direct logger mock (avoids caplog +
+module re-import fragility with autouse fixtures).
 
 Covers:
   1. _parse_retry_after_from_detail: minute, hour, second, fallback
@@ -10,11 +11,7 @@ Covers:
 
 from __future__ import annotations
 
-import logging
-import os
 from unittest.mock import MagicMock
-
-import pytest
 
 
 # ---------------------------------------------------------------------------
@@ -107,67 +104,83 @@ class TestParseRetryAfterFromDetail:
 
 
 # ---------------------------------------------------------------------------
-# Test _resolve_storage_uri logging via isolated import
+# Test _resolve_storage_uri logging via direct mock on the module logger
 # ---------------------------------------------------------------------------
 
 
+def _import_resolve_fn_and_logger():
+    """Import _resolve_storage_uri and its module logger.
+
+    Uses direct import (no re-import dance) so the tests are robust
+    regardless of module load order or autouse fixture pre-imports.
+    """
+    from app.middleware.rate_limit import _resolve_storage_uri, logger
+
+    return _resolve_storage_uri, logger
+
+
 class TestResolveStorageUriLogging:
-    """Test logging messages from _resolve_storage_uri."""
+    """Test logging messages from _resolve_storage_uri.
 
-    def test_no_redis_url_logs_info_dev_mode(self, monkeypatch, caplog):
+    Strategy: mock the logger.info / logger.warning methods directly
+    instead of relying on caplog + module re-import, which is fragile
+    when the module is pre-imported by autouse fixtures (e.g.
+    _reset_rate_limiter in root conftest.py).
+    """
+
+    def test_no_redis_url_logs_info_dev_mode(self, monkeypatch):
         """No REDIS_URL set → INFO log about dev mode."""
-        import sys
+        from unittest.mock import patch
 
+        fn, mod_logger = _import_resolve_fn_and_logger()
         monkeypatch.delenv("REDIS_URL", raising=False)
 
-        # Remove cached module if present
-        mod_name = "app.middleware.rate_limit"
-        if mod_name in sys.modules:
-            del sys.modules[mod_name]
-
-        with caplog.at_level(logging.INFO, logger="app.middleware.rate_limit"):
-            import importlib
-
-            mod = importlib.import_module(mod_name)
-            result = mod._resolve_storage_uri()
+        with patch.object(mod_logger, "info") as mock_info:
+            result = fn()
 
         assert result == "memory://"
-        assert "REDIS_URL not set" in caplog.text
-        assert "in-memory" in caplog.text
+        mock_info.assert_called_once()
+        logged_msg = mock_info.call_args[0][0]
+        assert "REDIS_URL not set" in logged_msg
+        assert "in-memory" in logged_msg
 
-    def test_redis_reachable_logs_info_active(self, monkeypatch, caplog):
+    def test_redis_reachable_logs_info_active(self, monkeypatch):
         """Redis reachable → INFO log 'Redis storage ACTIVE'."""
         import sys
+        from unittest.mock import patch
+
+        fn, mod_logger = _import_resolve_fn_and_logger()
 
         monkeypatch.setenv("REDIS_URL", "redis://default:fakepw@localhost:6379/0")
 
         fake_redis_instance = MagicMock()
         fake_redis_instance.ping.return_value = True
+        fake_redis_instance.close = MagicMock()
 
         fake_redis_module = MagicMock()
         fake_redis_module.Redis.from_url.return_value = fake_redis_instance
         # Provide version for limits library version check
         fake_redis_module.__version__ = "5.2.0"
 
-        mod_name = "app.middleware.rate_limit"
-        if mod_name in sys.modules:
-            del sys.modules[mod_name]
-
-        # Must patch sys.modules BEFORE import so limits library sees the mock
+        # Patch redis in sys.modules BEFORE calling the function,
+        # so `import redis as redis_lib` inside _resolve_storage_uri
+        # resolves to our mock.
         monkeypatch.setitem(sys.modules, "redis", fake_redis_module)
 
-        with caplog.at_level(logging.INFO, logger="app.middleware.rate_limit"):
-            import importlib
-
-            mod = importlib.import_module(mod_name)
-            result = mod._resolve_storage_uri()
+        with patch.object(mod_logger, "info") as mock_info:
+            result = fn()
 
         assert result == "redis://default:fakepw@localhost:6379/0"
-        assert "Redis storage ACTIVE" in caplog.text
+        mock_info.assert_called_once()
+        logged_msg = mock_info.call_args[0][0]
+        assert "Redis storage ACTIVE" in logged_msg
 
-    def test_redis_unreachable_logs_warning_degrading(self, monkeypatch, caplog):
+    def test_redis_unreachable_logs_warning_degrading(self, monkeypatch):
         """Redis unreachable → WARNING log 'DEGRADING to in-memory'."""
         import sys
+        from unittest.mock import patch
+
+        fn, mod_logger = _import_resolve_fn_and_logger()
 
         monkeypatch.setenv("REDIS_URL", "redis://default:fakepw@badhost:6379/0")
 
@@ -177,18 +190,13 @@ class TestResolveStorageUriLogging:
         fake_redis_module = MagicMock()
         fake_redis_module.Redis.from_url.return_value = fake_redis_instance
 
-        mod_name = "app.middleware.rate_limit"
-        if mod_name in sys.modules:
-            del sys.modules[mod_name]
+        monkeypatch.setitem(sys.modules, "redis", fake_redis_module)
 
-        with caplog.at_level(logging.WARNING, logger="app.middleware.rate_limit"):
-            import importlib
-
-            with pytest.MonkeyPatch.context() as mp:
-                mp.setitem(sys.modules, "redis", fake_redis_module)
-                mod = importlib.import_module(mod_name)
-                result = mod._resolve_storage_uri()
+        with patch.object(mod_logger, "warning") as mock_warning:
+            result = fn()
 
         assert result == "memory://"
-        assert "UNREACHABLE" in caplog.text
-        assert "DEGRADING" in caplog.text
+        mock_warning.assert_called_once()
+        logged_msg = mock_warning.call_args[0][0]
+        assert "UNREACHABLE" in logged_msg
+        assert "DEGRADING" in logged_msg
