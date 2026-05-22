@@ -457,6 +457,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Preflight Docker disk cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Disk before Docker cleanup:"
+          df -h / /var/lib/docker 2>/dev/null || df -h
+          docker system df || true
+
+          FREE_KB="$(df -Pk /var/lib/docker 2>/dev/null | awk 'NR==2 {print $4}')"
+          FREE_KB="${FREE_KB:-0}"
+          if [ "$FREE_KB" -lt 2097152 ]; then
+            echo "Less than 2GB free under /var/lib/docker; pruning stale Docker state."
+            docker builder prune -af || true
+            docker system prune -af || true
+          else
+            echo "Docker storage has enough free space; skipping prune."
+          fi
+
+          echo "Disk after Docker cleanup:"
+          docker system df || true
+          df -h / /var/lib/docker 2>/dev/null || df -h
+
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
         with:
