@@ -25,15 +25,40 @@ import pytest
 def _get_parse_fn():
     """Import just the parsing function without triggering Limiter init.
 
-    Strategy: exec the function definition from the source file.
+    Strategy: parse the source file and exec only the target function.
+    Path is resolved relative to this test file so it works in both
+    local dev (repo root CWD) and CI (src/backend/ CWD).
     """
-    import importlib
+    import ast
     import pathlib
 
-    source = pathlib.Path("src/backend/app/middleware/rate_limit.py").read_text(encoding="utf-8")
-    # Extract just the function
+    # test: src/backend/tests/middleware/this_file.py
+    # source: src/backend/app/middleware/rate_limit.py
+    # .parent → tests/middleware/
+    # .parent.parent → tests/
+    # .parent.parent.parent → src/backend/  ← where app/ lives
+    source_path = (
+        pathlib.Path(__file__).resolve().parents[2]
+        / "app" / "middleware" / "rate_limit.py"
+    )
+    source = source_path.read_text(encoding="utf-8")
+    module = ast.parse(source, filename=str(source_path))
+    target = next(
+        (
+            node
+            for node in module.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "_parse_retry_after_from_detail"
+        ),
+        None,
+    )
+    if target is None:
+        raise AssertionError("_parse_retry_after_from_detail not found")
+
+    isolated = ast.Module(body=[target], type_ignores=[])
+    ast.fix_missing_locations(isolated)
     namespace: dict = {}
-    exec(source, namespace)
+    exec(compile(isolated, str(source_path), "exec"), namespace)
     return namespace["_parse_retry_after_from_detail"]
 
 

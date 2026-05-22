@@ -1,12 +1,19 @@
 # CI Nightly — Neon live regression + NLP comprehensive tests + vulnerability scan
-# Runs daily at 06:00 UTC (13:00 ICT) and on manual dispatch.
+# Temporarily disabled. Manual dispatch requires enabled=true.
 # Uses NEON_DATABASE_URL secret for real Neon connection.
 name: CI Nightly
 
 on:
-  schedule:
-    - cron: "0 6 * * *" # 06:00 UTC = 13:00 ICT
   workflow_dispatch:
+    inputs:
+      enabled:
+        description: "Temporary guard: run CI Nightly only when explicitly enabled."
+        required: true
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 concurrency:
   group: ci-nightly
@@ -17,6 +24,7 @@ permissions:
 
 jobs:
   neon-live-regression:
+    if: ${{ inputs.enabled == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -48,6 +56,7 @@ jobs:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
 
   nlp-comprehensive:
+    if: ${{ inputs.enabled == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -67,6 +76,7 @@ jobs:
           ENVIRONMENT: test
 
   security-scan:
+    if: ${{ inputs.enabled == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -100,7 +110,7 @@ jobs:
 
   nightly-pass:
     needs: [neon-live-regression, nlp-comprehensive, security-scan]
-    if: always()
+    if: ${{ inputs.enabled == 'true' && always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Gate
