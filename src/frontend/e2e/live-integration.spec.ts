@@ -228,7 +228,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const successLocator = page.getByText("E2E Live").first();
       registrationOk = await successLocator.isVisible({ timeout: 15_000 }).catch(() => false);
       if (registrationOk) break;
-      // Fixed 65s backoff: must exceed 60s sliding window to guarantee slot reset.
+      // Fixed 65s backoff: UI-based registration cannot read Retry-After header
+      // directly (no access to HTTP response object), so we use 65s which
+      // exceeds the 60s window for all minute-based limits.
       // Each failed attempt consumes a slot (slowapi hit() behavior), so shorter
       // waits just add more rejected requests to the window.
       // Skip wait on final attempt — no point waiting before the assertion.
@@ -688,21 +690,46 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     let userBAccessToken = "";
     let userBId = "";
     try {
-      const registerB = await apiContextB.post("/api/v1/auth/register", {
-        data: {
-          email: userBEmail,
-          password: userBPassword,
-          display_name: `User B ${userATimestamp}`,
-        },
-      });
-      expect(registerB.ok(), `User B registration: ${await registerB.text()}`).toBe(true);
+      // Register User B with 429 retry
+      for (let regBAttempt = 0; regBAttempt < 4; regBAttempt++) {
+        const registerB = await apiContextB.post("/api/v1/auth/register", {
+          data: {
+            email: userBEmail,
+            password: userBPassword,
+            display_name: `User B ${userATimestamp}`,
+          },
+        });
+        if (registerB.ok()) break;
+        if (registerB.status() === 429) {
+          const retryAfter = registerB.headers()["retry-after"];
+          const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
+          console.log(`[E2E Isolation] User B register 429, waiting ${delay / 1000}s...`);
+          await page.waitForTimeout(delay);
+          continue;
+        }
+        expect(registerB.ok(), `User B registration: ${await registerB.text()}`).toBe(true);
+      }
 
-      const loginB = await apiContextB.post("/api/v1/auth/login", {
-        data: { email: userBEmail, password: userBPassword },
-      });
-      expect(loginB.ok(), `User B login: ${await loginB.text()}`).toBe(true);
-      const loginBBody = (await loginB.json()) as { access_token: string };
-      userBAccessToken = loginBBody.access_token;
+      // Login User B with 429 retry
+      for (let loginBAttempt = 0; loginBAttempt < 4; loginBAttempt++) {
+        const loginB = await apiContextB.post("/api/v1/auth/login", {
+          data: { email: userBEmail, password: userBPassword },
+        });
+        if (loginB.ok()) {
+          const loginBBody = (await loginB.json()) as { access_token: string };
+          userBAccessToken = loginBBody.access_token;
+          break;
+        }
+        if (loginB.status() === 429) {
+          const retryAfter = loginB.headers()["retry-after"];
+          const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
+          console.log(`[E2E Isolation] User B login 429, waiting ${delay / 1000}s...`);
+          await page.waitForTimeout(delay);
+          continue;
+        }
+        expect(loginB.ok(), `User B login: ${await loginB.text()}`).toBe(true);
+      }
+      expect(userBAccessToken, "User B login must succeed").toBeTruthy();
       const headersB = { Authorization: `Bearer ${userBAccessToken}` };
 
       const meB = await apiContextB.get("/api/v1/me", { headers: headersB });

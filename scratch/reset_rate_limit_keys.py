@@ -1,17 +1,16 @@
-"""Reset rate limit keys in Redis for post-deploy test acceleration.
+"""Reset CI rate limit keys in Redis for post-deploy test acceleration.
 
-Used by CD workflow to clear rate limit buckets BEFORE running post-deploy
-tests, so tests don't have to wait for the 60s sliding window to expire.
+SAFETY: Only deletes keys that match CI test patterns:
+  - Keys containing "ci-fileopen" (test email prefix)
+  - Keys containing "ci-integ" (integration test email prefix)
+  - Keys containing "e2e-" (E2E test email prefix)
+  - Keys containing "scaffold-ci.example.com" (test email domain)
 
-This is production-safe because:
-1. It only deletes keys with the LIMITS: prefix (slowapi rate limit keys)
-2. It requires REDIS_URL to be set (only available in CD context)
-3. It does NOT disable rate limiting — it only resets counters to zero
-4. Rate limiting resumes immediately after reset
+Production user rate limit buckets are NEVER touched.
+If no CI-specific keys are found, the script is a no-op.
 
 Usage:
     python scratch/reset_rate_limit_keys.py
-    # OR with explicit URL:
     REDIS_URL=redis://... python scratch/reset_rate_limit_keys.py
 """
 
@@ -19,6 +18,25 @@ from __future__ import annotations
 
 import os
 import sys
+
+# CI test identity substrings — ONLY these buckets are reset.
+# Production user buckets are never deleted.
+CI_KEY_PATTERNS = (
+    "ci-fileopen",
+    "ci-integ",
+    "e2e-",
+    "scaffold-ci.example.com",
+    "IsolationA",
+    "IsolationB",
+    "CI File Open",
+    "CI Integration",
+)
+
+
+def _is_ci_key(key_str: str) -> bool:
+    """Check if a rate limit key belongs to CI test traffic."""
+    lower = key_str.lower()
+    return any(pattern.lower() in lower for pattern in CI_KEY_PATTERNS)
 
 
 def main() -> None:
@@ -36,35 +54,36 @@ def main() -> None:
             print("Redis PING failed — skipping reset")
             return
 
-        # Find all slowapi rate limit keys (prefix: LIMITS:*)
-        keys = r.keys("LIMITS:*")
-        if not keys:
+        # Find all slowapi rate limit keys
+        all_keys = r.keys("LIMITS:*")
+        if not all_keys:
             print("Rate limit reset: 0 keys found (clean slate)")
             r.close()
             return
 
-        # Delete all rate limit keys
-        deleted = r.delete(*keys)
-        print(f"Rate limit reset: deleted {deleted}/{len(keys)} keys")
+        # Filter to CI-only keys — production keys are NEVER deleted
+        ci_keys = [k for k in all_keys if _is_ci_key(k.decode())]
+        total = len(all_keys)
 
-        # Verify
-        remaining = r.keys("LIMITS:*")
-        print(f"Rate limit reset: {len(remaining)} keys remaining")
+        if not ci_keys:
+            print(f"Rate limit reset: {total} keys found, 0 are CI — no action needed")
+            print("Rate limit reset: production buckets preserved")
+            r.close()
+            return
+
+        # Delete only CI keys
+        deleted = r.delete(*ci_keys)
+        print(f"Rate limit reset: {deleted} CI keys deleted out of {total} total keys")
+        print(f"Rate limit reset: {total - deleted} production keys preserved")
 
         r.close()
-
-        if remaining:
-            print(f"WARNING: {len(remaining)} keys could not be deleted", file=sys.stderr)
-            sys.exit(1)
-
-        print("Rate limit reset: SUCCESS — all buckets cleared, tests can proceed immediately")
+        print("Rate limit reset: SUCCESS — CI buckets cleared, tests can proceed")
 
     except ImportError:
         print("redis library not installed — skipping reset", file=sys.stderr)
         sys.exit(1)
     except Exception as exc:
         print(f"Rate limit reset failed: {exc}", file=sys.stderr)
-        # Don't fail the workflow — tests will use retry/backoff as fallback
         print("Tests will use retry/backoff fallback (65s per attempt)")
 
 

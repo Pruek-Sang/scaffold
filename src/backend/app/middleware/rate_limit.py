@@ -67,11 +67,20 @@ def _resolve_storage_uri() -> str:
     Priority:
       1. REDIS_URL from environment (shared Redis Cloud)
       2. Validate Redis is reachable → use it
-      3. If Redis unreachable → fall back to in-memory + log warning
-      4. If REDIS_URL empty/missing → use in-memory silently
+      3. If Redis unreachable → fall back to in-memory + log WARNING
+      4. If REDIS_URL empty/missing → use in-memory silently (dev mode)
+
+    Production deployment: REDIS_URL is set via GCP Secret Manager.
+    If Redis is down, rate limiting degrades to in-memory per-instance.
+    This is a deliberate trade-off: a Redis outage should NOT block
+    the entire service (fail-open > total outage).
     """
     redis_url = os.environ.get("REDIS_URL", "").strip()
     if not redis_url:
+        logger.info(
+            "Rate limiter: REDIS_URL not set — using in-memory storage "
+            "(acceptable for dev, NOT recommended for production)"
+        )
         return "memory://"
 
     # Validate Redis connectivity before committing to it
@@ -81,12 +90,17 @@ def _resolve_storage_uri() -> str:
         r = redis_lib.Redis.from_url(redis_url, socket_connect_timeout=3)
         r.ping()
         r.close()
-        logger.info("Rate limiter: using Redis storage (%s)", redis_url.split("@")[-1])
+        logger.info(
+            "Rate limiter: Redis storage ACTIVE (%s) — "
+            "shared rate limiting across instances",
+            redis_url.split("@")[-1],
+        )
         return redis_url
     except Exception as exc:
         logger.warning(
-            "Rate limiter: Redis unreachable at %s — "
-            "falling back to in-memory storage. Error: %s",
+            "Rate limiter: REDIS URL is set but Redis is UNREACHABLE at %s — "
+            "DEGRADING to in-memory storage. Rate limits will be per-instance "
+            "only until Redis recovers. Error: %s",
             redis_url.split("@")[-1] if "@" in redis_url else redis_url,
             exc,
         )
@@ -113,11 +127,12 @@ async def rate_limit_exceeded_handler(
 
     Returns a machine-readable 429 with:
     - Content-Type: application/json
-    - Retry-After header (60 seconds, matching the sliding window)
-    - Structured error body with detail string
+    - Retry-After header derived from the exceeded limit window
+    - Structured error body with the original detail string
 
-    Clients (including post-deploy tests) should read Retry-After and wait
-    before retrying, rather than polling blindly.
+    Retry-After derivation:
+    - Parse the limit string (e.g., "5 per 1 minute", "20 per 1 hour")
+    - Default to 60 seconds if parsing fails
     """
     logger.warning(
         "Rate limit exceeded: client=%s path=%s detail=%s",
@@ -125,8 +140,35 @@ async def rate_limit_exceeded_handler(
         request.url.path,
         exc.detail,
     )
+
+    # Derive Retry-After from the limit detail string
+    retry_seconds = _parse_retry_after_from_detail(str(exc.detail))
+
     return JSONResponse(
         status_code=429,
-        content={"detail": "Too many requests. Please try again later."},
-        headers={"Retry-After": "60"},
+        content={"detail": str(exc.detail)},
+        headers={"Retry-After": str(retry_seconds)},
     )
+
+
+def _parse_retry_after_from_detail(detail: str) -> int:
+    """Parse the rate limit window from slowapi's exception detail string.
+
+    Examples:
+        "5 per 1 minute" → 60
+        "10 per 1 minute" → 60
+        "20 per 1 hour" → 3600
+
+    Fallback: 60 seconds.
+    """
+    import re
+
+    # Match patterns like "X per N second/minute/hour"
+    match = re.search(r"(\d+)\s+per\s+(\d+)\s+(second|minute|hour)", detail)
+    if match:
+        amount = int(match.group(2))
+        unit = match.group(3)
+        multipliers = {"second": 1, "minute": 60, "hour": 3600}
+        return amount * multipliers.get(unit, 60)
+
+    return 60  # safe default
