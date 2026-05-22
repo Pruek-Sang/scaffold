@@ -1267,7 +1267,7 @@ jobs:
       - name: Run v1.1 catalog guard tests
         run: python -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -v --tb=short
         env:
-          DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
 
   # ===========================================================================
   # Post-deploy 5: LIVE GATE — final acceptance gate
