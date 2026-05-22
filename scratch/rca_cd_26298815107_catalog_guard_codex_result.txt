@@ -1,0 +1,46 @@
+﻿VERDICT: ROOT_CAUSE_CONFIRMED
+
+PROVEN_ROOT_CAUSE:
+`post-deploy-catalog-guard` failed before pytest started because `.github/workflows/ci-cd.yml` runs `py -3 -m pytest ...` in a Linux Bash GitHub Actions context (`shell: /usr/bin/bash -e` in the packet log). `py` is the Windows Python launcher, so the runner exits with `py: command not found` / exit code 127. This is an infrastructure/workflow command bug, not a catalog guard product assertion failure.
+
+DISPROVEN_HYPOTHESES:
+- Catalog guard assertion/product failure: disproven by job log showing shell command lookup failed before pytest executed.
+- Missing backend dependencies: disproven by failure occurring at `py` command lookup after the install step, not during import/test execution.
+- Database setup failure: disproven because pytest never started and no DB connection path was reached.
+
+EVIDENCE_USED:
+- RCA packet log for job `77420882421`: `/usr/bin/bash -e`, `py -3 -m pytest ...`, `line 1: py: command not found`, exit code 127.
+- `.github/workflows/ci-cd.yml:1255-1268`: `post-deploy-catalog-guard`, `runs-on: self-hosted`, `actions/setup-python@v5`, `python-version: "3.12"`, then `run: py -3 -m pytest ...`.
+- `.github/workflows/ci-cd.yml:1284` and `.github/workflows/ci-cd.yml:1317`: catalog guard is part of the post-deploy gate and blocks acceptance when not successful.
+- `git rev-parse HEAD`: current repo HEAD is `00ab468a93fdaa4bac293812c9e1ebe10f7c41ff`, matching the packet.
+- `src/backend/tests/semantic/test_v1_1_catalog_guard.py` exists and contains the strict v1.1 DoD catalog guard.
+
+FAIL_PATH:
+`CD Deploy` run `26298815107` -> job `post-deploy-catalog-guard` -> checkout -> `actions/setup-python@v5` Python 3.12 -> backend deps install -> Bash executes `py -3 -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -v --tb=short` -> Linux runner cannot resolve `py` -> exit 127 -> catalog guard failure -> live acceptance gate cannot pass.
+
+MINIMAL_FIX:
+Change only `.github/workflows/ci-cd.yml:1268` from `py -3 -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -v --tb=short` to `python -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -v --tb=short`.
+
+REGRESSION_TESTS:
+- `python -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -v --tb=short`
+- Rerun CD and verify `post-deploy-catalog-guard` starts pytest instead of failing at command lookup.
+- Search Linux workflow jobs for remaining `py -3` usage before merging.
+
+DO_NOT_TOUCH:
+- `src/backend/tests/semantic/test_v1_1_catalog_guard.py`
+- Catalog guard assertions, DoD semantics, skips, xfails, or expected coverage
+- Product code, DB schema, IAM/service accounts, secrets, deploy gate semantics, live acceptance semantics
+- Dirty/untracked unrelated files listed by `git status --short`
+
+NEXT_COMMANDS:
+- `Select-String -Path '.github/workflows/ci-cd.yml' -Pattern 'py -3|post-deploy-catalog-guard'`
+- Edit only `.github/workflows/ci-cd.yml:1268` to use `python -m pytest`.
+- `python -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -v --tb=short`
+- `git diff --check -- .github/workflows/ci-cd.yml`
+- `gh run rerun 26298815107 --failed`
+- `gh api repos/Pruek-Sang/scaffold/actions/jobs/77420882421/logs`
+
+CONFIDENCE:
+HIGH
+
+

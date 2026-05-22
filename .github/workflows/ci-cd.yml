@@ -1265,7 +1265,7 @@ jobs:
       - name: Install backend deps
         run: pip install -r src/backend/requirements.txt pytest
       - name: Run v1.1 catalog guard tests
-        run: py -3 -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -v --tb=short
+        run: python -m pytest src/backend/tests/semantic/test_v1_1_catalog_guard.py -v --tb=short
         env:
           CI_DB_HOST: localhost
           CI_DB_PORT: 5432
