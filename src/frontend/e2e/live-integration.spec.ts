@@ -544,10 +544,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
       userAProjectId = ((await projectResponse.json()) as { id: string }).id;
 
-      // Create brief turn to get a spec_id
+      // Create brief turn to get a spec_id — use Thai golden brief to ensure is_ready=True
       const briefResponse = await apiContextA.post(
         `/api/v1/brief/projects/${userAProjectId}/turns`,
-        { data: { input: { content: "2-storey house, 3 bedrooms, 2 bathrooms, budget 2.5 million" } }, headers: headersA },
+        { data: { input: { content: thaiGoldenBrief } }, headers: headersA },
       );
       expect(briefResponse.ok(), `Brief for isolation: ${await briefResponse.text()}`).toBe(true);
       const briefBody = (await briefResponse.json()) as { spec_id: string };
