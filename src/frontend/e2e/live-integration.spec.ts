@@ -6,6 +6,8 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { promises as fs } from "node:fs";
+import readXlsxFile from "read-excel-file/node";
 
 const runLiveIntegration = process.env.SCAFFOLD_LIVE_E2E === "1";
 const thaiGoldenBrief =
@@ -49,6 +51,35 @@ function expectReadableText(text: string, label: string): void {
   expect(text, `${label} must not contain common UTF-8 mojibake markers`).not.toMatch(
     /(\u00e0\u00b8|\u00c3|\u0e42\u20ac|\u0e50\u009f|(?:\u0e40\u0e18|\u0e40\u0e19){4,})/,
   );
+}
+
+async function expectXlsxParses(
+  bytes: Buffer,
+  label: string,
+  testInfo: TestInfo,
+): Promise<void> {
+  const filePath = testInfo.outputPath(`${label}.xlsx`);
+  await fs.writeFile(filePath, bytes);
+  const rows = await readXlsxFile(filePath);
+  expect(rows.length, `${label} XLSX parser must read at least one row`).toBeGreaterThan(0);
+  const flattened = rows.flat().map((cell) => String(cell ?? "")).join("\n");
+  expectReadableText(flattened, `${label} parsed XLSX text`);
+}
+
+function expectPdfStructureParses(bytes: Buffer, label: string): void {
+  const text = bytes.toString("latin1");
+  expect(text.startsWith("%PDF"), `${label} must start with PDF header`).toBe(true);
+  expect(text.includes("%%EOF"), `${label} must contain PDF EOF marker`).toBe(true);
+  expect(text, `${label} must contain at least one page object`).toMatch(/\/Type\s*\/Page\b/);
+  expectReadableText(text.slice(0, 4096), `${label} PDF header/body sample`);
+}
+
+function expectDxfStructureParses(bytes: Buffer, label: string): void {
+  const text = bytes.toString("utf-8");
+  expect(text, `${label} must contain DXF SECTION records`).toMatch(/\bSECTION\b/);
+  expect(text, `${label} must contain DXF ENTITIES or TABLES section`).toMatch(/\b(ENTITIES|TABLES)\b/);
+  expect(text, `${label} must terminate with EOF`).toMatch(/\bEOF\b/);
+  expectReadableText(text.slice(0, 4096), `${label} parsed DXF text`);
 }
 
 function unwrapMappingValue(value: unknown): unknown {
@@ -268,23 +299,37 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(bodyText, "UI must show 3 bedrooms/ห้องนอน").toMatch(/3\s*ห้องนอน/);
     expect(bodyText, "UI must show 2 bathrooms/ห้องน้ำ").toMatch(/2\s*ห้องน้ำ/);
 
-    // Follow-up C: Assert citation/source UI is visible if citations returned (MANDATORY)
+    // Follow-up C: Assert citation/source UI is visible (MANDATORY)
+    // Phase 23.5 strict post-test acceptance: citations are not optional.
+    // If RAG returns zero citations, this is NEEDS_EVIDENCE/FAIL, not PASS.
     const citations = briefBody.citations ?? [];
-    if (citations.length > 0) {
-      // Citation panel MUST be visible when API returns citations
-      const citationPanel = page.locator("[data-testid='citation-list'], [data-testid='citations'], .citation, [class*='citation']");
-      // Playwright-native: toBeVisible auto-retries until timeout — avoids
-      // the Promise<number> trap of citationPanel.count().toBeGreaterThan(0).
-      await expect(citationPanel.first(), "Citation panel must be visible when API returns citations").toBeVisible({ timeout: 15_000 });
-      // Verify citation text is readable (no mojibake)
-      for (const cit of citations) {
-        const citText = JSON.stringify(cit);
-        expectReadableText(citText, "citation data");
+    expect(
+      citations.length,
+      "Brief response must include at least 1 RAG citation for live acceptance evidence",
+    ).toBeGreaterThan(0);
+    const citationPanel = page.locator("[data-testid='citation-list'], [data-testid='citations'], .citation, [class*='citation']");
+    // Playwright-native: toBeVisible auto-retries until timeout — avoids
+    // the Promise<number> trap of citationPanel.count().toBeGreaterThan(0).
+    await expect(citationPanel.first(), "Citation panel must be visible when API returns citations").toBeVisible({ timeout: 15_000 });
+    // Verify citation text is readable (no mojibake) and has source metadata.
+    for (const [index, cit] of citations.entries()) {
+      const citText = JSON.stringify(cit);
+      expectReadableText(citText, `citation[${index}] data`);
+      const citationRecord = cit as Record<string, unknown>;
+      const hasSourceMetadata = Boolean(
+        citationRecord.chunk_id ??
+          citationRecord.source_path ??
+          citationRecord.source ??
+          citationRecord.title ??
+          citationRecord.document_id,
+      );
+      expect(hasSourceMetadata, `citation[${index}] must include source metadata`).toBe(true);
+      const rawScore = citationRecord.score ?? citationRecord.relevance_score;
+      if (rawScore !== undefined && rawScore !== null) {
+        expect(Number(rawScore), `citation[${index}] raw score must be non-negative`).toBeGreaterThanOrEqual(0);
       }
-      console.log(`[brief-citations] ${citations.length} citations returned and UI verified MANDATORY`);
-    } else {
-      console.log("[brief-citations] No citations returned by RAG — citation UI may be empty");
     }
+    console.log(`[brief-citations] ${citations.length} citations returned and UI verified MANDATORY`);
 
     await expect(page.getByTestId("brief-assistant-message").last()).toBeVisible({
       timeout: 30_000,
@@ -383,6 +428,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const boqResult = await createAndDownloadExport("BOQ-ARCH");
       expect(boqResult.downloadBytes[0], "BOQ-ARCH byte 0 must be 0x50 ('P')").toBe(0x50);
       expect(boqResult.downloadBytes[1], "BOQ-ARCH byte 1 must be 0x4B ('K')").toBe(0x4b);
+      await expectXlsxParses(boqResult.downloadBytes, "export-BOQ-ARCH", testInfo);
       await testInfo.attach("export-BOQ-ARCH.bin", {
         body: boqResult.downloadBytes.slice(0, 256),
         contentType: "application/octet-stream",
@@ -396,6 +442,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
           dxfHeaderText.includes("0"),
         "FLR-PLAN-DXF must contain AC1024, SECTION, or group code 0",
       ).toBe(true);
+      expectDxfStructureParses(dxfResult.downloadBytes, "FLR-PLAN-DXF");
       await testInfo.attach("export-FLR-PLAN-DXF.bin", {
         body: dxfResult.downloadBytes.slice(0, 2048),
         contentType: "application/octet-stream",
@@ -409,6 +456,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       expect(pdfResult.downloadBytes[1], "OWNER-SUMMARY byte 1 must be 0x50 ('P')").toBe(0x50);
       expect(pdfResult.downloadBytes[2], "OWNER-SUMMARY byte 2 must be 0x44 ('D')").toBe(0x44);
       expect(pdfResult.downloadBytes[3], "OWNER-SUMMARY byte 3 must be 0x46 ('F')").toBe(0x46);
+      expectPdfStructureParses(pdfResult.downloadBytes, "OWNER-SUMMARY");
       await testInfo.attach("export-OWNER-SUMMARY.bin", {
         body: pdfResult.downloadBytes.slice(0, 256),
         contentType: "application/octet-stream",

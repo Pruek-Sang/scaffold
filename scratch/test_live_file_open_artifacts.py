@@ -206,7 +206,7 @@ def _parse_xlsx(body: bytes) -> dict[str, Any]:
     try:
         import openpyxl
     except ImportError:
-        pytest.skip("openpyxl not installed")
+        pytest.fail("openpyxl not installed — live XLSX file-open evidence cannot be produced")
     wb = openpyxl.load_workbook(BytesIO(body), read_only=True)
     sheets = wb.sheetnames
     rows = 0
@@ -224,7 +224,7 @@ def _parse_dxf(body: bytes) -> dict[str, Any]:
     try:
         import ezdxf
     except ImportError:
-        pytest.skip("ezdxf not installed")
+        pytest.fail("ezdxf not installed — live DXF file-open evidence cannot be produced")
     text = body.decode("utf-8", errors="replace")
     doc = ezdxf.read(StringIO(text))
     layers = sorted(layer.dxf.name for layer in doc.layers)
@@ -248,7 +248,7 @@ def _parse_pdf(body: bytes) -> dict[str, Any]:
     try:
         from pypdf import PdfReader
     except ImportError:
-        pytest.skip("pypdf not installed")
+        pytest.fail("pypdf not installed — live PDF file-open evidence cannot be produced")
     reader = PdfReader(BytesIO(body))
     pages = len(reader.pages)
     text_parts = []
@@ -398,6 +398,24 @@ async def test_live_file_open_all_artifacts() -> None:
 
         # ── Parser-open proof ────────────────────────────────────────────
         parser_result = _get_parser(doc_info, body)
+        assert parser_result.get("status") == "PASS", (
+            f"{doc_code} parser did not report PASS: {parser_result}"
+        )
+        if expected_ext == "xlsx":
+            assert parser_result.get("sample_rows", 0) > 0, (
+                f"{doc_code} XLSX parser opened file but found no sample rows: {parser_result}"
+            )
+            assert parser_result.get("sheets"), (
+                f"{doc_code} XLSX parser found no sheets: {parser_result}"
+            )
+        elif expected_ext == "pdf":
+            assert parser_result.get("pages", 0) > 0, (
+                f"{doc_code} PDF parser opened file but found no pages: {parser_result}"
+            )
+        elif expected_ext == "dxf":
+            assert parser_result.get("entity_types"), (
+                f"{doc_code} DXF parser opened file but found no entity types: {parser_result}"
+            )
 
         # ── Mojibake check on extractable text ───────────────────────────
         text_sample = parser_result.get("text_sample", "")
@@ -508,7 +526,7 @@ def _save_evidence_json() -> None:
 
 @pytest.mark.asyncio
 async def test_live_brief_has_mapping_and_citations() -> None:
-    """Prove deployed brief returns structured mapping + citations (if available)."""
+    """Prove deployed brief returns structured mapping + mandatory citations."""
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
         user = await _register(client)
         token = await _login(client, user["email"], "FileOpen!2026")
@@ -532,17 +550,18 @@ async def test_live_brief_has_mapping_and_citations() -> None:
     assert fc is not None, "floor_count missing from mapping"
     assert int(fc) == 2, f"floor_count={fc}, expected 2"
 
-    # Citations may or may not be present depending on RAG health
+    # Citations are mandatory for Phase 23.5 strict live acceptance.
     citations = brief_resp.get("citations", [])
-    if citations:
-        print(f"  [Brief] {len(citations)} citations returned")
-        # Verify citations have source metadata
-        for c in citations[:3]:
-            assert c.get("source") or c.get("title") or c.get("text"), (
-                f"Citation has no identifiable source: {c}"
-            )
-    else:
-        print("  [Brief] No citations returned (RAG may be cold)")
+    assert citations, (
+        "Brief returned 0 citations. Strict live acceptance requires at least "
+        "one source-backed citation; absence is NEEDS_EVIDENCE/FAIL."
+    )
+    print(f"  [Brief] {len(citations)} citations returned")
+    # Verify citations have source identity metadata.
+    for c in citations[:3]:
+        assert c.get("source") or c.get("title") or c.get("chunk_id") or c.get("source_path") or c.get("document_id"), (
+            f"Citation has no identifiable source metadata: {c}"
+        )
 
 
 @pytest.mark.asyncio
@@ -732,7 +751,7 @@ async def test_live_brief_strict_citations_required() -> None:
         # Must have at least one source identifier
         has_source = any([
             c.get("chunk_id"), c.get("source_path"), c.get("source"),
-            c.get("title"), c.get("document_id"), c.get("text"),
+            c.get("title"), c.get("document_id"),
         ])
         assert has_source, (
             f"Citation[{i}] has no source metadata. Keys: {list(c.keys())}. "
@@ -827,9 +846,10 @@ async def test_negative_fake_citation_source_must_fail() -> None:
         brief_resp = await _submit_brief(client, project_id, headers)
 
     citations = brief_resp.get("citations", [])
-    if not citations:
-        print("  [N2] No citations returned — test is vacuously PASS (RAG may be cold)")
-        return
+    assert citations, (
+        "N2 FAIL: no citations returned, so fake citation source guard cannot execute. "
+        "Strict live acceptance requires citation evidence, not vacuous PASS."
+    )
 
     for i, c in enumerate(citations):
         for field in ("source", "source_path", "chunk_id", "title"):
@@ -866,18 +886,11 @@ async def test_negative_wrong_user_token_must_fail() -> None:
         headers_a = {"Authorization": f"Bearer {token_a}"}
         project_id = await _create_project(client, user_a["id"], headers_a)
 
-    # Register User B and get token
+    # Register User B and get token. Use the rate-limit-aware helper because
+    # this file runs many live registrations in one CD job.
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
-        user_b_payload = {
-            "email": f"neg-userb-{ts}@scaffold-ci.example.com",
-            "password": "NegativeB!2026",
-            "display_name": f"Negative User B {ts}",
-        }
-        resp_b = await client.post("/api/v1/auth/register", json=user_b_payload)
-        assert resp_b.status_code in (200, 201), (
-            f"User B register failed: {resp_b.status_code} {resp_b.text[:200]}"
-        )
-        token_b = await _login(client, user_b_payload["email"], "NegativeB!2026")
+        user_b = await _register(client)
+        token_b = await _login(client, user_b["email"], "FileOpen!2026")
     headers_b = {"Authorization": f"Bearer {token_b}"}
 
     # User B tries to GET User A's project

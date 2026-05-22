@@ -5,10 +5,13 @@ from __future__ import annotations
 import io
 import logging
 import math
+from pathlib import Path
 from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.layout_engine import generate_layout
@@ -39,6 +42,57 @@ from app.services.generators.drawing_conventions import (
 )
 
 logger = logging.getLogger("scaffold.generators.floor_plan_pdf")
+
+SCAFFOLD_ROOT = Path(__file__).resolve().parents[5]
+THAI_FONT_NAME = "Sarabun"
+THAI_FONT_BOLD_NAME = "Sarabun-Bold"
+FALLBACK_FONT_NAME = "Helvetica"
+FALLBACK_FONT_BOLD_NAME = "Helvetica-Bold"
+THAI_FONT_CANDIDATES: tuple[Path, ...] = (
+    SCAFFOLD_ROOT / "src" / "backend" / "app" / "assets" / "fonts" / "Sarabun-Regular.ttf",
+    SCAFFOLD_ROOT / "src" / "backend" / "app" / "assets" / "fonts" / "THSarabunNew.ttf",
+    Path("/usr/share/fonts/truetype/sarabun/Sarabun-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/thai/Sarabun-Regular.ttf"),
+)
+THAI_BOLD_FONT_CANDIDATES: tuple[Path, ...] = (
+    SCAFFOLD_ROOT / "src" / "backend" / "app" / "assets" / "fonts" / "Sarabun-Bold.ttf",
+    SCAFFOLD_ROOT / "src" / "backend" / "app" / "assets" / "fonts" / "THSarabunNew-Bold.ttf",
+    Path("/usr/share/fonts/truetype/sarabun/Sarabun-Bold.ttf"),
+    Path("/usr/share/fonts/truetype/thai/Sarabun-Bold.ttf"),
+)
+
+
+def _register_font_once(font_name: str, candidates: tuple[Path, ...]) -> str | None:
+    """Register Sarabun if a packaged/system TTF exists; otherwise return None.
+
+    v1.1 requires Thai-readable PDFs before GA. The current image does not yet
+    bundle Sarabun, so this function is a real product hook: once the font asset
+    is added to any candidate path, ReportLab will embed/use it automatically.
+    Until then, Helvetica remains the explicit fallback and the gap stays tracked
+    by `test_v1_1_sarabun_font_gap_is_tracked`.
+    """
+    if font_name in pdfmetrics.getRegisteredFontNames():
+        return font_name
+    for font_path in candidates:
+        if not font_path.exists():
+            continue
+        try:
+            pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
+            logger.info("registered_pdf_font", extra={"font": font_name, "path": str(font_path)})
+            return font_name
+        except Exception as exc:  # pragma: no cover - depends on external font file validity
+            logger.warning(
+                "failed_register_pdf_font",
+                extra={"font": font_name, "path": str(font_path), "error": str(exc)},
+            )
+    return None
+
+
+def _pdf_font_name(*, bold: bool = False) -> str:
+    """Return Sarabun font when available, otherwise explicit Helvetica fallback."""
+    if bold:
+        return _register_font_once(THAI_FONT_BOLD_NAME, THAI_BOLD_FONT_CANDIDATES) or FALLBACK_FONT_BOLD_NAME
+    return _register_font_once(THAI_FONT_NAME, THAI_FONT_CANDIDATES) or FALLBACK_FONT_NAME
 
 # Room-type fill colours: muted architectural tones for white/light CAD sheets.
 # Derived from the original dark-theme palette, lightened for print readability.
@@ -196,7 +250,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         orientation: str,
     ) -> None:
         self._draw_sheet_background(c, page_size)
-        c.setFont("Helvetica", 14)
+        c.setFont(_pdf_font_name(), 14)
         c.setFillColorRGB(0.2, 0.2, 0.2)
         c.drawCentredString(page_size[0] / 2.0, page_size[1] / 2.0, "No floor plan data available")
         self._draw_north_arrow(c, page_size[0] - 55 * mm, page_size[1] - 45 * mm, orientation)
@@ -249,20 +303,20 @@ class FloorPlanPDFGenerator(BaseGenerator):
         )
         self._draw_scale_bar(c, page_size)
 
-        c.setFont("Helvetica", 7)
+        c.setFont(_pdf_font_name(), 7)
         c.setFillColorRGB(0.18, 0.18, 0.18)
         c.drawString(drawing_left, page_h - 16.0 * mm, f"{floor_layout.floor_name} / {CONVENTION_VERSION}")
         c.drawString(drawing_left, page_h - 21.0 * mm, "Origin: bottom-left building footprint")
         if is_prelim:
             c.saveState()
-            c.setFont("Helvetica-Bold", 42)
+            c.setFont(_pdf_font_name(bold=True), 42)
             c.setFillGray(0.85)
             c.translate(page_w / 2.0, page_h / 2.0)
             c.rotate(35)
             c.drawCentredString(0.0, 0.0, "PRELIMINARY")
             c.restoreState()
 
-        c.setFont("Helvetica", 6)
+        c.setFont(_pdf_font_name(), 6)
         c.setFillColorRGB(0.35, 0.35, 0.35)
         c.drawString(
             SHEET_MARGIN_MM * mm,
@@ -321,10 +375,10 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setLineWidth(0.75)
         c.rect(rx, ry, rw, rh, fill=1, stroke=1)
 
-        c.setFont("Helvetica-Bold", 7)
+        c.setFont(_pdf_font_name(bold=True), 7)
         c.setFillColorRGB(0.05, 0.05, 0.05)
         c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 + 4.0, room.name)
-        c.setFont("Helvetica", 6)
+        c.setFont(_pdf_font_name(), 6)
         c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 - 5.0, f"{room.area_m2:.1f} m\u00b2")
 
     def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, orientation: str) -> None:
@@ -344,7 +398,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 tip[1] + math.sin(head_angle) * size * 0.35,
             )
             c.line(tip[0], tip[1], head[0], head[1])
-        c.setFont("Helvetica-Bold", 8)
+        c.setFont(_pdf_font_name(bold=True), 8)
         c.drawCentredString(x, y + 15.0 * mm, "N")
 
     def _draw_title_block(
@@ -371,12 +425,12 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c.line(tb_x, y, tb_x + tb_w, y)
 
         fields = [
-            (TITLE_BLOCK_TITLE, "Helvetica-Bold", 11),
-            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", "Helvetica", 8),
-            (floor_name, "Helvetica", 7),
-            (f"SHEET {TITLE_BLOCK_SHEET_NO} ({sheet_index}/{sheet_count})", "Helvetica", 7),
-            (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", "Helvetica", 7),
-            (audit_tag, "Helvetica", 5),
+            (TITLE_BLOCK_TITLE, _pdf_font_name(bold=True), 11),
+            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _pdf_font_name(), 8),
+            (floor_name, _pdf_font_name(), 7),
+            (f"SHEET {TITLE_BLOCK_SHEET_NO} ({sheet_index}/{sheet_count})", _pdf_font_name(), 7),
+            (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _pdf_font_name(), 7),
+            (audit_tag, _pdf_font_name(), 5),
         ]
         for index, (text, font, size) in enumerate(fields):
             c.setFont(font, size)
@@ -400,7 +454,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
             c.rect(x + index * segment_w, y, segment_w, bar_h, fill=1, stroke=1)
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont("Helvetica", 6)
+        c.setFont(_pdf_font_name(), 6)
         c.drawString(
             x,
             y - 4.0 * mm,

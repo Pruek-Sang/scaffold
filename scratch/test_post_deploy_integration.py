@@ -131,8 +131,8 @@ async def test_rag_status_authenticated(auth_context: dict[str, Any]) -> None:
 async def test_brief_turn_citations_and_mapping_depth(auth_context: dict[str, Any]) -> None:
     """Submit a brief turn and verify citations, mapping, confidence, and mode.
 
-    Citations may be empty if the deployed RAG has no ingested knowledge, which
-    is acceptable in CI — we only verify the shape when present.
+    Citations are mandatory for Phase 23.5 strict live acceptance; a deployed
+    RAG path with zero citations is NEEDS_EVIDENCE/FAIL, not PASS.
     """
     headers: dict[str, str] = auth_context["headers"]
     user_id: str = auth_context["user_id"]
@@ -173,15 +173,15 @@ async def test_brief_turn_citations_and_mapping_depth(auth_context: dict[str, An
         assert isinstance(citations, list), (
             f"citations must be a list, got {type(citations)}"
         )
-        if citations:
-            for i, citation in enumerate(citations):
-                assert "chunk_id" in citation, f"citation[{i}] missing chunk_id"
-                assert "source_path" in citation, f"citation[{i}] missing source_path"
-                score = citation.get("score")
-                assert isinstance(score, (int, float)), (
-                    f"citation[{i}] score must be numeric, got {type(score)}"
-                )
-                assert score >= 0, f"citation[{i}] score must be >= 0, got {score}"
+        assert citations, "citations must be non-empty for strict live acceptance"
+        for i, citation in enumerate(citations):
+            assert "chunk_id" in citation, f"citation[{i}] missing chunk_id"
+            assert "source_path" in citation, f"citation[{i}] missing source_path"
+            score = citation.get("score")
+            assert isinstance(score, (int, float)), (
+                f"citation[{i}] score must be numeric, got {type(score)}"
+            )
+            assert score >= 0, f"citation[{i}] score must be >= 0, got {score}"
 
         # --- Assert mapping ---
         mapping: dict[str, Any] = body.get("mapping", {})
