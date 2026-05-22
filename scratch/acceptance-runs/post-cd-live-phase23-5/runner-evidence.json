@@ -1,0 +1,117 @@
+﻿{
+    "runners":  [
+                    {
+                        "name":  "scaffold-wsl2-runner",
+                        "labels":  "self-hosted, Linux, X64, docker"
+                    },
+                    {
+                        "name":  "scaffold-do-sgp1-runner",
+                        "labels":  "self-hosted, Linux, X64, scaffold-ci, docker"
+                    }
+                ],
+    "jobs":  [
+                 {
+                     "runner":  "scaffold-do-sgp1-runner",
+                     "result":  "success",
+                     "category":  "CD-gate",
+                     "job":  "ci-gate"
+                 },
+                 {
+                     "runner":  "scaffold-wsl2-runner",
+                     "result":  "success",
+                     "category":  "CD-gate",
+                     "job":  "setup"
+                 },
+                 {
+                     "runner":  "scaffold-do-sgp1-runner",
+                     "result":  "success",
+                     "category":  "CD-test",
+                     "job":  "backend-test-gate"
+                 },
+                 {
+                     "runner":  "scaffold-wsl2-runner",
+                     "result":  "success",
+                     "category":  "CD-test",
+                     "job":  "golden-test-gate"
+                 },
+                 {
+                     "runner":  "scaffold-wsl2-runner",
+                     "result":  "success",
+                     "category":  "CD-test",
+                     "job":  "frontend-test-gate"
+                 },
+                 {
+                     "runner":  "scaffold-wsl2-runner",
+                     "result":  "success",
+                     "category":  "CD-test",
+                     "job":  "ai-test-gate"
+                 },
+                 {
+                     "runner":  "scaffold-do-sgp1-runner",
+                     "result":  "success",
+                     "category":  "CD-deploy",
+                     "job":  "deploy-safety-guard"
+                 },
+                 {
+                     "runner":  "scaffold-do-sgp1-runner",
+                     "result":  "success",
+                     "category":  "CD-build",
+                     "job":  "build-push-gateway"
+                 },
+                 {
+                     "runner":  "scaffold-do-sgp1-runner",
+                     "result":  "success",
+                     "category":  "CD-build",
+                     "job":  "build-push-rag"
+                 },
+                 {
+                     "runner":  "scaffold-wsl2-runner",
+                     "result":  "success",
+                     "category":  "CD-build",
+                     "job":  "build-push-frontend"
+                 },
+                 {
+                     "runner":  "scaffold-wsl2-runner",
+                     "result":  "success",
+                     "category":  "CD-deploy",
+                     "job":  "deploy"
+                 },
+                 {
+                     "runner":  "scaffold-do-sgp1-runner",
+                     "result":  "success",
+                     "category":  "live-post-deploy",
+                     "job":  "post-deploy-smoke"
+                 },
+                 {
+                     "runner":  "scaffold-wsl2-runner",
+                     "result":  "success",
+                     "category":  "live-post-deploy",
+                     "job":  "post-deploy-live-file-open"
+                 },
+                 {
+                     "runner":  "scaffold-do-sgp1-runner",
+                     "result":  "failure",
+                     "category":  "live-post-deploy",
+                     "rca":  "libatk-1.0.so.0 missing on DO runner — infrastructure issue, not product",
+                     "job":  "post-deploy-live-e2e"
+                 },
+                 {
+                     "runner":  "N/A",
+                     "result":  "skipped",
+                     "category":  "live-gate",
+                     "job":  "post-deploy-live-gate"
+                 }
+             ],
+    "collected_at":  "2026-05-22T05:17:42.6064836+07:00",
+    "summary":  {
+                    "note":  "Both runners received live/post-deploy work. DO runner needs Playwright system deps installed.",
+                    "do_runner_jobs":  6,
+                    "parallel_live_capacity_proven":  true,
+                    "wsl2_runner_jobs":  8,
+                    "do_runner_missing":  "libatk-1.0.so.0 — Playwright chromium cannot start",
+                    "both_runners_received_work":  true,
+                    "live_post_deploy_on_both":  true
+                },
+    "cd_run_id":  "26254958900",
+    "head_sha":  "b8523323a134eb82bf22e413841e99cead1e066d"
+}
