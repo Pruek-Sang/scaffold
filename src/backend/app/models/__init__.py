@@ -88,6 +88,20 @@ from app.models.ai_governance import (  # noqa: F401
     EditQuotaState,
 )
 from app.models.rag import RagSource, RagChunk, RagRetrievalLog  # noqa: F401
+from app.models.geometry_runtime import (  # noqa: F401
+    RoomBoundaryVertex,
+    WallSegment,
+    Opening,
+    ElectricalDevicePlacement,
+    PlumbingFixturePlacement,
+    PipeRoute,
+    SiteBoundaryVertex,
+    RoofPlane,
+    RoofPlaneBoundaryVertex,
+    StructuralGrid,
+    StructuralColumn,
+    Footing,
+)
 
 __all__ = [
     "SQLAlchemyBase",
@@ -152,4 +166,16 @@ __all__ = [
     "RagSource",
     "RagChunk",
     "RagRetrievalLog",
+    "RoomBoundaryVertex",
+    "WallSegment",
+    "Opening",
+    "ElectricalDevicePlacement",
+    "PlumbingFixturePlacement",
+    "PipeRoute",
+    "SiteBoundaryVertex",
+    "RoofPlane",
+    "RoofPlaneBoundaryVertex",
+    "StructuralGrid",
+    "StructuralColumn",
+    "Footing",
 ]

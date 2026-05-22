@@ -1,0 +1,673 @@
+{
+  "_metadata": {
+    "description": "Reference catalog seed for BIM geometry runtime type tables",
+    "version": "v1",
+    "target_table": "bim.catalog_entries",
+    "seed_date": "2026-05-23",
+    "notes": "New 'kind' values for geometry runtime type references. These extend the existing catalog_entries table. All entries are global reference data (no project_id)."
+  },
+  "wall_types": [
+    {
+      "kind": "wall_type",
+      "code": "wall_brick_100",
+      "name": "Brick Wall 100mm",
+      "description": "Single brick wall (อิฐมอญครึ่งแผ่น), non-structural partition",
+      "manufacturer": null,
+      "model": null,
+      "unit": "sqm",
+      "discipline": "architectural",
+      "data": {
+        "thickness_mm": 100,
+        "material": "brick",
+        "structural": false,
+        "fire_rating_min": 60,
+        "density_kg_per_sqm": 180,
+        "u_value_w_per_sqm_k": 3.2,
+        "finish_default": "plaster_paint",
+        "standard_ref": "มยผ. 1301-54"
+      }
+    },
+    {
+      "kind": "wall_type",
+      "code": "wall_brick_150",
+      "name": "Brick Wall 150mm",
+      "description": "Full brick wall (อิฐมอญเต็มแผ่น), can be structural for low-rise residential",
+      "manufacturer": null,
+      "model": null,
+      "unit": "sqm",
+      "discipline": "architectural",
+      "data": {
+        "thickness_mm": 150,
+        "material": "brick",
+        "structural": true,
+        "fire_rating_min": 120,
+        "density_kg_per_sqm": 270,
+        "u_value_w_per_sqm_k": 2.5,
+        "finish_default": "plaster_paint",
+        "standard_ref": "มยผ. 1301-54"
+      }
+    },
+    {
+      "kind": "wall_type",
+      "code": "wall_concrete_block_100",
+      "name": "Concrete Block Wall 100mm",
+      "description": "Lightweight concrete block partition (บล็อกคอนกรีต 10 ซม.)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "sqm",
+      "discipline": "architectural",
+      "data": {
+        "thickness_mm": 100,
+        "material": "concrete_block",
+        "structural": false,
+        "fire_rating_min": 60,
+        "density_kg_per_sqm": 150,
+        "u_value_w_per_sqm_k": 3.0,
+        "finish_default": "plaster_paint",
+        "standard_ref": "มอก. 57-2533"
+      }
+    },
+    {
+      "kind": "wall_type",
+      "code": "wall_concrete_150",
+      "name": "Reinforced Concrete Wall 150mm",
+      "description": "Cast-in-place RC wall (ผนังคอนกรีตเสริมเหล็ก), structural",
+      "manufacturer": null,
+      "model": null,
+      "unit": "sqm",
+      "discipline": "structural",
+      "data": {
+        "thickness_mm": 150,
+        "material": "reinforced_concrete",
+        "structural": true,
+        "fire_rating_min": 120,
+        "density_kg_per_sqm": 360,
+        "u_value_w_per_sqm_k": 3.5,
+        "finish_default": "exposed_concrete",
+        "concrete_grade": "C240",
+        "standard_ref": "วสท. 1007-2554"
+      }
+    },
+    {
+      "kind": "wall_type",
+      "code": "wall_drywall_100",
+      "name": "Gypsum Board Partition 100mm",
+      "description": "Metal stud + double gypsum board partition (ผนังยิปซั่ม)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "sqm",
+      "discipline": "architectural",
+      "data": {
+        "thickness_mm": 100,
+        "material": "gypsum_board",
+        "structural": false,
+        "fire_rating_min": 30,
+        "density_kg_per_sqm": 40,
+        "u_value_w_per_sqm_k": 2.0,
+        "finish_default": "paint",
+        "standard_ref": "มอก. 219-2527"
+      }
+    }
+  ],
+  "door_types": [
+    {
+      "kind": "door_type",
+      "code": "door_wood_flush_0900x2100",
+      "name": "Wood Flush Door 900×2100mm",
+      "description": "Standard residential flush door (ประตูไม้อัดเรียบ)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "architectural",
+      "data": {
+        "width_mm": 900,
+        "height_mm": 2100,
+        "thickness_mm": 35,
+        "material": "wood_flush",
+        "fire_rating": "none",
+        "swing_type": "hinged",
+        "default_hardware": "lever_handle_lockset",
+        "standard_ref": "มอก. 826-2531"
+      }
+    },
+    {
+      "kind": "door_type",
+      "code": "door_wood_panel_0800x2100",
+      "name": "Wood Panel Door 800×2100mm",
+      "description": "Paneled wood door for bedrooms (ประตูไม้ลูกฟัก)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "architectural",
+      "data": {
+        "width_mm": 800,
+        "height_mm": 2100,
+        "thickness_mm": 40,
+        "material": "wood_panel",
+        "fire_rating": "none",
+        "swing_type": "hinged",
+        "default_hardware": "lever_handle_privacy",
+        "standard_ref": "มอก. 826-2531"
+      }
+    },
+    {
+      "kind": "door_type",
+      "code": "door_aluminum_sliding_1800x2100",
+      "name": "Aluminum Sliding Door 1800×2100mm",
+      "description": "Double-leaf aluminum sliding door with glass (ประตูบานเลื่อนอลูมิเนียม)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "architectural",
+      "data": {
+        "width_mm": 1800,
+        "height_mm": 2100,
+        "material": "aluminum_glass",
+        "glass_type": "clear_6mm",
+        "fire_rating": "none",
+        "swing_type": "sliding",
+        "leaves": 2,
+        "default_hardware": "sliding_lock",
+        "standard_ref": "มอก. 421-2553"
+      }
+    },
+    {
+      "kind": "door_type",
+      "code": "door_pvc_0700x2000",
+      "name": "PVC Bathroom Door 700×2000mm",
+      "description": "PVC door for wet areas (ประตูพีวีซีห้องน้ำ)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "architectural",
+      "data": {
+        "width_mm": 700,
+        "height_mm": 2000,
+        "thickness_mm": 25,
+        "material": "PVC",
+        "fire_rating": "none",
+        "swing_type": "hinged",
+        "waterproof": true,
+        "default_hardware": "lever_handle_privacy"
+      }
+    },
+    {
+      "kind": "door_type",
+      "code": "door_fire_rated_0900x2100",
+      "name": "Fire-Rated Door 900×2100mm (60min)",
+      "description": "Steel fire-rated door (ประตูกันไฟ 60 นาที)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "architectural",
+      "data": {
+        "width_mm": 900,
+        "height_mm": 2100,
+        "thickness_mm": 50,
+        "material": "steel_insulated",
+        "fire_rating": "60min",
+        "swing_type": "hinged",
+        "self_closing": true,
+        "default_hardware": "panic_bar",
+        "standard_ref": "มอก. 2336-2552"
+      }
+    }
+  ],
+  "window_types": [
+    {
+      "kind": "window_type",
+      "code": "window_aluminum_sliding_1200x1200",
+      "name": "Aluminum Sliding Window 1200×1200mm",
+      "description": "Standard residential sliding window (หน้าต่างบานเลื่อนอลูมิเนียม)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "architectural",
+      "data": {
+        "width_mm": 1200,
+        "height_mm": 1200,
+        "material": "aluminum",
+        "glass_type": "clear_6mm",
+        "default_sill_height_mm": 900,
+        "leaves": 2,
+        "mosquito_screen": true,
+        "standard_ref": "มอก. 421-2553"
+      }
+    },
+    {
+      "kind": "window_type",
+      "code": "window_aluminum_casement_0600x1200",
+      "name": "Aluminum Casement Window 600×1200mm",
+      "description": "Side-hung casement window for bathrooms (หน้าต่างบานกระทุ้ง)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "architectural",
+      "data": {
+        "width_mm": 600,
+        "height_mm": 1200,
+        "material": "aluminum",
+        "glass_type": "obscure_5mm",
+        "default_sill_height_mm": 1000,
+        "leaves": 1,
+        "mosquito_screen": true,
+        "standard_ref": "มอก. 421-2553"
+      }
+    },
+    {
+      "kind": "window_type",
+      "code": "window_fixed_glass_1800x1200",
+      "name": "Fixed Glass Panel 1800×1200mm",
+      "description": "Non-operable fixed glass panel (กระจกติดตาย)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "architectural",
+      "data": {
+        "width_mm": 1800,
+        "height_mm": 1200,
+        "material": "aluminum_frame",
+        "glass_type": "tempered_8mm",
+        "default_sill_height_mm": 900,
+        "operable": false,
+        "standard_ref": "มอก. 421-2553"
+      }
+    },
+    {
+      "kind": "window_type",
+      "code": "window_louver_0600x0600",
+      "name": "Louver Window 600×600mm",
+      "description": "Ventilation louver window for utility/laundry (หน้าต่างเกล็ด)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "architectural",
+      "data": {
+        "width_mm": 600,
+        "height_mm": 600,
+        "material": "aluminum",
+        "glass_type": "none",
+        "default_sill_height_mm": 1500,
+        "ventilation": true
+      }
+    }
+  ],
+  "electrical_device_types": [
+    {
+      "kind": "electrical_device_type",
+      "code": "elec_outlet_single_16a",
+      "name": "Single Outlet 16A",
+      "description": "Standard 16A single grounded outlet (เต้ารับเดี่ยว 16A)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "electrical",
+      "data": {
+        "ampere_rating": 16,
+        "voltage": 220,
+        "mounting": "wall",
+        "default_height_mm": 300,
+        "grounded": true,
+        "outlets_count": 1,
+        "standard_ref": "วสท. 2001-56"
+      }
+    },
+    {
+      "kind": "electrical_device_type",
+      "code": "elec_outlet_double_16a",
+      "name": "Double Outlet 16A",
+      "description": "Double grounded outlet (เต้ารับคู่ 16A)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "electrical",
+      "data": {
+        "ampere_rating": 16,
+        "voltage": 220,
+        "mounting": "wall",
+        "default_height_mm": 300,
+        "grounded": true,
+        "outlets_count": 2,
+        "standard_ref": "วสท. 2001-56"
+      }
+    },
+    {
+      "kind": "electrical_device_type",
+      "code": "elec_switch_single",
+      "name": "Single Switch",
+      "description": "Single pole light switch (สวิตช์ไฟเดี่ยว)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "electrical",
+      "data": {
+        "ampere_rating": 16,
+        "voltage": 220,
+        "mounting": "wall",
+        "default_height_mm": 1200,
+        "gangs": 1,
+        "standard_ref": "วสท. 2001-56"
+      }
+    },
+    {
+      "kind": "electrical_device_type",
+      "code": "elec_switch_3way",
+      "name": "3-Way Switch",
+      "description": "Three-way light switch for stairways/corridors (สวิตช์ทางเดียว 3 ทาง)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "electrical",
+      "data": {
+        "ampere_rating": 16,
+        "voltage": 220,
+        "mounting": "wall",
+        "default_height_mm": 1200,
+        "gangs": 1,
+        "way": 3,
+        "standard_ref": "วสท. 2001-56"
+      }
+    },
+    {
+      "kind": "electrical_device_type",
+      "code": "elec_downlight_led_7w",
+      "name": "LED Downlight 7W",
+      "description": "Recessed LED downlight 7W 4000K (โคมดาวน์ไลท์ LED 7W)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "electrical",
+      "data": {
+        "wattage": 7,
+        "voltage": 220,
+        "mounting": "ceiling",
+        "color_temp_k": 4000,
+        "lumen": 630,
+        "cutout_mm": 90,
+        "ip_rating": "IP20",
+        "standard_ref": "วสท. 2001-56"
+      }
+    },
+    {
+      "kind": "electrical_device_type",
+      "code": "elec_fluorescent_t8_36w",
+      "name": "Fluorescent T8 36W",
+      "description": "Surface-mount fluorescent fixture T8 36W (โคมฟลูออเรสเซนต์ T8)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "electrical",
+      "data": {
+        "wattage": 36,
+        "voltage": 220,
+        "mounting": "ceiling",
+        "tube_type": "T8",
+        "length_mm": 1200,
+        "ip_rating": "IP20",
+        "standard_ref": "วสท. 2001-56"
+      }
+    },
+    {
+      "kind": "electrical_device_type",
+      "code": "elec_smoke_detector",
+      "name": "Smoke Detector",
+      "description": "Ceiling-mount photoelectric smoke detector (เครื่องตรวจจับควัน)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "electrical",
+      "data": {
+        "mounting": "ceiling",
+        "detection_type": "photoelectric",
+        "coverage_sqm": 60,
+        "standard_ref": "วสท. 3002-56"
+      }
+    }
+  ],
+  "plumbing_fixture_types": [
+    {
+      "kind": "plumbing_fixture_type",
+      "code": "plumb_toilet_western_dual_flush",
+      "name": "Western Toilet Dual Flush",
+      "description": "Floor-mounted western toilet with dual flush 3/6L (สุขภัณฑ์นั่งราบ)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "sanitary",
+      "data": {
+        "type": "toilet",
+        "flush_type": "dual_flush",
+        "flush_volume_l": [3, 6],
+        "supply_type": "cold",
+        "drain_size_mm": 100,
+        "rough_in_mm": 305,
+        "width_mm": 370,
+        "depth_mm": 700,
+        "mounting": "floor",
+        "standard_ref": "มอก. 792-2554"
+      }
+    },
+    {
+      "kind": "plumbing_fixture_type",
+      "code": "plumb_sink_single_basin",
+      "name": "Single Basin Sink",
+      "description": "Counter-top single basin sink (อ่างล้างมือเดี่ยว)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "sanitary",
+      "data": {
+        "type": "sink",
+        "supply_type": "hot_cold",
+        "drain_size_mm": 50,
+        "width_mm": 450,
+        "depth_mm": 350,
+        "mounting": "counter",
+        "standard_ref": "มอก. 791-2554"
+      }
+    },
+    {
+      "kind": "plumbing_fixture_type",
+      "code": "plumb_shower_head_chrome",
+      "name": "Chrome Shower Head",
+      "description": "Wall-mount shower head with mixer valve (ฝักบัวอาบน้ำ)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "sanitary",
+      "data": {
+        "type": "shower",
+        "supply_type": "hot_cold",
+        "drain_size_mm": 50,
+        "mounting_height_mm": 2000,
+        "mounting": "wall",
+        "flow_rate_lpm": 9
+      }
+    },
+    {
+      "kind": "plumbing_fixture_type",
+      "code": "plumb_floor_drain_100mm",
+      "name": "Floor Drain 100mm",
+      "description": "Stainless steel floor drain with trap (ตะแกรงท่อน้ำทิ้ง)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "sanitary",
+      "data": {
+        "type": "floor_drain",
+        "drain_size_mm": 100,
+        "grate_material": "stainless_steel",
+        "trap_type": "P_trap",
+        "mounting": "floor"
+      }
+    },
+    {
+      "kind": "plumbing_fixture_type",
+      "code": "plumb_kitchen_sink_double",
+      "name": "Double Basin Kitchen Sink",
+      "description": "Stainless steel double basin kitchen sink (อ่างล้างจานสองหลุม)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "set",
+      "discipline": "sanitary",
+      "data": {
+        "type": "kitchen_sink",
+        "supply_type": "hot_cold",
+        "drain_size_mm": 50,
+        "width_mm": 800,
+        "depth_mm": 500,
+        "basins": 2,
+        "material": "stainless_steel",
+        "mounting": "counter"
+      }
+    }
+  ],
+  "roof_types": [
+    {
+      "kind": "roof_type",
+      "code": "roof_metal_sheet_gable",
+      "name": "Metal Sheet Gable Roof",
+      "description": "Corrugated metal sheet gable roof (หลังคาเมทัลชีทจั่ว)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "sqm",
+      "discipline": "architectural",
+      "data": {
+        "roof_form": "gable",
+        "material": "metal_sheet",
+        "default_slope_deg": 25,
+        "planes_count": 2,
+        "default_overhang_m": 0.60,
+        "insulation": "none",
+        "gutter_type": "pvc_half_round",
+        "standard_ref": "มอก. 311-2543"
+      }
+    },
+    {
+      "kind": "roof_type",
+      "code": "roof_concrete_tile_hip",
+      "name": "Concrete Tile Hip Roof",
+      "description": "Concrete tile hip roof (หลังคากระเบื้องคอนกรีตปั้นหยา)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "sqm",
+      "discipline": "architectural",
+      "data": {
+        "roof_form": "hip",
+        "material": "concrete_tile",
+        "default_slope_deg": 30,
+        "planes_count": 4,
+        "default_overhang_m": 0.80,
+        "insulation": "foil_bubble",
+        "gutter_type": "pvc_half_round",
+        "standard_ref": "มอก. 535-2556"
+      }
+    },
+    {
+      "kind": "roof_type",
+      "code": "roof_flat_concrete_waterproof",
+      "name": "Flat Concrete Roof with Waterproofing",
+      "description": "Flat RC slab roof with waterproofing membrane (หลังคาคอนกรีตแบน)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "sqm",
+      "discipline": "architectural",
+      "data": {
+        "roof_form": "flat",
+        "material": "reinforced_concrete",
+        "default_slope_deg": 2,
+        "planes_count": 1,
+        "default_overhang_m": 0.00,
+        "waterproofing": "bituminous_membrane",
+        "insulation": "xps_50mm",
+        "drainage": "internal_downpipe",
+        "standard_ref": "วสท. 1007-2554"
+      }
+    },
+    {
+      "kind": "roof_type",
+      "code": "roof_clay_tile_gable",
+      "name": "Clay Tile Gable Roof",
+      "description": "Traditional clay tile gable roof (หลังคากระเบื้องดินเผาจั่ว)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "sqm",
+      "discipline": "architectural",
+      "data": {
+        "roof_form": "gable",
+        "material": "clay_tile",
+        "default_slope_deg": 35,
+        "planes_count": 2,
+        "default_overhang_m": 0.80,
+        "insulation": "foil_bubble",
+        "gutter_type": "pvc_half_round"
+      }
+    }
+  ],
+  "footing_types": [
+    {
+      "kind": "footing_type",
+      "code": "footing_isolated_1000x1000x300",
+      "name": "Isolated Footing 1.0×1.0×0.3m",
+      "description": "Standard isolated column footing for residential (ฐานรากเดี่ยว)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "structural",
+      "data": {
+        "footing_type": "isolated",
+        "width_m": 1.0,
+        "length_m": 1.0,
+        "depth_m": 0.3,
+        "material": "reinforced_concrete",
+        "concrete_grade": "C240",
+        "rebar_bottom": "DB12@200",
+        "rebar_top": "none",
+        "min_soil_bearing_kpa": 100,
+        "standard_ref": "วสท. 1007-2554"
+      }
+    },
+    {
+      "kind": "footing_type",
+      "code": "footing_strip_600x300",
+      "name": "Strip Footing 0.6m wide × 0.3m deep",
+      "description": "Continuous strip footing under walls (ฐานรากแถบ)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "m",
+      "discipline": "structural",
+      "data": {
+        "footing_type": "strip",
+        "width_m": 0.6,
+        "depth_m": 0.3,
+        "material": "reinforced_concrete",
+        "concrete_grade": "C240",
+        "rebar_bottom": "DB12@200",
+        "min_soil_bearing_kpa": 80,
+        "standard_ref": "วสท. 1007-2554"
+      }
+    },
+    {
+      "kind": "footing_type",
+      "code": "footing_pile_cap_1200x1200x500",
+      "name": "Pile Cap 1.2×1.2×0.5m (2 piles)",
+      "description": "Pile cap for 2-pile group (หัวเสาเข็ม 2 ต้น)",
+      "manufacturer": null,
+      "model": null,
+      "unit": "ea",
+      "discipline": "structural",
+      "data": {
+        "footing_type": "pile_cap",
+        "width_m": 1.2,
+        "length_m": 1.2,
+        "depth_m": 0.5,
+        "pile_count": 2,
+        "pile_diameter_mm": 300,
+        "pile_length_m": 18,
+        "material": "reinforced_concrete",
+        "concrete_grade": "C280",
+        "standard_ref": "วสท. 1007-2554"
+      }
+    }
+  ]
+}
