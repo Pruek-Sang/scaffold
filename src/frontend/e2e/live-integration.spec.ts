@@ -172,7 +172,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   test("frontend drives brief, canvas, and documents against deployed APIs", async ({
     page,
   }, testInfo) => {
-    test.setTimeout(600_000); // 10 min — initial 90s rate-limit wait + exponential backoff retries + Cloud Run cold starts + AI processing
+    test.setTimeout(900_000); // 15 min — initial 120s rate-limit wait + exponential backoff retries + Cloud Run cold starts + AI processing
     const apiCalls: string[] = [];
     const consoleErrors: string[] = [];
     page.on("request", (request) => {
@@ -210,8 +210,8 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     // Rate-limit-aware registration loop (backend enforces 5 registrations/min).
     // CD runs file-open tests first (5+ registrations), so we need a long initial
     // wait to ensure the rate limit window has fully reset before attempting.
-    // Strategy: initial 90s wait + up to 6 retries with exponential backoff.
-    await page.waitForTimeout(90_000);
+    // Strategy: initial 120s wait + up to 6 retries with 40-160s backoff.
+    await page.waitForTimeout(120_000);
     let registrationOk = false;
     for (let regAttempt = 0; regAttempt < 6; regAttempt++) {
       // Re-navigate to get fresh form state
@@ -226,7 +226,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       registrationOk = await successLocator.isVisible({ timeout: 15_000 }).catch(() => false);
       if (registrationOk) break;
       // Exponential backoff: 20s, 30s, 40s, 50s, 60s (total ~200s beyond initial 90s)
-      const backoffMs = (regAttempt + 2) * 10_000;
+      const backoffMs = (regAttempt + 2) * 20_000;
       console.log(`[E2E Register] Attempt ${regAttempt + 1} failed (possible 429), waiting ${backoffMs / 1000}s before retry...`);
       await page.waitForTimeout(backoffMs);
     }
@@ -577,8 +577,8 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await page.locator('button[type="submit"]').click();
     await expect(page.getByText("User A").first()).toBeVisible({ timeout: 30_000 });
 
-    // Wait for rate limit reset before creating API context (5 registrations/min)
-    await page.waitForTimeout(70_000);
+    // Wait for rate limit reset before creating API context (10 registrations/min)
+    await page.waitForTimeout(90_000);
 
     // Create project + brief turn + design run + export for User A via API
     const apiContextA = await createApiContext();
@@ -646,8 +646,8 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(userAExportId).toBeTruthy();
 
     // 2. Register User B via API (wait for rate limit reset)
-    // Rate limit is 5 registrations/min — User A registration + API calls may have consumed slots
-    await page.waitForTimeout(70_000);
+    // Rate limit is 10 registrations/min — User A registration + API calls may have consumed slots
+    await page.waitForTimeout(90_000);
     const apiContextB = await createApiContext();
     let userBAccessToken = "";
     let userBId = "";

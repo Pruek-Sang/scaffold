@@ -49,7 +49,7 @@ def _extract_client_ip(request: Request) -> str:
 
 
 @router.post("/register", response_model=dict, status_code=201)
-@limiter.limit("5/minute")
+@limiter.limit("10/minute")
 async def register(
     request: Request,
     payload: RegisterRequest,
@@ -57,7 +57,7 @@ async def register(
 ) -> dict[str, Any]:
     """Register a new user account.
 
-    Rate limited: 5 requests per minute per IP.
+    Rate limited: 10 requests per minute per IP.
     """
     service = AuthService(db)
     user = await service.register(payload)

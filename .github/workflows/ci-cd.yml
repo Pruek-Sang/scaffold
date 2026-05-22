@@ -1238,7 +1238,7 @@ jobs:
 
       - name: Live E2E test against deployed frontend
         working-directory: src/frontend
-        run: npx playwright test e2e/live-integration.spec.ts --project=chromium
+        run: npx playwright test e2e/live-integration.spec.ts --project=chromium --workers=1
         env:
           PLAYWRIGHT_BASE_URL: ${{ needs.deploy.outputs.frontend_url }}
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
