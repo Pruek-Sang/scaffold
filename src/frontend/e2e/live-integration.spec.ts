@@ -492,6 +492,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   test("account isolation blocks cross-user access to project resources", async ({
     page,
   }, testInfo) => {
+    test.setTimeout(300_000); // 5 min — isolation needs API calls + rate limit backoff
     test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
 
     // 1. Create user A + project + brief + design run + export
