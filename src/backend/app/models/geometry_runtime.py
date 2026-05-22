@@ -30,7 +30,6 @@ References:
 """
 
 import uuid
-from datetime import datetime
 from decimal import Decimal
 from typing import Any, Optional
 
@@ -38,14 +37,12 @@ import sqlalchemy as sa
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
-    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
