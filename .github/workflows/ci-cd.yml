@@ -1102,7 +1102,7 @@ jobs:
       # -----------------------------------------------------------------------
       - name: Seed E2E test accounts
         run: |
-          pip install argon2-cffi sqlalchemy asyncpg structlog 2>/dev/null || true
+          python3 -m pip install --quiet argon2-cffi sqlalchemy asyncpg structlog 2>&1
           python3 src/database/seeds/seed_e2e_test_accounts.py
         env:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
