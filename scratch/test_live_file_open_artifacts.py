@@ -27,6 +27,7 @@ from typing import Any
 
 import httpx
 import pytest
+import pytest_asyncio
 
 LIVE_API_URL = os.environ.get("LIVE_API_URL", "")
 
@@ -71,6 +72,40 @@ evidence_records: list[dict[str, Any]] = []
 lineage: dict[str, str] = {}
 
 
+# ── Module-scoped auth for negative tests ────────────────────────────────────
+# Register + login ONCE per module to avoid hitting rate limits.
+# Individual negative tests that need a SECOND user (e.g., N3 cross-user
+# isolation) will register separately.
+
+
+@pytest.fixture(scope="module")
+def _primary_user_creds() -> dict[str, str]:
+    """Generate unique credentials for the primary test user."""
+    return {
+        "email": f"ci-fileopen-primary-{uuid.uuid4().hex[:12]}@scaffold-ci.example.com",
+        "password": "FileOpen!2026",
+        "display_name": "CI File Open Primary",
+    }
+
+
+@pytest_asyncio.fixture(scope="module")
+async def primary_auth(_primary_user_creds: dict[str, str]) -> dict[str, Any]:
+    """Register + login the primary user once per module.
+
+    Returns dict with: user_id, email, token, headers.
+    Negative tests reuse this to avoid repeated auth calls.
+    """
+    async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
+        user = await _register(client, custom_creds=_primary_user_creds)
+        token = await _login(client, _primary_user_creds["email"], _primary_user_creds["password"])
+    return {
+        "user_id": user["id"],
+        "email": _primary_user_creds["email"],
+        "token": token,
+        "headers": {"Authorization": f"Bearer {token}"},
+    }
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
@@ -78,15 +113,21 @@ def _make_email() -> str:
     return f"ci-fileopen-{uuid.uuid4().hex[:12]}@scaffold-ci.example.com"
 
 
-async def _register(client: httpx.AsyncClient, *, max_retries: int = 6, base_delay: float = 15.0) -> dict[str, Any]:
-    """Register with retry on rate-limit 429 — backend enforces 5 registrations/min.
+async def _register(
+    client: httpx.AsyncClient,
+    *,
+    max_retries: int = 6,
+    base_delay: float = 15.0,
+    custom_creds: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Register with retry on rate-limit 429 — backend enforces 10 registrations/min.
 
-    Uses exponential backoff: delay = base_delay * (attempt + 1).
+    Uses linear backoff: delay = base_delay * (attempt + 1).
     With defaults: 15s, 30s, 45s, 60s, 75s, 90s — total worst-case ~5.25 min.
     """
     import asyncio
 
-    payload = {
+    payload = custom_creds or {
         "email": _make_email(),
         "password": "FileOpen!2026",
         "display_name": "CI File Open",
@@ -108,10 +149,39 @@ async def _register(client: httpx.AsyncClient, *, max_retries: int = 6, base_del
     pytest.fail(f"Register failed after {max_retries} retries (rate limit exhausted)")
 
 
-async def _login(client: httpx.AsyncClient, email: str, password: str) -> str:
-    resp = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
-    assert resp.status_code == 200, f"Login failed: {resp.status_code} {resp.text[:300]}"
-    return resp.json()["access_token"]
+async def _login(
+    client: httpx.AsyncClient,
+    email: str,
+    password: str,
+    *,
+    max_retries: int = 4,
+    base_delay: float = 15.0,
+) -> str:
+    """Login with retry on rate-limit 429 — backend enforces 5 logins/min.
+
+    Uses fixed backoff: delay = base_delay * (attempt + 1).
+    With defaults: 15s, 30s, 45s, 60s — total worst-case ~2.5 min.
+    """
+    import asyncio
+
+    for attempt in range(max_retries):
+        resp = await client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": password},
+        )
+        if resp.status_code == 200:
+            return resp.json()["access_token"]
+        if resp.status_code == 429:
+            delay = base_delay * (attempt + 1)
+            print(f"  [RateLimit] Login 429, waiting {delay:.0f}s "
+                  f"(attempt {attempt + 1}/{max_retries})...")
+            await asyncio.sleep(delay)
+            continue
+        # Non-429 error — fail immediately
+        assert False, (
+            f"Login failed: {resp.status_code} {resp.text[:300]}"
+        )
+    pytest.fail(f"Login failed after {max_retries} retries (rate limit exhausted)")
 
 
 async def _create_project(client: httpx.AsyncClient, owner_id: str, headers: dict[str, str]) -> str:
@@ -525,13 +595,13 @@ def _save_evidence_json() -> None:
 
 
 @pytest.mark.asyncio
-async def test_live_brief_has_mapping_and_citations() -> None:
+async def test_live_brief_has_mapping_and_citations(primary_auth: dict[str, Any]) -> None:
     """Prove deployed brief returns structured mapping + mandatory citations."""
+    headers = primary_auth["headers"]
+    user_id = primary_auth["user_id"]
+
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
-        user = await _register(client)
-        token = await _login(client, user["email"], "FileOpen!2026")
-        headers = {"Authorization": f"Bearer {token}"}
-        project_id = await _create_project(client, user["id"], headers)
+        project_id = await _create_project(client, user_id, headers)
 
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
         brief_resp = await _submit_brief(client, project_id, headers)
@@ -565,13 +635,13 @@ async def test_live_brief_has_mapping_and_citations() -> None:
 
 
 @pytest.mark.asyncio
-async def test_live_canvas_data_not_empty() -> None:
+async def test_live_canvas_data_not_empty(primary_auth: dict[str, Any]) -> None:
     """Prove deployed canvas-data API returns non-empty rooms/floors."""
+    headers = primary_auth["headers"]
+    user_id = primary_auth["user_id"]
+
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
-        user = await _register(client)
-        token = await _login(client, user["email"], "FileOpen!2026")
-        headers = {"Authorization": f"Bearer {token}"}
-        project_id = await _create_project(client, user["id"], headers)
+        project_id = await _create_project(client, user_id, headers)
 
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
         brief_resp = await _submit_brief(client, project_id, headers)
@@ -618,7 +688,7 @@ async def test_live_canvas_data_not_empty() -> None:
 
 
 @pytest.mark.asyncio
-async def test_live_owner_zip_package_proof() -> None:
+async def test_live_owner_zip_package_proof(primary_auth: dict[str, Any]) -> None:
     """Follow-up A: Live ZIP package proof — download owner.zip, parse with zipfile.
 
     Proves:
@@ -630,11 +700,11 @@ async def test_live_owner_zip_package_proof() -> None:
     - No zero-byte files inside
     - No mojibake in readable text entries
     """
+    headers = primary_auth["headers"]
+    user_id = primary_auth["user_id"]
+
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
-        user = await _register(client)
-        token = await _login(client, user["email"], "FileOpen!2026")
-        headers = {"Authorization": f"Bearer {token}"}
-        project_id = await _create_project(client, user["id"], headers)
+        project_id = await _create_project(client, user_id, headers)
 
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
         brief_resp = await _submit_brief(client, project_id, headers)
@@ -720,7 +790,7 @@ async def test_live_owner_zip_package_proof() -> None:
 
 
 @pytest.mark.asyncio
-async def test_live_brief_strict_citations_required() -> None:
+async def test_live_brief_strict_citations_required(primary_auth: dict[str, Any]) -> None:
     """Follow-up B: Strict RAG citation proof — citations MUST be non-empty with metadata.
 
     For Phase gate lineage, at least one live path MUST return:
@@ -729,11 +799,11 @@ async def test_live_brief_strict_citations_required() -> None:
     - score is valid when present
     - No mojibake in response text or citation/source text
     """
+    headers = primary_auth["headers"]
+    user_id = primary_auth["user_id"]
+
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
-        user = await _register(client)
-        token = await _login(client, user["email"], "FileOpen!2026")
-        headers = {"Authorization": f"Bearer {token}"}
-        project_id = await _create_project(client, user["id"], headers)
+        project_id = await _create_project(client, user_id, headers)
 
     # Submit Thai golden brief
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
@@ -787,17 +857,17 @@ async def test_live_brief_strict_citations_required() -> None:
 
 
 @pytest.mark.asyncio
-async def test_negative_missing_zip_export_must_fail() -> None:
+async def test_negative_missing_zip_export_must_fail(primary_auth: dict[str, Any]) -> None:
     """N1: Without any exports generated, downloading owner.zip must NOT return 200.
 
     Expected: 404 or 409 (not a valid ZIP download).
     """
     print("  [N1] Starting test_negative_missing_zip_export_must_fail")
+    headers = primary_auth["headers"]
+    user_id = primary_auth["user_id"]
+
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
-        user = await _register(client)
-        token = await _login(client, user["email"], "FileOpen!2026")
-        headers = {"Authorization": f"Bearer {token}"}
-        project_id = await _create_project(client, user["id"], headers)
+        project_id = await _create_project(client, user_id, headers)
 
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
         brief_resp = await _submit_brief(client, project_id, headers)
@@ -831,16 +901,16 @@ async def test_negative_missing_zip_export_must_fail() -> None:
 
 
 @pytest.mark.asyncio
-async def test_negative_fake_citation_source_must_fail() -> None:
+async def test_negative_fake_citation_source_must_fail(primary_auth: dict[str, Any]) -> None:
     """N2: Citation source metadata must NOT match obviously fake patterns."""
     print("  [N2] Starting test_negative_fake_citation_source_must_fail")
     FAKE_PATTERNS = {"fake", "test", "placeholder", "dummy", "pending"}
 
+    headers = primary_auth["headers"]
+    user_id = primary_auth["user_id"]
+
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
-        user = await _register(client)
-        token = await _login(client, user["email"], "FileOpen!2026")
-        headers = {"Authorization": f"Bearer {token}"}
-        project_id = await _create_project(client, user["id"], headers)
+        project_id = await _create_project(client, user_id, headers)
 
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
         brief_resp = await _submit_brief(client, project_id, headers)
@@ -874,20 +944,19 @@ async def test_negative_fake_citation_source_must_fail() -> None:
 
 
 @pytest.mark.asyncio
-async def test_negative_wrong_user_token_must_fail() -> None:
+async def test_negative_wrong_user_token_must_fail(primary_auth: dict[str, Any]) -> None:
     """N3: User B's token must NOT access User A's project resources (403/404)."""
     print("  [N3] Starting test_negative_wrong_user_token_must_fail")
-    ts = uuid.uuid4().hex[:8]
 
-    # Register User A and create project
+    # User A = primary_auth (already registered/logged in)
+    headers_a = primary_auth["headers"]
+    user_a_id = primary_auth["user_id"]
+
+    # User A creates project
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
-        user_a = await _register(client)
-        token_a = await _login(client, user_a["email"], "FileOpen!2026")
-        headers_a = {"Authorization": f"Bearer {token_a}"}
-        project_id = await _create_project(client, user_a["id"], headers_a)
+        project_id = await _create_project(client, user_a_id, headers_a)
 
-    # Register User B and get token. Use the rate-limit-aware helper because
-    # this file runs many live registrations in one CD job.
+    # Register User B (separate user — only 1 additional registration)
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
         user_b = await _register(client)
         token_b = await _login(client, user_b["email"], "FileOpen!2026")
@@ -915,14 +984,14 @@ async def test_negative_wrong_user_token_must_fail() -> None:
 
 
 @pytest.mark.asyncio
-async def test_negative_missing_export_id_lineage_must_fail() -> None:
+async def test_negative_missing_export_id_lineage_must_fail(primary_auth: dict[str, Any]) -> None:
     """N4: Download with an invalid/fake export_id must NOT return 200."""
     print("  [N4] Starting test_negative_missing_export_id_lineage_must_fail")
+    headers = primary_auth["headers"]
+    user_id = primary_auth["user_id"]
+
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_AUTH) as client:
-        user = await _register(client)
-        token = await _login(client, user["email"], "FileOpen!2026")
-        headers = {"Authorization": f"Bearer {token}"}
-        project_id = await _create_project(client, user["id"], headers)
+        project_id = await _create_project(client, user_id, headers)
 
     async with httpx.AsyncClient(base_url=LIVE_API_URL, timeout=TIMEOUT_BRIEF) as client:
         brief_resp = await _submit_brief(client, project_id, headers)

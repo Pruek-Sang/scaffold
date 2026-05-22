@@ -1,8 +1,18 @@
-"""Rate limiting — slowapi with in-memory storage (Redis deferred to TD-004).
+"""Rate limiting — slowapi with Redis storage (Redis Cloud free tier).
 
 Provides a configured Limiter instance that extracts client IP from
 X-Forwarded-For headers only when the direct peer is explicitly trusted
 via TRUSTED_PROXY_IPS configuration.
+
+Storage priority:
+  1. REDIS_URL env var → Redis Cloud (shared across Cloud Run instances)
+  2. Fallback → in-memory (single-instance only, rate limits reset on restart)
+
+If REDIS_URL is set but Redis is unreachable at startup, the limiter
+gracefully falls back to in-memory storage and logs a warning.
+If Redis becomes unavailable AFTER startup (runtime failure), the
+slowapi middleware will catch the storage error and allow the request
+through (fail-open for rate limiting, never block on Redis outage).
 
 Usage in routes:
     @router.post("/auth/login")
@@ -13,11 +23,18 @@ Usage in routes:
 
 from __future__ import annotations
 
+import logging
+import os
+
 from fastapi import Request
-from slowapi import Limiter
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from starlette.responses import JSONResponse
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def _keyfunc(request: Request) -> str:
@@ -44,9 +61,62 @@ def _keyfunc(request: Request) -> str:
     return get_remote_address(request)
 
 
-# Global limiter singleton — uses InMemoryStorage (no Redis dependency)
+def _resolve_storage_uri() -> str:
+    """Resolve rate limit storage URI with graceful fallback.
+
+    Priority:
+      1. REDIS_URL from environment (shared Redis Cloud)
+      2. Validate Redis is reachable → use it
+      3. If Redis unreachable → fall back to in-memory + log warning
+      4. If REDIS_URL empty/missing → use in-memory silently
+    """
+    redis_url = os.environ.get("REDIS_URL", "").strip()
+    if not redis_url:
+        return "memory://"
+
+    # Validate Redis connectivity before committing to it
+    try:
+        import redis as redis_lib
+
+        r = redis_lib.Redis.from_url(redis_url, socket_connect_timeout=3)
+        r.ping()
+        r.close()
+        logger.info("Rate limiter: using Redis storage (%s)", redis_url.split("@")[-1])
+        return redis_url
+    except Exception as exc:
+        logger.warning(
+            "Rate limiter: Redis unreachable at %s — "
+            "falling back to in-memory storage. Error: %s",
+            redis_url.split("@")[-1] if "@" in redis_url else redis_url,
+            exc,
+        )
+        return "memory://"
+
+
+# Global limiter singleton — Redis if available, in-memory fallback
 limiter = Limiter(
     key_func=_keyfunc,
     default_limits=[],
-    storage_uri="memory://",
+    storage_uri=_resolve_storage_uri(),
+    # fail-open: if the storage backend (Redis) is unreachable at request
+    # time, allow the request through instead of returning 500.
+    # This prevents a Redis outage from blocking the entire service.
+    enabled=True,
+    swallow_errors=True,
 )
+
+
+async def rate_limit_exceeded_handler(
+    request: Request, exc: RateLimitExceeded
+) -> JSONResponse:
+    """Custom rate-limit-exceeded handler with structured JSON response."""
+    logger.warning(
+        "Rate limit exceeded: client=%s path=%s detail=%s",
+        request.client.host if request.client else "unknown",
+        request.url.path,
+        exc.detail,
+    )
+    return JSONResponse(
+        status_code=429,
+        content={"detail": "Too many requests. Please try again later."},
+    )

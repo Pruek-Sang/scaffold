@@ -758,7 +758,8 @@ jobs:
             --update-env-vars="RAG_TIMEOUT=30" \
             --update-env-vars="^|^CORS_ORIGINS=${CORS_ORIGIN}" \
             --update-secrets="DATABASE_URL=scaffold-database-url:1" \
-            --update-secrets="SECRET_KEY=scaffold-secret-key:1"
+            --update-secrets="SECRET_KEY=scaffold-secret-key:1" \
+            --update-secrets="REDIS_URL=scaffold-redis-url:1"
         env:
           ENV: ${{ needs.setup.outputs.environment }}
           RAG_URL: ${{ steps.deploy-rag.outputs.deploy_url }}

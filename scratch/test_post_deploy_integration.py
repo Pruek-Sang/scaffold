@@ -69,15 +69,31 @@ async def auth_context(
         )
         reg_data = reg_resp.json()
 
-        # --- Login ---
-        login_resp = await client.post(
-            "/api/v1/auth/login",
-            json={"email": test_email, "password": test_password},
-        )
-        assert login_resp.status_code == 200, (
-            f"Login failed: {login_resp.status_code} {login_resp.text[:300]}"
-        )
-        token: str = login_resp.json()["access_token"]
+        # --- Login with 429 retry (backend enforces 5 logins/min) ---
+        import asyncio
+
+        token: str = ""
+        for attempt in range(4):
+            login_resp = await client.post(
+                "/api/v1/auth/login",
+                json={"email": test_email, "password": test_password},
+            )
+            if login_resp.status_code == 200:
+                token = login_resp.json()["access_token"]
+                break
+            if login_resp.status_code == 429:
+                delay = 15.0 * (attempt + 1)
+                print(f"  [RateLimit] Login 429 in auth_context, waiting {delay:.0f}s "
+                      f"(attempt {attempt + 1}/4)...")
+                await asyncio.sleep(delay)
+                continue
+            assert False, (
+                f"Login failed: {login_resp.status_code} {login_resp.text[:300]}"
+            )
+        else:
+            raise RuntimeError(f"Login failed after 4 retries (rate limit exhausted)")
+
+        assert token, "Login returned empty token"
 
         return {
             "access_token": token,
