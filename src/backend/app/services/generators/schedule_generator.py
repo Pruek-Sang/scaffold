@@ -327,28 +327,31 @@ class ScheduleGenerator(BaseGenerator):
         footing_area = footing_info.get("required_area_m2", 0) if isinstance(footing_info, dict) else 0
         footing_count = max(1, int(footing_area / 1.5)) if footing_area > 0 else 4
 
-        rebar_items = [
-            [1, "Footing Main (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "bottom"],
-            [2, "Footing Distribution (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "top"],
-            [3, "Column Main (DB12)", 12, 3.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "vertical"],
-            [4, "Column Tie (RB9)", 9, 1.0, footing_count * 12, footing_count * 12 * 0.5, "SD40", "stirrup"],
-            [5, "Beam Main (DB12)", 12, 4.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "longitudinal"],
-            [6, "Beam Stirrup (RB9)", 9, 1.5, footing_count * 15, footing_count * 15 * 0.5, "SD40", "stirrup"],
-            [7, "Slab Main (RB9)", 9, 6.0, int(footing_area * 3), int(footing_area * 3 * 0.5), "SD40", "bottom"],
-            [8, "Slab Distribution (RB6)", 6, 6.0, int(footing_area * 2), int(footing_area * 2 * 0.222), "SD40", "top"],
+        rebar_items: list[tuple[int, str, int, float, int, float, str, str]] = [
+            (1, "Footing Main (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "bottom"),
+            (2, "Footing Distribution (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "top"),
+            (3, "Column Main (DB12)", 12, 3.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "vertical"),
+            (4, "Column Tie (RB9)", 9, 1.0, footing_count * 12, footing_count * 12 * 0.5, "SD40", "stirrup"),
+            (5, "Beam Main (DB12)", 12, 4.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "longitudinal"),
+            (6, "Beam Stirrup (RB9)", 9, 1.5, footing_count * 15, footing_count * 15 * 0.5, "SD40", "stirrup"),
+            (7, "Slab Main (RB9)", 9, 6.0, int(footing_area * 3), int(footing_area * 3 * 0.5), "SD40", "bottom"),
+            (8, "Slab Distribution (RB6)", 6, 6.0, int(footing_area * 2), int(footing_area * 2 * 0.222), "SD40", "top"),
         ]
 
-        for item in rebar_items:
+        for (
+            _no, _element, _size, _length,
+            _qty, _weight, _grade, _remark,
+        ) in rebar_items:
             # Column mapping: 1=No.(n), 2=Element(s), 3=Size(n),
             # 4=Length(n), 5=Qty(n), 6=Weight(n), 7=Grade(s), 8=Remark(s)
-            _write_numeric_cell(ws, row, 1, int(item[0]), "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 2, str(item[1]), font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 3, int(item[2]), "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 4, float(item[3]), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 5, int(item[4]), "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 6, float(item[5]), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 7, str(item[6]), font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 8, str(item[7]), font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 1, _no, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 2, _element, font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 3, _size, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 4, _length, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 5, _qty, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 6, _weight, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 7, _grade, font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 8, _remark, font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
         # Column widths
