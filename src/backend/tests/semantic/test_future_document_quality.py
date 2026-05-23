@@ -76,7 +76,8 @@ def test_dxf_door_and_window_blocks_carry_object_xdata() -> None:
 
 
 @pytest.mark.current
-def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
+@pytest.mark.golden_fast
+def test_pdf_font_helper_selects_sarabun_when_asset_exists() -> None:
     """Unit test: font infrastructure returns Sarabun when asset present, Helvetica otherwise.
     
     NOTE: This is unit coverage for the font *infrastructure* (pdf_fonts.py) only.
@@ -102,6 +103,23 @@ def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
         font_name = get_pdf_font_name(bold=False)
         assert font_name == "Sarabun"
         mock_register.assert_called_once()
+
+
+@pytest.mark.skip(reason="M9 (2027-03-01) Font Asset Pipeline: real Sarabun/Noto Sans Thai asset must be bundled in Docker/runtime and generated PDFs must prove embedded Thai-readable text via parser/visual evidence. DoD v1.1 §10.1. F7.")
+def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
+    """Generated PDF artifacts must embed Sarabun/Noto Sans Thai and render Thai text correctly.
+    
+    This is the real DoD gate — not a mock test. Unblock when:
+    - Sarabun or Noto Sans Thai .ttf is bundled in src/backend/app/assets/fonts/
+    - Docker image includes the font asset
+    - PDF parser extracts and proves Thai glyphs are embedded
+    - Visual evidence confirms Thai text is readable in generated PDFs
+    """
+
+    raise AssertionError(
+        "Generate a PDF with Thai text, parse it, and assert Sarabun font "
+        "is embedded and Thai glyphs are present in the content stream."
+    )
 
 
 @pytest.mark.skip(reason="M5 (2026-11-01): ZIP manifest SHA-256 checksums depend on manifest checksum pipeline. v1.1 §4 format integrity. GitHub #43.")
