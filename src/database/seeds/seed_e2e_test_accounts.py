@@ -19,7 +19,7 @@ Usage:
 
 import os
 import uuid
-from typing import Any
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from argon2 import PasswordHasher, Type as Argon2Type
 from sqlalchemy import text
@@ -162,6 +162,57 @@ async def seed_e2e_test_accounts(session: AsyncSession) -> dict[str, int]:
     return {"users": users_inserted, "user_roles": user_roles_inserted}
 
 
+def normalize_database_url_for_asyncpg(database_url: str) -> tuple[str, dict[str, object]]:
+    """Normalize a PostgreSQL connection string for use with asyncpg.
+
+    Returns:
+        A tuple of (normalized_url, connect_args) where:
+        - normalized_url uses the ``postgresql+asyncpg://`` scheme.
+        - connect_args contains SSL configuration suitable for asyncpg
+          (``{"ssl": True}`` if the original URL required SSL via ``sslmode``).
+
+    Raises:
+        ValueError: If *database_url* is empty or blank.
+    """
+    if not database_url or not database_url.strip():
+        raise ValueError("database_url must not be empty")
+
+    url = database_url.strip()
+
+    # 1. Normalize scheme to postgresql+asyncpg://
+    if url.startswith("postgresql+psycopg2://"):
+        url = url.replace("postgresql+psycopg2://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    # postgresql+asyncpg:// is already correct — leave unchanged.
+
+    # 2. Handle sslmode → connect_args["ssl"] for asyncpg.
+    #    asyncpg does NOT accept "sslmode" as a URL query parameter or connect
+    #    argument.  We remove it from the query string and return
+    #    connect_args={"ssl": True} instead.
+    parsed = urlparse(url)
+    query_params = parse_qs(parsed.query, keep_blank_values=True)
+
+    connect_args: dict[str, object] = {}
+
+    if "sslmode" in query_params:
+        sslmode_values = query_params.pop("sslmode")
+        # Treat any non-disabled sslmode value as requiring SSL.
+        if any(v not in ("disable", "allow", "prefer") for v in sslmode_values):
+            connect_args["ssl"] = True
+        # Remove sslmode entirely — asyncpg does not understand it.
+
+    # Rebuild the URL without the removed sslmode parameter.
+    if query_params:
+        new_query = urlencode(query_params, doseq=True)
+    else:
+        new_query = ""
+    parsed = parsed._replace(query=new_query)
+    url = urlunparse(parsed)
+
+    return url, connect_args
+
+
 async def main() -> None:
     """Standalone runner."""
     structlog.configure(
@@ -174,21 +225,15 @@ async def main() -> None:
     if not database_url:
         raise ValueError("DATABASE_URL environment variable is required")
 
-    # Normalize URL for asyncpg driver if needed.
-    # The CD runner pip-installs asyncpg but the secret may be a plain
-    # postgresql:// URL (sync).  Inject +asyncpg so SQLAlchemy uses the
-    # correct async dialect.
-    if database_url.startswith("postgresql://"):
-        database_url = database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    elif database_url.startswith("postgresql+psycopg2://"):
-        database_url = database_url.replace("postgresql+psycopg2://", "postgresql+asyncpg://", 1)
+    normalized_url, connect_args = normalize_database_url_for_asyncpg(database_url)
 
-    # asyncpg does not accept 'sslmode' as a connect argument (it's a
-    # psycopg2-ism).  Convert to ssl=require which asyncpg understands.
-    # e.g.  ...?sslmode=require  →  ...?ssl=require
-    database_url = database_url.replace("sslmode=require", "ssl=require")
-
-    engine = create_async_engine(database_url, echo=False, pool_size=2, max_overflow=0)
+    engine = create_async_engine(
+        normalized_url,
+        echo=False,
+        pool_size=2,
+        max_overflow=0,
+        connect_args=connect_args,
+    )
     try:
         async with AsyncSession(engine) as session:
             counts = await seed_e2e_test_accounts(session)
