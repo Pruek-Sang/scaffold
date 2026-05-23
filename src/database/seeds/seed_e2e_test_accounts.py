@@ -21,7 +21,7 @@ import os
 import uuid
 from typing import Any
 
-from argon2 import PasswordHasher
+from argon2 import PasswordHasher, Type as Argon2Type
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -40,7 +40,7 @@ _PH = PasswordHasher(
     parallelism=4,
     hash_len=32,
     salt_len=16,
-    type=2,  # argon2id
+    type=Argon2Type.ID,
 )
 
 E2E_ACCOUNTS: list[dict[str, str]] = [
