@@ -1205,6 +1205,7 @@ jobs:
         run: pytest scratch/test_live_file_open_artifacts.py -v --tb=short
         env:
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
+          SCAFFOLD_POST_TEST: "1"
 
   # ===========================================================================
   # Post-deploy 3: Live E2E (Playwright against deployed frontend)

@@ -60,6 +60,28 @@ def _save_evidence_json(test_name: str, evidence: dict) -> None:
         json.dump(evidence, fh, indent=2, ensure_ascii=False)
 
 
+# ── Guardian test: must run even when other tests are skipped ─────
+# This test has NO skipif marker. If env vars are missing, it FAILS
+# instead of silently passing with all-skipped. This prevents the
+# CD gate from treating "all skipped" as "all passed".
+
+class TestEnvGuard:
+    """Fail loudly if post-deploy env is not configured."""
+
+    def test_post_deploy_env_vars_are_set(self):
+        """LIVE_API_URL and SCAFFOLD_POST_TEST must both be set in CD."""
+        assert POST_URL, (
+            "FATAL: LIVE_API_URL is not set. "
+            "Post-deploy file-open tests cannot run without a live gateway URL. "
+            "Fix: add LIVE_API_URL to the post-deploy-live-file-open job env in ci-cd.yml."
+        )
+        assert POST_GATE, (
+            "FATAL: SCAFFOLD_POST_TEST is not '1'. "
+            "Post-deploy file-open tests are disabled. "
+            "Fix: add SCAFFOLD_POST_TEST: '1' to the post-deploy-live-file-open job env in ci-cd.yml."
+        )
+
+
 # ── Session fixtures ──────────────────────────────────────────
 
 @pytest.fixture(scope="session")
