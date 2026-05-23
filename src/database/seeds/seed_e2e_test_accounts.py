@@ -183,6 +183,11 @@ async def main() -> None:
     elif database_url.startswith("postgresql+psycopg2://"):
         database_url = database_url.replace("postgresql+psycopg2://", "postgresql+asyncpg://", 1)
 
+    # asyncpg does not accept 'sslmode' as a connect argument (it's a
+    # psycopg2-ism).  Convert to ssl=require which asyncpg understands.
+    # e.g.  ...?sslmode=require  →  ...?ssl=require
+    database_url = database_url.replace("sslmode=require", "ssl=require")
+
     engine = create_async_engine(database_url, echo=False, pool_size=2, max_overflow=0)
     try:
         async with AsyncSession(engine) as session:
