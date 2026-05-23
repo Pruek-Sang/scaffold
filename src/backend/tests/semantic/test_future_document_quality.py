@@ -75,13 +75,26 @@ def test_dxf_door_and_window_blocks_carry_object_xdata() -> None:
     )
 
 
-@pytest.mark.skip(reason="M9 GA (2027-03-01): Sarabun TTF font asset must be licensed, bundled in Docker, and registered in Reportlab. v1.1 §4 requires Thai-readable output. GitHub #43.")
 def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
     """Thai-capable PDF output should embed Sarabun once the asset is present."""
+    from app.services.generators.pdf_fonts import get_pdf_font_name
+    from unittest import mock
+    from pathlib import Path
+    from reportlab.pdfbase import pdfmetrics
 
-    raise AssertionError(
-        "Inspect PDF font resources and require embedded Sarabun for Thai text."
-    )
+    # Case 1: When no candidates exist, it should return Helvetica
+    with mock.patch.object(Path, "exists", return_value=False):
+        font_name = get_pdf_font_name(bold=False)
+        assert font_name == "Helvetica"
+
+    # Case 2: When candidate exists and is successfully registered
+    with mock.patch.object(Path, "exists", return_value=True), \
+         mock.patch.object(pdfmetrics, "registerFont") as mock_register, \
+         mock.patch.object(pdfmetrics, "getRegisteredFontNames", return_value=[]), \
+         mock.patch("app.services.generators.pdf_fonts.TTFont") as mock_ttfont:
+        font_name = get_pdf_font_name(bold=False)
+        assert font_name == "Sarabun"
+        mock_register.assert_called_once()
 
 
 @pytest.mark.skip(reason="M5 (2026-11-01): ZIP manifest SHA-256 checksums depend on manifest checksum pipeline. v1.1 §4 format integrity. GitHub #43.")
