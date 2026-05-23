@@ -27,9 +27,16 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import uuid
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
+
+# Ensure src/ root is on sys.path so 'shared' package is importable
+# when running tests from src/backend/ (typical pytest CWD).
+_SRC_ROOT = str(Path(__file__).resolve().parents[2])  # tests/ → backend/ → src/
+if _SRC_ROOT not in sys.path:
+    sys.path.insert(0, _SRC_ROOT)
 
 import pytest
 import pytest_asyncio
@@ -42,6 +49,8 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.pool import NullPool
+
+from shared.utils.db_url import normalize_database_url_for_asyncpg
 
 
 class DeterministicUuidFactory:
@@ -89,10 +98,17 @@ MIGRATIONS_ROOT = PROJECT_ROOT / "src" / "database" / "migrations"
 # ---------------------------------------------------------------------------
 # Database URL resolution
 # ---------------------------------------------------------------------------
-TEST_DATABASE_URL: str = os.environ.get(
+_RAW_DATABASE_URL: str = os.environ.get(
     "DATABASE_URL",
     "postgresql+asyncpg://postgres:postgres@localhost:5432/scaffold_ci",
 )
+
+# Normalize for asyncpg — handles postgresql://, postgresql+psycopg2://,
+# sslmode=require, etc. coming from Neon secrets or CI env vars.
+_NORMALIZED_URL, _CONNECT_ARGS = normalize_database_url_for_asyncpg(
+    _RAW_DATABASE_URL
+)
+TEST_DATABASE_URL: str = _NORMALIZED_URL
 
 
 def _make_sync_url(async_url: str) -> str:
@@ -226,12 +242,16 @@ async def test_engine() -> AsyncIterator[AsyncEngine]:
     NullPool ensures every connect() creates a fresh connection and every
     close() actually closes it. This eliminates stale-connection bugs when
     pytest-asyncio creates a new event loop per test.
+
+    Uses normalized DATABASE_URL + connect_args (SSL, etc.) from the
+    shared db_url helper so Neon-style URLs work correctly.
     """
     engine = create_async_engine(
         TEST_DATABASE_URL,
         echo=False,
         future=True,
         poolclass=NullPool,  # No pooling — fresh connection each time
+        connect_args=_CONNECT_ARGS,  # SSL config for asyncpg/Neon
     )
     yield engine
     await engine.dispose()

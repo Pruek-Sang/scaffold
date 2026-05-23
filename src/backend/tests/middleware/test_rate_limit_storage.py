@@ -7,11 +7,16 @@ module re-import fragility with autouse fixtures).
 Covers:
   1. _parse_retry_after_from_detail: minute, hour, second, fallback
   2. _resolve_storage_uri logging: no env, Redis reachable, Redis unreachable
+  3. FailOpenLimiter: view_rate_limit state safety on swallowed errors
+  4. FailOpenLimiter: real 429 still fires when limit is exceeded
 """
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+import asyncio
+
+import pytest
 
 
 # ---------------------------------------------------------------------------
@@ -200,3 +205,180 @@ class TestResolveStorageUriLogging:
         logged_msg = mock_warning.call_args[0][0]
         assert "UNREACHABLE" in logged_msg
         assert "DEGRADING" in logged_msg
+
+
+# ---------------------------------------------------------------------------
+# FailOpenLimiter — regression tests for view_rate_limit state safety
+# ---------------------------------------------------------------------------
+
+
+class TestFailOpenLimiterStateGuard:
+    """Regression tests proving FailOpenLimiter prevents the AttributeError
+    that crashes register/login/refresh when slowapi swallows storage errors.
+
+    RCA 2026-05-23:
+        slowapi 0.1.9's _check_request_limit → __evaluate_limits sets
+        request.state.view_rate_limit AFTER hit() calls succeed.
+        If hit() throws (Redis/storage error), swallow_errors=True
+        catches and logs without re-raising, but view_rate_limit was
+        never assigned → async_wrapper reads missing attr → 500.
+
+    Fix:
+        FailOpenLimiter._check_request_limit pre-initialises
+        view_rate_limit = None before calling parent, so the attribute
+        always exists even when errors are swallowed.
+    """
+
+    def _make_limiter(self):
+        """Create a FailOpenLimiter with in-memory storage and swallow_errors."""
+        from app.middleware.rate_limit import FailOpenLimiter
+
+        return FailOpenLimiter(
+            # NOTE: parameter name MUST be "request" — slowapi inspects
+            # the signature and only passes the request arg when the
+            # parameter is named "request" exactly.
+            key_func=lambda request: "test-ip",
+            default_limits=[],
+            storage_uri="memory://",
+            strategy="fixed-window",
+            enabled=True,
+            swallow_errors=True,
+        )
+
+    def _make_request(self):
+        """Create a real Starlette Request with state for testing."""
+        from starlette.requests import Request
+
+        # Build a minimal ASGI scope
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/auth/register",
+            "query_string": b"",
+            "headers": [],
+            "server": ("test", 80),
+            "client": ("127.0.0.1", 12345),
+        }
+
+        async def receive():
+            return {"type": "http.request", "body": b""}
+
+        request = Request(scope, receive=receive)
+        return request
+
+    def test_view_rate_limit_exists_after_swallowed_error(self):
+        """When _check_request_limit swallows a storage error,
+        request.state.view_rate_limit must still exist (not AttributeError).
+
+        This is the exact regression for the Cloud Run 500 on register.
+        """
+        limiter = self._make_limiter()
+        request = self._make_request()
+
+        # Make __evaluate_limits raise by poisoning the internal limiter
+        # so hit() always throws an exception.
+        with patch.object(
+            limiter.limiter,
+            "hit",
+            side_effect=Exception(" simulated Redis connection refused "),
+        ):
+            # _check_request_limit should NOT raise (swallow_errors=True)
+            limiter._check_request_limit(
+                request, endpoint_func=None, in_middleware=False
+            )
+
+        # The critical assertion: view_rate_limit must exist
+        assert hasattr(request.state, "view_rate_limit"), (
+            "FailOpenLimiter must set view_rate_limit even when "
+            "slowapi swallows storage errors"
+        )
+        # It should be None (no limit was evaluated)
+        assert request.state.view_rate_limit is None
+
+    def test_view_rate_limit_has_real_value_on_success(self):
+        """When rate check succeeds (no error), view_rate_limit should
+        have a real (limit, args) tuple, not None."""
+        limiter = self._make_limiter()
+        request = self._make_request()
+
+        # Create a real endpoint function with a limit decorator
+        @limiter.limit("5 per minute")
+        async def fake_register(request):
+            return {"id": "test"}
+
+        # Simulate middleware marking the route, then call _check_request_limit
+        limiter._check_request_limit(
+            request, endpoint_func=fake_register, in_middleware=False
+        )
+
+        # view_rate_limit should be set to a tuple, not None
+        assert hasattr(request.state, "view_rate_limit")
+        assert request.state.view_rate_limit is not None
+        # Should be a (RateLimitItem, args) tuple
+        assert isinstance(request.state.view_rate_limit, tuple)
+        assert len(request.state.view_rate_limit) == 2
+
+    def test_real_429_still_fires_on_exceeded_limit(self):
+        """When rate limit is genuinely exceeded, RateLimitExceeded
+        must still be raised (not swallowed).
+
+        This ensures FailOpenLimiter does not suppress real 429s.
+        """
+        from slowapi.errors import RateLimitExceeded
+
+        limiter = self._make_limiter()
+
+        @limiter.limit("2 per minute")
+        async def fake_login(request):
+            return {"token": "test"}
+
+        # First two calls should succeed
+        req1 = self._make_request()
+        limiter._check_request_limit(
+            req1, endpoint_func=fake_login, in_middleware=False
+        )
+        req2 = self._make_request()
+        limiter._check_request_limit(
+            req2, endpoint_func=fake_login, in_middleware=False
+        )
+
+        # Third call should raise RateLimitExceeded (not swallowed)
+        req3 = self._make_request()
+        with pytest.raises(RateLimitExceeded):
+            limiter._check_request_limit(
+                req3, endpoint_func=fake_login, in_middleware=False
+            )
+
+    def test_async_wrapper_no_attribute_error_after_swallowed_error(self):
+        """End-to-end test: async_wrapper in the decorator must not
+        crash with AttributeError when storage error is swallowed.
+
+        This simulates the exact production scenario:
+        1. Register endpoint decorated with @limiter.limit
+        2. Redis goes down during hit()
+        3. swallow_errors catches it
+        4. async_wrapper reads view_rate_limit → should not crash
+        """
+        limiter = self._make_limiter()
+        request = self._make_request()
+
+        @limiter.limit("30/hour")
+        async def fake_register(request):
+            return {"id": "test-user", "email": "test@example.com"}
+
+        # Poison the internal limiter to simulate storage error
+        with patch.object(
+            limiter.limiter,
+            "hit",
+            side_effect=Exception("Redis connection reset by peer"),
+        ):
+            # The decorated function's async_wrapper should run the
+            # endpoint function and NOT crash on view_rate_limit
+            result = asyncio.get_event_loop().run_until_complete(
+                fake_register(request)
+            )
+
+        # Endpoint should have executed successfully
+        assert result["email"] == "test@example.com"
+        # view_rate_limit should exist (pre-initialised by FailOpenLimiter)
+        assert hasattr(request.state, "view_rate_limit")

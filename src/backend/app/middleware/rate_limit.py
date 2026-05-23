@@ -39,9 +39,71 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from starlette.responses import JSONResponse
 
+import slowapi as _slowapi_pkg
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# SlowAPI version guard — FailOpenLimiter patches _check_request_limit
+# which is a private API. If slowapi is upgraded, this patch must be
+# re-validated. See RCA 2026-05-23 for the full root cause analysis.
+# ---------------------------------------------------------------------------
+_SUPPORTED_SLOWAPI = ("0.1.9",)
+if hasattr(_slowapi_pkg, "__version__"):
+    if _slowapi_pkg.__version__ not in _SUPPORTED_SLOWAPI:
+        logger.warning(
+            "SlowAPI version %s is outside the validated range %s — "
+            "FailOpenLimiter patch may need re-validation. "
+            "See rate_limit.py RCA 2026-05-23.",
+            _slowapi_pkg.__version__,
+            _SUPPORTED_SLOWAPI,
+        )
+
+
+# ---------------------------------------------------------------------------
+# FailOpenLimiter — guarantees view_rate_limit state even on swallowed errors
+# ---------------------------------------------------------------------------
+
+
+class FailOpenLimiter(Limiter):
+    """Limiter subclass that guarantees ``request.state.view_rate_limit``
+    is always set, even when slowapi swallows storage/backend errors.
+
+    Root Cause (RCA 2026-05-23):
+        SlowAPI 0.1.9's ``_check_request_limit`` calls
+        ``__evaluate_limits`` which sets ``request.state.view_rate_limit``
+        at the END (after all ``limiter.hit()`` calls succeed). If a
+        storage error occurs inside ``hit()``, the exception propagates
+        out of ``__evaluate_limits`` before the assignment. When
+        ``swallow_errors=True``, ``_check_request_limit`` catches and
+        logs the error without re-raising — but ``view_rate_limit`` was
+        never assigned. The decorator's ``async_wrapper`` / ``sync_wrapper``
+        then reads ``request.state.view_rate_limit`` → ``AttributeError``.
+
+    Fix:
+        Override ``_check_request_limit`` to pre-initialise
+        ``request.state.view_rate_limit = None`` BEFORE calling the
+        parent method. This ensures the attribute exists in all code
+        paths, even when slowapi swallows errors. If ``__evaluate_limits``
+        completes normally, it overwrites ``None`` with the real tuple;
+        if it throws and gets swallowed, ``None`` remains (and
+        ``_inject_headers`` treats ``None`` as a no-op).
+
+    This is the minimal, non-invasive fix — no monkey-patching of the
+    installed slowapi package, no disabling of rate limiting, and no
+    removal of ``swallow_errors=True`` (which is needed for fail-open
+    behaviour during Redis outages).
+    """
+
+    def _check_request_limit(self, request, endpoint_func, in_middleware=True):
+        # Pre-initialise to prevent AttributeError on swallowed errors.
+        # If __evaluate_limits completes normally it overwrites this with
+        # the real (limit, args) tuple.  If it throws and gets swallowed,
+        # None remains — _inject_headers treats None as a no-op.
+        request.state.view_rate_limit = None
+        super()._check_request_limit(request, endpoint_func, in_middleware)
 
 
 def _keyfunc(request: Request) -> str:
@@ -136,7 +198,7 @@ _storage_options: dict[str, str] = {}
 if _storage_uri != "memory://":
     _storage_options = {"socket_connect_timeout": "3"}
 
-limiter = Limiter(
+limiter = FailOpenLimiter(
     key_func=_keyfunc,
     default_limits=[],
     storage_uri=_storage_uri,
