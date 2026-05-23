@@ -5,14 +5,13 @@ from __future__ import annotations
 import io
 import logging
 import math
-from pathlib import Path
 from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as pdf_canvas
+
+from app.services.generators.pdf_fonts import get_pdf_font_name
 
 from app.services.calculators.layout_engine import generate_layout
 from app.services.generators.base import (
@@ -43,57 +42,9 @@ from app.services.generators.drawing_conventions import (
 
 logger = logging.getLogger("scaffold.generators.floor_plan_pdf")
 
-GENERATOR_DIR = Path(__file__).resolve().parent
-APP_DIR = GENERATOR_DIR.parents[1]
-THAI_FONT_NAME = "Sarabun"
-THAI_FONT_BOLD_NAME = "Sarabun-Bold"
-FALLBACK_FONT_NAME = "Helvetica"
-FALLBACK_FONT_BOLD_NAME = "Helvetica-Bold"
-THAI_FONT_CANDIDATES: tuple[Path, ...] = (
-    APP_DIR / "assets" / "fonts" / "Sarabun-Regular.ttf",
-    APP_DIR / "assets" / "fonts" / "THSarabunNew.ttf",
-    Path("/usr/share/fonts/truetype/sarabun/Sarabun-Regular.ttf"),
-    Path("/usr/share/fonts/truetype/thai/Sarabun-Regular.ttf"),
-)
-THAI_BOLD_FONT_CANDIDATES: tuple[Path, ...] = (
-    APP_DIR / "assets" / "fonts" / "Sarabun-Bold.ttf",
-    APP_DIR / "assets" / "fonts" / "THSarabunNew-Bold.ttf",
-    Path("/usr/share/fonts/truetype/sarabun/Sarabun-Bold.ttf"),
-    Path("/usr/share/fonts/truetype/thai/Sarabun-Bold.ttf"),
-)
-
-
-def _register_font_once(font_name: str, candidates: tuple[Path, ...]) -> str | None:
-    """Register Sarabun if a packaged/system TTF exists; otherwise return None.
-
-    v1.1 requires Thai-readable PDFs before GA. The current image does not yet
-    bundle Sarabun, so this function is a real product hook: once the font asset
-    is added to any candidate path, ReportLab will embed/use it automatically.
-    Until then, Helvetica remains the explicit fallback and the gap stays tracked
-    by `test_v1_1_sarabun_font_gap_is_tracked`.
-    """
-    if font_name in pdfmetrics.getRegisteredFontNames():
-        return font_name
-    for font_path in candidates:
-        if not font_path.exists():
-            continue
-        try:
-            pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
-            logger.info("registered_pdf_font", extra={"font": font_name, "path": str(font_path)})
-            return font_name
-        except Exception as exc:  # pragma: no cover - depends on external font file validity
-            logger.warning(
-                "failed_register_pdf_font",
-                extra={"font": font_name, "path": str(font_path), "error": str(exc)},
-            )
-    return None
-
-
 def _pdf_font_name(*, bold: bool = False) -> str:
     """Return Sarabun font when available, otherwise explicit Helvetica fallback."""
-    if bold:
-        return _register_font_once(THAI_FONT_BOLD_NAME, THAI_BOLD_FONT_CANDIDATES) or FALLBACK_FONT_BOLD_NAME
-    return _register_font_once(THAI_FONT_NAME, THAI_FONT_CANDIDATES) or FALLBACK_FONT_NAME
+    return get_pdf_font_name(bold=bold)
 
 # Room-type fill colours: muted architectural tones for white/light CAD sheets.
 # Derived from the original dark-theme palette, lightened for print readability.

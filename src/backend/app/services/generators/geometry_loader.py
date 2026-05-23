@@ -1,0 +1,632 @@
+"""Load geometry data from spec_json or fixture JSON into typed dataclasses.
+
+All geometry is stored in METERS. Conversion to MM happens at render time
+(multiply by 1000) so that downstream generators work with a single unit.
+
+Typical usage:
+    geo = load_geometry(input_data.spec_json)
+    for fp in geo.footings: ...
+
+Or for tests:
+    geo = load_geometry_from_fixture("path/to/fixture.json")
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.services.generators.drawing_conventions import safe_float
+
+logger = logging.getLogger("scaffold.generators.geometry_loader")
+
+# ── Typed geometry containers ────────────────────────────────────────────────
+
+
+@dataclass
+class FloorLevel:
+    """A single floor level with elevation and slab thickness."""
+
+    floor_number: int
+    name: str
+    z_top_mm: float = 0.0
+    z_bottom_mm: float = -150.0
+    slab_thickness_mm: float = 150.0
+
+
+@dataclass
+class WallSegment:
+    """A wall segment between two points."""
+
+    start_x_m: float
+    start_y_m: float
+    end_x_m: float
+    end_y_m: float
+    thickness_m: float = 0.15
+    height_m: float = 2.8
+    is_exterior: bool = False
+
+
+@dataclass
+class Opening:
+    """An opening (door/window) within a wall."""
+
+    width_m: float = 0.9
+    height_m: float = 2.1
+    sill_height_m: float = 0.0
+    position_along_wall_m: float = 0.0
+    opening_type: str = "door"
+
+
+@dataclass
+class StructuralGrid:
+    """A single structural grid axis line."""
+
+    axis_label: str
+    axis_direction: str  # "X" or "Y"
+    position_m: float = 0.0
+
+
+@dataclass
+class GridColumn:
+    """A structural column at a grid intersection."""
+
+    column_label: str
+    x_m: float
+    y_m: float
+    section_width_m: float = 0.2
+    section_depth_m: float = 0.2
+
+
+@dataclass
+class Footing:
+    """A foundation footing."""
+
+    footing_type_code: str
+    x_m: float
+    y_m: float
+    width_m: float = 1.2
+    length_m: float = 1.2
+    depth_m: float = 0.3
+    bearing_capacity_kpa: float = 150.0
+    soil_type: str = "stiff_clay"
+    foundation_depth_m: float = 1.5
+
+
+@dataclass
+class GradeBeam:
+    """A grade beam connecting two footings."""
+
+    start_x_m: float
+    start_y_m: float
+    end_x_m: float
+    end_y_m: float
+    width_m: float = 0.25
+    height_m: float = 0.3
+
+
+@dataclass
+class RoofPlane:
+    """A single roof plane with slope, boundary, and drainage."""
+
+    plane_label: str
+    slope_deg: float = 25.0
+    slope_direction_deg: float = 0.0
+    ridge_elevation_m: float = 0.0
+    eave_elevation_m: float = 0.0
+    overhang_m: float = 0.6
+    material: str = "metal_sheet"
+    boundary_vertices: list[tuple[float, float, float]] = field(default_factory=list)
+    downspout_positions: list[tuple[float, float]] = field(default_factory=list)
+    drainage_type: str = "gutter_downspout"
+
+
+@dataclass
+class SectionLine:
+    """A section cut line through the building."""
+
+    section_id: str
+    start_x_m: float
+    start_y_m: float
+    end_x_m: float
+    end_y_m: float
+    view_direction: str = "looking_east"
+
+
+@dataclass
+class SiteVertex:
+    """A single vertex of the site boundary."""
+
+    x_m: float
+    y_m: float
+    is_road_frontage: bool = False
+
+
+@dataclass
+class UtilityMeter:
+    """A utility connection point on site."""
+
+    x_m: float
+    y_m: float
+    meter_type: str = "cold_supply"
+
+
+@dataclass
+class RoadFrontage:
+    """A road frontage segment on the site boundary."""
+
+    start_vertex_index: int = 0
+    end_vertex_index: int = 1
+    road_name: str = "Public Road"
+    road_width_m: float = 8.0
+
+
+@dataclass
+class SetbackRules:
+    """Setback distances from the site boundary."""
+
+    front_m: float = 4.0
+    rear_m: float = 4.0
+    left_m: float = 4.0
+    right_m: float = 4.0
+
+
+@dataclass
+class RoomBoundary:
+    """A room boundary polygon vertex."""
+
+    x_m: float
+    y_m: float
+    vertex_order: int = 0
+
+
+@dataclass
+class GeometryData:
+    """Container for all geometry data extracted from a spec/fixture."""
+
+    floors: list[FloorLevel] = field(default_factory=list)
+    walls: list[WallSegment] = field(default_factory=list)
+    openings: list[Opening] = field(default_factory=list)
+    roof_planes: list[RoofPlane] = field(default_factory=list)
+    structural_grids: list[StructuralGrid] = field(default_factory=list)
+    columns: list[GridColumn] = field(default_factory=list)
+    footings: list[Footing] = field(default_factory=list)
+    grade_beams: list[GradeBeam] = field(default_factory=list)
+    section_lines: list[SectionLine] = field(default_factory=list)
+    site_boundary: list[SiteVertex] = field(default_factory=list)
+    utility_meters: list[UtilityMeter] = field(default_factory=list)
+    road_frontages: list[RoadFrontage] = field(default_factory=list)
+    setback_rules: SetbackRules = field(default_factory=SetbackRules)
+    room_boundary_vertices: list[RoomBoundary] = field(default_factory=list)
+    building_footprint_vertices: list[tuple[float, float]] = field(default_factory=list)
+
+
+# ── Loader functions ─────────────────────────────────────────────────────────
+
+
+def _safe_get(obj: dict[str, Any] | None, key: str, default: Any = None) -> Any:
+    """Safely get a key from an optional dict."""
+    if obj is None:
+        return default
+    return obj.get(key, default)
+
+
+def _parse_floors(data: dict[str, Any]) -> list[FloorLevel]:
+    """Parse floor levels from spec_json."""
+    raw = data.get("floors", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[FloorLevel] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_floors: skipping non-dict item: %s", type(item).__name__)
+            continue
+        props = item.get("properties", {})
+        floor = FloorLevel(
+            floor_number=int(safe_float(item.get("floor_number", 1), 1)),
+            name=str(item.get("name", f"Floor {item.get('floor_number', 1)}")),
+            z_top_mm=safe_float(props.get("z_top_mm", 0.0), 0.0),
+            z_bottom_mm=safe_float(props.get("z_bottom_mm", -150.0), -150.0),
+            slab_thickness_mm=safe_float(props.get("slab_thickness_mm", 150.0), 150.0),
+        )
+        result.append(floor)
+    return result
+
+
+def _parse_walls(data: dict[str, Any]) -> list[WallSegment]:
+    raw = data.get("wall_segments", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[WallSegment] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_walls: skipping non-dict item: %s", type(item).__name__)
+            continue
+        wall = WallSegment(
+            start_x_m=safe_float(item.get("start_x_m", 0.0), 0.0),
+            start_y_m=safe_float(item.get("start_y_m", 0.0), 0.0),
+            end_x_m=safe_float(item.get("end_x_m", 4.0), 4.0),
+            end_y_m=safe_float(item.get("end_y_m", 6.0), 6.0),
+            thickness_m=safe_float(item.get("thickness_m", 0.15), 0.15),
+            height_m=safe_float(item.get("height_m", 2.8), 2.8),
+            is_exterior=bool(item.get("is_exterior", False)),
+        )
+        result.append(wall)
+    return result
+
+
+def _parse_openings(data: dict[str, Any]) -> list[Opening]:
+    raw = data.get("openings", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[Opening] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_openings: skipping non-dict item: %s", type(item).__name__)
+            continue
+        result.append(Opening(
+            width_m=safe_float(item.get("width_m", 0.9), 0.9),
+            height_m=safe_float(item.get("height_m", 2.1), 2.1),
+            sill_height_m=safe_float(item.get("sill_height_m", 0.0), 0.0),
+            position_along_wall_m=safe_float(item.get("position_along_wall_m", 0.0), 0.0),
+            opening_type=str(item.get("opening_type", "door")),
+        ))
+    return result
+
+
+def _parse_roof_planes(data: dict[str, Any]) -> list[RoofPlane]:
+    raw = data.get("roof_planes", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[RoofPlane] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_roof_planes: skipping non-dict item: %s", type(item).__name__)
+            continue
+        props = item.get("properties", {})
+        downspouts_raw = props.get("downspout_positions", [])
+        downspout_positions: list[tuple[float, float]] = []
+        if isinstance(downspouts_raw, list):
+            for ds in downspouts_raw:
+                downspout_positions.append((
+                    safe_float(ds.get("x_m", 0.0), 0.0),
+                    safe_float(ds.get("y_m", 0.0), 0.0),
+                ))
+        plane = RoofPlane(
+            plane_label=str(item.get("plane_label", "R1")),
+            slope_deg=safe_float(item.get("slope_deg", 25.0), 25.0),
+            slope_direction_deg=safe_float(item.get("slope_direction_deg", 0.0), 0.0),
+            ridge_elevation_m=safe_float(item.get("ridge_elevation_m", 0.0), 0.0),
+            eave_elevation_m=safe_float(item.get("eave_elevation_m", 0.0), 0.0),
+            overhang_m=safe_float(item.get("overhang_m", 0.6), 0.6),
+            material=str(item.get("material", "metal_sheet")),
+            downspout_positions=downspout_positions,
+            drainage_type=str(props.get("drainage_type", "gutter_downspout")),
+        )
+        result.append(plane)
+    return result
+
+
+def _parse_roof_boundary_vertices(data: dict[str, Any], roof_plane_id: str) -> list[tuple[float, float, float]]:
+    """Extract boundary vertices for a specific roof plane."""
+    raw = data.get("roof_plane_boundary_vertices", [])
+    if not isinstance(raw, list):
+        return []
+    vertices = [
+        v for v in raw
+        if isinstance(v, dict) and str(v.get("roof_plane_id", "")) == roof_plane_id
+    ]
+    vertices.sort(key=lambda v: int(v.get("vertex_order", 0)))
+    return [
+        (
+            safe_float(v.get("x_m", 0.0), 0.0),
+            safe_float(v.get("y_m", 0.0), 0.0),
+            safe_float(v.get("z_m", 0.0), 0.0),
+        )
+        for v in vertices
+    ]
+
+
+def _assign_roof_boundaries(data: dict[str, Any], planes: list[RoofPlane]) -> None:
+    """Assign boundary vertices from dataset to each roof plane."""
+    raw_vertices = data.get("roof_plane_boundary_vertices", [])
+    if not isinstance(raw_vertices, list):
+        raw_vertices = []
+    raw_planes = data.get("roof_planes", [])
+    if not isinstance(raw_planes, list):
+        raw_planes = []
+
+    for i, raw_plane in enumerate(raw_planes):
+        if i >= len(planes):
+            break
+        plane_id = str(raw_plane.get("id", ""))
+        plane_vertices = [
+            v for v in raw_vertices
+            if isinstance(v, dict) and str(v.get("roof_plane_id", "")) == plane_id
+        ]
+        plane_vertices.sort(key=lambda v: int(v.get("vertex_order", 0)))
+        vertices_list: list[tuple[float, float, float]] = [
+            (safe_float(v.get("x_m", 0.0), 0.0),
+             safe_float(v.get("y_m", 0.0), 0.0),
+             safe_float(v.get("z_m", 0.0), 0.0))
+            for v in plane_vertices
+            if isinstance(v, dict)
+        ]
+        planes[i].boundary_vertices = vertices_list
+
+
+def _parse_structural_grids(data: dict[str, Any]) -> list[StructuralGrid]:
+    raw = data.get("structural_grids", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[StructuralGrid] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_structural_grids: skipping non-dict item: %s", type(item).__name__)
+            continue
+        result.append(StructuralGrid(
+            axis_label=str(item.get("axis_label", "1")),
+            axis_direction=str(item.get("axis_direction", "X")),
+            position_m=safe_float(item.get("position_m", 0.0), 0.0),
+        ))
+    return result
+
+
+def _parse_columns(data: dict[str, Any]) -> list[GridColumn]:
+    raw = data.get("columns", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[GridColumn] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_columns: skipping non-dict item: %s", type(item).__name__)
+            continue
+        result.append(GridColumn(
+            column_label=str(item.get("column_label", "C1")),
+            x_m=safe_float(item.get("x_m", 0.0), 0.0),
+            y_m=safe_float(item.get("y_m", 0.0), 0.0),
+            section_width_m=safe_float(item.get("section_width_m", 0.2), 0.2),
+            section_depth_m=safe_float(item.get("section_depth_m", 0.2), 0.2),
+        ))
+    return result
+
+
+def _parse_footings(data: dict[str, Any]) -> list[Footing]:
+    raw = data.get("footings", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[Footing] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_footings: skipping non-dict item: %s", type(item).__name__)
+            continue
+        props = item.get("properties", {})
+        result.append(Footing(
+            footing_type_code=str(item.get("footing_type_code", "F1")),
+            x_m=safe_float(item.get("x_m", 0.0), 0.0),
+            y_m=safe_float(item.get("y_m", 0.0), 0.0),
+            width_m=safe_float(item.get("width_m", 1.2), 1.2),
+            length_m=safe_float(item.get("length_m", 1.2), 1.2),
+            depth_m=safe_float(item.get("depth_m", 0.3), 0.3),
+            bearing_capacity_kpa=safe_float(item.get("bearing_capacity_kpa", 150.0), 150.0),
+            soil_type=str(props.get("soil_type", "stiff_clay")),
+            foundation_depth_m=safe_float(props.get("foundation_depth_m", 1.5), 1.5),
+        ))
+    return result
+
+
+def _parse_grade_beams(data: dict[str, Any]) -> list[GradeBeam]:
+    raw = data.get("grade_beams", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[GradeBeam] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_grade_beams: skipping non-dict item: %s", type(item).__name__)
+            continue
+        result.append(GradeBeam(
+            start_x_m=safe_float(item.get("start_x_m", 0.0), 0.0),
+            start_y_m=safe_float(item.get("start_y_m", 0.0), 0.0),
+            end_x_m=safe_float(item.get("end_x_m", 4.0), 4.0),
+            end_y_m=safe_float(item.get("end_y_m", 6.0), 6.0),
+            width_m=safe_float(item.get("width_m", 0.25), 0.25),
+            height_m=safe_float(item.get("height_m", 0.3), 0.3),
+        ))
+    return result
+
+
+def _parse_section_lines(data: dict[str, Any]) -> list[SectionLine]:
+    raw = data.get("section_lines", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[SectionLine] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_section_lines: skipping non-dict item: %s", type(item).__name__)
+            continue
+        start = item.get("start_point", {})
+        end = item.get("end_point", {})
+        result.append(SectionLine(
+            section_id=str(item.get("section_id", "A-A")),
+            start_x_m=safe_float(start.get("x_m", 0.0), 0.0) if isinstance(start, dict) else 0.0,
+            start_y_m=safe_float(start.get("y_m", 0.0), 0.0) if isinstance(start, dict) else 0.0,
+            end_x_m=safe_float(end.get("x_m", 10.0), 10.0) if isinstance(end, dict) else 10.0,
+            end_y_m=safe_float(end.get("y_m", 0.0), 0.0) if isinstance(end, dict) else 0.0,
+            view_direction=str(item.get("view_direction", "looking_east")),
+        ))
+    return result
+
+
+def _parse_site_boundary(data: dict[str, Any]) -> list[SiteVertex]:
+    raw = data.get("site_boundary_vertices", [])
+    if not isinstance(raw, list):
+        return []
+    result: list[SiteVertex] = []
+    sorted_raw = sorted(raw, key=lambda v: int(v.get("vertex_order", 0)) if isinstance(v, dict) else 0)
+    for item in sorted_raw:
+        if not isinstance(item, dict):
+            logger.warning("_parse_site_boundary: skipping non-dict item: %s", type(item).__name__)
+            continue
+        props = item.get("properties", {})
+        result.append(SiteVertex(
+            x_m=safe_float(item.get("x_m", 0.0), 0.0),
+            y_m=safe_float(item.get("y_m", 0.0), 0.0),
+            is_road_frontage=bool(props.get("is_road_frontage", False)) if isinstance(props, dict) else False,
+        ))
+    return result
+
+
+def _parse_utility_meters(data: dict[str, Any]) -> list[UtilityMeter]:
+    project = data.get("project", {})
+    props = project.get("properties", {}) if isinstance(project, dict) else {}
+    utilities = props.get("utility_connections", {})
+    if not isinstance(utilities, dict):
+        return []
+    result: list[UtilityMeter] = []
+    for meter_type, meter_data in utilities.items():
+        if isinstance(meter_data, dict):
+            result.append(UtilityMeter(
+                x_m=safe_float(meter_data.get("x_m", 0.0), 0.0),
+                y_m=safe_float(meter_data.get("y_m", 0.0), 0.0),
+                meter_type=str(meter_data.get("type", meter_type)),
+            ))
+    return result
+
+
+def _parse_road_frontages(data: dict[str, Any]) -> list[RoadFrontage]:
+    project = data.get("project", {})
+    props = project.get("properties", {}) if isinstance(project, dict) else {}
+    raw = props.get("road_frontage", [])
+    if not isinstance(raw, list):
+        return []
+    return [
+        RoadFrontage(
+            start_vertex_index=int(item.get("start_vertex_index", 0)),
+            end_vertex_index=int(item.get("end_vertex_index", 1)),
+            road_name=str(item.get("road_name", "Public Road")),
+            road_width_m=safe_float(item.get("road_width_m", 8.0), 8.0),
+        )
+        for item in raw
+        if isinstance(item, dict)
+    ]
+
+
+def _parse_setback_rules(data: dict[str, Any]) -> SetbackRules:
+    project = data.get("project", {})
+    props = project.get("properties", {}) if isinstance(project, dict) else {}
+    raw = props.get("setback_rules", {})
+    if not isinstance(raw, dict):
+        return SetbackRules()
+    return SetbackRules(
+        front_m=safe_float(raw.get("front_m", 4.0), 4.0),
+        rear_m=safe_float(raw.get("rear_m", 4.0), 4.0),
+        left_m=safe_float(raw.get("left_m", 4.0), 4.0),
+        right_m=safe_float(raw.get("right_m", 4.0), 4.0),
+    )
+
+
+def _parse_building_footprint(data: dict[str, Any]) -> list[tuple[float, float]]:
+    """Extract building footprint from walls (exterior) or room_boundary_vertices."""
+    ext_walls = [w for w in _parse_walls(data) if w.is_exterior]
+    if ext_walls:
+        # Use vertices from exterior walls
+        verts: list[tuple[float, float]] = []
+        seen: set[tuple[float, float]] = set()
+        for w in ext_walls:
+            start = (w.start_x_m, w.start_y_m)
+            end = (w.end_x_m, w.end_y_m)
+            if start not in seen:
+                verts.append(start)
+                seen.add(start)
+            if end not in seen:
+                verts.append(end)
+                seen.add(end)
+        return verts
+
+    # Fallback: use room_boundary_vertices
+    raw = data.get("room_boundary_vertices", [])
+    if isinstance(raw, list) and raw:
+        sorted_v = sorted(raw, key=lambda v: int(v.get("vertex_order", 0)) if isinstance(v, dict) else 0)
+        unique_verts: list[tuple[float, float]] = []
+        seen_v: set[tuple[float, float]] = set()
+        for v in sorted_v:
+            x = safe_float(v.get("x_m", 0.0), 0.0)
+            y = safe_float(v.get("y_m", 0.0), 0.0)
+            if (x, y) not in seen_v:
+                unique_verts.append((x, y))
+                seen_v.add((x, y))
+        return unique_verts
+
+    return []
+
+
+def _parse_room_boundary_vertices(data: dict[str, Any]) -> list[RoomBoundary]:
+    """Parse room boundary vertices for site plan building footprint."""
+    raw = data.get("room_boundary_vertices", [])
+    if not isinstance(raw, list):
+        return []
+    return [
+        RoomBoundary(
+            x_m=safe_float(item.get("x_m", 0.0), 0.0),
+            y_m=safe_float(item.get("y_m", 0.0), 0.0),
+            vertex_order=int(item.get("vertex_order", 0)),
+        )
+        for item in raw
+    ]
+
+
+def load_geometry(data: dict[str, Any] | None) -> GeometryData:
+    """Extract all geometry data from a spec_json dict (or any dict).
+
+    Args:
+        data: A dict that may contain keys like ``floors``, ``walls``,
+              ``roof_planes``, ``section_lines``, ``site_boundary_vertices``,
+              ``structural_grids``, ``columns``, ``footings``, etc.
+
+    Returns:
+        GeometryData with parsed values (or empty defaults).
+    """
+    if data is None or not isinstance(data, dict):
+        logger.warning("load_geometry received non-dict or None data — returning empty GeometryData")
+        return GeometryData()
+
+    planes = _parse_roof_planes(data)
+    _assign_roof_boundaries(data, planes)
+
+    return GeometryData(
+        floors=_parse_floors(data),
+        walls=_parse_walls(data),
+        openings=_parse_openings(data),
+        roof_planes=planes,
+        structural_grids=_parse_structural_grids(data),
+        columns=_parse_columns(data),
+        footings=_parse_footings(data),
+        grade_beams=_parse_grade_beams(data),
+        section_lines=_parse_section_lines(data),
+        site_boundary=_parse_site_boundary(data),
+        utility_meters=_parse_utility_meters(data),
+        road_frontages=_parse_road_frontages(data),
+        setback_rules=_parse_setback_rules(data),
+        room_boundary_vertices=_parse_room_boundary_vertices(data),
+        building_footprint_vertices=_parse_building_footprint(data),
+    )
+
+
+def load_geometry_from_fixture(fixture_path: str) -> GeometryData:
+    """Load geometry data from a JSON fixture file (for tests).
+
+    Args:
+        fixture_path: Absolute or relative path to a JSON fixture file.
+
+    Returns:
+        GeometryData with parsed values (or empty defaults on error).
+    """
+    try:
+        with open(fixture_path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("load_geometry_from_fixture: %s — returning empty GeometryData", exc)
+        return GeometryData()
+    return load_geometry(data)

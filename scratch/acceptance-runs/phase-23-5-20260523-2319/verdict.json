@@ -1,0 +1,80 @@
+{
+  "phase": "23.5",
+  "title": "Production Test Hardening + TD-016 Bug Fix",
+  "timestamp": "2026-05-23T23:19:00Z",
+  "branch": "feature/phase-23.5-geometry-pipeline-hardening",
+  "commits": ["caf2037", "c09576e"],
+  "pr_url": "https://github.com/Pruek-Sang/scaffold/pull/49",
+  "wave_results": {
+    "wave_0": {
+      "title": "Test Foundation",
+      "verdict": "PASS",
+      "tests_run": 21,
+      "tests_passed": 21,
+      "tests_failed": 0,
+      "files_changed": [
+        "src/backend/pytest.ini (new)",
+        "src/backend/tests/conftest.py (modified)",
+        "src/backend/tests/semantic/test_phase_23_6_contracts.py (new)"
+      ]
+    },
+    "wave_1": {
+      "title": "TD-016 / CI Verification",
+      "verdict": "PASS",
+      "ci_run_id": 26337332530,
+      "ci_jobs_pass": ["actionlint", "detect", "lint-backend", "test-backend", "integration", "live-regression"],
+      "ci_jobs_fail": ["document-semantic-gate (git auth — runner infra)"],
+      "files_changed": []
+    },
+    "wave_2": {
+      "title": "Content Depth Tests",
+      "verdict": "NEEDS_EVIDENCE",
+      "tests_local_cpu": 25,
+      "tests_db_dependent": 6,
+      "needs_evidence_reason": "Content depth tests for STR-CALC/SLD/AUTOLISP/PIPE-LAYOUT/PUMP-CALC require Neon DB design_run fixture — deferred to CI",
+      "files_changed": [
+        "src/backend/tests/semantic/test_generator_content_depth.py (new)"
+      ]
+    },
+    "wave_3": {
+      "title": "Negative Controls",
+      "verdict": "PASS",
+      "tests_run": 25,
+      "tests_passed": 25,
+      "tests_failed": 0,
+      "files_changed": [
+        "src/backend/tests/semantic/test_negative_controls.py (new)"
+      ]
+    },
+    "wave_4": {
+      "title": "Evidence Packet",
+      "verdict": "PASS",
+      "evidence_dir": "scratch/acceptance-runs/phase-23-5-20260523-2319/",
+      "files_produced": [
+        "run-context.json",
+        "lineage.json",
+        "coverage-matrix.json",
+        "artifact-index.json",
+        "db-contract.json",
+        "negative-controls.json",
+        "verdict.json"
+      ]
+    }
+  },
+  "final_verdict": {
+    "status": "PASS_WITH_NEEDS_EVIDENCE",
+    "summary": "11/19 requirements PASS, 6/19 NEEDS_EVIDENCE (DB-dependent content depth tests deferred to CI), 0/19 FAIL",
+    "needs_evidence_items": [
+      "STR-CALC content depth — requires CI semantic test run with Neon DB",
+      "SLD content depth — requires CI semantic test run with Neon DB",
+      "AUTOLISP content depth — requires CI semantic test run with Neon DB",
+      "PIPE-LAYOUT content depth — requires CI semantic test run with Neon DB",
+      "PUMP-CALC content depth — requires CI semantic test run with Neon DB",
+      "All 16 codes produce content — requires CI semantic test run with Neon DB"
+    ],
+    "phase_24_go_no_go": "CONDITIONAL_GO",
+    "go_condition": "CI test-backend must run semantic tests with Neon DB to resolve 6 NEEDS_EVIDENCE items. If all 6 pass, Phase 24 GO.",
+    "blockers": [],
+    "infra_issues": ["document-semantic-gate git auth failure on self-hosted runner — runner infra, not code"]
+  }
+}

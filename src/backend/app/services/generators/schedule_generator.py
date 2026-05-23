@@ -83,9 +83,17 @@ def _write_text_cell(
     alignment: Any | None = None,
     fill: Any | None = None,
 ) -> Cell:
-    """Write a text cell with guaranteed data_type='s' (shared string)."""
+    """Write a text cell with guaranteed data_type='s' (shared string).
+
+    TD-016 fix: openpyxl serialises '' (empty string) as a shared-string
+    entry, but on reload it reads back as value=None, data_type='inlineStr'.
+    To prevent this, we skip writing the value when it is '' and only
+    apply styling.  Empty cells default to data_type='n' which is safe.
+    """
     cell = ws.cell(row=row, column=col)
-    cell.value = str(value)
+    str_val = str(value)
+    if str_val:  # non-empty → safe shared string
+        cell.value = str_val
     if font is not None:
         cell.font = font
     if border is not None:

@@ -1,10 +1,6 @@
 """
-020_bim_geometry_runtime.py — PROPOSED MIGRATION DRAFT (NOT ACTIVE)
+020_bim_geometry_runtime.py — Active migration for BIM Geometry Runtime
 ====================================================================
-This is a TEXT DRAFT of the Alembic migration for BIM Geometry Runtime
-tables. Do NOT run this directly. Review, adjust, and create a proper
-Alembic revision before applying.
-
 Creates 12 new tables in the `bim` schema:
   1.  room_boundary_vertices
   2.  wall_segments

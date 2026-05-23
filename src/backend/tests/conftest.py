@@ -34,9 +34,13 @@ from typing import Any, AsyncIterator, Callable
 
 # Ensure src/ root is on sys.path so 'shared' package is importable
 # when running tests from src/backend/ (typical pytest CWD).
+# Also add repo root so `from src.ai.rag...` resolves the same way as CI
+# (PYTHONPATH=github.workspace) and as uvicorn in Docker.
 _SRC_ROOT = str(Path(__file__).resolve().parents[2])  # tests/ → backend/ → src/
-if _SRC_ROOT not in sys.path:
-    sys.path.insert(0, _SRC_ROOT)
+_REPO_ROOT = str(Path(__file__).resolve().parents[3])  # tests/ → backend/ → src/ → repo root
+for _p in (_REPO_ROOT, _SRC_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import pytest
 import pytest_asyncio
@@ -98,6 +102,18 @@ MIGRATIONS_ROOT = PROJECT_ROOT / "src" / "database" / "migrations"
 # ---------------------------------------------------------------------------
 # Database URL resolution
 # ---------------------------------------------------------------------------
+
+# Load .env from repo root if not already in environment.
+# When pytest runs from src/backend/, the root .env is not auto-loaded.
+_repo_root = str(Path(__file__).resolve().parents[3])
+_env_path = Path(_repo_root) / ".env"
+if _env_path.exists() and not os.environ.get("DATABASE_URL"):
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(_env_path, override=False)
+    except ImportError:
+        pass
+
 _RAW_DATABASE_URL: str = os.environ.get(
     "DATABASE_URL",
     "postgresql+asyncpg://postgres:postgres@localhost:5432/scaffold_ci",

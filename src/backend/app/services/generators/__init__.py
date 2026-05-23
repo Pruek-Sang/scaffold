@@ -27,6 +27,15 @@ from app.services.generators.audit_pack_generator import (
     AuditPackPDFGenerator,
     SimpleReviewPDFGenerator,
 )
+from app.services.generators.geometry_loader import (
+    GeometryData,
+    load_geometry,
+    load_geometry_from_fixture,
+)
+from app.services.generators.section_generator import SectionGenerator
+from app.services.generators.roof_plan_generator import RoofPlanGenerator
+from app.services.generators.foundation_plan_generator import FoundationPlanGenerator
+from app.services.generators.site_plan_generator import SitePlanGenerator
 
 __all__ = [
     "BaseGenerator",
@@ -50,4 +59,11 @@ __all__ = [
     "AuditPackInput",
     "AuditPackPDFGenerator",
     "SimpleReviewPDFGenerator",
+    "GeometryData",
+    "load_geometry",
+    "load_geometry_from_fixture",
+    "SectionGenerator",
+    "RoofPlanGenerator",
+    "FoundationPlanGenerator",
+    "SitePlanGenerator",
 ]

@@ -84,18 +84,8 @@ JUSTIFIED_GAPS: dict[str, dict[str, str]] = {
         "target_date": "2026-08-01",
         "reason": "Requires window schedule generator + window placement data in DB schema — M2 adds door/window blocks + openings",
     },
-    "A6": {
-        "owner": "M3",
-        "milestone": "Elevation + Section Generator (DoD §10.1)",
-        "target_date": "2026-09-15",
-        "reason": "Requires section-cut logic + wall topology — NEW in v1.1, explicitly listed in M3 (+2wk)",
-    },
-    "A7": {
-        "owner": "M3.5",
-        "milestone": "New Document Generators (DoD §10.1 M3.5)",
-        "target_date": "2026-09-30",
-        "reason": "Requires roof geometry data — NEW in v1.1, explicitly listed in M3.5",
-    },
+    # A6 — IMPLEMENTED (Phase 23.5/23.6): SectionGenerator generates real PDF
+    # A7 — IMPLEMENTED (Phase 23.5/23.6): RoofPlanGenerator generates real PDF
     # Electrical (E) gaps — unchanged from v1.0, need dedicated generators
     "E3": {
         "owner": "M3.5",
@@ -116,12 +106,7 @@ JUSTIFIED_GAPS: dict[str, dict[str, str]] = {
         "target_date": "2026-09-30",
         "reason": "Load combinations PDF — part of structural calculation output, planned for M3.5",
     },
-    "C4": {
-        "owner": "M3.5",
-        "milestone": "New Document Generators (DoD §10.1 M3.5)",
-        "target_date": "2026-09-30",
-        "reason": "Requires foundation/soil data — NEW in v1.1, explicitly listed in M3.5",
-    },
+    # C4 — IMPLEMENTED (Phase 23.5/23.6): FoundationPlanGenerator generates real PDF
     # Cross-Discipline (X) gaps
     "X2": {
         "owner": "M5",
@@ -129,12 +114,7 @@ JUSTIFIED_GAPS: dict[str, dict[str, str]] = {
         "target_date": "2026-11-01",
         "reason": "Validation report aggregates all 21 discipline outputs — planned M5 (all docs pass §4 criteria)",
     },
-    "X3": {
-        "owner": "M3.5",
-        "milestone": "New Document Generators (DoD §10.1 M3.5)",
-        "target_date": "2026-09-30",
-        "reason": "Requires site boundary/lot polygon data — NEW in v1.1, explicitly listed in M3.5",
-    },
+    # X3 — IMPLEMENTED (Phase 23.5/23.6): SitePlanGenerator generates real PDF
 }
 
 

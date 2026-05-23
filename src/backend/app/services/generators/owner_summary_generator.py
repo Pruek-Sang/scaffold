@@ -34,6 +34,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from app.services.generators.pdf_fonts import get_pdf_font_name
+
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -87,7 +89,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             if is_prelim:
                 canvas.saveState()
                 canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
-                canvas.setFont("Helvetica-Bold", 72)
+                canvas.setFont(get_pdf_font_name(bold=True), 72)
                 pw, ph = A4
                 canvas.translate(pw / 2, ph / 2)
                 canvas.rotate(45)
@@ -158,11 +160,11 @@ class OwnerSummaryGenerator(BaseGenerator):
         metrics_table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), GOLD),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
             ("FONTSIZE", (0, 0), (-1, 0), 10),
             ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
             ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+            ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name(bold=False)),
             ("FONTSIZE", (0, 1), (-1, -1), 9),
             ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
             ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
@@ -221,13 +223,14 @@ class OwnerSummaryGenerator(BaseGenerator):
             cost_table.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), GOLD),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
                 ("FONTSIZE", (0, 0), (-1, 0), 10),
                 ("BACKGROUND", (0, 1), (-1, -2), PANEL_BG2),
                 ("TEXTCOLOR", (0, 1), (-1, -2), TEXT_COLOR),
+                ("FONTNAME", (0, 1), (-1, -2), get_pdf_font_name(bold=False)),
                 ("BACKGROUND", (0, -1), (-1, -1), GOLD),
                 ("TEXTCOLOR", (0, -1), (-1, -1), colors.HexColor("#0A0D14")),
-                ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+                ("FONTNAME", (0, -1), (-1, -1), get_pdf_font_name(bold=True)),
                 ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
                 ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
@@ -320,27 +323,27 @@ class OwnerSummaryGenerator(BaseGenerator):
         """Build ReportLab paragraph styles matching dark theme."""
         return {
             "title": ParagraphStyle(
-                "Title", fontName="Helvetica-Bold", fontSize=28,
+                "Title", fontName=get_pdf_font_name(bold=True), fontSize=28,
                 textColor=GOLD, alignment=TA_CENTER, spaceAfter=4 * mm,
             ),
             "subtitle": ParagraphStyle(
-                "Subtitle", fontName="Helvetica", fontSize=14,
+                "Subtitle", fontName=get_pdf_font_name(bold=False), fontSize=14,
                 textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=10 * mm,
             ),
             "h1": ParagraphStyle(
-                "H1", fontName="Helvetica-Bold", fontSize=18,
+                "H1", fontName=get_pdf_font_name(bold=True), fontSize=18,
                 textColor=GOLD, spaceBefore=6 * mm, spaceAfter=3 * mm,
             ),
             "h2": ParagraphStyle(
-                "H2", fontName="Helvetica-Bold", fontSize=13,
+                "H2", fontName=get_pdf_font_name(bold=True), fontSize=13,
                 textColor=TEXT_COLOR, spaceBefore=4 * mm, spaceAfter=2 * mm,
             ),
             "body": ParagraphStyle(
-                "Body", fontName="Helvetica", fontSize=10,
+                "Body", fontName=get_pdf_font_name(bold=False), fontSize=10,
                 textColor=TEXT_COLOR, spaceAfter=2 * mm, leading=14,
             ),
             "small": ParagraphStyle(
-                "Small", fontName="Helvetica", fontSize=8,
+                "Small", fontName=get_pdf_font_name(bold=False), fontSize=8,
                 textColor=TEXT_SOFT, spaceAfter=1 * mm, leading=11,
             ),
         }

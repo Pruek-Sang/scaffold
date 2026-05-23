@@ -1,0 +1,21 @@
+{
+  "negative_controls_summary": {
+    "total": 25,
+    "passed": 25,
+    "failed": 0,
+    "categories": {
+      "corrupt_pdf": {"total": 4, "passed": 4},
+      "corrupt_xlsx": {"total": 3, "passed": 3},
+      "corrupt_dxf": {"total": 4, "passed": 4},
+      "corrupt_zip": {"total": 2, "passed": 2},
+      "xlsx_inline_str": {"total": 2, "passed": 2},
+      "dxf_units": {"total": 3, "passed": 3},
+      "lineage_completeness": {"total": 3, "passed": 3},
+      "manifest_structure": {"total": 2, "passed": 2},
+      "mojibake_detection": {"total": 2, "passed": 2}
+    },
+    "cpu_only": true,
+    "db_required": false,
+    "run_command": "py -3 -m pytest tests/semantic/test_negative_controls.py -q"
+  }
+}

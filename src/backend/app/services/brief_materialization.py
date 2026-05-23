@@ -26,13 +26,15 @@ References:
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.bim_core import Floor, Project, ProjectSpec, Room
+from app.models.bim_core import Floor, Project, ProjectSpec, Room, Assumption, MissingInput
+from app.models.geometry_runtime import RoomBoundaryVertex, WallSegment, Opening
 
 
 class MaterializationSummary(BaseModel):
@@ -47,6 +49,19 @@ class MaterializationSummary(BaseModel):
     floors_created: int = Field(default=0, ge=0)
     rooms_created: int = Field(default=0, ge=0)
     rooms_preserved: int = Field(default=0, ge=0)
+
+
+ROOM_TYPE_DIMENSIONS: dict[str, tuple[float, float]] = {
+    "living_room": (4.0, 5.0),
+    "kitchen": (3.0, 3.0),
+    "bedroom": (4.0, 4.0),
+    "bathroom": (2.0, 2.5),
+    "dining_room": (3.0, 4.0),
+    "utility": (2.0, 2.0),
+    "parking": (5.0, 6.0),
+    "hallway": (1.5, 4.0),
+    "family_room": (4.0, 4.0),
+}
 
 
 # ── Default room layouts per floor count ────────────────────────────────────
@@ -96,7 +111,7 @@ DEFAULT_ROOM_LAYOUTS: dict[int, list[dict[str, Any]]] = {
 }
 
 
-def _extract_scalar(spec_json: dict[str, Any], *path: str, default: int | float | str = 1) -> Any:
+def _extract_scalar(spec_json: dict[str, Any], *path: str, default: int | float | str | None = 1) -> Any:
     """Extract a scalar value from nested spec_json, handling provenanced leaf dicts.
 
     Accepts both canonical SpecCompiler format (leaf dict with ``value`` key)
@@ -193,6 +208,54 @@ def _split_rooms_by_floor(
     return per_floor
 
 
+def _coerce_int_field(
+    spec_json: dict[str, Any],
+    path: list[str],
+    default_val: int,
+) -> tuple[int, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Coerces a brief field to integer. Logs assumptions/missing inputs.
+    Raises ValueError("NEEDS_CLARIFICATION: ...") if invalid or ambiguous.
+    """
+    val = _extract_scalar(spec_json, *path, default=None)
+    field_name = ".".join(path)
+
+    assumptions = []
+    missing_inputs = []
+
+    if val is None:
+        assumptions.append({
+            "field_path": field_name,
+            "assumption_text": f"Assumed {path[-1]} is {default_val} because it was missing in the brief.",
+            "confidence": 0.5,
+            "source": "default"
+        })
+        missing_inputs.append({
+            "field_path": field_name,
+            "reason": f"Missing {path[-1]} in project spec. Using default of {default_val}.",
+            "severity": "warning"
+        })
+        return default_val, assumptions, missing_inputs
+
+    if isinstance(val, int):
+        return val, assumptions, missing_inputs
+    if isinstance(val, float):
+        return int(val), assumptions, missing_inputs
+
+    if isinstance(val, str):
+        val_clean = val.strip()
+        if val_clean.isdigit():
+            return int(val_clean), assumptions, missing_inputs
+
+        import re
+        m = re.match(r"^(\d+)\s*(floor|bedroom|bed|story|stories|storey|storeys)s?$", val_clean.lower())
+        if m:
+            return int(m.group(1)), assumptions, missing_inputs
+
+        raise ValueError(f"NEEDS_CLARIFICATION: Ambiguous or invalid value '{val}' for field '{field_name}'.")
+
+    raise ValueError(f"NEEDS_CLARIFICATION: Invalid type {type(val)} for field '{field_name}'.")
+
+
 async def materialize_brief_to_rooms(
     *,
     db: AsyncSession,
@@ -220,8 +283,43 @@ async def materialize_brief_to_rooms(
     spec_json: dict[str, Any] = project_spec.spec_json or {}
 
     # ── 1. Extract floor/bedroom count from spec_json ─────────────────────
-    floor_count: int = int(_extract_scalar(spec_json, "program", "floor_count", default=1))
-    bedroom_count: int = int(_extract_scalar(spec_json, "program", "bedroom_count", default=3))
+    floor_count, floor_assumptions, floor_missing = _coerce_int_field(spec_json, ["program", "floor_count"], default_val=1)
+    bedroom_count, bed_assumptions, bed_missing = _coerce_int_field(spec_json, ["program", "bedroom_count"], default_val=3)
+
+    # Persist assumptions and missing inputs if any
+    for item in (floor_assumptions + bed_assumptions):
+        stmt_exist = select(Assumption).where(
+            Assumption.project_spec_id == project_spec.id,
+            Assumption.field_path == item["field_path"]
+        )
+        res_exist = await db.execute(stmt_exist)
+        if res_exist.scalars().first() is None:
+            ass_obj = Assumption(
+                project_spec_id=project_spec.id,
+                field_path=item["field_path"],
+                assumption_text=item["assumption_text"],
+                confidence=item["confidence"],
+                source=item["source"],
+                status="unknown"
+            )
+            db.add(ass_obj)
+            
+    for item in (floor_missing + bed_missing):
+        mi_stmt_exist = select(MissingInput).where(
+            MissingInput.project_spec_id == project_spec.id,
+            MissingInput.field_path == item["field_path"]
+        )
+        res_exist = await db.execute(mi_stmt_exist)
+        if res_exist.scalars().first() is None:
+            mi_obj = MissingInput(
+                project_spec_id=project_spec.id,
+                field_path=item["field_path"],
+                reason=item["reason"],
+                severity=item["severity"]
+            )
+            db.add(mi_obj)
+            
+    await db.flush()
 
     # ── 2. Select layout template ─────────────────────────────────────────
     layout = _select_layout(floor_count, bedroom_count)
@@ -282,6 +380,7 @@ async def materialize_brief_to_rooms(
                 # (idempotent re-run safety)
                 continue
 
+            width, length = ROOM_TYPE_DIMENSIONS.get(room_def["room_type"], (4.0, 4.0))
             room = Room(
                 floor_id=floor.id,
                 project_id=project.id,
@@ -289,6 +388,9 @@ async def materialize_brief_to_rooms(
                 name=room_def["name"],
                 room_type=room_def["room_type"],
                 sort_order=room_def["sort_order"],
+                width_m=Decimal(str(width)),
+                length_m=Decimal(str(length)),
+                area_sqm=Decimal(str(width * length)),
                 status="preliminary",
                 source="ai",
                 source_spec_id=project_spec.id,
@@ -298,6 +400,108 @@ async def materialize_brief_to_rooms(
             await db.flush()
             rooms_created += 1
 
+            # Auto-generate RoomBoundaryVertex, WallSegment, and Opening
+            # Lay out rooms side-by-side on X-axis:
+            layout_idx = room_defs.index(room_def)
+            start_x = Decimal(str(layout_idx * 10.0))
+            end_x = start_x + Decimal(str(width))
+            start_y = Decimal("0.0")
+            end_y = Decimal(str(length))
+
+            # 1. 4 Vertices
+            vertices = [
+                (1, start_x, start_y),
+                (2, end_x, start_y),
+                (3, end_x, end_y),
+                (4, start_x, end_y),
+            ]
+            for order, vx, vy in vertices:
+                vertex_obj = RoomBoundaryVertex(
+                    room_id=room.id,
+                    project_id=project.id,
+                    floor_id=floor.id,
+                    vertex_order=order,
+                    x_m=vx,
+                    y_m=vy,
+                    is_arc_midpoint=False,
+                    source_spec_id=project_spec.id,
+                    design_run_id=source_mapping_run_id,
+                    status="preliminary",
+                    source="ai"
+                )
+                db.add(vertex_obj)
+
+            # 2. 4 Wall Segments
+            walls = [
+                (1, start_x, start_y, end_x, start_y, True),
+                (2, end_x, start_y, end_x, end_y, False),
+                (3, end_x, end_y, start_x, end_y, True),
+                (4, start_x, end_y, start_x, start_y, False),
+            ]
+            wall_ids = []
+            for order, sx, sy, ex, ey, ext in walls:
+                wall_obj = WallSegment(
+                    room_id=room.id,
+                    project_id=project.id,
+                    floor_id=floor.id,
+                    segment_order=order,
+                    start_x_m=sx,
+                    start_y_m=sy,
+                    end_x_m=ex,
+                    end_y_m=ey,
+                    thickness_m=Decimal("0.15"),
+                    height_m=Decimal("2.80"),
+                    is_exterior=ext,
+                    is_structural=False,
+                    source_spec_id=project_spec.id,
+                    design_run_id=source_mapping_run_id,
+                    status="preliminary",
+                    source="ai"
+                )
+                db.add(wall_obj)
+                await db.flush()
+                wall_ids.append(wall_obj.id)
+
+            # 3. 1 Door and 1 Window
+            door_obj = Opening(
+                wall_segment_id=wall_ids[0],
+                room_id=room.id,
+                project_id=project.id,
+                floor_id=floor.id,
+                opening_type="door",
+                opening_subtype="single_swing",
+                width_m=Decimal("0.900"),
+                height_m=Decimal("2.000"),
+                sill_height_m=Decimal("0.000"),
+                position_along_wall_m=Decimal("1.0000"),
+                properties={},
+                source_spec_id=project_spec.id,
+                design_run_id=source_mapping_run_id,
+                status="preliminary",
+                source="ai"
+            )
+            db.add(door_obj)
+
+            window_obj = Opening(
+                wall_segment_id=wall_ids[2],
+                room_id=room.id,
+                project_id=project.id,
+                floor_id=floor.id,
+                opening_type="window",
+                opening_subtype="sliding",
+                width_m=Decimal("1.200"),
+                height_m=Decimal("1.500"),
+                sill_height_m=Decimal("0.900"),
+                position_along_wall_m=Decimal("2.0000"),
+                properties={},
+                source_spec_id=project_spec.id,
+                design_run_id=source_mapping_run_id,
+                status="preliminary",
+                source="ai"
+            )
+            db.add(window_obj)
+
+    await db.flush()
     return MaterializationSummary(
         floors_created=floors_created,
         rooms_created=rooms_created,

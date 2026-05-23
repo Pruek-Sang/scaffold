@@ -184,6 +184,27 @@ class TestBriefMaterialization:
         assert "bedroom" in room_types
         assert "bathroom" in room_types
 
+        # Verify geometry elements
+        from app.models.geometry_runtime import RoomBoundaryVertex, WallSegment, Opening
+        
+        # Room boundaries
+        stmt_rbv = select(RoomBoundaryVertex).where(RoomBoundaryVertex.project_id == test_project.id)
+        res_rbv = await test_session.execute(stmt_rbv)
+        vertices = res_rbv.scalars().all()
+        assert len(vertices) == len(rooms) * 4 # 4 vertices per room
+
+        # Wall segments
+        stmt_ws = select(WallSegment).where(WallSegment.project_id == test_project.id)
+        res_ws = await test_session.execute(stmt_ws)
+        walls = res_ws.scalars().all()
+        assert len(walls) == len(rooms) * 4 # 4 wall segments per room
+
+        # Openings
+        stmt_op = select(Opening).where(Opening.project_id == test_project.id)
+        res_op = await test_session.execute(stmt_op)
+        openings = res_op.scalars().all()
+        assert len(openings) == len(rooms) * 2 # 1 door and 1 window per room
+
     async def test_idempotent(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
         """Re-running materialization should not create duplicates."""
         # First run
@@ -311,3 +332,97 @@ class TestBriefMaterialization:
         floors = result.scalars().all()
         assert len(floors) == 1
         assert floors[0].floor_number == 1
+
+    async def test_numeric_coercion_and_validation(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+    ) -> None:
+        """Should support numeric coercion and raise NEEDS_CLARIFICATION on invalid strings."""
+        from app.models.bim_core import Assumption, MissingInput
+
+        # Case 1: Coercible string "2 floors" / "3 bedrooms"
+        spec_coercible = ProjectSpec(
+            id=uuid.uuid4(),
+            project_id=test_project.id,
+            version=3,
+            status="draft",
+            lod_level=100,
+            spec_json={
+                "program": {
+                    "floor_count": {"value": "2 floors", "source": "user"},
+                    "bedroom_count": {"value": "3 bedrooms", "source": "user"},
+                }
+            },
+            source_type="brief_mode",
+            created_by=test_project.owner_id,
+            is_latest=True,
+        )
+        test_session.add(spec_coercible)
+        await test_session.flush()
+
+        summary = await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=spec_coercible,
+        )
+        assert summary.floors_created == 2
+
+        # Case 2: Ambiguous/invalid string raises ValueError with NEEDS_CLARIFICATION
+        spec_invalid = ProjectSpec(
+            id=uuid.uuid4(),
+            project_id=test_project.id,
+            version=4,
+            status="draft",
+            lod_level=100,
+            spec_json={
+                "program": {
+                    "floor_count": {"value": "สี่ชั้น", "source": "user"},
+                }
+            },
+            source_type="brief_mode",
+            created_by=test_project.owner_id,
+            is_latest=True,
+        )
+        test_session.add(spec_invalid)
+        await test_session.flush()
+
+        with pytest.raises(ValueError, match="NEEDS_CLARIFICATION"):
+            await materialize_brief_to_rooms(
+                db=test_session,
+                project=test_project,
+                project_spec=spec_invalid,
+            )
+
+        # Case 3: Missing fields uses defaults and records Assumption & MissingInput
+        spec_missing = ProjectSpec(
+            id=uuid.uuid4(),
+            project_id=test_project.id,
+            version=5,
+            status="draft",
+            lod_level=100,
+            spec_json={}, # missing program keys
+            source_type="brief_mode",
+            created_by=test_project.owner_id,
+            is_latest=True,
+        )
+        test_session.add(spec_missing)
+        await test_session.flush()
+
+        summary_missing = await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=spec_missing,
+        )
+        # Check assumptions/missing inputs database records.
+        stmt_ass = select(Assumption).where(Assumption.project_spec_id == spec_missing.id)
+        res_ass = await test_session.execute(stmt_ass)
+        assumptions = res_ass.scalars().all()
+        assert len(assumptions) == 2
+        assert any(a.field_path == "program.floor_count" for a in assumptions)
+        assert any(a.field_path == "program.bedroom_count" for a in assumptions)
+
+        stmt_mi = select(MissingInput).where(MissingInput.project_spec_id == spec_missing.id)
+        res_mi = await test_session.execute(stmt_mi)
+        missing_inputs = res_mi.scalars().all()
+        assert len(missing_inputs) == 2

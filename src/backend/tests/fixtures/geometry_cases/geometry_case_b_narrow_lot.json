@@ -1,0 +1,335 @@
+{
+  "_metadata": {
+    "description": "Case B: Narrow Urban Townhouse Lot (Narrow lot, constrained setbacks, party wall, mono-slope roof)",
+    "scenario": "Case B - Narrow Urban Townhouse Lot",
+    "version": "v1.1",
+    "date": "2026-05-24",
+    "notes": "Units in meters and degrees. Local coordinate system. Party wall with side setback of 0m.",
+    "units": {
+      "length": "meter",
+      "angle": "degree",
+      "coordinate_system": "local_project_origin"
+    },
+    "valid_for_construction": false
+  },
+  "project": {
+    "id": "aaaaaaaa-0001-0001-0001-00000000000b",
+    "code": "GEOM-CASE-B",
+    "name": "Case B: Narrow Urban Townhouse Lot",
+    "status": "draft",
+    "properties": {
+      "setback_rules": {
+        "front_m": 4.0,
+        "rear_m": 2.0,
+        "left_m": 0.0,
+        "right_m": 2.0
+      },
+      "road_frontage": [
+        {
+          "start_vertex_index": 0,
+          "end_vertex_index": 1,
+          "road_name": "Soi Charoenkrung (Front)",
+          "road_width_m": 6.0
+        }
+      ],
+      "utility_connections": {
+        "water_meter": {
+          "x_m": 4.5,
+          "y_m": -3.5,
+          "type": "cold_supply"
+        },
+        "electric_meter": {
+          "x_m": 4.8,
+          "y_m": -3.5,
+          "type": "overhead_electric"
+        },
+        "sewer_discharge": {
+          "x_m": 1.5,
+          "y_m": -4.0,
+          "type": "public_drain"
+        }
+      }
+    }
+  },
+  "floors": [
+    {
+      "id": "bbbbbbbb-0001-0001-0001-000000000b11",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "floor_number": 1,
+      "name": "Ground Floor",
+      "area_sqm": 54.0,
+      "status": "preliminary",
+      "properties": {
+        "z_top_mm": 0,
+        "z_bottom_mm": -120,
+        "slab_thickness_mm": 120
+      }
+    },
+    {
+      "id": "bbbbbbbb-0001-0001-0001-000000000b22",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "floor_number": 2,
+      "name": "Floor 2",
+      "area_sqm": 54.0,
+      "status": "preliminary",
+      "properties": {
+        "z_top_mm": 3000,
+        "z_bottom_mm": 2880,
+        "slab_thickness_mm": 120
+      }
+    }
+  ],
+  "rooms": [
+    {
+      "id": "cccccccc-0001-0001-0001-000000000b01",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000b11",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "room_code": "R101",
+      "name": "Townhouse Living Room",
+      "name_th": "ห้องโถงทาวน์เฮ้าส์",
+      "room_type": "living",
+      "area_sqm": 54.0,
+      "width_m": 3.0,
+      "length_m": 18.0,
+      "status": "preliminary",
+      "source": "ai"
+    }
+  ],
+  "room_boundary_vertices": [
+    {
+      "id": "dddddddd-0001-0001-0001-000000000b01",
+      "vertex_order": 0,
+      "x_m": 0.0,
+      "y_m": 0.0,
+      "room_id": "cccccccc-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000b11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.8
+    },
+    {
+      "id": "dddddddd-0001-0001-0001-000000000b02",
+      "vertex_order": 1,
+      "x_m": 3.0,
+      "y_m": 0.0,
+      "room_id": "cccccccc-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000b11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.8
+    },
+    {
+      "id": "dddddddd-0001-0001-0001-000000000b03",
+      "vertex_order": 2,
+      "x_m": 3.0,
+      "y_m": 18.0,
+      "room_id": "cccccccc-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000b11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.8
+    },
+    {
+      "id": "dddddddd-0001-0001-0001-000000000b04",
+      "vertex_order": 3,
+      "x_m": 0.0,
+      "y_m": 18.0,
+      "room_id": "cccccccc-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000b11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.8
+    }
+  ],
+  "wall_segments": [
+    {
+      "id": "eeeeeeee-0001-0001-0001-000000000b01",
+      "segment_order": 0,
+      "start_x_m": 0.0,
+      "start_y_m": 0.0,
+      "end_x_m": 3.0,
+      "end_y_m": 0.0,
+      "thickness_m": 0.15,
+      "height_m": 2.8,
+      "wall_type_code": "wall_brick_150",
+      "is_exterior": true,
+      "is_structural": true,
+      "adjacent_wall_segment_id": null,
+      "room_id": "cccccccc-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000b11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.8
+    },
+    {
+      "id": "eeeeeeee-0001-0001-0001-000000000b02",
+      "segment_order": 1,
+      "start_x_m": 0.0,
+      "start_y_m": 0.0,
+      "end_x_m": 0.0,
+      "end_y_m": 18.0,
+      "thickness_m": 0.2,
+      "height_m": 2.8,
+      "wall_type_code": "wall_party_concrete_200",
+      "is_exterior": false,
+      "is_structural": true,
+      "adjacent_wall_segment_id": null,
+      "room_id": "cccccccc-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000b11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.85
+    }
+  ],
+  "openings": [],
+  "electrical_device_placements": [],
+  "plumbing_fixture_placements": [],
+  "roof_planes": [
+    {
+      "id": "33333333-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000b22",
+      "roof_type_code": "roof_metal_sheet_mono",
+      "plane_label": "R1",
+      "slope_deg": 15.0,
+      "slope_direction_deg": 270.0,
+      "ridge_elevation_m": 6.8,
+      "eave_elevation_m": 5.8,
+      "overhang_m": 0.6,
+      "material": "metal_sheet",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.8,
+      "properties": {
+        "drainage_type": "gutter_downspout",
+        "downspout_positions": [
+          {
+            "x_m": -0.6,
+            "y_m": 18.6
+          }
+        ]
+      }
+    }
+  ],
+  "roof_plane_boundary_vertices": [
+    {
+      "id": "88888888-0001-0001-0001-0000000b0001",
+      "roof_plane_id": "33333333-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "vertex_order": 0,
+      "x_m": 0.0,
+      "y_m": -0.6,
+      "z_m": 5.8,
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.8
+    },
+    {
+      "id": "88888888-0001-0001-0001-0000000b0002",
+      "roof_plane_id": "33333333-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "vertex_order": 1,
+      "x_m": 3.6,
+      "y_m": -0.6,
+      "z_m": 6.8,
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.8
+    }
+  ],
+  "site_boundary_vertices": [
+    {
+      "id": "44444444-0001-0001-0001-000000000b01",
+      "vertex_order": 0,
+      "x_m": -1.0,
+      "y_m": -4.0,
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.85,
+      "properties": {
+        "is_road_frontage": true
+      }
+    },
+    {
+      "id": "44444444-0001-0001-0001-000000000b02",
+      "vertex_order": 1,
+      "x_m": 5.0,
+      "y_m": -4.0,
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.85,
+      "properties": {}
+    },
+    {
+      "id": "44444444-0001-0001-0001-000000000b03",
+      "vertex_order": 2,
+      "x_m": 5.0,
+      "y_m": 20.0,
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.85,
+      "properties": {}
+    },
+    {
+      "id": "44444444-0001-0001-0001-000000000b04",
+      "vertex_order": 3,
+      "x_m": -1.0,
+      "y_m": 20.0,
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.85,
+      "properties": {}
+    }
+  ],
+  "structural_grids": [],
+  "columns": [],
+  "footings": [
+    {
+      "id": "77777777-0001-0001-0001-000000000b01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000b",
+      "column_id": null,
+      "footing_type": "combined",
+      "footing_type_code": "FC1",
+      "x_m": 0.0,
+      "y_m": 0.0,
+      "depth_m": 0.4,
+      "width_m": 0.8,
+      "length_m": 1.6,
+      "bearing_capacity_kpa": 120.0,
+      "material": "reinforced_concrete",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.8,
+      "properties": {
+        "soil_type": "medium_clay",
+        "foundation_depth_m": 1.5,
+        "party_wall_strap": true
+      }
+    }
+  ],
+  "grade_beams": [],
+  "section_lines": [
+    {
+      "section_id": "A-A",
+      "start_point": {
+        "x_m": -2.0,
+        "y_m": 9.0
+      },
+      "end_point": {
+        "x_m": 6.0,
+        "y_m": 9.0
+      },
+      "view_direction": "looking_north"
+    }
+  ]
+}

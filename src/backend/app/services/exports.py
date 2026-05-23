@@ -50,6 +50,10 @@ from app.services.generators import (
     DXFGenerator,
     PipeLayoutGenerator,
     AutoLISPGenerator,
+    SectionGenerator,
+    RoofPlanGenerator,
+    FoundationPlanGenerator,
+    SitePlanGenerator,
 )
 from app.services.design_runs import get_calc_results_for_run
 
@@ -108,6 +112,11 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "FLR-PLAN-DXF": lambda: DXFGenerator(),
     "PIPE-LAYOUT": lambda: PipeLayoutGenerator(),
     "AUTOLISP": lambda: AutoLISPGenerator(),
+    # Construction document generators (Phase 7C)
+    "A6": lambda: SectionGenerator(),
+    "A7": lambda: RoofPlanGenerator(),
+    "C4": lambda: FoundationPlanGenerator(),
+    "X3": lambda: SitePlanGenerator(),
 }
 
 
