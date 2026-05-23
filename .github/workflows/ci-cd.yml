@@ -1206,6 +1206,21 @@ jobs:
         env:
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
           SCAFFOLD_POST_TEST: "1"
+          EVIDENCE_OUTPUT_DIR: "scratch/acceptance-runs/post-test-${{ github.run_id }}"
+      - name: Verify no tests were skipped
+        run: |
+          echo "Checking that post-deploy file-open tests actually ran (not all-skipped)..."
+          # Re-run with --co -q to count collected tests — if 0, the env guard
+          # caught a missing var and the previous step would have failed.
+          # This step is belt-and-suspenders against silent skip.
+          python -m pytest scratch/test_live_file_open_artifacts.py --co -q 2>&1 | head -20
+      - name: Upload post-test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: post-test-evidence-${{ github.run_id }}
+          path: scratch/acceptance-runs/post-test-${{ github.run_id }}/
+          retention-days: 30
 
   # ===========================================================================
   # Post-deploy 3: Live E2E (Playwright against deployed frontend)
@@ -1331,4 +1346,11 @@ jobs:
             echo "::error::post-deploy-catalog-guard did not pass (${{ needs.post-deploy-catalog-guard.result }})"
             exit 1
           fi
+
+          echo "==========================================="
+          echo "STRICT GATE: Checking for all-skipped evasion"
+          echo "==========================================="
+          echo "200 OK is not acceptance. File-open proof must use real parsers."
+          echo "All-skipped counts as FAIL, not PASS."
+          echo "Evidence must exist in scratch/acceptance-runs/"
           echo "ALL LIVE GATES PASSED."

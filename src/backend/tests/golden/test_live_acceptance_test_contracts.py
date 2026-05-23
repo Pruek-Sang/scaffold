@@ -297,3 +297,158 @@ def test_all_live_test_files_exist() -> None:
         "\nThese files are required by the live acceptance test suite. "
         "They must be present to run post-deploy checks."
     )
+
+
+# ---------------------------------------------------------------------------
+# Guard 7: Post-test file must import and use parser libraries
+# ---------------------------------------------------------------------------
+
+PARSER_IMPORTS_REQUIRED: list[str] = ["pypdf", "openpyxl"]
+
+def test_post_test_uses_parser_libraries() -> None:
+    """Post-test must import pypdf and openpyxl for real file parsing.
+
+    Magic-byte-only checks (b\"%PDF\", b\"PK\") are not sufficient.
+    The test must actually parse PDF with pypdf and XLSX with openpyxl.
+    """
+    fpt = REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    source = _read_file(fpt)
+
+    for lib in PARSER_IMPORTS_REQUIRED:
+        assert f"import {lib}" in source, (
+            f"test_live_file_open_artifacts.py does not import {lib}. "
+            f"Post-test must use real parser libraries, not magic-byte-only checks. "
+            f"Add `import {lib}` and use it to parse downloaded artifacts."
+        )
+
+
+# ---------------------------------------------------------------------------
+# Guard 8: No 404-as-success for required artifact downloads
+# ---------------------------------------------------------------------------
+
+def test_post_test_does_not_accept_404_as_success() -> None:
+    """Post-test must not accept HTTP 404 as a passing result for required artifacts.
+
+    Required artifacts (OWNER-SUMMARY, BOQ-ARCH, FLR-PLAN-DXF, ZIP packages)
+    must be generated and downloaded successfully. A 404 means the artifact
+    was not created, which is a failure, not a pass.
+    """
+    fpt = REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    source = _read_file(fpt)
+
+    # Find patterns like "in (200, 404)" or "== 404" in download-related functions
+    # These indicate accepting 404 as success for required resources.
+    forbidden_404_patterns: list[tuple[str, str]] = [
+        (
+            r"in\s*\(\s*200\s*,\s*404\s*\)",
+            "accepting 200 or 404 as equivalent success — "
+            "404 means artifact missing, must fail",
+        ),
+    ]
+    for pattern, reason in forbidden_404_patterns:
+        matches = re.findall(pattern, source)
+        if matches:
+            # Check context — is this in a download/export assertion?
+            for match in re.finditer(pattern, source):
+                ctx_start = max(0, match.start() - 100)
+                ctx_end = min(len(source), match.end() + 100)
+                context = source[ctx_start:ctx_end]
+                # Skip if in a comment
+                line_start = source.rfind("\n", 0, match.start()) + 1
+                line = source[line_start:match.end()].strip()
+                if line.startswith("#"):
+                    continue
+                pytest.fail(
+                    f"test_live_file_open_artifacts.py: forbidden 404-accept pattern. "
+                    f"Reason: {reason}. Context: ...{context}..."
+                )
+
+
+# ---------------------------------------------------------------------------
+# Guard 9: No module-level skipif that can skip every post-test
+# ---------------------------------------------------------------------------
+
+def test_post_test_no_module_level_skipif() -> None:
+    """Post-test must not use module-level pytestmark with skipif.
+
+    Module-level pytestmark = [...] with skipif can cause ALL tests to be
+    skipped, including TestEnvGuard. The env guard must always run and FAIL
+    (not skip) when env vars are missing.
+
+    Per-class skipif is acceptable.
+    """
+    fpt = REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    source = _read_file(fpt)
+
+    # Module-level pytestmark assignment (outside any class/function)
+    tree = ast.parse(source)
+    for node in ast.iter_child_nodes(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "pytestmark":
+                    # Check if any element in the list is a skipif call
+                    if isinstance(node.value, ast.List):
+                        for elt in node.value.elts:
+                            if isinstance(elt, ast.Call):
+                                if isinstance(elt.func, ast.Attribute) and elt.func.attr == "skipif":
+                                    pytest.fail(
+                                        "test_live_file_open_artifacts.py has module-level "
+                                        "pytestmark with skipif. This can cause ALL tests "
+                                        "(including TestEnvGuard) to be skipped silently. "
+                                        "Use per-class pytestmark instead."
+                                    )
+                            elif isinstance(elt, ast.Attribute) and elt.attr == "skipif":
+                                # pytest.mark.skipif used directly
+                                pytest.fail(
+                                    "test_live_file_open_artifacts.py has module-level "
+                                    "pytestmark with skipif marker. "
+                                    "Use per-class pytestmark instead."
+                                )
+
+
+# ---------------------------------------------------------------------------
+# Guard 10: Evidence directory structure must include required files
+# ---------------------------------------------------------------------------
+
+REQUIRED_EVIDENCE_FILES: list[str] = [
+    "artifact-index.json",
+    "coverage-matrix.json",
+    "db-contract.json",
+    "verdict.json",
+]
+
+EVIDENCE_DIR_PATTERN: list[str] = [
+    "artifact-index.json",
+    "coverage-matrix.json",
+    "verdict.json",
+]
+
+def test_post_test_generates_required_evidence_structure() -> None:
+    """Post-test must write artifact-index, coverage-matrix, db-contract, verdict.
+
+    The _write_evidence_summary() function must create all required JSON files.
+    """
+    fpt = REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    source = _read_file(fpt)
+
+    for required_file in REQUIRED_EVIDENCE_FILES:
+        assert required_file in source, (
+            f"test_live_file_open_artifacts.py does not generate {required_file}. "
+            f"The _write_evidence_summary() function must create this file "
+            f"in the evidence directory."
+        )
+
+
+# ---------------------------------------------------------------------------
+# Guard 11: post_test marker must be registered in pytest config
+# ---------------------------------------------------------------------------
+
+def test_post_test_marker_is_registered() -> None:
+    """The post_test marker must be registered in pytest.ini."""
+    pytest_ini = REPO_ROOT / "src" / "backend" / "pytest.ini"
+    assert pytest_ini.exists(), "src/backend/pytest.ini does not exist"
+    content = pytest_ini.read_text(encoding="utf-8")
+    assert "post_test" in content, (
+        "post_test marker is not registered in src/backend/pytest.ini. "
+        "Add 'post_test: ...' to the markers section."
+    )
