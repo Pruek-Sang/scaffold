@@ -134,8 +134,8 @@ async def seed_e2e_test_accounts(session: AsyncSession) -> dict[str, int]:
         ur_id = uuid.uuid5(NAMESPACE_E2E, f"{acct['key']}:role:{ROLE_NAME}")
         role_result = await session.execute(
             text("""
-                INSERT INTO admin.user_roles (id, user_id, role_id, granted_at, created_at, updated_at)
-                VALUES (:id, :user_id, :role_id, now(), now(), now())
+                INSERT INTO admin.user_roles (id, user_id, role_id, granted_at)
+                VALUES (:id, :user_id, :role_id, now())
                 ON CONFLICT (user_id, role_id) DO NOTHING
             """),
             {
