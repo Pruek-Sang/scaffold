@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import logging
 import math
-from pathlib import Path
 from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
