@@ -81,6 +81,7 @@ def _write_text_cell(
     font: Font | None = None,
     border: Any | None = None,
     alignment: Any | None = None,
+    fill: Any | None = None,
 ) -> Cell:
     """Write a text cell with guaranteed data_type='s' (shared string)."""
     cell = ws.cell(row=row, column=col)
@@ -91,6 +92,8 @@ def _write_text_cell(
         cell.border = border
     if alignment is not None:
         cell.alignment = alignment
+    if fill is not None:
+        cell.fill = fill
     return cell
 
 
@@ -142,20 +145,20 @@ class ScheduleGenerator(BaseGenerator):
             spec_version=input_data.spec_version,
         )
 
-        ws.cell(row=1, column=1, value="SCAFFOLD — Engineering Schedule").font = Font(
-            name="Sarabun", bold=True, size=14, color="F8D58A"
-        )
-        ws.cell(row=2, column=1, value=self.document_name()).font = Font(
-            name="Sarabun", size=11, color="94A3B8"
-        )
-        ws.cell(row=3, column=1, value=f"Project: {header['project_name']}").font = BODY_FONT
-        ws.cell(row=4, column=1, value=f"Audit: {header['audit_tag']}").font = BODY_FONT_MUTED
+        _write_text_cell(ws, 1, 1, "SCAFFOLD — Engineering Schedule",
+                         font=Font(name="Sarabun", bold=True, size=14, color="F8D58A"))
+        _write_text_cell(ws, 2, 1, self.document_name(),
+                         font=Font(name="Sarabun", size=11, color="94A3B8"))
+        _write_text_cell(ws, 3, 1, f"Project: {header['project_name']}", font=BODY_FONT)
+        _write_text_cell(ws, 4, 1, f"Audit: {header['audit_tag']}", font=BODY_FONT_MUTED)
 
         start_row = 6
         # PRELIMINARY stamp when LOD < 300
         if self.is_preliminary(input_data.spec_json):
-            prelim_cell = ws.cell(row=start_row, column=1, value="*** PRELIMINARY — ยังไม่ได้รับรองโดยวิศวกร ***")
-            prelim_cell.font = Font(name="Sarabun", bold=True, size=14, color="FF6B6B")
+            _write_text_cell(
+                ws, start_row, 1, "*** PRELIMINARY — ยังไม่ได้รับรองโดยวิศวกร ***",
+                font=Font(name="Sarabun", bold=True, size=14, color="FF6B6B"),
+            )
             ws.merge_cells(start_row=start_row, start_column=1, end_row=start_row, end_column=8)
             start_row += 1
         if self._type == "LOAD-SCHEDULE":
@@ -167,7 +170,7 @@ class ScheduleGenerator(BaseGenerator):
 
         # Disclaimer
         row = ws.max_row + 2
-        ws.cell(row=row, column=1, value=self.get_disclaimer()).font = BODY_FONT_MUTED
+        _write_text_cell(ws, row, 1, self.get_disclaimer(), font=BODY_FONT_MUTED)
 
         buf = io.BytesIO()
         wb.save(buf)
@@ -193,11 +196,12 @@ class ScheduleGenerator(BaseGenerator):
         ]
         row = start_row
         for col_idx, hdr in enumerate(headers, 1):
-            cell = ws.cell(row=row, column=col_idx, value=hdr)
-            cell.font = HEADER_FONT
-            cell.fill = HEADER_FILL
-            cell.alignment = Alignment(horizontal="center")
-            cell.border = THIN_BORDER
+            _write_text_cell(
+                ws, row, col_idx, hdr,
+                font=HEADER_FONT, fill=HEADER_FILL,
+                alignment=Alignment(horizontal="center"),
+                border=THIN_BORDER,
+            )
         row += 1
 
         elec_data = input_data.calc_results.get("electrical", {})
@@ -247,11 +251,12 @@ class ScheduleGenerator(BaseGenerator):
         headers = ["No.", "Room", "Fixture", "Quantity", "Unit", "WSFU", "DFU", "Remark"]
         row = start_row
         for col_idx, hdr in enumerate(headers, 1):
-            cell = ws.cell(row=row, column=col_idx, value=hdr)
-            cell.font = HEADER_FONT
-            cell.fill = HEADER_FILL
-            cell.alignment = Alignment(horizontal="center")
-            cell.border = THIN_BORDER
+            _write_text_cell(
+                ws, row, col_idx, hdr,
+                font=HEADER_FONT, fill=HEADER_FILL,
+                alignment=Alignment(horizontal="center"),
+                border=THIN_BORDER,
+            )
         row += 1
 
         sanitary_data = input_data.calc_results.get("sanitary", {})
@@ -305,11 +310,12 @@ class ScheduleGenerator(BaseGenerator):
         ]
         row = start_row
         for col_idx, hdr in enumerate(headers, 1):
-            cell = ws.cell(row=row, column=col_idx, value=hdr)
-            cell.font = HEADER_FONT
-            cell.fill = HEADER_FILL
-            cell.alignment = Alignment(horizontal="center")
-            cell.border = THIN_BORDER
+            _write_text_cell(
+                ws, row, col_idx, hdr,
+                font=HEADER_FONT, fill=HEADER_FILL,
+                alignment=Alignment(horizontal="center"),
+                border=THIN_BORDER,
+            )
         row += 1
 
         civil_data = input_data.calc_results.get("civil", {})
@@ -335,14 +341,14 @@ class ScheduleGenerator(BaseGenerator):
         for item in rebar_items:
             # Column mapping: 1=No.(n), 2=Element(s), 3=Size(n),
             # 4=Length(n), 5=Qty(n), 6=Weight(n), 7=Grade(s), 8=Remark(s)
-            _write_numeric_cell(ws, row, 1, item[0], "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 2, item[1], font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 3, item[2], "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 4, item[3], "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 5, item[4], "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 6, item[5], "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 7, item[6], font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 8, item[7], font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 1, int(item[0]), "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 2, str(item[1]), font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 3, int(item[2]), "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 4, float(item[3]), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 5, int(item[4]), "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 6, float(item[5]), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 7, str(item[6]), font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 8, str(item[7]), font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
         # Column widths

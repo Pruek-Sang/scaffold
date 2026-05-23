@@ -184,25 +184,24 @@ class BOQGenerator(BaseGenerator):
             spec_version=input_data.spec_version,
         )
 
-        ws.cell(row=1, column=1, value="SCAFFOLD — Bill of Quantities").font = Font(
-            name="Sarabun", bold=True, size=14, color="F8D58A"
-        )
-        ws.cell(row=2, column=1, value=self.document_name()).font = Font(
-            name="Sarabun", size=11, color="94A3B8"
-        )
-        ws.cell(row=3, column=1, value=f"Project: {header['project_name']}").font = BODY_FONT
-        ws.cell(row=4, column=1, value=f"Code: {header['project_code']}").font = BODY_FONT
-        ws.cell(row=5, column=1, value=f"Generated: {header['generated_at']}").font = BODY_FONT
-        ws.cell(row=6, column=1, value=f"Audit: {header['audit_tag']}").font = BODY_FONT_MUTED
+        _write_text_cell(ws, 1, 1, "SCAFFOLD — Bill of Quantities",
+                         font=Font(name="Sarabun", bold=True, size=14, color="F8D58A"))
+        _write_text_cell(ws, 2, 1, self.document_name(),
+                         font=Font(name="Sarabun", size=11, color="94A3B8"))
+        _write_text_cell(ws, 3, 1, f"Project: {header['project_name']}", font=BODY_FONT)
+        _write_text_cell(ws, 4, 1, f"Code: {header['project_code']}", font=BODY_FONT)
+        _write_text_cell(ws, 5, 1, f"Generated: {header['generated_at']}", font=BODY_FONT)
+        _write_text_cell(ws, 6, 1, f"Audit: {header['audit_tag']}", font=BODY_FONT_MUTED)
 
         # ── Sheet 2: Line items ──────────────────────────────────────────
         start_row = 8
         # PRELIMINARY stamp when LOD < 300 (shifts start_row down by 1)
         if self.is_preliminary(input_data.spec_json):
-            prelim_cell = ws.cell(row=start_row, column=1, value="*** PRELIMINARY — ยังไม่ได้รับรองโดยวิศวกร ***")
-            prelim_cell.font = Font(name="Sarabun", bold=True, size=14, color="FF6B6B")
-            prelim_cell.alignment = Alignment(horizontal="left")
-            # Merge across header columns for visibility
+            _write_text_cell(
+                ws, start_row, 1, "*** PRELIMINARY — ยังไม่ได้รับรองโดยวิศวกร ***",
+                font=Font(name="Sarabun", bold=True, size=14, color="FF6B6B"),
+                alignment=Alignment(horizontal="left"),
+            )
             ws.merge_cells(start_row=start_row, start_column=1, end_row=start_row, end_column=8)
             start_row += 1  # Shift headers down
 
@@ -219,11 +218,12 @@ class BOQGenerator(BaseGenerator):
             headers_list.append("Trace")
 
         for col_idx, hdr in enumerate(headers_list, 1):
-            cell = ws.cell(row=start_row, column=col_idx, value=hdr)
-            cell.font = HEADER_FONT
-            cell.fill = HEADER_FILL
-            cell.alignment = Alignment(horizontal="center")
-            cell.border = THIN_BORDER
+            _write_text_cell(
+                ws, start_row, col_idx, hdr,
+                font=HEADER_FONT, fill=HEADER_FILL,
+                alignment=Alignment(horizontal="center"),
+                border=THIN_BORDER,
+            )
 
         # Filter boq items for this BOQ type
         allowed_disciplines = self._type_info["disciplines"]
@@ -264,9 +264,8 @@ class BOQGenerator(BaseGenerator):
             # Section break
             if section != current_section:
                 current_section = section
-                section_cell = ws.cell(row=row, column=1, value=f"--- {section} ---")
-                section_cell.font = SECTION_FONT
-                section_cell.fill = SECTION_FILL
+                _write_text_cell(ws, row, 1, f"--- {section} ---",
+                                 font=SECTION_FONT, fill=SECTION_FILL)
                 for c in range(2, max_col + 1):
                     ws.cell(row=row, column=c).fill = SECTION_FILL
                 row += 1
@@ -285,7 +284,7 @@ class BOQGenerator(BaseGenerator):
                 # String columns: 2(Description), 3(Discipline), 4(Section), 9(Trace)
                 is_numeric_col = col_idx in (1, 5, 7, 8)
                 if is_numeric_col and isinstance(val, (int, float)):
-                    cell = _write_numeric_cell(
+                    _write_numeric_cell(
                         ws, row, col_idx, val,
                         number_format="#,##0.00" if col_idx >= 5 else "#,##0",
                         font=BODY_FONT,
@@ -295,7 +294,7 @@ class BOQGenerator(BaseGenerator):
                         ),
                     )
                 else:
-                    cell = _write_text_cell(
+                    _write_text_cell(
                         ws, row, col_idx, str(val) if val is not None else "",
                         font=BODY_FONT,
                         border=THIN_BORDER,
@@ -318,7 +317,7 @@ class BOQGenerator(BaseGenerator):
         footer_total_col = 9 if has_trace else 8
         footer_val_col = footer_total_col + 1 if has_trace else 8
         row += 1
-        ws.cell(row=row, column=1, value="").font = BODY_FONT
+        _write_text_cell(ws, row, 1, "", font=BODY_FONT)
         row += 1
         _write_text_cell(
             ws, row, footer_total_col, "Grand Total (THB)",
@@ -333,7 +332,7 @@ class BOQGenerator(BaseGenerator):
 
         # Disclaimer
         row += 2
-        ws.cell(row=row, column=1, value=self.get_disclaimer()).font = BODY_FONT_MUTED
+        _write_text_cell(ws, row, 1, self.get_disclaimer(), font=BODY_FONT_MUTED)
 
         # Column widths
         ws.column_dimensions["A"].width = 6
@@ -380,8 +379,7 @@ class BOQGenerator(BaseGenerator):
         solar_data.get("pv_kw", 0.0) if isinstance(solar_data, dict) else 0.0
 
         row += 1
-        ws.cell(row=row, column=1, value="--- Solar PV System ---").font = SECTION_FONT
-        ws.cell(row=row, column=1).fill = SOLAR_FILL
+        _write_text_cell(ws, row, 1, "--- Solar PV System ---", font=SECTION_FONT, fill=SOLAR_FILL)
         for c in range(2, max_col + 1):
             ws.cell(row=row, column=c).fill = SOLAR_FILL
         row += 1
@@ -419,8 +417,7 @@ class BOQGenerator(BaseGenerator):
         charger_kw = ev_data.get("charger_power_kw", 7.0)
 
         row += 1
-        ws.cell(row=row, column=1, value="--- EV Charger ---").font = SECTION_FONT
-        ws.cell(row=row, column=1).fill = EV_FILL
+        _write_text_cell(ws, row, 1, "--- EV Charger ---", font=SECTION_FONT, fill=EV_FILL)
         for c in range(2, max_col + 1):
             ws.cell(row=row, column=c).fill = EV_FILL
         row += 1
