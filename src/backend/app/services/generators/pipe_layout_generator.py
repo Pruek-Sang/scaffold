@@ -60,6 +60,23 @@ class PipeLayoutGenerator(BaseGenerator):
         c.drawCentredString(w / 2, h - 45,
                             f"Project: {input_data.project_name}")
 
+        # ── North Arrow (LOD 300 universal requirement) ──────────────────
+        self._draw_north_arrow(c, w - 50, h - 70, 20)
+
+        # ── Scale Bar (LOD 300 universal requirement) ────────────────────
+        self._draw_scale_bar(c, 30, 30)
+
+        # ── Audit tag in title area ──────────────────────────────────────
+        header = self.get_common_header(
+            project_name=input_data.project_name,
+            project_code=input_data.project_code,
+            design_run_id=input_data.design_run_id,
+            spec_version=input_data.spec_version,
+        )
+        c.setFillColorRGB(0.35, 0.38, 0.42)
+        c.setFont("Helvetica", 6)
+        c.drawString(w - 250, h - 55, f"Audit: {header['audit_tag']}")
+
         # Sanitary data
         sanitary_data = input_data.calc_results.get("sanitary", {})
 
@@ -167,3 +184,43 @@ class PipeLayoutGenerator(BaseGenerator):
             file_size_bytes=len(content),
             metadata={"fixture_count": fixture_count} if 'fixture_count' in dir() else {},
         )
+
+    @staticmethod
+    def _draw_north_arrow(
+        c: pdf_canvas.Canvas, cx: float, cy: float, size: float,
+    ) -> None:
+        """Draw a simple north arrow (triangle + N label)."""
+        # Triangle pointing up
+        c.saveState()
+        c.setStrokeColorRGB(0.93, 0.95, 0.97)
+        c.setFillColorRGB(0.93, 0.95, 0.97)
+        c.setLineWidth(1)
+        p = c.beginPath()
+        p.moveTo(cx, cy + size)          # top
+        p.lineTo(cx - size / 3, cy)      # bottom-left
+        p.lineTo(cx + size / 3, cy)      # bottom-right
+        p.close()
+        c.drawPath(p, fill=1, stroke=1)
+        # N label
+        c.setFont("Helvetica-Bold", 8)
+        c.drawCentredString(cx, cy + size + 4, "N")
+        c.restoreState()
+
+    @staticmethod
+    def _draw_scale_bar(
+        c: pdf_canvas.Canvas, x: float, y: float,
+    ) -> None:
+        """Draw a simple scale bar (5 segments representing 5m total)."""
+        c.saveState()
+        segment_w = 20.0  # px per segment
+        c.setStrokeColorRGB(0.93, 0.95, 0.97)
+        c.setLineWidth(1)
+        for i in range(5):
+            fill = 1 if i % 2 == 0 else 0
+            c.setFillColorRGB(0.93, 0.95, 0.97) if fill else c.setFillColorRGB(0.03, 0.04, 0.05)
+            c.rect(x + i * segment_w, y, segment_w, 6, fill=fill, stroke=1)
+        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.setFont("Helvetica", 6)
+        c.drawString(x, y - 8, "0")
+        c.drawString(x + 5 * segment_w, y - 8, "5m")
+        c.restoreState()

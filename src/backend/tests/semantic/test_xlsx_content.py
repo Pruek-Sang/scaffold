@@ -246,3 +246,205 @@ class TestBOQArchXLSX:
         assert "sem" in all_text_lower or "test" in all_text_lower, (
             "BOQ-ARCH does not contain project reference text"
         )
+
+
+class TestXLSXCellTypeIntegrity:
+    """TD-016 regression: ensure no inlineStr cells in XLSX output.
+
+    The read-excel-file (npm) library does not support t="inlineStr".
+    All numeric cells must be data_type='n' (number), not 's' or 'inlineStr'.
+    All text cells must be data_type='s' (shared string), not 'inlineStr'.
+    """
+
+    @pytest_asyncio.fixture
+    async def auth_headers(
+        self, test_engine: AsyncEngine, test_user: dict[str, Any]
+    ) -> dict[str, str]:
+        from app.auth.jwt import create_access_token
+
+        token = create_access_token(
+            user_id=str(test_user["id"]),
+            role_names=["Project Owner"],
+        )
+        return {"Authorization": f"Bearer {token}"}
+
+    async def test_boq_arch_numeric_cells_are_number_type(
+        self,
+        test_engine: AsyncEngine,
+        test_user: dict[str, Any],
+        design_run: dict[str, Any],
+        async_client: AsyncClient,
+        auth_headers: dict[str, str],
+    ) -> None:
+        """BOQ-ARCH quantity and price columns must have data_type='n'.
+
+        This is a regression test for TD-016: the read-excel-file npm
+        library fails on cells with t="inlineStr". Numeric cells must
+        be proper Excel number cells (data_type='n').
+        """
+        content = await _download_boq_export(
+            async_client=async_client,
+            design_run_id=str(design_run["design_run_id"]),
+            doc_code="BOQ-ARCH",
+            headers=auth_headers,
+        )
+        wb = _load_xlsx(content)
+        ws = wb.active
+
+        # Find the header row to locate numeric columns
+        header_row_idx = None
+        for row_idx in range(1, 15):
+            row_vals = [str(ws.cell(row=row_idx, column=c).value or "").lower()
+                        for c in range(1, 10)]
+            if "quantity" in " ".join(row_vals):
+                header_row_idx = row_idx
+                break
+
+        assert header_row_idx is not None, (
+            "Could not find header row with 'quantity' in BOQ-ARCH"
+        )
+
+        # Check data rows: columns 5(Quantity), 7(Unit Price), 8(Total) must be numeric
+        numeric_violations: list[str] = []
+        for row_idx in range(header_row_idx + 1, ws.max_row + 1):
+            cell_no = ws.cell(row=row_idx, column=1)
+            # Skip section headers (non-numeric No. column) and empty rows
+            if cell_no.value is None or cell_no.data_type not in ("n", "s"):
+                continue
+            # Skip if it's a text description (section header)
+            if cell_no.data_type == "s" and str(cell_no.value).startswith("---"):
+                continue
+
+            for col_idx in (5, 7, 8):  # Quantity, Unit Price, Total
+                cell = ws.cell(row=row_idx, column=col_idx)
+                if cell.value is not None and cell.data_type != "n":
+                    numeric_violations.append(
+                        f"Row {row_idx}, Col {col_idx}: "
+                        f"value={cell.value!r}, data_type={cell.data_type!r}"
+                    )
+
+        assert len(numeric_violations) == 0, (
+            "TD-016 regression: Found non-numeric cells in BOQ-ARCH "
+            "numeric columns:\n" + "\n".join(numeric_violations[:10])
+        )
+
+    async def test_boq_arch_no_inline_str_cells(
+        self,
+        test_engine: AsyncEngine,
+        test_user: dict[str, Any],
+        design_run: dict[str, Any],
+        async_client: AsyncClient,
+        auth_headers: dict[str, str],
+    ) -> None:
+        """No cell in BOQ-ARCH XLSX may have data_type='inlineStr'.
+
+        This is the primary TD-016 blocker test.
+        """
+        for doc_code in ["BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW"]:
+            content = await _download_boq_export(
+                async_client=async_client,
+                design_run_id=str(design_run["design_run_id"]),
+                doc_code=doc_code,
+                headers=auth_headers,
+            )
+            wb = _load_xlsx(content)
+            ws = wb.active
+
+            inline_str_cells: list[str] = []
+            for row in ws.iter_rows(min_row=1, max_row=ws.max_row):
+                for cell in row:
+                    if cell.data_type == "inlineStr":
+                        inline_str_cells.append(
+                            f"{doc_code}: cell {cell.coordinate} "
+                            f"value={cell.value!r}"
+                        )
+
+            assert len(inline_str_cells) == 0, (
+                f"TD-016 BLOCKER: Found inlineStr cells in {doc_code}:\n"
+                + "\n".join(inline_str_cells[:5])
+            )
+
+    async def test_schedule_xlsx_no_inline_str_cells(
+        self,
+        test_engine: AsyncEngine,
+        test_user: dict[str, Any],
+        design_run: dict[str, Any],
+        async_client: AsyncClient,
+        auth_headers: dict[str, str],
+    ) -> None:
+        """Schedule XLSX (load, fixture, rebar) must have no inlineStr cells."""
+        for doc_code in ["LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE"]:
+            content = await _download_boq_export(
+                async_client=async_client,
+                design_run_id=str(design_run["design_run_id"]),
+                doc_code=doc_code,
+                headers=auth_headers,
+            )
+            wb = _load_xlsx(content)
+            ws = wb.active
+
+            inline_str_cells: list[str] = []
+            for row in ws.iter_rows(min_row=1, max_row=ws.max_row):
+                for cell in row:
+                    if cell.data_type == "inlineStr":
+                        inline_str_cells.append(
+                            f"{doc_code}: cell {cell.coordinate} "
+                            f"value={cell.value!r}"
+                        )
+
+            assert len(inline_str_cells) == 0, (
+                f"TD-016 BLOCKER: Found inlineStr cells in {doc_code}:\n"
+                + "\n".join(inline_str_cells[:5])
+            )
+
+    async def test_boq_numeric_format_preserved(
+        self,
+        test_engine: AsyncEngine,
+        test_user: dict[str, Any],
+        design_run: dict[str, Any],
+        async_client: AsyncClient,
+        auth_headers: dict[str, str],
+    ) -> None:
+        """Numeric cells in BOQ must have a proper number_format set.
+
+        Verifies that price and quantity cells have formatting like
+        '#,##0.00' rather than 'General' or '@' (text).
+        """
+        content = await _download_boq_export(
+            async_client=async_client,
+            design_run_id=str(design_run["design_run_id"]),
+            doc_code="BOQ-ARCH",
+            headers=auth_headers,
+        )
+        wb = _load_xlsx(content)
+        ws = wb.active
+
+        # Find header row
+        header_row_idx = None
+        for row_idx in range(1, 15):
+            row_vals = [str(ws.cell(row=row_idx, column=c).value or "").lower()
+                        for c in range(1, 10)]
+            if "quantity" in " ".join(row_vals):
+                header_row_idx = row_idx
+                break
+
+        assert header_row_idx is not None
+
+        # Check price/quantity cells have non-text number_format
+        bad_format: list[str] = []
+        for row_idx in range(header_row_idx + 1, ws.max_row + 1):
+            cell_no = ws.cell(row=row_idx, column=1)
+            if cell_no.value is None or cell_no.data_type not in ("n",):
+                continue
+            for col_idx in (5, 7, 8):
+                cell = ws.cell(row=row_idx, column=col_idx)
+                if cell.data_type == "n" and cell.number_format in ("@", "General"):
+                    bad_format.append(
+                        f"Row {row_idx}, Col {col_idx}: "
+                        f"number_format={cell.number_format!r}"
+                    )
+
+        assert len(bad_format) == 0, (
+            "Numeric cells with text/generic format:\n"
+            + "\n".join(bad_format[:5])
+        )

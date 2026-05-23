@@ -18,6 +18,7 @@ import logging
 from typing import Any
 
 from openpyxl import Workbook
+from openpyxl.cell import Cell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.services.generators.base import (
@@ -41,6 +42,56 @@ THIN_BORDER = Border(
     top=Side(style="thin", color="2B313C"),
     bottom=Side(style="thin", color="2B313C"),
 )
+
+
+# ── XLSX cell-type safety helpers (TD-016) ────────────────────────────────
+
+
+def _write_numeric_cell(
+    ws: Any,
+    row: int,
+    col: int,
+    value: int | float,
+    number_format: str = "#,##0.00",
+    font: Font | None = None,
+    border: Any | None = None,
+    alignment: Any | None = None,
+) -> Cell:
+    """Write a numeric cell with guaranteed data_type='n' (TD-016 fix)."""
+    cell = ws.cell(row=row, column=col)
+    cell.value = value
+    cell.number_format = number_format
+    if font is not None:
+        cell.font = font
+    if border is not None:
+        cell.border = border
+    if alignment is not None:
+        cell.alignment = alignment
+    if cell.data_type != "n":
+        cell.value = float(value)
+        cell.number_format = number_format
+    return cell
+
+
+def _write_text_cell(
+    ws: Any,
+    row: int,
+    col: int,
+    value: str,
+    font: Font | None = None,
+    border: Any | None = None,
+    alignment: Any | None = None,
+) -> Cell:
+    """Write a text cell with guaranteed data_type='s' (shared string)."""
+    cell = ws.cell(row=row, column=col)
+    cell.value = str(value)
+    if font is not None:
+        cell.font = font
+    if border is not None:
+        cell.border = border
+    if alignment is not None:
+        cell.alignment = alignment
+    return cell
 
 
 class ScheduleGenerator(BaseGenerator):
@@ -153,33 +204,35 @@ class ScheduleGenerator(BaseGenerator):
         circuits = elec_data.get("circuits", []) if isinstance(elec_data, dict) else []
 
         for idx, circ in enumerate(circuits, 1):
-            vals = [
-                idx,
-                circ.get("name", ""),
-                circ.get("type", ""),
-                circ.get("power_w", 0),
-                circ.get("current_a", 0),
-                circ.get("wire_mm2", ""),
-                circ.get("mcb_a", 0),
-                circ.get("utilization_pct", 0),
-            ]
-            for col_idx, val in enumerate(vals, 1):
-                cell = ws.cell(row=row, column=col_idx, value=val)
-                cell.font = BODY_FONT
-                cell.border = THIN_BORDER
-                cell.alignment = Alignment(horizontal="right" if col_idx >= 4 else "left")
-                if col_idx == 4:
-                    cell.number_format = "#,##0"
+            # Column mapping: 1=Circuit(n), 2=Description(s), 3=Type(s),
+            # 4=Power(n), 5=Current(n), 6=Wire(s), 7=MCB(n), 8=Util(n)
+            _write_numeric_cell(ws, row, 1, idx, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 2, circ.get("name", ""), font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 3, circ.get("type", ""), font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 4, circ.get("power_w", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 5, circ.get("current_a", 0), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 6, str(circ.get("wire_mm2", "")), font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 7, circ.get("mcb_a", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 8, circ.get("utilization_pct", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
         # Main breaker row
         row += 1
         main_breaker = elec_data.get("main_breaker_a", 0) if isinstance(elec_data, dict) else 0
         main_current = elec_data.get("main_current_a", 0) if isinstance(elec_data, dict) else 0
-        main_vals = ["", "Main Breaker", "", "", main_current, "", main_breaker, ""]
-        for col_idx, val in enumerate(main_vals, 1):
-            cell = ws.cell(row=row, column=col_idx, value=val)
-            cell.font = TOTAL_FONT
+        main_vals_text = ["", "Main Breaker", "", ""]
+        main_vals_num = {5: main_current, 7: main_breaker}
+        for col_idx in range(1, 9):
+            if col_idx in main_vals_num:
+                _write_numeric_cell(
+                    ws, row, col_idx, main_vals_num[col_idx],
+                    "#,##0.00", font=TOTAL_FONT,
+                )
+            else:
+                _write_text_cell(
+                    ws, row, col_idx, main_vals_text[col_idx - 1] if col_idx <= 4 else "",
+                    font=TOTAL_FONT,
+                )
         row += 2
 
         # Column widths
@@ -230,20 +283,16 @@ class ScheduleGenerator(BaseGenerator):
                         })
 
         for idx, fx in enumerate(fixture_list, 1):
-            vals = [
-                idx,
-                fx.get("room", "-"),
-                fx.get("fixture", ""),
-                fx.get("quantity", 1),
-                "ea",
-                fx.get("wsfu", 0),
-                fx.get("dfu", 0),
-                "",
-            ]
-            for col_idx, val in enumerate(vals, 1):
-                cell = ws.cell(row=row, column=col_idx, value=val)
-                cell.font = BODY_FONT
-                cell.border = THIN_BORDER
+            # Column mapping: 1=No.(n), 2=Room(s), 3=Fixture(s),
+            # 4=Quantity(n), 5=Unit(s), 6=WSFU(n), 7=DFU(n), 8=Remark(s)
+            _write_numeric_cell(ws, row, 1, idx, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 2, fx.get("room", "-"), font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 3, fx.get("fixture", ""), font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 4, fx.get("quantity", 1), "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 5, "ea", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 6, fx.get("wsfu", 0), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 7, fx.get("dfu", 0), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 8, "", font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
     def _write_rebar_schedule(
@@ -284,10 +333,16 @@ class ScheduleGenerator(BaseGenerator):
         ]
 
         for item in rebar_items:
-            for col_idx, val in enumerate(item, 1):
-                cell = ws.cell(row=row, column=col_idx, value=val)
-                cell.font = BODY_FONT
-                cell.border = THIN_BORDER
+            # Column mapping: 1=No.(n), 2=Element(s), 3=Size(n),
+            # 4=Length(n), 5=Qty(n), 6=Weight(n), 7=Grade(s), 8=Remark(s)
+            _write_numeric_cell(ws, row, 1, item[0], "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 2, item[1], font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 3, item[2], "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 4, item[3], "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 5, item[4], "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 6, item[5], "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 7, item[6], font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 8, item[7], font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
         # Column widths

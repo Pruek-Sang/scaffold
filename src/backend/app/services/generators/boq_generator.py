@@ -26,6 +26,7 @@ import logging
 from typing import Any
 
 from openpyxl import Workbook
+from openpyxl.cell import Cell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.services.generators.base import (
@@ -53,6 +54,77 @@ THIN_BORDER = Border(
     top=Side(style="thin", color="2B313C"),
     bottom=Side(style="thin", color="2B313C"),
 )
+
+# ── XLSX cell-type safety helpers ────────────────────────────────────────────
+# TD-016: read-excel-file (npm) does not support t="inlineStr".
+# openpyxl writes shared strings by default, but we enforce numeric types
+# to guarantee no inlineStr cells appear in output.
+
+
+def _write_numeric_cell(
+    ws: Any,
+    row: int,
+    col: int,
+    value: int | float,
+    number_format: str = "#,##0.00",
+    font: Font | None = None,
+    border: Any | None = None,
+    alignment: Any | None = None,
+    fill: Any | None = None,
+) -> Cell:
+    """Write a numeric cell with guaranteed data_type='n'.
+
+    Prevents the TD-016 inlineStr bug by ensuring numeric values are
+    written as proper Excel number cells, not string cells.
+    """
+    cell = ws.cell(row=row, column=col)
+    cell.value = value
+    cell.number_format = number_format
+    # Font/border/alignment/fill applied AFTER value to avoid openpyxl
+    # internal coercion that might change data_type.
+    if font is not None:
+        cell.font = font
+    if border is not None:
+        cell.border = border
+    if alignment is not None:
+        cell.alignment = alignment
+    if fill is not None:
+        cell.fill = fill
+    # Post-condition: cell must be numeric type.
+    # In rare cases openpyxl may coerce; catch and force.
+    if cell.data_type != "n":
+        cell.value = float(value)
+        cell.number_format = number_format
+    return cell
+
+
+def _write_text_cell(
+    ws: Any,
+    row: int,
+    col: int,
+    value: str,
+    font: Font | None = None,
+    border: Any | None = None,
+    alignment: Any | None = None,
+    fill: Any | None = None,
+) -> Cell:
+    """Write a text cell with guaranteed data_type='s' (shared string).
+
+    Shared strings (t='s') are safe for read-excel-file.
+    We explicitly avoid inlineStr by ensuring value is str, not RichText.
+    """
+    cell = ws.cell(row=row, column=col)
+    cell.value = str(value)
+    if font is not None:
+        cell.font = font
+    if border is not None:
+        cell.border = border
+    if alignment is not None:
+        cell.alignment = alignment
+    if fill is not None:
+        cell.fill = fill
+    return cell
+
 
 # ── BOQ document type definitions ──────────────────────────────────────────
 BOQ_TYPES: dict[str, dict[str, Any]] = {
@@ -209,14 +281,28 @@ class BOQGenerator(BaseGenerator):
                 else:
                     values_list.append(str(trace_val))
             for col_idx, val in enumerate(values_list, 1):
-                cell = ws.cell(row=row, column=col_idx, value=val)
-                cell.font = BODY_FONT
-                cell.border = THIN_BORDER
-                cell.alignment = Alignment(horizontal="right" if col_idx >= 5 else "left")
-                if col_idx == 5:
-                    cell.number_format = "#,##0.00"
-                elif col_idx in (7, 8):
-                    cell.number_format = "#,##0.00"
+                # Numeric columns: 1(No.), 5(Quantity), 7(Unit Price), 8(Total)
+                # String columns: 2(Description), 3(Discipline), 4(Section), 9(Trace)
+                is_numeric_col = col_idx in (1, 5, 7, 8)
+                if is_numeric_col and isinstance(val, (int, float)):
+                    cell = _write_numeric_cell(
+                        ws, row, col_idx, val,
+                        number_format="#,##0.00" if col_idx >= 5 else "#,##0",
+                        font=BODY_FONT,
+                        border=THIN_BORDER,
+                        alignment=Alignment(
+                            horizontal="right" if col_idx >= 5 else "center"
+                        ),
+                    )
+                else:
+                    cell = _write_text_cell(
+                        ws, row, col_idx, str(val) if val is not None else "",
+                        font=BODY_FONT,
+                        border=THIN_BORDER,
+                        alignment=Alignment(
+                            horizontal="right" if col_idx >= 5 else "left"
+                        ),
+                    )
 
             grand_total += total_price
             section_subtotals[section] = section_subtotals.get(section, 0.0) + total_price
@@ -234,14 +320,16 @@ class BOQGenerator(BaseGenerator):
         row += 1
         ws.cell(row=row, column=1, value="").font = BODY_FONT
         row += 1
-        total_cell = ws.cell(row=row, column=footer_total_col, value="Grand Total (THB)")
-        total_cell.font = TOTAL_FONT
-        total_cell.fill = TOTAL_FILL
-        total_cell.alignment = Alignment(horizontal="right")
-        grand_cell = ws.cell(row=row, column=footer_val_col, value=round(grand_total, 2))
-        grand_cell.font = TOTAL_FONT
-        grand_cell.fill = TOTAL_FILL
-        grand_cell.number_format = "#,##0.00"
+        _write_text_cell(
+            ws, row, footer_total_col, "Grand Total (THB)",
+            font=TOTAL_FONT, fill=TOTAL_FILL,
+            alignment=Alignment(horizontal="right"),
+        )
+        _write_numeric_cell(
+            ws, row, footer_val_col, round(grand_total, 2),
+            number_format="#,##0.00",
+            font=TOTAL_FONT, fill=TOTAL_FILL,
+        )
 
         # Disclaimer
         row += 2
@@ -309,16 +397,14 @@ class BOQGenerator(BaseGenerator):
         for si in solar_items:
             si_num, si_desc, si_qty, si_unit, si_up, _ = si
             total = si_qty * si_up
-            ws.cell(row=row, column=1, value=si_num).font = BODY_FONT
-            ws.cell(row=row, column=2, value=si_desc).font = BODY_FONT
-            ws.cell(row=row, column=3, value="solar").font = BODY_FONT
-            ws.cell(row=row, column=4, value="pv_system").font = BODY_FONT
-            ws.cell(row=row, column=5, value=si_qty).font = BODY_FONT
-            ws.cell(row=row, column=6, value=si_unit).font = BODY_FONT
-            ws.cell(row=row, column=7, value=si_up).font = BODY_FONT
-            ws.cell(row=row, column=8, value=total).font = BODY_FONT
-            for c in range(1, max_col + 1):
-                ws.cell(row=row, column=c).border = THIN_BORDER
+            _write_numeric_cell(ws, row, 1, si_num, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 2, si_desc, font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 3, "solar", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 4, "pv_system", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 5, si_qty, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 6, si_unit, font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 7, si_up, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 8, total, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
         return row
@@ -347,16 +433,14 @@ class BOQGenerator(BaseGenerator):
         ]
 
         for ei in ev_items:
-            ws.cell(row=row, column=1, value=ei[0]).font = BODY_FONT
-            ws.cell(row=row, column=2, value=ei[1]).font = BODY_FONT
-            ws.cell(row=row, column=3, value="electrical").font = BODY_FONT
-            ws.cell(row=row, column=4, value="ev_charger").font = BODY_FONT
-            ws.cell(row=row, column=5, value=ei[2]).font = BODY_FONT
-            ws.cell(row=row, column=6, value=ei[3]).font = BODY_FONT
-            ws.cell(row=row, column=7, value=ei[4]).font = BODY_FONT
-            ws.cell(row=row, column=8, value=ei[5]).font = BODY_FONT
-            for c in range(1, max_col + 1):
-                ws.cell(row=row, column=c).border = THIN_BORDER
+            _write_numeric_cell(ws, row, 1, ei[0], "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 2, ei[1], font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 3, "electrical", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 4, "ev_charger", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 5, ei[2], "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 6, ei[3], font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 7, ei[4], "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 8, ei[5], "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
         return row
