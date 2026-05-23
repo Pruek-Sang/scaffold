@@ -1,0 +1,233 @@
+{
+  "_metadata": {
+    "description": "Case D: Soft Soil / Raised Floor (Bangkok clay soft soil, micro-piles, plinth floor raised at +1.2m)",
+    "scenario": "Case D - Soft Soil Raised Floor",
+    "version": "v1.1",
+    "date": "2026-05-24",
+    "notes": "Units in meters and degrees. Plinth floor level at +1.20 m. Foundation uses micro-piles on soft clay.",
+    "units": {
+      "length": "meter",
+      "angle": "degree",
+      "coordinate_system": "local_project_origin"
+    },
+    "valid_for_construction": false
+  },
+  "project": {
+    "id": "aaaaaaaa-0001-0001-0001-00000000000d",
+    "code": "GEOM-CASE-D",
+    "name": "Case D: Soft Soil / Raised Floor",
+    "status": "draft",
+    "properties": {
+      "setback_rules": {
+        "front_m": 4.0,
+        "rear_m": 2.0,
+        "left_m": 2.0,
+        "right_m": 2.0
+      },
+      "road_frontage": [
+        {
+          "start_vertex_index": 0,
+          "end_vertex_index": 1,
+          "road_name": "Bangkok Road (Front)",
+          "road_width_m": 8.0
+        }
+      ],
+      "utility_connections": {
+        "water_meter": {
+          "x_m": 10.5,
+          "y_m": -3.5,
+          "type": "cold_supply"
+        },
+        "electric_meter": {
+          "x_m": 10.8,
+          "y_m": -3.5,
+          "type": "overhead_electric"
+        },
+        "sewer_discharge": {
+          "x_m": 1.5,
+          "y_m": -4.0,
+          "type": "public_drain"
+        }
+      }
+    }
+  },
+  "floors": [
+    {
+      "id": "bbbbbbbb-0001-0001-0001-000000000d11",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "floor_number": 1,
+      "name": "Ground Floor",
+      "area_sqm": 64.0,
+      "status": "preliminary",
+      "properties": {
+        "z_top_mm": 1200,
+        "z_bottom_mm": 1050,
+        "slab_thickness_mm": 150,
+        "plinth_beam_height_mm": 400
+      }
+    }
+  ],
+  "rooms": [
+    {
+      "id": "cccccccc-0001-0001-0001-000000000d01",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000d11",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "room_code": "R101",
+      "name": "Raised Living Room",
+      "name_th": "ห้องโถงยกระดับ",
+      "room_type": "living",
+      "area_sqm": 64.0,
+      "width_m": 8.0,
+      "length_m": 8.0,
+      "status": "preliminary",
+      "source": "ai"
+    }
+  ],
+  "room_boundary_vertices": [
+    {
+      "id": "dddddddd-0001-0001-0001-000000000d01",
+      "vertex_order": 0,
+      "x_m": 0.0,
+      "y_m": 0.0,
+      "room_id": "cccccccc-0001-0001-0001-000000000d01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000d11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.9
+    },
+    {
+      "id": "dddddddd-0001-0001-0001-000000000d02",
+      "vertex_order": 1,
+      "x_m": 8.0,
+      "y_m": 0.0,
+      "room_id": "cccccccc-0001-0001-0001-000000000d01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000d11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.9
+    },
+    {
+      "id": "dddddddd-0001-0001-0001-000000000d03",
+      "vertex_order": 2,
+      "x_m": 8.0,
+      "y_m": 8.0,
+      "room_id": "cccccccc-0001-0001-0001-000000000d01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000d11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.9
+    },
+    {
+      "id": "dddddddd-0001-0001-0001-000000000d04",
+      "vertex_order": 3,
+      "x_m": 0.0,
+      "y_m": 8.0,
+      "room_id": "cccccccc-0001-0001-0001-000000000d01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "floor_id": "bbbbbbbb-0001-0001-0001-000000000d11",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.9
+    }
+  ],
+  "wall_segments": [],
+  "openings": [],
+  "electrical_device_placements": [],
+  "plumbing_fixture_placements": [],
+  "roof_planes": [],
+  "roof_plane_boundary_vertices": [],
+  "site_boundary_vertices": [
+    {
+      "id": "44444444-0001-0001-0001-000000000d01",
+      "vertex_order": 0,
+      "x_m": -3.0,
+      "y_m": -4.0,
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.9,
+      "properties": {
+        "is_road_frontage": true
+      }
+    },
+    {
+      "id": "44444444-0001-0001-0001-000000000d02",
+      "vertex_order": 1,
+      "x_m": 11.0,
+      "y_m": -4.0,
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.9,
+      "properties": {}
+    },
+    {
+      "id": "44444444-0001-0001-0001-000000000d03",
+      "vertex_order": 2,
+      "x_m": 11.0,
+      "y_m": 11.0,
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.9,
+      "properties": {}
+    },
+    {
+      "id": "44444444-0001-0001-0001-000000000d04",
+      "vertex_order": 3,
+      "x_m": -3.0,
+      "y_m": 11.0,
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.9,
+      "properties": {}
+    }
+  ],
+  "structural_grids": [],
+  "columns": [],
+  "footings": [
+    {
+      "id": "77777777-0001-0001-0001-000000000d01",
+      "project_id": "aaaaaaaa-0001-0001-0001-00000000000d",
+      "column_id": null,
+      "footing_type": "pile_cap",
+      "footing_type_code": "F1_PILE",
+      "x_m": 0.0,
+      "y_m": 0.0,
+      "depth_m": 0.5,
+      "width_m": 0.8,
+      "length_m": 0.8,
+      "bearing_capacity_kpa": 80.0,
+      "material": "reinforced_concrete",
+      "status": "preliminary",
+      "source": "ai",
+      "confidence": 0.9,
+      "properties": {
+        "soil_type": "Bangkok_soft_clay",
+        "foundation_depth_m": 1.8,
+        "pile_type": "spinned_concrete_pile",
+        "pile_length_m": 18.0,
+        "pile_capacity_tons": 15.0
+      }
+    }
+  ],
+  "grade_beams": [],
+  "section_lines": [
+    {
+      "section_id": "A-A",
+      "start_point": {
+        "x_m": 4.0,
+        "y_m": -1.0
+      },
+      "end_point": {
+        "x_m": 4.0,
+        "y_m": 9.0
+      },
+      "view_direction": "looking_east"
+    }
+  ]
+}

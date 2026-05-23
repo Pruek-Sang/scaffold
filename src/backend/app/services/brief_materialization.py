@@ -111,7 +111,7 @@ DEFAULT_ROOM_LAYOUTS: dict[int, list[dict[str, Any]]] = {
 }
 
 
-def _extract_scalar(spec_json: dict[str, Any], *path: str, default: int | float | str = 1) -> Any:
+def _extract_scalar(spec_json: dict[str, Any], *path: str, default: int | float | str | None = 1) -> Any:
     """Extract a scalar value from nested spec_json, handling provenanced leaf dicts.
 
     Accepts both canonical SpecCompiler format (leaf dict with ``value`` key)
@@ -305,11 +305,11 @@ async def materialize_brief_to_rooms(
             db.add(ass_obj)
             
     for item in (floor_missing + bed_missing):
-        stmt_exist = select(MissingInput).where(
+        mi_stmt_exist = select(MissingInput).where(
             MissingInput.project_spec_id == project_spec.id,
             MissingInput.field_path == item["field_path"]
         )
-        res_exist = await db.execute(stmt_exist)
+        res_exist = await db.execute(mi_stmt_exist)
         if res_exist.scalars().first() is None:
             mi_obj = MissingInput(
                 project_spec_id=project_spec.id,
