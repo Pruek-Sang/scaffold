@@ -339,6 +339,23 @@ Phase 7B เดิมใน ROADMAP: "Background Job Infrastructure (2 weeks)" �
 | **Risk if ignored** | Artifact generation regressions may be hidden by a non-blocking smoke gate. |
 | **Target fix** | Resolve the backend NLP gap causing `spec_generated=False`, then restore artifact smoke as a blocking confidence gate when appropriate. |
 
+### TD-016: XLSX Export `inlineStr` Cell Type Incompatible with `read-excel-file`
+
+| Field | Value |
+|-------|-------|
+| **Status** | 🔴 Open — post-deploy-live-e2e fails; blocked on document generator refactor |
+| **Source** | CD run `26331086781` post-deploy-live-e2e failure |
+| **Decision date** | 2026-05-23 |
+| **Affected areas** | XLSX export generators, frontend E2E live integration test, BOQ documents (BOQ-ARCH, BOQ-ELEC, BOQ-SAN, BOQ-CONC, BOQ-DW, schedules) |
+| **Root cause** | Backend XLSX generators (via `openpyxl` or equivalent) emit cells with `t="inlineStr"` (inline string) at row A36+ in certain BOQ sheets. The frontend's `read-excel-file` library (used in `live-integration.spec.ts` line 78) does not support the `inlineStr` cell type and throws: `Error: Unsupported "inline string" cell value structure: <c r="A36" s="3" t="inlineStr"></c>`. Retried 3 times, all fail. |
+| **Error trace** | `parseCellValue → parseCell → parseCells → parseSheet → readXlsx → readXlsxFileContents → readXlsxFileNode → expectXlsxParses → live-integration.spec.ts:440` |
+| **Risk if ignored** | High — frontend cannot parse any BOQ XLSX that contains inline strings; live E2E test permanently blocked; post-deploy-live-gate never passes. |
+| **Target fix options** | **Option A (backend fix):** Change XLSX generator to use shared strings (`t="s"`) instead of inline strings — set `ws.cell().value = "text"` (openpyxl default) and avoid `ws.cell().data_type = "s"` override. **Option B (frontend fix):** Upgrade `read-excel-file` to version that supports `inlineStr`, or switch to `xlsx` or `exceljs` parser. **Option C (both):** Fix backend + upgrade frontend for defense-in-depth. |
+| **Closes when** | `post-deploy-live-e2e` passes `expectXlsxParses` for all BOQ documents on deployed Cloud Run with real data. |
+| **Blocking commit** | `a31800453e9c6bf099156bcd88e86404edd2cf07` — seed sys.path fix commit where this was first observed as the only remaining CD failure. All 3 other post-deploy jobs (smoke, catalog-guard, live-file-open) already pass at this commit. |
+| **Related files** | `src/backend/app/services/generators/` (all BOQ generators), `src/frontend/e2e/live-integration.spec.ts` (line 78: `readXlsxFile`), `src/backend/app/services/calculators/boq.py` |
+| **Note** | This is a pre-existing product bug in the XLSX generation pipeline, NOT a regression from the SlowAPI FailOpenLimiter or async driver normalization fixes (commits `1992612` and `a318004`). It was hidden while register returned 500 because the E2E test never reached the XLSX download step. |
+
 ---
 
 ## Review Schedule
