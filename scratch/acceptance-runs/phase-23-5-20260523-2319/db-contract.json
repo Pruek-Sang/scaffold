@@ -1,0 +1,10 @@
+{
+  "db_contract": "Neon PostgreSQL (asyncpg)",
+  "connection_source": ".env DATABASE_URL (repo root)",
+  "fixtures_used": ["test_engine (session-scoped NullPool)", "seed_roles (session-scoped autouse)", "test_user", "test_project", "test_spec", "design_run"],
+  "migrations": "Alembic upgrade head (idempotent)",
+  "tables_touched": ["admin.users", "admin.roles", "admin.user_roles", "bim_core.projects", "bim_core.project_specs", "bim_core.rooms", "bim_core.design_runs", "bim_core.calc_results", "bim_core.boq_items", "bim.exports"],
+  "rollback_strategy": "test_session auto-rollback + fixture teardown CASCADE delete",
+  "local_test_command": "SCAFFOLD_SKIP_DB_SEED=1 py -3 -m pytest tests/foundation tests/semantic/test_v1_1_catalog_guard.py tests/semantic/test_negative_controls.py -q",
+  "ci_test_command": "pytest tests/ -x (with Neon DB from CI env vars)"
+}

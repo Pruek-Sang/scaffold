@@ -1,0 +1,78 @@
+{
+  "artifacts": [
+    {
+      "path": "src/backend/pytest.ini",
+      "type": "config",
+      "wave": 0,
+      "description": "8 pytest markers + --ignore addopts"
+    },
+    {
+      "path": "src/backend/tests/conftest.py",
+      "type": "fixture",
+      "wave": 0,
+      "description": ".env auto-load from repo root for Neon DB"
+    },
+    {
+      "path": "src/backend/tests/semantic/test_phase_23_6_contracts.py",
+      "type": "test",
+      "wave": 0,
+      "description": "9 future-contract tests excluded from CI"
+    },
+    {
+      "path": "src/backend/tests/semantic/test_generator_content_depth.py",
+      "type": "test",
+      "wave": 2,
+      "description": "Content depth tests for STR-CALC, SLD, AUTOLISP, PIPE-LAYOUT, PUMP-CALC + all-16-codes"
+    },
+    {
+      "path": "src/backend/tests/semantic/test_negative_controls.py",
+      "type": "test",
+      "wave": 3,
+      "description": "25 negative controls: corrupt file, inlineStr, DXF units, lineage, manifest, mojibake"
+    },
+    {
+      "path": ".planning/phases/23-5-production-test-hardening/23-5-PLAN-v5.md",
+      "type": "plan",
+      "wave": 0,
+      "description": "Phase 23.5 plan v5 — ChatGPT PASS after 6 patches"
+    },
+    {
+      "path": ".planning/phases/23-5-production-test-hardening/23-5-TRACK-A-RESEARCH.md",
+      "type": "research",
+      "wave": 0,
+      "description": "22 spec docs x 16 generators product crosscheck"
+    },
+    {
+      "path": ".planning/phases/23-5-production-test-hardening/23-5-TRACK-B-RESEARCH.md",
+      "type": "research",
+      "wave": 0,
+      "description": "~90 existing tests coverage analysis"
+    }
+  ],
+  "commits": [
+    {
+      "sha": "caf2037",
+      "message": "Wave 0 — pytest.ini markers, .env autoload, future-contract tests, plan v5 PASS"
+    },
+    {
+      "sha": "c09576e",
+      "message": "Wave 2+3 — content depth tests for 5 generators + 25 negative controls"
+    }
+  ],
+  "ci_runs": [
+    {
+      "run_id": 26337332530,
+      "head_sha": "caf2037",
+      "jobs": {
+        "actionlint": "PASS",
+        "detect": "PASS",
+        "lint-backend": "PASS",
+        "test-backend": "PASS",
+        "integration": "PASS",
+        "live-regression": "PASS",
+        "document-semantic-gate": "FAIL (git auth — runner infra, not code)",
+        "build-verify": "pending"
+      }
+    }
+  ]
+}

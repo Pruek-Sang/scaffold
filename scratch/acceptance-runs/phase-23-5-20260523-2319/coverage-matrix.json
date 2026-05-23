@@ -1,0 +1,238 @@
+{
+  "coverage_matrix": [
+    {
+      "wave": 0,
+      "requirement": "Pytest marker registration",
+      "source": "ROADMAP UAT line 655",
+      "test": "pytest --markers lists 8 markers",
+      "evidence": "8 markers registered in pytest.ini",
+      "verdict": "PASS",
+      "layer_trace": "Layer 10: test infrastructure"
+    },
+    {
+      "wave": 0,
+      "requirement": "Test registry lock (16 generators, 22 doc codes)",
+      "source": "ROADMAP UAT line 656",
+      "test": "test_v1_1_catalog_guard.py (5 tests)",
+      "evidence": "5 passed, 0 failed",
+      "verdict": "PASS",
+      "layer_trace": "Layer 7-8: generator registry"
+    },
+    {
+      "wave": 0,
+      "requirement": "Scenario fixtures A-F load deterministically",
+      "source": "ROADMAP UAT line 656",
+      "test": "test_fixture_loader.py (5 tests)",
+      "evidence": "5 passed, deterministic load",
+      "verdict": "PASS",
+      "layer_trace": "Layer 1: brief input"
+    },
+    {
+      "wave": 0,
+      "requirement": "Lineage helper emits project_id/spec_id/design_run_id/export_id",
+      "source": "ROADMAP UAT line 656",
+      "test": "test_lineage_helper.py (6 tests)",
+      "evidence": "6 passed, lineage complete chain verified",
+      "verdict": "PASS",
+      "layer_trace": "Layer 10: lineage tracking"
+    },
+    {
+      "wave": 0,
+      "requirement": "No unknown marker warnings",
+      "source": "ROADMAP UAT line 655",
+      "test": "pytest --markers output",
+      "evidence": "All 8 markers registered, no warnings",
+      "verdict": "PASS",
+      "layer_trace": "Layer 10: test infrastructure"
+    },
+    {
+      "wave": 0,
+      "requirement": "Future contracts excluded from CI",
+      "source": "PLAN-v5 Wave 0",
+      "test": "pytest.ini addopts --ignore",
+      "evidence": "test_phase_23_6_contracts.py excluded via --ignore",
+      "verdict": "PASS",
+      "layer_trace": "Layer 10: CI pipeline"
+    },
+    {
+      "wave": 1,
+      "requirement": "TD-016 XLSX inlineStr fix passes CI",
+      "source": "TD-016 bug report",
+      "test": "test-backend CI job (run 26337332530)",
+      "evidence": "test-backend PASS (1m43s), lint-backend PASS (51s)",
+      "verdict": "PASS",
+      "layer_trace": "Layer 7: generator output"
+    },
+    {
+      "wave": 1,
+      "requirement": "Integration tests pass",
+      "source": "ROADMAP UAT",
+      "test": "integration CI job",
+      "evidence": "PASS (1m29s)",
+      "verdict": "PASS",
+      "layer_trace": "Layer 8-9: export + download pipeline"
+    },
+    {
+      "wave": 1,
+      "requirement": "Live regression pass",
+      "source": "ROADMAP UAT",
+      "test": "live-regression CI job",
+      "evidence": "PASS (38s)",
+      "verdict": "PASS",
+      "layer_trace": "Layer 10: deployed endpoint"
+    },
+    {
+      "wave": 2,
+      "requirement": "Content depth: STR-CALC has load combinations",
+      "source": "LOD 300 spec C1",
+      "test": "test_generator_content_depth.py::TestStructuralCalcContent",
+      "evidence": "DB-dependent (requires design_run fixture)",
+      "verdict": "NEEDS_EVIDENCE",
+      "layer_trace": "Layer 5-7: calculator + generator",
+      "rationale": "Requires Neon DB design_run — deferred to CI/CD",
+      "owner": "Phase 23.5 Wave 4",
+      "unblock_condition": "CI test-backend runs full suite including semantic tests"
+    },
+    {
+      "wave": 2,
+      "requirement": "Content depth: SLD has electrical terms",
+      "source": "LOD 300 spec E1",
+      "test": "test_generator_content_depth.py::TestSLDContent",
+      "evidence": "DB-dependent",
+      "verdict": "NEEDS_EVIDENCE",
+      "layer_trace": "Layer 5-7",
+      "rationale": "Requires Neon DB design_run",
+      "owner": "Phase 23.5 Wave 4",
+      "unblock_condition": "CI test-backend runs full suite"
+    },
+    {
+      "wave": 2,
+      "requirement": "Content depth: AUTOLISP has canonical layers",
+      "source": "LOD 300 spec E5",
+      "test": "test_generator_content_depth.py::TestAutoLISPContent",
+      "evidence": "DB-dependent",
+      "verdict": "NEEDS_EVIDENCE",
+      "layer_trace": "Layer 7",
+      "rationale": "Requires Neon DB design_run",
+      "owner": "Phase 23.5 Wave 4",
+      "unblock_condition": "CI test-backend runs full suite"
+    },
+    {
+      "wave": 2,
+      "requirement": "Content depth: PIPE-LAYOUT has sanitary terms",
+      "source": "LOD 300 spec S1",
+      "test": "test_generator_content_depth.py::TestPipeLayoutContent",
+      "evidence": "DB-dependent",
+      "verdict": "NEEDS_EVIDENCE",
+      "layer_trace": "Layer 7",
+      "rationale": "Requires Neon DB design_run",
+      "owner": "Phase 23.5 Wave 4",
+      "unblock_condition": "CI test-backend runs full suite"
+    },
+    {
+      "wave": 2,
+      "requirement": "Content depth: PUMP-CALC has pipe sizing table",
+      "source": "LOD 300 spec S3",
+      "test": "test_generator_content_depth.py::TestPumpCalcContent",
+      "evidence": "DB-dependent",
+      "verdict": "NEEDS_EVIDENCE",
+      "layer_trace": "Layer 5-7",
+      "rationale": "Requires Neon DB design_run",
+      "owner": "Phase 23.5 Wave 4",
+      "unblock_condition": "CI test-backend runs full suite"
+    },
+    {
+      "wave": 2,
+      "requirement": "All 16 generator codes produce >100 byte output",
+      "source": "PLAN-v5 Wave 2",
+      "test": "test_generator_content_depth.py::TestAllGeneratorsProduceContent",
+      "evidence": "DB-dependent",
+      "verdict": "NEEDS_EVIDENCE",
+      "layer_trace": "Layer 7-8",
+      "rationale": "Requires Neon DB design_run",
+      "owner": "Phase 23.5 Wave 4",
+      "unblock_condition": "CI test-backend runs full suite"
+    },
+    {
+      "wave": 3,
+      "requirement": "Negative controls: corrupt PDF/XLSX/DXF/ZIP detected",
+      "source": "PLAN-v5 Wave 3",
+      "test": "test_negative_controls.py (25 tests)",
+      "evidence": "25 passed, 0 failed (CPU-only, no DB)",
+      "verdict": "PASS",
+      "layer_trace": "Layer 10: test infrastructure"
+    },
+    {
+      "wave": 3,
+      "requirement": "Lineage completeness enforced",
+      "source": "PLAN-v5 Wave 3",
+      "test": "test_negative_controls.py::TestLineageNegativeControl",
+      "evidence": "3 passed — missing IDs correctly rejected",
+      "verdict": "PASS",
+      "layer_trace": "Layer 10: lineage tracking"
+    },
+    {
+      "wave": 3,
+      "requirement": "DXF $INSUNITS validation",
+      "source": "PLAN-v5 Wave 3",
+      "test": "test_negative_controls.py::TestDXFUnitsControl",
+      "evidence": "3 passed — wrong units detected",
+      "verdict": "PASS",
+      "layer_trace": "Layer 7: DXF output"
+    },
+    {
+      "wave": 3,
+      "requirement": "Mojibake detection",
+      "source": "PLAN-v5 Wave 3",
+      "test": "test_negative_controls.py::TestMojibakeDetection",
+      "evidence": "2 passed — mojibake patterns detected, clean Thai not flagged",
+      "verdict": "PASS",
+      "layer_trace": "Layer 7: text output"
+    }
+  ],
+  "summary": {
+    "total_requirements": 19,
+    "PASS": 11,
+    "NEEDS_EVIDENCE": 6,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "needs_evidence_items": [
+    {
+      "id": "wave-2-str-calc",
+      "requirement": "STR-CALC content depth",
+      "reason": "DB-dependent test — requires design_run fixture + Neon DB",
+      "unblock": "CI test-backend must run semantic tests with DB"
+    },
+    {
+      "id": "wave-2-sld",
+      "requirement": "SLD content depth",
+      "reason": "DB-dependent",
+      "unblock": "CI test-backend must run semantic tests with DB"
+    },
+    {
+      "id": "wave-2-autolisp",
+      "requirement": "AUTOLISP content depth",
+      "reason": "DB-dependent",
+      "unblock": "CI test-backend must run semantic tests with DB"
+    },
+    {
+      "id": "wave-2-pipe-layout",
+      "requirement": "PIPE-LAYOUT content depth",
+      "reason": "DB-dependent",
+      "unblock": "CI test-backend must run semantic tests with DB"
+    },
+    {
+      "id": "wave-2-pump-calc",
+      "requirement": "PUMP-CALC content depth",
+      "reason": "DB-dependent",
+      "unblock": "CI test-backend must run semantic tests with DB"
+    },
+    {
+      "id": "wave-2-all-16-codes",
+      "requirement": "All 16 codes produce content",
+      "reason": "DB-dependent",
+      "unblock": "CI test-backend must run semantic tests with DB"
+    }
+  ]
+}
