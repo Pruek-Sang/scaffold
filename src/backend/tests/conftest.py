@@ -98,6 +98,18 @@ MIGRATIONS_ROOT = PROJECT_ROOT / "src" / "database" / "migrations"
 # ---------------------------------------------------------------------------
 # Database URL resolution
 # ---------------------------------------------------------------------------
+
+# Load .env from repo root if not already in environment.
+# When pytest runs from src/backend/, the root .env is not auto-loaded.
+_repo_root = str(Path(__file__).resolve().parents[3])
+_env_path = Path(_repo_root) / ".env"
+if _env_path.exists() and not os.environ.get("DATABASE_URL"):
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(_env_path, override=False)
+    except ImportError:
+        pass
+
 _RAW_DATABASE_URL: str = os.environ.get(
     "DATABASE_URL",
     "postgresql+asyncpg://postgres:postgres@localhost:5432/scaffold_ci",
