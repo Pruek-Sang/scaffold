@@ -1,5 +1,10 @@
 # Geometry Case Validation Notes
 
+> **⚠️ STATUS: Source-data prep only — @future**
+> These fixtures validate JSON structural integrity only.
+> PT-DOC-003~006 / A6/A7/C4/X3 remain @future until runtime DB source data
+> + generators consume DB source directly + semantic tests prove generated artifacts.
+
 This document describes the validation rules, checking criteria, and execution results for the 4 geometry source-data cases designed for Phase 23.6.
 
 ---

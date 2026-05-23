@@ -34,9 +34,13 @@ from typing import Any, AsyncIterator, Callable
 
 # Ensure src/ root is on sys.path so 'shared' package is importable
 # when running tests from src/backend/ (typical pytest CWD).
+# Also add repo root so `from src.ai.rag...` resolves the same way as CI
+# (PYTHONPATH=github.workspace) and as uvicorn in Docker.
 _SRC_ROOT = str(Path(__file__).resolve().parents[2])  # tests/ → backend/ → src/
-if _SRC_ROOT not in sys.path:
-    sys.path.insert(0, _SRC_ROOT)
+_REPO_ROOT = str(Path(__file__).resolve().parents[3])  # tests/ → backend/ → src/ → repo root
+for _p in (_REPO_ROOT, _SRC_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import pytest
 import pytest_asyncio

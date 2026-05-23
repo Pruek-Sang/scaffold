@@ -46,21 +46,30 @@ The table below maps the required fields for generators to the database tables i
 
 ## 🧪 Test Execution Split Plan
 
-### `@current` Tests (Ready for execution once loader is wired)
-1. **Fixture Parsing & Model Insertion:** Validates that all 4 JSON files can be deserialized and loaded into DB tables without validation errors.
-2. **X3 Setback Compliance Test:** Asserts that X3 Site Plan correctly verifies and flags when a building footprint violates setbacks (e.g., verifying party-wall B-setback vs canonical A-setback).
-3. **C4 Bearing Capacity Test:** Asserts that C4 Foundation Plan calculates isolated footing sizes correctly matching columns loads vs soil bearing capacity (Bangkok soft clay 8 t/m² vs normal soil 15 t/m²).
+### `@future` Tests (blocked until runtime pipeline is real)
+These tests are **not** @current. They require:
+- runtime DB has real source data/importer
+- `_build_generator_input` loads geometry from DB
+- generators consume DB source directly
+- semantic tests prove generated A6/A7/C4/X3 artifacts
 
-### `@future` Tests (Unblocked in future phases)
-1. **A6 Vertical Truss Cuts:** Verifies drawing of roof truss sections.
-   * *Unblock condition:* Requires a roof framing/truss layout generation model.
-2. **S1 Pipe Foundation Penetration:** Verifies that plumbing routes do not clash with foundation grade beams.
-   * *Unblock condition:* Requires 3D plumbing routing engine and structural beam model coordination.
+1. **Fixture Parsing & Model Insertion:** Validates that all 4 JSON files can be deserialized and loaded into DB tables without validation errors.
+2. **X3 Setback Compliance Test:** Asserts that X3 Site Plan correctly verifies and flags when a building footprint violates setbacks.
+3. **C4 Bearing Capacity Test:** Asserts that C4 Foundation Plan calculates isolated footing sizes correctly.
+4. **A6 Vertical Truss Cuts:** Verifies drawing of roof truss sections.
+5. **S1 Pipe Foundation Penetration:** Verifies that plumbing routes do not clash with foundation grade beams.
 
 ---
 
 ## 🏆 Verdict
 
-### **READY_FOR_PHASE_23_6_IMPLEMENTATION**
+### **SOURCE_DATA_PREP_ONLY — @future**
 
-All 4 geometry case JSON fixtures have been programmatically generated, verified as structurally valid via a custom validator, and the database schema gaps have been comprehensively mapped out.
+All 4 geometry case JSON fixtures have been programmatically generated and
+verified as structurally valid via a custom validator. Database schema gaps
+have been comprehensively mapped out.
+
+**PT-DOC-003~006 / A6/A7/C4/X3 remain @future** until:
+- runtime DB has real source data/importer
+- generators consume DB source directly
+- semantic tests prove generated artifacts with real evidence
