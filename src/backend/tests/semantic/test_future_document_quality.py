@@ -75,8 +75,15 @@ def test_dxf_door_and_window_blocks_carry_object_xdata() -> None:
     )
 
 
+@pytest.mark.current
 def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
-    """Thai-capable PDF output should embed Sarabun once the asset is present."""
+    """Unit test: font infrastructure returns Sarabun when asset present, Helvetica otherwise.
+    
+    NOTE: This is unit coverage for the font *infrastructure* (pdf_fonts.py) only.
+    It does NOT prove Thai text renders correctly in generated PDFs.
+    Thai PDF DoD remains @future until a real Sarabun/Noto Sans Thai font asset
+    is bundled and PDF parser/visual evidence proves Thai text renders.
+    """
     from app.services.generators.pdf_fonts import get_pdf_font_name
     from unittest import mock
     from pathlib import Path
