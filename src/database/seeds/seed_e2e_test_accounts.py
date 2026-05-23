@@ -18,15 +18,23 @@ Usage:
 """
 
 import os
+import sys
 import uuid
+from pathlib import Path
 
-from argon2 import PasswordHasher, Type as Argon2Type
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+# Ensure src/ root is on sys.path so 'shared' package is importable
+# when running as: python src/database/seeds/seed_e2e_test_accounts.py
+_SRC_ROOT = str(Path(__file__).resolve().parents[2])  # seeds/ → database/ → src/
+if _SRC_ROOT not in sys.path:
+    sys.path.insert(0, _SRC_ROOT)
 
-import structlog
+from argon2 import PasswordHasher, Type as Argon2Type  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine  # noqa: E402
 
-from shared.utils.db_url import normalize_database_url_for_asyncpg
+import structlog  # noqa: E402
+
+from shared.utils.db_url import normalize_database_url_for_asyncpg  # noqa: E402
 
 logger = structlog.get_logger()
 
