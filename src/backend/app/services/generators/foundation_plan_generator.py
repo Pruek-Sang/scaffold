@@ -1,0 +1,321 @@
+"""PDF Foundation Plan Generator (C4) — foundation layout with footings, grids, columns."""
+
+from __future__ import annotations
+
+import io
+import logging
+import math
+
+from reportlab.lib.pagesizes import A3, landscape
+from reportlab.lib.units import mm
+from reportlab.pdfgen import canvas as pdf_canvas
+
+from app.services.generators.base import (
+    BaseGenerator,
+    GeneratorInput,
+    GeneratorResult,
+)
+from app.services.generators.drawing_conventions import (
+    CONVENTION_VERSION,
+    DEFAULT_DRAWING_SCALE,
+    SHEET_MARGIN_MM,
+    TITLE_BLOCK_HEIGHT_MM,
+    TITLE_BLOCK_WIDTH_MM,
+    build_audit_tag,
+)
+from app.services.generators.geometry_loader import GeometryData, load_geometry
+from app.services.generators.pdf_fonts import get_pdf_font_name
+
+logger = logging.getLogger("scaffold.generators.foundation_plan_pdf")
+
+MM_PER_M = 1000.0
+
+
+def _font(bold: bool = False) -> str:
+    return get_pdf_font_name(bold=bold)
+
+
+class FoundationPlanGenerator(BaseGenerator):
+    """Generate an A3 landscape PDF showing foundation layout with grids and footings."""
+
+    def document_code(self) -> str:
+        return "C4"
+
+    def document_name(self) -> str:
+        return "Foundation Plan"
+
+    def file_format(self) -> str:
+        return "pdf"
+
+    async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
+        buf = io.BytesIO()
+        page_size = landscape(A3)
+        c = pdf_canvas.Canvas(buf, pagesize=page_size)
+
+        audit_tag = build_audit_tag(
+            input_data.project_code,
+            input_data.spec_version,
+            input_data.design_run_id,
+            input_data.export_id,
+        )
+        c.setTitle(f"Foundation Plan - {input_data.project_code}")
+        c.setAuthor("SCAFFOLD")
+        c.setCreator("SCAFFOLD")
+        c.setSubject(f"{CONVENTION_VERSION} {audit_tag}")
+        c.setKeywords(f"SCAFFOLD {CONVENTION_VERSION} {audit_tag}")
+
+        geo = load_geometry(input_data.spec_json)
+        is_prelim = self.is_preliminary(input_data.spec_json)
+
+        self._draw_foundation_sheet(
+            c=c,
+            page_size=page_size,
+            input_data=input_data,
+            audit_tag=audit_tag,
+            is_prelim=is_prelim,
+            geo=geo,
+        )
+
+        c.save()
+        buf.seek(0)
+        content = buf.getvalue()
+        return GeneratorResult(
+            document_code=self.document_code(),
+            document_name=self.document_name(),
+            file_format="pdf",
+            content=content,
+            file_size_bytes=len(content),
+            metadata={
+                "footing_count": len(geo.footings),
+                "grid_count": len(geo.structural_grids),
+                "audit_tag": audit_tag,
+                "convention_version": CONVENTION_VERSION,
+                "sheet_size": "A3",
+            },
+        )
+
+    def _draw_sheet_background(
+        self, c: pdf_canvas.Canvas, page_size: tuple[float, float]
+    ) -> None:
+        page_w, page_h = page_size
+        c.setFillColorRGB(1.0, 1.0, 1.0)
+        c.rect(0.0, 0.0, page_w, page_h, fill=1, stroke=0)
+        c.setStrokeColorRGB(0.7, 0.7, 0.7)
+        c.setLineWidth(0.5)
+        c.rect(
+            SHEET_MARGIN_MM * mm,
+            SHEET_MARGIN_MM * mm,
+            page_w - 2 * SHEET_MARGIN_MM * mm,
+            page_h - 2 * SHEET_MARGIN_MM * mm,
+            fill=0,
+            stroke=1,
+        )
+
+    def _draw_foundation_sheet(
+        self,
+        c: pdf_canvas.Canvas,
+        page_size: tuple[float, float],
+        input_data: GeneratorInput,
+        audit_tag: str,
+        is_prelim: bool,
+        geo: GeometryData,
+    ) -> None:
+        page_w, page_h = page_size
+        self._draw_sheet_background(c, page_size)
+
+        margin = SHEET_MARGIN_MM * mm
+        tb_w = TITLE_BLOCK_WIDTH_MM * mm
+        tb_h = TITLE_BLOCK_HEIGHT_MM * mm
+        draw_left = margin
+        draw_right = page_w - margin - tb_w - 10.0 * mm
+        draw_bottom = margin + tb_h + 15.0 * mm
+        draw_top = page_h - margin - 20.0 * mm
+        draw_w = draw_right - draw_left
+        draw_h = draw_top - draw_bottom
+
+        scale = DEFAULT_DRAWING_SCALE
+
+        # Determine bounding box from footings and columns
+        all_x: list[float] = [0.0]
+        all_y: list[float] = [0.0]
+        for f in geo.footings:
+            all_x.append(f.x_m)
+            all_x.append(f.x_m + f.width_m)
+            all_y.append(f.y_m)
+            all_y.append(f.y_m + f.length_m)
+        for col in geo.columns:
+            all_x.append(col.x_m)
+            all_y.append(col.y_m)
+        min_x = min(all_x) - 1.0
+        max_x = max(all_x) + 1.0
+        min_y = min(all_y) - 1.0
+        max_y = max(all_y) + 1.0
+        total_w_m = max(max_x - min_x, 1.0)
+        total_h_m = max(max_y - min_y, 1.0)
+
+        paper_w_mm = total_w_m * MM_PER_M / scale
+        paper_h_mm = total_h_m * MM_PER_M / scale
+        origin_x = draw_left + max(0.0, (draw_w - paper_w_mm * mm) / 2.0)
+        origin_y = draw_bottom + max(0.0, (draw_h - paper_h_mm * mm) / 2.0)
+
+        def _to_pdf(x_m: float, y_m: float) -> tuple[float, float]:
+            px = origin_x + ((x_m - min_x) / total_w_m) * paper_w_mm * mm
+            py = origin_y + ((y_m - min_y) / total_h_m) * paper_h_mm * mm
+            return px, py
+
+        # ── Draw structural grid lines ────────────────────────────────────
+        for grid in geo.structural_grids:
+            if grid.axis_direction.upper() == "X":
+                # Vertical line at position_m
+                gx, _ = _to_pdf(grid.position_m, min_y)
+                _, gy1 = _to_pdf(grid.position_m, min_y)
+                _, gy2 = _to_pdf(grid.position_m, max_y)
+                c.saveState()
+                c.setStrokeColorRGB(0.3, 0.6, 0.3)
+                c.setLineWidth(0.3)
+                c.setDash(3.0 * mm, 2.0 * mm)
+                c.line(gx, gy1, gx, gy2)
+                c.restoreState()
+                # Grid label bubble
+                c.setStrokeColorRGB(0.3, 0.6, 0.3)
+                c.setFillColorRGB(1.0, 1.0, 1.0)
+                c.setLineWidth(0.4)
+                c.circle(gx, gy2 + 5.0 * mm, 4.0 * mm, fill=1, stroke=1)
+                c.setFont(_font(bold=True), 7)
+                c.setFillColorRGB(0.05, 0.05, 0.05)
+                c.drawCentredString(gx, gy2 + 3.0 * mm, grid.axis_label)
+            elif grid.axis_direction.upper() == "Y":
+                # Horizontal line at position_m
+                gx1, gy = _to_pdf(min_x, grid.position_m)
+                gx2, _ = _to_pdf(max_x, grid.position_m)
+                c.saveState()
+                c.setStrokeColorRGB(0.3, 0.6, 0.3)
+                c.setLineWidth(0.3)
+                c.setDash(3.0 * mm, 2.0 * mm)
+                c.line(gx1, gy, gx2, gy)
+                c.restoreState()
+                # Grid label bubble
+                c.setStrokeColorRGB(0.3, 0.6, 0.3)
+                c.setFillColorRGB(1.0, 1.0, 1.0)
+                c.setLineWidth(0.4)
+                c.circle(gx2 + 5.0 * mm, gy, 4.0 * mm, fill=1, stroke=1)
+                c.setFont(_font(bold=True), 7)
+                c.setFillColorRGB(0.05, 0.05, 0.05)
+                c.drawCentredString(gx2 + 5.0 * mm, gy - 2.0 * mm, grid.axis_label)
+
+        # ── Draw grade beams ──────────────────────────────────────────────
+        for gb in geo.grade_beams:
+            px1, py1 = _to_pdf(gb.start_x_m, gb.start_y_m)
+            px2, py2 = _to_pdf(gb.end_x_m, gb.end_y_m)
+            c.setStrokeColorRGB(0.3, 0.3, 0.5)
+            c.setLineWidth(0.8)
+            c.line(px1, py1, px2, py2)
+            # Draw parallel line for beam width
+            dx = gb.end_x_m - gb.start_x_m
+            dy = gb.end_y_m - gb.start_y_m
+            length = math.hypot(dx, dy)
+            if length > 0:
+                nx = -dy / length * gb.width_m
+                ny = dx / length * gb.width_m
+                px3, py3 = _to_pdf(gb.start_x_m + nx, gb.start_y_m + ny)
+                px4, py4 = _to_pdf(gb.end_x_m + nx, gb.end_y_m + ny)
+                c.line(px3, py3, px4, py4)
+
+        # ── Draw footings ─────────────────────────────────────────────────
+        for ft in geo.footings:
+            fx, fy = _to_pdf(ft.x_m, ft.y_m)
+            fw_mm_ratio = ft.width_m / total_w_m * paper_w_mm * mm
+            fl_mm_ratio = ft.length_m / total_h_m * paper_h_mm * mm
+
+            c.setFillColorRGB(0.88, 0.85, 0.82)
+            c.setStrokeColorRGB(0.05, 0.05, 0.05)
+            c.setLineWidth(0.5)
+            c.rect(fx, fy, fw_mm_ratio, fl_mm_ratio, fill=1, stroke=1)
+
+            # Hatching
+            c.setStrokeColorRGB(0.4, 0.35, 0.3)
+            c.setLineWidth(0.2)
+            for hatch_offset in range(0, int(max(fw_mm_ratio, fl_mm_ratio)), int(5.0 * mm)):
+                if hatch_offset < fw_mm_ratio:
+                    c.line(
+                        fx + hatch_offset, fy,
+                        fx + max(0, hatch_offset - fl_mm_ratio / 2), fy + fl_mm_ratio,
+                    )
+
+            # Footing label
+            cx = fx + fw_mm_ratio / 2.0
+            cy = fy + fl_mm_ratio / 2.0
+            c.setFont(_font(bold=True), 7)
+            c.setFillColorRGB(0.05, 0.05, 0.05)
+            c.drawCentredString(cx, cy + 4.0 * mm, ft.footing_type_code)
+            c.setFont(_font(), 5)
+            c.drawCentredString(cx, cy - 3.0 * mm, f"{ft.width_m:.1f}x{ft.length_m:.1f}m")
+            c.drawCentredString(cx, cy - 8.0 * mm, f"BC {ft.bearing_capacity_kpa:.0f} kPa")
+
+        # ── Draw columns ──────────────────────────────────────────────────
+        for col in geo.columns:
+            col_w_mm = col.section_width_m / total_w_m * paper_w_mm * mm
+            col_h_mm = col.section_depth_m / total_h_m * paper_h_mm * mm
+            cx_pdf, cy_pdf = _to_pdf(col.x_m - col.section_width_m / 2.0, col.y_m - col.section_depth_m / 2.0)
+            c.setFillColorRGB(0.7, 0.7, 0.75)
+            c.setStrokeColorRGB(0.05, 0.05, 0.05)
+            c.setLineWidth(0.5)
+            c.rect(cx_pdf, cy_pdf, max(col_w_mm, 2.0 * mm), max(col_h_mm, 2.0 * mm), fill=1, stroke=1)
+
+        # ── Title block ───────────────────────────────────────────────────
+        self._draw_title_block(
+            c, page_size, input_data, audit_tag, "FOUNDATION PLAN", 1, 1,
+        )
+
+        c.setFont(_font(), 6)
+        c.setFillColorRGB(0.35, 0.35, 0.35)
+        c.drawString(
+            SHEET_MARGIN_MM * mm, 5.0 * mm,
+            "Generated by SCAFFOLD. Preliminary until engineer sign-off.",
+        )
+
+        # ── PRELIMINARY watermark ─────────────────────────────────────────
+        if is_prelim:
+            c.saveState()
+            c.setFont(_font(bold=True), 42)
+            c.setFillGray(0.85)
+            c.translate(page_w / 2.0, page_h / 2.0)
+            c.rotate(35)
+            c.drawCentredString(0.0, 0.0, "PRELIMINARY — NOT FOR CONSTRUCTION")
+            c.restoreState()
+
+    def _draw_title_block(
+        self,
+        c: pdf_canvas.Canvas,
+        page_size: tuple[float, float],
+        input_data: GeneratorInput,
+        audit_tag: str,
+        floor_name: str,
+        sheet_index: int,
+        sheet_count: int,
+    ) -> None:
+        page_w, _page_h = page_size
+        tb_w = TITLE_BLOCK_WIDTH_MM * mm
+        tb_h = TITLE_BLOCK_HEIGHT_MM * mm
+        tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w
+        tb_y = SHEET_MARGIN_MM * mm
+
+        c.setStrokeColorRGB(0.05, 0.05, 0.05)
+        c.setLineWidth(0.6)
+        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
+        for offset_mm in (18.0, 32.0, 46.0, 60.0):
+            y = tb_y + offset_mm * mm
+            c.line(tb_x, y, tb_x + tb_w, y)
+
+        fields = [
+            ("FOUNDATION PLAN", _font(bold=True), 11),
+            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
+            (floor_name, _font(), 7),
+            (f"SHEET C-01 ({sheet_index}/{sheet_count})", _font(), 7),
+            (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
+            (audit_tag, _font(), 5),
+        ]
+        for idx, (text, font, size) in enumerate(fields):
+            c.setFont(font, size)
+            c.setFillColorRGB(0.05, 0.05, 0.05)
+            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (10.0 + idx * 10.5) * mm, str(text))
