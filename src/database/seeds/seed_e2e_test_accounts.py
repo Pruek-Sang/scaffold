@@ -174,6 +174,15 @@ async def main() -> None:
     if not database_url:
         raise ValueError("DATABASE_URL environment variable is required")
 
+    # Normalize URL for asyncpg driver if needed.
+    # The CD runner pip-installs asyncpg but the secret may be a plain
+    # postgresql:// URL (sync).  Inject +asyncpg so SQLAlchemy uses the
+    # correct async dialect.
+    if database_url.startswith("postgresql://"):
+        database_url = database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    elif database_url.startswith("postgresql+psycopg2://"):
+        database_url = database_url.replace("postgresql+psycopg2://", "postgresql+asyncpg://", 1)
+
     engine = create_async_engine(database_url, echo=False, pool_size=2, max_overflow=0)
     try:
         async with AsyncSession(engine) as session:
