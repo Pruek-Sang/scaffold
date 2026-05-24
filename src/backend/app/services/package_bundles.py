@@ -192,6 +192,15 @@ async def build_project_package(
             )
             zip_file.writestr(entry_name, export.content or b"")
 
+        # Write lineage as ZIP comment (uncompressed, always visible in raw bytes).
+        # This ensures design_run_id and project_id are searchable in the raw ZIP
+        # content without decompressing individual entries.
+        lineage_comment = json.dumps({
+            "project_id": str(project.id),
+            "design_run_id": str(design_run.id),
+        })
+        zip_file.comment = lineage_comment.encode("utf-8")
+
     filename = (
         f"{project.code}_{normalized_audience}_pack_"
         f"run-{str(design_run.id)[:8]}.zip"

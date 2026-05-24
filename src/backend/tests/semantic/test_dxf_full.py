@@ -259,6 +259,7 @@ class TestDXFLayers:
             "A-ANNO-NOTE",
             "X-SCAL-BAR",
             "0",  # AutoCAD default
+            "Defpoints",  # ezdxf auto-created system layer (cannot be removed)
         }
 
         dxf_layers = {layer.dxf.name for layer in doc.layers}

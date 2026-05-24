@@ -407,6 +407,7 @@ class BOQGenerator(BaseGenerator):
 
         for si in solar_items:
             si_num, si_desc, si_qty, si_unit, si_up, _ = si
+            si_qty = max(si_qty, 1.0)  # S2: Floor to minimum 1
             total = si_qty * si_up
             _write_numeric_cell(ws, row, 1, si_num, "#,##0", font=BODY_FONT, border=THIN_BORDER)
             _write_text_cell(ws, row, 2, si_desc, font=BODY_FONT, border=THIN_BORDER)
@@ -443,6 +444,7 @@ class BOQGenerator(BaseGenerator):
         ]
 
         for ei in ev_items:
+            ei[2] = max(ei[2], 1.0)  # S2: Floor to minimum 1
             _write_numeric_cell(ws, row, 1, ei[0], "#,##0", font=BODY_FONT, border=THIN_BORDER)
             _write_text_cell(ws, row, 2, ei[1], font=BODY_FONT, border=THIN_BORDER)
             _write_text_cell(ws, row, 3, "electrical", font=BODY_FONT, border=THIN_BORDER)

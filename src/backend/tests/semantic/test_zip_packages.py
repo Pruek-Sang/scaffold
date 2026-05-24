@@ -285,6 +285,22 @@ class TestPackageOpen:
             required_codes=required,
         )
 
+        # Contractor package requires signoff — complete all disciplines
+        if audience == "contractor":
+            eng_headers = await _setup_role_and_headers(test_engine, test_user, "Engineer")
+            signoff_resp = await async_client.post(
+                f"/api/v1/projects/{design_run['project_id']}/engineer/signoff",
+                json={
+                    "disciplines": ["architecture", "electrical", "sanitary", "civil"],
+                    "license_number": "วส-TEST-001",
+                    "comment": "Auto-signoff for contractor package test",
+                },
+                headers=eng_headers,
+            )
+            assert signoff_resp.status_code == 201, (
+                f"Signoff failed: {signoff_resp.status_code}: {signoff_resp.text[:300]}"
+            )
+
         content = await _download_package(
             async_client=async_client,
             project_id=str(design_run["project_id"]),
