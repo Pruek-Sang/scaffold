@@ -1231,16 +1231,24 @@ jobs:
 
   post-deploy-live-e2e:
     needs: deploy
-    runs-on: [self-hosted, playwright]
+    # Use the stable DigitalOcean runner. The WSL runner owns the `playwright`
+    # label but has repeatedly hung in actions/setup-node before E2E starts.
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Assert stable runner for live E2E
+        run: |
+          echo "Runner: ${RUNNER_NAME:-unknown}"
+          if [ "${RUNNER_NAME:-}" = "scaffold-wsl2-runner" ]; then
+            echo "::error::post-deploy-live-e2e must not run on the WSL runner."
+            exit 1
+          fi
       - name: Setup Node.js for live E2E
+        timeout-minutes: 5
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: "npm"
-          cache-dependency-path: src/frontend/package-lock.json
 
       - name: Install Playwright browsers + system deps
         working-directory: src/frontend
