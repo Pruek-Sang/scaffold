@@ -1234,6 +1234,9 @@ jobs:
     # Use the stable DigitalOcean runner. The WSL runner owns the `playwright`
     # label but has repeatedly hung in actions/setup-node before E2E starts.
     runs-on: [self-hosted, Linux, X64, scaffold-ci]
+    container:
+      image: mcr.microsoft.com/playwright:v1.59.1-noble
+      options: --ipc=host
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -1250,26 +1253,25 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install Playwright browsers + system deps
+      - name: Install frontend dependencies
         working-directory: src/frontend
         run: |
           npm ci
-          # Try installing system deps — sudo -n fails gracefully if no passwordless sudo
-          sudo -n apt-get update -qq 2>/dev/null && sudo -n apt-get install -y libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libnspr4 libnss3 libdbus-1-3 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libdrm2 2>/dev/null || true
-          npx playwright install chromium
-      - name: Verify Chromium can find required libraries
+
+      - name: Verify Chromium launches in Playwright container
+        working-directory: src/frontend
         run: |
-          # Check libatk — if missing, Chromium will fail at runtime
-          if ! ldconfig -p 2>/dev/null | grep -q libatk-1.0; then
-            echo "::warning::libatk-1.0 not found in ldconfig — Chromium may fail to launch"
-            echo "Attempting fallback install..."
-            sudo -n apt-get update -qq 2>/dev/null && sudo -n apt-get install -y libatk1.0-0t64 libatk-bridge2.0-0t64 2>/dev/null || {
-              echo "::error::Cannot install libatk — Playwright E2E will likely fail. Runner needs: sudo apt-get install libatk1.0-0 libatk-bridge2.0-0"
-              echo "If this step fails, install deps on the runner manually."
-              exit 1
-            }
-          fi
-          echo "libatk check passed"
+          node - <<'NODE'
+          const { chromium } = require('@playwright/test');
+          (async () => {
+            const browser = await chromium.launch({ headless: true });
+            await browser.close();
+            console.log('Chromium launch check passed');
+          })().catch((error) => {
+            console.error(error);
+            process.exit(1);
+          });
+          NODE
 
       - name: Wait for deployment readiness
         run: |
