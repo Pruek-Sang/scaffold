@@ -768,7 +768,7 @@ class TestPDFExport:
         assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
 
         # Download
-        dl = _download_export(post_headers, export_id)
+        dl = _download_export(headers, export_id)
         assert dl.status_code == 200, (
             f"PDF download: HTTP {dl.status_code} {dl.text[:200]}"
         )
@@ -854,7 +854,7 @@ class TestXLSXExport:
         export_id = gen.get("id", "")
         assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
 
-        dl = _download_export(post_headers, export_id)
+        dl = _download_export(headers, export_id)
         assert dl.status_code == 200, f"XLSX download: HTTP {dl.status_code}"
 
         body: bytes = dl.content
@@ -940,7 +940,7 @@ class TestDXFExport:
         export_id = gen.get("id", "")
         assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
 
-        dl = _download_export(post_headers, export_id)
+        dl = _download_export(headers, export_id)
         assert dl.status_code == 200, f"DXF download: HTTP {dl.status_code}"
 
         body: bytes = dl.content
