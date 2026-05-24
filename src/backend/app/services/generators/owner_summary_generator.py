@@ -35,6 +35,7 @@ from reportlab.platypus import (
 )
 
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.drawing_conventions import extract_orientation
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -147,11 +148,14 @@ class OwnerSummaryGenerator(BaseGenerator):
             for it in boq_items
         )
 
+        orientation = extract_orientation(input_data.spec_json)
+
         metrics_data: list[list[str]] = [
             ["Metric", "Value"],
             ["Gross Floor Area (GFA)", f"{gfa:.2f} m²"],
             ["Total Rooms", str(len(rooms_list))],
             ["Floors", str(floor_count)],
+            ["Site Orientation", orientation.capitalize()],
             ["Estimated Total Cost", f"{total_cost:,.2f} THB"],
             ["BOQ Items", str(len(boq_items))],
         ]

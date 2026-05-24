@@ -142,6 +142,21 @@ class SLDGenerator(BaseGenerator):
         for line in sld_lines:
             story.append(Paragraph(line, styles["sld_line"]))
 
+        # ── Grounding System (P3) ───────────────────────────────────────
+        story.append(Spacer(1, 4 * mm))
+        story.append(Paragraph("Grounding System (ระบบสายดิน)", styles["h1"]))
+        story.append(Spacer(1, 2 * mm))
+        grounding_lines = [
+            "Grounding System: TN-C-S (ระบบกราวด์แบบ TN-C-S)",
+            "Main Earth Bar: 50×6 mm Copper at Main DB",
+            "Earth Electrode: Copper-clad rod Ø16 mm × 2.4 m (2 rods, 5 m spacing)",
+            "Earth Resistance Target: ≤ 5 Ω (วสท. 2001-56 §4.8)",
+            "Bonding: All metallic enclosures, conduits, and water/gas pipes",
+        ]
+        for gline in grounding_lines:
+            story.append(Paragraph(gline, styles["sld_line"]))
+        story.append(Spacer(1, 3 * mm))
+
         # ── Equipment Schedule ──────────────────────────────────────────
         story.append(PageBreak())
         story.append(Paragraph("Equipment Schedule (ตารางอุปกรณ์)", styles["h1"]))

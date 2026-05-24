@@ -246,6 +246,82 @@ class StructuralCalcGenerator(BaseGenerator):
         ft_table.setStyle(self._table_style())
         story.append(ft_table)
 
+        # ── 5. Concrete Grade (P1) ──────────────────────────────────────
+        story.append(PageBreak())
+        story.append(Paragraph("5. Concrete Grade (กำลังอัดคอนกรีต)", styles["h1"]))
+        story.append(Paragraph(
+            "อ้างอิง: มอก. 24-2559 §4.2, วสท. มาตรฐานกำลังอัดคอนกรีต",
+            styles["ref"],
+        ))
+
+        # Determine concrete grade from civil data or use a reasonable default
+        if isinstance(civil_data, dict):
+            concrete_grade_ksc = civil_data.get("concrete_grade_ksc", 240)
+        else:
+            concrete_grade_ksc = 240
+
+        conc_data: list[list[str]] = [
+            ["Parameter", "Value", "Standard"],
+            ["Specified Compressive Strength (fc')", f"{concrete_grade_ksc} KSC", "วสท. มาตรฐาน"],
+            ["Equivalent Cylinder Strength", f"{concrete_grade_ksc * 0.083:.1f} MPa", "ASTM C39"],
+            ["Modulus of Elasticity (Ec)", f"{4700 * (concrete_grade_ksc * 0.083 ** 0.5):.0f} MPa", "ACI 318-19"],
+            ["Concrete Type", "Normal Weight", "มอก. 24-2559"],
+        ]
+        conc_table = Table(conc_data, colWidths=[60 * mm, 50 * mm, 50 * mm])
+        conc_table.setStyle(self._table_style())
+        story.append(conc_table)
+
+        # ── 6. Seismic Design (P2) ──────────────────────────────────────
+        story.append(PageBreak())
+        story.append(Paragraph("6. Seismic Design (การออกแบบต้านแผ่นดินไหว)", styles["h1"]))
+        story.append(Paragraph(
+            "อ้างอิง: มยผ. 1332-57, ASCE 7-16, TIS 1301-2562",
+            styles["ref"],
+        ))
+
+        # Extract seismic parameters from civil data or use defaults for Thailand
+        if isinstance(civil_data, dict):
+            seismic_zone = civil_data.get("seismic_zone", "Zone 2")
+            pga = civil_data.get("pga_g", 0.20)
+            sds = civil_data.get("sds_g", 0.50)
+            sd1 = civil_data.get("sd1_g", 0.30)
+            site_class = civil_data.get("site_class", "D — Stiff Soil")
+        else:
+            seismic_zone = "Zone 2"
+            pga = 0.20
+            sds = 0.50
+            sd1 = 0.30
+            site_class = "D — Stiff Soil"
+
+        seismic_data: list[list[str]] = [
+            ["Parameter", "Value", "Reference"],
+            ["Seismic Zone", str(seismic_zone), "มยผ. 1332-57 §3.2"],
+            ["PGA (Peak Ground Acceleration)", f"{pga:.2f}g", "ASCE 7-16 §11.8.3"],
+            ["SDS (Short Period)", f"{sds:.2f}g", "ASCE 7-16 §11.4.4"],
+            ["SD1 (1-Second Period)", f"{sd1:.2f}g", "ASCE 7-16 §11.4.4"],
+            ["Site Class", site_class, "TIS 1301-2562"],
+            ["Seismic Design Category", "C", "ASCE 7-16 Table 11.6-1"],
+            ["Response Modification (R)", "5.0 (IMFs)", "ASCE 7-16 Table 12.2-1"],
+        ]
+        seismic_table = Table(seismic_data, colWidths=[55 * mm, 50 * mm, 55 * mm])
+        seismic_table.setStyle(self._table_style())
+        story.append(seismic_table)
+
+        # ── 7. Standards Reference Summary ──────────────────────────────
+        story.append(Spacer(1, 8 * mm))
+        story.append(Paragraph("Applicable Standards", styles["h1"]))
+        story.append(Spacer(1, 2 * mm))
+        standards_lines = [
+            "• มยผ. 1332-57: การออกแบบอาคารต้านทานแผ่นดินไหว (Seismic Design)",
+            "•  มอก. 24-2559: มาตรฐานงานคอนกรีตเสริมเหล็ก (Reinforced Concrete)",
+            "• TIS 1301-2562: แนวปฏิบัติการออกแบบต้านแผ่นดินไหว",
+            "• ASCE 7-16: Minimum Design Loads for Buildings",
+            "• ACI 318-19: Building Code Requirements for Structural Concrete",
+            "• วสท. มาตรฐานกำลังอัดคอนกรีต (Thailand Concrete Standard)",
+        ]
+        for line in standards_lines:
+            story.append(Paragraph(line, styles["ref"]))
+
         # ── Disclaimer ──────────────────────────────────────────────────
         story.append(Spacer(1, 20 * mm))
         story.append(Paragraph(self.get_disclaimer(), styles["small"]))

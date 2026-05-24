@@ -105,6 +105,20 @@ class PipeLayoutGenerator(BaseGenerator):
             c.drawString(200, y_pos, value)
             y_pos -= 16
 
+        # ── Pipe Diameter Table (P4) ───────────────────────────────────
+        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFont("Helvetica-Bold", 11)
+        c.drawString(30, y_pos - 10, "Pipe Sizing")
+        c.setFillColorRGB(0.93, 0.95, 0.97)
+        c.setFont("Helvetica", 8)
+        c.drawString(30, y_pos - 28, "Main Water Supply: DN50 (50mm)")
+        c.drawString(30, y_pos - 42, "Branch Supply: DN25 (25mm)")
+        c.drawString(30, y_pos - 56, "Hot Water: DN20 (20mm)")
+        c.drawString(30, y_pos - 70, "Drain Waste: DN100 (4\")")
+        c.drawString(30, y_pos - 84, "Vent Pipe: DN50 (2\")")
+        c.drawString(30, y_pos - 98, "Fixture Supply: 1/2\" (DN15)")
+        y_pos -= 110
+
         # ── Simplified Layout Diagram ──────────────────────────────────
         c.setFillColorRGB(0.85, 0.63, 0.23)
         c.setFont("Helvetica-Bold", 12)

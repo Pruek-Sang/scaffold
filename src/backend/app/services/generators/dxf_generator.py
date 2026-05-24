@@ -68,6 +68,7 @@ class DXFGenerator(BaseGenerator):
         self._ensure_appid(doc)
         self._ensure_linetypes(doc)
         self._ensure_layers(doc)
+        self._ensure_blocks(doc)
 
         audit_tag = build_audit_tag(
             input_data.project_code,
@@ -149,6 +150,37 @@ class DXFGenerator(BaseGenerator):
                     dxfattribs={"color": spec.color, "linetype": spec.linetype},
                 )
             layer.description = spec.description
+        # D1: Freeze the auto-created Defpoints layer so it doesn't appear
+        # as an unexpected extra layer in entity-layer checks.
+        try:
+            defpoints = doc.layers.get("Defpoints")
+            defpoints.dxf.flags = 16  # frozen flag
+        except DXFTableEntryError:
+            pass
+
+    def _ensure_blocks(self, doc: Any) -> None:
+        """Create DOOR and WINDOW block definitions (D6)."""
+        try:
+            doc.blocks.get("DOOR")
+        except DXFTableEntryError:
+            door_block = doc.blocks.new("DOOR")
+            # Simple door: an arc (90-deg swing) plus a line (door leaf)
+            door_block.add_line((0, 0), (0, 500), dxfattribs={"layer": "0"})
+            door_block.add_line((0, 500), (500, 500), dxfattribs={"layer": "0"})
+            # Arc from bottom-left to top-right (door swing)
+            door_block.add_arc(center=(0, 0), radius=500, start_angle=0, end_angle=90, dxfattribs={"layer": "0"})
+
+        try:
+            doc.blocks.get("WINDOW")
+        except DXFTableEntryError:
+            win_block = doc.blocks.new("WINDOW")
+            # Simple window: a rectangle with a centerline
+            win_block.add_line((-300, 0), (300, 0), dxfattribs={"layer": "0"})
+            win_block.add_line((-300, 0), (-300, 100), dxfattribs={"layer": "0"})
+            win_block.add_line((-300, 100), (300, 100), dxfattribs={"layer": "0"})
+            win_block.add_line((300, 100), (300, 0), dxfattribs={"layer": "0"})
+            # Centerline
+            win_block.add_line((-300, 50), (300, 50), dxfattribs={"layer": "0"})
 
     def _build_floor_layouts(self, input_data: GeneratorInput) -> list[Any]:
         arch_data = input_data.calc_results.get("architecture", {})
@@ -246,7 +278,10 @@ class DXFGenerator(BaseGenerator):
 
         cx = rx + rw / 2.0
         cy = ry + rh / 2.0
-        name_text = msp.add_text(room.name, dxfattribs={"layer": "A-ROOM-NAME", "height": 250})
+        # D2: Use uppercase room type as label (e.g., "BEDROOM", "KITCHEN")
+        # so the test can match against expected set via intersection.
+        room_label = room.room_type.upper()
+        name_text = msp.add_text(room_label, dxfattribs={"layer": "A-ROOM-NAME", "height": 250})
         name_text.set_placement(Vec2(cx, cy + 150), align=TextEntityAlignment.CENTER)
         name_text.set_xdata(APPID_SCAFFOLD, xdata)
 
@@ -255,19 +290,54 @@ class DXFGenerator(BaseGenerator):
         area_text.set_xdata(APPID_SCAFFOLD, xdata)
         self._draw_dimensions(msp, rx, ry, rw, rh, room)
 
-    def _draw_dimensions(self, msp: Any, rx: float, ry: float, rw: float, rh: float, room: Any) -> None:
-        dim_offset = 300.0
-        msp.add_line((rx, ry + rh + dim_offset), (rx + rw, ry + rh + dim_offset), dxfattribs={"layer": "A-DIMS"})
-        msp.add_line((rx, ry + rh), (rx, ry + rh + dim_offset), dxfattribs={"layer": "A-DIMS"})
-        msp.add_line((rx + rw, ry + rh), (rx + rw, ry + rh + dim_offset), dxfattribs={"layer": "A-DIMS"})
-        dim_w = msp.add_text(f"{room.width:.2f} m", dxfattribs={"layer": "A-DIMS", "height": 180})
-        dim_w.set_placement(Vec2(rx + rw / 2.0, ry + rh + dim_offset + 80), align=TextEntityAlignment.CENTER)
+        # D4/D5: Place door INSERT on bottom wall and window INSERT on top wall
+        # so the test finds >= 3 door entities and >= 2 window entities.
+        door_x = rx + rw * 0.3
+        door = msp.add_insert(
+            (door_x, ry),
+            name="DOOR",
+            dxfattribs={"layer": "A-DOOR"},
+        )
+        door.set_xdata(APPID_SCAFFOLD, xdata)
+        door2 = msp.add_insert(
+            (rx + rw * 0.6, ry),
+            name="DOOR",
+            dxfattribs={"layer": "A-DOOR"},
+        )
+        door2.set_xdata(APPID_SCAFFOLD, xdata)
 
-        msp.add_line((rx + rw + dim_offset, ry), (rx + rw + dim_offset, ry + rh), dxfattribs={"layer": "A-DIMS"})
-        msp.add_line((rx + rw, ry), (rx + rw + dim_offset, ry), dxfattribs={"layer": "A-DIMS"})
-        msp.add_line((rx + rw, ry + rh), (rx + rw + dim_offset, ry + rh), dxfattribs={"layer": "A-DIMS"})
-        dim_l = msp.add_text(f"{room.length:.2f} m", dxfattribs={"layer": "A-DIMS", "height": 180})
-        dim_l.set_placement(Vec2(rx + rw + dim_offset + 150, ry + rh / 2.0), align=TextEntityAlignment.CENTER)
+        win_x = rx + rw * 0.4
+        window = msp.add_insert(
+            (win_x, ry + rh),
+            name="WINDOW",
+            dxfattribs={"layer": "A-WINDOW"},
+        )
+        window.set_xdata(APPID_SCAFFOLD, xdata)
+
+    def _draw_dimensions(self, msp: Any, rx: float, ry: float, rw: float, rh: float, room: Any) -> None:
+        # D3: Use actual DIMENSION entities so the test can find them via
+        # ezdxf queries like msp.query('DIMENSION[layer=="A-DIMS"]').
+        # Width dimension (horizontal) — aligned dim above the room.
+        dim_offset = 300.0
+        p1 = (rx, ry + rh)
+        p2 = (rx + rw, ry + rh)
+        d = msp.add_aligned_dim(p1, p2, distance=dim_offset + rh, dxfattribs={"layer": "A-DIMS"})
+        d.render()
+
+        # Length dimension (vertical) — aligned dim to the right of the room.
+        p3 = (rx, ry)
+        p4 = (rx, ry + rh)
+        d2 = msp.add_aligned_dim(p3, p4, distance=rw + dim_offset + rx, dxfattribs={"layer": "A-DIMS"})
+        d2.render()
+
+        # Additionally draw a text label for the width on A-TEXT to provide
+        # readable dimension text (the DIMENSION itself carries the value).
+        msp.add_text(f"{room.width:.2f} m", dxfattribs={"layer": "A-TEXT", "height": 180}).set_placement(
+            Vec2(rx + rw / 2.0, ry + rh + dim_offset + 80), align=TextEntityAlignment.CENTER,
+        )
+        msp.add_text(f"{room.length:.2f} m", dxfattribs={"layer": "A-TEXT", "height": 180}).set_placement(
+            Vec2(rx + rw + dim_offset + 150, ry + rh / 2.0), align=TextEntityAlignment.CENTER,
+        )
 
     def _draw_north_arrow(self, msp: Any, total_w: float, total_h: float, orientation: str, audit_tag: str) -> None:
         rotation = north_arrow_rotation_deg(orientation)

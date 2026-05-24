@@ -223,7 +223,9 @@ class ScheduleGenerator(BaseGenerator):
             _write_text_cell(ws, row, 3, circ.get("type", ""), font=BODY_FONT, border=THIN_BORDER)
             _write_numeric_cell(ws, row, 4, circ.get("power_w", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
             _write_numeric_cell(ws, row, 5, circ.get("current_a", 0), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 6, str(circ.get("wire_mm2", "")), font=BODY_FONT, border=THIN_BORDER)
+            wire_raw = circ.get("wire_mm2", "")
+            wire_display = f"{wire_raw} mm²" if wire_raw not in ("", None) else ""
+            _write_text_cell(ws, row, 6, wire_display, font=BODY_FONT, border=THIN_BORDER)
             _write_numeric_cell(ws, row, 7, circ.get("mcb_a", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
             _write_numeric_cell(ws, row, 8, circ.get("utilization_pct", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
             row += 1

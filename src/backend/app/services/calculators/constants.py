@@ -106,6 +106,11 @@ HVAC_BTU_PER_M2: dict[str, float] = {
     "kitchen": 800.0,
     "bathroom": 0.0,  # Usually no AC
     "office": 600.0,
+    "dining_room": 650.0,
+    "hallway": 0.0,
+    "utility_room": 0.0,
+    "parking": 0.0,
+    "storage": 0.0,
     "default": 650.0,
 }
 

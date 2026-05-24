@@ -54,6 +54,7 @@ from app.services.generators import (
     RoofPlanGenerator,
     FoundationPlanGenerator,
     SitePlanGenerator,
+    ValidationReportGenerator,
 )
 from app.services.design_runs import get_calc_results_for_run
 
@@ -117,6 +118,8 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "A7": lambda: RoofPlanGenerator(),
     "C4": lambda: FoundationPlanGenerator(),
     "X3": lambda: SitePlanGenerator(),
+    # Validation report
+    "X2": lambda: ValidationReportGenerator(),
 }
 
 

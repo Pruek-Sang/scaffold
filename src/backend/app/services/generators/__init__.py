@@ -36,6 +36,7 @@ from app.services.generators.section_generator import SectionGenerator
 from app.services.generators.roof_plan_generator import RoofPlanGenerator
 from app.services.generators.foundation_plan_generator import FoundationPlanGenerator
 from app.services.generators.site_plan_generator import SitePlanGenerator
+from app.services.generators.validation_report_generator import ValidationReportGenerator
 
 __all__ = [
     "BaseGenerator",
@@ -66,4 +67,5 @@ __all__ = [
     "RoofPlanGenerator",
     "FoundationPlanGenerator",
     "SitePlanGenerator",
+    "ValidationReportGenerator",
 ]
