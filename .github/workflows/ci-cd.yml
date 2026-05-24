@@ -59,7 +59,7 @@ jobs:
   # Job 0: CI Gate — CD must not run unless CI Required passed on this commit
   # ===========================================================================
   ci-gate:
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 5
     steps:
       - name: Verify CI Required passed
@@ -111,7 +111,7 @@ jobs:
     if: |
       always() &&
       (needs.ci-gate.result == 'success' || needs.ci-gate.result == 'skipped')
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     outputs:
       environment: ${{ steps.target.outputs.environment }}
       branch_tag: ${{ steps.target.outputs.branch_tag }}
@@ -137,7 +137,7 @@ jobs:
   # ===========================================================================
   backend-test-gate:
     needs: setup
-    runs-on: [self-hosted, docker]
+    runs-on: [self-hosted, Linux, X64, scaffold-ci, docker]
     timeout-minutes: 25
     services:
       postgres:
@@ -231,7 +231,7 @@ jobs:
   # ===========================================================================
   golden-test-gate:
     needs: setup
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -260,7 +260,7 @@ jobs:
   # ===========================================================================
   frontend-test-gate:
     needs: setup
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -294,7 +294,7 @@ jobs:
   # ===========================================================================
   ai-test-gate:
     needs: setup
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -333,7 +333,7 @@ jobs:
   # ===========================================================================
   deploy-safety-guard:
     needs: [setup, backend-test-gate, frontend-test-gate, ai-test-gate, golden-test-gate]
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 5
     steps:
       - name: Checkout repository
@@ -387,7 +387,7 @@ jobs:
   # ===========================================================================
   build-push-gateway:
     needs: [setup, deploy-safety-guard]
-    runs-on: [self-hosted, docker]
+    runs-on: [self-hosted, Linux, X64, scaffold-ci, docker]
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -443,7 +443,7 @@ jobs:
   # ===========================================================================
   build-push-rag:
     needs: [setup, deploy-safety-guard]
-    runs-on: [self-hosted, docker]
+    runs-on: [self-hosted, Linux, X64, scaffold-ci, docker]
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -499,7 +499,7 @@ jobs:
   # ===========================================================================
   build-push-frontend:
     needs: [setup, deploy-safety-guard]
-    runs-on: [self-hosted, docker]
+    runs-on: [self-hosted, Linux, X64, scaffold-ci, docker]
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -580,7 +580,7 @@ jobs:
   # ===========================================================================
   deploy:
     needs: [setup, build-push-gateway, build-push-rag, build-push-frontend]
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     environment: ${{ needs.setup.outputs.environment }}
     timeout-minutes: 45
     outputs:
@@ -1131,7 +1131,7 @@ jobs:
 
   post-deploy-smoke:
     needs: deploy
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -1185,7 +1185,7 @@ jobs:
 
   post-deploy-live-file-open:
     needs: deploy
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -1297,7 +1297,7 @@ jobs:
 
   post-deploy-catalog-guard:
     needs: deploy
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -1321,7 +1321,7 @@ jobs:
 
   post-deploy-live-gate:
     needs: [post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard]
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, X64, scaffold-ci]
     timeout-minutes: 5
     steps:
       - name: Live acceptance gate passed
