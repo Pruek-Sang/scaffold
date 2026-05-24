@@ -494,23 +494,90 @@ def post_user_id(post_headers: dict[str, str]) -> str:
     return res.json()["id"]
 
 
-@pytest.fixture
-def cleanup(post_headers: dict[str, str]):
-    created: list[str] = []
-    yield created
-    for pid in created:
+# ── Session-scoped shared pipeline (1 AI call for ALL tests) ───────
+# This is the KEY fix: instead of each test class creating its own
+# project+brief+design_run (≈7 AI calls → quota exhaustion), we create
+# ONE project and ONE brief turn shared across the entire session.
+# This reduces AI quota consumption from ~7 to exactly 1.
+
+@pytest.fixture(scope="session")
+def shared_pipeline(
+    post_headers: dict[str, str],
+    post_user_id: str,
+) -> dict:
+    """Create ONE project + brief + design_run for the entire session.
+
+    Returns dict with: project_id, spec_id, dr_id, brief_resp, headers.
+    Cleans up the project at session end.
+
+    If AI quota is exceeded (429), records NEEDS_EVIDENCE and returns
+    a marker dict so tests can adapt gracefully.
+    """
+    pid = _create_project(post_headers, post_user_id, [])
+
+    try:
+        brief_resp = _submit_brief(post_headers, pid, CANONICAL_BRIEF)
+    except AssertionError as exc:
+        err_msg = str(exc)
+        if "429" in err_msg or "quota" in err_msg.lower():
+            _record_coverage(
+                "shared_pipeline", "NEEDS_EVIDENCE",
+                f"AI quota exceeded during shared pipeline setup: {err_msg[:200]}. "
+                "Owner: infra-team. Unblock: wait for quota reset or increase quota.",
+            )
+            _save_evidence_json("shared_pipeline_quota_exceeded", {
+                "status": "NEEDS_EVIDENCE",
+                "error": err_msg[:500],
+                "project_id": pid,
+            })
+            return {"quota_exceeded": True, "project_id": pid, "headers": post_headers}
+        raise
+
+    spec_id = _resolve_spec_id(post_headers, pid, brief_resp)
+    dr = _create_design_run(post_headers, pid, spec_id)
+    dr_id = dr.get("id", "")
+    assert dr_id, f"Design run missing 'id': {list(dr.keys())}"
+    assert dr.get("status", "").lower() == "completed", (
+        f"Design run {dr_id} status='{dr.get('status')}', expected 'completed'. Response: {dr}"
+    )
+
+    _record_lineage({
+        "project_id": pid,
+        "spec_id": spec_id,
+        "design_run_id": dr_id,
+        "action": "shared_pipeline_setup",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    })
+
+    return {
+        "quota_exceeded": False,
+        "project_id": pid,
+        "spec_id": spec_id,
+        "dr_id": dr_id,
+        "brief_resp": brief_resp,
+        "headers": post_headers,
+    }
+
+
+@pytest.fixture(scope="session")
+def _session_cleanup(shared_pipeline: dict) -> None:
+    """Delete the shared project at session end."""
+    yield
+    pid = shared_pipeline.get("project_id", "")
+    headers = shared_pipeline.get("headers", {})
+    if pid and headers:
         try:
             requests.delete(
                 f"{POST_URL}/api/v1/projects/{pid}",
-                headers=post_headers,
+                headers=headers,
                 timeout=TIMEOUT,
             )
-        except Exception as exc:
-            _swallowed = str(exc)  # noqa: F841
+        except Exception:
+            _cleanup_err = "session cleanup: delete project failed"  # noqa: F841
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _write_final_evidence() -> None:
+def _write_final_evidence(_session_cleanup: None) -> None:
     """Write all evidence summary files at the end of the session."""
     yield
     _write_evidence_summary()
@@ -571,16 +638,26 @@ class TestRunnerEvidence:
 # ══════════════════════════════════════════════════════════════════
 
 class TestBriefMapping:
-    """Prove brief creates project with real mapping values."""
+    """Prove brief creates project with real mapping values.
+
+    Uses the session-scoped shared_pipeline so no extra AI call needed.
+    """
 
     pytestmark = _live_skipif()
 
     def test_brief_creates_project_with_mapping(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-DOC-002: brief -> mapping -> spec with strict value checks."""
-        pid = _create_project(post_headers, post_user_id, cleanup)
-        brief_resp = _submit_brief(post_headers, pid, CANONICAL_BRIEF)
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage(
+                "brief_mapping", "NEEDS_EVIDENCE",
+                "AI quota exceeded — cannot test brief mapping this session.",
+            )
+            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            return  # pragma: no cover
+
+        brief_resp = shared_pipeline["brief_resp"]
         mapping = brief_resp.get("mapping", {})
         assert mapping, f"Brief response missing 'mapping'. Keys: {list(brief_resp.keys())}"
 
@@ -644,14 +721,14 @@ class TestBriefMapping:
             )
 
         _record_lineage({
-            "project_id": pid, "spec_id": spec_id,
+            "project_id": shared_pipeline["project_id"], "spec_id": spec_id,
             "action": "brief_mapping",
             "timestamp": datetime.now(timezone.utc).isoformat(),
         })
 
         _save_evidence_json("PT-DOC-002_brief_mapping", {
             "test": "test_brief_creates_project_with_mapping",
-            "project_id": pid,
+            "project_id": shared_pipeline["project_id"],
             "spec_id": spec_id,
             "mapping_program_keys": sorted(program.keys()),
             "bedroom_count": bed,
@@ -666,27 +743,38 @@ class TestBriefMapping:
 # ══════════════════════════════════════════════════════════════════
 
 class TestPDFExport:
-    """Prove PDF exports are real, parseable, contain expected content."""
+    """Prove PDF exports are real, parseable, contain expected content.
+
+    Uses session-scoped shared_pipeline (no extra AI call).
+    """
 
     pytestmark = _live_skipif()
 
     def test_owner_summary_pdf_opens_and_has_content(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-DOC-002: Generate OWNER-SUMMARY PDF, download, parse with pypdf.
 
         Strict: no 404 accepted, pypdf must open, text extraction works,
         no mojibake, contains expected keywords.
         """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage(
+                "OWNER-SUMMARY", "NEEDS_EVIDENCE",
+                "AI quota exceeded — cannot generate PDF exports.",
+            )
+            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            return  # pragma: no cover
+
         pytest.importorskip("pypdf", reason="pypdf not installed")
         assert pypdf is not None
 
-        pid = _create_project(post_headers, post_user_id, cleanup)
-        pipeline = _run_full_pipeline(post_headers, pid)
-        dr_id = pipeline["dr_id"]
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
 
         # Generate OWNER-SUMMARY
-        gen = _generate_export(post_headers, dr_id, "OWNER-SUMMARY")
+        gen = _generate_export(headers, dr_id, "OWNER-SUMMARY")
         export_id = gen.get("id", "")
         assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
 
@@ -743,26 +831,37 @@ class TestPDFExport:
 # ══════════════════════════════════════════════════════════════════
 
 class TestXLSXExport:
-    """Prove XLSX exports are real, parseable, contain expected content."""
+    """Prove XLSX exports are real, parseable, contain expected content.
+
+    Uses session-scoped shared_pipeline (no extra AI call).
+    """
 
     pytestmark = _live_skipif()
 
     def test_boq_arch_xlsx_opens_and_has_content(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-DOC-002: Generate BOQ-ARCH XLSX, download, parse with openpyxl.
 
         Strict: no 404 accepted, openpyxl loads workbook, sheets have rows,
         no mojibake, no inlineStr.
         """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage(
+                "BOQ-ARCH", "NEEDS_EVIDENCE",
+                "AI quota exceeded — cannot generate XLSX exports.",
+            )
+            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            return  # pragma: no cover
+
         pytest.importorskip("openpyxl", reason="openpyxl not installed")
         assert openpyxl is not None
 
-        pid = _create_project(post_headers, post_user_id, cleanup)
-        pipeline = _run_full_pipeline(post_headers, pid)
-        dr_id = pipeline["dr_id"]
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
 
-        gen = _generate_export(post_headers, dr_id, "BOQ-ARCH")
+        gen = _generate_export(headers, dr_id, "BOQ-ARCH")
         export_id = gen.get("id", "")
         assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
 
@@ -821,23 +920,34 @@ class TestXLSXExport:
 # ══════════════════════════════════════════════════════════════════
 
 class TestDXFExport:
-    """Prove DXF exports are real, parseable, contain expected content."""
+    """Prove DXF exports are real, parseable, contain expected content.
+
+    Uses session-scoped shared_pipeline (no extra AI call).
+    """
 
     pytestmark = _live_skipif()
 
     def test_flr_plan_dxf_opens_and_has_content(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-DOC-002: Generate FLR-PLAN-DXF, download, validate structure.
 
         Strict: no 404 accepted. Must contain SECTION, EOF, AC1024 header,
         $INSUNITS=4 (meters), no mojibake.
         """
-        pid = _create_project(post_headers, post_user_id, cleanup)
-        pipeline = _run_full_pipeline(post_headers, pid)
-        dr_id = pipeline["dr_id"]
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage(
+                "FLR-PLAN-DXF", "NEEDS_EVIDENCE",
+                "AI quota exceeded — cannot generate DXF exports.",
+            )
+            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            return  # pragma: no cover
 
-        gen = _generate_export(post_headers, dr_id, "FLR-PLAN-DXF")
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+
+        gen = _generate_export(headers, dr_id, "FLR-PLAN-DXF")
         export_id = gen.get("id", "")
         assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
 
@@ -896,6 +1006,8 @@ class TestDXFExport:
 class TestAdvancedDocumentProof:
     """Prove A6/A7/C4/X3 have real source data or mark NEEDS_EVIDENCE.
 
+    Uses session-scoped shared_pipeline (no extra AI calls).
+
     Per SCAFFOLD_DEFINITION_OF_DONE_v1.1 and POST_TEST_CASES:
       - A6 (SECTION): must show section source data (wall layers, thickness)
         or NEEDS_EVIDENCE.
@@ -914,21 +1026,37 @@ class TestAdvancedDocumentProof:
 
     def _try_export_with_source_data(
         self,
-        headers: dict,
-        pid: str,
+        shared_pipeline: dict,
         doc_code: str,
         required_source_keys: list[str],
-        cleanup: list,
     ) -> None:
         """Try to generate + download + parse an export, recording source data.
+
+        Uses the session-scoped shared_pipeline (no new AI call).
 
         If the export generation fails (product doesn't support it yet),
         mark NEEDS_EVIDENCE instead of FAIL — this is a known gap.
         """
-        pipeline = _run_full_pipeline(headers, pid)
-        dr_id = pipeline["dr_id"]
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage(
+                doc_code, "NEEDS_EVIDENCE",
+                f"AI quota exceeded — cannot test {doc_code} export.",
+            )
+            _record_db_contract(doc_code, {})
+            _save_evidence_json(f"PT-DOC-003_{doc_code}_quota", {
+                "test": f"_try_export_with_source_data_{doc_code}",
+                "document_code": doc_code,
+                "status": "NEEDS_EVIDENCE",
+                "rationale": "AI quota exceeded",
+                "required_source_keys": required_source_keys,
+            })
+            return
 
-        # Attempt generation
+        headers = shared_pipeline["headers"]
+        pid = shared_pipeline["project_id"]
+        dr_id = shared_pipeline["dr_id"]
+
+        # Attempt generation (no new brief/design_run needed)
         res = requests.post(
             f"{POST_URL}/api/v1/design-runs/{dr_id}/exports/{doc_code}",
             headers=headers,
@@ -989,14 +1117,13 @@ class TestAdvancedDocumentProof:
 
         lineage = {"project_id": pid, "design_run_id": dr_id, "export_id": export_id}
 
-        # Try to extract source data from the brief mapping
-        brief_resp = pipeline["brief_resp"]
+        # Extract source data from the shared brief mapping
+        brief_resp = shared_pipeline["brief_resp"]
         mapping = brief_resp.get("mapping", {})
         source_data: dict = {}
 
         # Extract relevant source data based on doc code
         if doc_code.startswith("A6"):
-            # Section: wall layers, thickness from structure
             structure = mapping.get("structure", {})
             source_data = {
                 "wall_layers": structure.get("wall_layers"),
@@ -1004,7 +1131,6 @@ class TestAdvancedDocumentProof:
                 "floor_thickness": structure.get("floor_thickness"),
             }
         elif doc_code.startswith("A7"):
-            # Roof plan: type, slope, material
             roof = mapping.get("roof", {})
             source_data = {
                 "roof_type": roof.get("type") or roof.get("roof_type"),
@@ -1012,7 +1138,6 @@ class TestAdvancedDocumentProof:
                 "roof_material": roof.get("material") or roof.get("roof_material"),
             }
         elif doc_code.startswith("C4"):
-            # Foundation: footing, grid, soil
             foundation = mapping.get("foundation", {})
             grids = mapping.get("grids", {})
             source_data = {
@@ -1022,7 +1147,6 @@ class TestAdvancedDocumentProof:
                 "soil_type": foundation.get("soil_type"),
             }
         elif doc_code.startswith("X3"):
-            # Site plan: lot boundary, setback
             site = mapping.get("site", {})
             source_data = {
                 "lot_area_sqwah": site.get("lot_area") or site.get("area_sqwah"),
@@ -1045,7 +1169,6 @@ class TestAdvancedDocumentProof:
             _record_db_contract(doc_code, source_data)
             _record_artifact(doc_code, "PDF", len(body), sha, lineage, "PASS")
         else:
-            # Export exists but no source data — preliminary, not construction-grade
             _record_coverage(
                 doc_code, "NEEDS_EVIDENCE",
                 f"Export generated but no source data found for {doc_code}. "
@@ -1068,47 +1191,39 @@ class TestAdvancedDocumentProof:
         })
 
     def test_a6_section_has_source_data(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-DOC-003: A6-SECTION must have wall/section source data or NEEDS_EVIDENCE."""
-        pid = _create_project(post_headers, post_user_id, cleanup)
         self._try_export_with_source_data(
-            post_headers, pid, "A6-SECTION",
+            shared_pipeline, "A6-SECTION",
             ["wall_layers", "wall_thickness", "floor_thickness"],
-            cleanup,
         )
 
     def test_a7_roof_plan_has_source_data(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-DOC-004: A7-ROOF-PLAN must have roof source data or NEEDS_EVIDENCE."""
-        pid = _create_project(post_headers, post_user_id, cleanup)
         self._try_export_with_source_data(
-            post_headers, pid, "A7-ROOF-PLAN",
+            shared_pipeline, "A7-ROOF-PLAN",
             ["roof_type", "roof_slope", "roof_material"],
-            cleanup,
         )
 
     def test_c4_foundation_has_source_data(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-DOC-005: C4-FOUNDATION must have footing/grid/soil source data or NEEDS_EVIDENCE."""
-        pid = _create_project(post_headers, post_user_id, cleanup)
         self._try_export_with_source_data(
-            post_headers, pid, "C4-FOUNDATION",
+            shared_pipeline, "C4-FOUNDATION",
             ["footing_type", "footing_depth", "grid_data", "soil_type"],
-            cleanup,
         )
 
     def test_x3_site_plan_has_source_data(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-DOC-006: X3-SITE-PLAN must have lot/setback source data or NEEDS_EVIDENCE."""
-        pid = _create_project(post_headers, post_user_id, cleanup)
         self._try_export_with_source_data(
-            post_headers, pid, "X3-SITE-PLAN",
+            shared_pipeline, "X3-SITE-PLAN",
             ["lot_area_sqwah", "lot_width", "lot_depth", "setback_front", "setback_side"],
-            cleanup,
         )
 
 
@@ -1118,6 +1233,8 @@ class TestAdvancedDocumentProof:
 
 class TestAudienceZipPackages:
     """Prove audience ZIP packages download and contain expected structure.
+
+    Uses session-scoped shared_pipeline (no extra AI calls).
 
     Per SCAFFOLD_DEFINITION_OF_DONE_v1.1 §4.4 Audience Policy:
       - owner.zip: limited set (summary + BOQ)
@@ -1147,24 +1264,36 @@ class TestAudienceZipPackages:
         return res.json()
 
     def _validate_zip_package(
-        self, audience: str, headers: dict, pid: str, dr_id: str = "",
+        self, audience: str, shared_pipeline: dict,
     ) -> None:
         """Download and deeply validate an audience ZIP package.
 
-        If dr_id is provided, generates required exports first.
+        Uses the session-scoped shared_pipeline.
+        Generates required exports first if dr_id is available.
         Handles product-imposed role restrictions honestly:
         - owner package: should work for owner account
         - engineer/contractor: may be 403 if seed account lacks the role
           → mark NEEDS_EVIDENCE, not FAIL
         """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage(
+                f"{audience}.zip", "NEEDS_EVIDENCE",
+                "AI quota exceeded — cannot generate exports for ZIP package.",
+            )
+            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            return  # pragma: no cover
+
+        headers = shared_pipeline["headers"]
+        pid = shared_pipeline["project_id"]
+        dr_id = shared_pipeline["dr_id"]
+
         # Generate required exports before downloading package
-        if dr_id:
-            required_exports = ["OWNER-SUMMARY", "BOQ-ARCH", "FLR-PLAN-DXF"]
-            for doc_code in required_exports:
-                try:
-                    self._generate_export_silent(headers, dr_id, doc_code)
-                except AssertionError:
-                    pass  # Export may already exist or fail — best effort
+        required_exports = ["OWNER-SUMMARY", "BOQ-ARCH", "FLR-PLAN-DXF"]
+        for doc_code in required_exports:
+            try:
+                self._generate_export_silent(headers, dr_id, doc_code)
+            except AssertionError:
+                pass  # Export may already exist or fail — best effort
 
         # Attempt package download
         res = requests.get(
@@ -1333,39 +1462,36 @@ class TestAudienceZipPackages:
         })
 
     def test_owner_zip_opens_and_has_content(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-ZIP-001: Owner package is valid ZIP with manifest + cover."""
-        pid = _create_project(post_headers, post_user_id, cleanup)
-        pipeline = _run_full_pipeline(post_headers, pid)
-        self._validate_zip_package("owner", post_headers, pid, pipeline["dr_id"])
+        self._validate_zip_package("owner", shared_pipeline)
 
     def test_engineer_zip_opens_and_has_content(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-ZIP-001: Engineer package is valid ZIP with manifest + cover."""
-        pid = _create_project(post_headers, post_user_id, cleanup)
-        pipeline = _run_full_pipeline(post_headers, pid)
-        self._validate_zip_package("engineer", post_headers, pid, pipeline["dr_id"])
+        self._validate_zip_package("engineer", shared_pipeline)
 
     def test_contractor_zip_opens_and_has_content(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-ZIP-001: Contractor package is valid ZIP with manifest + cover."""
-        pid = _create_project(post_headers, post_user_id, cleanup)
-        pipeline = _run_full_pipeline(post_headers, pid)
-        self._validate_zip_package("contractor", post_headers, pid, pipeline["dr_id"])
+        self._validate_zip_package("contractor", shared_pipeline)
 
     def test_unauthorized_user_cannot_download_other_users_package(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-ZIP-001: Cross-user ZIP download is blocked.
 
         Login as isolation user -> try to download the live user's package
         -> assert 401/403/404 only.
         """
-        pid = _create_project(post_headers, post_user_id, cleanup)
-        _run_full_pipeline(post_headers, pid)
+        if shared_pipeline.get("quota_exceeded"):
+            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            return  # pragma: no cover
+
+        pid = shared_pipeline["project_id"]
 
         # Login as isolation user
         iso_token = _login(ISOLATION_EMAIL, ISOLATION_PASSWORD)
@@ -1443,14 +1569,14 @@ class TestNegativeControls:
         })
 
     def test_cross_account_isolation(
-        self, post_headers: dict, post_user_id: str, cleanup: list,
+        self, shared_pipeline: dict,
     ) -> None:
         """PT-NEG-001: Isolation user cannot access live user's project.
 
-        Creates a project as live user, then isolation user tries to read it.
+        Uses the session-scoped shared_pipeline's project.
         Strict: 404/403 only.
         """
-        pid = _create_project(post_headers, post_user_id, cleanup)
+        pid = shared_pipeline["project_id"]
 
         # Login as isolation user
         iso_token = _login(ISOLATION_EMAIL, ISOLATION_PASSWORD)
