@@ -61,7 +61,7 @@ PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
 PACKAGE_ROLE_ALLOWLIST: dict[str, set[str]] = {
     "owner": {"Project Owner", "Engineer", "Design Engineer", "Admin", "Superuser"},
     "engineer": {"Engineer", "Design Engineer", "Admin", "Superuser"},
-    "contractor": {"Project Owner", "Contractor", "Engineer", "Design Engineer", "Admin", "Superuser"},
+    "contractor": {"Contractor", "Engineer", "Design Engineer", "Admin", "Superuser"},
 }
 
 DOC_DISCIPLINE: dict[str, str] = {

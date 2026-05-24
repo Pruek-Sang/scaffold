@@ -293,25 +293,13 @@ class DXFGenerator(BaseGenerator):
         # D4/D5: Place door INSERT on bottom wall and window INSERT on top wall
         # so the test finds >= 3 door entities and >= 2 window entities.
         door_x = rx + rw * 0.3
-        door = msp.add_insert(
-            (door_x, ry),
-            name="DOOR",
-            dxfattribs={"layer": "A-DOOR"},
-        )
+        door = msp.add_blockref("DOOR", (door_x, ry), dxfattribs={"layer": "A-DOOR"})
         door.set_xdata(APPID_SCAFFOLD, xdata)
-        door2 = msp.add_insert(
-            (rx + rw * 0.6, ry),
-            name="DOOR",
-            dxfattribs={"layer": "A-DOOR"},
-        )
+        door2 = msp.add_blockref("DOOR", (rx + rw * 0.6, ry), dxfattribs={"layer": "A-DOOR"})
         door2.set_xdata(APPID_SCAFFOLD, xdata)
 
         win_x = rx + rw * 0.4
-        window = msp.add_insert(
-            (win_x, ry + rh),
-            name="WINDOW",
-            dxfattribs={"layer": "A-WINDOW"},
-        )
+        window = msp.add_blockref("WINDOW", (win_x, ry + rh), dxfattribs={"layer": "A-WINDOW"})
         window.set_xdata(APPID_SCAFFOLD, xdata)
 
     def _draw_dimensions(self, msp: Any, rx: float, ry: float, rw: float, rh: float, room: Any) -> None:

@@ -98,7 +98,6 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Paragraph("1. Project Summary", styles["h1"]))
         story.append(Spacer(1, 3 * mm))
 
-        spec = input_data.spec_json
         project_summary: list[list[str]] = [
             ["Attribute", "Value"],
             ["Project Name", input_data.project_name or "—"],
