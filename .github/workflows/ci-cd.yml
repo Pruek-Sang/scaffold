@@ -164,8 +164,8 @@ jobs:
       - name: Clean stale workspace artifacts
         shell: bash
         run: |
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -249,8 +249,8 @@ jobs:
       - name: Clean stale workspace artifacts
         shell: bash
         run: |
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -283,8 +283,8 @@ jobs:
       - name: Clean stale workspace artifacts
         shell: bash
         run: |
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -322,8 +322,8 @@ jobs:
       - name: Clean stale workspace artifacts
         shell: bash
         run: |
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -618,8 +618,8 @@ jobs:
       - name: Clean stale workspace artifacts
         shell: bash
         run: |
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
