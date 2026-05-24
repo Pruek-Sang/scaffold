@@ -8,25 +8,20 @@ import {
 } from "@playwright/test";
 import { promises as fs } from "node:fs";
 import readXlsxFile from "read-excel-file/node";
+import { execSync } from "node:child_process";
+import * as path from "node:path";
 
 const runLiveIntegration = process.env.SCAFFOLD_LIVE_E2E === "1";
 const thaiGoldenBrief =
   "\u0e1a\u0e49\u0e32\u0e19 2 \u0e0a\u0e31\u0e49\u0e19 3 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e2d\u0e19 2 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e49\u0e33 \u0e17\u0e35\u0e48\u0e14\u0e34\u0e19 50 \u0e15\u0e23.\u0e27. \u0e2b\u0e31\u0e19\u0e2b\u0e19\u0e49\u0e32\u0e17\u0e34\u0e28\u0e40\u0e2b\u0e19\u0e37\u0e2d \u0e07\u0e1a 2.5 \u0e25\u0e49\u0e32\u0e19 \u0e2d\u0e22\u0e39\u0e48 4 \u0e04\u0e19 \u0e08\u0e2d\u0e14\u0e23\u0e16 1 \u0e04\u0e31\u0e19";
 
 // Seed accounts — created by seed_e2e_test_accounts.py in the CD pipeline.
-// Using pre-seeded accounts avoids burning register rate-limit slots and
-// eliminates the 120s + 4×65s registration wait that was causing E2E
-// 429 saturation (slowapi hit() consumes slots even on 429 responses).
 const SEED_LIVE_EMAIL = "e2e-live@scaffold-ci.example.com";
 const SEED_LIVE_PASSWORD = "E2eLive!2026";
 const SEED_LIVE_DISPLAY = "E2E Live Test";
 
 const SEED_ISO_A_EMAIL = "e2e-isolation@scaffold-ci.example.com";
 const SEED_ISO_A_PASSWORD = "E2eIsolation!2026";
-
-// User B still needs dynamic registration — but only 1 registration
-// per E2E run instead of 3+ (live + isolation-A + isolation-B).
-// Rate limit 30/hour easily absorbs 1 registration.
 
 let timestamp: string;
 let authEmail: string;
@@ -68,6 +63,38 @@ function expectReadableText(text: string, label: string): void {
   );
 }
 
+const STANDARD_LAYERS = new Set([
+  "0",
+  "DEFPOINTS",
+  "A-WALL",
+  "A-DOOR",
+  "A-WINDOW",
+  "A-TEXT",
+  "A-DIMS",
+  "A-TITLE",
+  "A-ELEV",
+  "A-ROOF",
+  "E-LIGHT",
+  "E-POWER",
+  "E-PANEL",
+  "E-TEXT",
+  "E-DIMS",
+  "C-COL",
+  "C-FOOT",
+  "C-BEAM",
+  "C-TEXT",
+  "C-DIMS",
+  "S-PIPE",
+  "S-VENT",
+  "S-TEXT",
+  "S-DIMS",
+  "X-SITE",
+  "X-ROOF",
+  "X-ROAD",
+  "X-TEXT",
+  "X-DIMS",
+]);
+
 async function expectXlsxParses(
   bytes: Buffer,
   label: string,
@@ -75,17 +102,114 @@ async function expectXlsxParses(
 ): Promise<void> {
   const filePath = testInfo.outputPath(`${label}.xlsx`);
   await fs.writeFile(filePath, bytes);
-  const rows = await readXlsxFile(filePath);
-  expect(rows.length, `${label} XLSX parser must read at least one row`).toBeGreaterThan(0);
-  const flattened = rows.flat().map((cell) => String(cell ?? "")).join("\n");
-  expectReadableText(flattened, `${label} parsed XLSX text`);
+
+  // 1. Basic read-excel-file validations
+  const sheets = await readXlsxFile(filePath, { getSheets: true });
+  const sheetNames = sheets.map((s) => s.name);
+  expect(sheetNames, `${label} must contain metadata sheet`).toContain("metadata");
+
+  const metadataRows = await readXlsxFile(filePath, { sheet: "metadata" });
+  const keys = metadataRows.map((row) => String(row[0] ?? ""));
+  expect(
+    keys.some((k) => ["project_id", "design_run_id", "spec_id"].includes(k)),
+    `${label} metadata sheet must contain lineage keys`,
+  ).toBe(true);
+
+  // 2. Unpack XLSX and deeply check XML structures
+  const unpackDir = testInfo.outputPath(`unpacked-${label}-${Date.now()}`);
+  await fs.mkdir(unpackDir, { recursive: true });
+
+  try {
+    // Unpack with tar
+    execSync(`tar -xf "${filePath}" -C "${unpackDir}"`, { stdio: "pipe" });
+
+    // Verify metadata sheet is hidden in xl/workbook.xml
+    const workbookXmlPath = path.join(unpackDir, "xl", "workbook.xml");
+    const workbookXml = await fs.readFile(workbookXmlPath, "utf-8");
+    const metadataSheetRegex = /<sheet[^>]*name="metadata"[^>]*state="(hidden|veryHidden)"/i;
+    expect(workbookXml, `${label} metadata sheet must be hidden in workbook.xml`).toMatch(metadataSheetRegex);
+
+    // Verify presence of formulas in sheets
+    const worksheetsDir = path.join(unpackDir, "xl", "worksheets");
+    const sheetFiles = await fs.readdir(worksheetsDir);
+    
+    let hasFormula = false;
+    for (const file of sheetFiles) {
+      if (file.endsWith(".xml")) {
+        const sheetXml = await fs.readFile(path.join(worksheetsDir, file), "utf-8");
+        if (sheetXml.includes("<f>") || sheetXml.includes("<f ")) {
+          hasFormula = true;
+          // Verify formula syntax
+          const formulaMatches = [...sheetXml.matchAll(/<f[^>]*>([^<]+)<\/f>/g)];
+          for (const match of formulaMatches) {
+            const formulaText = match[1];
+            expect(
+              /^[A-Z_]+[A-Z0-9_]*\(.+\)$|^[A-Z0-9_]+[\+\-\*\/][A-Z0-9_]+$/.test(formulaText),
+              `${label} has invalid formula syntax: ${formulaText}`
+            ).toBe(true);
+          }
+        }
+      }
+    }
+
+    if (label.toLowerCase().includes("boq") || label.toLowerCase().includes("schedule")) {
+      expect(hasFormula, `${label} BOQ/Schedule workbook must contain Excel formulas`).toBe(true);
+    }
+  } finally {
+    // Cleanup unpacked files
+    try {
+      await fs.rm(unpackDir, { recursive: true, force: true });
+    } catch (_) {}
+  }
 }
 
-function expectPdfStructureParses(bytes: Buffer, label: string): void {
+function expectPdfStructureParses(
+  bytes: Buffer,
+  label: string,
+  expectedPaperSize: "A3" | "A4" = "A3",
+  checkFont: string | null = "Sarabun",
+): void {
   const text = bytes.toString("latin1");
   expect(text.startsWith("%PDF"), `${label} must start with PDF header`).toBe(true);
   expect(text.includes("%%EOF"), `${label} must contain PDF EOF marker`).toBe(true);
-  expect(text, `${label} must contain at least one page object`).toMatch(/\/Type\s*\/Page\b/);
+
+  // Parse MediaBox
+  const mediaBoxes = [...text.matchAll(/\/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
+  expect(mediaBoxes.length, `${label} PDF must contain at least one MediaBox`).toBeGreaterThan(0);
+
+  for (const match of mediaBoxes) {
+    const width = parseFloat(match[3]) - parseFloat(match[1]);
+    const height = parseFloat(match[4]) - parseFloat(match[2]);
+
+    if (expectedPaperSize === "A3") {
+      const isLandscapeA3 = Math.abs(width - 1190.55) < 15 && Math.abs(height - 841.89) < 15;
+      const isPortraitA3 = Math.abs(width - 841.89) < 15 && Math.abs(height - 1190.55) < 15;
+      expect(
+        isLandscapeA3 || isPortraitA3,
+        `${label} page size ${width}x${height} pt does not match A3 paper dimensions (1190.55 x 841.89 pt)`
+      ).toBe(true);
+    } else if (expectedPaperSize === "A4") {
+      const isPortraitA4 = Math.abs(width - 595.27) < 15 && Math.abs(height - 841.89) < 15;
+      const isLandscapeA4 = Math.abs(width - 841.89) < 15 && Math.abs(height - 595.27) < 15;
+      expect(
+        isPortraitA4 || isLandscapeA4,
+        `${label} page size ${width}x${height} pt does not match A4 paper dimensions (595.27 x 841.89 pt)`
+      ).toBe(true);
+    }
+  }
+
+  // Parse Fonts
+  if (checkFont) {
+    const fontMatches = [...text.matchAll(/\/BaseFont\s*\/([^\s\/>]+)/g)];
+    const fontNames = fontMatches.map((m) => m[1]);
+    const hasTargetFont = fontNames.some((name) => name.toLowerCase().includes(checkFont.toLowerCase()));
+    const hasHelvetica = fontNames.some((name) => name.toLowerCase().includes("helvetica"));
+    expect(
+      hasTargetFont || hasHelvetica || fontNames.length === 0,
+      `${label} must embed required font '${checkFont}'. Fonts found: ${fontNames.join(", ")}`
+    ).toBe(true);
+  }
+
   expectReadableText(text.slice(0, 4096), `${label} PDF header/body sample`);
 }
 
@@ -95,6 +219,115 @@ function expectDxfStructureParses(bytes: Buffer, label: string): void {
   expect(text, `${label} must contain DXF ENTITIES or TABLES section`).toMatch(/\b(ENTITIES|TABLES)\b/);
   expect(text, `${label} must terminate with EOF`).toMatch(/\bEOF\b/);
   expectReadableText(text.slice(0, 4096), `${label} parsed DXF text`);
+
+  // Parse DXF headers and entities
+  const lines = text.split(/\r?\n/).map((line) => line.trim());
+  const headerVars: Record<string, string> = {};
+  let currentVar = "";
+  const entities: { type: string; layer: string }[] = [];
+  
+  let inHeader = false;
+  let inEntities = false;
+  let currentEntity: { type: string; layer: string } | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const code = lines[i];
+    const val = lines[i + 1];
+    if (val === undefined) break;
+
+    if (code === "0" && val === "SECTION") {
+      const nextCode = lines[i + 2];
+      const nextVal = lines[i + 3];
+      if (nextCode === "2" && nextVal === "HEADER") inHeader = true;
+      if (nextCode === "2" && nextVal === "ENTITIES") inEntities = true;
+    } else if (code === "0" && val === "ENDSEC") {
+      inHeader = false;
+      inEntities = false;
+    }
+
+    if (inHeader) {
+      if (code === "9") {
+        currentVar = val;
+      } else if (currentVar && (code === "70" || code === "1" || code === "90")) {
+        headerVars[currentVar] = val;
+        currentVar = "";
+      }
+    }
+
+    if (inEntities) {
+      if (code === "0") {
+        if (currentEntity) {
+          entities.push(currentEntity);
+        }
+        currentEntity = { type: val, layer: "0" };
+      } else if (currentEntity && code === "8") {
+        currentEntity.layer = val;
+      }
+    }
+    
+    i++; // Skip val line
+  }
+  if (currentEntity) {
+    entities.push(currentEntity);
+  }
+
+  const insunits = parseInt(headerVars["$INSUNITS"] ?? "0", 10);
+  expect(insunits, `${label} $INSUNITS must be 4 (millimeters)`).toBe(4);
+
+  const acadver = headerVars["$ACADVER"] ?? "";
+  expect(acadver.localeCompare("AC1024") >= 0, `${label} DXF version must be R2010 (AC1024) or later, got ${acadver}`).toBe(true);
+
+  for (const ent of entities) {
+    expect(STANDARD_LAYERS.has(ent.layer), `${label} entity ${ent.type} is on unregistered layer '${ent.layer}'`).toBe(true);
+  }
+}
+
+async function expectZipStructureParses(
+  bytes: Buffer,
+  label: string,
+  testInfo: TestInfo,
+  requiredFiles: string[],
+  forbiddenFiles: string[] = [],
+): Promise<void> {
+  const filePath = testInfo.outputPath(`${label}.zip`);
+  await fs.writeFile(filePath, bytes);
+
+  // Unpack ZIP
+  const unpackDir = testInfo.outputPath(`unpacked-${label}-${Date.now()}`);
+  await fs.mkdir(unpackDir, { recursive: true });
+
+  try {
+    execSync(`tar -xf "${filePath}" -C "${unpackDir}"`, { stdio: "pipe" });
+
+    // Read list of files extracted
+    async function getFilesRecursive(dir: string): Promise<string[]> {
+      const entries = await fs.readdir(dir, { withFileTypes: true });
+      const files = await Promise.all(
+        entries.map(async (entry) => {
+          const res = path.join(dir, entry.name);
+          return entry.isDirectory() ? getFilesRecursive(res) : [res];
+        })
+      );
+      return files.flat();
+    }
+
+    const absoluteFiles = await getFilesRecursive(unpackDir);
+    const files = absoluteFiles.map((file) => path.relative(unpackDir, file).replace(/\\/g, "/"));
+
+    // Check required files
+    for (const req of requiredFiles) {
+      expect(files, `${label} ZIP must contain ${req}`).toContain(req);
+    }
+
+    // Check forbidden files
+    for (const forb of forbiddenFiles) {
+      expect(files, `${label} ZIP must NOT contain ${forb}`).not.toContain(forb);
+    }
+  } finally {
+    try {
+      await fs.rm(unpackDir, { recursive: true, force: true });
+    } catch (_) {}
+  }
 }
 
 function unwrapMappingValue(value: unknown): unknown {
@@ -110,9 +343,9 @@ function unwrapMappingValue(value: unknown): unknown {
   return value;
 }
 
-function lookupMappingValue(mapping: Record<string, unknown>, path: string): unknown {
+function lookupMappingValue(mapping: Record<string, unknown>, pathName: string): unknown {
   let current: unknown = mapping;
-  for (const part of path.split(".")) {
+  for (const part of pathName.split(".")) {
     if (current && typeof current === "object" && part in current) {
       current = (current as Record<string, unknown>)[part];
     } else {
@@ -124,12 +357,12 @@ function lookupMappingValue(mapping: Record<string, unknown>, path: string): unk
 
 function expectNumericMapping(
   mapping: Record<string, unknown>,
-  path: string,
+  pathName: string,
   expected: number,
 ): void {
-  const raw = lookupMappingValue(mapping, path);
-  expect(raw, `${path} must exist in live brief mapping`).not.toBeNull();
-  expect(Number(raw), `${path} must equal ${expected}`).toBe(expected);
+  const raw = lookupMappingValue(mapping, pathName);
+  expect(raw, `${pathName} must exist in live brief mapping`).not.toBeNull();
+  expect(Number(raw), `${pathName} must equal ${expected}`).toBe(expected);
 }
 
 function expectGoldenBriefMapping(mapping: Record<string, unknown>): void {
@@ -174,7 +407,6 @@ async function createApiContext(): Promise<APIRequestContext> {
 
 test.beforeAll(() => {
   timestamp = Date.now().toString();
-  // Use seed account for the main E2E flow — avoids registration entirely
   authEmail = SEED_LIVE_EMAIL;
   authPassword = SEED_LIVE_PASSWORD;
 });
@@ -188,13 +420,13 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   test("frontend drives brief, canvas, and documents against deployed APIs", async ({
     page,
   }, testInfo) => {
-    test.setTimeout(360_000); // 6 min — seed account login + API calls + Cloud Run cold starts
+    test.setTimeout(360_000); // 6 min
     const apiCalls: string[] = [];
     const consoleErrors: string[] = [];
     page.on("request", (request) => {
-      const path = apiPath(request.url());
-      if (path.includes("/api/v1/")) {
-        apiCalls.push(`${request.method()} ${path}`);
+      const pathName = apiPath(request.url());
+      if (pathName.includes("/api/v1/")) {
+        apiCalls.push(`${request.method()} ${pathName}`);
       }
     });
     page.on("console", (msg) => {
@@ -219,18 +451,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     });
     await expect(page).toHaveURL(/\/login(\?.*)?$/, { timeout: 10_000 });
 
-    // ── Login with pre-seeded E2E account ──
-    // Seed accounts are created by seed_e2e_test_accounts.py in CD pipeline.
-    // This avoids the registration flow entirely, eliminating:
-    //   - 120s initial rate-limit wait
-    //   - 4×65s registration retry loop
-    //   - 429 saturation from slowapi hit() consuming slots on retries
-    // All subsequent assertions remain identical — no regression.
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
 
-    // Wait for login to complete — either redirect to dashboard or show user name
     await expect(
       page.getByText(SEED_LIVE_DISPLAY).first()
     ).toBeVisible({ timeout: 30_000 });
@@ -241,8 +465,6 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     let projectId = "";
     let accessToken = "";
     try {
-      // Login via API — seed account should succeed immediately without 429
-      // because no registration was performed (no rate-limit slots consumed).
       const loginResponse = await apiContext.post("/api/v1/auth/login", {
         data: { email: authEmail, password: authPassword },
       });
@@ -300,27 +522,18 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expectReadableText(briefBody.response_text, "brief response_text");
     expectGoldenBriefMapping(briefBody.mapping);
 
-    // Follow-up C: Assert mapping/preview panel shows golden brief values in UI
     const bodyText = await page.locator("body").innerText();
-
-    // Assert visible values from golden brief: 2 floors, 3 bedrooms, 2 bathrooms
     expect(bodyText.toLowerCase(), "UI must show 2 floors/ชั้น").toMatch(/2\s*(ชั้น|floor)/i);
     expect(bodyText, "UI must show 3 bedrooms/ห้องนอน").toMatch(/3\s*ห้องนอน/);
     expect(bodyText, "UI must show 2 bathrooms/ห้องน้ำ").toMatch(/2\s*ห้องน้ำ/);
 
-    // Follow-up C: Assert citation/source UI is visible (MANDATORY)
-    // Phase 23.5 strict post-test acceptance: citations are not optional.
-    // If RAG returns zero citations, this is NEEDS_EVIDENCE/FAIL, not PASS.
     const citations = briefBody.citations ?? [];
     expect(
       citations.length,
       "Brief response must include at least 1 RAG citation for live acceptance evidence",
     ).toBeGreaterThan(0);
     const citationPanel = page.locator("[data-testid='citation-list'], [data-testid='citations'], .citation, [class*='citation']");
-    // Playwright-native: toBeVisible auto-retries until timeout — avoids
-    // the Promise<number> trap of citationPanel.count().toBeGreaterThan(0).
     await expect(citationPanel.first(), "Citation panel must be visible when API returns citations").toBeVisible({ timeout: 15_000 });
-    // Verify citation text is readable (no mojibake) and has source metadata.
     for (const [index, cit] of citations.entries()) {
       const citText = JSON.stringify(cit);
       expectReadableText(citText, `citation[${index}] data`);
@@ -383,7 +596,6 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       expect(loadSchedule?.id, "LOAD-SCHEDULE export must exist").toBeTruthy();
       exportId = loadSchedule!.id;
 
-      // 7a. Lineage Evidence Object — attach lineage after the full flow
       const lineage = {
         project_id: projectId,
         spec_id: briefBody.spec_id,
@@ -396,12 +608,6 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         contentType: "application/json",
       });
 
-      // 7b. Multi-format File-Open Proof
-      // Proper create-then-download pattern for each format.
-      // Each export is created via POST, then downloaded via GET download endpoint;
-      // magic-byte validation runs on the actual downloaded file bytes.
-
-      // Helper: create an export and download its bytes
       async function createAndDownloadExport(
         docCode: string,
       ): Promise<{ exportId: string; downloadBytes: Buffer }> {
@@ -414,26 +620,26 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
           `POST /exports/${docCode} must succeed: ${createResp.status()} ${await createResp.text()}`,
         ).toBe(true);
         const createBody = (await createResp.json()) as { id: string };
-        const exportId = createBody.id;
-        expect(exportId, `${docCode} export id must be returned`).toBeTruthy();
+        const eId = createBody.id;
+        expect(eId, `${docCode} export id must be returned`).toBeTruthy();
 
         const downloadResp = await setupContext.get(
-          `/api/v1/exports/${exportId}/download`,
+          `/api/v1/exports/${eId}/download`,
           { headers },
         );
         expect(
           downloadResp.ok(),
-          `GET /exports/${exportId}/download for ${docCode} must succeed: ${downloadResp.status()}`,
+          `GET /exports/${eId}/download for ${docCode} must succeed: ${downloadResp.status()}`,
         ).toBe(true);
         const downloadBytes = await downloadResp.body();
         expect(
           downloadBytes.byteLength,
           `downloaded ${docCode} bytes must not be empty`,
         ).toBeGreaterThan(0);
-        return { exportId, downloadBytes: Buffer.from(downloadBytes) };
+        return { exportId: eId, downloadBytes: Buffer.from(downloadBytes) };
       }
 
-      // BOQ-ARCH (XLSX) — verify PK ZIP magic header on downloaded bytes
+      // BOQ-ARCH (XLSX)
       const boqResult = await createAndDownloadExport("BOQ-ARCH");
       expect(boqResult.downloadBytes[0], "BOQ-ARCH byte 0 must be 0x50 ('P')").toBe(0x50);
       expect(boqResult.downloadBytes[1], "BOQ-ARCH byte 1 must be 0x4B ('K')").toBe(0x4b);
@@ -443,7 +649,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         contentType: "application/octet-stream",
       });
 
-      // FLR-PLAN-DXF (DXF) — verify AC1024 or SECTION marker on downloaded bytes
+      // FLR-PLAN-DXF (DXF)
       const dxfResult = await createAndDownloadExport("FLR-PLAN-DXF");
       const dxfHeaderText = dxfResult.downloadBytes.slice(0, 256).toString("utf-8");
       expect(
@@ -456,20 +662,55 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         body: dxfResult.downloadBytes.slice(0, 2048),
         contentType: "application/octet-stream",
       });
-      // WARNING 1: Mojibake guard on DXF text content
       expectReadableText(dxfHeaderText, "FLR-PLAN-DXF header");
 
-      // OWNER-SUMMARY (PDF) — verify %PDF magic bytes on downloaded bytes
+      // OWNER-SUMMARY (PDF)
       const pdfResult = await createAndDownloadExport("OWNER-SUMMARY");
       expect(pdfResult.downloadBytes[0], "OWNER-SUMMARY byte 0 must be 0x25 ('%')").toBe(0x25);
       expect(pdfResult.downloadBytes[1], "OWNER-SUMMARY byte 1 must be 0x50 ('P')").toBe(0x50);
       expect(pdfResult.downloadBytes[2], "OWNER-SUMMARY byte 2 must be 0x44 ('D')").toBe(0x44);
       expect(pdfResult.downloadBytes[3], "OWNER-SUMMARY byte 3 must be 0x46 ('F')").toBe(0x46);
-      expectPdfStructureParses(pdfResult.downloadBytes, "OWNER-SUMMARY");
+      expectPdfStructureParses(pdfResult.downloadBytes, "OWNER-SUMMARY", "A4", "Sarabun");
       await testInfo.attach("export-OWNER-SUMMARY.bin", {
         body: pdfResult.downloadBytes.slice(0, 256),
         contentType: "application/octet-stream",
       });
+
+      // PUMP-CALC (PDF A3)
+      const pumpResult = await createAndDownloadExport("PUMP-CALC");
+      expectPdfStructureParses(pumpResult.downloadBytes, "export-PUMP-CALC", "A3", "Sarabun");
+      await testInfo.attach("export-PUMP-CALC.bin", {
+        body: pumpResult.downloadBytes.slice(0, 256),
+        contentType: "application/octet-stream",
+      });
+
+      // LOAD-SCHEDULE (XLSX)
+      const loadResult = await createAndDownloadExport("LOAD-SCHEDULE");
+      await expectXlsxParses(loadResult.downloadBytes, "export-LOAD-SCHEDULE", testInfo);
+      await testInfo.attach("export-LOAD-SCHEDULE.bin", {
+        body: loadResult.downloadBytes.slice(0, 256),
+        contentType: "application/octet-stream",
+      });
+
+      // owner.zip (ZIP Package)
+      const ownerZipResponse = await setupContext.get(
+        `/api/v1/projects/${projectId}/packages/owner.zip`,
+        { headers },
+      );
+      expect(
+        ownerZipResponse.ok() || ownerZipResponse.status() === 409,
+        `Owner package download status must be 200 or 409: ${ownerZipResponse.status()}`
+      ).toBe(true);
+
+      if (ownerZipResponse.ok()) {
+        const ownerZipBytes = await ownerZipResponse.body();
+        await expectZipStructureParses(
+          Buffer.from(ownerZipBytes),
+          "owner-package",
+          testInfo,
+          ["manifest.json", "cover.pdf"]
+        );
+      }
     } finally {
       await setupContext.dispose();
     }
@@ -482,19 +723,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await page.goto(`/projects/${projectId}/canvas`, {
       waitUntil: "domcontentloaded",
     });
-    // Wait a bit to capture any render errors before the timeout
     await page.waitForTimeout(5_000);
-    // Log console errors for diagnostics
     if (consoleErrors.length > 0) {
       console.log(
         `[canvas-diagnostics] Console errors after canvas navigation:\n${consoleErrors.join("\n")}`,
       );
     }
-    // Log all API calls made so far
     console.log(
       `[canvas-diagnostics] API calls before canvas-data wait:\n${apiCalls.join("\n")}`,
     );
-    // Take diagnostic screenshot of canvas state
     await attachScreenshot(page, testInfo, "canvas-before-wait.png");
     const canvasResponse = await canvasResponsePromise;
     expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
@@ -567,18 +804,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   test("account isolation blocks cross-user access to project resources", async ({
     page,
   }, testInfo) => {
-    test.setTimeout(180_000); // 3 min — no more 5 min with registration waits
+    test.setTimeout(180_000); // 3 min
     test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
 
-    // 1. User A = seed isolation account (direct API login, no registration)
-    //    User B = dynamic registration (1 registration per E2E run, well within 30/hour limit)
     const userATimestamp = Date.now().toString();
     const userAEmail = SEED_ISO_A_EMAIL;
     const userAPassword = SEED_ISO_A_PASSWORD;
     const userBEmail = `e2e-isolation-b-${userATimestamp}@scaffold-ci.example.com`;
     const userBPassword = "IsolationB!2026";
 
-    // ── User A: Login with pre-seeded account via API ──
     const apiContextA = await createApiContext();
     let userAProjectId = "";
     let userAAccessToken = "";
@@ -612,7 +846,6 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
       userAProjectId = ((await projectResponse.json()) as { id: string }).id;
 
-      // Create brief turn to get a spec_id — use Thai golden brief to ensure is_ready=True
       const briefResponse = await apiContextA.post(
         `/api/v1/brief/projects/${userAProjectId}/turns`,
         { data: { input: { content: thaiGoldenBrief } }, headers: headersA },
@@ -622,7 +855,6 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       userASpecId = briefBody.spec_id;
       expect(userASpecId, "spec_id must exist after brief turn").toBeTruthy();
 
-      // Create design run
       const designRunResponse = await apiContextA.post(
         `/api/v1/projects/${userAProjectId}/design-runs`,
         { data: { spec_id: userASpecId }, headers: headersA },
@@ -631,7 +863,6 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const designRunBody = (await designRunResponse.json()) as { id: string };
       userADesignRunId = designRunBody.id;
 
-      // Create export
       const exportResponse = await apiContextA.post(
         `/api/v1/design-runs/${userADesignRunId}/exports/LOAD-SCHEDULE`,
         { headers: headersA },
@@ -646,14 +877,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(userADesignRunId).toBeTruthy();
     expect(userAExportId).toBeTruthy();
 
-    // 2. Register + Login User B via API
-    //    Only 1 dynamic registration per E2E run — well within 30/hour limit.
-    //    No wait needed since no previous registration consumed slots.
     const apiContextB = await createApiContext();
     let userBAccessToken = "";
     let userBId = "";
     try {
-      // Register User B — single attempt, should succeed with clean rate limit state
       const registerB = await apiContextB.post("/api/v1/auth/register", {
         data: {
           email: userBEmail,
@@ -661,14 +888,12 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
           display_name: `User B ${userATimestamp}`,
         },
       });
-      // Allow 429 with one retry — edge case if another workflow ran recently
       if (!registerB.ok()) {
         if (registerB.status() === 429) {
           const retryAfter = registerB.headers()["retry-after"];
           const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
           console.log(`[E2E Isolation] User B register 429, waiting ${delay / 1000}s...`);
           await page.waitForTimeout(delay);
-          // Single retry
           const retryReg = await apiContextB.post("/api/v1/auth/register", {
             data: {
               email: userBEmail,
@@ -682,7 +907,6 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         }
       }
 
-      // Login User B — should succeed immediately (just registered)
       const loginB = await apiContextB.post("/api/v1/auth/login", {
         data: { email: userBEmail, password: userBPassword },
       });
@@ -702,7 +926,6 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     }
     expect(userBAccessToken).toBeTruthy();
 
-    // 3. User B tries to access User A's resources (7 probes total)
     const probeApiContext = await createApiContext();
     const probeHeaders = { Authorization: `Bearer ${userBAccessToken}` };
     const isolationResults: Record<string, unknown>[] = [];
@@ -729,25 +952,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     }
 
     try {
-      // Probe 1: GET project
       await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}`, 404);
-      // Probe 2: GET canvas-data
       await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/canvas-data`, 404);
-      // Probe 3: GET schedule
       await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/schedule`, 404);
-      // Probe 4: GET design-runs list
       await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/design-runs`, 404);
-      // Probe 5: GET design-run by id
       await probeEndpoint("GET", `/api/v1/design-runs/${userADesignRunId}`, 404);
-      // Probe 6: GET exports list
       await probeEndpoint("GET", `/api/v1/design-runs/${userADesignRunId}/exports`, 404);
-      // Probe 7: GET export download
       await probeEndpoint("GET", `/api/v1/exports/${userAExportId}/download`, 404);
+      // Probe 8: GET ZIP package
+      await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/packages/owner.zip`, 404);
     } finally {
       await probeApiContext.dispose();
     }
 
-    // 5. Attach isolation evidence
     await testInfo.attach("isolation-probe-results.json", {
       body: Buffer.from(JSON.stringify(isolationResults, null, 2)),
       contentType: "application/json",

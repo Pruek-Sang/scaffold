@@ -18,6 +18,16 @@ AUDIT_TAG_PATTERN = re.compile(
 )
 
 
+AUDIT_TAG_SEARCH_PATTERN = re.compile(
+    r"SCAFFOLD-RUN:"
+    r"(?P<project>[^:\s]+):"
+    r"v(?P<spec_version>[0-9]+):"
+    r"run-(?P<design_run_id>[0-9a-fA-F-]{36})"
+    r"(?::exp-(?P<export_id>[0-9a-fA-F-]{36}))?"
+)
+
+
+
 @dataclass
 class LineageRecord:
     """Minimal chain required by File 01 and review packets."""

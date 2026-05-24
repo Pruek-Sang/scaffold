@@ -1,0 +1,56 @@
+# =============================================================================
+# Live Smoke Fast - HTTP-only Cloud Run checks
+# =============================================================================
+# Runs independent of the long Docker/deploy path, so operators can quickly see
+# whether the currently deployed SCAFFOLD services are healthy.
+# =============================================================================
+
+name: Live Smoke Fast
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "Gateway URL"
+        required: false
+        default: "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
+      frontend_url:
+        description: "Web portal URL"
+        required: false
+        default: "https://scaffold-web-portal-rc5mtgajza-as.a.run.app"
+      rag_url:
+        description: "RAG service URL"
+        required: false
+        default: "https://scaffold-rag-rc5mtgajza-as.a.run.app"
+  workflow_run:
+    workflows: ["CD Deploy"]
+    types: [completed]
+    branches: [main, develop]
+
+concurrency:
+  group: live-smoke-fast-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  live-smoke-fast:
+    name: Live smoke against Cloud Run
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      API_URL: ${{ inputs.api_url || vars.SCAFFOLD_GATEWAY_URL || 'https://scaffold-gateway-rc5mtgajza-as.a.run.app' }}
+      FRONTEND_URL: ${{ inputs.frontend_url || vars.SCAFFOLD_WEB_PORTAL_URL || 'https://scaffold-web-portal-rc5mtgajza-as.a.run.app' }}
+      RAG_URL: ${{ inputs.rag_url || vars.SCAFFOLD_RAG_URL || 'https://scaffold-rag-rc5mtgajza-as.a.run.app' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run fast live smoke
+        shell: pwsh
+        run: |
+          ./scratch/live_smoke_fast.ps1 `
+            -ApiUrl "${env:API_URL}" `
+            -FrontendUrl "${env:FRONTEND_URL}" `
+            -RagUrl "${env:RAG_URL}"
