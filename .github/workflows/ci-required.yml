@@ -135,11 +135,12 @@ jobs:
       run:
         working-directory: src/backend
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -165,11 +166,12 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -216,11 +218,12 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -260,11 +263,12 @@ jobs:
       run:
         working-directory: src/backend
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -315,11 +319,12 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 10
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -389,11 +394,12 @@ jobs:
       run:
         working-directory: src/backend
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -455,11 +461,12 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -504,11 +511,12 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci, docker]
     timeout-minutes: 20
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -630,11 +638,12 @@ jobs:
       run:
         working-directory: src/backend
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -699,11 +708,12 @@ jobs:
       run:
         working-directory: src/backend
     steps:
-      - name: Clean stale workspace artifacts
+      - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
         run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
