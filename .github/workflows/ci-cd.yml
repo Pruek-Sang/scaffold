@@ -161,6 +161,11 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
+      - name: Clean stale workspace artifacts
+        shell: bash
+        run: |
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -241,6 +246,11 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 10
     steps:
+      - name: Clean stale workspace artifacts
+        shell: bash
+        run: |
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -270,6 +280,11 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 10
     steps:
+      - name: Clean stale workspace artifacts
+        shell: bash
+        run: |
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -304,6 +319,11 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 15
     steps:
+      - name: Clean stale workspace artifacts
+        shell: bash
+        run: |
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -595,6 +615,11 @@ jobs:
       frontend_url: ${{ steps.deploy-frontend.outputs.deploy_url }}
       rag_url: ${{ steps.deploy-rag.outputs.deploy_url }}
     steps:
+      - name: Clean stale workspace artifacts
+        shell: bash
+        run: |
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
