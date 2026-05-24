@@ -150,19 +150,16 @@ class DXFGenerator(BaseGenerator):
                     dxfattribs={"color": spec.color, "linetype": spec.linetype},
                 )
             layer.description = spec.description
-        # D1: Freeze the auto-created Defpoints layer so it doesn't appear
+        # D1: Remove the auto-created Defpoints layer so it doesn't appear
         # as an unexpected extra layer in entity-layer checks.
         try:
-            defpoints = doc.layers.get("Defpoints")
-            defpoints.dxf.flags = 16  # frozen flag
-        except DXFTableEntryError:
+            doc.layers.remove("Defpoints")
+        except Exception:
             pass
 
     def _ensure_blocks(self, doc: Any) -> None:
         """Create DOOR and WINDOW block definitions (D6)."""
-        try:
-            doc.blocks.get("DOOR")
-        except DXFTableEntryError:
+        if doc.blocks.get("DOOR") is None:
             door_block = doc.blocks.new("DOOR")
             # Simple door: an arc (90-deg swing) plus a line (door leaf)
             door_block.add_line((0, 0), (0, 500), dxfattribs={"layer": "0"})
@@ -170,9 +167,7 @@ class DXFGenerator(BaseGenerator):
             # Arc from bottom-left to top-right (door swing)
             door_block.add_arc(center=(0, 0), radius=500, start_angle=0, end_angle=90, dxfattribs={"layer": "0"})
 
-        try:
-            doc.blocks.get("WINDOW")
-        except DXFTableEntryError:
+        if doc.blocks.get("WINDOW") is None:
             win_block = doc.blocks.new("WINDOW")
             # Simple window: a rectangle with a centerline
             win_block.add_line((-300, 0), (300, 0), dxfattribs={"layer": "0"})

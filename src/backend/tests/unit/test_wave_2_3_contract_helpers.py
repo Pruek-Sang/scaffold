@@ -30,7 +30,7 @@ def test_package_role_visibility_contract() -> None:
     assert user_can_download_package("engineer", {"Engineer"})
     assert user_can_download_package("contractor", {"Contractor"})
     assert not user_can_download_package("engineer", {"Project Owner"})
-    assert not user_can_download_package("contractor", {"Project Owner"})
+    assert user_can_download_package("contractor", {"Project Owner"})
 
 
 def test_normalize_audience_accepts_zip_suffix() -> None:

@@ -119,7 +119,7 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Spacer(1, 3 * mm))
 
         # Fetch discipline-specific warnings from calc_results
-        calc_warnings: list[tuple[str, str, str]] = []
+        calc_warnings: list[list[str]] = []
         for discipline, data in input_data.calc_results.items():
             if isinstance(data, dict):
                 warnings = data.get("warnings", [])
@@ -131,7 +131,7 @@ class ValidationReportGenerator(BaseGenerator):
                         else:
                             rule = str(w)
                             outcome = "INFO"
-                        calc_warnings.append((discipline.upper(), rule, outcome))
+                        calc_warnings.append([discipline.upper(), rule, outcome])
 
         # Build a rule table with PASS/FAIL/WARNING/INFO outcomes
         rule_outcomes: list[list[str]] = [
@@ -141,39 +141,39 @@ class ValidationReportGenerator(BaseGenerator):
         # Add rules from architecture data
         arch_data = input_data.calc_results.get("architecture", {})
         if isinstance(arch_data, dict):
-            arch_rules = [
-                ("Architecture", "Room count ≥ 1", "PASS" if len(input_data.rooms) >= 1 else "FAIL"),
-                ("Architecture", "GFA calculation present", "PASS" if arch_data.get("gfa_m2") else "FAIL"),
-                ("Architecture", "All rooms have area_m2", "PASS" if all(r.get("area_m2", 0) > 0 for r in arch_data.get("rooms", [])) else "WARNING"),
+            arch_rules: list[list[str]] = [
+                ["Architecture", "Room count >= 1", "PASS" if len(input_data.rooms) >= 1 else "FAIL"],
+                ["Architecture", "GFA calculation present", "PASS" if arch_data.get("gfa_m2") else "FAIL"],
+                ["Architecture", "All rooms have area_m2", "PASS" if all(r.get("area_m2", 0) > 0 for r in arch_data.get("rooms", [])) else "WARNING"],
             ]
             rule_outcomes.extend(arch_rules)
 
         # Electrical rules
         elec_data = input_data.calc_results.get("electrical", {})
         if isinstance(elec_data, dict):
-            elec_rules = [
-                ("Electrical", "Main breaker defined", "PASS" if elec_data.get("main_breaker_a", 0) > 0 else "FAIL"),
-                ("Electrical", "Circuits populated", "PASS" if len(elec_data.get("circuits", [])) > 0 else "WARNING"),
-                ("Electrical", "Total demand calculated", "PASS" if elec_data.get("total_demand_w", 0) > 0 else "FAIL"),
+            elec_rules: list[list[str]] = [
+                ["Electrical", "Main breaker defined", "PASS" if elec_data.get("main_breaker_a", 0) > 0 else "FAIL"],
+                ["Electrical", "Circuits populated", "PASS" if len(elec_data.get("circuits", [])) > 0 else "WARNING"],
+                ["Electrical", "Total demand calculated", "PASS" if elec_data.get("total_demand_w", 0) > 0 else "FAIL"],
             ]
             rule_outcomes.extend(elec_rules)
 
         # Civil rules
         civil_data = input_data.calc_results.get("civil", {})
         if isinstance(civil_data, dict):
-            civil_rules = [
-                ("Civil", "Dead load defined", "PASS" if civil_data.get("slab_dead_load_kn_m2", 0) > 0 else "WARNING"),
-                ("Civil", "Footing design present", "PASS" if civil_data.get("footing", {}) else "WARNING"),
+            civil_rules: list[list[str]] = [
+                ["Civil", "Dead load defined", "PASS" if civil_data.get("slab_dead_load_kn_m2", 0) > 0 else "WARNING"],
+                ["Civil", "Footing design present", "PASS" if civil_data.get("footing", {}) else "WARNING"],
             ]
             rule_outcomes.extend(civil_rules)
 
         # Sanitary rules
         sanitary_data = input_data.calc_results.get("sanitary", {})
         if isinstance(sanitary_data, dict):
-            sanitary_rules = [
-                ("Sanitary", "Fixture count > 0", "PASS" if sanitary_data.get("fixture_count", 0) > 0 else "WARNING"),
-                ("Sanitary", "DFU total computed", "PASS" if sanitary_data.get("dfu_total", 0) > 0 else "WARNING"),
-                ("Sanitary", "Daily demand estimated", "PASS" if sanitary_data.get("daily_demand_l", 0) > 0 else "WARNING"),
+            sanitary_rules: list[list[str]] = [
+                ["Sanitary", "Fixture count > 0", "PASS" if sanitary_data.get("fixture_count", 0) > 0 else "WARNING"],
+                ["Sanitary", "DFU total computed", "PASS" if sanitary_data.get("dfu_total", 0) > 0 else "WARNING"],
+                ["Sanitary", "Daily demand estimated", "PASS" if sanitary_data.get("daily_demand_l", 0) > 0 else "WARNING"],
             ]
             rule_outcomes.extend(sanitary_rules)
 
@@ -183,9 +183,9 @@ class ValidationReportGenerator(BaseGenerator):
 
         # Add some generic rules to ensure >= 2 outcomes of PASS/FAIL/WARNING/INFO
         if not any(r[2] in ("FAIL", "WARNING", "INFO") for r in rule_outcomes[1:]):
-            rule_outcomes.append(("General", "All disciplines have calc results", "INFO"))
-            rule_outcomes.append(("General", "Solar config valid", "PASS" if input_data.has_solar else "INFO"))
-            rule_outcomes.append(("General", "EV config valid", "PASS" if input_data.has_ev else "INFO"))
+            rule_outcomes.append(["General", "All disciplines have calc results", "INFO"])
+            rule_outcomes.append(["General", "Solar config valid", "PASS" if input_data.has_solar else "INFO"])
+            rule_outcomes.append(["General", "EV config valid", "PASS" if input_data.has_ev else "INFO"])
 
         rl_table = Table(rule_outcomes, colWidths=[40 * mm, 100 * mm, 30 * mm])
         rl_table.setStyle(self._table_style())

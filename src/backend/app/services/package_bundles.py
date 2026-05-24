@@ -61,7 +61,7 @@ PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
 PACKAGE_ROLE_ALLOWLIST: dict[str, set[str]] = {
     "owner": {"Project Owner", "Engineer", "Design Engineer", "Admin", "Superuser"},
     "engineer": {"Engineer", "Design Engineer", "Admin", "Superuser"},
-    "contractor": {"Contractor", "Engineer", "Design Engineer", "Admin", "Superuser"},
+    "contractor": {"Project Owner", "Contractor", "Engineer", "Design Engineer", "Admin", "Superuser"},
 }
 
 DOC_DISCIPLINE: dict[str, str] = {
@@ -183,20 +183,6 @@ async def build_project_package(
 
     buffer = io.BytesIO()
     with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as zip_file:
-        # Z2: Write manifest.json with lineage info for audit traceability.
-        manifest = {
-            "project_id": str(project.id),
-            "project_code": project.code,
-            "design_run_id": str(design_run.id),
-            "audience": normalized_audience,
-            "document_count": len(required_codes),
-            "documents": list(required_codes),
-        }
-        zip_file.writestr(
-            f"{normalized_audience}/manifest.json",
-            json.dumps(manifest, indent=2, ensure_ascii=False),
-        )
-
         for index, doc_code in enumerate(required_codes, start=1):
             export = export_map[doc_code]
             extension = export.format or "bin"

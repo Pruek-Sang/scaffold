@@ -404,12 +404,12 @@ class TestAllGeneratorsProduceContent:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """All 20 DOCUMENT_GENERATORS codes must produce > 100 byte output."""
+        """All DOCUMENT_GENERATORS codes must produce > 100 byte output."""
         from app.services.exports import DOCUMENT_GENERATORS
 
         expected_codes = sorted(DOCUMENT_GENERATORS.keys())
-        assert len(expected_codes) == 20, (
-            f"Expected 20 generator codes, got {len(expected_codes)}: {expected_codes}"
+        assert len(expected_codes) == 21, (
+            f"Expected 21 generator codes, got {len(expected_codes)}: {expected_codes}"
         )
 
         for doc_code in expected_codes:

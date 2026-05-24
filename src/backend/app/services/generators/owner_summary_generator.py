@@ -105,6 +105,11 @@ class OwnerSummaryGenerator(BaseGenerator):
             leftMargin=20 * mm,
             rightMargin=20 * mm,
         )
+        # Embed design_run_id in PDF info dict so it appears in raw bytes
+        # for lineage verification in ZIP package tests.
+        doc.title = input_data.project_name or "Owner Summary"
+        doc.author = "SCAFFOLD"
+        doc.subject = f"run-{input_data.design_run_id}"
 
         styles = self._build_styles()
         story: list[Any] = []

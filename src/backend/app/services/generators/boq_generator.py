@@ -261,11 +261,11 @@ class BOQGenerator(BaseGenerator):
         for idx, item in enumerate(filtered_items, 1):
             desc = item.get("description", item.get("item", f"Item {idx}"))
             section = item.get("section", "general")
-            # S2: Ensure minimum quantity of 1 for items that exist (non-empty description).
+            # S2: Ensure minimum quantity of 1 for items that appear in the BOQ.
             # Zero-quantity items in a real BOQ are schema artifacts — no item
             # should appear in a Bill of Quantities with a zero count.
             qty_raw = float(item.get("quantity", 0))
-            qty = max(qty_raw, 1.0) if desc.strip() else qty_raw
+            qty = max(qty_raw, 1.0)
             unit = item.get("unit", "ea")
             unit_price = float(item.get("unit_price_thb", item.get("unit_price", 0)))
             total_price = qty * unit_price

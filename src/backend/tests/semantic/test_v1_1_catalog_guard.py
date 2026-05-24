@@ -107,13 +107,7 @@ JUSTIFIED_GAPS: dict[str, dict[str, str]] = {
         "reason": "Load combinations PDF — part of structural calculation output, planned for M3.5",
     },
     # C4 — IMPLEMENTED (Phase 23.5/23.6): FoundationPlanGenerator generates real PDF
-    # Cross-Discipline (X) gaps
-    "X2": {
-        "owner": "M5",
-        "milestone": "4 Disciplines Integration Test (DoD §10.1 M5)",
-        "target_date": "2026-11-01",
-        "reason": "Validation report aggregates all 21 discipline outputs — planned M5 (all docs pass §4 criteria)",
-    },
+    # X2 — IMPLEMENTED (Phase 23.6): ValidationReportGenerator generates real PDF
     # X3 — IMPLEMENTED (Phase 23.5/23.6): SitePlanGenerator generates real PDF
 }
 

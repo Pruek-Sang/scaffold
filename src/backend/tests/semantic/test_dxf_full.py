@@ -47,7 +47,8 @@ AUDIT_TAG_PATTERN = re.compile(
     r"(?P<project>[^:]+):"
     r"v(?P<spec_version>[0-9]+):"
     r"run-(?P<design_run_id>[0-9a-fA-F-]{36})"
-    r"(?::exp-(?P<export_id>[0-9a-fA-F-]{36}))?$"
+    r"(?::exp-(?P<export_id>[0-9a-fA-F-]{36}))?$",
+    re.MULTILINE,
 )
 
 
