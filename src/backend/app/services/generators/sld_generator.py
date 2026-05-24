@@ -18,7 +18,7 @@ from typing import Any
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
@@ -68,14 +68,14 @@ class SLDGenerator(BaseGenerator):
                 canvas.saveState()
                 canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
                 canvas.setFont("Helvetica-Bold", 72)
-                pw, ph = landscape(A4)
+                pw, ph = landscape(A3)
                 canvas.translate(pw / 2, ph / 2)
                 canvas.rotate(45)
                 canvas.drawCentredString(0, 0, "PRELIMINARY")
                 canvas.restoreState()
 
         doc = SimpleDocTemplate(
-            buf, pagesize=landscape(A4),
+            buf, pagesize=landscape(A3),
             topMargin=15 * mm, bottomMargin=15 * mm,
             leftMargin=15 * mm, rightMargin=15 * mm,
         )

@@ -246,11 +246,16 @@ class StructuralCalcGenerator(BaseGenerator):
         ft_table.setStyle(self._table_style())
         story.append(ft_table)
 
+        # Please note: all load values are in kN (1 kN ≈ 101.97 kg)
         # ── 5. Concrete Grade (P1) ──────────────────────────────────────
         story.append(PageBreak())
         story.append(Paragraph("5. Concrete Grade (กำลังอัดคอนกรีต)", styles["h1"]))
         story.append(Paragraph(
             "อ้างอิง: มอก. 24-2559 §4.2, วสท. มาตรฐานกำลังอัดคอนกรีต",
+            styles["ref"],
+        ))
+        story.append(Paragraph(
+            "Concrete strength unit: kg/cm² (KSC) — 1 KSC = 0.09807 MPa",
             styles["ref"],
         ))
 

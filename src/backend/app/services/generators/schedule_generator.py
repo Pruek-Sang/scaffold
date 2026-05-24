@@ -145,13 +145,23 @@ class ScheduleGenerator(BaseGenerator):
         ws.title = self._type
         ws.sheet_properties.tabColor = "1A1A2E"
 
-        # Header
+        # ── Hidden metadata sheet (DoD §4.2) ─────────────────────────────
         header = self.get_common_header(
             project_name=input_data.project_name,
             project_code=input_data.project_code,
             design_run_id=input_data.design_run_id,
             spec_version=input_data.spec_version,
         )
+        ws_meta = wb.create_sheet("metadata")
+        ws_meta.sheet_state = "hidden"
+        _write_text_cell(ws_meta, 1, 1, "audit_tag")
+        _write_text_cell(ws_meta, 1, 2, header["audit_tag"])
+        _write_text_cell(ws_meta, 2, 1, "run_id")
+        _write_text_cell(ws_meta, 2, 2, str(input_data.design_run_id))
+        _write_text_cell(ws_meta, 3, 1, "generated_at")
+        _write_text_cell(ws_meta, 3, 2, header["generated_at"])
+
+        # Header
 
         _write_text_cell(ws, 1, 1, "SCAFFOLD — Engineering Schedule",
                          font=Font(name="Sarabun", bold=True, size=14, color="F8D58A"))

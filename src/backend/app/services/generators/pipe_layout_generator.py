@@ -15,7 +15,7 @@ from __future__ import annotations
 import io
 import logging
 
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.base import (
@@ -42,9 +42,9 @@ class PipeLayoutGenerator(BaseGenerator):
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         """Generate pipe layout PDF."""
         buf = io.BytesIO()
-        w, h = landscape(A4)
+        w, h = landscape(A3)
         is_prelim = self.is_preliminary(input_data.spec_json)
-        c = pdf_canvas.Canvas(buf, pagesize=landscape(A4))
+        c = pdf_canvas.Canvas(buf, pagesize=landscape(A3))
 
         # Dark background
         c.setFillColorRGB(0.03, 0.04, 0.05)
