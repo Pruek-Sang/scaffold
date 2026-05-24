@@ -559,10 +559,13 @@ def shared_pipeline(
     }
 
 
-@pytest.fixture(scope="session")
-def _session_cleanup(shared_pipeline: dict) -> None:
-    """Delete the shared project at session end."""
+@pytest.fixture(scope="session", autouse=True)
+def _session_lifecycle(shared_pipeline: dict) -> None:
+    """Delete the shared project and write evidence at session end."""
     yield
+    # Write evidence summary first
+    _write_evidence_summary()
+    # Then cleanup shared project
     pid = shared_pipeline.get("project_id", "")
     headers = shared_pipeline.get("headers", {})
     if pid and headers:
@@ -574,13 +577,6 @@ def _session_cleanup(shared_pipeline: dict) -> None:
             )
         except Exception:
             _cleanup_err = "session cleanup: delete project failed"  # noqa: F841
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _write_final_evidence(_session_cleanup: None) -> None:
-    """Write all evidence summary files at the end of the session."""
-    yield
-    _write_evidence_summary()
 
 
 # ══════════════════════════════════════════════════════════════════
