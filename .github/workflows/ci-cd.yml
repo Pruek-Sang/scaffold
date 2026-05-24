@@ -161,13 +161,10 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - name: Clean stale workspace artifacts
-        shell: bash
-        run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          clean: false
 
       # --- Backend lint + type check ---
       - name: Setup Python 3.12
@@ -246,13 +243,10 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 10
     steps:
-      - name: Clean stale workspace artifacts
-        shell: bash
-        run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          clean: false
 
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
@@ -280,13 +274,10 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 10
     steps:
-      - name: Clean stale workspace artifacts
-        shell: bash
-        run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          clean: false
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -319,13 +310,10 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 15
     steps:
-      - name: Clean stale workspace artifacts
-        shell: bash
-        run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          clean: false
 
       - name: Detect AI source
         id: detect
@@ -615,13 +603,10 @@ jobs:
       frontend_url: ${{ steps.deploy-frontend.outputs.deploy_url }}
       rag_url: ${{ steps.deploy-rag.outputs.deploy_url }}
     steps:
-      - name: Clean stale workspace artifacts
-        shell: bash
-        run: |
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" 2>/dev/null || true
-          sudo rm -rf "${GITHUB_WORKSPACE}/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          clean: false
 
       # -----------------------------------------------------------------------
       # Authenticate to Google Cloud
