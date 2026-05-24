@@ -73,3 +73,8 @@ playwright-report/
 test-results/
 src/frontend/playwright-report/
 src/frontend/test-results/
+
+# === Agent Knowledge Graph Tooling ===
+.codegraph/
+.gitnexus/
+graphify-out/
