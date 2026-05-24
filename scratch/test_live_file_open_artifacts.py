@@ -504,13 +504,13 @@ def post_user_id(post_headers: dict[str, str]) -> str:
 def shared_pipeline(
     post_headers: dict[str, str],
     post_user_id: str,
-) -> dict:
+):
     """Create ONE project + brief + design_run for the entire session.
 
-    Returns dict with: project_id, spec_id, dr_id, brief_resp, headers.
-    Cleans up the project at session end.
+    Yields dict with: project_id, spec_id, dr_id, brief_resp, headers.
+    Cleans up the project at session end via yield/teardown.
 
-    If AI quota is exceeded (429), records NEEDS_EVIDENCE and returns
+    If AI quota is exceeded (429), records NEEDS_EVIDENCE and yields
     a marker dict so tests can adapt gracefully.
     """
     pid = _create_project(post_headers, post_user_id, [])
@@ -530,7 +530,9 @@ def shared_pipeline(
                 "error": err_msg[:500],
                 "project_id": pid,
             })
-            return {"quota_exceeded": True, "project_id": pid, "headers": post_headers}
+            yield {"quota_exceeded": True, "project_id": pid, "headers": post_headers}
+            return
+
         raise
 
     spec_id = _resolve_spec_id(post_headers, pid, brief_resp)
@@ -549,7 +551,7 @@ def shared_pipeline(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     })
 
-    return {
+    yield {
         "quota_exceeded": False,
         "project_id": pid,
         "spec_id": spec_id,
@@ -558,25 +560,16 @@ def shared_pipeline(
         "headers": post_headers,
     }
 
-
-@pytest.fixture(scope="session", autouse=True)
-def _session_lifecycle(shared_pipeline: dict) -> None:
-    """Delete the shared project and write evidence at session end."""
-    yield
-    # Write evidence summary first
+    # Teardown: write evidence, then cleanup project
     _write_evidence_summary()
-    # Then cleanup shared project
-    pid = shared_pipeline.get("project_id", "")
-    headers = shared_pipeline.get("headers", {})
-    if pid and headers:
-        try:
-            requests.delete(
-                f"{POST_URL}/api/v1/projects/{pid}",
-                headers=headers,
-                timeout=TIMEOUT,
-            )
-        except Exception:
-            _cleanup_err = "session cleanup: delete project failed"  # noqa: F841
+    try:
+        requests.delete(
+            f"{POST_URL}/api/v1/projects/{pid}",
+            headers=post_headers,
+            timeout=TIMEOUT,
+        )
+    except Exception:
+        pass  # Best-effort cleanup (session teardown)
 
 
 # ══════════════════════════════════════════════════════════════════
