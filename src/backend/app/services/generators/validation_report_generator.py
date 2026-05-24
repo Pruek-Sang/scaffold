@@ -126,8 +126,8 @@ class ValidationReportGenerator(BaseGenerator):
                 if isinstance(warnings, list):
                     for w in warnings:
                         if isinstance(w, dict):
-                            rule = w.get("rule", w.get("message", str(w)))
-                            outcome = w.get("outcome", w.get("status", "INFO"))
+                            rule = str(w.get("rule", w.get("message", str(w))))
+                            outcome = str(w.get("outcome", w.get("status", "INFO")))
                         else:
                             rule = str(w)
                             outcome = "INFO"
