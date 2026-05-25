@@ -10,7 +10,7 @@ import zipfile
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Sequence, Optional
+from typing import Any
 
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
@@ -47,6 +47,30 @@ from app.services.generators.drawing_conventions import (
 )
 
 logger = logging.getLogger("scaffold.generators.dxf")
+
+
+def _normalize_source_status(raw: str | None) -> str:
+    """Normalize source_status to spec §5.2.2 values.
+
+    Accepts legacy 'db_verified' → 'verified'.
+    Returns 'needs_data' for None/empty/unknown.
+    """
+    if not raw:
+        return "needs_data"
+    if raw == "db_verified":
+        return "verified"
+    if raw in ("verified", "preliminary", "needs_data"):
+        return raw
+    return "needs_data"
+
+
+class _TempFloorLayout:
+    """Lightweight floor layout data for model-notes drawing."""
+    __slots__ = ("floor_name", "floor_number")
+
+    def __init__(self, name: str, number: int) -> None:
+        self.floor_name = name
+        self.floor_number = number
 
 
 class CompositeAssembler:
@@ -267,12 +291,6 @@ class DXFGenerator(BaseGenerator):
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         """Generate DXF content with model geometry and paper-space evidence."""
-        import zipfile
-        import json
-        import hashlib
-        import uuid
-        from datetime import datetime, timezone
-
         project_code = input_data.project_code
         spec_version = input_data.spec_version
         design_run_id = input_data.design_run_id
@@ -369,16 +387,13 @@ class DXFGenerator(BaseGenerator):
 
             self._draw_north_arrow(asm.msp, total_w, total_h, 0.0, 0.0, orientation, audit_tag)
 
-            class TempFloorLayout:
-                def __init__(self, name, number):
-                    self.floor_name = name
-                    self.floor_number = number
-            self._draw_model_notes(asm.msp, TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number), total_h, 0.0, 0.0, is_prelim, audit_tag)
+            self._draw_model_notes(asm.msp, _TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number), total_h, 0.0, 0.0, is_prelim, audit_tag)
             self._draw_paper_space(asm.doc, input_data, audit_tag, 1)
             asm.add_anchor((0.0, 0.0), audit_tag, floor.floor_number, str(design_run_id), str(export_id))
 
             content = asm.write_buffer()
             
+            source_status_raw = getattr(input_data.dxf_composition, "source_status", None) if input_data.dxf_composition else None
             metadata = {
                 "layer_count": len(CANONICAL_LAYER_SPECS),
                 "layer_names": [layer.name for layer in CANONICAL_LAYER_SPECS],
@@ -391,9 +406,8 @@ class DXFGenerator(BaseGenerator):
                 "sheet_size_mm": A3_LANDSCAPE_MM,
                 "scale": f"1:{DEFAULT_DRAWING_SCALE}",
                 "orientation": orientation,
+                "source_status": _normalize_source_status(source_status_raw),
             }
-            if input_data.dxf_composition:
-                metadata["source_status"] = input_data.dxf_composition.source_status
                 
             return GeneratorResult(
                 document_code=self.document_code(),
@@ -436,11 +450,7 @@ class DXFGenerator(BaseGenerator):
 
                 self._draw_north_arrow(asm.msp, total_w, total_h, offset_x, 0.0, orientation, audit_tag)
 
-                class TempFloorLayout:
-                    def __init__(self, name, number):
-                        self.floor_name = name
-                        self.floor_number = number
-                self._draw_model_notes(asm.msp, TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number), total_h, offset_x, 0.0, is_prelim, audit_tag)
+                self._draw_model_notes(asm.msp, _TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number), total_h, offset_x, 0.0, is_prelim, audit_tag)
                 asm.add_anchor((offset_x, 0.0), audit_tag, floor.floor_number, str(design_run_id), str(export_id))
 
                 # Offset next floor: width + 5000mm spacing gap
@@ -449,6 +459,7 @@ class DXFGenerator(BaseGenerator):
             self._draw_paper_space(asm.doc, input_data, audit_tag, len(floors))
             content = asm.write_buffer()
             
+            source_status_raw = getattr(input_data.dxf_composition, "source_status", None) if input_data.dxf_composition else None
             metadata = {
                 "layer_count": len(CANONICAL_LAYER_SPECS),
                 "layer_names": [layer.name for layer in CANONICAL_LAYER_SPECS],
@@ -461,9 +472,8 @@ class DXFGenerator(BaseGenerator):
                 "sheet_size_mm": A3_LANDSCAPE_MM,
                 "scale": f"1:{DEFAULT_DRAWING_SCALE}",
                 "orientation": orientation,
+                "source_status": _normalize_source_status(source_status_raw),
             }
-            if input_data.dxf_composition:
-                metadata["source_status"] = input_data.dxf_composition.source_status
                 
             return GeneratorResult(
                 document_code=self.document_code(),
@@ -509,11 +519,7 @@ class DXFGenerator(BaseGenerator):
 
                     self._draw_north_arrow(asm.msp, total_w, total_h, 0.0, 0.0, orientation, audit_tag)
 
-                    class TempFloorLayout:
-                        def __init__(self, name, number):
-                            self.floor_name = name
-                            self.floor_number = number
-                    self._draw_model_notes(asm.msp, TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number), total_h, 0.0, 0.0, is_prelim, audit_tag)
+                    self._draw_model_notes(asm.msp, _TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number), total_h, 0.0, 0.0, is_prelim, audit_tag)
                     self._draw_paper_space(asm.doc, input_data, audit_tag, 1)
                     
                     asm.add_anchor((0.0, 0.0), audit_tag, floor.floor_number, str(design_run_id), str(export_id))
@@ -524,27 +530,36 @@ class DXFGenerator(BaseGenerator):
 
                     # sha256
                     sha256_hash = hashlib.sha256(floor_dxf_bytes).hexdigest()
+                    raw_status = getattr(input_data.dxf_composition, "source_status", "needs_data") if input_data.dxf_composition else "needs_data"
+                    normalized_status = _normalize_source_status(raw_status)
                     file_manifests.append({
-                        "path": file_path,
                         "floor_number": floor.floor_number,
+                        "dxf_file": file_path,
                         "sha256": sha256_hash,
                         "bytes": len(floor_dxf_bytes),
-                        "source_status": getattr(input_data.dxf_composition, "source_status", "needs_data") if input_data.dxf_composition else "needs_data"
+                        "source_status": normalized_status,
                     })
 
-                # Write manifest.json
+                # Write manifest.json — aligned with DXF Composition Spec v2 §5.1.1
+                building_id_str = str(input_data.dxf_composition.building_id) if input_data.dxf_composition else str(design_run_id)
                 manifest = {
+                    "schema": "scaffold.dxf.manifest/1",
                     "project_id": str(input_data.project_id),
+                    "spec_version": input_data.spec_version,
                     "design_run_id": str(design_run_id),
-                    "building_id": str(input_data.dxf_composition.building_id if input_data.dxf_composition else design_run_id),
-                    "audience": "engineer",
+                    "building_id": building_id_str,
+                    "export_id": str(export_id),
+                    "audit_tag": audit_tag,
+                    "floor_count": len(floors),
+                    "composition_mode": "per_floor",
                     "generated_at": datetime.now(timezone.utc).isoformat(),
-                    "files": file_manifests
+                    "floors": file_manifests,
                 }
                 zf.writestr("manifest.json", json.dumps(manifest, indent=2))
 
             content = zip_buffer.getvalue()
             
+            source_status_raw = getattr(input_data.dxf_composition, "source_status", None) if input_data.dxf_composition else None
             metadata = {
                 "layer_count": len(CANONICAL_LAYER_SPECS),
                 "layer_names": [layer.name for layer in CANONICAL_LAYER_SPECS],
@@ -557,9 +572,8 @@ class DXFGenerator(BaseGenerator):
                 "sheet_size_mm": A3_LANDSCAPE_MM,
                 "scale": f"1:{DEFAULT_DRAWING_SCALE}",
                 "orientation": orientation,
+                "source_status": _normalize_source_status(source_status_raw),
             }
-            if input_data.dxf_composition:
-                metadata["source_status"] = input_data.dxf_composition.source_status
 
             return GeneratorResult(
                 document_code=self.document_code(),
@@ -685,9 +699,9 @@ class DXFGenerator(BaseGenerator):
         area_text.set_xdata(APPID_SCAFFOLD, xdata)
         self._draw_dimensions(msp, rx, ry, rw, rh, room, offset_x, offset_y)
 
-        # Fallback door/window mockups if openings are empty and source_status is not "db_verified"
+        # Fallback door/window mockups if openings are empty and source_status is not verified
         openings_list = getattr(room, "openings", room.get("openings", []) if isinstance(room, dict) else [])
-        if not openings_list and source_status != "db_verified":
+        if not openings_list and source_status not in ("verified", "db_verified"):
             door_x = rx + rw * 0.3
             door = msp.add_blockref("DOOR", (door_x, ry), dxfattribs={"layer": "A-DOOR"})
             door.set_xdata(APPID_SCAFFOLD, xdata)

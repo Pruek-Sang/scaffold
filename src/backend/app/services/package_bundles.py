@@ -185,12 +185,33 @@ async def build_project_package(
     with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as zip_file:
         for index, doc_code in enumerate(required_codes, start=1):
             export = export_map[doc_code]
-            extension = export.format or "bin"
-            entry_name = (
-                f"{normalized_audience}/"
-                f"{index:02d}_{doc_code.lower().replace('-', '_')}.{extension}"
-            )
-            zip_file.writestr(entry_name, export.content or b"")
+            if doc_code == "FLR-PLAN-DXF" and export.content and export.content.startswith(b"PK\x03\x04"):
+                with ZipFile(io.BytesIO(export.content)) as sub_zip:
+                    for sub_name in sub_zip.namelist():
+                        sub_data = sub_zip.read(sub_name)
+                        if sub_name == "manifest.json":
+                            try:
+                                manifest_data = json.loads(sub_data.decode("utf-8"))
+                                manifest_data["audience"] = normalized_audience
+                                # Support both new "floors" (spec §5.1.1) and legacy "files"
+                                floor_entries = manifest_data.get("floors", manifest_data.get("files", []))
+                                for file_info in floor_entries:
+                                    path_key = "dxf_file" if "dxf_file" in file_info else "path"
+                                    if path_key in file_info:
+                                        file_info[path_key] = f"{normalized_audience}/{file_info[path_key]}"
+                                zip_file.writestr("manifest.json", json.dumps(manifest_data, indent=2))
+                            except Exception:
+                                zip_file.writestr("manifest.json", sub_data)
+                        else:
+                            entry_path = f"{normalized_audience}/{sub_name}"
+                            zip_file.writestr(entry_path, sub_data)
+            else:
+                extension = export.format or "bin"
+                entry_name = (
+                    f"{normalized_audience}/"
+                    f"{index:02d}_{doc_code.lower().replace('-', '_')}.{extension}"
+                )
+                zip_file.writestr(entry_name, export.content or b"")
 
         # Write lineage as ZIP comment (uncompressed, always visible in raw bytes).
         # This ensures design_run_id and project_id are searchable in the raw ZIP

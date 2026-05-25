@@ -90,7 +90,7 @@ def _floor(floor_number: int) -> DXFFloorInput:
 def _generator_input(
     *,
     mode: str = "mode_1",
-    source_status: str = "db_verified",
+    source_status: str = "verified",
     floors: list[DXFFloorInput] | None = None,
 ) -> GeneratorInput:
     floor_items = floors if floors is not None else [_floor(1), _floor(2), _floor(3)]
@@ -175,13 +175,13 @@ async def test_mode_1_one_house_three_floor_package_contract() -> None:
         assert manifest["project_id"] == str(PROJECT_ID)
         assert manifest["design_run_id"] == str(DESIGN_RUN_ID)
         assert manifest["building_id"] == str(BUILDING_ID)
-        assert len(manifest["files"]) == 3
+        assert len(manifest["floors"]) == 3
 
-        for item in manifest["files"]:
-            dxf_bytes = zf.read(item["path"])
+        for item in manifest["floors"]:
+            dxf_bytes = zf.read(item["dxf_file"])
             assert item["sha256"] == sha256(dxf_bytes).hexdigest()
             assert item["bytes"] == len(dxf_bytes)
-            assert item["source_status"] == "db_verified"
+            assert item["source_status"] == "verified"
 
             doc = _read_dxf(dxf_bytes)
             _assert_common_dxf_contract(doc)
@@ -213,7 +213,7 @@ async def test_db_verified_composition_does_not_emit_default_openings_without_so
     """DB-verified geometry must not invent door/window entities from no source data."""
 
     result = await DXFGenerator().generate(
-        _generator_input(mode="mode_1", source_status="db_verified", floors=[_floor(1)])
+        _generator_input(mode="mode_1", source_status="verified", floors=[_floor(1)])
     )
 
     assert result.file_format == "dxf"
@@ -258,4 +258,4 @@ async def test_preview_room_list_fallback_is_labelled_needs_data_not_pass() -> N
     assert result.file_format == "dxf"
     assert result.metadata["floor_count"] == 1
     assert "audit_tag" in result.metadata
-    assert result.metadata.get("source_status") not in {"db_verified", "pass", "construction_grade"}
+    assert result.metadata.get("source_status") not in {"verified", "db_verified", "pass", "construction_grade"}
