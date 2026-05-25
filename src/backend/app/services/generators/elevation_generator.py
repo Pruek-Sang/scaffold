@@ -26,6 +26,7 @@ from app.services.generators.drawing_conventions import (
 )
 from app.services.generators.geometry_loader import (
     GeometryData,
+    Opening,
     WallSegment,
     load_geometry,
 )
@@ -470,7 +471,7 @@ class ElevationGenerator(BaseGenerator):
         origin_x: float,
         origin_y: float,
         scale: int,
-        op: any,  # type: ignore[valid-type]
+        op: Opening,
         walls: list[WallSegment],
         geo: GeometryData,
         min_x: float,
