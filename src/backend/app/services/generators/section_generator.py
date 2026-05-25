@@ -27,7 +27,6 @@ from app.services.generators.geometry_loader import (
     SectionLine,
     WallSegment,
     load_geometry,
-    load_geometry_from_db,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
