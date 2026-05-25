@@ -779,7 +779,25 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(scheduleBody.project_id).toBe(projectId);
     expect(scheduleBody.design_run_id).toBe(designRunId);
     const exportsUiResponse = await exportsResponsePromise;
-    expect(exportsUiResponse.ok(), await exportsUiResponse.text()).toBe(true);
+    expect(exportsUiResponse.ok()).toBe(true);
+    // Re-derive exportId from the UI-facing exports list so the download URL
+    // matches whichever LOAD-SCHEDULE export the frontend will actually request.
+    // The test may have created multiple LOAD-SCHEDULE exports (once early for
+    // lineage capture, once later via createAndDownloadExport).  The frontend
+    // uses Map(document_code → export) which keeps the last entry, so we must
+    // match the last LOAD-SCHEDULE id from the same response the frontend sees.
+    const exportsUiBody = (await exportsUiResponse.json()) as ExportBody[];
+    const lastLoadSchedule = [...exportsUiBody]
+      .reverse()
+      .find((entry) =>
+        String(entry.document_code ?? entry.doc_code ?? "")
+          .toUpperCase()
+          .includes("LOAD-SCHEDULE"),
+      );
+    expect(lastLoadSchedule?.id, "LOAD-SCHEDULE export must appear in UI exports list").toBeTruthy();
+    const uiExportId = lastLoadSchedule!.id;
+    console.log(`[documents-diagnostics] UI-facing LOAD-SCHEDULE exportId=${uiExportId} test exportId=${exportId} match=${uiExportId === exportId}`);
+
     await expect(page.getByTestId("documents-browser")).toBeVisible({
       timeout: 30_000,
     });
@@ -788,10 +806,29 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       .filter({ hasText: "LOAD-SCHEDULE" });
     await expect(loadScheduleCard).toBeVisible({ timeout: 30_000 });
 
+    // Diagnostic: log which button is visible on the card
+    const previewButton = loadScheduleCard.getByRole("button", { name: "Preview" });
+    const generateButton = loadScheduleCard.getByRole("button", { name: "Generate" });
+    const previewCount = await previewButton.count();
+    const generateCount = await generateButton.count();
+    console.log(`[documents-diagnostics] Preview buttons=${previewCount} Generate buttons=${generateCount}`);
+    if (previewCount === 0) {
+      // Take screenshot for debugging before failing
+      await attachScreenshot(page, testInfo, "documents-no-preview-button.png");
+      // If no Preview button, the card may still be loading. Wait a bit more.
+      await page.waitForTimeout(5_000);
+      const retryCount = await loadScheduleCard.getByRole("button", { name: "Preview" }).count();
+      console.log(`[documents-diagnostics] After 5s wait: Preview buttons=${retryCount}`);
+    }
+
     const downloadResponsePromise = page.waitForResponse((response) => {
-      return apiPath(response.url()) === `/api/v1/exports/${exportId}/download`;
+      const matched = apiPath(response.url()) === `/api/v1/exports/${uiExportId}/download`;
+      if (matched) {
+        console.log(`[documents-diagnostics] Download response matched: ${response.url()} status=${response.status()}`);
+      }
+      return matched;
     }, { timeout: 120_000 });
-    await loadScheduleCard.getByRole("button", { name: "Preview" }).click();
+    await previewButton.click();
     const downloadResponse = await downloadResponsePromise;
     expect(downloadResponse.ok(), await downloadResponse.text()).toBe(true);
     await expect(page.getByRole("dialog")).toBeVisible({ timeout: 30_000 });
@@ -801,7 +838,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(apiCalls).toContain(`GET /api/v1/projects/${projectId}/canvas-data`);
     expect(apiCalls).toContain(`GET /api/v1/projects/${projectId}/schedule`);
     expect(apiCalls).toContain(`GET /api/v1/design-runs/${designRunId}/exports`);
-    expect(apiCalls).toContain(`GET /api/v1/exports/${exportId}/download`);
+    expect(apiCalls).toContain(`GET /api/v1/exports/${uiExportId}/download`);
     const duplicatedApiPrefix = "/api/v1/" + "api/v1";
     expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(false);
   });

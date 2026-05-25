@@ -1358,6 +1358,7 @@ jobs:
 
   post-deploy-live-gate:
     needs: [post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard]
+    if: always()
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     steps:
