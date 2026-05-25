@@ -428,11 +428,10 @@ def test_v1_1_no_unguarded_future_skips_for_current_requirements() -> None:
             "A3/A4 Door/Window Schedule are v1.1 CURRENT (§3.1). "
             "Skip reason must reference M2 milestone and DB schema dependency."
         ),
-        "test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists": (
-            "F7 Sarabun font — v1.1 Thai permit output requires Thai-capable fonts (§4). "
-            "Skip reason must reference Sarabun implementation timeline. "
-            "GA target is 2027-03-01 per DoD §10.1."
-        ),
+        # test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists was
+        # removed from this list because Sarabun TTF assets are now bundled in
+        # src/backend/app/assets/fonts/ and the test runs as @current (not @future).
+        # It no longer requires a skip reason — it proves Sarabun embedding works.
         "test_zip_manifest_hashes_match_archive_entries": (
             "ZIP manifest checksum — v1.1 §4 format integrity. "
             "Skip reason must reference checksum implementation plan."
