@@ -111,9 +111,12 @@ def validate_pdf_format(
                         # Ensure the target font (e.g. Sarabun) is loaded if there are fonts
                         has_target_font = any(check_font.lower() in name.lower() for name in font_names)
                         # ReportLab font registration prefixes subset names with a tag like ABCDEF+Sarabun
-                        assert has_target_font or "Helvetica" in "".join(font_names) or not font_names, (
-                            f"Page {idx + 1} does not embed required font '{check_font}'. Fonts found: {font_names}"
-                        )
+                        if font_names:
+                            assert has_target_font, (
+                                f"Page {idx + 1} does not embed required font '{check_font}'. "
+                                f"Fonts found: {font_names}. "
+                                f"Helvetica fallback is NOT acceptable for Thai content — install Sarabun TTF."
+                            )
 
 
 def validate_xlsx_format(content: bytes) -> None:

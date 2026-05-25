@@ -60,6 +60,9 @@ COPY --from=build /usr/local/bin/uvicorn /usr/local/bin/uvicorn
 COPY src/backend/app/ ./app/
 COPY src/backend/main.py .
 
+# Copy Thai font assets for PDF generation (Sarabun)
+COPY src/backend/app/assets/fonts/ ./app/assets/fonts/
+
 # Copy AI/RAG modules (backend imports src.ai.*)
 COPY src/ai/ ./src/ai/
 
