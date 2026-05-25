@@ -98,6 +98,7 @@ const STANDARD_LAYERS = new Set([
   "X-ROAD",
   "X-TEXT",
   "X-DIMS",
+  "X-SCAL-BAR",
 ]);
 
 async function expectXlsxParses(

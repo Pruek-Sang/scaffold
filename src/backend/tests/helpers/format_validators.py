@@ -53,6 +53,7 @@ STANDARD_LAYERS = {
     "X-ROAD",
     "X-TEXT",
     "X-DIMS",
+    "X-SCAL-BAR",
 }
 
 
