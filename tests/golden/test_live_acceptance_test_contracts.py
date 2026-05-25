@@ -45,7 +45,7 @@ def test_live_integration_spec_uses_gateway_api_without_browser_mocks() -> None:
     assert "`/api/v1/projects/${projectId}/canvas-data`" in spec
     assert "`/api/v1/projects/${projectId}/schedule`" in spec
     assert "`/api/v1/design-runs/${designRunId}/exports`" in spec
-    assert "`/api/v1/exports/${exportId}/download`" in spec
+    assert "`/api/v1/exports/${uiExportId}/download`" in spec
     assert "brief-live.png" in spec
     assert "canvas-live.png" in spec
     assert "documents-live.png" in spec
