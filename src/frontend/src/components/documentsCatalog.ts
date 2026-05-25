@@ -69,7 +69,7 @@ export const DOCUMENTS: DocumentDefinition[] = [
     code: "PIPE-LAYOUT",
     description:
       "Fixture points, pipe runs, wet-area routing, and shaft assumptions.",
-    format: "DXF",
+    format: "PDF",
     title: "Sanitary Pipe Layout",
   },
   {

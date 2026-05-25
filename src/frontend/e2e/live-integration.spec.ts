@@ -15,39 +15,45 @@ import * as path from "node:path";
  * If bytes start with ZIP magic (PK\x03\x04), validate ALL DXFs inside the ZIP.
  * Otherwise validate as raw DXF via expectDxfStructureParses.
  * Returns the first (or only) DXF bytes for attachment evidence.
+ *
+ * Uses a temp .py file to avoid shell escaping issues with python3 -c.
  */
 function validateDxfOrZip(bytes: Buffer, label: string): Buffer {
   if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
     // ZIP-wrapped multi-floor DXF (Mode 1) — validate ALL DXFs + manifest
     const b64 = bytes.toString("base64");
-    const script = `
+    const scriptPath = path.join(process.env.RUNNER_TEMP ?? "/tmp", "scaffold_dxf_zip_validate.py");
+    const script = `\
 import base64, zipfile, io, json, sys
 data = base64.b64decode(sys.stdin.read().strip())
 with zipfile.ZipFile(io.BytesIO(data)) as zf:
-    assert "manifest.json" in zf.namelist(), "Mode 1 ZIP must contain manifest.json"
-    manifest = json.loads(zf.read("manifest.json"))
-    assert "floors" in manifest, "manifest must contain floors key"
+    assert 'manifest.json' in zf.namelist(), 'Mode 1 ZIP must contain manifest.json'
+    manifest = json.loads(zf.read('manifest.json'))
+    assert 'floors' in manifest, 'manifest must contain floors key'
     dxf_names = sorted(n for n in zf.namelist() if n.endswith('.dxf'))
-    assert len(dxf_names) >= 1, "ZIP must contain at least one .dxf"
+    assert len(dxf_names) >= 1, 'ZIP must contain at least one .dxf'
     for name in dxf_names:
         dxf_bytes = zf.read(name)
-        text = dxf_bytes.decode("utf-8", errors="replace")
-        assert "SECTION" in text, f"{name} must contain SECTION"
-        assert "ENTITIES" in text or "TABLES" in text, f"{name} must contain ENTITIES or TABLES"
-        assert "EOF" in text, f"{name} must terminate with EOF"
-        assert "AC1024" in text[:500] or "0" in text[:200], f"{name} header must contain AC1024 or group code 0"
-    # Return first DXF bytes for evidence attachment
+        text = dxf_bytes.decode('utf-8', errors='replace')
+        assert 'SECTION' in text, name + ' must contain SECTION'
+        assert 'ENTITIES' in text or 'TABLES' in text, name + ' must contain ENTITIES or TABLES'
+        assert 'EOF' in text, name + ' must terminate with EOF'
+        assert 'AC1024' in text[:500] or '0' in text[:200], name + ' header must contain AC1024 or group code 0'
     sys.stdout.buffer.write(zf.read(dxf_names[0]))
 `;
-    const result = execSync(`python3 -c ${JSON.stringify(script)}`, {
-      input: b64,
-      timeout: 15_000,
-      maxBuffer: 50 * 1024 * 1024,
-    });
-    // execSync without encoding returns Buffer; with string encoding returns string
-    const resultBuf = Buffer.isBuffer(result) ? result : Buffer.from(result as string, "binary");
-    expect(resultBuf.length, `${label}: ZIP must contain at least one DXF > 0 bytes`).toBeGreaterThan(0);
-    return resultBuf;
+    execSync(`cat > ${JSON.stringify(scriptPath)} << 'SCRIPT_EOF'\n${script}\nSCRIPT_EOF`);
+    try {
+      const result = execSync(`python3 ${JSON.stringify(scriptPath)}`, {
+        input: b64,
+        timeout: 15_000,
+        maxBuffer: 50 * 1024 * 1024,
+      });
+      const resultBuf = Buffer.isBuffer(result) ? result : Buffer.from(result as string, "binary");
+      expect(resultBuf.length, `${label}: ZIP must contain at least one DXF > 0 bytes`).toBeGreaterThan(0);
+      return resultBuf;
+    } finally {
+      try { execSync(`rm -f ${JSON.stringify(scriptPath)}`); } catch { /* ignore cleanup error */ }
+    }
   }
   // Raw DXF — validate directly
   expectDxfStructureParses(bytes, label);
