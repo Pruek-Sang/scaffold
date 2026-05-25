@@ -1362,6 +1362,15 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download post-test evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: post-test-evidence-${{ github.run_id }}
+          path: post-test-evidence
+
       - name: Live acceptance gate passed
         run: |
           echo "==========================================="
@@ -1401,4 +1410,30 @@ jobs:
           echo "200 OK is not acceptance. File-open proof must use real parsers."
           echo "All-skipped counts as FAIL, not PASS."
           echo "Evidence must exist in scratch/acceptance-runs/"
+
+          echo "==========================================="
+          echo "VERDICT GATE: Checking verdict.json from post-test evidence"
+          echo "==========================================="
+          VERDICT_FILE=$(find post-test-evidence -name "verdict.json" -type f 2>/dev/null | head -1)
+          if [ -z "$VERDICT_FILE" ]; then
+            echo "::error::verdict.json not found in post-test evidence — cannot verify honest acceptance"
+            echo "Evidence artifact is missing or incomplete. Post-deploy gate blocked."
+            exit 1
+          fi
+            echo "Found verdict.json: $VERDICT_FILE"
+            VERDICT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('verdict','UNKNOWN'))")
+            FAIL_COUNT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('fail_count',0))")
+            UNACCEPTED=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(','.join(d.get('unaccepted_needs_evidence',[])))")
+            echo "Verdict: $VERDICT (fail=$FAIL_COUNT, unaccepted_needs=$UNACCEPTED)"
+            if [ "$VERDICT" = "FAIL" ]; then
+              echo "::error::verdict.json is FAIL -- $FAIL_COUNT failure(s). Post-deploy gate blocked."
+              exit 1
+            fi
+            if [ -n "$UNACCEPTED" ]; then
+              echo "::error::verdict.json has unaccepted NEEDS_EVIDENCE items: $UNACCEPTED"
+              echo "Fix the product to provide source data, or add codes to _ACCEPTED_NEEDS_EVIDENCE_SCOPE."
+              exit 1
+            fi
+            echo "Verdict check passed (all NEEDS_EVIDENCE items are in accepted scope or verdict is PASS)."
+
           echo "ALL LIVE GATES PASSED."

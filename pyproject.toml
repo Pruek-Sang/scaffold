@@ -19,6 +19,7 @@ markers = [
     "encoding: Thai/English encoding and mojibake guard",
     "governance: production safety, pollution, retention, or review-packet governance",
     "flaky: test that is known to be flaky and should be excluded from CI by default",
+    "post_test: post-deploy live acceptance test that runs against deployed Cloud Run services",
 ]
 
 # ============================================================================

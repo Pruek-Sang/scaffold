@@ -77,8 +77,15 @@ async def _download_dxf_export(
 
 def _load_dxf(dxf_bytes: bytes) -> Any:
     """Load DXF from bytes and return the Drawing document."""
+    import zipfile
+    import io
+    if dxf_bytes.startswith(b"PK\x03\x04"):
+        with zipfile.ZipFile(io.BytesIO(dxf_bytes)) as zf:
+            dxf_names = [name for name in zf.namelist() if name.endswith(".dxf")]
+            if dxf_names:
+                dxf_bytes = zf.read(dxf_names[0])
     content_str = dxf_bytes.decode("utf-8", errors="replace")
-    return ezdxf.read(StringIO(content_str))
+    return ezdxf.read(io.StringIO(content_str))
 
 
 class TestFloorPlanDXF:

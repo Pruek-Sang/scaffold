@@ -113,6 +113,37 @@ EVIDENCE_DIR = os.environ.get(
 ARTIFACT_DIR = os.path.join(EVIDENCE_DIR, "artifacts")
 NETWORK_DIR = os.path.join(EVIDENCE_DIR, "network")
 
+
+def _ACCEPTED_NEEDS_EVIDENCE_SCOPE() -> set[str]:
+    """Return the set of doc_codes that are ALLOWED to be NEEDS_EVIDENCE
+    without blocking the CD gate.
+
+    Every entry here must have an explicit rationale.  If a code is not
+    listed, NEEDS_EVIDENCE will cause the finalizer to raise AssertionError
+    and fail the CD post-deploy gate.
+
+    Current accepted NEEDS_EVIDENCE codes (as of 2026-05-25):
+    - mapping.floor_count: LLM extraction gap — brief parsing does not
+      extract floor_count reliably from all brief formats.
+    - A6: No wall/section source data in DB yet.
+    - A7: No roof source data in DB yet.
+    - X3: No site boundary source data in DB yet.
+    - owner.zip: ZIP package missing manifest.json.
+    - owner.zip/cover.pdf: cover.pdf not yet generated.
+    - engineer.zip: Seed account lacks engineer role.
+    - contractor.zip: Contractor package locked pending discipline sign-off.
+    """
+    return {
+        "mapping.floor_count",
+        "A6",
+        "A7",
+        "X3",
+        "owner.zip",
+        "owner.zip/cover.pdf",
+        "engineer.zip",
+        "contractor.zip",
+    }
+
 # ── Coverage tracking globals ────────────────────────────────────
 _coverage_rows: list[dict] = []
 _artifact_index: list[dict] = []
@@ -347,10 +378,18 @@ def _record_lineage(record: dict) -> None:
 
 
 def _record_db_contract(doc_code: str, source_data: dict) -> None:
+    # Check that at least one value is non-null/non-empty, not just that keys exist.
+    # A dict with keys but all-None values (e.g. {"lot_width": None}) must NOT
+    # be reported as has_required_data=True. Empty containers ([], (), set())
+    # also count as missing data.
+    has_real_data = any(
+        v is not None and v != "" and v != {} and v != [] and v != () and v != set()
+        for v in source_data.values()
+    )
     _db_contracts.append({
         "doc_code": doc_code,
         "source_data_keys": sorted(source_data.keys()),
-        "has_required_data": bool(source_data),
+        "has_required_data": has_real_data,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     })
 
@@ -409,6 +448,7 @@ def _write_evidence_summary() -> None:
         verdict = "PASS"
 
     with open(os.path.join(EVIDENCE_DIR, "verdict.json"), "w", encoding="utf-8") as f:
+        accepted_scope = sorted(_ACCEPTED_NEEDS_EVIDENCE_SCOPE())
         json.dump({
             "verdict": verdict,
             "total_coverage_rows": len(_coverage_rows),
@@ -417,6 +457,10 @@ def _write_evidence_summary() -> None:
             "needs_evidence_count": len(needs),
             "needs_evidence_doc_codes": [r["doc_code"] for r in needs],
             "fail_doc_codes": [r["doc_code"] for r in fails],
+            "accepted_needs_evidence_scope": accepted_scope,
+            "unaccepted_needs_evidence": sorted(
+                r["doc_code"] for r in needs if r["doc_code"] not in _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
+            ),
             "total_artifacts": len(_artifact_index),
             "total_lineage_records": len(_lineage_records),
             "total_db_contracts": len(_db_contracts),
@@ -734,12 +778,26 @@ def shared_pipeline(
     # Teardown: write evidence, then cleanup project
     _write_evidence_summary()
     
-    # Enforce CD failure on verdict FAIL
+    # Enforce CD failure on verdict FAIL or unaccepted NEEDS_EVIDENCE.
+    # NEEDS_EVIDENCE is an honest classification but must NOT silently pass the
+    # CD gate unless explicitly accepted in ACCEPTED_NEEDS_EVIDENCE_SCOPE.
     fails = [r for r in _coverage_rows if r["status"] == "FAIL"]
+    needs = [r for r in _coverage_rows if r["status"] == "NEEDS_EVIDENCE"]
+    accepted_codes = _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
+    unaccepted_needs = [r for r in needs if r["doc_code"] not in accepted_codes]
+
     if fails:
         raise AssertionError(
             f"Post-deploy validation failed: verdict is FAIL. "
             f"Failures: {fails}"
+        )
+    if unaccepted_needs:
+        codes = [r["doc_code"] for r in unaccepted_needs]
+        raise AssertionError(
+            f"Post-deploy validation blocked: {len(unaccepted_needs)} unaccepted "
+            f"NEEDS_EVIDENCE row(s): {codes}. "
+            f"Either fix the product to provide source data, or add these codes "
+            f"to ACCEPTED_NEEDS_EVIDENCE_SCOPE with explicit rationale."
         )
         
     try:
@@ -823,7 +881,7 @@ class TestBriefMapping:
                 "brief_mapping", "NEEDS_EVIDENCE",
                 "AI quota exceeded — cannot test brief mapping this session.",
             )
-            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
             return  # pragma: no cover
 
         brief_resp = shared_pipeline["brief_resp"]
@@ -927,7 +985,7 @@ class TestPDFExport:
                 doc_code, "NEEDS_EVIDENCE",
                 f"AI quota exceeded — cannot generate {doc_code} export.",
             )
-            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
             return
 
         headers = shared_pipeline["headers"]
@@ -1041,7 +1099,7 @@ class TestXLSXExport:
                 doc_code, "NEEDS_EVIDENCE",
                 f"AI quota exceeded — cannot generate {doc_code} export.",
             )
-            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
             return
 
         headers = shared_pipeline["headers"]
@@ -1178,7 +1236,7 @@ class TestDXFExport:
                 "FLR-PLAN-DXF", "NEEDS_EVIDENCE",
                 "AI quota exceeded — cannot generate DXF exports.",
             )
-            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
             return  # pragma: no cover
 
         headers = shared_pipeline["headers"]
@@ -1245,7 +1303,7 @@ class TestLSPExport:
                 "AUTOLISP", "NEEDS_EVIDENCE",
                 "AI quota exceeded — cannot generate AUTOLISP export.",
             )
-            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
             return
 
         headers = shared_pipeline["headers"]
@@ -1606,7 +1664,7 @@ class TestAudienceZipPackages:
                 f"{audience}.zip", "NEEDS_EVIDENCE",
                 "AI quota exceeded — cannot generate exports for ZIP package.",
             )
-            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
             return  # pragma: no cover
 
         headers = shared_pipeline["headers"]
@@ -1850,7 +1908,7 @@ class TestAudienceZipPackages:
         -> assert 401/403/404 only.
         """
         if shared_pipeline.get("quota_exceeded"):
-            pytest.skip("AI quota exceeded (LIVE_API_URL env)")
+            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
             return  # pragma: no cover
 
         pid = shared_pipeline["project_id"]

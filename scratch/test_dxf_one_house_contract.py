@@ -145,11 +145,21 @@ def _assert_common_dxf_contract(doc: Any) -> None:
     assert list(doc.modelspace().query('LWPOLYLINE[layer=="A-ROOM-AREA"]'))
 
 
+def test_contract_file_does_not_hide_current_claims_with_runtime_skip() -> None:
+    """This ad hoc gate must expose regressions; future gaps belong in docs."""
+
+    source = Path(__file__).read_text(encoding="utf-8")
+    forbidden = "pytest." + "skip("
+    assert forbidden not in source, (
+        "Do not hide this DXF one-house contract with runtime skips. "
+        "If Mode 1/2 is not implemented, keep the failing evidence visible "
+        "or move the claim to a separate @future test file."
+    )
+
+
 @pytest.mark.asyncio
 async def test_mode_1_one_house_three_floor_package_contract() -> None:
     """Mode 1 is the MVP: one house package, one composite DXF per floor."""
-    pytest.skip("M4 (2026-06-30) — DXF Composition multi-floor mode_1 not yet implemented")
-
     result = await DXFGenerator().generate(_generator_input(mode="mode_1"))
 
     assert result.file_format == "zip"
@@ -183,8 +193,6 @@ async def test_mode_1_one_house_three_floor_package_contract() -> None:
 @pytest.mark.asyncio
 async def test_mode_2_combined_dxf_separates_three_floor_regions() -> None:
     """Mode 2 may exist, but it must not stack all floors at the same origin."""
-    pytest.skip("M4 (2026-06-30) — DXF Composition multi-floor mode_2 not yet implemented")
-
     result = await DXFGenerator().generate(_generator_input(mode="mode_2"))
 
     assert result.file_format == "dxf"
