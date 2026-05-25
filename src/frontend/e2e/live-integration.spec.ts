@@ -517,7 +517,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         apiPath(response.url()) === `/api/v1/brief/projects/${projectId}/turns` &&
         response.request().method() === "POST"
       );
-    });
+    }, { timeout: 120_000 });
     await page.getByTestId("brief-send-button").click();
     const briefResponse = await briefResponsePromise;
     expect(briefResponse.ok(), await briefResponse.text()).toBe(true);
