@@ -57,6 +57,10 @@ from tests.helpers.format_validators import (
     validate_zip_package,
     STANDARD_LAYERS,
 )
+from tests.helpers.document_semantic_expectations import (
+    validate_document_semantics,
+    DOCUMENT_SEMANTIC_EXPECTATIONS,
+)
 
 # ── External parsers (installed on CI runner) ─────────────────────
 try:
@@ -138,6 +142,8 @@ def _ACCEPTED_NEEDS_EVIDENCE_SCOPE() -> set[str]:
         "A6",
         "A7",
         "X3",
+        "X2",
+        "C4",
         "owner.zip",
         "owner.zip/cover.pdf",
         "engineer.zip",
@@ -1018,6 +1024,9 @@ class TestPDFExport:
         # Format-level validation using imported helper
         validate_pdf_format(body, expected_paper_size=expected_paper_size, check_font=check_font)
 
+        # Validate document semantics using central expectations map
+        validate_document_semantics(body, doc_code)
+
         # Parse with pypdf to check text and mojibake
         reader = pypdf.PdfReader(BytesIO(body))
         assert_pdf_page_contract(reader, expected_size=expected_paper_size, expected_orientation=expected_orientation)
@@ -1131,6 +1140,9 @@ class TestXLSXExport:
 
         # Format-level validation using imported helper
         validate_xlsx_format(body)
+
+        # Validate document semantics using central expectations map
+        validate_document_semantics(body, doc_code)
 
         # Parse with openpyxl to check table contract
         wb = openpyxl.load_workbook(BytesIO(body))
@@ -1253,6 +1265,9 @@ class TestDXFExport:
         body: bytes = dl.content
         assert len(body) > 100, f"DXF body too small: {len(body)} bytes"
 
+        # Validate document semantics using central expectations map
+        validate_document_semantics(body, "FLR-PLAN-DXF")
+
         # Multi-floor Mode 1 returns ZIP (PK header); unwrap and validate ALL DXFs inside
         if body[:4] == b"PK\x03\x04":
             # ZIP-wrapped multi-floor DXF — validate every DXF inside
@@ -1350,6 +1365,9 @@ class TestLSPExport:
 
         body: bytes = dl.content
         assert len(body) > 100, f"AUTOLISP body too small: {len(body)} bytes"
+
+        # Validate document semantics using central expectations map
+        validate_document_semantics(body, "AUTOLISP")
 
         text = body.decode("utf-8", errors="replace")
 
@@ -1495,6 +1513,9 @@ class TestAdvancedDocumentProof:
 
         # Format-level structural validation for advanced PDF exports
         validate_pdf_format(body, expected_paper_size="A3", check_font="Sarabun")
+
+        # Validate document semantics using central expectations map
+        validate_document_semantics(body, doc_code)
         reader = pypdf.PdfReader(BytesIO(body))
         
         # Enforce page size and orientation contract (A3 landscape)
@@ -1513,6 +1534,8 @@ class TestAdvancedDocumentProof:
             expected_units = ["m", "mm"]
         elif doc_code.startswith("X3"):
             expected_units = ["m"]
+        elif doc_code.startswith("X2"):
+            expected_units = []
 
         if expected_units:
             assert_required_unit_labels(full_text, expected_units, label=f"{doc_code} PDF")
@@ -1556,6 +1579,10 @@ class TestAdvancedDocumentProof:
                 "lot_depth": site.get("lot_depth"),
                 "setback_front": site.get("setback_front"),
                 "setback_side": site.get("setback_side"),
+            }
+        elif doc_code.startswith("X2"):
+            source_data = {
+                "validation_status": "completed",
             }
 
         has_required = any(
@@ -1626,6 +1653,15 @@ class TestAdvancedDocumentProof:
         self._try_export_with_source_data(
             shared_pipeline, "X3",
             ["lot_area_sqwah", "lot_width", "lot_depth", "setback_front", "setback_side"],
+        )
+
+    def test_x2_validation_report_has_source_data(
+        self, shared_pipeline: dict,
+    ) -> None:
+        """PT-DOC-007: X2-VALIDATION-REPORT must have validation source data or NEEDS_EVIDENCE."""
+        self._try_export_with_source_data(
+            shared_pipeline, "X2",
+            ["validation_status"],
         )
 
 

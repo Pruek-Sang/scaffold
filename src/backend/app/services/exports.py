@@ -55,6 +55,9 @@ from app.services.generators import (
     FoundationPlanGenerator,
     SitePlanGenerator,
     ValidationReportGenerator,
+    ElevationGenerator,
+    LightingRCPGenerator,
+    ReceptaclePlanGenerator,
 )
 from app.services.design_runs import get_calc_results_for_run
 
@@ -118,6 +121,10 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "A7": lambda: RoofPlanGenerator(),
     "C4": lambda: FoundationPlanGenerator(),
     "X3": lambda: SitePlanGenerator(),
+    "A2": lambda: ElevationGenerator(),
+    # Electrical document generators (Phase 23.6)
+    "E3": lambda: LightingRCPGenerator(),
+    "E4": lambda: ReceptaclePlanGenerator(),
     # Validation report
     "X2": lambda: ValidationReportGenerator(),
 }
@@ -392,6 +399,85 @@ def _map_dxf_composition(
     )
 
 
+def _compute_export_source_status(
+    document_code: str | None,
+    geo: Any,
+) -> str:
+    """Compute source_status based on per-document geometry requirements.
+
+    Returns:
+        "verified" — all required data groups for this doc_code have ≥1 row.
+        "preliminary" — some data present but requirements not fully met.
+        "needs_data" — geo is None or empty.
+    """
+    if geo is None:
+        return "needs_data"
+
+    # Map per-document requirements
+    requirements: dict[str, list[str]] = {
+        "A6": ["section_lines", "floors", "exterior_walls"],
+        "A7": ["roof_planes", "roof_boundary_vertices"],
+        "C4": ["footings", "structural_grids", "bearing_capacity"],
+        "X3": ["site_boundary_vertices", "setback_rules"],
+        "A2": ["exterior_walls", "floors", "openings"],
+        "E3": ["rooms", "room_boundary_vertices"],
+        "E4": ["rooms", "walls"],
+    }
+
+    if document_code is not None and document_code in requirements:
+        checks: dict[str, bool] = {}
+        for req in requirements[document_code]:
+            if req == "section_lines":
+                checks["section_lines"] = len(geo.section_lines) > 0
+            elif req == "floors":
+                checks["floors"] = len(geo.floors) > 0
+            elif req == "exterior_walls":
+                checks["exterior_walls"] = len([w for w in geo.walls if w.is_exterior]) > 0
+            elif req == "roof_planes":
+                checks["roof_planes"] = len(geo.roof_planes) > 0
+            elif req == "roof_boundary_vertices":
+                checks["roof_boundary_vertices"] = any(
+                    len(rp.boundary_vertices) > 0 for rp in geo.roof_planes
+                )
+            elif req == "footings":
+                checks["footings"] = len(geo.footings) > 0
+            elif req == "structural_grids":
+                checks["structural_grids"] = len(geo.structural_grids) > 0
+            elif req == "bearing_capacity":
+                checks["bearing_capacity"] = any(
+                    ft.bearing_capacity_kpa > 0 for ft in geo.footings
+                )
+            elif req == "site_boundary_vertices":
+                checks["site_boundary_vertices"] = len(geo.site_boundary) > 0
+            elif req == "setback_rules":
+                checks["setback_rules"] = True  # always has default values
+            elif req == "openings":
+                checks["openings"] = len(geo.openings) > 0
+            elif req == "rooms":
+                # Rooms are in input_data, not geo — stub via geometry presence
+                checks["rooms"] = len(geo.walls) > 0 or len(geo.room_boundary_vertices) > 0
+            elif req == "room_boundary_vertices":
+                checks["room_boundary_vertices"] = len(geo.room_boundary_vertices) > 0
+            elif req == "walls":
+                checks["walls"] = len(geo.walls) > 0
+        if all(checks.values()):
+            return "verified"
+        if any(checks.values()):
+            return "preliminary"
+        return "needs_data"
+
+    # Fallback for uncatalogued doc_codes
+    has_any = any([
+        len(geo.walls) > 0,
+        len(geo.floors) > 0,
+        len(geo.footings) > 0,
+        len(geo.roof_planes) > 0,
+        len(geo.section_lines) > 0,
+        len(geo.site_boundary) > 0,
+    ])
+    return "verified" if has_any else "needs_data"
+
+
 def _build_generator_input(
     design_run: DesignRun,
     project: Any,
@@ -459,10 +545,10 @@ def _build_generator_input(
     dxf_comp = _map_dxf_composition(design_run, project, rooms_list, geom_data)
 
     # Build GeometryData for construction-grade pipeline
-    from app.services.generators.geometry_loader import load_geometry as _load_geom
+    from app.services.generators.geometry_loader import GeometryData, load_geometry as _load_geom
 
+    geo: GeometryData | None = None
     if geom_data:
-        # Determine if any geometry was loaded from DB (not just spec_json fallback)
         has_db_geometry = any(
             len(v) > 0 for k, v in geom_data.items()
             if k in (
@@ -471,13 +557,8 @@ def _build_generator_input(
             )
         )
         if has_db_geometry:
-            # Build GeometryData from the spec_json as a base, mark as verified
             geo = _load_geom(spec_json)
-            geo.source_status = "verified"
-        else:
-            geo = None
-    else:
-        geo = None
+            geo.source_status = _compute_export_source_status(None, geo)
 
     return GeneratorInput(
         project_id=project.id if hasattr(project, "id") else design_run.project_id,

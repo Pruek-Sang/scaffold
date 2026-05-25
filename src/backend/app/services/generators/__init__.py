@@ -37,6 +37,9 @@ from app.services.generators.roof_plan_generator import RoofPlanGenerator
 from app.services.generators.foundation_plan_generator import FoundationPlanGenerator
 from app.services.generators.site_plan_generator import SitePlanGenerator
 from app.services.generators.validation_report_generator import ValidationReportGenerator
+from app.services.generators.elevation_generator import ElevationGenerator
+from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
+from app.services.generators.receptacle_plan_generator import ReceptaclePlanGenerator
 
 __all__ = [
     "BaseGenerator",
@@ -68,4 +71,7 @@ __all__ = [
     "FoundationPlanGenerator",
     "SitePlanGenerator",
     "ValidationReportGenerator",
+    "ElevationGenerator",
+    "LightingRCPGenerator",
+    "ReceptaclePlanGenerator",
 ]

@@ -1,3 +1,4 @@
+"""CONTRACT-ONLY: verifies API routing, signoff, and package mechanics. Does NOT validate artifact content quality."""
 from __future__ import annotations
 
 import io
@@ -48,6 +49,9 @@ ALL_GENERATED_EXPORT_CODES: tuple[str, ...] = (
     "FLR-PLAN-DXF",
     "PIPE-LAYOUT",
     "AUTOLISP",
+    "A2",
+    "E3",
+    "E4",
 )
 
 PDF_EXPORT_CODES = {
@@ -149,6 +153,9 @@ async def _seed_design_run_with_exports(
         await session.flush()
 
         for document_code in ALL_GENERATED_EXPORT_CODES:
+            # NOTE: This seeds fake text content — this is a CONTRACT-ONLY test
+            # that verifies API routing/signoff/package mechanics, NOT artifact quality.
+            # Artifact quality is validated by semantic/ tests.
             content = f"SCAFFOLD live guard export: {document_code}\n".encode()
             export_format = _export_format(document_code)
             session.add(

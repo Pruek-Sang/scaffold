@@ -215,12 +215,30 @@ class ScheduleGenerator(BaseGenerator):
     def _write_load_schedule(
         self, ws: Any, start_row: int, input_data: GeneratorInput
     ) -> None:
-        """Write electrical load schedule."""
-        headers = [
-            "Circuit", "Description", "Type", "Rating (VA)",
-            "Current (A)", "Wire (mm²)", "MCB (A)", "Util (%)",
-        ]
+        """Write electrical load schedule with phase columns."""
+        elec_data = input_data.calc_results.get("electrical", {})
+        service_type: str = "1Φ-220V"
+        if isinstance(elec_data, dict):
+            raw_service = elec_data.get("service_type", "1ph-220v")
+            service_type = _normalize_service_type(str(raw_service))
+
+        # ── Service Type row ──────────────────────────────────────────────
         row = start_row
+        _write_text_cell(
+            ws, row, 1,
+            f"Service Type: {service_type}",
+            font=Font(name="Sarabun", bold=True, size=11, color="F8D58A"),
+            fill=SECTION_FILL,
+        )
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=8)
+        row += 1
+
+        # ── Headers ──────────────────────────────────────────────────────
+        headers = [
+            "Circuit", "Description", "Type", "Phase",
+            "Rating (VA)", "Current (A)", "L1 (A)", "L2 (A)", "L3 (A)",
+            "Wire (mm²)", "MCB (A)", "Util (%)",
+        ]
         for col_idx, hdr in enumerate(headers, 1):
             _write_text_cell(
                 ws, row, col_idx, hdr,
@@ -230,22 +248,39 @@ class ScheduleGenerator(BaseGenerator):
             )
         row += 1
 
-        elec_data = input_data.calc_results.get("electrical", {})
         circuits = elec_data.get("circuits", []) if isinstance(elec_data, dict) else []
 
         for idx, circ in enumerate(circuits, 1):
+            # Determine phase
+            is_3ph = (
+                str(circ.get("phase", "")).lower() == "3ph"
+                or float(circ.get("voltage_v", 220)) > 250
+            )
+            phase_label = "3Φ" if is_3ph else "1Φ"
+
+            # Per-phase current for 3-phase circuits
+            current_a = circ.get("current_a", 0)
+            l1 = round(current_a / 3.0, 2) if is_3ph else 0.0
+            l2 = round(current_a / 3.0, 2) if is_3ph else 0.0
+            l3 = round(current_a / 3.0, 2) if is_3ph else 0.0
+
             # Column mapping: 1=Circuit(n), 2=Description(s), 3=Type(s),
-            # 4=Power(n), 5=Current(n), 6=Wire(s), 7=MCB(n), 8=Util(n)
+            # 4=Phase(s), 5=Power(n), 6=Current(n), 7=L1(n), 8=L2(n), 9=L3(n),
+            # 10=Wire(s), 11=MCB(n), 12=Util(n)
             _write_numeric_cell(ws, row, 1, idx, "#,##0", font=BODY_FONT, border=THIN_BORDER)
             _write_text_cell(ws, row, 2, circ.get("name", ""), font=BODY_FONT, border=THIN_BORDER)
             _write_text_cell(ws, row, 3, circ.get("type", ""), font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 4, circ.get("power_w", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 5, circ.get("current_a", 0), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 4, phase_label, font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 5, circ.get("power_w", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 6, current_a, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 7, l1, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 8, l2, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 9, l3, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
             wire_raw = circ.get("wire_mm2", "")
             wire_display = f"{wire_raw} mm²" if wire_raw not in ("", None) else ""
-            _write_text_cell(ws, row, 6, wire_display, font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 7, circ.get("mcb_a", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 8, circ.get("utilization_pct", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 10, wire_display, font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 11, circ.get("mcb_a", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 12, circ.get("utilization_pct", 0), "#,##0", font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
         # Main breaker row
@@ -253,12 +288,17 @@ class ScheduleGenerator(BaseGenerator):
         main_breaker = elec_data.get("main_breaker_a", 0) if isinstance(elec_data, dict) else 0
         main_current = elec_data.get("main_current_a", 0) if isinstance(elec_data, dict) else 0
         main_vals_text = ["", "Main Breaker", "", ""]
-        main_vals_num = {5: main_current, 7: main_breaker}
-        for col_idx in range(1, 9):
+        main_vals_num = {6: main_current}
+        for col_idx in range(1, 13):
             if col_idx in main_vals_num:
                 _write_numeric_cell(
                     ws, row, col_idx, main_vals_num[col_idx],
                     "#,##0.00", font=TOTAL_FONT,
+                )
+            elif col_idx == 11:
+                _write_numeric_cell(
+                    ws, row, col_idx, main_breaker,
+                    "#,##0", font=TOTAL_FONT,
                 )
             else:
                 _write_text_cell(
@@ -268,7 +308,7 @@ class ScheduleGenerator(BaseGenerator):
         row += 2
 
         # Column widths
-        widths = [8, 24, 16, 12, 12, 12, 10, 10]
+        widths = [8, 24, 16, 8, 12, 12, 10, 10, 10, 12, 10, 10]
         for i, w in enumerate(widths, 1):
             ws.column_dimensions[chr(64 + i)].width = w
 
@@ -385,3 +425,11 @@ class ScheduleGenerator(BaseGenerator):
         # Column widths
         for i, w in enumerate([6, 26, 10, 10, 8, 12, 8, 12], 1):
             ws.column_dimensions[chr(64 + i)].width = w
+
+
+def _normalize_service_type(raw: str) -> str:
+    """Normalize service type string to display format (e.g. '1Φ-220V' or '3Φ-380V')."""
+    lower = raw.lower().replace(" ", "").replace("-", "").replace("_", "")
+    if "3ph" in lower or "3φ" in lower:
+        return "3Φ-380V"
+    return "1Φ-220V"

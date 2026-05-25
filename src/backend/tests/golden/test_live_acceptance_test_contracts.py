@@ -452,3 +452,17 @@ def test_post_test_marker_is_registered() -> None:
         "post_test marker is not registered in src/backend/pytest.ini. "
         "Add 'post_test: ...' to the markers section."
     )
+
+
+def test_post_test_uses_document_semantic_expectations() -> None:
+    """Post-test must import validate_document_semantics.
+
+    This ensures that post-test validation is not just checking if files open,
+    but also checking that they contain discipline-specific content.
+    """
+    fpt = REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    source = _read_file(fpt)
+    assert "validate_document_semantics" in source, (
+        "test_live_file_open_artifacts.py does not import/use validate_document_semantics. "
+        "Post-test must run discipline-specific semantic checks using the central map."
+    )

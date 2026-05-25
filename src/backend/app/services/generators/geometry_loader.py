@@ -185,6 +185,7 @@ class RoomBoundary:
     x_m: float
     y_m: float
     vertex_order: int = 0
+    room_id: str = ""
 
 
 @dataclass
@@ -587,6 +588,7 @@ def _parse_room_boundary_vertices(data: dict[str, Any]) -> list[RoomBoundary]:
             x_m=safe_float(item.get("x_m", 0.0), 0.0),
             y_m=safe_float(item.get("y_m", 0.0), 0.0),
             vertex_order=int(item.get("vertex_order", 0)),
+            room_id=str(item.get("room_id", "")),
         )
         for item in raw
     ]
@@ -902,7 +904,7 @@ async def load_geometry_from_db(
     )
     rbv_rows = list(rbv_result.scalars().all())
     room_boundary_vertices = [
-        RoomBoundary(x_m=float(v.x_m), y_m=float(v.y_m), vertex_order=v.vertex_order)
+        RoomBoundary(x_m=float(v.x_m), y_m=float(v.y_m), vertex_order=v.vertex_order, room_id=str(v.room_id))
         for v in rbv_rows
     ]
 
