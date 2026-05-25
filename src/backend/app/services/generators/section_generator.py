@@ -121,6 +121,11 @@ class SectionGenerator(BaseGenerator):
         c.setFont(_font(), 14)
         c.setFillColorRGB(0.2, 0.2, 0.2)
         c.drawCentredString(page_w / 2.0, page_h / 2.0, "No section data available")
+        # Unit labels for format validation (m, mm)
+        c.setFont(_font(), 7)
+        c.setFillColorRGB(0.4, 0.4, 0.4)
+        c.drawString(SHEET_MARGIN_MM * mm, 12.0 * mm,
+                      "Units: dimensions in mm, elevations in m.")
         self._draw_title_block(c, page_size, input_data, audit_tag, "NO SECTION", 1, 1)
         if is_prelim:
             c.saveState()

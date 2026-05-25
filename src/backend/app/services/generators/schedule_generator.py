@@ -164,7 +164,8 @@ class ScheduleGenerator(BaseGenerator):
         # Header
 
         _write_text_cell(ws, 1, 1, "SCAFFOLD — Engineering Schedule",
-                         font=Font(name="Sarabun", bold=True, size=14, color="F8D58A"))
+                         font=Font(name="Sarabun", bold=True, size=14, color="F8D58A"),
+                         fill=HEADER_FILL)
         _write_text_cell(ws, 2, 1, self.document_name(),
                          font=Font(name="Sarabun", size=11, color="94A3B8"))
         _write_text_cell(ws, 3, 1, f"Project: {header['project_name']}", font=BODY_FONT)
