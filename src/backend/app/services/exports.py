@@ -128,12 +128,277 @@ class ExportNotFoundError(Exception):
     pass
 
 
+def _map_dxf_composition(
+    design_run: DesignRun,
+    project: Any,
+    rooms: Sequence[Any],
+    geom_data: dict[str, Any] | None,
+) -> Any:
+    from app.services.generators.base import (
+        DXFCompositionInput,
+        DXFFloorInput,
+        DXFDeviceInput,
+        DXFRouteInput,
+        DXFSiteBoundaryInput,
+        DXFRoofInput,
+        DXFFootingInput,
+    )
+    import uuid
+
+    if not geom_data:
+        floor_entries = []
+        floor_ids = set()
+        for r in rooms:
+            f_id = r.get("floor_id")
+            if f_id and f_id not in floor_ids:
+                floor_ids.add(f_id)
+                floor_entries.append(
+                    DXFFloorInput(
+                        floor_id=f_id if isinstance(f_id, uuid.UUID) else uuid.UUID(str(f_id)),
+                        floor_number=r.get("floor_number", 1),
+                        level_z_mm=float((r.get("floor_number", 1) - 1) * 3000.0),
+                        footprint=[],
+                        rooms=[],
+                        wall_segments=[],
+                        openings=[]
+                    )
+                )
+        if not floor_entries:
+            floor_entries.append(
+                DXFFloorInput(
+                    floor_id=uuid.uuid4(),
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[],
+                    wall_segments=[],
+                    openings=[]
+                )
+            )
+        return DXFCompositionInput(
+            building_id=design_run.id,
+            profile="simple_house",
+            floor_count=len(floor_entries),
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="needs_data",
+            floors=floor_entries,
+            devices=[],
+            routes=[],
+            site_boundary=None,
+            roof=None,
+            footings=None
+        )
+
+    # 1. Map floors
+    floor_map = {}
+    for r in rooms:
+        floor_number = r.get("floor_number", 1)
+        f_id = r.get("floor_id")
+        if not f_id:
+            f_id = uuid.uuid4()
+        else:
+            f_id = f_id if isinstance(f_id, uuid.UUID) else uuid.UUID(str(f_id))
+        floor_map.setdefault(f_id, {
+            "floor_id": f_id,
+            "floor_number": floor_number,
+            "level_z_mm": float((floor_number - 1) * 3000.0),
+            "rooms": [],
+            "wall_segments": [],
+            "openings": []
+        })
+        floor_map[f_id]["rooms"].append(r)
+
+    if not floor_map:
+        f_id = uuid.uuid4()
+        floor_map[f_id] = {
+            "floor_id": f_id,
+            "floor_number": 1,
+            "level_z_mm": 0.0,
+            "rooms": [],
+            "wall_segments": [],
+            "openings": []
+        }
+
+    # Group room boundary vertices
+    room_verts_map = {}
+    for v in geom_data.get("room_boundary_vertices", []):
+        room_verts_map.setdefault(v.room_id, []).append({
+            "x_mm": float(v.x_m) * 1000.0,
+            "y_mm": float(v.y_m) * 1000.0,
+            "order": v.vertex_order
+        })
+
+    # Set room boundary vertices
+    for floor_entry in floor_map.values():
+        for r in floor_entry["rooms"]:
+            r_id = r.get("id")
+            if r_id in room_verts_map:
+                verts = sorted(room_verts_map[r_id], key=lambda x: x["order"])
+                r["boundary_vertices"] = [(v["x_mm"], v["y_mm"]) for v in verts]
+            else:
+                r["boundary_vertices"] = []
+
+    # Map wall segments
+    for wall in geom_data.get("wall_segments", []):
+        if wall.floor_id in floor_map:
+            floor_map[wall.floor_id]["wall_segments"].append({
+                "id": wall.id,
+                "start_x_mm": float(wall.start_x_m) * 1000.0,
+                "start_y_mm": float(wall.start_y_m) * 1000.0,
+                "end_x_mm": float(wall.end_x_m) * 1000.0,
+                "end_y_mm": float(wall.end_y_m) * 1000.0,
+                "thickness_mm": float(wall.thickness_m) * 1000.0 if wall.thickness_m else 200.0,
+            })
+
+    # Map openings
+    for op in geom_data.get("openings", []):
+        if op.floor_id in floor_map:
+            floor_map[op.floor_id]["openings"].append({
+                "id": op.id,
+                "opening_type": op.opening_type,
+                "width_mm": float(op.width_m) * 1000.0,
+                "height_mm": float(op.height_m) * 1000.0,
+                "host_wall_segment_id": op.wall_segment_id,
+                "position_along_wall_mm": float(op.position_along_wall_m) * 1000.0 if op.position_along_wall_m else 0.0,
+            })
+
+    floors_input = []
+    for f_data in sorted(floor_map.values(), key=lambda x: x["floor_number"]):
+        floors_input.append(
+            DXFFloorInput(
+                floor_id=f_data["floor_id"],
+                floor_number=f_data["floor_number"],
+                level_z_mm=f_data["level_z_mm"],
+                footprint=[],
+                rooms=f_data["rooms"],
+                wall_segments=f_data["wall_segments"],
+                openings=f_data["openings"]
+            )
+        )
+
+    floor_num_map = {f_id: f_data["floor_number"] for f_id, f_data in floor_map.items()}
+
+    # 2. Devices
+    devices = []
+    for dev in geom_data.get("electrical_device_placements", []):
+        f_num = floor_num_map.get(dev.floor_id, 1)
+        devices.append(
+            DXFDeviceInput(
+                id=dev.id,
+                device_type=dev.device_type,
+                mounting=dev.mounting,
+                x_mm=float(dev.x_m) * 1000.0,
+                y_mm=float(dev.y_m) * 1000.0,
+                z_mm=float(dev.z_m) * 1000.0 if dev.z_m is not None else None,
+                label=dev.label,
+                floor_number=f_num,
+            )
+        )
+
+    # 3. Routes
+    routes = []
+    for pipe in geom_data.get("pipe_routes", []):
+        f_num = floor_num_map.get(pipe.floor_id, 1)
+        routes.append(
+            DXFRouteInput(
+                route_id=pipe.id,
+                route_type=pipe.route_type,
+                diameter_mm=float(pipe.diameter_mm),
+                slope_percent=float(pipe.slope_percent) if pipe.slope_percent is not None else None,
+                vertices=[
+                    {"role": "start", "x_mm": float(pipe.start_x_m) * 1000.0, "y_mm": float(pipe.start_y_m) * 1000.0, "z_mm": float(pipe.start_z_m) * 1000.0},
+                    {"role": "end", "x_mm": float(pipe.end_x_m) * 1000.0, "y_mm": float(pipe.end_y_m) * 1000.0, "z_mm": float(pipe.end_z_m) * 1000.0}
+                ],
+                floor_number=f_num,
+            )
+        )
+
+    # 4. Site boundary
+    site_verts = []
+    for v in geom_data.get("site_boundary_vertices", []):
+        site_verts.append((float(v.x_m) * 1000.0, float(v.y_m) * 1000.0))
+    site_boundary = DXFSiteBoundaryInput(vertices=site_verts) if site_verts else None
+
+    # 5. Roof planes
+    roof_planes = []
+    roof_verts_map = {}
+    for v in geom_data.get("roof_plane_boundary_vertices", []):
+        roof_verts_map.setdefault(v.roof_plane_id, []).append({
+            "x_mm": float(v.x_m) * 1000.0,
+            "y_mm": float(v.y_m) * 1000.0,
+            "order": v.vertex_order
+        })
+    for plane in geom_data.get("roof_planes", []):
+        verts = sorted(roof_verts_map.get(plane.id, []), key=lambda x: x["order"])
+        roof_planes.append({
+            "id": plane.id,
+            "label": plane.plane_label,
+            "slope_deg": float(plane.slope_deg),
+            "slope_direction_deg": float(plane.slope_direction_deg),
+            "ridge_elevation_mm": float(plane.ridge_elevation_m) * 1000.0,
+            "eave_elevation_mm": float(plane.eave_elevation_m) * 1000.0,
+            "overhang_mm": float(plane.overhang_m) * 1000.0,
+            "vertices": [(v["x_mm"], v["y_mm"]) for v in verts]
+        })
+    roof = DXFRoofInput(planes=roof_planes) if roof_planes else None
+
+    # 6. Footings
+    footings_list = []
+    for ft in geom_data.get("footings", []):
+        footings_list.append({
+            "id": ft.id,
+            "footing_type": ft.footing_type,
+            "column_id": ft.column_id,
+            "wall_segment_id": ft.wall_segment_id,
+            "width_mm": float(ft.properties.get("width_m", 1.0)) * 1000.0 if ft.properties else 1000.0,
+            "length_mm": float(ft.properties.get("length_m", 1.0)) * 1000.0 if ft.properties else 1000.0,
+            "depth_mm": float(ft.properties.get("depth_m", 0.5)) * 1000.0 if ft.properties else 500.0,
+        })
+    footings = DXFFootingInput(footings=footings_list) if footings_list else None
+
+    # Check source data completeness
+    has_geom = (
+        len(geom_data.get("room_boundary_vertices", [])) > 0 or
+        len(geom_data.get("wall_segments", [])) > 0 or
+        len(geom_data.get("openings", [])) > 0 or
+        len(geom_data.get("electrical_device_placements", [])) > 0 or
+        len(geom_data.get("plumbing_fixture_placements", [])) > 0 or
+        len(geom_data.get("pipe_routes", [])) > 0
+    )
+    source_status = "verified" if has_geom else "needs_data"
+
+    building_id = design_run.id
+    spec_json = {}
+    if hasattr(design_run, "input_snapshot") and design_run.input_snapshot:
+        spec_json = design_run.input_snapshot
+    elif hasattr(design_run, "spec_json"):
+        spec_json = design_run.spec_json
+    profile = spec_json.get("profile", "simple_house")
+
+    return DXFCompositionInput(
+        building_id=building_id,
+        profile=profile,
+        floor_count=len(floors_input),
+        stair_shaft=None,
+        riser_zones=[],
+        source_status=source_status,
+        floors=floors_input,
+        devices=devices,
+        routes=routes,
+        site_boundary=site_boundary,
+        roof=roof,
+        footings=footings
+    )
+
+
 def _build_generator_input(
     design_run: DesignRun,
     project: Any,
     rooms: Sequence[Any],
     calc_results: Sequence[CalcResult],
     boq_items: Sequence[BOQItem],
+    geom_data: dict[str, Any] | None = None,
 ) -> GeneratorInput:
     """Build a GeneratorInput from database objects."""
     calc_results_dict: dict[str, Any] = {}
@@ -151,7 +416,6 @@ def _build_generator_input(
             "unit_price_thb": b.unit_price_thb,
             "total_price_thb": b.total_price_thb,
         }
-        # Include quantity traceability if available (relationship may be lazy-loaded)
         if hasattr(b, "quantity_traces") and b.quantity_traces:
             item["quantity_trace"] = {
                 str(qt.room_id): qt.quantity
@@ -191,6 +455,9 @@ def _build_generator_input(
     elif hasattr(design_run, "spec_json"):
         spec_json = design_run.spec_json
 
+    # Map geometry payload if available
+    dxf_comp = _map_dxf_composition(design_run, project, rooms_list, geom_data)
+
     return GeneratorInput(
         project_id=project.id if hasattr(project, "id") else design_run.project_id,
         project_name=project.name if hasattr(project, "name") else "",
@@ -203,6 +470,7 @@ def _build_generator_input(
         has_solar=spec_json.get("has_solar", False),
         has_ev=spec_json.get("has_ev", False),
         spec_json=spec_json,
+        dxf_composition=dxf_comp,
     )
 
 
@@ -213,11 +481,11 @@ class ExportService:
         self,
         db: AsyncSession,
         design_run_id: uuid.UUID,
-    ) -> tuple[DesignRun, Any, Sequence[Any], Sequence[CalcResult], Sequence[BOQItem]]:
+    ) -> tuple[DesignRun, Any, Sequence[Any], Sequence[CalcResult], Sequence[BOQItem], dict[str, Any]]:
         """Load all data needed for generation in one pass.
 
         Returns:
-            Tuple of (design_run, project, rooms_with_floors, calc_results, boq_items).
+            Tuple of (design_run, project, rooms_with_floors, calc_results, boq_items, geom_data).
         """
         from app.models.bim_core import Floor, Project, Room
 
@@ -274,7 +542,67 @@ class ExportService:
         _result = await db.execute(_stmt)
         boq_items = _result.scalars().all()
 
-        return design_run, project, rooms, calc_results, boq_items
+        # Load all 9 geometry/layout tables for DXF Composition
+        from app.models.geometry_runtime import (
+            RoomBoundaryVertex,
+            WallSegment,
+            Opening as GeometryOpening,
+            ElectricalDevicePlacement,
+            PlumbingFixturePlacement,
+            PipeRoute,
+            SiteBoundaryVertex,
+            RoofPlane,
+            RoofPlaneBoundaryVertex,
+            Footing,
+        )
+
+        geom_data = {
+            "room_boundary_vertices": [],
+            "wall_segments": [],
+            "openings": [],
+            "electrical_device_placements": [],
+            "plumbing_fixture_placements": [],
+            "pipe_routes": [],
+            "site_boundary_vertices": [],
+            "roof_planes": [],
+            "roof_plane_boundary_vertices": [],
+            "footings": [],
+        }
+
+        try:
+            res_v = await db.execute(select(RoomBoundaryVertex).where(RoomBoundaryVertex.project_id == project.id).order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order))
+            geom_data["room_boundary_vertices"] = res_v.scalars().all()
+
+            res_w = await db.execute(select(WallSegment).where(WallSegment.project_id == project.id))
+            geom_data["wall_segments"] = res_w.scalars().all()
+
+            res_o = await db.execute(select(GeometryOpening).where(GeometryOpening.project_id == project.id))
+            geom_data["openings"] = res_o.scalars().all()
+
+            res_ed = await db.execute(select(ElectricalDevicePlacement).where(ElectricalDevicePlacement.project_id == project.id))
+            geom_data["electrical_device_placements"] = res_ed.scalars().all()
+
+            res_pf = await db.execute(select(PlumbingFixturePlacement).where(PlumbingFixturePlacement.project_id == project.id))
+            geom_data["plumbing_fixture_placements"] = res_pf.scalars().all()
+
+            res_pr = await db.execute(select(PipeRoute).where(PipeRoute.project_id == project.id))
+            geom_data["pipe_routes"] = res_pr.scalars().all()
+
+            res_sb = await db.execute(select(SiteBoundaryVertex).where(SiteBoundaryVertex.project_id == project.id).order_by(SiteBoundaryVertex.vertex_order))
+            geom_data["site_boundary_vertices"] = res_sb.scalars().all()
+
+            res_rp = await db.execute(select(RoofPlane).where(RoofPlane.project_id == project.id))
+            geom_data["roof_planes"] = res_rp.scalars().all()
+
+            res_rpb = await db.execute(select(RoofPlaneBoundaryVertex).where(RoofPlaneBoundaryVertex.project_id == project.id).order_by(RoofPlaneBoundaryVertex.roof_plane_id, RoofPlaneBoundaryVertex.vertex_order))
+            geom_data["roof_plane_boundary_vertices"] = res_rpb.scalars().all()
+
+            res_ft = await db.execute(select(Footing).where(Footing.project_id == project.id))
+            geom_data["footings"] = res_ft.scalars().all()
+        except Exception as e:
+            logger.warning("Error loading geometry data for DXF composition: %s", e)
+
+        return design_run, project, rooms, calc_results, boq_items, geom_data
 
     async def generate_all(
         self,
@@ -293,11 +621,11 @@ class ExportService:
         Returns list of export metadata dicts.
         """
         # 1. Load data once
-        design_run, project, rooms, calc_results, boq_items = await self._load_generation_data(
+        design_run, project, rooms, calc_results, boq_items, geom_data = await self._load_generation_data(
             db, design_run_id,
         )
         generator_input = _build_generator_input(
-            design_run, project, rooms, calc_results, boq_items,
+            design_run, project, rooms, calc_results, boq_items, geom_data,
         )
 
         # 2. Run all generators in parallel — each task wraps BOTH factory
@@ -421,13 +749,13 @@ class ExportService:
                              f"Available: {list(DOCUMENT_GENERATORS.keys())}")
 
         # Load all data using shared helper
-        design_run, project, rooms, calc_results, boq_items = await self._load_generation_data(
+        design_run, project, rooms, calc_results, boq_items, geom_data = await self._load_generation_data(
             db, design_run_id,
         )
 
         # Build input
         generator_input = _build_generator_input(
-            design_run, project, rooms, calc_results, boq_items,
+            design_run, project, rooms, calc_results, boq_items, geom_data,
         )
 
         # Get generator instance

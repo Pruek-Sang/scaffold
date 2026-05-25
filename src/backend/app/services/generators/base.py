@@ -18,6 +18,140 @@ from typing import Any
 
 
 @dataclass
+class DXFDeviceInput:
+    id: uuid.UUID
+    device_type: str
+    mounting: str
+    x_mm: float
+    y_mm: float
+    z_mm: float | None = None
+    label: str | None = None
+    floor_number: int | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFDeviceInput:
+        return cls(
+            id=uuid.UUID(str(data["id"])),
+            device_type=str(data["device_type"]),
+            mounting=str(data["mounting"]),
+            x_mm=float(data["x_mm"]),
+            y_mm=float(data["y_mm"]),
+            z_mm=float(data["z_mm"]) if data.get("z_mm") is not None else None,
+            label=str(data["label"]) if data.get("label") is not None else None,
+            floor_number=int(data["floor_number"]) if data.get("floor_number") is not None else None,
+        )
+
+
+@dataclass
+class DXFRouteInput:
+    route_id: uuid.UUID
+    route_type: str
+    diameter_mm: float
+    slope_percent: float | None
+    vertices: list[dict[str, Any]]
+    floor_number: int | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFRouteInput:
+        return cls(
+            route_id=uuid.UUID(str(data["route_id"])),
+            route_type=str(data["route_type"]),
+            diameter_mm=float(data["diameter_mm"]),
+            slope_percent=float(data["slope_percent"]) if data.get("slope_percent") is not None else None,
+            vertices=list(data.get("vertices", [])),
+            floor_number=int(data["floor_number"]) if data.get("floor_number") is not None else None,
+        )
+
+
+@dataclass
+class DXFFloorInput:
+    floor_id: uuid.UUID
+    floor_number: int
+    level_z_mm: float
+    footprint: list[tuple[float, float]]
+    rooms: list[dict[str, Any]]
+    wall_segments: list[dict[str, Any]]
+    openings: list[dict[str, Any]]
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFFloorInput:
+        return cls(
+            floor_id=uuid.UUID(str(data["floor_id"])),
+            floor_number=int(data["floor_number"]),
+            level_z_mm=float(data["level_z_mm"]),
+            footprint=[(float(pt[0]), float(pt[1])) for pt in data.get("footprint", [])],
+            rooms=list(data.get("rooms", [])),
+            wall_segments=list(data.get("wall_segments", [])),
+            openings=list(data.get("openings", [])),
+        )
+
+
+@dataclass
+class DXFSiteBoundaryInput:
+    vertices: list[tuple[float, float]]
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFSiteBoundaryInput:
+        return cls(
+            vertices=[(float(pt[0]), float(pt[1])) for pt in data.get("vertices", [])]
+        )
+
+
+@dataclass
+class DXFRoofInput:
+    planes: list[dict[str, Any]]
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFRoofInput:
+        return cls(planes=list(data.get("planes", [])))
+
+
+@dataclass
+class DXFFootingInput:
+    footings: list[dict[str, Any]]
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFFootingInput:
+        return cls(footings=list(data.get("footings", [])))
+
+
+@dataclass
+class DXFCompositionInput:
+    building_id: uuid.UUID
+    profile: str
+    floor_count: int
+    stair_shaft: dict[str, Any] | None
+    riser_zones: list[dict[str, Any]]
+    source_status: str
+    floors: list[DXFFloorInput] = field(default_factory=list)
+    devices: list[DXFDeviceInput] = field(default_factory=list)
+    routes: list[DXFRouteInput] = field(default_factory=list)
+    site_boundary: DXFSiteBoundaryInput | None = None
+    roof: DXFRoofInput | None = None
+    footings: DXFFootingInput | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFCompositionInput:
+        sb = data.get("site_boundary")
+        rf = data.get("roof")
+        ft = data.get("footings")
+        return cls(
+            building_id=uuid.UUID(str(data["building_id"])),
+            profile=str(data["profile"]),
+            floor_count=int(data["floor_count"]),
+            stair_shaft=dict(data["stair_shaft"]) if data.get("stair_shaft") is not None else None,
+            riser_zones=list(data.get("riser_zones", [])),
+            source_status=str(data["source_status"]),
+            floors=[DXFFloorInput.from_dict(f) for f in data.get("floors", [])],
+            devices=[DXFDeviceInput.from_dict(d) for d in data.get("devices", [])],
+            routes=[DXFRouteInput.from_dict(r) for r in data.get("routes", [])],
+            site_boundary=DXFSiteBoundaryInput.from_dict(sb) if sb is not None else None,
+            roof=DXFRoofInput.from_dict(rf) if rf is not None else None,
+            footings=DXFFootingInput.from_dict(ft) if ft is not None else None,
+        )
+
+
+@dataclass
 class GeneratorInput:
     """Input data for a single document generation request.
 
@@ -46,10 +180,18 @@ class GeneratorInput:
     has_solar: bool = False
     has_ev: bool = False
     spec_json: dict[str, Any] = field(default_factory=dict)
+    dxf_composition: DXFCompositionInput | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GeneratorInput:
         """Create from a flat dict (e.g. from API payload)."""
+        dxf_comp = data.get("dxf_composition")
+        if isinstance(dxf_comp, dict):
+            dxf_comp = DXFCompositionInput.from_dict(dxf_comp)
+        elif dxf_comp is not None and not isinstance(dxf_comp, DXFCompositionInput):
+            # Fallback/ignore if type is weird
+            dxf_comp = None
+
         return cls(
             project_id=uuid.UUID(str(data["project_id"])),
             project_name=str(data.get("project_name", "")),
@@ -67,7 +209,9 @@ class GeneratorInput:
             has_solar=bool(data.get("has_solar", False)),
             has_ev=bool(data.get("has_ev", False)),
             spec_json=dict(data.get("spec_json", {})),
+            dxf_composition=dxf_comp,
         )
+
 
 
 @dataclass
