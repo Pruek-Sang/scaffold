@@ -11,6 +11,35 @@ import readXlsxFile from "read-excel-file/node";
 import { execSync } from "node:child_process";
 import * as path from "node:path";
 
+/**
+ * If bytes start with ZIP magic (PK\x03\x04), extract first .dxf content via Python.
+ * Otherwise return bytes as-is (raw DXF).
+ */
+function unwrapDxfBytes(bytes: Buffer, label: string): Buffer {
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+    // ZIP-wrapped multi-floor DXF (Mode 1) — extract first DXF
+    const b64 = bytes.toString("base64");
+    const script = `
+import base64, zipfile, io, sys
+data = base64.b64decode(sys.stdin.read().strip())
+with zipfile.ZipFile(io.BytesIO(data)) as zf:
+    dxf_names = sorted(n for n in zf.namelist() if n.endswith('.dxf'))
+    if not dxf_names:
+        sys.exit(1)
+    sys.stdout.buffer.write(zf.read(dxf_names[0]))
+`;
+    const result = execSync(`python3 -c ${JSON.stringify(script)}`, {
+      input: b64,
+      timeout: 15_000,
+      maxBuffer: 50 * 1024 * 1024,
+      encoding: "buffer",
+    });
+    expect(result.length, `${label}: ZIP must contain at least one DXF > 0 bytes`).toBeGreaterThan(0);
+    return Buffer.from(result);
+  }
+  return bytes;
+}
+
 const runLiveIntegration = process.env.SCAFFOLD_LIVE_E2E === "1";
 const thaiGoldenBrief =
   "\u0e1a\u0e49\u0e32\u0e19 2 \u0e0a\u0e31\u0e49\u0e19 3 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e2d\u0e19 2 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e49\u0e33 \u0e17\u0e35\u0e48\u0e14\u0e34\u0e19 50 \u0e15\u0e23.\u0e27. \u0e2b\u0e31\u0e19\u0e2b\u0e19\u0e49\u0e32\u0e17\u0e34\u0e28\u0e40\u0e2b\u0e19\u0e37\u0e2d \u0e07\u0e1a 2.5 \u0e25\u0e49\u0e32\u0e19 \u0e2d\u0e22\u0e39\u0e48 4 \u0e04\u0e19 \u0e08\u0e2d\u0e14\u0e23\u0e16 1 \u0e04\u0e31\u0e19";
@@ -655,17 +684,18 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         contentType: "application/octet-stream",
       });
 
-      // FLR-PLAN-DXF (DXF)
+      // FLR-PLAN-DXF (DXF or ZIP-wrapped multi-floor DXF)
       const dxfResult = await createAndDownloadExport("FLR-PLAN-DXF");
-      const dxfHeaderText = dxfResult.downloadBytes.slice(0, 256).toString("utf-8");
+      const dxfRawBytes = unwrapDxfBytes(dxfResult.downloadBytes, "FLR-PLAN-DXF");
+      const dxfHeaderText = dxfRawBytes.slice(0, 256).toString("utf-8");
       expect(
         dxfHeaderText.includes("AC1024") || dxfHeaderText.includes("SECTION") ||
           dxfHeaderText.includes("0"),
         "FLR-PLAN-DXF must contain AC1024, SECTION, or group code 0",
       ).toBe(true);
-      expectDxfStructureParses(dxfResult.downloadBytes, "FLR-PLAN-DXF");
+      expectDxfStructureParses(dxfRawBytes, "FLR-PLAN-DXF");
       await testInfo.attach("export-FLR-PLAN-DXF.bin", {
-        body: dxfResult.downloadBytes.slice(0, 2048),
+        body: dxfRawBytes.slice(0, 2048),
         contentType: "application/octet-stream",
       });
       expectReadableText(dxfHeaderText, "FLR-PLAN-DXF header");
