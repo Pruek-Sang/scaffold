@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
@@ -22,7 +23,6 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_HEIGHT_MM,
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
-    safe_float,
 )
 from app.services.generators.geometry_loader import (
     GeometryData,
