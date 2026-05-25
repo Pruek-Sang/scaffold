@@ -63,11 +63,6 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
   expectDxfStructureParses(bytes, label);
   return bytes;
 }
-  }
-  // Raw DXF — validate directly
-  expectDxfStructureParses(bytes, label);
-  return bytes;
-}
 
 const runLiveIntegration = process.env.SCAFFOLD_LIVE_E2E === "1";
 const thaiGoldenBrief =
@@ -184,8 +179,21 @@ async function expectXlsxParses(
   await fs.mkdir(unpackDir, { recursive: true });
 
   try {
-    // Unpack XLSX (ZIP format) using python3 — always available on runner
-    execSync(`python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "${filePath}" "${unpackDir}"`, { stdio: "pipe" });
+    // Unpack XLSX (ZIP format) using writeFileSync + execFileSync — no shell escaping
+    const tmpDir = process.env.RUNNER_TEMP ?? "/tmp";
+    const xlsxUnpackScript = path.join(tmpDir, `scaffold_xlsx_unpack_${Date.now()}.py`);
+    writeFileSync(xlsxUnpackScript, `\
+import zipfile, sys
+zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
+`, "utf8");
+    try {
+      execFileSync("python3", [xlsxUnpackScript, filePath, unpackDir], {
+        timeout: 15_000,
+        maxBuffer: 10 * 1024 * 1024,
+      });
+    } finally {
+      try { if (existsSync(xlsxUnpackScript)) unlinkSync(xlsxUnpackScript); } catch { /* ignore */ }
+    }
 
     // Verify metadata sheet is hidden in xl/workbook.xml
     const workbookXmlPath = path.join(unpackDir, "xl", "workbook.xml");
@@ -262,16 +270,22 @@ function expectPdfStructureParses(
     }
   }
 
-  // Parse Fonts
+  // Parse Fonts — strict: reject Helvetica fallback for Thai fonts (DoD §10.1)
   if (checkFont) {
     const fontMatches = [...text.matchAll(/\/BaseFont\s*\/([^\s\/>]+)/g)];
     const fontNames = fontMatches.map((m) => m[1]);
     const hasTargetFont = fontNames.some((name) => name.toLowerCase().includes(checkFont.toLowerCase()));
     const hasHelvetica = fontNames.some((name) => name.toLowerCase().includes("helvetica"));
-    expect(
-      hasTargetFont || hasHelvetica || fontNames.length === 0,
-      `${label} must embed required font '${checkFont}'. Fonts found: ${fontNames.join(", ")}`
-    ).toBe(true);
+    // If fonts are declared in the PDF, the target font MUST be present.
+    // Helvetica fallback is NOT acceptable for Thai content (Sarabun required).
+    // If no fonts are declared (fontNames.length === 0), the PDF may be image-only;
+    // this is acceptable only for non-text pages but NOT for Thai text content.
+    if (fontNames.length > 0) {
+      expect(
+        hasTargetFont,
+        `${label} must embed required font '${checkFont}'. Helvetica fallback is NOT acceptable for Thai PDFs. Fonts found: ${fontNames.join(", ")}`
+      ).toBe(true);
+    }
   }
 
   expectReadableText(text.slice(0, 4096), `${label} PDF header/body sample`);
@@ -361,7 +375,21 @@ async function expectZipStructureParses(
   await fs.mkdir(unpackDir, { recursive: true });
 
   try {
-    execSync(`python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "${filePath}" "${unpackDir}"`, { stdio: "pipe" });
+    // Unpack ZIP using writeFileSync + execFileSync — no shell escaping
+    const tmpDir2 = process.env.RUNNER_TEMP ?? "/tmp";
+    const zipUnpackScript = path.join(tmpDir2, `scaffold_zip_unpack_${Date.now()}.py`);
+    writeFileSync(zipUnpackScript, `\
+import zipfile, sys
+zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
+`, "utf8");
+    try {
+      execFileSync("python3", [zipUnpackScript, filePath, unpackDir], {
+        timeout: 15_000,
+        maxBuffer: 50 * 1024 * 1024,
+      });
+    } finally {
+      try { if (existsSync(zipUnpackScript)) unlinkSync(zipUnpackScript); } catch { /* ignore */ }
+    }
 
     // Read list of files extracted
     async function getFilesRecursive(dir: string): Promise<string[]> {
