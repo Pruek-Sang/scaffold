@@ -49,9 +49,12 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
         };
 
         if (
-          preview.document.format === "DXF" ||
-          preview.document.format === "LSP"
+          (preview.document.format === "DXF" ||
+            preview.document.format === "LSP") &&
+          !download.filename.endsWith(".zip") &&
+          !download.contentType.includes("application/zip")
         ) {
+          // Raw DXF/LSP text preview — skip for ZIP-wrapped multi-floor DXF
           nextPreview.textPreview = (await download.blob.text()).slice(0, 5000);
         }
 

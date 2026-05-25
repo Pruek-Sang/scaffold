@@ -43,10 +43,11 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
       input: b64,
       timeout: 15_000,
       maxBuffer: 50 * 1024 * 1024,
-      encoding: "buffer",
     });
-    expect(result.length, `${label}: ZIP must contain at least one DXF > 0 bytes`).toBeGreaterThan(0);
-    return Buffer.from(result);
+    // execSync without encoding returns Buffer; with string encoding returns string
+    const resultBuf = Buffer.isBuffer(result) ? result : Buffer.from(result as string, "binary");
+    expect(resultBuf.length, `${label}: ZIP must contain at least one DXF > 0 bytes`).toBeGreaterThan(0);
+    return resultBuf;
   }
   // Raw DXF — validate directly
   expectDxfStructureParses(bytes, label);
