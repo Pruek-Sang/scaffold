@@ -196,7 +196,7 @@ class BOQGenerator(BaseGenerator):
         ws_meta.sheet_state = "hidden"
         _write_text_cell(ws_meta, 1, 1, "audit_tag")
         _write_text_cell(ws_meta, 1, 2, header["audit_tag"])
-        _write_text_cell(ws_meta, 2, 1, "run_id")
+        _write_text_cell(ws_meta, 2, 1, "design_run_id")
         _write_text_cell(ws_meta, 2, 2, str(input_data.design_run_id))
         _write_text_cell(ws_meta, 3, 1, "generated_at")
         _write_text_cell(ws_meta, 3, 2, header["generated_at"])

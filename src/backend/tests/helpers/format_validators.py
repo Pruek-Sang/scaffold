@@ -168,7 +168,7 @@ def validate_xlsx_format(content: bytes) -> None:
 
 def validate_dxf_format(content: bytes) -> None:
     """Assert DXF CAD drawing properties, header variables, and layer safety."""
-    doc = ezdxf.readbytes(content)
+    doc = ezdxf.read(BytesIO(content))
     
     # 1. Header units check: $INSUNITS must be 4 (millimeters)
     insunits = doc.header.get("$INSUNITS")

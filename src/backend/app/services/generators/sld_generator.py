@@ -110,7 +110,8 @@ class SLDGenerator(BaseGenerator):
 
         sld_lines: list[str] = []
         sld_lines.append("Meter → Main DB → ...")
-        sld_lines.append(f"  Main Breaker: {main_breaker}A / {total_demand:.0f}W connected")
+        total_va = total_demand * 1.0  # Assume PF≈1.0 for residential; VA = W
+        sld_lines.append(f"  Main Breaker: {main_breaker}A / {total_demand:.0f}W ({total_va:.0f} VA) connected")
         sld_lines.append(f"  Spare Capacity: {spare_pct:.1f}%")
         sld_lines.append("")
 

@@ -188,7 +188,8 @@ class RoofPlanGenerator(BaseGenerator):
             c.setFillColorRGB(0.05, 0.05, 0.05)
             c.drawCentredString(cx, cy + 8.0 * mm, rp.plane_label)
             c.setFont(_font(), 6)
-            c.drawCentredString(cx, cy, f"Slope {rp.slope_deg:.0f}\u00b0")
+            slope_pct = math.tan(math.radians(rp.slope_deg)) * 100
+            c.drawCentredString(cx, cy, f"Slope {rp.slope_deg:.0f}\u00b0 ({slope_pct:.0f}%)")
             c.drawCentredString(cx, cy - 6.0 * mm, f"Ridge EL {rp.ridge_elevation_m:.2f}m")
             c.drawCentredString(cx, cy - 12.0 * mm, f"Eave EL {rp.eave_elevation_m:.2f}m")
             c.drawCentredString(cx, cy - 18.0 * mm, str(rp.material))
