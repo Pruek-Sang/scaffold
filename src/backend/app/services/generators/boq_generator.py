@@ -345,7 +345,7 @@ class BOQGenerator(BaseGenerator):
         _write_text_cell(ws, row, 1, "", font=BODY_FONT)
         row += 1
         _write_text_cell(
-            ws, row, footer_total_col, "Grand Total (THB)",
+            ws, row, footer_total_col, "Grand Total (THB / Baht)",
             font=TOTAL_FONT, fill=TOTAL_FILL,
             alignment=Alignment(horizontal="right"),
         )
