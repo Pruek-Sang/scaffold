@@ -191,14 +191,14 @@ def _map_dxf_composition(
         )
 
     # 1. Map floors
-    floor_map = {}
+    floor_map: dict[uuid.UUID, dict[str, Any]] = {}
     for r in rooms:
-        floor_number = r.get("floor_number", 1)
-        f_id = r.get("floor_id")
-        if not f_id:
+        floor_number: int = int(r.get("floor_number", 1))
+        f_id_raw = r.get("floor_id")
+        if not f_id_raw:
             f_id = uuid.uuid4()
         else:
-            f_id = f_id if isinstance(f_id, uuid.UUID) else uuid.UUID(str(f_id))
+            f_id = f_id_raw if isinstance(f_id_raw, uuid.UUID) else uuid.UUID(str(f_id_raw))
         floor_map.setdefault(f_id, {
             "floor_id": f_id,
             "floor_number": floor_number,
@@ -264,25 +264,25 @@ def _map_dxf_composition(
             })
 
     floors_input = []
-    for f_data in sorted(floor_map.values(), key=lambda x: x["floor_number"]):
+    for f_data in sorted(floor_map.values(), key=lambda x: int(x["floor_number"])):
         floors_input.append(
             DXFFloorInput(
-                floor_id=f_data["floor_id"],
-                floor_number=f_data["floor_number"],
-                level_z_mm=f_data["level_z_mm"],
+                floor_id=uuid.UUID(str(f_data["floor_id"])),
+                floor_number=int(f_data["floor_number"]),
+                level_z_mm=float(f_data["level_z_mm"]),
                 footprint=[],
-                rooms=f_data["rooms"],
-                wall_segments=f_data["wall_segments"],
-                openings=f_data["openings"]
+                rooms=list(f_data["rooms"]),
+                wall_segments=list(f_data["wall_segments"]),
+                openings=list(f_data["openings"])
             )
         )
 
-    floor_num_map = {f_id: f_data["floor_number"] for f_id, f_data in floor_map.items()}
+    floor_num_map: dict[uuid.UUID, int] = {f_id: int(f_data["floor_number"]) for f_id, f_data in floor_map.items()}
 
     # 2. Devices
     devices = []
     for dev in geom_data.get("electrical_device_placements", []):
-        f_num = floor_num_map.get(dev.floor_id, 1)
+        f_num: int = int(floor_num_map.get(dev.floor_id, 1))
         devices.append(
             DXFDeviceInput(
                 id=dev.id,
@@ -299,7 +299,7 @@ def _map_dxf_composition(
     # 3. Routes
     routes = []
     for pipe in geom_data.get("pipe_routes", []):
-        f_num = floor_num_map.get(pipe.floor_id, 1)
+        f_num_pipe: int = int(floor_num_map.get(pipe.floor_id, 1))
         routes.append(
             DXFRouteInput(
                 route_id=pipe.id,
@@ -310,7 +310,7 @@ def _map_dxf_composition(
                     {"role": "start", "x_mm": float(pipe.start_x_m) * 1000.0, "y_mm": float(pipe.start_y_m) * 1000.0, "z_mm": float(pipe.start_z_m) * 1000.0},
                     {"role": "end", "x_mm": float(pipe.end_x_m) * 1000.0, "y_mm": float(pipe.end_y_m) * 1000.0, "z_mm": float(pipe.end_z_m) * 1000.0}
                 ],
-                floor_number=f_num,
+                floor_number=f_num_pipe,
             )
         )
 
@@ -322,7 +322,7 @@ def _map_dxf_composition(
 
     # 5. Roof planes
     roof_planes = []
-    roof_verts_map = {}
+    roof_verts_map: dict[Any, list[dict[str, Any]]] = {}
     for v in geom_data.get("roof_plane_boundary_vertices", []):
         roof_verts_map.setdefault(v.roof_plane_id, []).append({
             "x_mm": float(v.x_m) * 1000.0,
@@ -556,7 +556,7 @@ class ExportService:
             Footing,
         )
 
-        geom_data = {
+        geom_data: dict[str, list[Any]] = {
             "room_boundary_vertices": [],
             "wall_segments": [],
             "openings": [],
@@ -571,34 +571,34 @@ class ExportService:
 
         try:
             res_v = await db.execute(select(RoomBoundaryVertex).where(RoomBoundaryVertex.project_id == project.id).order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order))
-            geom_data["room_boundary_vertices"] = res_v.scalars().all()
+            geom_data["room_boundary_vertices"] = list(res_v.scalars().all())
 
             res_w = await db.execute(select(WallSegment).where(WallSegment.project_id == project.id))
-            geom_data["wall_segments"] = res_w.scalars().all()
+            geom_data["wall_segments"] = list(res_w.scalars().all())
 
             res_o = await db.execute(select(GeometryOpening).where(GeometryOpening.project_id == project.id))
-            geom_data["openings"] = res_o.scalars().all()
+            geom_data["openings"] = list(res_o.scalars().all())
 
             res_ed = await db.execute(select(ElectricalDevicePlacement).where(ElectricalDevicePlacement.project_id == project.id))
-            geom_data["electrical_device_placements"] = res_ed.scalars().all()
+            geom_data["electrical_device_placements"] = list(res_ed.scalars().all())
 
             res_pf = await db.execute(select(PlumbingFixturePlacement).where(PlumbingFixturePlacement.project_id == project.id))
-            geom_data["plumbing_fixture_placements"] = res_pf.scalars().all()
+            geom_data["plumbing_fixture_placements"] = list(res_pf.scalars().all())
 
             res_pr = await db.execute(select(PipeRoute).where(PipeRoute.project_id == project.id))
-            geom_data["pipe_routes"] = res_pr.scalars().all()
+            geom_data["pipe_routes"] = list(res_pr.scalars().all())
 
             res_sb = await db.execute(select(SiteBoundaryVertex).where(SiteBoundaryVertex.project_id == project.id).order_by(SiteBoundaryVertex.vertex_order))
-            geom_data["site_boundary_vertices"] = res_sb.scalars().all()
+            geom_data["site_boundary_vertices"] = list(res_sb.scalars().all())
 
             res_rp = await db.execute(select(RoofPlane).where(RoofPlane.project_id == project.id))
-            geom_data["roof_planes"] = res_rp.scalars().all()
+            geom_data["roof_planes"] = list(res_rp.scalars().all())
 
             res_rpb = await db.execute(select(RoofPlaneBoundaryVertex).where(RoofPlaneBoundaryVertex.project_id == project.id).order_by(RoofPlaneBoundaryVertex.roof_plane_id, RoofPlaneBoundaryVertex.vertex_order))
-            geom_data["roof_plane_boundary_vertices"] = res_rpb.scalars().all()
+            geom_data["roof_plane_boundary_vertices"] = list(res_rpb.scalars().all())
 
             res_ft = await db.execute(select(Footing).where(Footing.project_id == project.id))
-            geom_data["footings"] = res_ft.scalars().all()
+            geom_data["footings"] = list(res_ft.scalars().all())
         except Exception as e:
             logger.warning("Error loading geometry data for DXF composition: %s", e)
 
