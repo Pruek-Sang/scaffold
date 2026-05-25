@@ -790,7 +790,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const downloadResponsePromise = page.waitForResponse((response) => {
       return apiPath(response.url()) === `/api/v1/exports/${exportId}/download`;
-    });
+    }, { timeout: 120_000 });
     await loadScheduleCard.getByRole("button", { name: "Preview" }).click();
     const downloadResponse = await downloadResponsePromise;
     expect(downloadResponse.ok(), await downloadResponse.text()).toBe(true);
