@@ -408,8 +408,8 @@ class TestAllGeneratorsProduceContent:
         from app.services.exports import DOCUMENT_GENERATORS
 
         expected_codes = sorted(DOCUMENT_GENERATORS.keys())
-        assert len(expected_codes) == 21, (
-            f"Expected 21 generator codes, got {len(expected_codes)}: {expected_codes}"
+        assert len(expected_codes) == 24, (
+            f"Expected 24 generator codes, got {len(expected_codes)}: {expected_codes}"
         )
 
         for doc_code in expected_codes:

@@ -66,12 +66,7 @@ V1_1_REQUIRED_DOCUMENTS: dict[str, dict[str, str]] = {
 
 JUSTIFIED_GAPS: dict[str, dict[str, str]] = {
     # Architecture (A) gaps
-    "A2": {
-        "owner": "M3",
-        "milestone": "Elevation + Section Generator (DoD §10.1)",
-        "target_date": "2026-09-15",
-        "reason": "Requires elevation projection from floor plan data — DoD §10.1 M3 explicitly calls A2 Elevations",
-    },
+    # A2 — IMPLEMENTED (Phase 23.6): ElevationGenerator generates real PDF
     "A3": {
         "owner": "M2",
         "milestone": "DXF Generator Enhancement (DoD §10.1)",
@@ -87,18 +82,8 @@ JUSTIFIED_GAPS: dict[str, dict[str, str]] = {
     # A6 — IMPLEMENTED (Phase 23.5/23.6): SectionGenerator generates real PDF
     # A7 — IMPLEMENTED (Phase 23.5/23.6): RoofPlanGenerator generates real PDF
     # Electrical (E) gaps — unchanged from v1.0, need dedicated generators
-    "E3": {
-        "owner": "M3.5",
-        "milestone": "New Document Generators (DoD §10.1 M3.5)",
-        "target_date": "2026-09-30",
-        "reason": "Lighting RCP requires fixture placement + ceiling grid — planned for M3.5 generator sprint",
-    },
-    "E4": {
-        "owner": "M3.5",
-        "milestone": "New Document Generators (DoD §10.1 M3.5)",
-        "target_date": "2026-09-30",
-        "reason": "Receptacle plan requires outlet placement data — planned for M3.5 generator sprint",
-    },
+    # E3 — IMPLEMENTED (Phase 23.6): LightingRCPGenerator generates real PDF
+    # E4 — IMPLEMENTED (Phase 23.6): ReceptaclePlanGenerator generates real PDF
     # Civil (C) gaps
     "C3": {
         "owner": "M3.5",
