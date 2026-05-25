@@ -288,7 +288,21 @@ function expectPdfStructureParses(
     }
   }
 
-  expectReadableText(text.slice(0, 4096), `${label} PDF header/body sample`);
+  // Note: PDF binary is read as latin1 (for structure parsing).
+  // Thai UTF-8 bytes in the content stream produce \u00e0\u00b8 sequences
+  // which are NOT mojibake — they are valid UTF-8 encoding of Thai chars.
+  // Only check for actual mojibake: replacement chars, consecutive ? marks,
+  // and double-encoding artifacts (\u00c3 pattern).
+  // Skip the \u00e0\u00b8 Thai-UTF8-lead-byte check on PDF binary.
+  expect(text, `${label} PDF must not contain Unicode replacement characters`).not.toContain(
+    "\uFFFD",
+  );
+  expect(text, `${label} PDF must not contain question-mark mojibake`).not.toMatch(
+    /\?{4,}/,
+  );
+  expect(text, `${label} PDF must not contain double-encoded UTF-8 mojibake`).not.toMatch(
+    /(\u00c3|(?:\u0e40\u0e18|\u0e40\u0e19){4,})/,
+  );
 }
 
 function expectDxfStructureParses(bytes: Buffer, label: string): void {
