@@ -287,6 +287,12 @@ class DXFGenerator(BaseGenerator):
         return "Floor Plan DXF (AutoCAD)"
 
     def file_format(self) -> str:
+        """Static format hint. Actual format is set on GeneratorResult.file_format.
+
+        Returns ``"dxf"`` as the default. When multi-floor Mode 1 is active,
+        :meth:`generate` returns ``GeneratorResult(file_format="zip", ...)``.
+        Consumers must use ``result.file_format``, not this method.
+        """
         return "dxf"
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:

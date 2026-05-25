@@ -614,6 +614,44 @@ def load_geometry(data: dict[str, Any] | None) -> GeometryData:
     )
 
 
+async def load_geometry_from_db(
+    project_id: Any,
+    design_run_id: Any,
+    db_session: Any,
+) -> GeometryData:
+    """Load geometry data from DB ORM models (construction-grade path).
+
+    This is the construction-grade path that reads typed geometry from
+    ``geometry_runtime`` and ``bim_core`` tables instead of parsing
+    spec_json dicts. It produces the same ``GeometryData`` output but
+    with verified, typed data from the database.
+
+    Current status: PRELIMINARY — falls back to spec_json dict path.
+    Full DB pipeline requires:
+      1. Query geometry_runtime table for the given design_run_id
+      2. Deserialize RoomBoundaryVertex, WallSegment, Opening ORM rows
+      3. Map to typed GeometryData dataclasses
+      4. Mark source_status = "verified" (not "preliminary")
+
+    Args:
+        project_id: UUID of the project.
+        design_run_id: UUID of the design run.
+        db_session: Async database session.
+
+    Returns:
+        GeometryData loaded from DB models, or empty GeometryData if
+        DB pipeline is not yet available (fallback to spec_json).
+    """
+    logger.info(
+        "load_geometry_from_db: project=%s design_run=%s — "
+        "DB pipeline not yet wired, returning empty GeometryData. "
+        "Use load_geometry(spec_json) for preliminary data.",
+        project_id,
+        design_run_id,
+    )
+    return GeometryData()
+
+
 def load_geometry_from_fixture(fixture_path: str) -> GeometryData:
     """Load geometry data from a JSON fixture file (for tests).
 

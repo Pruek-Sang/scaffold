@@ -40,24 +40,26 @@ class ArtifactOrchestrator:
     """
 
     def __init__(self) -> None:
-        self._generator_tasks: list[tuple[str, str, Any]] = [
-            # (document_code, file_format, generator_instance)
-            ("FLR-PLAN-DXF", "dxf", DXFGenerator()),
-            ("FLR-PLAN-PDF", "pdf", FloorPlanPDFGenerator()),
-            ("SLD", "pdf", SLDGenerator()),
-            ("LOAD-SCHEDULE", "xlsx", ScheduleGenerator("LOAD-SCHEDULE")),
-            ("FIXTURE-SCHEDULE", "xlsx", ScheduleGenerator("FIXTURE-SCHEDULE")),
-            ("REBAR-SCHEDULE", "xlsx", ScheduleGenerator("REBAR-SCHEDULE")),
-            ("BOQ-ARCH", "xlsx", BOQGenerator("BOQ-ARCH")),
-            ("BOQ-ELEC", "xlsx", BOQGenerator("BOQ-ELEC")),
-            ("BOQ-SAN", "xlsx", BOQGenerator("BOQ-SAN")),
-            ("BOQ-CONC", "xlsx", BOQGenerator("BOQ-CONC")),
-            ("BOQ-DW", "xlsx", BOQGenerator("BOQ-DW")),
-            ("AUTOLISP", "lsp", AutoLISPGenerator()),
-            ("STR-CALC", "pdf", StructuralCalcGenerator()),
-            ("PUMP-CALC", "pdf", PumpCalcGenerator()),
-            ("PIPE-LAYOUT", "pdf", PipeLayoutGenerator()),
-            ("OWNER-SUMMARY", "pdf", OwnerSummaryGenerator()),
+        # (document_code, generator_instance)
+        # file_format is determined by GeneratorResult.file_format at runtime,
+        # not by a static tuple entry — DXFGenerator can return "zip" for multi-floor.
+        self._generator_tasks: list[tuple[str, Any]] = [
+            ("FLR-PLAN-DXF", DXFGenerator()),
+            ("FLR-PLAN-PDF", FloorPlanPDFGenerator()),
+            ("SLD", SLDGenerator()),
+            ("LOAD-SCHEDULE", ScheduleGenerator("LOAD-SCHEDULE")),
+            ("FIXTURE-SCHEDULE", ScheduleGenerator("FIXTURE-SCHEDULE")),
+            ("REBAR-SCHEDULE", ScheduleGenerator("REBAR-SCHEDULE")),
+            ("BOQ-ARCH", BOQGenerator("BOQ-ARCH")),
+            ("BOQ-ELEC", BOQGenerator("BOQ-ELEC")),
+            ("BOQ-SAN", BOQGenerator("BOQ-SAN")),
+            ("BOQ-CONC", BOQGenerator("BOQ-CONC")),
+            ("BOQ-DW", BOQGenerator("BOQ-DW")),
+            ("AUTOLISP", AutoLISPGenerator()),
+            ("STR-CALC", StructuralCalcGenerator()),
+            ("PUMP-CALC", PumpCalcGenerator()),
+            ("PIPE-LAYOUT", PipeLayoutGenerator()),
+            ("OWNER-SUMMARY", OwnerSummaryGenerator()),
         ]
 
     async def render(self, cair: CanonicalArtifactIR) -> ArtifactBundle:
@@ -94,8 +96,8 @@ class ArtifactOrchestrator:
         # Run all generators concurrently
         results = await asyncio.gather(
             *(
-                self._safe_generate(doc_code, fmt, gen, generator_input)
-                for doc_code, fmt, gen in self._generator_tasks
+                self._safe_generate(doc_code, gen, generator_input)
+                for doc_code, gen in self._generator_tasks
             ),
             return_exceptions=True,
         )
@@ -173,7 +175,6 @@ class ArtifactOrchestrator:
     async def _safe_generate(
         self,
         doc_code: str,
-        fmt: str,
         generator: Any,
         generator_input: GeneratorInput,
     ) -> GeneratorResult | None:
@@ -187,8 +188,7 @@ class ArtifactOrchestrator:
             return result
         except Exception:
             logger.exception(
-                "Generator '%s' (%s) failed — skipping",
+                "Generator '%s' failed — skipping",
                 doc_code,
-                fmt,
             )
             return None
