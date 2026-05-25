@@ -37,7 +37,8 @@ import secrets
 import time
 import zipfile
 from datetime import datetime, timezone
-from io import BytesIO
+from io import BytesIO, StringIO
+import io
 
 import pytest
 import requests
@@ -1198,7 +1199,7 @@ class TestDXFExport:
         validate_dxf_format(body)
 
         # Parse with ezdxf to run strict layer/unit checking
-        doc = ezdxf.readbytes(body)
+        doc = ezdxf.read(io.StringIO(body.decode("utf-8", errors="replace")))
         assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM-NAME"], required_units=["m"])
 
         text = body.decode("utf-8", errors="replace")

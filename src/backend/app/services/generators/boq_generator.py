@@ -231,8 +231,8 @@ class BOQGenerator(BaseGenerator):
             for it in input_data.boq_items
         )
         headers_list = [
-            "No.", "Description", "Discipline", "Section",
-            "Quantity", "Unit", "Unit Price (THB)", "Total (THB)",
+            "No.", "Item Description", "Discipline", "Section",
+            "Quantity", "Unit", "Unit Price (THB)", "Amount (THB)",
         ]
         if has_trace:
             headers_list.append("Trace")

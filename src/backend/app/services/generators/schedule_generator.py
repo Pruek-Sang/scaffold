@@ -217,7 +217,7 @@ class ScheduleGenerator(BaseGenerator):
     ) -> None:
         """Write electrical load schedule."""
         headers = [
-            "Circuit", "Description", "Type", "Power (W)",
+            "Circuit", "Description", "Type", "Rating (VA)",
             "Current (A)", "Wire (mm²)", "MCB (A)", "Util (%)",
         ]
         row = start_row
@@ -276,7 +276,7 @@ class ScheduleGenerator(BaseGenerator):
         self, ws: Any, start_row: int, input_data: GeneratorInput
     ) -> None:
         """Write sanitary fixture schedule."""
-        headers = ["No.", "Room", "Fixture", "Quantity", "Unit", "WSFU", "DFU", "Remark"]
+        headers = ["No.", "Location (Room)", "Type (Fixture)", "Quantity", "Unit", "WSFU", "DFU", "Remark"]
         row = start_row
         for col_idx, hdr in enumerate(headers, 1):
             _write_text_cell(
