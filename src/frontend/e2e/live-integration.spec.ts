@@ -7,8 +7,9 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { promises as fs } from "node:fs";
+import { writeFileSync, unlinkSync, existsSync } from "node:fs";
 import readXlsxFile from "read-excel-file/node";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 
 /**
@@ -16,13 +17,15 @@ import * as path from "node:path";
  * Otherwise validate as raw DXF via expectDxfStructureParses.
  * Returns the first (or only) DXF bytes for attachment evidence.
  *
- * Uses a temp .py file to avoid shell escaping issues with python3 -c.
+ * Uses writeFileSync + execFileSync to avoid ALL shell escaping issues.
+ * No python3 -c, no cat heredoc, no rm -f, no shell intermediaries.
  */
 function validateDxfOrZip(bytes: Buffer, label: string): Buffer {
   if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
     // ZIP-wrapped multi-floor DXF (Mode 1) — validate ALL DXFs + manifest
     const b64 = bytes.toString("base64");
-    const scriptPath = path.join(process.env.RUNNER_TEMP ?? "/tmp", "scaffold_dxf_zip_validate.py");
+    const tmpDir = process.env.RUNNER_TEMP ?? "/tmp";
+    const scriptPath = path.join(tmpDir, "scaffold_dxf_zip_validate.py");
     const script = `\
 import base64, zipfile, io, json, sys
 data = base64.b64decode(sys.stdin.read().strip())
@@ -41,19 +44,25 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
         assert 'AC1024' in text[:500] or '0' in text[:200], name + ' header must contain AC1024 or group code 0'
     sys.stdout.buffer.write(zf.read(dxf_names[0]))
 `;
-    execSync(`cat > ${JSON.stringify(scriptPath)} << 'SCRIPT_EOF'\n${script}\nSCRIPT_EOF`);
+    writeFileSync(scriptPath, script, "utf8");
     try {
-      const result = execSync(`python3 ${JSON.stringify(scriptPath)}`, {
+      const result = execFileSync("python3", [scriptPath], {
         input: b64,
         timeout: 15_000,
         maxBuffer: 50 * 1024 * 1024,
       });
+      // execFileSync with no encoding returns Buffer
       const resultBuf = Buffer.isBuffer(result) ? result : Buffer.from(result as string, "binary");
       expect(resultBuf.length, `${label}: ZIP must contain at least one DXF > 0 bytes`).toBeGreaterThan(0);
       return resultBuf;
     } finally {
-      try { execSync(`rm -f ${JSON.stringify(scriptPath)}`); } catch { /* ignore cleanup error */ }
+      try { if (existsSync(scriptPath)) unlinkSync(scriptPath); } catch { /* ignore cleanup error */ }
     }
+  }
+  // Raw DXF — validate directly
+  expectDxfStructureParses(bytes, label);
+  return bytes;
+}
   }
   // Raw DXF — validate directly
   expectDxfStructureParses(bytes, label);
