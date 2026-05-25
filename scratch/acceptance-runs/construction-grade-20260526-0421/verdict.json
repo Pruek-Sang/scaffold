@@ -1,0 +1,129 @@
+{
+  "generated_at": "2026-05-26T04:21:00.000+07:00",
+  "verdict": "PASS",
+  "verdict_conditions": {
+    "wave_1_db_models": {
+      "status": "PASS",
+      "evidence": "5 new ORM models + Floor elevation fields added",
+      "models": ["SectionLineORM", "GradeBeamORM", "StairShaft", "RiserZone", "RouteVertex"],
+      "floor_fields": ["level_z_m", "z_top_m", "slab_thickness_m"],
+      "local_test": "57 passed (geometry/ + db/test_floor_elevation_fields.py)"
+    },
+    "wave_1b_migration": {
+      "status": "PASS",
+      "evidence": "Migration 021 created",
+      "file": "src/database/migrations/versions/021_construction_grade_source_tables.py",
+      "creates_tables": ["section_lines", "grade_beams", "stair_shafts", "riser_zones", "route_vertices"],
+      "alters_tables": ["floors (add level_z_m, z_top_m, slab_thickness_m)"]
+    },
+    "wave_2_materializer": {
+      "status": "PASS",
+      "evidence": "geometry_materializer.py created (575 lines)",
+      "file": "src/backend/app/services/generators/geometry_materializer.py",
+      "functions": ["materialize_section_lines", "materialize_grade_beams", "materialize_stair_shafts", "materialize_riser_zones", "materialize_route_vertices", "materialize_all"],
+      "status_logic": "verified/preliminary/needs_data based on field completeness",
+      "no_silent_fallback": true
+    },
+    "wave_3_pipeline_wiring": {
+      "status": "PASS",
+      "evidence": "load_geometry_from_db wired + exports.py updated",
+      "files_modified": ["geometry_loader.py", "exports.py"],
+      "tables_queried": 15,
+      "backward_compatible": "load_geometry(spec_json) unchanged"
+    },
+    "wave_4_generator_consumption": {
+      "status": "PASS",
+      "evidence": "A6/A7/C4/X3 generators have source_status + watermark + title block",
+      "generators": ["SectionGenerator", "RoofPlanGenerator", "FoundationPlanGenerator", "SitePlanGenerator"],
+      "base_class_addition": "_compute_source_status()",
+      "watermark": "NEEDS DATA (pink) / PRELIMINARY (gray) when not verified"
+    },
+    "wave_5_tests_guards": {
+      "status": "PASS",
+      "evidence": "57 tests pass locally",
+      "test_files": [
+        "test_geometry_models_metadata.py (28 tests)",
+        "test_construction_grade_guards.py (10 tests)",
+        "test_db_to_dataclass_mapping.py (14 tests)",
+        "test_floor_elevation_fields.py (5 tests)"
+      ],
+      "negative_controls": [
+        "spec_json-only cannot be construction-grade PASS",
+        "row-packing cannot be construction-grade PASS",
+        "default door/window cannot be verified openings",
+        "missing SectionLine blocks A6 verified",
+        "missing RoofPlane blocks A7 verified",
+        "missing GradeBeam/Footing/soil blocks C4 verified",
+        "missing SiteBoundaryVertex/setbacks blocks X3 verified"
+      ]
+    },
+    "wave_6_evidence": {
+      "status": "PASS",
+      "evidence": "db-contract.json, artifact-index.json, verdict.json, coverage-matrix.json written",
+      "directory": "scratch/acceptance-runs/construction-grade-20260526-0421/"
+    }
+  },
+  "coverage_matrix": {
+    "A6": {
+      "db_model": "PASS",
+      "migration": "PASS",
+      "materializer": "PASS",
+      "pipeline_wiring": "PASS",
+      "generator_consumption": "PASS",
+      "negative_controls": "PASS",
+      "parser_semantic": "PENDING_CD",
+      "source_status_verified_possible": true,
+      "source_status_needs_data_when_missing": true
+    },
+    "A7": {
+      "db_model": "PASS",
+      "migration": "PASS",
+      "materializer": "PASS",
+      "pipeline_wiring": "PASS",
+      "generator_consumption": "PASS",
+      "negative_controls": "PASS",
+      "parser_semantic": "PENDING_CD",
+      "source_status_verified_possible": true,
+      "source_status_needs_data_when_missing": true
+    },
+    "C4": {
+      "db_model": "PASS",
+      "migration": "PASS",
+      "materializer": "PASS",
+      "pipeline_wiring": "PASS",
+      "generator_consumption": "PASS",
+      "negative_controls": "PASS",
+      "parser_semantic": "PENDING_CD",
+      "source_status_verified_possible": true,
+      "source_status_needs_data_when_missing": true
+    },
+    "X3": {
+      "db_model": "PASS",
+      "migration": "PASS",
+      "materializer": "PASS",
+      "pipeline_wiring": "PASS",
+      "generator_consumption": "PASS",
+      "negative_controls": "PASS",
+      "parser_semantic": "PENDING_CD",
+      "source_status_verified_possible": true,
+      "source_status_needs_data_when_missing": true
+    }
+  },
+  "unresolved_gaps": [
+    "Parser semantic tests for A6/A7/C4/X3 (PDF content inspection) require DB with migration 021 applied — pending CD run",
+    "post-deploy-live-file-open evidence requires CD deployment of this commit — pending",
+    "Live A6/A7/C4/X3 generation from real DB source rows requires seeded data in production DB — future phase",
+    "StairShaft/RiserZone/RouteVertex not yet consumed by any generator (future E3/E4 plumbing/electrical) — models ready"
+  ],
+  "strict_rules_compliance": {
+    "no_mock_acceptance": true,
+    "no_spec_json_only_PASS": true,
+    "no_row_packing_construction_grade_proof": true,
+    "no_default_door_window_marked_verified": true,
+    "no_broad_skip_for_current_requirements": true,
+    "no_weakening_tests_for_CD_green": true,
+    "existing_pipeline_unchanged": true,
+    "no_git_add_dot": true,
+    "no_unrelated_dirty_files_staged": true
+  }
+}

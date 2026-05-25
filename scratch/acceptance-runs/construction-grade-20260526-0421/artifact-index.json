@@ -1,0 +1,87 @@
+{
+  "generated_at": "2026-05-26T04:21:00.000+07:00",
+  "artifacts": [
+    {
+      "document_code": "A6",
+      "document_name": "Building Sections",
+      "generator": "SectionGenerator",
+      "file": "src/backend/app/services/generators/section_generator.py",
+      "source_status_field": "GeneratorResult.metadata['source_status']",
+      "watermark_when_needs_data": "NEEDS DATA (pink, rotated 35deg)",
+      "watermark_when_preliminary": "PRELIMINARY (gray, rotated 35deg)",
+      "title_block_field": "STATUS: VERIFIED / NEEDS DATA"
+    },
+    {
+      "document_code": "A7",
+      "document_name": "Roof Plan",
+      "generator": "RoofPlanGenerator",
+      "file": "src/backend/app/services/generators/roof_plan_generator.py",
+      "source_status_field": "GeneratorResult.metadata['source_status']",
+      "watermark_when_needs_data": "NEEDS DATA (pink, rotated 35deg)",
+      "watermark_when_preliminary": "PRELIMINARY (gray, rotated 35deg)",
+      "title_block_field": "STATUS: VERIFIED / NEEDS DATA"
+    },
+    {
+      "document_code": "C4",
+      "document_name": "Foundation Plan",
+      "generator": "FoundationPlanGenerator",
+      "file": "src/backend/app/services/generators/foundation_plan_generator.py",
+      "source_status_field": "GeneratorResult.metadata['source_status']",
+      "watermark_when_needs_data": "NEEDS DATA (pink, rotated 35deg)",
+      "watermark_when_preliminary": "PRELIMINARY (gray, rotated 35deg)",
+      "title_block_field": "STATUS: VERIFIED / NEEDS DATA"
+    },
+    {
+      "document_code": "X3",
+      "document_name": "Site Plan",
+      "generator": "SitePlanGenerator",
+      "file": "src/backend/app/services/generators/site_plan_generator.py",
+      "source_status_field": "GeneratorResult.metadata['source_status']",
+      "watermark_when_needs_data": "NEEDS DATA (pink, rotated 35deg)",
+      "watermark_when_preliminary": "PRELIMINARY (gray, rotated 35deg)",
+      "title_block_field": "STATUS: VERIFIED / NEEDS DATA"
+    }
+  ],
+  "supporting_modules": [
+    {
+      "module": "geometry_loader",
+      "file": "src/backend/app/services/generators/geometry_loader.py",
+      "key_functions": ["load_geometry", "load_geometry_from_db", "load_geometry_from_fixture"],
+      "status": "load_geometry_from_db wired — queries all 15 geometry tables"
+    },
+    {
+      "module": "geometry_materializer",
+      "file": "src/backend/app/services/generators/geometry_materializer.py",
+      "key_functions": ["materialize_section_lines", "materialize_grade_beams", "materialize_stair_shafts", "materialize_riser_zones", "materialize_route_vertices", "materialize_all"],
+      "status": "Complete — imports payload → DB rows with honest status"
+    },
+    {
+      "module": "base_generator",
+      "file": "src/backend/app/services/generators/base.py",
+      "key_functions": ["_compute_source_status"],
+      "status": "source_status computation in base class"
+    }
+  ],
+  "test_files": [
+    {
+      "file": "src/backend/tests/geometry/test_geometry_models_metadata.py",
+      "tests": 28,
+      "scope": "17 ORM model registration, inheritance, lineage, constraints, indexes"
+    },
+    {
+      "file": "src/backend/tests/geometry/test_construction_grade_guards.py",
+      "tests": 10,
+      "scope": "Negative controls — spec_json cannot be verified, empty data = needs_data"
+    },
+    {
+      "file": "src/backend/tests/geometry/test_db_to_dataclass_mapping.py",
+      "tests": 14,
+      "scope": "ORM → dataclass mapping correctness"
+    },
+    {
+      "file": "src/backend/tests/db/test_floor_elevation_fields.py",
+      "tests": 5,
+      "scope": "Floor model level_z_m/z_top_m/slab_thickness_m columns"
+    }
+  ]
+}

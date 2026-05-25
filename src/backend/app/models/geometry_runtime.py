@@ -788,6 +788,227 @@ class Footing(UUIDMixin, TimestampMixin, SQLAlchemyBase):
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# 13. SectionLineORM
+# ═══════════════════════════════════════════════════════════════════════
+
+
+class SectionLineORM(UUIDMixin, TimestampMixin, SQLAlchemyBase):
+    """
+    A section cut line through the building. Named SectionLineORM to
+    avoid collision with the SectionLine dataclass in geometry_loader.
+    """
+
+    __tablename__ = "section_lines"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id", "section_id", name="uq_bim_section_lines_project_section",
+        ),
+        Index("ix_bim_section_lines_project_id", "project_id"),
+        Index("ix_bim_section_lines_section_id", "section_id"),
+        {"schema": "bim"},
+    )
+
+    project_id: Mapped[uuid.UUID] = _project_id_col()
+    section_id: Mapped[str] = mapped_column(String(20), nullable=False)
+    start_x_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    start_y_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    end_x_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    end_y_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    view_direction: Mapped[str] = mapped_column(
+        String(30), nullable=False, server_default="looking_east",
+    )
+    properties: Mapped[dict[str, Any]] = _properties_col()
+
+    source_spec_id: Mapped[Optional[uuid.UUID]] = _source_spec_id_col()
+    design_run_id: Mapped[Optional[uuid.UUID]] = _design_run_id_col()
+    status: Mapped[str] = _status_col()
+    source: Mapped[str] = _source_col()
+    confidence: Mapped[Optional[Decimal]] = _confidence_col()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# 14. GradeBeamORM
+# ═══════════════════════════════════════════════════════════════════════
+
+
+class GradeBeamORM(UUIDMixin, TimestampMixin, SQLAlchemyBase):
+    """
+    A grade beam connecting two footings. Named GradeBeamORM to avoid
+    collision with the GradeBeam dataclass in geometry_loader.
+    """
+
+    __tablename__ = "grade_beams"
+    __table_args__ = (
+        Index("ix_bim_grade_beams_project_id", "project_id"),
+        Index("ix_bim_grade_beams_floor_id", "floor_id"),
+        {"schema": "bim"},
+    )
+
+    project_id: Mapped[uuid.UUID] = _project_id_col()
+    floor_id: Mapped[uuid.UUID] = _floor_fk()
+    start_x_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    start_y_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    end_x_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    end_y_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    width_m: Mapped[Decimal] = mapped_column(
+        Numeric(6, 4), nullable=False, server_default=sa.text("0.25"),
+    )
+    depth_m: Mapped[Decimal] = mapped_column(
+        Numeric(6, 3), nullable=False, server_default=sa.text("0.30"),
+    )
+    material: Mapped[str] = mapped_column(
+        String(50), nullable=False, server_default="reinforced_concrete",
+    )
+    properties: Mapped[dict[str, Any]] = _properties_col()
+
+    source_spec_id: Mapped[Optional[uuid.UUID]] = _source_spec_id_col()
+    design_run_id: Mapped[Optional[uuid.UUID]] = _design_run_id_col()
+    status: Mapped[str] = _status_col()
+    source: Mapped[str] = _source_col()
+    confidence: Mapped[Optional[Decimal]] = _confidence_col()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# 15. StairShaft
+# ═══════════════════════════════════════════════════════════════════════
+
+
+class StairShaft(UUIDMixin, TimestampMixin, SQLAlchemyBase):
+    """
+    Stair / elevator shaft spanning multiple floors.  Defined by a
+    rectangular footprint and the range of floors it serves.
+    """
+
+    __tablename__ = "stair_shafts"
+    __table_args__ = (
+        Index("ix_bim_stair_shafts_project_id", "project_id"),
+        Index("ix_bim_stair_shafts_floor_id", "floor_id"),
+        {"schema": "bim"},
+    )
+
+    project_id: Mapped[uuid.UUID] = _project_id_col()
+    floor_id: Mapped[uuid.UUID] = _floor_fk()
+    shaft_label: Mapped[str] = mapped_column(String(50), nullable=False)
+    bottom_floor_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    top_floor_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    x_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    y_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    width_m: Mapped[Decimal] = mapped_column(
+        Numeric(6, 3), nullable=False, server_default=sa.text("1.2"),
+    )
+    length_m: Mapped[Decimal] = mapped_column(
+        Numeric(6, 3), nullable=False, server_default=sa.text("2.5"),
+    )
+    properties: Mapped[dict[str, Any]] = _properties_col()
+
+    source_spec_id: Mapped[Optional[uuid.UUID]] = _source_spec_id_col()
+    design_run_id: Mapped[Optional[uuid.UUID]] = _design_run_id_col()
+    status: Mapped[str] = _status_col()
+    source: Mapped[str] = _source_col()
+    confidence: Mapped[Optional[Decimal]] = _confidence_col()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# 16. RiserZone
+# ═══════════════════════════════════════════════════════════════════════
+
+
+class RiserZone(UUIDMixin, TimestampMixin, SQLAlchemyBase):
+    """
+    A vertical riser zone for MEP disciplines.  Each zone defines a
+    rectangular footprint on a floor for a specific discipline.
+    """
+
+    __tablename__ = "riser_zones"
+    __table_args__ = (
+        CheckConstraint(
+            "discipline IN ('electrical', 'sanitary', 'hvac')",
+            name="ck_bim_riser_zones_discipline",
+        ),
+        Index("ix_bim_riser_zones_project_id", "project_id"),
+        Index("ix_bim_riser_zones_floor_id", "floor_id"),
+        Index("ix_bim_riser_zones_discipline", "discipline"),
+        {"schema": "bim"},
+    )
+
+    project_id: Mapped[uuid.UUID] = _project_id_col()
+    floor_id: Mapped[uuid.UUID] = _floor_fk()
+    zone_label: Mapped[str] = mapped_column(String(50), nullable=False)
+    discipline: Mapped[str] = mapped_column(String(20), nullable=False)
+    x_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    y_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    width_m: Mapped[Decimal] = mapped_column(
+        Numeric(6, 3), nullable=False, server_default=sa.text("0.6"),
+    )
+    depth_m: Mapped[Decimal] = mapped_column(
+        Numeric(6, 3), nullable=False, server_default=sa.text("0.4"),
+    )
+    properties: Mapped[dict[str, Any]] = _properties_col()
+
+    source_spec_id: Mapped[Optional[uuid.UUID]] = _source_spec_id_col()
+    design_run_id: Mapped[Optional[uuid.UUID]] = _design_run_id_col()
+    status: Mapped[str] = _status_col()
+    source: Mapped[str] = _source_col()
+    confidence: Mapped[Optional[Decimal]] = _confidence_col()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# 17. RouteVertex
+# ═══════════════════════════════════════════════════════════════════════
+
+
+class RouteVertex(UUIDMixin, TimestampMixin, SQLAlchemyBase):
+    """
+    Ordered vertex along a pipe route, defining the 3D path.  Each
+    vertex has a role (start, turn, junction, fixture, riser_up,
+    riser_down, end) and is uniquely ordered within its pipe_route.
+    """
+
+    __tablename__ = "route_vertices"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('start', 'turn', 'junction', 'fixture', "
+            "'riser_up', 'riser_down', 'end')",
+            name="ck_bim_route_vertices_role",
+        ),
+        UniqueConstraint(
+            "pipe_route_id", "vertex_order",
+            name="uq_bim_route_vertices_route_order",
+        ),
+        Index("ix_bim_route_vertices_project_id", "project_id"),
+        Index("ix_bim_route_vertices_floor_id", "floor_id"),
+        Index("ix_bim_route_vertices_pipe_route_id", "pipe_route_id"),
+        Index("ix_bim_route_vertices_role", "role"),
+        {"schema": "bim"},
+    )
+
+    project_id: Mapped[uuid.UUID] = _project_id_col()
+    floor_id: Mapped[uuid.UUID] = _floor_fk()
+    pipe_route_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.pipe_routes.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    room_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.rooms.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    x_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    y_m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    z_m: Mapped[Decimal] = mapped_column(Numeric(6, 3), nullable=False)
+    vertex_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    properties: Mapped[dict[str, Any]] = _properties_col()
+
+    source_spec_id: Mapped[Optional[uuid.UUID]] = _source_spec_id_col()
+    design_run_id: Mapped[Optional[uuid.UUID]] = _design_run_id_col()
+    status: Mapped[str] = _status_col()
+    source: Mapped[str] = _source_col()
+    confidence: Mapped[Optional[Decimal]] = _confidence_col()
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # __all__
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -804,4 +1025,9 @@ __all__ = [
     "StructuralGrid",
     "StructuralColumn",
     "Footing",
+    "SectionLineORM",
+    "GradeBeamORM",
+    "StairShaft",
+    "RiserZone",
+    "RouteVertex",
 ]

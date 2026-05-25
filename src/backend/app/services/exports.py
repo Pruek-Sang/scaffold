@@ -542,7 +542,7 @@ class ExportService:
         _result = await db.execute(_stmt)
         boq_items = _result.scalars().all()
 
-        # Load all 9 geometry/layout tables for DXF Composition
+        # Load all geometry/layout tables for DXF Composition
         from app.models.geometry_runtime import (
             RoomBoundaryVertex,
             WallSegment,
@@ -554,6 +554,11 @@ class ExportService:
             RoofPlane,
             RoofPlaneBoundaryVertex,
             Footing,
+            GradeBeamORM,
+            SectionLineORM,
+            StairShaft,
+            RiserZone,
+            RouteVertex,
         )
 
         geom_data: dict[str, list[Any]] = {
@@ -567,6 +572,11 @@ class ExportService:
             "roof_planes": [],
             "roof_plane_boundary_vertices": [],
             "footings": [],
+            "grade_beams": [],
+            "section_lines": [],
+            "stair_shafts": [],
+            "riser_zones": [],
+            "route_vertices": [],
         }
 
         try:
@@ -599,6 +609,25 @@ class ExportService:
 
             res_ft = await db.execute(select(Footing).where(Footing.project_id == project.id))
             geom_data["footings"] = list(res_ft.scalars().all())
+
+            res_gb = await db.execute(select(GradeBeamORM).where(GradeBeamORM.project_id == project.id))
+            geom_data["grade_beams"] = list(res_gb.scalars().all())
+
+            res_sl = await db.execute(select(SectionLineORM).where(SectionLineORM.project_id == project.id))
+            geom_data["section_lines"] = list(res_sl.scalars().all())
+
+            res_ss = await db.execute(select(StairShaft).where(StairShaft.project_id == project.id))
+            geom_data["stair_shafts"] = list(res_ss.scalars().all())
+
+            res_rz = await db.execute(select(RiserZone).where(RiserZone.project_id == project.id))
+            geom_data["riser_zones"] = list(res_rz.scalars().all())
+
+            res_rv = await db.execute(
+                select(RouteVertex)
+                .where(RouteVertex.project_id == project.id)
+                .order_by(RouteVertex.pipe_route_id, RouteVertex.vertex_order)
+            )
+            geom_data["route_vertices"] = list(res_rv.scalars().all())
         except Exception as e:
             logger.warning("Error loading geometry data for DXF composition: %s", e)
 

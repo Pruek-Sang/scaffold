@@ -456,6 +456,19 @@ class Floor(UUIDMixin, SQLAlchemyBase):
     area_sqm: Mapped[Optional[Decimal]] = mapped_column(
         Numeric(10, 2), nullable=True
     )
+    level_z_m: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(6, 3), nullable=True,
+        comment="Finished floor level elevation in meters (MSL)",
+    )
+    z_top_m: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(6, 3), nullable=True,
+        comment="Top of structural slab elevation in meters",
+    )
+    slab_thickness_m: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(6, 3), nullable=True,
+        server_default=sa.text("0.150"),
+        comment="Structural slab thickness in meters",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

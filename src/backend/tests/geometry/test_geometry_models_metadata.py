@@ -27,9 +27,14 @@ from app.models.geometry_runtime import (
     StructuralGrid,
     StructuralColumn,
     Footing,
+    SectionLineORM,
+    GradeBeamORM,
+    StairShaft,
+    RiserZone,
+    RouteVertex,
 )
 
-# ── All 12 model classes ──────────────────────────────────────────────
+# ── All 17 model classes ──────────────────────────────────────────────
 
 ALL_GEOMETRY_MODELS = [
     RoomBoundaryVertex,
@@ -44,6 +49,11 @@ ALL_GEOMETRY_MODELS = [
     StructuralGrid,
     StructuralColumn,
     Footing,
+    SectionLineORM,
+    GradeBeamORM,
+    StairShaft,
+    RiserZone,
+    RouteVertex,
 ]
 
 EXPECTED_TABLE_NAMES = {
@@ -59,18 +69,23 @@ EXPECTED_TABLE_NAMES = {
     "structural_grids",
     "columns",
     "footings",
+    "section_lines",
+    "grade_beams",
+    "stair_shafts",
+    "riser_zones",
+    "route_vertices",
 }
 
 
 class TestGeometryModelRegistration:
-    """Verify all 12 models are registered in SQLAlchemy metadata."""
+    """Verify all 17 models are registered in SQLAlchemy metadata."""
 
-    def test_all_twelve_models_importable(self):
-        """All 12 geometry model classes can be imported."""
-        assert len(ALL_GEOMETRY_MODELS) == 12
+    def test_all_seventeen_models_importable(self):
+        """All 17 geometry model classes can be imported."""
+        assert len(ALL_GEOMETRY_MODELS) == 17
 
     def test_all_tables_registered_in_metadata(self):
-        """All 12 tables exist in SQLAlchemyBase.metadata under bim schema."""
+        """All 17 tables exist in SQLAlchemyBase.metadata under bim schema."""
         metadata = SQLAlchemyBase.metadata
         registered = {
             t.name
@@ -121,6 +136,11 @@ class TestGeometryModelLineage:
         StructuralGrid,
         StructuralColumn,
         Footing,
+        SectionLineORM,
+        GradeBeamORM,
+        StairShaft,
+        RiserZone,
+        RouteVertex,
     ]
 
     ABBREVIATED_LINEAGE_MODELS = [RoofPlaneBoundaryVertex]
@@ -193,6 +213,14 @@ class TestGeometryModelCheckConstraints:
         checks = self._get_check_names(Footing)
         assert "ck_bim_footings_footing_type" in checks
 
+    def test_riser_zone_discipline_check(self):
+        checks = self._get_check_names(RiserZone)
+        assert "ck_bim_riser_zones_discipline" in checks
+
+    def test_route_vertex_role_check(self):
+        checks = self._get_check_names(RouteVertex)
+        assert "ck_bim_route_vertices_role" in checks
+
 
 class TestGeometryModelIndexes:
     """Verify key indexes exist for FK columns."""
@@ -253,3 +281,11 @@ class TestGeometryModelUniqueConstraints:
     def test_roof_plane_boundary_vertex_unique_order(self):
         names = self._get_unique_names(RoofPlaneBoundaryVertex)
         assert "uq_bim_rpbv_plane_order" in names
+
+    def test_section_line_unique_project_section(self):
+        names = self._get_unique_names(SectionLineORM)
+        assert "uq_bim_section_lines_project_section" in names
+
+    def test_route_vertex_unique_route_order(self):
+        names = self._get_unique_names(RouteVertex)
+        assert "uq_bim_route_vertices_route_order" in names

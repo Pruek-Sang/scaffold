@@ -101,6 +101,11 @@ from app.models.geometry_runtime import (  # noqa: F401
     StructuralGrid,
     StructuralColumn,
     Footing,
+    SectionLineORM,
+    GradeBeamORM,
+    StairShaft,
+    RiserZone,
+    RouteVertex,
 )
 
 __all__ = [
@@ -178,4 +183,9 @@ __all__ = [
     "StructuralGrid",
     "StructuralColumn",
     "Footing",
+    "SectionLineORM",
+    "GradeBeamORM",
+    "StairShaft",
+    "RiserZone",
+    "RouteVertex",
 ]

@@ -1,0 +1,88 @@
+{
+  "generated_at": "2026-05-26T04:21:00.000+07:00",
+  "contract_version": "1.0",
+  "description": "DB source-of-truth contract for A6/A7/C4/X3 construction-grade PASS",
+  "source_tables": {
+    "A6_building_sections": {
+      "required_tables": [
+        "bim.section_lines",
+        "bim.floors",
+        "bim.wall_segments"
+      ],
+      "required_conditions": {
+        "section_lines": "COUNT > 0, status='verified', coordinates non-zero",
+        "floors": "COUNT > 0, level_z_m/z_top_m/slab_thickness_m populated",
+        "wall_segments": "at least 1 with is_exterior=true"
+      },
+      "minimum_source_rows": {
+        "section_lines": 2,
+        "floors": 1,
+        "exterior_walls": 1
+      },
+      "source_status_verified_when": "ALL required tables have rows with status='verified' AND coordinates are explicit",
+      "source_status_preliminary_when": "Data loaded from spec_json (load_geometry path) — no DB source rows",
+      "source_status_needs_data_when": "section_lines empty OR floors empty OR no exterior walls"
+    },
+    "A7_roof_plan": {
+      "required_tables": [
+        "bim.roof_planes",
+        "bim.roof_plane_boundary_vertices"
+      ],
+      "required_conditions": {
+        "roof_planes": "COUNT > 0, status='verified', slope/ridge/eave populated",
+        "roof_plane_boundary_vertices": "at least 3 vertices per plane"
+      },
+      "minimum_source_rows": {
+        "roof_planes": 1,
+        "boundary_vertices_per_plane": 3
+      },
+      "source_status_verified_when": "roof_planes has rows with status='verified'",
+      "source_status_needs_data_when": "roof_planes empty"
+    },
+    "C4_foundation_plan": {
+      "required_tables": [
+        "bim.structural_grids OR bim.columns",
+        "bim.footings"
+      ],
+      "required_conditions": {
+        "structural_grids_or_columns": "at least 1 grid line OR 1 column with status='verified'",
+        "footings": "COUNT > 0, status='verified', bearing_capacity_kpa populated"
+      },
+      "minimum_source_rows": {
+        "grids_or_columns": 1,
+        "footings": 1
+      },
+      "source_status_verified_when": "footings present AND (grids OR columns present) all verified",
+      "source_status_needs_data_when": "footings empty OR (no grids AND no columns)"
+    },
+    "X3_site_plan": {
+      "required_tables": [
+        "bim.site_boundary_vertices"
+      ],
+      "required_conditions": {
+        "site_boundary_vertices": "COUNT >= 3, status='verified', x_m/y_m non-zero, vertex_order sequential"
+      },
+      "minimum_source_rows": {
+        "site_boundary_vertices": 3
+      },
+      "source_status_verified_when": "site_boundary has >= 3 vertices with status='verified'",
+      "source_status_needs_data_when": "site_boundary has < 3 vertices"
+    }
+  },
+  "forbidden_claims": {
+    "spec_json_only_cannot_be_verified": "Data loaded from load_geometry(spec_json) is PRELIMINARY, never verified",
+    "row_packing_cannot_be_verified": "Room boundary vertices from row-packing are PRELIMINARY",
+    "default_door_window_cannot_be_verified": "Default/generated openings are PRELIMINARY",
+    "no_silent_fallback": "If required rows absent, generator result must be NEEDS_DATA, not fake PASS"
+  },
+  "new_tables_in_migration_021": [
+    "bim.section_lines",
+    "bim.grade_beams",
+    "bim.stair_shafts",
+    "bim.riser_zones",
+    "bim.route_vertices"
+  ],
+  "new_columns_on_existing_tables": {
+    "bim.floors": ["level_z_m", "z_top_m", "slab_thickness_m"]
+  }
+}

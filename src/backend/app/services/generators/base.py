@@ -285,6 +285,21 @@ class BaseGenerator(ABC):
             return False
         return True
 
+    @staticmethod
+    def _compute_source_status(
+        required_checks: dict[str, bool],
+    ) -> str:
+        """Compute source_status based on required data availability.
+
+        Returns:
+            "verified" — all required data present with non-zero coords
+            "needs_data" — required data absent
+        """
+        for key, present in required_checks.items():
+            if not present:
+                return "needs_data"
+        return "verified"
+
     @abstractmethod
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         """Generate the document from input data.
