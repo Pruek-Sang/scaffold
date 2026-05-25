@@ -29,6 +29,7 @@ STANDARD_LAYERS = {
     "A-ROOM-AREA",
     "A-GRID",
     "A-NORTH",
+    "A-ANNO-NOTE",
     # Electrical
     "E-LIGHT",
     "E-POWER",

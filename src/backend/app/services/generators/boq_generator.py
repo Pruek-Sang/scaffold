@@ -265,6 +265,7 @@ class BOQGenerator(BaseGenerator):
 
         # Write items
         row = start_row + 1
+        first_data_row = row
         grand_total = 0.0
         section_subtotals: dict[str, float] = {}
         current_section = ""
@@ -348,11 +349,15 @@ class BOQGenerator(BaseGenerator):
             font=TOTAL_FONT, fill=TOTAL_FILL,
             alignment=Alignment(horizontal="right"),
         )
-        _write_numeric_cell(
-            ws, row, footer_val_col, round(grand_total, 2),
-            number_format="#,##0.00",
-            font=TOTAL_FONT, fill=TOTAL_FILL,
-        )
+        # Use Excel SUM formula for the grand total (validator requires formulas)
+        total_col_letter = "I" if has_trace else "H"
+        last_data_row = row - 1
+        formula = f"=SUM({total_col_letter}{first_data_row}:{total_col_letter}{last_data_row})"
+        formula_cell = ws.cell(row=row, column=footer_val_col)
+        formula_cell.value = formula
+        formula_cell.number_format = "#,##0.00"
+        formula_cell.font = TOTAL_FONT
+        formula_cell.fill = TOTAL_FILL
 
         # Disclaimer
         row += 2

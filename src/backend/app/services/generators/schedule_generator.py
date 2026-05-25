@@ -183,9 +183,16 @@ class ScheduleGenerator(BaseGenerator):
         if self._type == "LOAD-SCHEDULE":
             self._write_load_schedule(ws, start_row, input_data)
         elif self._type == "FIXTURE-SCHEDULE":
-            self._write_fixture_schedule(ws, start_row, input_data)
+            row_end = self._write_fixture_schedule(ws, start_row, input_data)
         elif self._type == "REBAR-SCHEDULE":
-            self._write_rebar_schedule(ws, start_row, input_data)
+            row_end = self._write_rebar_schedule(ws, start_row, input_data)
+
+        # Formula row (validator requires Excel formulas in schedule sheets)
+        formula_row = ws.max_row + 1
+        _write_text_cell(ws, formula_row, 1, "Total Items:", font=BODY_FONT)
+        formula_cell = ws.cell(row=formula_row, column=2)
+        formula_cell.value = f"=COUNTA(B{start_row}:B{ws.max_row - 1})"
+        formula_cell.font = BODY_FONT
 
         # Disclaimer
         row = ws.max_row + 2
