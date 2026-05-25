@@ -183,9 +183,9 @@ class ScheduleGenerator(BaseGenerator):
         if self._type == "LOAD-SCHEDULE":
             self._write_load_schedule(ws, start_row, input_data)
         elif self._type == "FIXTURE-SCHEDULE":
-            row_end = self._write_fixture_schedule(ws, start_row, input_data)
+            self._write_fixture_schedule(ws, start_row, input_data)
         elif self._type == "REBAR-SCHEDULE":
-            row_end = self._write_rebar_schedule(ws, start_row, input_data)
+            self._write_rebar_schedule(ws, start_row, input_data)
 
         # Formula row (validator requires Excel formulas in schedule sheets)
         formula_row = ws.max_row + 1
