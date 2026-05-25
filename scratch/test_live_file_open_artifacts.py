@@ -1253,15 +1253,33 @@ class TestDXFExport:
         body: bytes = dl.content
         assert len(body) > 100, f"DXF body too small: {len(body)} bytes"
 
-        # Format-level validation using imported helper (checks headers, version, layer safety)
-        validate_dxf_format(body)
+        # Multi-floor Mode 1 returns ZIP (PK header); unwrap and validate ALL DXFs inside
+        if body[:4] == b"PK\x03\x04":
+            # ZIP-wrapped multi-floor DXF — validate every DXF inside
+            zf = zipfile.ZipFile(io.BytesIO(body))
+            dxf_names = sorted(n for n in zf.namelist() if n.endswith(".dxf"))
+            assert dxf_names, "FLR-PLAN-DXF ZIP must contain at least one .dxf file"
 
-        # Parse with ezdxf to run strict layer/unit checking
-        doc = ezdxf.read(io.StringIO(body.decode("utf-8", errors="replace")))
-        assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM-NAME"], required_units=["m"])
+            for dxf_name in dxf_names:
+                dxf_bytes = zf.read(dxf_name)
+                assert len(dxf_bytes) > 100, f"{dxf_name} too small: {len(dxf_bytes)} bytes"
+                validate_dxf_format(dxf_bytes)
+                doc = ezdxf.read(io.StringIO(dxf_bytes.decode("utf-8", errors="replace")))
+                assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM-NAME"], required_units=["m"])
+                dxf_text = dxf_bytes.decode("utf-8", errors="replace")
+                _assert_no_mojibake(dxf_text, label=dxf_name)
 
-        text = body.decode("utf-8", errors="replace")
-        _assert_no_mojibake(text, label="FLR-PLAN-DXF")
+            # Also validate manifest.json exists in ZIP
+            assert "manifest.json" in zf.namelist(), "Mode 1 ZIP must contain manifest.json"
+            zf.close()
+            text = body.decode("utf-8", errors="replace")  # for evidence record
+        else:
+            # Single-floor: raw DXF
+            validate_dxf_format(body)
+            doc = ezdxf.read(io.StringIO(body.decode("utf-8", errors="replace")))
+            assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM-NAME"], required_units=["m"])
+            text = body.decode("utf-8", errors="replace")
+            _assert_no_mojibake(text, label="FLR-PLAN-DXF")
         sha = _sha256(body)
 
         lineage = {"project_id": pid, "design_run_id": dr_id, "export_id": export_id}

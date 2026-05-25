@@ -859,6 +859,7 @@ class ExportService:
         mime_map: dict[str, str] = {
             "pdf": "application/pdf",
             "dxf": "application/dxf",
+            "zip": "application/zip",
             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "lsp": "text/plain",
         }

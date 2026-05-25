@@ -12,20 +12,31 @@ import { execSync } from "node:child_process";
 import * as path from "node:path";
 
 /**
- * If bytes start with ZIP magic (PK\x03\x04), extract first .dxf content via Python.
- * Otherwise return bytes as-is (raw DXF).
+ * If bytes start with ZIP magic (PK\x03\x04), validate ALL DXFs inside the ZIP.
+ * Otherwise validate as raw DXF via expectDxfStructureParses.
+ * Returns the first (or only) DXF bytes for attachment evidence.
  */
-function unwrapDxfBytes(bytes: Buffer, label: string): Buffer {
+function validateDxfOrZip(bytes: Buffer, label: string): Buffer {
   if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
-    // ZIP-wrapped multi-floor DXF (Mode 1) — extract first DXF
+    // ZIP-wrapped multi-floor DXF (Mode 1) — validate ALL DXFs + manifest
     const b64 = bytes.toString("base64");
     const script = `
-import base64, zipfile, io, sys
+import base64, zipfile, io, json, sys
 data = base64.b64decode(sys.stdin.read().strip())
 with zipfile.ZipFile(io.BytesIO(data)) as zf:
+    assert "manifest.json" in zf.namelist(), "Mode 1 ZIP must contain manifest.json"
+    manifest = json.loads(zf.read("manifest.json"))
+    assert "floors" in manifest, "manifest must contain floors key"
     dxf_names = sorted(n for n in zf.namelist() if n.endswith('.dxf'))
-    if not dxf_names:
-        sys.exit(1)
+    assert len(dxf_names) >= 1, "ZIP must contain at least one .dxf"
+    for name in dxf_names:
+        dxf_bytes = zf.read(name)
+        text = dxf_bytes.decode("utf-8", errors="replace")
+        assert "SECTION" in text, f"{name} must contain SECTION"
+        assert "ENTITIES" in text or "TABLES" in text, f"{name} must contain ENTITIES or TABLES"
+        assert "EOF" in text, f"{name} must terminate with EOF"
+        assert "AC1024" in text[:500] or "0" in text[:200], f"{name} header must contain AC1024 or group code 0"
+    # Return first DXF bytes for evidence attachment
     sys.stdout.buffer.write(zf.read(dxf_names[0]))
 `;
     const result = execSync(`python3 -c ${JSON.stringify(script)}`, {
@@ -37,6 +48,8 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
     expect(result.length, `${label}: ZIP must contain at least one DXF > 0 bytes`).toBeGreaterThan(0);
     return Buffer.from(result);
   }
+  // Raw DXF — validate directly
+  expectDxfStructureParses(bytes, label);
   return bytes;
 }
 
@@ -686,16 +699,16 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
       // FLR-PLAN-DXF (DXF or ZIP-wrapped multi-floor DXF)
       const dxfResult = await createAndDownloadExport("FLR-PLAN-DXF");
-      const dxfRawBytes = unwrapDxfBytes(dxfResult.downloadBytes, "FLR-PLAN-DXF");
-      const dxfHeaderText = dxfRawBytes.slice(0, 256).toString("utf-8");
+      // validateDxfOrZip handles both raw DXF and ZIP — validates ALL DXFs inside
+      const dxfFirstBytes = validateDxfOrZip(dxfResult.downloadBytes, "FLR-PLAN-DXF");
+      const dxfHeaderText = dxfFirstBytes.slice(0, 256).toString("utf-8");
       expect(
         dxfHeaderText.includes("AC1024") || dxfHeaderText.includes("SECTION") ||
           dxfHeaderText.includes("0"),
         "FLR-PLAN-DXF must contain AC1024, SECTION, or group code 0",
       ).toBe(true);
-      expectDxfStructureParses(dxfRawBytes, "FLR-PLAN-DXF");
       await testInfo.attach("export-FLR-PLAN-DXF.bin", {
-        body: dxfRawBytes.slice(0, 2048),
+        body: dxfFirstBytes.slice(0, 2048),
         contentType: "application/octet-stream",
       });
       expectReadableText(dxfHeaderText, "FLR-PLAN-DXF header");
