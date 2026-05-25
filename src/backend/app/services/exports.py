@@ -221,7 +221,7 @@ def _map_dxf_composition(
         }
 
     # Group room boundary vertices
-    room_verts_map = {}
+    room_verts_map: dict[Any, list[dict[str, Any]]] = {}
     for v in geom_data.get("room_boundary_vertices", []):
         room_verts_map.setdefault(v.room_id, []).append({
             "x_mm": float(v.x_m) * 1000.0,
