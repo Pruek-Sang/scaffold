@@ -50,6 +50,7 @@ from app.services.generators.autolisp_generator import AutoLISPGenerator
 def sample_input() -> GeneratorInput:
     """Create a standard GeneratorInput for testing."""
     project_id = uuid.uuid4()
+    floor_id = uuid.uuid4()  # single floor for all rooms
     return GeneratorInput(
         project_id=project_id,
         project_name="Test House",
@@ -59,13 +60,13 @@ def sample_input() -> GeneratorInput:
         rooms=[
             {"id": uuid.uuid4(), "name": "Living", "width_m": 5.0, "length_m": 6.0,
              "type": "living_room", "area_m2": 30.0,
-             "floor_id": uuid.uuid4(), "floor_name": "Floor 1", "floor_number": 1},
+             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1},
             {"id": uuid.uuid4(), "name": "Master", "width_m": 4.0, "length_m": 5.0,
              "type": "master", "area_m2": 20.0,
-             "floor_id": uuid.uuid4(), "floor_name": "Floor 1", "floor_number": 1},
+             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1},
             {"id": uuid.uuid4(), "name": "Bathroom", "width_m": 2.5, "length_m": 3.0,
              "type": "bathroom", "area_m2": 7.5,
-             "floor_id": uuid.uuid4(), "floor_name": "Floor 1", "floor_number": 1},
+             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1},
         ],
         calc_results={
             "architecture": {

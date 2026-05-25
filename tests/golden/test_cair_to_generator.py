@@ -385,12 +385,22 @@ class TestArtifactOrchestrator:
         return asyncio.run(orchestrator.render(cair))
 
     def test_dxf_artifact(self, bundle: ArtifactBundle) -> None:
-        """DXF bytes > 100 and starts with a section marker."""
+        """DXF bytes > 100 and parseable (raw DXF or ZIP-wrapped multi-floor)."""
         assert bundle.dxf_bytes is not None
         assert len(bundle.dxf_bytes) > 100
-        # DXF files start with a comment (0 section marker)
-        header = bundle.dxf_bytes[:50].decode("utf-8", errors="replace")
-        assert "0" in header or "SECTION" in header
+        # Multi-floor Mode 1 returns ZIP (starts with PK), single-floor returns raw DXF
+        if bundle.dxf_bytes[:4] == b"PK\x03\x04":
+            import zipfile, io
+            with zipfile.ZipFile(io.BytesIO(bundle.dxf_bytes)) as zf:
+                dxf_names = [n for n in zf.namelist() if n.endswith(".dxf")]
+                assert len(dxf_names) >= 1, "ZIP contains no DXF files"
+                # Check first DXF has valid header
+                first_dxf = zf.read(dxf_names[0])
+                header = first_dxf[:50].decode("utf-8", errors="replace")
+                assert "0" in header or "SECTION" in header
+        else:
+            header = bundle.dxf_bytes[:50].decode("utf-8", errors="replace")
+            assert "0" in header or "SECTION" in header
 
     def test_xlsx_artifacts(self, bundle: ArtifactBundle) -> None:
         """Each XLSX starts with PK\\x03\\x04 (ZIP magic)."""

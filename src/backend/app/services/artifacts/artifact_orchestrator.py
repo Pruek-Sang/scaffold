@@ -124,6 +124,9 @@ class ArtifactOrchestrator:
 
             if fmt == "dxf":
                 dxf_bytes = content
+            elif fmt == "zip":
+                # Mode 1 multi-floor DXF returns ZIP containing per-floor DXFs
+                dxf_bytes = content
             elif fmt == "lsp":
                 lsp_bytes = content
             elif fmt == "xlsx":
