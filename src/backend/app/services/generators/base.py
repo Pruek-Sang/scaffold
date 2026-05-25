@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from app.services.generators.geometry_loader import GeometryData
+    pass
 
 
 @dataclass

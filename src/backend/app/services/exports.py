@@ -459,7 +459,7 @@ def _build_generator_input(
     dxf_comp = _map_dxf_composition(design_run, project, rooms_list, geom_data)
 
     # Build GeometryData for construction-grade pipeline
-    from app.services.generators.geometry_loader import GeometryData as GeomDataCls, load_geometry as _load_geom
+    from app.services.generators.geometry_loader import load_geometry as _load_geom
 
     if geom_data:
         # Determine if any geometry was loaded from DB (not just spec_json fallback)

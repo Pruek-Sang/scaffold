@@ -23,7 +23,7 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
 )
-from app.services.generators.geometry_loader import GeometryData, load_geometry, load_geometry_from_db
+from app.services.generators.geometry_loader import GeometryData, load_geometry
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
 logger = logging.getLogger("scaffold.generators.foundation_plan_pdf")

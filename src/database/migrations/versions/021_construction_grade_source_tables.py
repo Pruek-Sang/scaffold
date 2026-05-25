@@ -9,7 +9,7 @@ Adds level_z_m, z_top_m, slab_thickness_m to bim.floors and creates
   4. riser_zones
   5. route_vertices
 
-Revision ID: 021_construction_grade_source_tables
+Revision ID: 021_constr_grade_source
 Revises: 020_bim_geometry_runtime
 """
 
@@ -19,7 +19,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB
 
 
 # Revision identifiers
-revision = "021_construction_grade_source_tables"
+revision = "021_constr_grade_source"
 down_revision = "020_bim_geometry_runtime"
 branch_labels = None
 depends_on = None
