@@ -120,8 +120,8 @@ async function expectXlsxParses(
   await fs.mkdir(unpackDir, { recursive: true });
 
   try {
-    // Unpack XLSX (ZIP format — not tar)
-    execSync(`unzip -o "${filePath}" -d "${unpackDir}"`, { stdio: "pipe" });
+    // Unpack XLSX (ZIP format) using python3 — always available on runner
+    execSync(`python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "${filePath}" "${unpackDir}"`, { stdio: "pipe" });
 
     // Verify metadata sheet is hidden in xl/workbook.xml
     const workbookXmlPath = path.join(unpackDir, "xl", "workbook.xml");
@@ -297,7 +297,7 @@ async function expectZipStructureParses(
   await fs.mkdir(unpackDir, { recursive: true });
 
   try {
-    execSync(`unzip -o "${filePath}" -d "${unpackDir}"`, { stdio: "pipe" });
+    execSync(`python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "${filePath}" "${unpackDir}"`, { stdio: "pipe" });
 
     // Read list of files extracted
     async function getFilesRecursive(dir: string): Promise<string[]> {
