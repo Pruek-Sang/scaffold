@@ -27,6 +27,7 @@ from app.services.generators.geometry_loader import (
     SectionLine,
     WallSegment,
     load_geometry,
+    load_geometry_from_db,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
@@ -68,13 +69,13 @@ class SectionGenerator(BaseGenerator):
         c.setSubject(f"{CONVENTION_VERSION} {audit_tag}")
         c.setKeywords(f"SCAFFOLD {CONVENTION_VERSION} {audit_tag}")
 
-        geo = load_geometry(input_data.spec_json)
+        geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         is_prelim = self.is_preliminary(input_data.spec_json)
         source_status = self._compute_source_status({
             "section_lines": len(geo.section_lines) > 0,
             "floors": len(geo.floors) > 0,
             "exterior_walls": len([w for w in geo.walls if w.is_exterior]) > 0,
-        })
+        }, geo=geo)
 
         sections = geo.section_lines
         if not sections:

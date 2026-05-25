@@ -23,7 +23,7 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
 )
-from app.services.generators.geometry_loader import GeometryData, load_geometry
+from app.services.generators.geometry_loader import GeometryData, load_geometry, load_geometry_from_db
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
 logger = logging.getLogger("scaffold.generators.foundation_plan_pdf")
@@ -64,12 +64,12 @@ class FoundationPlanGenerator(BaseGenerator):
         c.setSubject(f"{CONVENTION_VERSION} {audit_tag}")
         c.setKeywords(f"SCAFFOLD {CONVENTION_VERSION} {audit_tag}")
 
-        geo = load_geometry(input_data.spec_json)
+        geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         is_prelim = self.is_preliminary(input_data.spec_json)
         source_status = self._compute_source_status({
             "has_grids_or_columns": len(geo.structural_grids) > 0 or len(geo.columns) > 0,
             "footings": len(geo.footings) > 0,
-        })
+        }, geo=geo)
 
         self._draw_foundation_sheet(
             c=c,

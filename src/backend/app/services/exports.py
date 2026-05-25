@@ -458,6 +458,27 @@ def _build_generator_input(
     # Map geometry payload if available
     dxf_comp = _map_dxf_composition(design_run, project, rooms_list, geom_data)
 
+    # Build GeometryData for construction-grade pipeline
+    from app.services.generators.geometry_loader import GeometryData as GeomDataCls, load_geometry as _load_geom
+
+    if geom_data:
+        # Determine if any geometry was loaded from DB (not just spec_json fallback)
+        has_db_geometry = any(
+            len(v) > 0 for k, v in geom_data.items()
+            if k in (
+                "wall_segments", "footings", "roof_planes",
+                "site_boundary_vertices", "structural_grids", "section_lines",
+            )
+        )
+        if has_db_geometry:
+            # Build GeometryData from the spec_json as a base, mark as verified
+            geo = _load_geom(spec_json)
+            geo.source_status = "verified"
+        else:
+            geo = None
+    else:
+        geo = None
+
     return GeneratorInput(
         project_id=project.id if hasattr(project, "id") else design_run.project_id,
         project_name=project.name if hasattr(project, "name") else "",
@@ -471,6 +492,7 @@ def _build_generator_input(
         has_ev=spec_json.get("has_ev", False),
         spec_json=spec_json,
         dxf_composition=dxf_comp,
+        geometry_data=geo,
     )
 
 

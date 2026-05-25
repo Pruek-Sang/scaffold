@@ -14,7 +14,10 @@ import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from app.services.generators.geometry_loader import GeometryData
 
 
 @dataclass
@@ -181,6 +184,7 @@ class GeneratorInput:
     has_ev: bool = False
     spec_json: dict[str, Any] = field(default_factory=dict)
     dxf_composition: DXFCompositionInput | None = None
+    geometry_data: Any | None = None  # GeometryData from DB loader (construction-grade)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GeneratorInput:
@@ -210,6 +214,7 @@ class GeneratorInput:
             has_ev=bool(data.get("has_ev", False)),
             spec_json=dict(data.get("spec_json", {})),
             dxf_composition=dxf_comp,
+            geometry_data=data.get("geometry_data"),
         )
 
 
@@ -288,17 +293,30 @@ class BaseGenerator(ABC):
     @staticmethod
     def _compute_source_status(
         required_checks: dict[str, bool],
+        geo: Any | None = None,
     ) -> str:
         """Compute source_status based on required data availability.
 
+        Args:
+            required_checks: dict of check_name → bool (True if present).
+            geo: optional GeometryData (used for DB-derived source_status).
+
         Returns:
             "verified" — all required data present with non-zero coords
-            "needs_data" — required data absent
+            "needs_data" — required data absent (or DB says needs_data)
+            "preliminary" — some data present but no DB verification
         """
+        # If DB-derived geometry says needs_data, always needs_data
+        if geo is not None and hasattr(geo, "source_status"):
+            if geo.source_status == "needs_data":
+                return "needs_data"
         for key, present in required_checks.items():
             if not present:
                 return "needs_data"
-        return "verified"
+        # If DB says verified AND all checks pass → verified
+        if geo is not None and hasattr(geo, "source_status") and geo.source_status == "verified":
+            return "verified"
+        return "preliminary"
 
     @abstractmethod
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:

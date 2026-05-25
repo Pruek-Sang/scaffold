@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.generators.drawing_conventions import safe_float
@@ -189,7 +189,15 @@ class RoomBoundary:
 
 @dataclass
 class GeometryData:
-    """Container for all geometry data extracted from a spec/fixture."""
+    """Container for all geometry data extracted from a spec/fixture.
+
+    ``source_status`` tracks how geometry was loaded:
+        - "preliminary": loaded from spec_json (default)
+        - "verified": loaded from DB with complete coordinates
+        - "needs_data": loaded from DB but some rows have missing coords
+
+    ``db_row_statuses`` maps table_name → worst status across loaded rows.
+    """
 
     floors: list[FloorLevel] = field(default_factory=list)
     walls: list[WallSegment] = field(default_factory=list)
@@ -206,6 +214,8 @@ class GeometryData:
     setback_rules: SetbackRules = field(default_factory=SetbackRules)
     room_boundary_vertices: list[RoomBoundary] = field(default_factory=list)
     building_footprint_vertices: list[tuple[float, float]] = field(default_factory=list)
+    source_status: str = "preliminary"  # "verified" | "preliminary" | "needs_data"
+    db_row_statuses: dict[str, str] = field(default_factory=dict)
 
 
 # ── Loader functions ─────────────────────────────────────────────────────────
@@ -619,6 +629,18 @@ def load_geometry(data: dict[str, Any] | None) -> GeometryData:
     )
 
 
+def _worst_status(statuses: list[str]) -> str:
+    """Return the worst status from a list of row statuses.
+
+    Order: needs_data > preliminary > verified.
+    """
+    if any(s == "needs_data" for s in statuses):
+        return "needs_data"
+    if any(s == "preliminary" for s in statuses):
+        return "preliminary"
+    return "verified"
+
+
 async def load_geometry_from_db(
     project_id: Any,
     design_run_id: Any,
@@ -652,11 +674,18 @@ async def load_geometry_from_db(
         StairShaft,
         RiserZone,
         RouteVertex,
+        ElectricalDevicePlacement,
+        PlumbingFixturePlacement,
+        PipeRoute,
     )
     from app.models.bim_core import Floor
 
     pid = uuid.UUID(str(project_id))
+    did = uuid.UUID(str(design_run_id))
     db: AsyncSession = db_session
+
+    # Track row statuses per table for source_status computation
+    db_row_statuses: dict[str, str] = {}
 
     # ── 1. Floor levels ──────────────────────────────────────────────────────
     floor_result = await db.execute(
@@ -676,9 +705,18 @@ async def load_geometry_from_db(
 
     # ── 2. WallSegments ──────────────────────────────────────────────────────
     ws_result = await db.execute(
-        select(WallSegmentORM).where(WallSegmentORM.project_id == pid)
+        select(WallSegmentORM).where(
+            WallSegmentORM.project_id == pid,
+            or_(
+                WallSegmentORM.design_run_id == did,
+                WallSegmentORM.design_run_id.is_(None),
+            ),
+        )
     )
     wall_rows = list(ws_result.scalars().all())
+    wall_statuses = [w.status for w in wall_rows if hasattr(w, "status") and w.status]
+    if wall_statuses:
+        db_row_statuses["wall_segments"] = _worst_status(wall_statuses)
     walls = [
         WallSegment(
             start_x_m=float(w.start_x_m), start_y_m=float(w.start_y_m),
@@ -691,9 +729,18 @@ async def load_geometry_from_db(
 
     # ── 3. Openings ──────────────────────────────────────────────────────────
     o_result = await db.execute(
-        select(OpeningORM).where(OpeningORM.project_id == pid)
+        select(OpeningORM).where(
+            OpeningORM.project_id == pid,
+            or_(
+                OpeningORM.design_run_id == did,
+                OpeningORM.design_run_id.is_(None),
+            ),
+        )
     )
     opening_rows = list(o_result.scalars().all())
+    opening_statuses = [o.status for o in opening_rows if hasattr(o, "status") and o.status]
+    if opening_statuses:
+        db_row_statuses["openings"] = _worst_status(opening_statuses)
     openings = [
         Opening(
             width_m=float(o.width_m), height_m=float(o.height_m),
@@ -706,9 +753,18 @@ async def load_geometry_from_db(
 
     # ── 4. RoofPlanes + RoofPlaneBoundaryVertices ────────────────────────────
     rp_result = await db.execute(
-        select(RoofPlaneORM).where(RoofPlaneORM.project_id == pid)
+        select(RoofPlaneORM).where(
+            RoofPlaneORM.project_id == pid,
+            or_(
+                RoofPlaneORM.design_run_id == did,
+                RoofPlaneORM.design_run_id.is_(None),
+            ),
+        )
     )
     roof_rows = list(rp_result.scalars().all())
+    roof_statuses = [r.status for r in roof_rows if hasattr(r, "status") and r.status]
+    if roof_statuses:
+        db_row_statuses["roof_planes"] = _worst_status(roof_statuses)
 
     rpbv_result = await db.execute(
         select(RoofPlaneBoundaryVertexORM).where(RoofPlaneBoundaryVertexORM.project_id == pid)
@@ -772,6 +828,9 @@ async def load_geometry_from_db(
         select(FootingORM).where(FootingORM.project_id == pid)
     )
     ft_rows = list(ft_result.scalars().all())
+    ft_statuses = [ft.status for ft in ft_rows if hasattr(ft, "status") and ft.status]
+    if ft_statuses:
+        db_row_statuses["footings"] = _worst_status(ft_statuses)
     footings = [
         Footing(
             footing_type_code=ft.footing_type_code or f"F{i + 1}",
@@ -790,6 +849,9 @@ async def load_geometry_from_db(
         select(GradeBeamORM).where(GradeBeamORM.project_id == pid)
     )
     gb_rows = list(gb_result.scalars().all())
+    gb_statuses = [gb.status for gb in gb_rows if hasattr(gb, "status") and gb.status]
+    if gb_statuses:
+        db_row_statuses["grade_beams"] = _worst_status(gb_statuses)
     grade_beams = [
         GradeBeam(
             start_x_m=float(gb.start_x_m), start_y_m=float(gb.start_y_m),
@@ -804,6 +866,9 @@ async def load_geometry_from_db(
         select(SectionLineORM).where(SectionLineORM.project_id == pid)
     )
     sl_rows = list(sl_result.scalars().all())
+    sl_statuses = [sl.status for sl in sl_rows if hasattr(sl, "status") and sl.status]
+    if sl_statuses:
+        db_row_statuses["section_lines"] = _worst_status(sl_statuses)
     section_lines = [
         SectionLine(
             section_id=sl.section_id,
@@ -853,21 +918,81 @@ async def load_geometry_from_db(
                     seen.add(pt)
 
     # ── 13. Utility meters, road frontages, setback rules ────────────────────
-    # These come from project spec_json properties; default values are used
-    # here when DB records are absent.
     utility_meters: list[UtilityMeter] = []
     road_frontages: list[RoadFrontage] = []
     setback_rules = SetbackRules()
 
+    # ── 14. ElectricalDevicePlacement (FIX 5: track presence only) ───────────
+    ed_result = await db.execute(
+        select(ElectricalDevicePlacement).where(ElectricalDevicePlacement.project_id == pid)
+    )
+    ed_rows = list(ed_result.scalars().all())
+    ed_statuses = [e.status for e in ed_rows if hasattr(e, "status") and e.status]
+    if ed_statuses:
+        db_row_statuses["electrical_device_placements"] = _worst_status(ed_statuses)
+
+    # ── 15. PlumbingFixturePlacement (FIX 5: track presence only) ────────────
+    pf_result = await db.execute(
+        select(PlumbingFixturePlacement).where(PlumbingFixturePlacement.project_id == pid)
+    )
+    pf_rows = list(pf_result.scalars().all())
+    pf_statuses = [p.status for p in pf_rows if hasattr(p, "status") and p.status]
+    if pf_statuses:
+        db_row_statuses["plumbing_fixture_placements"] = _worst_status(pf_statuses)
+
+    # ── 16. PipeRoute (FIX 5: track presence only) ───────────────────────────
+    pr_result = await db.execute(
+        select(PipeRoute).where(PipeRoute.project_id == pid)
+    )
+    pr_rows = list(pr_result.scalars().all())
+    pr_statuses = [p.status for p in pr_rows if hasattr(p, "status") and p.status]
+    if pr_statuses:
+        db_row_statuses["pipe_routes"] = _worst_status(pr_statuses)
+
+    # ── 17. StairShaft (FIX 5: track presence only) ──────────────────────────
+    ss_result = await db.execute(
+        select(StairShaft).where(StairShaft.project_id == pid)
+    )
+    ss_rows = list(ss_result.scalars().all())
+    ss_statuses = [s.status for s in ss_rows if hasattr(s, "status") and s.status]
+    if ss_statuses:
+        db_row_statuses["stair_shafts"] = _worst_status(ss_statuses)
+
+    # ── 18. RiserZone (FIX 5: track presence only) ───────────────────────────
+    rz_result = await db.execute(
+        select(RiserZone).where(RiserZone.project_id == pid)
+    )
+    rz_rows = list(rz_result.scalars().all())
+    rz_statuses = [r.status for r in rz_rows if hasattr(r, "status") and r.status]
+    if rz_statuses:
+        db_row_statuses["riser_zones"] = _worst_status(rz_statuses)
+
+    # ── 19. RouteVertex (FIX 5: track presence only) ─────────────────────────
+    rv_result = await db.execute(
+        select(RouteVertex).where(RouteVertex.project_id == pid)
+    )
+    rv_rows = list(rv_result.scalars().all())
+    rv_statuses = [r.status for r in rv_rows if hasattr(r, "status") and r.status]
+    if rv_statuses:
+        db_row_statuses["route_vertices"] = _worst_status(rv_statuses)
+
+    # ── Compute overall source_status from all tracked statuses ──────────────
+    worst = "verified"
+    for _, status in db_row_statuses.items():
+        worst = _worst_status([worst, status])
+    source_status = worst
+
     logger.info(
-        "load_geometry_from_db: project=%s — loaded %d floors, %d walls, "
+        "load_geometry_from_db: project=%s run=%s — loaded %d floors, %d walls, "
         "%d openings, %d roof_planes, %d grids, %d columns, %d footings, "
-        "%d grade_beams, %d section_lines, %d site_vertices, %d room_vertices",
-        pid,
+        "%d grade_beams, %d section_lines, %d site_vertices, %d room_vertices "
+        "— source_status=%s, tracked_tables=%d",
+        pid, did,
         len(floors), len(walls), len(openings), len(roof_planes),
         len(structural_grids), len(columns), len(footings),
         len(grade_beams), len(section_lines), len(site_boundary),
         len(room_boundary_vertices),
+        source_status, len(db_row_statuses),
     )
 
     return GeometryData(
@@ -886,6 +1011,8 @@ async def load_geometry_from_db(
         setback_rules=setback_rules,
         room_boundary_vertices=room_boundary_vertices,
         building_footprint_vertices=building_footprint_vertices,
+        source_status=source_status,
+        db_row_statuses=db_row_statuses,
     )
 
 

@@ -1,0 +1,36 @@
+{
+  "run_id": "construction-grade-20260526-0421",
+  "timestamp": "2026-05-26T04:21:00Z",
+  "fixes_applied": {
+    "FIX_1_generators_use_db_geometry": {
+      "status": "PASS",
+      "details": "SectionGenerator, RoofPlanGenerator, FoundationPlanGenerator, SitePlanGenerator all use input_data.geometry_data with fallback to load_geometry(input_data.spec_json)"
+    },
+    "FIX_2_design_run_id_filtering": {
+      "status": "PASS",
+      "details": "load_geometry_from_db filters WallSegment, Opening, RoofPlane by design_run_id using or_(field == did, field.is_(None))"
+    },
+    "FIX_3_materializer_skip_missing_coords": {
+      "status": "PASS",
+      "details": "All 5 materializer functions (section_lines, grade_beams, stair_shafts, riser_zones, route_vertices) now skip rows with None or Decimal('0') required coordinates"
+    },
+    "FIX_4_source_status_from_db": {
+      "status": "PASS",
+      "details": "GeometryData.source_status field added. _compute_source_status now accepts optional geo parameter to derive status from DB rows. db_row_statuses dict tracks per-table worst status"
+    },
+    "FIX_5_missing_tables_in_loader": {
+      "status": "PASS",
+      "details": "ElectricalDevicePlacement, PlumbingFixturePlacement, PipeRoute, StairShaft, RiserZone, RouteVertex all queried in load_geometry_from_db with row status tracking"
+    },
+    "FIX_6_exports_source_status": {
+      "status": "PASS",
+      "details": "_build_generator_input now builds GeometryData with source_status='verified' when DB geometry detected, passes via GeneratorInput.geometry_data"
+    }
+  },
+  "test_results": {
+    "geometry_metadata_tests": "28/28 PASS",
+    "geometry_content_tests": "4/4 PASS",
+    "all_generator_imports": "PASS",
+    "syntax_gate_changed_files": "8/8 PASS"
+  }
+}

@@ -155,13 +155,27 @@ async def materialize_section_lines(
         end_x = _safe_dec(item.get("end_x_m"))
         end_y = _safe_dec(item.get("end_y_m"))
 
+        # Check required coordinates before creating row
+        required_coords: dict[str, Any] = {
+            "start_x_m": start_x,
+            "start_y_m": start_y,
+            "end_x_m": end_x,
+            "end_y_m": end_y,
+        }
+        missing_coords = [
+            k for k, v in required_coords.items()
+            if v is None or (isinstance(v, Decimal) and v == Decimal("0"))
+        ]
+        if missing_coords:
+            report.warnings.append(
+                f"section_lines[{idx}]: missing required coords {missing_coords}, skipping"
+            )
+            continue  # DO NOT INSERT
+
         status = _determine_status(
             required_fields={
                 "section_id": section_id,
-                "start_x_m": start_x,
-                "start_y_m": start_y,
-                "end_x_m": end_x,
-                "end_y_m": end_y,
+                **required_coords,
             },
             optional_fields={
                 "view_direction": _safe_str(item.get("view_direction")),
@@ -221,13 +235,25 @@ async def materialize_grade_beams(
         end_x = _safe_dec(item.get("end_x_m"))
         end_y = _safe_dec(item.get("end_y_m"))
 
+        # Check required coordinates before creating row
+        required_coords: dict[str, Any] = {
+            "start_x_m": start_x,
+            "start_y_m": start_y,
+            "end_x_m": end_x,
+            "end_y_m": end_y,
+        }
+        missing_coords = [
+            k for k, v in required_coords.items()
+            if v is None or (isinstance(v, Decimal) and v == Decimal("0"))
+        ]
+        if missing_coords:
+            report.warnings.append(
+                f"grade_beams[{idx}]: missing required coords {missing_coords}, skipping"
+            )
+            continue  # DO NOT INSERT
+
         status = _determine_status(
-            required_fields={
-                "start_x_m": start_x,
-                "start_y_m": start_y,
-                "end_x_m": end_x,
-                "end_y_m": end_y,
-            },
+            required_fields=required_coords,
             optional_fields={
                 "width_m": _safe_dec(item.get("width_m")),
                 "depth_m": _safe_dec(item.get("depth_m")),
@@ -289,13 +315,27 @@ async def materialize_stair_shafts(
         x_m = _safe_dec(item.get("x_m"))
         y_m = _safe_dec(item.get("y_m"))
 
+        # Check required coordinates before creating row
+        required_coords: dict[str, Any] = {
+            "x_m": x_m,
+            "y_m": y_m,
+        }
+        missing_coords = [
+            k for k, v in required_coords.items()
+            if v is None or (isinstance(v, Decimal) and v == Decimal("0"))
+        ]
+        if missing_coords:
+            report.warnings.append(
+                f"stair_shafts[{idx}]: missing required coords {missing_coords}, skipping"
+            )
+            continue  # DO NOT INSERT
+
         status = _determine_status(
             required_fields={
                 "shaft_label": shaft_label,
                 "bottom_floor_number": bottom_floor,
                 "top_floor_number": top_floor,
-                "x_m": x_m,
-                "y_m": y_m,
+                **required_coords,
             },
             optional_fields={
                 "width_m": _safe_dec(item.get("width_m")),
@@ -366,12 +406,26 @@ async def materialize_riser_zones(
             )
             continue
 
+        # Check required coordinates before creating row
+        required_coords: dict[str, Any] = {
+            "x_m": x_m,
+            "y_m": y_m,
+        }
+        missing_coords = [
+            k for k, v in required_coords.items()
+            if v is None or (isinstance(v, Decimal) and v == Decimal("0"))
+        ]
+        if missing_coords:
+            report.warnings.append(
+                f"riser_zones[{idx}]: missing required coords {missing_coords}, skipping"
+            )
+            continue  # DO NOT INSERT
+
         status = _determine_status(
             required_fields={
                 "zone_label": zone_label,
                 "discipline": discipline,
-                "x_m": x_m,
-                "y_m": y_m,
+                **required_coords,
             },
             optional_fields={
                 "width_m": _safe_dec(item.get("width_m")),
@@ -461,13 +515,27 @@ async def materialize_route_vertices(
             )
             continue
 
+        # Check required coordinates before creating row
+        required_coords: dict[str, Any] = {
+            "x_m": x_m,
+            "y_m": y_m,
+            "z_m": z_m,
+        }
+        missing_coords = [
+            k for k, v in required_coords.items()
+            if v is None or (isinstance(v, Decimal) and v == Decimal("0"))
+        ]
+        if missing_coords:
+            report.warnings.append(
+                f"route_vertices[{idx}]: missing required coords {missing_coords}, skipping"
+            )
+            continue  # DO NOT INSERT
+
         status = _determine_status(
             required_fields={
                 "pipe_route_id": pipe_route_id,
                 "role": role,
-                "x_m": x_m,
-                "y_m": y_m,
-                "z_m": z_m,
+                **required_coords,
                 "vertex_order": vertex_order,
             },
         )
