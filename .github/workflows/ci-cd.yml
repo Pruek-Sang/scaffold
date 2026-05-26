@@ -1168,6 +1168,69 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
 
+      # -----------------------------------------------------------------------
+      # RAG KNOWLEDGE INGESTION
+      #   POST /api/v1/rag/ingest on the freshly deployed RAG service.
+      #   This populates bim.rag_sources + bim.rag_chunks so that brief
+      #   turns and RAG search return real citations.  Must run AFTER
+      #   deploy succeeds and BEFORE post-deploy tests.
+      # -----------------------------------------------------------------------
+      - name: Ingest RAG knowledge corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          GATEWAY_URL="${{ steps.deploy-gateway.outputs.deploy_url }}"
+          RAG_URL="${{ steps.deploy-rag.outputs.deploy_url }}"
+          echo "Ingesting RAG knowledge via gateway: ${GATEWAY_URL}"
+          
+          # Get identity token for RAG service (google-id-token auth mode)
+          ID_TOKEN=$(gcloud auth print-identity-token --audiences="${RAG_URL}" 2>/dev/null || echo "")
+          
+          # Register a service account for ingestion, then call ingest
+          # Use the E2E test account credentials
+          python3 -m pip install --quiet --break-system-packages httpx argon2-cffi 2>/dev/null || true
+          python3 -c "
+          import httpx, json, sys, time
+          
+          base = '${GATEWAY_URL}'
+          rag_base = '${RAG_URL}'
+          
+          # Register/login as e2e test user to get JWT
+          reg = httpx.post(f'{base}/api/v1/auth/register', json={
+              'email': 'rag-ingest@scaffold-ci.example.com',
+              'password': 'RagIngest2026!Strong',
+              'display_name': 'RAG Ingest CI',
+          }, timeout=15)
+          
+          login = httpx.post(f'{base}/api/v1/auth/login', json={
+              'email': 'rag-ingest@scaffold-ci.example.com',
+              'password': 'RagIngest2026!Strong',
+          }, timeout=15)
+          
+          if login.status_code != 200:
+              print(f'Login failed: {login.status_code} {login.text[:200]}', file=sys.stderr)
+              sys.exit(1)
+          
+          jwt = login.json()['access_token']
+          headers = {'Authorization': f'Bearer {jwt}', 'Content-Type': 'application/json'}
+          
+          # Call ingest via gateway (which proxies to RAG service)
+          resp = httpx.post(f'{base}/api/v1/rag/ingest', 
+              json={'embedding_mode': 'none'},
+              headers=headers, timeout=120)
+          
+          if resp.status_code not in (200, 201):
+              print(f'Ingest failed: {resp.status_code} {resp.text[:300]}', file=sys.stderr)
+              sys.exit(1)
+          
+          result = resp.json()
+          print(f'RAG ingestion complete: sources={result.get(\"source_count\", 0)}, chunks={result.get(\"chunk_count\", 0)}')
+          
+          if result.get('source_count', 0) == 0:
+              print('WARNING: RAG ingestion returned 0 sources — knowledge corpus may be empty', file=sys.stderr)
+              sys.exit(1)
+          "
+
       - name: Print deploy summary
         if: success()
         run: |

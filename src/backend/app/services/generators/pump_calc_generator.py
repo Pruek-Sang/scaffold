@@ -40,6 +40,7 @@ from app.services.generators.base import (
     GeneratorInput,
     GeneratorResult,
 )
+from app.services.generators.pdf_fonts import get_pdf_font_name
 
 logger = logging.getLogger("scaffold.generators.pump_calc")
 
@@ -72,7 +73,7 @@ class PumpCalcGenerator(BaseGenerator):
             if is_prelim:
                 canvas.saveState()
                 canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
-                canvas.setFont("Helvetica-Bold", 72)
+                canvas.setFont(get_pdf_font_name(bold=True), 72)
                 pw, ph = landscape(A3)
                 canvas.translate(pw / 2, ph / 2)
                 canvas.rotate(45)
@@ -262,23 +263,23 @@ class PumpCalcGenerator(BaseGenerator):
     def _build_styles(self) -> dict[str, ParagraphStyle]:
         return {
             "title": ParagraphStyle(
-                "Title", fontName="Helvetica-Bold", fontSize=24,
+                "Title", fontName=get_pdf_font_name(bold=True), fontSize=24,
                 textColor=GOLD, alignment=TA_CENTER, spaceAfter=4 * mm,
             ),
             "subtitle": ParagraphStyle(
-                "Subtitle", fontName="Helvetica", fontSize=11,
+                "Subtitle", fontName=get_pdf_font_name(), fontSize=11,
                 textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=6 * mm,
             ),
             "h1": ParagraphStyle(
-                "H1", fontName="Helvetica-Bold", fontSize=16,
+                "H1", fontName=get_pdf_font_name(bold=True), fontSize=16,
                 textColor=GOLD, spaceBefore=6 * mm, spaceAfter=3 * mm,
             ),
             "ref": ParagraphStyle(
-                "Ref", fontName="Helvetica-Oblique", fontSize=8,
+                "Ref", fontName=get_pdf_font_name(), fontSize=8,
                 textColor=TEXT_SOFT, spaceAfter=2 * mm,
             ),
             "small": ParagraphStyle(
-                "Small", fontName="Helvetica", fontSize=8,
+                "Small", fontName=get_pdf_font_name(), fontSize=8,
                 textColor=TEXT_SOFT, spaceAfter=1 * mm, leading=11,
             ),
         }
@@ -287,11 +288,11 @@ class PumpCalcGenerator(BaseGenerator):
         return TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), GOLD),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
             ("FONTSIZE", (0, 0), (-1, 0), 9),
             ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
             ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+            ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name()),
             ("FONTSIZE", (0, 1), (-1, -1), 9),
             ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
             ("ALIGN", (1, 0), (-1, -1), "RIGHT"),

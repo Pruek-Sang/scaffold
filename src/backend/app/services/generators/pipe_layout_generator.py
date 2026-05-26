@@ -23,6 +23,7 @@ from app.services.generators.base import (
     GeneratorInput,
     GeneratorResult,
 )
+from app.services.generators.pdf_fonts import get_pdf_font_name
 
 logger = logging.getLogger("scaffold.generators.pipe_layout")
 
@@ -52,11 +53,11 @@ class PipeLayoutGenerator(BaseGenerator):
 
         # Title
         c.setFillColorRGB(0.85, 0.63, 0.23)
-        c.setFont("Helvetica-Bold", 18)
+        c.setFont(get_pdf_font_name(bold=True), 18)
         c.drawCentredString(w / 2, h - 30, "Pipe Layout — Sanitary/Plumbing")
 
         c.setFillColorRGB(0.55, 0.58, 0.64)
-        c.setFont("Helvetica", 10)
+        c.setFont(get_pdf_font_name(), 10)
         c.drawCentredString(w / 2, h - 45,
                             f"Project: {input_data.project_name}")
 
@@ -74,7 +75,7 @@ class PipeLayoutGenerator(BaseGenerator):
             spec_version=input_data.spec_version,
         )
         c.setFillColorRGB(0.35, 0.38, 0.42)
-        c.setFont("Helvetica", 6)
+        c.setFont(get_pdf_font_name(), 6)
         c.drawString(w - 250, h - 55, f"Audit: {header['audit_tag']}")
 
         # Sanitary data
@@ -87,7 +88,7 @@ class PipeLayoutGenerator(BaseGenerator):
 
         # ── Summary Table ──────────────────────────────────────────────
         c.setFillColorRGB(0.85, 0.63, 0.23)
-        c.setFont("Helvetica-Bold", 12)
+        c.setFont(get_pdf_font_name(bold=True), 12)
         c.drawString(30, h - 80, "System Summary")
 
         summary_items = [
@@ -99,7 +100,7 @@ class PipeLayoutGenerator(BaseGenerator):
         y_pos = h - 100
         for label, value in summary_items:
             c.setFillColorRGB(0.93, 0.95, 0.97)
-            c.setFont("Helvetica", 9)
+            c.setFont(get_pdf_font_name(), 9)
             c.drawString(30, y_pos, label)
             c.setFillColorRGB(0.55, 0.58, 0.64)
             c.drawString(200, y_pos, value)
@@ -107,10 +108,10 @@ class PipeLayoutGenerator(BaseGenerator):
 
         # ── Pipe Diameter Table (P4) ───────────────────────────────────
         c.setFillColorRGB(0.85, 0.63, 0.23)
-        c.setFont("Helvetica-Bold", 11)
+        c.setFont(get_pdf_font_name(bold=True), 11)
         c.drawString(30, y_pos - 10, "Pipe Sizing")
         c.setFillColorRGB(0.93, 0.95, 0.97)
-        c.setFont("Helvetica", 8)
+        c.setFont(get_pdf_font_name(), 8)
         c.drawString(30, y_pos - 28, "Main Water Supply: DN50 (50mm)")
         c.drawString(30, y_pos - 42, "Branch Supply: DN25 (25mm)")
         c.drawString(30, y_pos - 56, "Hot Water: DN20 (20mm)")
@@ -121,7 +122,7 @@ class PipeLayoutGenerator(BaseGenerator):
 
         # ── Simplified Layout Diagram ──────────────────────────────────
         c.setFillColorRGB(0.85, 0.63, 0.23)
-        c.setFont("Helvetica-Bold", 12)
+        c.setFont(get_pdf_font_name(bold=True), 12)
         c.drawString(30, h - 180, "Schematic Pipe Routing")
 
         # Zone boxes
@@ -139,7 +140,7 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setLineWidth(1)
             c.rect(zx, zy, zw, zh, fill=1, stroke=1)
             c.setFillColorRGB(0.93, 0.95, 0.97)
-            c.setFont("Helvetica", 8)
+            c.setFont(get_pdf_font_name(), 8)
             c.drawCentredString(zx + zw / 2, zy + zh / 2 - 3, zone_name)
 
         # Pipe lines (simple schematic)
@@ -158,13 +159,13 @@ class PipeLayoutGenerator(BaseGenerator):
 
         # Legend
         c.setFillColorRGB(0.85, 0.63, 0.23)
-        c.setFont("Helvetica-Bold", 10)
+        c.setFont(get_pdf_font_name(bold=True), 10)
         c.drawString(30, 80, "Legend")
         c.setStrokeColorRGB(0.22, 0.74, 0.72)
         c.setLineWidth(2)
         c.line(30, 65, 80, 65)
         c.setFillColorRGB(0.55, 0.58, 0.64)
-        c.setFont("Helvetica", 8)
+        c.setFont(get_pdf_font_name(), 8)
         c.drawString(90, 62, "Cold Water Supply")
         c.setStrokeColorRGB(0.95, 0.44, 0.33)
         c.line(30, 45, 80, 45)
@@ -175,7 +176,7 @@ class PipeLayoutGenerator(BaseGenerator):
         if is_prelim:
             c.saveState()
             c.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
-            c.setFont("Helvetica-Bold", 72)
+            c.setFont(get_pdf_font_name(bold=True), 72)
             c.translate(w / 2, h / 2)
             c.rotate(45)
             c.drawCentredString(0, 0, "PRELIMINARY")
@@ -183,7 +184,7 @@ class PipeLayoutGenerator(BaseGenerator):
 
         # Disclaimer
         c.setFillColorRGB(0.55, 0.58, 0.64)
-        c.setFont("Helvetica", 6)
+        c.setFont(get_pdf_font_name(), 6)
         c.drawString(30, 20, self.get_disclaimer())
 
         c.save()
@@ -216,7 +217,7 @@ class PipeLayoutGenerator(BaseGenerator):
         p.close()
         c.drawPath(p, fill=1, stroke=1)
         # N label
-        c.setFont("Helvetica-Bold", 8)
+        c.setFont(get_pdf_font_name(bold=True), 8)
         c.drawCentredString(cx, cy + size + 4, "N")
         c.restoreState()
 
@@ -234,7 +235,7 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setFillColorRGB(0.93, 0.95, 0.97) if fill else c.setFillColorRGB(0.03, 0.04, 0.05)
             c.rect(x + i * segment_w, y, segment_w, 6, fill=fill, stroke=1)
         c.setFillColorRGB(0.55, 0.58, 0.64)
-        c.setFont("Helvetica", 6)
+        c.setFont(get_pdf_font_name(), 6)
         c.drawString(x, y - 8, "0")
         c.drawString(x + 5 * segment_w, y - 8, "5m")
         c.restoreState()

@@ -75,6 +75,8 @@ tests/
 docs/
 *.md
 !README.md
+!src/RAG Knowledge/*.md
+!src/RAG Knowledge/**/*.md
 
 # === CI/CD ===
 .github/
