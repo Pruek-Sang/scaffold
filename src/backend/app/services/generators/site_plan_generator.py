@@ -325,6 +325,8 @@ class SitePlanGenerator(BaseGenerator):
                                 "Site: approximate location — final site survey required")
             c.drawCentredString(cx_site, cy_site - 2.0 * mm,
                                 "Boundary: site boundary will appear when survey data is imported")
+            c.drawCentredString(cx_site, cy_site - 12.0 * mm,
+                                "Setback: front/rear/side setbacks shown when site boundary data loaded")
 
         # ── North arrow ───────────────────────────────────────────────────
         self._draw_north_arrow(c, draw_right - 30.0 * mm, draw_top - 25.0 * mm)

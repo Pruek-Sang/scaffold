@@ -176,7 +176,7 @@ class SLDGenerator(BaseGenerator):
 
         # Main DB
         eq_data.append([
-            str(eq_idx), "Main Distribution Board", f"{main_breaker}A / 1Ph",
+            str(eq_idx), "Main Distribution Panel (MDB)", f"{main_breaker}A / 1Ph",
             "1", "Indoor, IP43"
         ])
         eq_idx += 1

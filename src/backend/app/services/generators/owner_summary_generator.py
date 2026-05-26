@@ -293,9 +293,11 @@ class OwnerSummaryGenerator(BaseGenerator):
         # ── Site / Lot Info ─────────────────────────────────────────────
         spec_site = input_data.spec_json.get("site", {})
         lot_info = spec_site.get("lot_area") or spec_site.get("area_sqwah")
+        story.append(Spacer(1, 5 * mm))
         if lot_info:
-            story.append(Spacer(1, 5 * mm))
             story.append(Paragraph(f"Lot Area: {lot_info} sq.w.", styles["body"]))
+        else:
+            story.append(Paragraph("Lot Area: — (not specified)", styles["body"]))
 
         # ── Solar ROI ────────────────────────────────────────────────────
         if input_data.has_solar:
