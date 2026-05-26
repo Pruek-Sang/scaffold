@@ -584,7 +584,8 @@ Week 2 — P1 Resilience + Evidence Hardening:
 | **Phase 22** | C2 | Secret Manager Migration | P0 | 1-2d | Phase 20 |
 | **Phase 23** | C4 | Rollback / Canary Deploy | P1 | 1-2d | — |
 | **Phase 23.5** | Evidence | Production Test Hardening / DoD Evidence Foundation | P0.5 | 1-2d | Phase 23 |
-| **Phase 24** | C5 | Exporter Worker (Async) | P1 | 3-4d | — |
+| **Phase 23.7** | Acceptance | Visual Live Gate + Live Acceptance Fixes + LOD Compliance | P0 | 3-5d | Phase 23.5 + 23.6 |
+| **Phase 24** | C5 | Exporter Worker (Async) | P1 | 3-4d | Phase 23.7 |
 
 ## Phase 20: C1 Secrets & IAM Inventory — ✅ VERIFIED
 
@@ -659,6 +660,44 @@ Build the reusable test/evidence foundation required to safely continue into Pha
 
 ---
 
+## Phase 23.7: Visual Live Gate + Live Acceptance Fixes + LOD Compliance — 🔄 IN PROGRESS
+
+**Depends on:** Phase 23.5 evidence foundation + Phase 23.6 generator implementation (A2/E3/E4/X2/E2)  
+**Priority:** P0 — blocks Phase 24; all post-deploy jobs must be GREEN  
+**Effort:** 3-5 days  
+**Status:** `gsd:spec-phase 23.7` → `gsd:discuss-phase 23.7` → `gsd:plan-phase 23.7` → execute → verify
+
+### Goal
+
+Complete production acceptance so that every post-deploy job passes with real product behavior:
+
+1. **Visual Live Gate** — implement `SCAFFOLD_VISUAL_LIVE_GATE` per `src/docs/testing/SCAFFOLD_VISUAL_LIVE_GATE.md`
+2. **Live acceptance fixes** — fix real causes of `post-deploy-live-e2e` and `post-deploy-live-file-open` failures
+3. **LOD 200/300 compliance** — audit and implement honest LOD pipeline so Brief/generators/Canvas agree
+
+### UAT Criteria
+
+- [ ] `post-deploy-live-visual` job exists in CI/CD and passes on all 3 viewports
+- [ ] `post-deploy-live-e2e` passes — no mojibake, no blank canvas, real RAG citations
+- [ ] `post-deploy-live-file-open` passes — every PDF/XLSX/DXF/LSP has required domain terms
+- [ ] `post-deploy-smoke` passes — RAG citations non-empty, brief returns real data
+- [ ] `post-deploy-catalog-guard` passes — all generators registered, no stale JUSTIFIED_GAPS
+- [ ] JUnit no-skip guard passes — zero skipped tests in visual gate
+- [ ] LOD audit matrix complete with honest statuses per document/generator
+- [ ] ProjectSpec.lod_level and spec_json.lod_level synchronized
+- [ ] GPT Review Gate + Claude Opus advisor consulted before implementation
+- [ ] Review packet per `REVIEW_PACKET_CONTRACT.md` produced
+
+### Key Contracts
+
+- `src/docs/testing/SCAFFOLD_VISUAL_LIVE_GATE.md`
+- `src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md`
+- `src/docs/governance/REVIEW_PACKET_CONTRACT.md`
+- `src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md` (Part 1 + Part 2)
+- `src/docs/SCAFFOLD_GENERATOR_IMPLEMENTATION_GUIDE.md`
+
+---
+
 ## Phase 24: C5 Exporter Worker (Async) — 📋 PLANNED (see continuation roadmap)
 
 ---
@@ -697,7 +736,9 @@ Build the reusable test/evidence foundation required to safely continue into Pha
 | **Phase 22** | C2: Secret Manager Migration | 📋 PLANNED | P0, 1-2d, deps: Phase 20 |
 | **Phase 23** | C4: Rollback / Canary Deploy | 📋 PLANNED | P1, 1-2d |
 | **Phase 23.5** | Production Test Hardening / DoD Evidence Foundation | 📋 PLANNED | Hold Phase 24 until evidence foundation reviewed |
-| **Phase 24** | C5: Exporter Worker (Async) | 📋 PLANNED | P1, 3-4d |
+| **Phase 23.6** | Document Generator Implementation (A2/E3/E4/X2/E2) | ✅ COMPLETE | 24 generators, CI+CD green, Alembic migration fix |
+| **Phase 23.7** | Visual Live Gate + Live Acceptance + LOD Compliance | 🔄 IN PROGRESS | P0, 3-5d, all post-deploy must be GREEN |
+| **Phase 24** | C5: Exporter Worker (Async) | 📋 PLANNED | P1, 3-4d, blocked by Phase 23.7 |
 | 19 | Pre-launch Hardening | ⛔ EXCLUDED | Only if user requests |
 
 ---
