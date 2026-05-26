@@ -264,6 +264,7 @@ class SLDGenerator(BaseGenerator):
             ["Voltage", "220/380", "V"],
             ["Phases", "1", "Ph"],
             ["Spare Capacity", f"{spare_pct:.1f}", "%"],
+            ["Main Wire Size", f"{max((float(circ.get('wire_mm2', 0) if not isinstance(circ.get('wire_mm2', 0), dict) else 0) for circ in circuits), default=0)}", "mm²"],
         ]
 
         load_table = Table(load_data, colWidths=[55 * mm, 45 * mm, 30 * mm])
