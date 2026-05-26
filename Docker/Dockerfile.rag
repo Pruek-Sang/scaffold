@@ -71,7 +71,7 @@ COPY --from=build /opt/pythainlp-data /opt/pythainlp-data
 COPY src/backend/app/ ./app/
 COPY src/ai/ ./src/ai/
 COPY src/ai/main.py ./main.py
-COPY "src/RAG Knowledge/" "./src/RAG Knowledge/"
+COPY ["src/RAG Knowledge/", "./src/RAG Knowledge/"]
 
 # Non-root user for security (home dir prevents pythainlp path crashes)
 RUN addgroup --system --gid 1001 app && \
