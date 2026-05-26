@@ -1460,11 +1460,23 @@ jobs:
       - name: Install frontend dependencies
         run: cd src/frontend && npm ci
 
-      - name: Install Playwright system dependencies
-        run: cd src/frontend && npx playwright install-deps chromium
-
       - name: Install Playwright browsers
         run: cd src/frontend && npx playwright install chromium
+
+      - name: Verify Playwright Chromium shared libraries
+        run: |
+          CHROME_BIN=$(find "$HOME/.cache/ms-playwright" -path '*/chrome-headless-shell-linux64/chrome-headless-shell' -type f | sort | tail -n 1)
+          if [ -z "$CHROME_BIN" ]; then
+            echo "::error::Playwright Chromium binary not found after install"
+            exit 1
+          fi
+          echo "Chromium binary: $CHROME_BIN"
+          ldd "$CHROME_BIN" | tee /tmp/scaffold-playwright-chromium-ldd.txt
+          if grep -q "not found" /tmp/scaffold-playwright-chromium-ldd.txt; then
+            echo "::error::Playwright Chromium has missing shared libraries. Install deps on the self-hosted runner VM."
+            exit 1
+          fi
+          echo "OK: Chromium shared libraries resolved"
 
       - name: Wait for deployment readiness
         run: sleep 30
