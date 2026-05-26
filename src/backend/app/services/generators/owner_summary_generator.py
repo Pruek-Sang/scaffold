@@ -154,14 +154,18 @@ class OwnerSummaryGenerator(BaseGenerator):
         )
 
         orientation = extract_orientation(input_data.spec_json)
+        bedroom_count = sum(1 for r in rooms_list if "bedroom" in r.get("type", "").lower() or "bedroom" in r.get("name", "").lower()) or None
+        budget = input_data.spec_json.get("budget_thb") or input_data.spec_json.get("budget")
 
         metrics_data: list[list[str]] = [
             ["Metric", "Value"],
             ["Gross Floor Area (GFA)", f"{gfa:.2f} m²"],
             ["Total Rooms", str(len(rooms_list))],
+            ["Bedrooms", str(bedroom_count) if bedroom_count else "—"],
             ["Floors", str(floor_count)],
             ["Site Orientation", orientation.capitalize()],
             ["Estimated Total Cost", f"{total_cost:,.2f} THB"],
+            ["Budget", f"{budget:,.2f} THB" if budget else "—"],
             ["BOQ Items", str(len(boq_items))],
         ]
 
@@ -246,6 +250,44 @@ class OwnerSummaryGenerator(BaseGenerator):
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]))
             story.append(cost_table)
+
+        # ── Room Schedule ────────────────────────────────────────────────
+        if rooms_list:
+            story.append(PageBreak())
+            story.append(Paragraph("Room Schedule (ตารางห้อง)", styles["h1"]))
+            story.append(Spacer(1, 5 * mm))
+
+            room_data: list[list[str]] = [["Room", "Type", "Area (m²)"]]
+            for room in rooms_list:
+                rname = room.get("name", "Unknown")
+                rtype = room.get("type", "unknown")
+                area = room.get("area_m2", 0)
+                room_data.append([rname, rtype, f"{area:.2f}"])
+            room_data.append(["Total", "", f"{sum(r.get('area_m2', 0) for r in rooms_list):.2f}"])
+
+            room_table = Table(room_data, colWidths=[55 * mm, 55 * mm, 50 * mm])
+            room_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), GOLD),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
+                ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
+                ("FONTSIZE", (0, 0), (-1, 0), 10),
+                ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
+                ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
+                ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name(bold=False)),
+                ("FONTSIZE", (0, 1), (-1, -1), 9),
+                ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
+                ("ALIGN", (2, 1), (-1, -1), "RIGHT"),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]))
+            story.append(room_table)
+
+        # ── Site / Lot Info ─────────────────────────────────────────────
+        spec_site = input_data.spec_json.get("site", {})
+        lot_info = spec_site.get("lot_area") or spec_site.get("area_sqwah")
+        if lot_info:
+            story.append(Spacer(1, 5 * mm))
+            story.append(Paragraph(f"Lot Area: {lot_info} sq.w.", styles["body"]))
 
         # ── Solar ROI ────────────────────────────────────────────────────
         if input_data.has_solar:

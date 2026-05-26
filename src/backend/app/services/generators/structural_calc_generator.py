@@ -103,7 +103,54 @@ class StructuralCalcGenerator(BaseGenerator):
         rooms_data = input_data.calc_results.get("architecture", {})
         rooms_list = rooms_data.get("rooms", []) if isinstance(rooms_data, dict) else []
 
+        # ── 0. Structural System ─────────────────────────────────────────
+        story.append(Paragraph("0. Structural System (ระบบโครงสร้าง)", styles["h1"]))
+        story.append(Spacer(1, 3 * mm))
+
+        # Determine structural system type: Timber/Brick/Concrete (TBC) default
+        structural_system = "Reinforced Concrete (RC)"
+        tbc_code = "RC"
+        if isinstance(civil_data, dict):
+            structural_system = civil_data.get("structural_system", str(
+                input_data.spec_json.get("structural", {}).get("system", "Reinforced Concrete (RC)")
+            ))
+        # Check spec_json for TBC designation
+        spec_struct = input_data.spec_json.get("structural", {})
+        if isinstance(spec_struct, dict):
+            s_type = spec_struct.get("system", "")
+            if s_type:
+                structural_system = s_type
+        # Compute TBC abbreviation
+        sys_lower = structural_system.lower()
+        if "timber" in sys_lower or "wood" in sys_lower:
+            tbc_code = "T"
+        elif "brick" in sys_lower or "masonry" in sys_lower or "block" in sys_lower:
+            tbc_code = "B"
+        elif "concrete" in sys_lower or "rc" in sys_lower or "reinforced" in sys_lower:
+            tbc_code = "C"
+        else:
+            tbc_code = "RC"
+
+        # Determine concrete grade early for system table
+        if isinstance(civil_data, dict):
+            concrete_ksc = civil_data.get("concrete_grade_ksc", 240)
+        else:
+            concrete_ksc = 240
+
+        sys_data: list[list[str]] = [
+            ["Parameter", "Value", "Designation"],
+            ["Structural System", structural_system, f"TBC: {tbc_code}"],
+            ["Concrete Grade", f"fc' = {concrete_ksc} KSC", "มอก. 24-2559"],
+            ["Steel Grade", "SD40 / SD50 (400-500 MPa)", "มอก. 24-2559"],
+            ["Seismic Category", "C (Residential)", "ASCE 7-16 Table 12.2-1"],
+        ]
+        sys_table = Table(sys_data, colWidths=[50 * mm, 60 * mm, 50 * mm])
+        sys_table.setStyle(self._table_style())
+        story.append(sys_table)
+        story.append(Spacer(1, 5 * mm))
+
         # ── 1. Dead Loads per Room ──────────────────────────────────────
+        story.append(PageBreak())
         story.append(Paragraph("1. Dead Loads (น้ำหนักบรรทุกคงที่)", styles["h1"]))
         story.append(Spacer(1, 3 * mm))
         story.append(Paragraph(

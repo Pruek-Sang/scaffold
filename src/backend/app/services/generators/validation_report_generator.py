@@ -105,6 +105,7 @@ class ValidationReportGenerator(BaseGenerator):
             ["Project Code", input_data.project_code or "—"],
             ["Design Run ID", str(input_data.design_run_id)],
             ["Spec Version", f"v{input_data.spec_version}"],
+            ["Drawing Size Code", "A3 (420mm × 297mm) — standard sheet"],
             ["Has Solar", "Yes" if input_data.has_solar else "No"],
             ["Has EV", "Yes" if input_data.has_ev else "No"],
             ["Rooms", str(len(input_data.rooms))],
@@ -209,6 +210,7 @@ class ValidationReportGenerator(BaseGenerator):
             ["มยผ. 1332-57", "Seismic Resistant Building Design", "Civil"],
             ["มอก. 24-2559", "Reinforced Concrete Standard", "Civil"],
             ["ปตท. Pipeline", "ปตท. Pipeline Design Code", "Sanitary"],
+            ["A3 Sheet", "A3 (420×297mm) drawing sheet per SCAFFOLD convention", "General"],
         ]
 
         st_table = Table(standards_data, colWidths=[45 * mm, 90 * mm, 35 * mm])
@@ -232,6 +234,7 @@ class ValidationReportGenerator(BaseGenerator):
             ["WARNING", str(warn_count)],
             ["INFO", str(info_count)],
             ["Total Rules Checked", str(len(rule_outcomes) - 1)],
+            ["Sheet Size", "A3"],
         ]
 
         sm_table = Table(summary_data, colWidths=[80 * mm, 80 * mm])

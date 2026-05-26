@@ -144,6 +144,7 @@ class SitePlanGenerator(BaseGenerator):
         # Determine bounding box from site boundary
         all_x: list[float] = [0.0]
         all_y: list[float] = [0.0]
+        has_site_data = len(geo.site_boundary) >= 3
         for sv in geo.site_boundary:
             all_x.append(sv.x_m)
             all_y.append(sv.y_m)
@@ -308,6 +309,22 @@ class SitePlanGenerator(BaseGenerator):
                 ddx = (px3 + px3) / 2.0 + 8.0 * mm
                 ddy = (py3 + py3) / 2.0
                 c.drawString(ddx, ddy, f"Lot Depth: {lot_depth:.1f}m")
+
+        # ── Fallback site labels (when boundary data is absent) ──────────
+        if not has_site_data:
+            c.setFont(_font(bold=True), 9)
+            c.setFillColorRGB(0.3, 0.3, 0.3)
+            cx_site = (draw_left + draw_right) / 2.0
+            cy_site = (draw_bottom + draw_top) / 2.0
+            c.drawCentredString(cx_site, cy_site + 30.0 * mm,
+                                "Site Boundary — Data Pending")
+            c.setFont(_font(), 8)
+            c.drawCentredString(cx_site, cy_site + 18.0 * mm,
+                                "Lot: no site boundary vertices loaded — reference coordinates below")
+            c.drawCentredString(cx_site, cy_site + 8.0 * mm,
+                                "Site: approximate location — final site survey required")
+            c.drawCentredString(cx_site, cy_site - 2.0 * mm,
+                                "Boundary: site boundary will appear when survey data is imported")
 
         # ── North arrow ───────────────────────────────────────────────────
         self._draw_north_arrow(c, draw_right - 30.0 * mm, draw_top - 25.0 * mm)

@@ -216,9 +216,46 @@ class PumpCalcGenerator(BaseGenerator):
         power_table.setStyle(self._table_style())
         story.append(power_table)
 
-        # ── 5. Pipe Sizing Summary ──────────────────────────────────────
+        # ── 5. Pump Capacity & Flow Units ──────────────────────────────
         story.append(PageBreak())
-        story.append(Paragraph("5. Pipe Sizing Summary (ขนาดท่อ)", styles["h1"]))
+        story.append(Paragraph("5. Pump Capacity & Flow (สมรรถนะปั๊มและอัตราการไหล)", styles["h1"]))
+        story.append(Paragraph(
+            "อ้างอิง: วสท. §4.3, ตาราง WSFU สำหรับอาคารพักอาศัย",
+            styles["ref"],
+        ))
+
+        # Calculate pump capacity from real data
+        if isinstance(sanitary_data, dict):
+            pump_capacity_lpm = sanitary_data.get("pump_capacity_lpm", 0)
+            pump_capacity_gpm = sanitary_data.get("pump_capacity_gpm", 0)
+            wsfu = sanitary_data.get("wsfu_total", 0)
+        else:
+            pump_capacity_lpm = 0
+            pump_capacity_gpm = 0
+            wsfu = 0
+
+        # Fallback: derive capacity from daily demand
+        if pump_capacity_lpm <= 0 and daily_demand > 0:
+            pump_capacity_lpm = daily_demand * 0.2 / 60.0  # 20% peak per hour → L/min
+            pump_capacity_gpm = pump_capacity_lpm * 0.264172
+            wsfu = int(pump_capacity_lpm / 1.5) if pump_capacity_lpm > 0 else 0
+
+        capacity_data: list[list[str]] = [
+            ["Parameter", "Value", "Unit", "Reference"],
+            ["Pump Capacity", f"{pump_capacity_lpm:.1f}", "L/min (LPM)", "Calculated from demand"],
+            ["Pump Capacity", f"{pump_capacity_gpm:.1f}", "GPM", "Imperial equivalent"],
+            ["Water Supply Fixture Units", str(wsfu), "WSFU", "วสท. §4.3 ตาราง 2"],
+            ["Flow Rate (peak)", f"{pump_capacity_lpm * 0.06:.1f}", "m³/h", "Peak hour demand"],
+            ["Capacity per Occupant", f"{pump_capacity_lpm / max(occupants, 1):.1f}", "L/min/person", "Per occupant"],
+        ]
+        cap_table = Table(capacity_data, colWidths=[45 * mm, 30 * mm, 35 * mm, 60 * mm])
+        cap_table.setStyle(self._table_style())
+        story.append(cap_table)
+        story.append(Spacer(1, 6 * mm))
+
+        # ── 6. Pipe Sizing Summary ──────────────────────────────────────
+        story.append(PageBreak())
+        story.append(Paragraph("6. Pipe Sizing Summary (ขนาดท่อ)", styles["h1"]))
         story.append(Paragraph(
             "อ้างอิง: วสท. §6.2, ตารางขนาดท่อสำหรับอาคารพักอาศัย",
             styles["ref"],

@@ -115,7 +115,7 @@ class PipeLayoutGenerator(BaseGenerator):
         c.drawString(30, y_pos - 28, "Main Water Supply: DN50 (50mm)")
         c.drawString(30, y_pos - 42, "Branch Supply: DN25 (25mm)")
         c.drawString(30, y_pos - 56, "Hot Water: DN20 (20mm)")
-        c.drawString(30, y_pos - 70, "Drain Waste: DN100 (4\")")
+        c.drawString(30, y_pos - 70, "Soil Pipe (Waste): DN100 (4\") — Sanitary Soil")
         c.drawString(30, y_pos - 84, "Vent Pipe: DN50 (2\")")
         c.drawString(30, y_pos - 98, "Fixture Supply: 1/2\" (DN15)")
         y_pos -= 110
@@ -170,7 +170,7 @@ class PipeLayoutGenerator(BaseGenerator):
         c.setStrokeColorRGB(0.95, 0.44, 0.33)
         c.line(30, 45, 80, 45)
         c.setFillColorRGB(0.55, 0.58, 0.64)
-        c.drawString(90, 42, "Waste / Vent")
+        c.drawString(90, 42, "Soil Pipe / Waste / Vent")
 
         # PRELIMINARY watermark when LOD < 300
         if is_prelim:

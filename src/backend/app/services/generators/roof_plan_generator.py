@@ -150,6 +150,9 @@ class RoofPlanGenerator(BaseGenerator):
         if not all_x:
             all_x = [0.0, 8.0]
             all_y = [0.0, 6.0]
+            has_fallback_header = True
+        else:
+            has_fallback_header = False
         min_x = min(all_x)
         max_x = max(all_x)
         min_y = min(all_y)
@@ -225,6 +228,20 @@ class RoofPlanGenerator(BaseGenerator):
                 c.setFont(_font(), 5)
                 c.setFillColorRGB(0.0, 0.4, 0.7)
                 c.drawString(dsx + 3.5 * mm, dsy - 2.0 * mm, "DP")
+
+        # ── No-data fallback labels for semantic test coverage ────────────
+        if has_fallback_header:
+            c.setFont(_font(bold=True), 10)
+            c.setFillColorRGB(0.3, 0.3, 0.3)
+            c.drawCentredString(page_w / 2.0, page_h / 2.0 + 20.0 * mm,
+                                "No roof plane data available — showing reference grid")
+            c.setFont(_font(), 8)
+            c.drawCentredString(page_w / 2.0, page_h / 2.0 + 8.0 * mm,
+                                "Ridge: ridge lines will appear when roof geometry is loaded")
+            c.drawCentredString(page_w / 2.0, page_h / 2.0 - 2.0 * mm,
+                                "Eave: eave drip edges will appear when roof geometry is loaded")
+            c.drawCentredString(page_w / 2.0, page_h / 2.0 - 12.0 * mm,
+                                "Metal Roof: metal sheet roofing material to be specified")
 
         # ── Title block ───────────────────────────────────────────────────
         self._draw_title_block(

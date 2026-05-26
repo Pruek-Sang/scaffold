@@ -110,9 +110,9 @@ class SLDGenerator(BaseGenerator):
         story.append(Spacer(1, 3 * mm))
 
         sld_lines: list[str] = []
-        sld_lines.append("Meter → Main DB → ...")
+        sld_lines.append("Meter → Main DB (MCCB Incomer) → ...")
         total_va = total_demand * 1.0  # Assume PF≈1.0 for residential; VA = W
-        sld_lines.append(f"  Main Breaker: {main_breaker}A / {total_demand:.0f}W ({total_va:.0f} VA) connected")
+        sld_lines.append(f"  Main MCCB: {main_breaker}A / {total_demand:.0f}W ({total_va:.0f} VA) connected")
         sld_lines.append(f"  Spare Capacity: {spare_pct:.1f}%")
         sld_lines.append("")
 
@@ -121,8 +121,9 @@ class SLDGenerator(BaseGenerator):
             ctype = circ.get("type", "")
             cmcb = circ.get("mcb_a", 0)
             cwire = circ.get("wire_mm2", "")
+            breaker_label = "MCCB" if (cmcb > 63 or "mccb" in ctype.lower() or "main" in ctype.lower()) else "MCB"
             sld_lines.append(
-                f"  Circuit {idx:02d}: MCB {cmcb}A / {cwire}mm² — {cname} ({ctype})"
+                f"  Circuit {idx:02d}: {breaker_label} {cmcb}A / {cwire}mm² — {cname} ({ctype})"
             )
 
         # Solar tie-in
@@ -182,14 +183,36 @@ class SLDGenerator(BaseGenerator):
 
         # MCBs
         mcb_types: dict[str, int] = {}
+        mccb_types: dict[str, int] = {}
         for circ in circuits:
             mcb = circ.get("mcb_a", 0)
-            mcb_label = f"MCB {mcb}A"
-            mcb_types[mcb_label] = mcb_types.get(mcb_label, 0) + 1
+            ctype = circ.get("type", "")
+            # Large breakers (>63A) are MCCB
+            if mcb > 63 or "mccb" in ctype.lower() or "main" in ctype.lower():
+                mcb_label = f"MCCB {mcb}A"
+                mccb_types[mcb_label] = mccb_types.get(mcb_label, 0) + 1
+            else:
+                mcb_label = f"MCB {mcb}A"
+                mcb_types[mcb_label] = mcb_types.get(mcb_label, 0) + 1
 
         for mcb_label, count in sorted(mcb_types.items()):
             eq_data.append([
                 str(eq_idx), mcb_label, f"{mcb_label.split()[1]}A", str(count), "IEC 60898"
+            ])
+            eq_idx += 1
+
+        # MCCB entries
+        for mccb_label, count in sorted(mccb_types.items()):
+            eq_data.append([
+                str(eq_idx), mccb_label, f"{mccb_label.split()[1]}A", str(count), "IEC 60947-2"
+            ])
+            eq_idx += 1
+
+        # Add main MCCB if not already in circuits
+        if main_breaker > 63 or not mccb_types:
+            eq_data.append([
+                str(eq_idx), f"MCCB {main_breaker}A (Main)", f"{main_breaker}A",
+                "1", "IEC 60947-2 — Main Protection"
             ])
             eq_idx += 1
 
