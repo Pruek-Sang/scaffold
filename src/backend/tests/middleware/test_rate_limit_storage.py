@@ -374,9 +374,7 @@ class TestFailOpenLimiterStateGuard:
         ):
             # The decorated function's async_wrapper should run the
             # endpoint function and NOT crash on view_rate_limit
-            result = asyncio.get_event_loop().run_until_complete(
-                fake_register(request)
-            )
+            result = asyncio.run(fake_register(request))
 
         # Endpoint should have executed successfully
         assert result["email"] == "test@example.com"
