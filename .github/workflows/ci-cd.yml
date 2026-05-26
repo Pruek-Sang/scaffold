@@ -657,6 +657,7 @@ jobs:
             echo "::error::DATABASE_URL_PRODUCTION secret is not set — cannot run migrations."
             exit 1
           fi
+          pip install --quiet alembic psycopg2-binary sqlalchemy 2>/dev/null || pip3 install --quiet alembic psycopg2-binary sqlalchemy
           cd "${GITHUB_WORKSPACE}/src/database/migrations"
           echo "Running Alembic upgrade head on production DB..."
           alembic upgrade head
