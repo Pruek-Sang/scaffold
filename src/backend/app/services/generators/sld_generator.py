@@ -288,8 +288,8 @@ class SLDGenerator(BaseGenerator):
                 "H1", fontName=get_pdf_font_name(bold=True), fontSize=14,
                 textColor=GOLD, spaceBefore=5 * mm, spaceAfter=2 * mm,
             ),
-            "sld_line": ParagraphStyle(
-                "SLD", fontName="Courier", fontSize=7,
+                "sld_line": ParagraphStyle(
+                "SLD", fontName=get_pdf_font_name(), fontSize=7,
                 textColor=TEXT_COLOR, spaceAfter=1 * mm, leading=10,
             ),
             "ref": ParagraphStyle(

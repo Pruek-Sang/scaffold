@@ -657,7 +657,9 @@ jobs:
             echo "::error::DATABASE_URL_PRODUCTION secret is not set — cannot run migrations."
             exit 1
           fi
-          pip install --quiet --break-system-packages alembic psycopg2-binary sqlalchemy 2>/dev/null || true
+          # Install backend requirements so env.py can import app.models
+          pip install --quiet --break-system-packages -r "${GITHUB_WORKSPACE}/src/backend/requirements.txt" 2>/dev/null || \
+            pip install --quiet --break-system-packages alembic psycopg2-binary sqlalchemy pydantic-settings 2>/dev/null || true
           cd "${GITHUB_WORKSPACE}/src/database/migrations"
           echo "Running Alembic upgrade head on production DB..."
           python3 -m alembic upgrade head
@@ -1180,20 +1182,13 @@ jobs:
         run: |
           set -euo pipefail
           GATEWAY_URL="${{ steps.deploy-gateway.outputs.deploy_url }}"
-          RAG_URL="${{ steps.deploy-rag.outputs.deploy_url }}"
           echo "Ingesting RAG knowledge via gateway: ${GATEWAY_URL}"
           
-          # Get identity token for RAG service (google-id-token auth mode)
-          ID_TOKEN=$(gcloud auth print-identity-token --audiences="${RAG_URL}" 2>/dev/null || echo "")
-          
-          # Register a service account for ingestion, then call ingest
-          # Use the E2E test account credentials
           python3 -m pip install --quiet --break-system-packages httpx argon2-cffi 2>/dev/null || true
           python3 -c "
           import httpx, json, sys, time
           
           base = '${GATEWAY_URL}'
-          rag_base = '${RAG_URL}'
           
           # Register/login as e2e test user to get JWT
           reg = httpx.post(f'{base}/api/v1/auth/register', json={
