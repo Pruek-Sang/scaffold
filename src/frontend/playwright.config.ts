@@ -75,7 +75,7 @@ export default defineConfig({
     },
     {
       name: "visual-tablet",
-      use: { ...devices["iPad Pro 11"], viewport: { width: 768, height: 1024 } },
+      use: { ...devices["Desktop Chrome"], viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true },
       testMatch: "**/live-visual.spec.ts",
     },
     {
