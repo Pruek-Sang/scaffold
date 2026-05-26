@@ -1461,7 +1461,7 @@ jobs:
         run: cd src/frontend && npm ci
 
       - name: Install Playwright browsers
-        run: cd src/frontend && npx playwright install --with-deps chromium
+        run: cd src/frontend && npx playwright install chromium
 
       - name: Wait for deployment readiness
         run: sleep 30
