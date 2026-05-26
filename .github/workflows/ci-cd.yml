@@ -1438,9 +1438,9 @@ jobs:
   # frontend and verifies no console errors, no horizontal overflow, and
   # non-blank canvas. Writes visual-verdict.json for review.
   #
-  # continue-on-error: true — this job is warn-only and NOT in
-  # post-deploy-live-gate.needs yet. It provides visual regression evidence
-  # without blocking the acceptance gate.
+  # Visual Live Gate — BLOCKING acceptance gate.
+  # Requires SCAFFOLD_VISUAL_LIVE_GATE=1 and SCAFFOLD_LIVE_E2E=1.
+  # If this job fails, post-deploy-live-gate will not pass.
   # ===========================================================================
 
   post-deploy-live-visual:
@@ -1448,7 +1448,6 @@ jobs:
     if: always() && needs.deploy.result == 'success'
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 15
-    continue-on-error: true   # WARN-ONLY — not blocking yet
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -1504,7 +1503,7 @@ jobs:
   # ===========================================================================
 
   post-deploy-live-gate:
-    needs: [post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard]
+    needs: [post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard, post-deploy-live-visual]
     if: always()
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
@@ -1518,19 +1517,17 @@ jobs:
           name: post-test-evidence-${{ github.run_id }}
           path: post-test-evidence
 
-      - name: Live acceptance gate passed
+      - name: Live acceptance gate status
         run: |
           echo "==========================================="
-          echo "LIVE ACCEPTANCE GATE — ALL CHECKS PASSED"
+          echo "LIVE ACCEPTANCE GATE — Checking all jobs..."
           echo "==========================================="
-          echo "post-deploy-smoke:        ${{ needs.post-deploy-smoke.result }}"
+          echo "post-deploy-smoke:          ${{ needs.post-deploy-smoke.result }}"
           echo "post-deploy-live-file-open: ${{ needs.post-deploy-live-file-open.result }}"
-          echo "post-deploy-live-e2e:     ${{ needs.post-deploy-live-e2e.result }}"
-          echo "post-deploy-catalog-guard: ${{ needs.post-deploy-catalog-guard.result }}"
+          echo "post-deploy-live-e2e:       ${{ needs.post-deploy-live-e2e.result }}"
+          echo "post-deploy-catalog-guard:  ${{ needs.post-deploy-catalog-guard.result }}"
+          echo "post-deploy-live-visual:    ${{ needs.post-deploy-live-visual.result }}"
           echo ""
-          echo "200 OK is not acceptance."
-          echo "File-open proof, parser validation, E2E, and catalog guard all passed."
-          echo "==========================================="
 
       - name: Verify all jobs succeeded
         run: |
@@ -1548,6 +1545,10 @@ jobs:
           fi
           if [ "${{ needs.post-deploy-catalog-guard.result }}" != "success" ]; then
             echo "::error::post-deploy-catalog-guard did not pass (${{ needs.post-deploy-catalog-guard.result }})"
+            exit 1
+          fi
+          if [ "${{ needs.post-deploy-live-visual.result }}" != "success" ]; then
+            echo "::error::post-deploy-live-visual did not pass (${{ needs.post-deploy-live-visual.result }})"
             exit 1
           fi
 
@@ -1582,5 +1583,13 @@ jobs:
               exit 1
             fi
             echo "Verdict check passed (all NEEDS_EVIDENCE items are in accepted scope or verdict is PASS)."
+
+          echo "==========================================="
+          echo "LIVE ACCEPTANCE GATE — ALL CHECKS PASSED"
+          echo "==========================================="
+          echo "Smoke: ✅  File-open: ✅  E2E: ✅  Catalog-guard: ✅  Visual: ✅"
+          echo "200 OK is not acceptance."
+          echo "All 5 post-deploy jobs verified + verdict.json checked."
+          echo "==========================================="
 
           echo "ALL LIVE GATES PASSED."

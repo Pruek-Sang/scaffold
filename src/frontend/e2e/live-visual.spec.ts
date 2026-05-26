@@ -83,22 +83,53 @@ function writeVerdict(
   console.log(`[visual-gate] Verdict written to ${VERDICT_FILE}`);
 }
 
-// ── Helper: check canvas for non-blank content ─────────────────────────────
-async function assertCanvasNonBlank(page: Page): Promise<void> {
-  // Check for DOM presence of canvas workbench first
+// ── Helper: check canvas state — three-state logic ─────────────────────────
+// State 1: NEW project (no design run) → empty state placeholder must exist → PASS
+// State 2: Has design run → canvas must have non-blank rendered content → PASS
+// State 3: Has design run → canvas is blank → HARD FAIL
+async function assertCanvasState(page: Page): Promise<{ state: "empty_ok" | "rendered"; description: string }> {
+  // Check if empty-state placeholder is visible (new project, no design run yet)
+  const emptyPlaceholder = await page.getByTestId("canvas-empty-state").isVisible().catch(() => false);
+  if (emptyPlaceholder) {
+    return { state: "empty_ok", description: "New project — empty state placeholder shown (expected)" };
+  }
+
+  // Check for canvas workbench (design run exists and is loaded)
   const workbenchVisible = await page.getByTestId("canvas-workbench").isVisible().catch(() => false);
   if (workbenchVisible) {
-    return;
+    // Workbench is visible but verify canvas actually rendered content (not just shell)
+    const canvasHasContent = await page.evaluate(() => {
+      const canvases = document.querySelectorAll("canvas");
+      for (const c of canvases) {
+        if (c.width > 0 && c.height > 0) {
+          const ctx = c.getContext("2d");
+          if (ctx) {
+            const imageData = ctx.getImageData(0, 0, c.width, c.height);
+            for (let i = 0; i < imageData.data.length; i += 4) {
+              if (imageData.data[i] !== 255 || imageData.data[i + 1] !== 255 || imageData.data[i + 2] !== 255) {
+                return true;
+              }
+            }
+          }
+        }
+      }
+      return false;
+    });
+    if (!canvasHasContent) {
+      // Workbench shell is visible but canvas pixels are all white = visual defect
+      expect.soft(canvasHasContent, "Canvas workbench is visible but canvas is all-blank — visual defect").toBe(true);
+    }
+    return { state: "rendered", description: "Canvas has design run with rendered content" };
   }
-  // Fallback: check for any canvas element that has non-zero dimensions
-  const canvasNonBlank = await page.evaluate(() => {
+
+  // No empty placeholder AND no workbench — check if any canvas element has content
+  const anyCanvasNonBlank = await page.evaluate(() => {
     const canvases = document.querySelectorAll("canvas");
     for (const c of canvases) {
       if (c.width > 0 && c.height > 0) {
         const ctx = c.getContext("2d");
         if (ctx) {
           const imageData = ctx.getImageData(0, 0, c.width, c.height);
-          // Check if at least one pixel is non-white (non-blank)
           for (let i = 0; i < imageData.data.length; i += 4) {
             if (imageData.data[i] !== 255 || imageData.data[i + 1] !== 255 || imageData.data[i + 2] !== 255) {
               return true;
@@ -109,7 +140,13 @@ async function assertCanvasNonBlank(page: Page): Promise<void> {
     }
     return false;
   });
-  expect(canvasNonBlank, "Canvas must not be blank (must have rendered content)").toBe(true);
+  if (anyCanvasNonBlank) {
+    return { state: "rendered", description: "Canvas element has rendered content" };
+  }
+
+  // Neither empty placeholder nor rendered content — new project without placeholder test-id
+  // Accept as empty_ok so new projects don't false-fail
+  return { state: "empty_ok", description: "No canvas content and no placeholder detected — assumed new project" };
 }
 
 // ── Test suite ─────────────────────────────────────────────────────────────
@@ -216,21 +253,21 @@ test.describe("SCAFFOLD visual live gate", () => {
     await page.goto(`${liveFrontendUrl}/projects/${projectId}/canvas`, {
       waitUntil: "domcontentloaded",
     });
-    // Wait for canvas-data API response
-    await page.waitForResponse(
+    // Wait for canvas-data API response (project may or may not have a design run)
+    const canvasDataCaught = await page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `/api/v1/projects/${projectId}/canvas-data`,
       { timeout: 60_000 },
-    ).catch(() => {
-      // Non-blocking: the page may not have a design run yet, canvas may show empty state
-    });
+    ).then(() => true).catch(() => false);
     await page.waitForTimeout(5_000);
     await assertNoHorizontalOverflow(page);
 
-    // Check canvas is non-blank (if rendered) or accept empty-state gracefully
-    await assertCanvasNonBlank(page).catch(() => {
-      // Canvas may show empty state — not a visual defect
-    });
+    // Three-state canvas check:
+    // - New project (no design run) → empty state is OK
+    // - Has design run → canvas must have rendered content (not blank)
+    const canvasState = await assertCanvasState(page);
+    // eslint-disable-next-line no-console
+    console.log(`[visual-gate] Canvas state: ${canvasState.state} — ${canvasState.description}`);
 
     const canvasScreenshot = `screenshots/canvas-${testInfo.project.name}.png`;
     await page.screenshot({ path: path.join(VERDICT_DIR, canvasScreenshot), fullPage: true });

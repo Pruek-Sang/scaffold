@@ -241,6 +241,18 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
   }
 }
 
+/**
+ * PDF structure-level validation (NOT text extraction).
+ *
+ * Evidence mapping:
+ *   - live-e2e → this function = structure/font/paper-size proof
+ *   - post-deploy-live-file-open → pypdf PdfReader.extract_text() = extracted-text proof
+ *
+ * This function reads PDF bytes as latin1 for structure parsing (headers, MediaBox, fonts).
+ * It does NOT use PdfReader/extract_text(). Thai UTF-8 bytes appear as \u00e0\u00b8 sequences
+ * which are valid UTF-8, NOT mojibake. For actual extracted-text validation, see
+ * scratch/test_live_file_open_artifacts.py and src/backend/tests/semantic/test_mojibake_guard.py.
+ */
 function expectPdfStructureParses(
   bytes: Buffer,
   label: string,
@@ -950,6 +962,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(apiCalls).toContain(`GET /api/v1/exports/${uiExportId}/download`);
     const duplicatedApiPrefix = "/api/v1/" + "api/v1";
     expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(false);
+
+    // ── Console error gate: fail if any console errors or pageerror accumulated ──
+    // Filter out known non-critical warnings (e.g., React devtools, CORS preflight)
+    const criticalErrors = consoleErrors.filter((e) =>
+      !e.includes("[warning]") &&
+      !e.includes("Download the React DevTools") &&
+      !e.includes("CORS") &&
+      !e.includes("favicon.ico")
+    );
+    expect(
+      criticalErrors,
+      `Live E2E must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
+    ).toHaveLength(0);
   });
 
   // 7d. User A/B Isolation Test
