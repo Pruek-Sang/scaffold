@@ -99,19 +99,32 @@ class PumpCalcGenerator(BaseGenerator):
 
         sanitary_data = input_data.calc_results.get("sanitary", {})
 
+        # Helper: safely extract numeric value from possibly-nested spec data
+        def _num(val: Any, default: float = 0.0) -> float:
+            if val is None:
+                return default
+            if isinstance(val, (int, float)):
+                return float(val)
+            if isinstance(val, dict):
+                val = val.get("value", val.get("amount", val.get("total", default)))
+            try:
+                return float(val)
+            except (TypeError, ValueError):
+                return default
+
         # Default values
-        occupants = input_data.spec_json.get("occupants", 4)
+        occupants = int(_num(input_data.spec_json.get("occupants", 4), 4))
         daily_demand = 0.0
         tank_size = 0.0
         pump_power = 0.0
 
         if isinstance(sanitary_data, dict):
-            daily_demand = float(sanitary_data.get("daily_demand_l", 0))
+            daily_demand = _num(sanitary_data.get("daily_demand_l", 0))
             tank_info = sanitary_data.get("tank", {})
             if isinstance(tank_info, dict):
                 tank_raw = tank_info.get("required_l", tank_info.get("tank_size_l", 0))
-                tank_size = float(tank_raw) if tank_raw is not None else 0.0
-            pump_power = float(sanitary_data.get("pump_power_w", 0))
+                tank_size = _num(tank_raw)
+            pump_power = _num(sanitary_data.get("pump_power_w", 0))
 
         # ── 1. Daily Water Demand ───────────────────────────────────────
         story.append(Paragraph("1. Daily Water Demand (ความต้องการน้ำในแต่ละวัน)", styles["h1"]))
@@ -172,8 +185,17 @@ class PumpCalcGenerator(BaseGenerator):
         ))
 
         # Typical values for a 2-story house
+        def _safe_floor(r: dict) -> int:
+            val = r.get("floor_number", 1)
+            if isinstance(val, dict):
+                val = val.get("value", val.get("number", 1))
+            try:
+                return max(int(val), 1)
+            except (TypeError, ValueError):
+                return 1
+
         building_height_m = 3.5 * max(
-            max(r.get("floor_number", 1) for r in input_data.rooms) if input_data.rooms else 2,
+            max(_safe_floor(r) for r in input_data.rooms) if input_data.rooms else 2,
             2,
         )
         static_head = building_height_m + 5.0  # +5m for roof tank elevation
@@ -226,9 +248,9 @@ class PumpCalcGenerator(BaseGenerator):
 
         # Calculate pump capacity from real data
         if isinstance(sanitary_data, dict):
-            pump_capacity_lpm = sanitary_data.get("pump_capacity_lpm", 0)
-            pump_capacity_gpm = sanitary_data.get("pump_capacity_gpm", 0)
-            wsfu = sanitary_data.get("wsfu_total", 0)
+            pump_capacity_lpm = _num(sanitary_data.get("pump_capacity_lpm", 0))
+            pump_capacity_gpm = _num(sanitary_data.get("pump_capacity_gpm", 0))
+            wsfu = _num(sanitary_data.get("wsfu_total", 0))
         else:
             pump_capacity_lpm = 0
             pump_capacity_gpm = 0

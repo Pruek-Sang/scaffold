@@ -131,7 +131,16 @@ def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
         },
     )
     import asyncio
-    result = asyncio.get_event_loop().run_until_complete(gen.generate(test_input))
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop and loop.is_running():
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            result = pool.submit(asyncio.run, gen.generate(test_input)).result()
+    else:
+        result = asyncio.run(gen.generate(test_input))
     assert result.file_format == "pdf"
     assert len(result.content) > 1000
 

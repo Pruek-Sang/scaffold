@@ -156,7 +156,14 @@ class OwnerSummaryGenerator(BaseGenerator):
         orientation = extract_orientation(input_data.spec_json)
         bedroom_count = sum(1 for r in rooms_list if "bedroom" in r.get("type", "").lower() or "bedroom" in r.get("name", "").lower()) or None
         raw_budget = input_data.spec_json.get("budget_thb") or input_data.spec_json.get("budget")
-        budget = float(raw_budget) if raw_budget is not None else None
+        if isinstance(raw_budget, dict):
+            raw_budget = raw_budget.get("amount") or raw_budget.get("total") or 0
+        budget = None
+        if raw_budget is not None:
+            try:
+                budget = float(raw_budget)
+            except (TypeError, ValueError):
+                budget = None
 
         metrics_data: list[list[str]] = [
             ["Metric", "Value"],
