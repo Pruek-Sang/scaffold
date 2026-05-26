@@ -640,6 +640,29 @@ jobs:
         uses: google-github-actions/setup-gcloud@v2
 
       # =======================================================================
+      # PRODUCTION DB MIGRATION (Alembic upgrade head)
+      #
+      # Runs pending Alembic migrations against the production database
+      # BEFORE deploying new code.  This prevents ORM/code from referencing
+      # columns/tables that do not yet exist in the live DB.
+      # =======================================================================
+      - name: Run Alembic migrations (production DB)
+        shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_PRODUCTION }}
+          PYTHONPATH: ${{ github.workspace }}/src/backend
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL}" ]; then
+            echo "::error::DATABASE_URL_PRODUCTION secret is not set — cannot run migrations."
+            exit 1
+          fi
+          cd "${GITHUB_WORKSPACE}/src/database/migrations"
+          echo "Running Alembic upgrade head on production DB..."
+          alembic upgrade head
+          echo "Production migration complete."
+
+      # =======================================================================
       # ROLLBACK BASELINE + TRAFFIC NORMALIZATION
       #
       # Captures pre-deploy baseline revisions for all 3 services and
