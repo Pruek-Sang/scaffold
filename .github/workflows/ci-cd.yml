@@ -66,6 +66,7 @@ jobs:
   # Job 0: CI Gate — CD must not run unless CI Required passed on this commit
   # ===========================================================================
   ci-gate:
+    name: "🛂 ci-gate"
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     steps:
@@ -114,6 +115,7 @@ jobs:
   # Job 1: Determine deploy target
   # ===========================================================================
   setup:
+    name: "⚙️ setup"
     needs: ci-gate
     if: |
       always() &&
@@ -143,6 +145,7 @@ jobs:
   # Job 2a: Backend Test Gate (Phase 7-8 active — ZERO mocks)
   # ===========================================================================
   backend-test-gate:
+    name: "🧪 backend-test-gate"
     needs: setup
     runs-on: [self-hosted, Linux, X64, stable-ci, docker]
     timeout-minutes: 25
@@ -243,6 +246,7 @@ jobs:
   # Job 2b: Golden Full Pre-Deploy Gate (Track B1 — 170 golden tests)
   # ===========================================================================
   golden-test-gate:
+    name: "🏆 golden-test-gate"
     needs: setup
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 10
@@ -278,6 +282,7 @@ jobs:
   # Job 2c: Frontend Test Gate (real frontend validation)
   # ===========================================================================
   frontend-test-gate:
+    name: "🎨 frontend-test-gate"
     needs: setup
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 10
@@ -318,6 +323,7 @@ jobs:
   # Job 2c: AI Test Gate (if AI/RAG code changed)
   # ===========================================================================
   ai-test-gate:
+    name: "🧠 ai-test-gate"
     needs: setup
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 15
@@ -363,6 +369,7 @@ jobs:
   # Job 3: Deploy safety guard
   # ===========================================================================
   deploy-safety-guard:
+    name: "🛡️ deploy-safety-guard"
     needs: [setup, backend-test-gate, frontend-test-gate, ai-test-gate, golden-test-gate]
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
@@ -417,6 +424,7 @@ jobs:
   # Job 4A: Build & push gateway image to Google Artifact Registry
   # ===========================================================================
   build-push-gateway:
+    name: "🚪 build-push-gateway"
     needs: [setup, deploy-safety-guard]
     runs-on: [self-hosted, Linux, X64, stable-ci, docker]
     timeout-minutes: 45
@@ -473,6 +481,7 @@ jobs:
   # Job 4B: Build & push RAG image to Google Artifact Registry
   # ===========================================================================
   build-push-rag:
+    name: "📚 build-push-rag"
     needs: [setup, deploy-safety-guard]
     runs-on: [self-hosted, Linux, X64, stable-ci, docker]
     timeout-minutes: 45
@@ -529,6 +538,7 @@ jobs:
   # Job 4C: Build & push frontend image to Google Artifact Registry
   # ===========================================================================
   build-push-frontend:
+    name: "🖥️ build-push-frontend"
     needs: [setup, deploy-safety-guard]
     runs-on: [self-hosted, Linux, X64, stable-ci, docker]
     timeout-minutes: 45
@@ -610,6 +620,7 @@ jobs:
   # All three services use deploy_service.sh (R5 refactoring).
   # ===========================================================================
   deploy:
+    name: "🚀 deploy"
     needs: [setup, build-push-gateway, build-push-rag, build-push-frontend]
     runs-on: [self-hosted, Linux, X64, stable-ci]
     environment: ${{ needs.setup.outputs.environment }}
@@ -1249,6 +1260,7 @@ jobs:
   # ===========================================================================
 
   post-deploy-smoke:
+    name: "💨 post-deploy-smoke"
     needs: deploy
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 25
@@ -1303,6 +1315,7 @@ jobs:
   # ===========================================================================
 
   post-deploy-live-file-open:
+    name: "📂 post-deploy-live-file-open"
     needs: deploy
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 35
@@ -1349,6 +1362,7 @@ jobs:
   # ===========================================================================
 
   post-deploy-live-e2e:
+    name: "🧭 post-deploy-live-e2e"
     needs: deploy
     # Use the stable DigitalOcean runner. The WSL runner owns the `playwright`
     # label but has repeatedly hung in actions/setup-node before E2E starts.
@@ -1415,6 +1429,7 @@ jobs:
   # ===========================================================================
 
   post-deploy-catalog-guard:
+    name: "📦 post-deploy-catalog-guard"
     needs: deploy
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 15
@@ -1444,6 +1459,7 @@ jobs:
   # ===========================================================================
 
   post-deploy-live-visual:
+    name: "👁️ post-deploy-live-visual"
     needs: [deploy]
     if: always() && needs.deploy.result == 'success'
     runs-on: [self-hosted, Linux, X64, stable-ci]
@@ -1518,6 +1534,7 @@ jobs:
   # ===========================================================================
 
   post-deploy-live-gate:
+    name: "✅ post-deploy-live-gate"
     needs: [post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard, post-deploy-live-visual]
     if: always()
     runs-on: [self-hosted, Linux, X64, stable-ci]
