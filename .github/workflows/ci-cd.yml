@@ -1461,7 +1461,7 @@ jobs:
         run: cd src/frontend && npm ci
 
       - name: Install Playwright system dependencies
-        run: cd src/frontend && npx playwright install-deps chromium || true
+        run: cd src/frontend && npx playwright install-deps chromium
 
       - name: Install Playwright browsers
         run: cd src/frontend && npx playwright install chromium
