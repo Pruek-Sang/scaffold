@@ -6,13 +6,25 @@ const port = Number(process.env.PLAYWRIGHT_PORT ?? 3210);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
 const liveApiUrl = process.env.LIVE_API_URL ?? "";
 
+const isVisualGate = process.env.SCAFFOLD_VISUAL_LIVE_GATE === "1";
+const isLive = process.env.SCAFFOLD_LIVE_E2E === "1";
+
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.ts",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
-  reporter: process.env.CI ? "github" : "list",
+  reporter: isVisualGate
+    ? [
+        ["list"],
+        ["junit", { outputFile: "test-results/visual-junit.xml" }],
+        ["json", { outputFile: "test-results/visual-results.json" }],
+        ["html", { outputFolder: "playwright-report", open: "never" }],
+      ]
+    : process.env.CI
+      ? "github"
+      : "list",
 
   // Global test timeout — MUST exceed the longest assertion timeout used
   // in any test.  Live E2E tests need generous budgets for Cloud Run cold
@@ -55,6 +67,21 @@ export default defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "visual-desktop",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+      testMatch: "**/live-visual.spec.ts",
+    },
+    {
+      name: "visual-tablet",
+      use: { ...devices["iPad Pro 11"], viewport: { width: 768, height: 1024 } },
+      testMatch: "**/live-visual.spec.ts",
+    },
+    {
+      name: "visual-mobile",
+      use: { ...devices["Pixel 5"], viewport: { width: 390, height: 844 } },
+      testMatch: "**/live-visual.spec.ts",
     },
   ],
 });

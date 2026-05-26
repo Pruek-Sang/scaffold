@@ -1432,7 +1432,72 @@ jobs:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
 
   # ===========================================================================
-  # Post-deploy 5: LIVE GATE — final acceptance gate
+  # Post-deploy 5: Visual Live Gate (WARN-ONLY — not blocking)
+  #
+  # Captures screenshots at 3 viewports (desktop, tablet, mobile) on deployed
+  # frontend and verifies no console errors, no horizontal overflow, and
+  # non-blank canvas. Writes visual-verdict.json for review.
+  #
+  # continue-on-error: true — this job is warn-only and NOT in
+  # post-deploy-live-gate.needs yet. It provides visual regression evidence
+  # without blocking the acceptance gate.
+  # ===========================================================================
+
+  post-deploy-live-visual:
+    needs: [deploy]
+    if: always() && needs.deploy.result == 'success'
+    runs-on: [self-hosted, Linux, X64, stable-ci]
+    timeout-minutes: 15
+    continue-on-error: true   # WARN-ONLY — not blocking yet
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install frontend dependencies
+        run: cd src/frontend && npm ci
+
+      - name: Install Playwright browsers
+        run: cd src/frontend && npx playwright install --with-deps chromium
+
+      - name: Wait for deployment readiness
+        run: sleep 30
+
+      - name: Run visual live gate
+        env:
+          SCAFFOLD_LIVE_E2E: "1"
+          SCAFFOLD_VISUAL_LIVE_GATE: "1"
+          PLAYWRIGHT_BASE_URL: ${{ needs.deploy.outputs.frontend_url }}
+          LIVE_FRONTEND_URL: ${{ needs.deploy.outputs.frontend_url }}
+          LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
+        run: |
+          cd src/frontend
+          npx playwright test e2e/live-visual.spec.ts \
+            --project=visual-desktop \
+            --project=visual-tablet \
+            --project=visual-mobile \
+            --workers=1
+
+      - name: Run JUnit no-skip guard
+        if: always()
+        run: node scratch/governance/assert_playwright_junit_no_skips.js src/frontend/test-results/visual-junit.xml
+
+      - name: Upload visual gate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-gate-evidence-${{ github.run_id }}
+          path: |
+            src/frontend/playwright-report/
+            src/frontend/test-results/
+            src/frontend/e2e/evidence/
+
+  # ===========================================================================
+  # Post-deploy 6: LIVE GATE — final acceptance gate
   #
   # This job is the CD acceptance gate. It only passes when ALL four
   # post-deploy jobs pass. CD is not "done" until this job is green.
