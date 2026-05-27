@@ -3,6 +3,9 @@
 # =============================================================================
 # Runs independent of the long Docker/deploy path, so operators can quickly see
 # whether the currently deployed SCAFFOLD services are healthy.
+#
+# Runner: [self-hosted, Linux, X64, stable-ci] — matches CD post-deploy smoke
+# to avoid GitHub-hosted billing/spending-limit allocation failures.
 # =============================================================================
 
 name: Live Smoke Fast
@@ -37,13 +40,28 @@ permissions:
 jobs:
   live-smoke-fast:
     name: Live smoke against Cloud Run
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 8
     env:
-      API_URL: ${{ inputs.api_url || vars.SCAFFOLD_GATEWAY_URL || 'https://scaffold-gateway-rc5mtgajza-as.a.run.app' }}
-      FRONTEND_URL: ${{ inputs.frontend_url || vars.SCAFFOLD_WEB_PORTAL_URL || 'https://scaffold-web-portal-rc5mtgajza-as.a.run.app' }}
-      RAG_URL: ${{ inputs.rag_url || vars.SCAFFOLD_RAG_URL || 'https://scaffold-rag-rc5mtgajza-as.a.run.app' }}
+      LIVE_API_URL: ${{ inputs.api_url || vars.SCAFFOLD_GATEWAY_URL || 'https://scaffold-gateway-rc5mtgajza-as.a.run.app' }}
+      LIVE_FRONTEND_URL: ${{ inputs.frontend_url || vars.SCAFFOLD_WEB_PORTAL_URL || 'https://scaffold-web-portal-rc5mtgajza-as.a.run.app' }}
+      LIVE_RAG_URL: ${{ inputs.rag_url || vars.SCAFFOLD_RAG_URL || 'https://scaffold-rag-rc5mtgajza-as.a.run.app' }}
     steps:
+      - name: Diagnose runner and resolved URLs
+        shell: bash
+        run: |
+          echo "::group::Live Smoke Fast Diagnostics"
+          echo "runner_name=${RUNNER_NAME:-$(hostname 2>/dev/null || echo 'unknown')}"
+          echo "runner_os=${RUNNER_OS:-$(uname -s 2>/dev/null || echo 'unknown')}"
+          echo "event_name=${{ github.event_name }}"
+          echo "trigger_workflow=${{ github.event.workflow_run.name || 'workflow_dispatch' }}"
+          echo "trigger_conclusion=${{ github.event.workflow_run.conclusion || 'N/A' }}"
+          echo "LIVE_API_URL=${LIVE_API_URL}"
+          echo "LIVE_FRONTEND_URL=${LIVE_FRONTEND_URL}"
+          echo "LIVE_RAG_URL=${LIVE_RAG_URL}"
+          echo "pwsh_version=$(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()' 2>/dev/null || echo 'missing')"
+          echo "::endgroup::"
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -51,6 +69,6 @@ jobs:
         shell: pwsh
         run: |
           ./scratch/live_smoke_fast.ps1 `
-            -ApiUrl "${env:API_URL}" `
-            -FrontendUrl "${env:FRONTEND_URL}" `
-            -RagUrl "${env:RAG_URL}"
+            -ApiUrl "${env:LIVE_API_URL}" `
+            -FrontendUrl "${env:LIVE_FRONTEND_URL}" `
+            -RagUrl "${env:LIVE_RAG_URL}"

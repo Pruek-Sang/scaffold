@@ -118,6 +118,66 @@ ARTIFACT_DIR = os.path.join(EVIDENCE_DIR, "artifacts")
 NETWORK_DIR = os.path.join(EVIDENCE_DIR, "network")
 
 
+_ACCEPTED_NEEDS_EVIDENCE_METADATA: dict[str, dict[str, str]] = {
+    "mapping.floor_count": {
+        "owner": "AI-team",
+        "accepted_at": "2026-05-27",
+        "expires_at": "2026-06-10",
+        "rationale": "LLM extraction gap — brief parsing does not extract floor_count reliably from all brief formats.",
+        "unblock": "Improve brief extraction prompt for floor_count.",
+    },
+    "A6": {
+        "owner": "backend-team",
+        "accepted_at": "2026-05-27",
+        "expires_at": "2026-06-10",
+        "rationale": "No wall/section source data in DB yet.",
+        "unblock": "Populate wall layers/thickness in spec mapping.",
+    },
+    "A7": {
+        "owner": "backend-team",
+        "accepted_at": "2026-05-27",
+        "expires_at": "2026-06-10",
+        "rationale": "No roof source data in DB yet.",
+        "unblock": "Populate roof type/slope/material in spec mapping.",
+    },
+    "X3": {
+        "owner": "backend-team",
+        "accepted_at": "2026-05-27",
+        "expires_at": "2026-06-10",
+        "rationale": "No site boundary source data in DB yet.",
+        "unblock": "Populate lot boundary/setback data in spec mapping.",
+    },
+    "owner.zip": {
+        "owner": "backend-team",
+        "accepted_at": "2026-05-27",
+        "expires_at": "2026-06-10",
+        "rationale": "ZIP package missing manifest.json.",
+        "unblock": "Implement manifest.json generation in ZIP builder.",
+    },
+    "owner.zip/cover.pdf": {
+        "owner": "backend-team",
+        "accepted_at": "2026-05-27",
+        "expires_at": "2026-06-10",
+        "rationale": "cover.pdf not yet generated.",
+        "unblock": "Implement cover.pdf generation in ZIP builder.",
+    },
+    "engineer.zip": {
+        "owner": "backend-team",
+        "accepted_at": "2026-05-27",
+        "expires_at": "2026-06-10",
+        "rationale": "Seed account lacks engineer role.",
+        "unblock": "Create engineer seed account or support audience-based role assignment.",
+    },
+    "contractor.zip": {
+        "owner": "backend-team",
+        "accepted_at": "2026-05-27",
+        "expires_at": "2026-06-10",
+        "rationale": "Contractor package locked pending discipline sign-off.",
+        "unblock": "Implement contractor audience filter and seed contractor account.",
+    },
+}
+
+
 def _ACCEPTED_NEEDS_EVIDENCE_SCOPE() -> set[str]:
     """Return the set of doc_codes that are ALLOWED to be NEEDS_EVIDENCE
     without blocking the CD gate.
@@ -126,29 +186,10 @@ def _ACCEPTED_NEEDS_EVIDENCE_SCOPE() -> set[str]:
     listed, NEEDS_EVIDENCE will cause the finalizer to raise AssertionError
     and fail the CD post-deploy gate.
 
-    Current accepted NEEDS_EVIDENCE codes (as of 2026-05-25):
-    - mapping.floor_count: LLM extraction gap — brief parsing does not
-      extract floor_count reliably from all brief formats.
-    - A6: No wall/section source data in DB yet.
-    - A7: No roof source data in DB yet.
-    - X3: No site boundary source data in DB yet.
-    - owner.zip: ZIP package missing manifest.json.
-    - owner.zip/cover.pdf: cover.pdf not yet generated.
-    - engineer.zip: Seed account lacks engineer role.
-    - contractor.zip: Contractor package locked pending discipline sign-off.
+    Metadata is maintained in _ACCEPTED_NEEDS_EVIDENCE_METADATA; each entry
+    requires owner, accepted_at, expires_at, rationale, and unblock fields.
     """
-    return {
-        "mapping.floor_count",
-        "A6",
-        "A7",
-        "X3",
-        "X2",
-        "C4",
-        "owner.zip",
-        "owner.zip/cover.pdf",
-        "engineer.zip",
-        "contractor.zip",
-    }
+    return set(_ACCEPTED_NEEDS_EVIDENCE_METADATA.keys())
 
 # ── Coverage tracking globals ────────────────────────────────────
 _coverage_rows: list[dict] = []
@@ -453,8 +494,40 @@ def _write_evidence_summary() -> None:
     else:
         verdict = "PASS"
 
+    # Validate accepted NEEDS_EVIDENCE metadata: every accepted code must have
+    # metadata with required fields, and expires_at must not be past UTC date.
+    accepted_scope = sorted(_ACCEPTED_NEEDS_EVIDENCE_SCOPE())
+    metadata_report: dict[str, dict] = {}
+    invalid_accepted: list[str] = []
+    now_utc = datetime.now(timezone.utc).date()
+    for code in accepted_scope:
+        meta = _ACCEPTED_NEEDS_EVIDENCE_METADATA.get(code)
+        if not meta:
+            invalid_accepted.append(f"{code}: missing metadata entry")
+            continue
+        required_fields = {"owner", "accepted_at", "expires_at", "rationale", "unblock"}
+        missing_fields = required_fields - set(meta.keys())
+        if missing_fields:
+            invalid_accepted.append(f"{code}: missing fields {missing_fields}")
+            continue
+        empty_fields = [field for field in required_fields if not meta.get(field, "").strip()]
+        if empty_fields:
+            invalid_accepted.append(f"{code}: empty fields {empty_fields}")
+            continue
+        try:
+            datetime.strptime(meta["accepted_at"], "%Y-%m-%d").date()
+        except ValueError:
+            invalid_accepted.append(f"{code}: invalid accepted_at format '{meta['accepted_at']}'")
+            continue
+        try:
+            expires = datetime.strptime(meta["expires_at"], "%Y-%m-%d").date()
+            if expires < now_utc:
+                invalid_accepted.append(f"{code}: expired on {meta['expires_at']} (UTC now {now_utc})")
+        except ValueError:
+            invalid_accepted.append(f"{code}: invalid expires_at format '{meta['expires_at']}'")
+        metadata_report[code] = meta
+
     with open(os.path.join(EVIDENCE_DIR, "verdict.json"), "w", encoding="utf-8") as f:
-        accepted_scope = sorted(_ACCEPTED_NEEDS_EVIDENCE_SCOPE())
         json.dump({
             "verdict": verdict,
             "total_coverage_rows": len(_coverage_rows),
@@ -464,6 +537,8 @@ def _write_evidence_summary() -> None:
             "needs_evidence_doc_codes": [r["doc_code"] for r in needs],
             "fail_doc_codes": [r["doc_code"] for r in fails],
             "accepted_needs_evidence_scope": accepted_scope,
+            "accepted_needs_evidence_metadata": metadata_report,
+            "invalid_accepted_needs_evidence": invalid_accepted,
             "unaccepted_needs_evidence": sorted(
                 r["doc_code"] for r in needs if r["doc_code"] not in _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
             ),
@@ -787,10 +862,42 @@ def shared_pipeline(
     # Enforce CD failure on verdict FAIL or unaccepted NEEDS_EVIDENCE.
     # NEEDS_EVIDENCE is an honest classification but must NOT silently pass the
     # CD gate unless explicitly accepted in ACCEPTED_NEEDS_EVIDENCE_SCOPE.
+    # Every accepted item must have valid metadata with non-expired expiry.
     fails = [r for r in _coverage_rows if r["status"] == "FAIL"]
     needs = [r for r in _coverage_rows if r["status"] == "NEEDS_EVIDENCE"]
     accepted_codes = _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
     unaccepted_needs = [r for r in needs if r["doc_code"] not in accepted_codes]
+
+    # Validate accepted metadata: check all required fields and expiry
+    now_utc = datetime.now(timezone.utc).date()
+    invalid_metadata_codes: list[str] = []
+    for code in accepted_codes:
+        meta = _ACCEPTED_NEEDS_EVIDENCE_METADATA.get(code)
+        if not meta:
+            invalid_metadata_codes.append(f"{code}: missing metadata entry")
+            continue
+        required_fields = {"owner", "accepted_at", "expires_at", "rationale", "unblock"}
+        missing_fields = required_fields - set(meta.keys())
+        if missing_fields:
+            invalid_metadata_codes.append(f"{code}: missing fields {missing_fields}")
+            continue
+        empty_fields = [field for field in required_fields if not meta.get(field, "").strip()]
+        if empty_fields:
+            invalid_metadata_codes.append(f"{code}: empty fields {empty_fields}")
+            continue
+        try:
+            datetime.strptime(meta["accepted_at"], "%Y-%m-%d").date()
+        except ValueError:
+            invalid_metadata_codes.append(f"{code}: invalid accepted_at format '{meta['accepted_at']}'")
+            continue
+        try:
+            expires = datetime.strptime(meta["expires_at"], "%Y-%m-%d").date()
+            if expires < now_utc:
+                invalid_metadata_codes.append(
+                    f"{code}: expired on {meta['expires_at']} (UTC now {now_utc})"
+                )
+        except ValueError:
+            invalid_metadata_codes.append(f"{code}: invalid expires_at format '{meta['expires_at']}'")
 
     if fails:
         raise AssertionError(
@@ -804,6 +911,12 @@ def shared_pipeline(
             f"NEEDS_EVIDENCE row(s): {codes}. "
             f"Either fix the product to provide source data, or add these codes "
             f"to ACCEPTED_NEEDS_EVIDENCE_SCOPE with explicit rationale."
+        )
+    if invalid_metadata_codes:
+        raise AssertionError(
+            f"Post-deploy validation blocked: {len(invalid_metadata_codes)} accepted "
+            f"NEEDS_EVIDENCE item(s) have invalid/expired metadata:\n"
+            + "\n".join(invalid_metadata_codes)
         )
         
     try:

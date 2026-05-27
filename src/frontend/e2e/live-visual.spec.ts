@@ -37,6 +37,81 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
 }
 
+// ── Track 401 responses from known unauthenticated auth-probe endpoints ────
+// Only suppress console errors tied to explicit 401 responses on these known
+// probe endpoints. Generic 401 messages from other sources are NOT suppressed.
+const AUTH_PROBE_401_PATHS = ["/api/v1/me", "/api/v1/auth/refresh"];
+
+/**
+ * Extract the exact API path from a console error message.
+ * Tries URL parsing first (for absolute URLs), then falls back to
+ * boundary-safe path extraction for relative-path references.
+ * Returns null if no known auth-probe path can be extracted.
+ */
+function extractReferencedAuthPath(msgText: string): string | null {
+  // Try absolute URL parsing first — if the message contains a full URL,
+  // extract the pathname and check for exact match.
+  const urlMatch = msgText.match(/https?:\/\/[^\s"')}\]]+/);
+  if (urlMatch) {
+    try {
+      const pathname = new URL(urlMatch[0]).pathname;
+      if (AUTH_PROBE_401_PATHS.some((p) => pathname === p)) {
+        return pathname;
+      }
+    } catch {
+      // ignore malformed URLs
+    }
+  }
+
+  // Fall back to boundary-safe regex matching for relative-path references.
+  // The regex ensures the path is either at a word boundary or preceded
+  // by a slash/quote/space, and followed by a boundary (end-of-string,
+  // space, quote, paren, or JSON delimiters). This prevents
+  //   /api/v1/me-extra   or   /api/v1/me/settings
+  // from matching /api/v1/me.
+  for (const probePath of AUTH_PROBE_401_PATHS) {
+    const escaped = probePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const boundaryRe = new RegExp(`(?:^|[\\s"'/(])${escaped}(?=$|[\\s"'),}\\]])`);
+    if (boundaryRe.test(msgText)) {
+      return probePath;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Expected 401 console-error patterns for auth-probe endpoints.
+ * The SPA fires these before the auth token is set (initial load).
+ *
+ * Only suppresses when:
+ *   1. A 401 was observed on a known auth-probe endpoint.
+ *   2. The console message contains an exact reference to that probe path
+ *      (via URL parsing or boundary-safe regex).
+ *
+ * Generic 401 messages and 401s referencing unrelated paths are NOT suppressed.
+ */
+function isAuthProbe401Error(msgText: string, observed401Paths: Set<string>): boolean {
+  if (observed401Paths.size === 0) {
+    return false; // No auth-probe 401 was observed, never suppress
+  }
+  // Match "status of 401" or "401 ()" patterns
+  const is401Pattern = msgText.includes("status of 401") || msgText.includes("401 ()");
+  if (!is401Pattern) {
+    return false;
+  }
+  // Extract the exact referenced auth-probe path with boundary safety.
+  // This ensures:
+  //   - /api/v1/me-extra   does NOT match /api/v1/me
+  //   - /api/v1/me/settings does NOT match /api/v1/me
+  //   - /api/v1/auth/refresh-extra does NOT match /api/v1/auth/refresh
+  const referencedPath = extractReferencedAuthPath(msgText);
+  if (referencedPath !== null && observed401Paths.has(referencedPath)) {
+    return true;
+  }
+  return false;
+}
+
 // ── Helper: capture console errors for a page ──────────────────────────────
 function captureConsoleErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -51,12 +126,28 @@ function captureConsoleErrors(page: Page): string[] {
   return errors;
 }
 
-function filterNonCriticalConsoleErrors(errors: string[]): string[] {
+/**
+ * Observe 401 responses on known auth-probe endpoints during an active page session.
+ * Call before navigation, then check after navigation to determine which probes fired.
+ */
+async function observeAuthProbe401s(page: Page): Promise<Set<string>> {
+  const observed: Set<string> = new Set();
+  page.on("response", (response) => {
+    if (response.status() === 401) {
+      const pathname = new URL(response.url()).pathname;
+      if (AUTH_PROBE_401_PATHS.some((p) => pathname === p)) {
+        observed.add(pathname);
+      }
+    }
+  });
+  return observed;
+}
+
+function filterNonCriticalConsoleErrors(errors: string[], observed401Paths: Set<string> = new Set()): string[] {
   return errors.filter((e) =>
     !e.includes("Download the React DevTools") &&
     !e.includes("favicon.ico") &&
-    !e.includes("status of 401") &&
-    !e.includes("401 ()")
+    !isAuthProbe401Error(e, observed401Paths)
   );
 }
 
@@ -92,15 +183,23 @@ function writeVerdict(
   console.log(`[visual-gate] Verdict written to ${VERDICT_FILE}`);
 }
 
-// ── Helper: check canvas state — three-state logic ─────────────────────────
-// State 1: NEW project (no design run) → empty state placeholder must exist → PASS
+// ── Helper: check canvas state — strict four-state logic ───────────────────
+// State 1: NEW project (no design run) → empty state DOM MUST be visible → PASS
 // State 2: Has design run → canvas must have non-blank rendered content → PASS
-// State 3: Has design run → canvas is blank → HARD FAIL
-async function assertCanvasState(page: Page): Promise<{ state: "empty_ok" | "rendered"; description: string }> {
-  // Check if empty-state placeholder is visible (new project, no design run yet)
-  const emptyPlaceholder = await page.getByTestId("canvas-empty-state").isVisible().catch(() => false);
-  if (emptyPlaceholder) {
-    return { state: "empty_ok", description: "New project — empty state placeholder shown (expected)" };
+// State 3: Has design run → canvas is blank → HARD FAIL (not soft)
+// State 4: No empty state AND no rendered content → HARD FAIL (not assumed new project)
+async function assertCanvasState(page: Page): Promise<{ state: "empty_state" | "rendered"; description: string }> {
+  // Check for production empty-state using any of the valid selectors:
+  //   1. page.getByTestId("canvas-empty-state")   — test id
+  //   2. .canvas-empty-state[aria-label]           — aria-label on empty-state element
+  //   3. section.canvas-empty-state                — semantic section element
+  // Two content variants: (1) "No project is selected" (2) "Canvas is waiting for a generated model"
+  const emptyStateVisible =
+    await page.getByTestId("canvas-empty-state").first().isVisible().catch(() => false) ||
+    await page.locator(".canvas-empty-state[aria-label]").first().isVisible().catch(() => false) ||
+    await page.locator("section.canvas-empty-state").first().isVisible().catch(() => false);
+  if (emptyStateVisible) {
+    return { state: "empty_state", description: "New project — empty state placeholder visible (expected)" };
   }
 
   // Check for canvas workbench (design run exists and is loaded)
@@ -124,14 +223,15 @@ async function assertCanvasState(page: Page): Promise<{ state: "empty_ok" | "ren
       }
       return false;
     });
-    if (!canvasHasContent) {
-      // Workbench shell is visible but canvas pixels are all white = visual defect
-      expect.soft(canvasHasContent, "Canvas workbench is visible but canvas is all-blank — visual defect").toBe(true);
-    }
+    // HARD FAIL on blank canvas (not soft)
+    expect(
+      canvasHasContent,
+      "Canvas workbench is visible but canvas is all-blank — visual defect. Phase 23.7 visual contract: blank canvas is blocking.",
+    ).toBe(true);
     return { state: "rendered", description: "Canvas has design run with rendered content" };
   }
 
-  // No empty placeholder AND no workbench — check if any canvas element has content
+  // No empty state AND no workbench — check if any canvas element has content
   const anyCanvasNonBlank = await page.evaluate(() => {
     const canvases = document.querySelectorAll("canvas");
     for (const c of canvases) {
@@ -153,9 +253,15 @@ async function assertCanvasState(page: Page): Promise<{ state: "empty_ok" | "ren
     return { state: "rendered", description: "Canvas element has rendered content" };
   }
 
-  // Neither empty placeholder nor rendered content — new project without placeholder test-id
-  // Accept as empty_ok so new projects don't false-fail
-  return { state: "empty_ok", description: "No canvas content and no placeholder detected — assumed new project" };
+  // HARD FAIL: no empty state DOM and no rendered content.
+  // Previously this returned empty_ok (assumed new project), which was a false-green.
+  // Phase 23.7: missing empty state is a defect, not a pass.
+  const domSnapshot = await page.evaluate(() => document.body.innerHTML.substring(0, 2000));
+  throw new Error(
+    "Canvas state assertion failed: no empty-state placeholder found AND no rendered canvas content detected. " +
+    "This could mean the canvas page failed to load or the empty-state DOM is missing. " +
+    "Requires human inspection. DOM snapshot:\n" + domSnapshot,
+  );
 }
 
 // ── Test suite ─────────────────────────────────────────────────────────────
@@ -179,6 +285,7 @@ test.describe("SCAFFOLD visual live gate", () => {
   // ── Login page ───────────────────────────────────────────────────────────
   test("login page renders without visual defects", async ({ page }, testInfo) => {
     const errors = captureConsoleErrors(page);
+    const observed401Paths = await observeAuthProbe401s(page);
     const runId = `${testInfo.project.name}-${Date.now()}`;
 
     await page.goto(liveFrontendUrl, { waitUntil: "domcontentloaded" });
@@ -188,7 +295,7 @@ test.describe("SCAFFOLD visual live gate", () => {
     const screenshotPath = `screenshots/login-${testInfo.project.name}.png`;
     await page.screenshot({ path: path.join(VERDICT_DIR, screenshotPath), fullPage: true });
 
-    const criticalErrors = filterNonCriticalConsoleErrors(errors);
+    const criticalErrors = filterNonCriticalConsoleErrors(errors, observed401Paths);
     expect(
       criticalErrors,
       `Login page must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
@@ -212,6 +319,7 @@ test.describe("SCAFFOLD visual live gate", () => {
   test("brief, canvas, and documents pages render without visual defects", async ({ page }, testInfo) => {
     test.setTimeout(360_000); // 6 min
     const errors = captureConsoleErrors(page);
+    const observed401Paths = await observeAuthProbe401s(page);
     const results: VisualTestResult[] = [];
     const runId = `${testInfo.project.name}-${Date.now()}`;
     const projectCode = `VISUAL-${Date.now()}`;
@@ -275,9 +383,11 @@ test.describe("SCAFFOLD visual live gate", () => {
     await page.waitForTimeout(5_000);
     await assertNoHorizontalOverflow(page);
 
-    // Three-state canvas check:
-    // - New project (no design run) → empty state is OK
+    // Four-state canvas check:
+    // - New project (no design run) → empty state DOM must be visible
     // - Has design run → canvas must have rendered content (not blank)
+    // - Workbench visible, canvas blank → HARD FAIL
+    // - No empty state, no rendered content → HARD FAIL
     const canvasState = await assertCanvasState(page);
     // eslint-disable-next-line no-console
     console.log(`[visual-gate] Canvas state: ${canvasState.state} — ${canvasState.description}`);
@@ -312,7 +422,7 @@ test.describe("SCAFFOLD visual live gate", () => {
     });
 
     // ── Final: assert no console errors and write verdict ──────────────
-    const criticalErrors = filterNonCriticalConsoleErrors(errors);
+    const criticalErrors = filterNonCriticalConsoleErrors(errors, observed401Paths);
     expect(
       criticalErrors,
       `All pages must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,

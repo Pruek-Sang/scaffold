@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "task_id": "phase-23-7-live-gate-tightening",
+  "source_agent": "cipher-plus-deepseek-coder",
+  "stage": "review_gate_passed",
+  "timestamp_utc": "2026-05-27T00:00:00Z",
+  "status": "pass",
+  "blockers": [],
+  "warnings": [
+    "Remote Live Smoke Fast workflow_dispatch verification is pending commit/push; local real smoke passed with JSON_RESULT.",
+    "GLM reviewer tool returned ProviderModelNotFoundError; ChatGPT reviewer returned PASS after revisions."
+  ],
+  "evidence": [
+    {
+      "type": "codex_rca",
+      "content": "ROOT_CAUSE_CONFIRMED for live acceptance tightening and Live Smoke Fast #76 runner allocation/billing failure."
+    },
+    {
+      "type": "tests",
+      "content": "py -3 -m pytest scratch/test_accepted_needs_evidence_contract.py -q: 9 passed."
+    },
+    {
+      "type": "typecheck",
+      "content": "npx tsc --noEmit --pretty false in src/frontend: exit 0."
+    },
+    {
+      "type": "live_smoke",
+      "content": "scratch/live_smoke_fast.ps1 against real Cloud Run URLs: 8/8 checks passed and JSON_RESULT emitted."
+    },
+    {
+      "type": "review",
+      "content": "ChatGPT reviewer final verdict PASS; no critical or warning defects."
+    }
+  ],
+  "files": [
+    "src/frontend/e2e/live-visual.spec.ts",
+    "src/frontend/e2e/live-integration.spec.ts",
+    "scratch/test_live_file_open_artifacts.py",
+    "scratch/test_accepted_needs_evidence_contract.py",
+    ".github/workflows/live-smoke-fast.yml",
+    ".github/workflows/ci-cd.yml"
+  ],
+  "next_actions": [
+    "Commit and push the workflow changes.",
+    "Run gh workflow run live-smoke-fast.yml --ref main after push.",
+    "Collect remote run logs showing real steps and JSON_RESULT before claiming Live Smoke Fast remote green."
+  ]
+}

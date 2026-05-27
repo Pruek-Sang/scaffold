@@ -456,6 +456,71 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
   }
 }
 
+// ── Track 401 responses from known unauthenticated auth-probe endpoints ────
+const INTEGRATION_AUTH_PROBE_401_PATHS = ["/api/v1/me", "/api/v1/auth/refresh"];
+
+/**
+ * Extract the exact API path from a console error message.
+ * Tries URL parsing first (for absolute URLs), then falls back to
+ * boundary-safe path extraction for relative-path references.
+ * Returns null if no known auth-probe path can be extracted.
+ */
+function extractIntegrationReferencedAuthPath(msgText: string): string | null {
+  // Try absolute URL parsing first
+  const urlMatch = msgText.match(/https?:\/\/[^\s"')}\]]+/);
+  if (urlMatch) {
+    try {
+      const pathname = new URL(urlMatch[0]).pathname;
+      if (INTEGRATION_AUTH_PROBE_401_PATHS.some((p) => pathname === p)) {
+        return pathname;
+      }
+    } catch {
+      // ignore malformed URLs
+    }
+  }
+
+  // Fall back to boundary-safe regex matching for relative-path references.
+  for (const probePath of INTEGRATION_AUTH_PROBE_401_PATHS) {
+    const escaped = probePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const boundaryRe = new RegExp(`(?:^|[\\s"'/(])${escaped}(?=$|[\\s"'),}\\]])`);
+    if (boundaryRe.test(msgText)) {
+      return probePath;
+    }
+  }
+
+  return null;
+}
+
+function isIntegrationAuthProbe401Error(msgText: string, observed401Paths: Set<string>): boolean {
+  if (observed401Paths.size === 0) {
+    return false;
+  }
+  const is401Pattern = msgText.includes("status of 401") || msgText.includes("401 ()");
+  if (!is401Pattern) {
+    return false;
+  }
+  // Extract the exact referenced auth-probe path with boundary safety.
+  // This prevents /api/v1/me-extra from matching /api/v1/me.
+  const referencedPath = extractIntegrationReferencedAuthPath(msgText);
+  if (referencedPath !== null && observed401Paths.has(referencedPath)) {
+    return true;
+  }
+  return false;
+}
+
+async function observeIntegrationAuthProbe401s(page: Page): Promise<Set<string>> {
+  const observed: Set<string> = new Set();
+  page.on("response", (response) => {
+    if (response.status() === 401) {
+      const pathname = new URL(response.url()).pathname;
+      if (INTEGRATION_AUTH_PROBE_401_PATHS.some((p) => pathname === p)) {
+        observed.add(pathname);
+      }
+    }
+  });
+  return observed;
+}
+
 function unwrapMappingValue(value: unknown): unknown {
   if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
@@ -563,6 +628,8 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     page.on("pageerror", (error) => {
       consoleErrors.push(`[pageerror] ${error.message}\n${error.stack ?? ""}`);
     });
+
+    const observed401Paths = await observeIntegrationAuthProbe401s(page);
 
     const rootResponse = await page.goto("/", { waitUntil: "domcontentloaded" });
     expect(rootResponse?.ok(), "deployed frontend root must return 2xx").toBe(true);
@@ -964,18 +1031,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(false);
 
     // ── Console error gate: fail if any console errors or pageerror accumulated ──
-    // Filter out known non-critical errors:
-    //   - 401 errors: SPA initial load before auth token is set (expected)
-    //   - React devtools: dev-only warning
-    //   - CORS: preflight noise
-    //   - favicon.ico: browser default request
+    // Narrow 401 filtering: only suppress when a 401 was actually observed on
+    // known auth-probe endpoints (/api/v1/me, /api/v1/auth/refresh). Generic 401
+    // messages from other sources are NOT suppressed.
     const criticalErrors = consoleErrors.filter((e) =>
       !e.includes("[warning]") &&
       !e.includes("Download the React DevTools") &&
       !e.includes("CORS") &&
       !e.includes("favicon.ico") &&
-      !e.includes("status of 401") &&
-      !e.includes("401 ()")
+      !isIntegrationAuthProbe401Error(e, observed401Paths)
     );
     expect(
       criticalErrors,

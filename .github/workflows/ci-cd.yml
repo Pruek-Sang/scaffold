@@ -1603,8 +1603,11 @@ jobs:
             echo "Found verdict.json: $VERDICT_FILE"
             VERDICT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('verdict','UNKNOWN'))")
             FAIL_COUNT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('fail_count',0))")
+            NEEDS_COUNT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('needs_evidence_count',0))")
             UNACCEPTED=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(','.join(d.get('unaccepted_needs_evidence',[])))")
-            echo "Verdict: $VERDICT (fail=$FAIL_COUNT, unaccepted_needs=$UNACCEPTED)"
+            MISSING_ACCEPTED_METADATA=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); needs=d.get('needs_evidence_doc_codes',[]); accepted=set(d.get('accepted_needs_evidence_scope',[])); meta=d.get('accepted_needs_evidence_metadata',{}); print(','.join(c for c in needs if c in accepted and c not in meta))")
+            INVALID_ACCEPTED=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(';'.join(d.get('invalid_accepted_needs_evidence',[])))")
+            echo "Verdict: $VERDICT (fail=$FAIL_COUNT, needs=$NEEDS_COUNT, unaccepted_needs=$UNACCEPTED, missing_accepted_metadata=$MISSING_ACCEPTED_METADATA, invalid_accepted=$INVALID_ACCEPTED)"
             if [ "$VERDICT" = "FAIL" ]; then
               echo "::error::verdict.json is FAIL -- $FAIL_COUNT failure(s). Post-deploy gate blocked."
               exit 1
@@ -1614,7 +1617,17 @@ jobs:
               echo "Fix the product to provide source data, or add codes to _ACCEPTED_NEEDS_EVIDENCE_SCOPE."
               exit 1
             fi
-            echo "Verdict check passed (all NEEDS_EVIDENCE items are in accepted scope or verdict is PASS)."
+            if [ -n "$MISSING_ACCEPTED_METADATA" ]; then
+              echo "::error::verdict.json has accepted NEEDS_EVIDENCE items missing metadata: $MISSING_ACCEPTED_METADATA"
+              echo "accepted_needs_evidence_metadata is required whenever accepted NEEDS_EVIDENCE is present."
+              exit 1
+            fi
+            if [ -n "$INVALID_ACCEPTED" ]; then
+              echo "::error::verdict.json has accepted NEEDS_EVIDENCE items with invalid/expired metadata: $INVALID_ACCEPTED"
+              echo "Each accepted exception must include owner, accepted_at, expires_at, rationale, and unblock metadata."
+              exit 1
+            fi
+            echo "Verdict check passed (all NEEDS_EVIDENCE items are accepted with valid metadata, or verdict is PASS)."
 
           echo "==========================================="
           echo "LIVE ACCEPTANCE GATE — ALL CHECKS PASSED"
