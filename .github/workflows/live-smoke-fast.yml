@@ -59,16 +59,16 @@ jobs:
           echo "LIVE_API_URL=${LIVE_API_URL}"
           echo "LIVE_FRONTEND_URL=${LIVE_FRONTEND_URL}"
           echo "LIVE_RAG_URL=${LIVE_RAG_URL}"
-          echo "pwsh_version=$(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()' 2>/dev/null || echo 'missing')"
+          echo "python3_version=$(python3 --version 2>/dev/null || python --version 2>/dev/null || echo 'missing')"
           echo "::endgroup::"
 
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Run fast live smoke
-        shell: pwsh
+        shell: bash
         run: |
-          ./scratch/live_smoke_fast.ps1 `
-            -ApiUrl "${env:LIVE_API_URL}" `
-            -FrontendUrl "${env:LIVE_FRONTEND_URL}" `
-            -RagUrl "${env:LIVE_RAG_URL}"
+          python3 scratch/live_smoke_fast.py \
+            --api-url "$LIVE_API_URL" \
+            --frontend-url "$LIVE_FRONTEND_URL" \
+            --rag-url "$LIVE_RAG_URL"
