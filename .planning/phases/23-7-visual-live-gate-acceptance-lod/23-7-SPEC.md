@@ -1,10 +1,17 @@
 # SPEC — Phase 23.7: Visual Live Gate + Live Acceptance Fixes + LOD Compliance
 
 **Phase:** 23.7
-**Status:** SPEC (pending discuss-phase)
+**Status:** ✅ ACCEPTED (2026-05-27)
 **Author:** Cipher
 **Date:** 2026-05-26
 **Priority:** P0 — blocks Phase 24
+**Acceptance Evidence:**
+  - CI Required `26502495796`: success
+  - CD Deploy `26503039697`: success (17/17 jobs)
+  - Live Smoke Fast `26504313213`: success
+  - All post-deploy gates: catalog-guard ✅, live-file-open ✅, live-e2e ✅, smoke ✅, live-visual ✅, live-gate ✅
+  - Visual JUnit: 6 tests, 0 skipped, 0 failures
+  - Accepted NEEDS_EVIDENCE items recorded honestly (A6/A7/X3/source-data LOD 300)
 
 ---
 
@@ -28,6 +35,11 @@
 | R12 | `ProjectSpec.lod_level` and `spec_json.lod_level` synchronized | MUST |
 | R13 | Review packet per `REVIEW_PACKET_CONTRACT.md` | MUST |
 | R14 | GPT reviewer + Claude Opus advisor consulted before execute | MUST |
+| R15 | Visual Live Gate is blocking in Phase 23.7: no advisory mode, no `continue-on-error`, and final gate enforces `post-deploy-live-visual` | MUST |
+| R16 | Every LOD 200/300 claim maps `matrix -> source data -> code -> semantic/parser test -> live proof`; otherwise status is `NEEDS_DATA`, `NEEDS_IMPLEMENTATION`, or `LOD_200_ONLY` | MUST |
+| R17 | Existing post-deploy assertions are not weakened; any acceptance test edit must quote the governing contract line and prove the old assertion was wrong | MUST |
+| R18 | Phase 23.7 covers the full Phase A-E acceptance prompt: self-audit, RCA, Visual Live Gate, real live-failure fixes, LOD/Brief compatibility, reviewer discussion, and Phase 24 go/no-go | MUST |
+| R19 | GPT reviewer and Claude Opus advisor outputs are captured in a discussion packet before implementation; missing reviewer tooling is `BLOCKED_WITH_REASON`, not silent approval | MUST |
 
 ### Out of Scope
 
@@ -98,6 +110,11 @@ Phase 23.7 is accepted ONLY when ALL of these are true:
 | U8 | LOD matrix produced with honest statuses | SPEC deliverable |
 | U9 | No hardcoded Helvetica/Courier in generators | `rg` verification |
 | U10 | Review packet produced | REVIEW_PACKET.md |
+| U11 | `post-deploy-live-gate` depends on and fails for non-success `post-deploy-live-visual` | CD job log + workflow lines |
+| U12 | LOD matrix includes proof chain for each PASS claim: source data, implementation, semantic/parser test, live proof | LOD_AUDIT_MATRIX.md + evidence packet |
+| U13 | Existing post-deploy tests are not skipped, downgraded, or softened | `git diff` + reviewer trace |
+| U14 | Phase A-E scope mapping is present and every row has PASS/FAIL/NEEDS_EVIDENCE/NEEDS_IMPLEMENTATION/BLOCKED_WITH_REASON | `23-7-DISCUSSION_REVIEW_GATE.md` + review packet |
+| U15 | Phase 24 remains blocked until `post-deploy-smoke`, `post-deploy-catalog-guard`, `post-deploy-live-e2e`, `post-deploy-live-file-open`, and `post-deploy-live-visual` are all green from real evidence | CD run log + final gate evidence |
 
 ---
 
@@ -108,6 +125,11 @@ Phase 23.7 is accepted ONLY when ALL of these are true:
 - Fix production code/data path over tests
 - Any test assertion change must quote the contract line that allows it
 - Do not revert unrelated user changes
+- `SCAFFOLD_VISUAL_LIVE_GATE.md` is the authority for visual acceptance. If this phase plan conflicts with it, the visual gate contract wins.
+- Do not add `continue-on-error: true` to `post-deploy-live-visual`; a flaky visual gate is `FAIL` or `NEEDS_EVIDENCE`, not advisory PASS.
+- Do not claim LOD 300 from labels, hidden text, placeholder terms, or schematic drawings without real source data and parser/live evidence.
+- Do not compress Phase 23.7 into a visual-only task. The whole user acceptance prompt is in scope until each Phase A-E requirement is proven or explicitly marked with a blocking status.
+- GPT/Claude/GLM reviewer outputs must be stored or summarized with exact command/tool status before Cipher delegates implementation.
 
 ---
 
@@ -130,3 +152,4 @@ Phase 23.7 is accepted ONLY when ALL of these are true:
 6. Mojibake fix — owner summary PDF Thai text encoding
 7. LOD audit matrix
 8. Review packet
+9. `23-7-DISCUSSION_REVIEW_GATE.md` — reviewer discussion prompts, outputs, decision matrix, and unresolved blockers

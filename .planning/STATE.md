@@ -2,23 +2,25 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Post-Phase-18 production. Track A (Recovery) ✅ COMPLETE — CD 9/9 GREEN. Track B1 (Golden Gate) ✅ COMPLETE. Track C Phase 20 (C1 Secrets & IAM Inventory) ✅ VERIFIED via `gsd-verify-work 20`. Ready for `gsd:spec-phase 21`. |
-| **Date** | 2026-05-17 |
-| **Next Recommended Action** | Start Track C Phase 21 (C3 Service-to-Service Auth) via GSD workflow: `gsd:spec-phase 21` |
+| **Current Stage** | Phase 23.7 ACCEPTED ✅ — all post-deploy gates GREEN (CD 17/17). Phase 24 unblocked. |
+| **Date** | 2026-05-27 |
+| **Next Recommended Action** | Start Phase 24 (C5 Exporter Worker) via GSD workflow: `gsd:spec-phase 24` |
 | **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
-| **Phase 20 Execution Commit** | `70af4ed` — docs(phase-20): complete secrets IAM inventory |
+| **Phase 23.7 Acceptance** | commit `9fd4186`, CI `26502495796`, CD `26503039697` (17/17), Live Smoke Fast `26504313213` |
 
-## Current Snapshot — 2026-05-17 (all Phase 7-18 merged to main)
+## Current Snapshot — 2026-05-27 (all Phase 7-18 + Track C Phase 20-23.7 merged to main)
 
-### Repo Check — 2026-05-17
+### Repo Check — 2026-05-27
 
 | Check | Result |
 |-------|--------|
-| Current branch | `main` (`05005e9`) |
-| `origin/main` | `05005e9` — up to date |
-| Pending PR branches | none for Track A/B; PR #40 and PR #41 merged |
-| GitHub Variables | All set (GCP_PROJECT_ID, GCP_REGION, SCAFFOLD_GATEWAY_URL, SCAFFOLD_WEB_PORTAL_SERVICE, etc.) |
-| CI/CD status | Self-hosted runner operational, golden pre-deploy gate, CD run 25994723925 = 9/9 GREEN |
+| Current branch | `main` (`9fd4186`) |
+| `origin/main` | `9fd4186` — up to date |
+| Pending PR branches | none |
+| CI Required `9fd4186` | `26502495796` — success |
+| CD Deploy `9fd4186` | `26503039697` — success (17/17 jobs GREEN) |
+| Live Smoke Fast `9fd4186` | `26504313213` — success |
+| Post-deploy gates | catalog-guard ✅, live-file-open ✅, live-e2e ✅, smoke ✅, live-visual ✅, live-gate ✅ |
 
 ### Completed Phases (all merged to main)
 
@@ -70,7 +72,10 @@ Frontend vitest:        11/11 PASS
 Frontend build:         PASS (main=234KB, lazy Canvas=12KB, lazy BriefChat=25KB)
 Golden tests:           170/170 PASS (schema + validators + bridge, pre-deploy gate)
 Frontend smoke:         3/3 PASS
-CD deploy:              9/9 jobs GREEN (run 25994723925)
+CD deploy (9fd4186):    17/17 jobs GREEN (run 26503039697)
+Post-deploy gates:      6/6 GREEN (smoke, file-open, e2e, catalog-guard, live-visual, live-gate)
+Live Smoke Fast:        8/8 PASS (run 26504313213)
+RCA regression tests:   37/37 PASS (test_cd_post_deploy_rca_contract.py)
 ```
 
 ### Neon Live State
@@ -125,10 +130,13 @@ Track B — Confidence Gate (B1 COMPLETE, B2-B4 PENDING)
 
 Track C — Hardening (GSD PHASES 20-24; C6 EXCLUDED)
   Phase 20 / C1. Inventory secrets/IAM/env vars              ✅ VERIFIED
-  Phase 21 / C3. Service-to-service auth gateway↔RAG         📋 planned
+  Phase 21 / C3. Service-to-service auth gateway↔RAG         ⚡ in execution
   Phase 22 / C2. Secret Manager migration                    📋 planned
   Phase 23 / C4. Rollback/canary                             📋 planned
-  Phase 24 / C5. scaffold-exporter worker evaluation         📋 planned
+  Phase 23.5 / Production Test Hardening                     ✅ COMPLETE
+  Phase 23.6 / Generator/Product Acceptance Fixes            ✅ COMPLETE
+  Phase 23.7 / Visual Live Gate + Acceptance                 ✅ ACCEPTED (CD 17/17 GREEN)
+  Phase 24 / C5. Exporter Worker (Async)                     📋 READY (unblocked)
   C6. GCS+LB+CDN/custom domain evaluation                    ⛔ excluded by user
 ```
 
@@ -143,6 +151,9 @@ Track C — Hardening (GSD PHASES 20-24; C6 EXCLUDED)
 | **RAG embedding generation** | 0/53 chunks embedded | Run embedding pipeline |
 | **Branch protection** | Needs manual restore | GitHub settings |
 | **Track C Phase 20** | ✅ verified | Continue with `gsd:spec-phase 21` |
+| **Track C Phase 21** | ⚡ in execution | Service-to-service auth |
+| **Track C Phase 23.7** | ✅ ACCEPTED | All post-deploy GREEN, CD 17/17 |
+| **Track C Phase 24** | 📋 READY | Unblocked by Phase 23.7 |
 
 ### Known Issues & Tech Debt
 

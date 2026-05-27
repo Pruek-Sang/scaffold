@@ -573,8 +573,8 @@ Week 1 — P0 Security (3-5 days):
   Rationale: Know first → Lock first → Then migrate secrets safely
 
 Week 2 — P1 Resilience + Evidence Hardening:
-  Phase 23: C4 Rollback (1-2 days) → Phase 23.5: Production Test Hardening / DoD Evidence Foundation → Phase 24: C5 Exporter Worker (3-4 days)
-  Rationale: Safe deploy first → prove reproducible evidence/DoD foundation → then decouple heavy export work
+  Phase 23: C4 Rollback (1-2 days) → Phase 23.5: Production Test Hardening / DoD Evidence Foundation → Phase 23.6: Generator/Product Acceptance Fixes → Phase 23.7: Visual Live Gate + LOD Compliance → Phase 24: C5 Exporter Worker (3-4 days)
+  Rationale: Safe deploy first → prove reproducible evidence/DoD foundation → close real live/product acceptance → enforce visual/LOD proof → then decouple heavy export work
 ```
 
 | GSD Phase | Track | Name | Priority | Effort | Depends On |
@@ -584,6 +584,7 @@ Week 2 — P1 Resilience + Evidence Hardening:
 | **Phase 22** | C2 | Secret Manager Migration | P0 | 1-2d | Phase 20 |
 | **Phase 23** | C4 | Rollback / Canary Deploy | P1 | 1-2d | — |
 | **Phase 23.5** | Evidence | Production Test Hardening / DoD Evidence Foundation | P0.5 | 1-2d | Phase 23 |
+| **Phase 23.6** | Product | Generator/Product Acceptance Fixes (A2/E3/E4/X2/E2 + geometry/document fixes) | P0 | code-reality | Phase 23.5 |
 | **Phase 23.7** | Acceptance | Visual Live Gate + Live Acceptance Fixes + LOD Compliance | P0 | 3-5d | Phase 23.5 + 23.6 |
 | **Phase 24** | C5 | Exporter Worker (Async) | P1 | 3-4d | Phase 23.7 |
 
@@ -660,12 +661,20 @@ Build the reusable test/evidence foundation required to safely continue into Pha
 
 ---
 
-## Phase 23.7: Visual Live Gate + Live Acceptance Fixes + LOD Compliance — 🔄 IN PROGRESS
+## Phase 23.7: Visual Live Gate + Live Acceptance Fixes + LOD Compliance — ✅ ACCEPTED
 
 **Depends on:** Phase 23.5 evidence foundation + Phase 23.6 generator implementation (A2/E3/E4/X2/E2)  
 **Priority:** P0 — blocks Phase 24; all post-deploy jobs must be GREEN  
 **Effort:** 3-5 days  
-**Status:** `gsd:spec-phase 23.7` → `gsd:discuss-phase 23.7` → `gsd:plan-phase 23.7` → execute → verify
+**Status:** ACCEPTED — all post-deploy gates verified green on production  
+**Accepted on:** 2026-05-27  
+**Acceptance evidence:**
+  - CI Required `26502495796` (commit `9fd4186`): success
+  - CD Deploy `26503039697` (commit `9fd4186`): success (17/17 jobs)
+  - Live Smoke Fast `26504313213` (commit `9fd4186`): success
+  - All post-deploy gates: catalog-guard ✅, live-file-open ✅, live-e2e ✅, smoke ✅, live-visual ✅, live-gate ✅
+  - Visual JUnit: 6 tests, 0 skipped, 0 failures
+  - Accepted NEEDS_EVIDENCE items recorded honestly (A6/A7/X3/source-data LOD 300) — not converted to PASS
 
 ### Goal
 
@@ -674,9 +683,12 @@ Complete production acceptance so that every post-deploy job passes with real pr
 1. **Visual Live Gate** — implement `SCAFFOLD_VISUAL_LIVE_GATE` per `src/docs/testing/SCAFFOLD_VISUAL_LIVE_GATE.md`
 2. **Live acceptance fixes** — fix real causes of `post-deploy-live-e2e` and `post-deploy-live-file-open` failures
 3. **LOD 200/300 compliance** — audit and implement honest LOD pipeline so Brief/generators/Canvas agree
+4. **Reviewer discussion gate** — run or explicitly block GPT Reviewer + Claude Opus advisor before implementation
+5. **Phase 24 go/no-go** — Phase 24 cannot start until all current post-deploy gates are green from real evidence
 
 ### UAT Criteria
 
+- [ ] Phase A-E scope matrix exists: self-audit, RCA, visual gate, live fixes, LOD/Brief compatibility, review packet
 - [ ] `post-deploy-live-visual` job exists in CI/CD and passes on all 3 viewports
 - [ ] `post-deploy-live-e2e` passes — no mojibake, no blank canvas, real RAG citations
 - [ ] `post-deploy-live-file-open` passes — every PDF/XLSX/DXF/LSP has required domain terms
@@ -687,6 +699,7 @@ Complete production acceptance so that every post-deploy job passes with real pr
 - [ ] ProjectSpec.lod_level and spec_json.lod_level synchronized
 - [ ] GPT Review Gate + Claude Opus advisor consulted before implementation
 - [ ] Review packet per `REVIEW_PACKET_CONTRACT.md` produced
+- [ ] Phase 24 remains blocked unless `post-deploy-smoke`, `post-deploy-catalog-guard`, `post-deploy-live-e2e`, `post-deploy-live-file-open`, and `post-deploy-live-visual` are all success in the same acceptance evidence chain
 
 ### Key Contracts
 
@@ -698,7 +711,7 @@ Complete production acceptance so that every post-deploy job passes with real pr
 
 ---
 
-## Phase 24: C5 Exporter Worker (Async) — 📋 PLANNED (see continuation roadmap)
+## Phase 24: C5 Exporter Worker (Async) — 📋 READY (unblocked by Phase 23.7)
 
 ---
 
@@ -737,8 +750,8 @@ Complete production acceptance so that every post-deploy job passes with real pr
 | **Phase 23** | C4: Rollback / Canary Deploy | 📋 PLANNED | P1, 1-2d |
 | **Phase 23.5** | Production Test Hardening / DoD Evidence Foundation | 📋 PLANNED | Hold Phase 24 until evidence foundation reviewed |
 | **Phase 23.6** | Document Generator Implementation (A2/E3/E4/X2/E2) | ✅ COMPLETE | 24 generators, CI+CD green, Alembic migration fix |
-| **Phase 23.7** | Visual Live Gate + Live Acceptance + LOD Compliance | 🔄 IN PROGRESS | P0, 3-5d, all post-deploy must be GREEN |
-| **Phase 24** | C5: Exporter Worker (Async) | 📋 PLANNED | P1, 3-4d, blocked by Phase 23.7 |
+| **Phase 23.7** | Visual Live Gate + Live Acceptance + LOD Compliance | ✅ ACCEPTED | All post-deploy GREEN, CD 17/17, visual 6/6, accepted NEEDS_EVIDENCE recorded |
+| **Phase 24** | C5: Exporter Worker (Async) | 📋 READY | P1, 3-4d, unblocked by Phase 23.7 |
 | 19 | Pre-launch Hardening | ⛔ EXCLUDED | Only if user requests |
 
 ---

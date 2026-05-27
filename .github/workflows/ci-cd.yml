@@ -1470,7 +1470,7 @@ jobs:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
 
   # ===========================================================================
-  # Post-deploy 5: Visual Live Gate (WARN-ONLY — not blocking)
+  # Post-deploy 5: Visual Live Gate (BLOCKING)
   #
   # Captures screenshots at 3 viewports (desktop, tablet, mobile) on deployed
   # frontend and verifies no console errors, no horizontal overflow, and
