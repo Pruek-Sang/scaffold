@@ -4,6 +4,7 @@ import io
 import json
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from sqlalchemy import select
@@ -13,6 +14,11 @@ from app.models.bim_core import Floor, Project, Room
 from app.models.drawing_export import Export
 from app.models.run_results import DesignRun
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff
+from app.services.generators.pdf_fonts import get_pdf_font_name
+
+# reportlab is already a project dependency
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas as pdf_canvas
 
 
 DOCUMENT_GENERATOR_CODES: tuple[str, ...] = (
@@ -131,6 +137,89 @@ def user_can_download_package(audience: str, role_names: set[str]) -> bool:
     return bool(PACKAGE_ROLE_ALLOWLIST[audience].intersection(role_names))
 
 
+def _generate_cover_pdf(
+    project_name: str,
+    project_code: str,
+    audience: str,
+    design_run_id: uuid.UUID,
+) -> bytes:
+    """Generate a simple A4 portrait cover PDF for a ZIP package.
+
+    Contains:
+      - Project name
+      - Project code
+      - Audience type (Owner Pack / Engineer Pack / Contractor Pack)
+      - Design run ID (first 8 chars)
+      - Generation timestamp
+      - "PRELIMINARY" watermark text
+    """
+    AUDIENCE_LABELS: dict[str, str] = {
+        "owner": "Owner Pack",
+        "engineer": "Engineer Pack",
+        "contractor": "Contractor Pack",
+    }
+    label = AUDIENCE_LABELS.get(audience, f"{audience.capitalize()} Pack")
+
+    buf = io.BytesIO()
+    page_width, page_height = A4  # 595.27 x 841.89 pt
+    c = pdf_canvas.Canvas(buf, pagesize=A4)
+
+    font_name = get_pdf_font_name(bold=True)
+    font_normal = get_pdf_font_name(bold=False)
+
+    # ── Title block ──────────────────────────────────────────────────
+    c.setFillColorRGB(0.1, 0.1, 0.2)
+    c.rect(0, page_height - 140, page_width, 140, fill=1)
+
+    c.setFillColorRGB(1, 1, 1)
+    c.setFont(font_name, 24)
+    c.drawCentredString(page_width / 2, page_height - 60, project_name)
+
+    c.setFont(font_normal, 14)
+    c.drawCentredString(page_width / 2, page_height - 90, f"Code: {project_code}")
+
+    # ── Audience label ────────────────────────────────────────────────
+    c.setFillColorRGB(0.85, 0.63, 0.23)
+    c.setFont(font_name, 20)
+    c.drawCentredString(page_width / 2, page_height - 130, label)
+
+    # ── Metadata block ────────────────────────────────────────────────
+    c.setFillColorRGB(0.2, 0.2, 0.3)
+    c.rect(0, page_height - 280, page_width, 140, fill=1)
+
+    c.setFillColorRGB(1, 1, 1)
+    c.setFont(font_normal, 12)
+    y = page_height - 170
+    for line in (
+        f"Design Run: {str(design_run_id)[:8]}",
+        f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
+        f"Document Package — {label}",
+    ):
+        c.drawCentredString(page_width / 2, y, line)
+        y -= 20
+
+    # ── PRELIMINARY watermark ────────────────────────────────────────
+    c.saveState()
+    c.setFillColorRGB(0.85, 0.2, 0.2, alpha=0.15)
+    c.setFont(font_name, 72)
+    c.translate(page_width / 2, page_height / 2)
+    c.rotate(45)
+    c.drawCentredString(0, 0, "PRELIMINARY")
+    c.restoreState()
+
+    # ── Footer ───────────────────────────────────────────────────────
+    c.setFillColorRGB(0.4, 0.4, 0.5)
+    c.setFont(font_normal, 8)
+    c.drawCentredString(
+        page_width / 2, 20,
+        "เอกสารนี้จัดทำโดยระบบ SCAFFOLD — ยังไม่ได้รับการรับรองจากวิศวกรผู้มีใบอนุญาต",
+    )
+
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
 async def build_project_package(
     db: AsyncSession,
     project_id: uuid.UUID,
@@ -183,6 +272,17 @@ async def build_project_package(
 
     buffer = io.BytesIO()
     with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as zip_file:
+        # ── Step 1: Write cover.pdf as first entry (index 0) ────────
+        cover_pdf_bytes = _generate_cover_pdf(
+            project_name=project.name,
+            project_code=project.code,
+            audience=normalized_audience,
+            design_run_id=design_run.id,
+        )
+        zip_file.writestr("cover.pdf", cover_pdf_bytes)
+
+        # ── Step 2: Write document entries ──────────────────────────
+        document_manifest_entries: list[dict[str, object]] = []
         for index, doc_code in enumerate(required_codes, start=1):
             export = export_map[doc_code]
             if doc_code == "FLR-PLAN-DXF" and export.content and export.content.startswith(b"PK\x03\x04"):
@@ -205,6 +305,14 @@ async def build_project_package(
                         else:
                             entry_path = f"{normalized_audience}/{sub_name}"
                             zip_file.writestr(entry_path, sub_data)
+                # Add FLR-PLAN-DXF to manifest entries
+                extension = export.format or "dxf"
+                document_manifest_entries.append({
+                    "index": index,
+                    "doc_code": doc_code,
+                    "filename": f"{normalized_audience}/",
+                    "format": extension,
+                })
             else:
                 extension = export.format or "bin"
                 entry_name = (
@@ -212,6 +320,24 @@ async def build_project_package(
                     f"{index:02d}_{doc_code.lower().replace('-', '_')}.{extension}"
                 )
                 zip_file.writestr(entry_name, export.content or b"")
+                document_manifest_entries.append({
+                    "index": index,
+                    "doc_code": doc_code,
+                    "filename": f"{normalized_audience}/"
+                                f"{index:02d}_{doc_code.lower().replace('-', '_')}.{extension}",
+                    "format": extension,
+                })
+
+        # ── Step 3: Write top-level manifest.json ───────────────────
+        manifest = {
+            "audience": normalized_audience,
+            "project_id": str(project.id),
+            "design_run_id": str(design_run.id),
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "document_count": len(document_manifest_entries),
+            "documents": document_manifest_entries,
+        }
+        zip_file.writestr("manifest.json", json.dumps(manifest, indent=2))
 
         # Write lineage as ZIP comment (uncompressed, always visible in raw bytes).
         # This ensures design_run_id and project_id are searchable in the raw ZIP

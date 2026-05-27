@@ -175,9 +175,12 @@ class TestOwnerPackage:
         with ZipFile(BytesIO(zip_content)) as zf:
             names = zf.namelist()
 
-        # All entries should be under 'owner/' prefix or be the manifest.json
-        assert all(name.startswith("owner/") or name == "manifest.json" for name in names), (
-            f"Expected all entries under 'owner/', got: {names}"
+        # All entries should be under 'owner/' prefix, manifest.json, or cover.pdf
+        assert all(
+            name.startswith("owner/") or name in ("manifest.json", "cover.pdf")
+            for name in names
+        ), (
+            f"Expected all entries under 'owner/' plus manifest.json/cover.pdf, got: {names}"
         )
 
         # Check that all required doc codes have corresponding entries
@@ -276,7 +279,7 @@ class TestOwnerPackage:
 
         with ZipFile(BytesIO(resp.content)) as zf:
             for name in zf.namelist():
-                if name == "manifest.json":
+                if name in ("manifest.json", "cover.pdf"):
                     continue
                 # Pattern: owner/NN_doc_code.ext
                 assert name.startswith("owner/"), (
@@ -377,9 +380,12 @@ class TestEngineerPackage:
 
         assert len(names) > 0, "Engineer package ZIP is empty"
 
-        # All under engineer/ prefix or be the manifest.json
-        assert all(n.startswith("engineer/") or n == "manifest.json" for n in names), (
-            f"Expected 'engineer/' prefix, got: {names}"
+        # All under engineer/ prefix, manifest.json, or cover.pdf
+        assert all(
+            n.startswith("engineer/") or n in ("manifest.json", "cover.pdf")
+            for n in names
+        ), (
+            f"Expected 'engineer/' prefix plus manifest.json/cover.pdf, got: {names}"
         )
 
 

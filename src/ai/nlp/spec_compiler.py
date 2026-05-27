@@ -202,7 +202,7 @@ class SpecCompiler:
         spec: dict[str, Any] = {}
 
         # ── User-provided sections ─────────────────────────────────────
-        for section in ("program", "site", "catalog"):
+        for section in ("program", "site", "catalog", "engineering", "structure", "roof"):
             spec[section] = self._compile_section_user(
                 section, mapping.get(section, {}), confidence,
             )

@@ -7,6 +7,8 @@ Execution order:
 3. seed_catalog_price       — bim.catalog_entries, bim.price_books, bim.price_book_items
 4. seed_validation_rules    — bim.validation_rules
 5. seed_design_brief_catalog — bim.catalog_entries design brief taxonomy
+6. seed_e2e_test_accounts   — admin.users + admin.user_roles (live + isolation)
+7. seed_engineer_user       — admin.users + admin.user_roles (engineer + contractor)
 
 Preflight checks:
 - Verifies Alembic is at HEAD (migrations applied)
@@ -32,6 +34,8 @@ sys.path.insert(0, str(SEEDS_DIR))
 
 from seed_catalog_price import seed_catalog_price, SEED_JSON_PATH
 from seed_design_brief_catalog import seed_design_brief_catalog
+from seed_e2e_test_accounts import seed_e2e_test_accounts
+from seed_engineer_user import seed_engineer_user
 from seed_roles import seed_roles
 from seed_standard_profiles import seed_standard_profiles
 from seed_validation_rules import seed_validation_rules
@@ -141,20 +145,58 @@ async def run_all_seeds(database_url: str) -> dict[str, int | str]:
         # -----------------------------------------------------------------------
         # Step 5: Design Brief Catalog Taxonomy
         # -----------------------------------------------------------------------
-        logger.info("=== STEP 5/5: Seeding design brief catalog ===")
+        logger.info("=== STEP 5/7: Seeding design brief catalog ===")
         try:
             async with AsyncSession(engine) as session:
                 dbc_counts = await seed_design_brief_catalog(session)
             summary["design_brief_catalog_entries"] = dbc_counts["total"]
             logger.info(
-                "STEP 5/5 complete",
+                "STEP 5/7 complete",
                 inserted=dbc_counts["inserted"],
                 updated=dbc_counts["updated"],
                 total=dbc_counts["total"],
             )
         except Exception as exc:
-            logger.error("STEP 5/5 FAILED", error=str(exc))
+            logger.error("STEP 5/7 FAILED", error=str(exc))
             summary["design_brief_catalog_entries"] = f"FAILED: {exc}"
+            raise
+
+        # -----------------------------------------------------------------------
+        # Step 6: E2E Test Accounts (live + isolation)
+        # -----------------------------------------------------------------------
+        logger.info("=== STEP 6/7: Seeding E2E test accounts ===")
+        try:
+            async with AsyncSession(engine) as session:
+                e2e_counts = await seed_e2e_test_accounts(session)
+            summary["e2e_test_accounts"] = e2e_counts["users"]
+            summary["e2e_test_roles"] = e2e_counts["user_roles"]
+            logger.info(
+                "STEP 6/7 complete",
+                users=e2e_counts["users"],
+                roles=e2e_counts["user_roles"],
+            )
+        except Exception as exc:
+            logger.error("STEP 6/7 FAILED", error=str(exc))
+            summary["e2e_test_accounts"] = f"FAILED: {exc}"
+            raise
+
+        # -----------------------------------------------------------------------
+        # Step 7: Engineer + Contractor E2E accounts
+        # -----------------------------------------------------------------------
+        logger.info("=== STEP 7/7: Seeding engineer + contractor accounts ===")
+        try:
+            async with AsyncSession(engine) as session:
+                eng_counts = await seed_engineer_user(session)
+            summary["engineer_contractor_accounts"] = eng_counts["users"]
+            summary["engineer_contractor_roles"] = eng_counts["user_roles"]
+            logger.info(
+                "STEP 7/7 complete",
+                users=eng_counts["users"],
+                roles=eng_counts["user_roles"],
+            )
+        except Exception as exc:
+            logger.error("STEP 7/7 FAILED", error=str(exc))
+            summary["engineer_contractor_accounts"] = f"FAILED: {exc}"
             raise
 
         elapsed = time.time() - start_time

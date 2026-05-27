@@ -26,6 +26,7 @@ References:
 from __future__ import annotations
 
 import uuid
+import math
 from decimal import Decimal
 from typing import Any
 
@@ -34,7 +35,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import Floor, Project, ProjectSpec, Room, Assumption, MissingInput
-from app.models.geometry_runtime import RoomBoundaryVertex, WallSegment, Opening
+from app.models.geometry_runtime import (
+    Opening,
+    RoofPlane,
+    RoofPlaneBoundaryVertex,
+    RoomBoundaryVertex,
+    SectionLineORM,
+    SiteBoundaryVertex,
+    WallSegment,
+)
 
 
 class MaterializationSummary(BaseModel):
@@ -256,6 +265,257 @@ def _coerce_int_field(
     raise ValueError(f"NEEDS_CLARIFICATION: Invalid type {type(val)} for field '{field_name}'.")
 
 
+def _coerce_float_value(value: Any, default: float | None = None) -> float | None:
+    if isinstance(value, dict) and "value" in value:
+        value = value["value"]
+    if value is None:
+        return default
+    if isinstance(value, (int, float, Decimal)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return default
+    return default
+
+
+def _extract_float(spec_json: dict[str, Any], *path: str, default: float | None = None) -> float | None:
+    return _coerce_float_value(_extract_scalar(spec_json, *path, default=None), default=default)
+
+
+def _derive_lot_dimensions(spec_json: dict[str, Any]) -> tuple[float | None, float | None, str]:
+    width_m = (
+        _extract_float(spec_json, "site", "lot_width")
+        or _extract_float(spec_json, "site", "plot_width_m")
+    )
+    depth_m = (
+        _extract_float(spec_json, "site", "lot_depth")
+        or _extract_float(spec_json, "site", "plot_depth_m")
+    )
+    area_sqw = (
+        _extract_float(spec_json, "site", "lot_area")
+        or _extract_float(spec_json, "site", "area_sqwah")
+        or _extract_float(spec_json, "site", "area_sqw")
+        or _extract_float(spec_json, "site", "land_area_sqw")
+    )
+    if width_m and depth_m:
+        return width_m, depth_m, "user_provided"
+    if area_sqw:
+        area_m2 = area_sqw * 4.0
+        if width_m and not depth_m:
+            return width_m, round(area_m2 / width_m, 3), "assumed_from_area"
+        if depth_m and not width_m:
+            return round(area_m2 / depth_m, 3), depth_m, "assumed_from_area"
+        width_m = round(math.sqrt(area_m2 * 2.0 / 3.0), 3)
+        return width_m, round(area_m2 / width_m, 3), "assumed_from_area"
+    return None, None, "needs_data"
+
+
+async def _project_wall_extent(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+) -> tuple[float, float, float, float] | None:
+    result = await db.execute(select(WallSegment).where(WallSegment.project_id == project_id))
+    walls = list(result.scalars().all())
+    points: list[tuple[float, float]] = []
+    for wall in walls:
+        points.append((float(wall.start_x_m), float(wall.start_y_m)))
+        points.append((float(wall.end_x_m), float(wall.end_y_m)))
+    if not points:
+        return None
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _fallback_building_extent(spec_json: dict[str, Any]) -> tuple[float, float, float, float]:
+    width_m, depth_m, _status = _derive_lot_dimensions(spec_json)
+    front = _extract_float(spec_json, "site", "setback_front", default=3.0) or 3.0
+    side = _extract_float(spec_json, "site", "setback_side", default=2.0) or 2.0
+    usable_width = max((width_m or 12.0) - (side * 2.0), 4.0)
+    usable_depth = max((depth_m or 18.0) - (front + 2.0), 6.0)
+    building_width = min(usable_width, 12.0)
+    building_depth = min(usable_depth, 10.0)
+    return side, front, side + building_width, front + building_depth
+
+
+async def _ensure_site_boundary(
+    db: AsyncSession,
+    project: Project,
+    project_spec: ProjectSpec,
+    source_mapping_run_id: uuid.UUID | None,
+) -> None:
+    existing = await db.execute(
+        select(SiteBoundaryVertex).where(SiteBoundaryVertex.project_id == project.id)
+    )
+    if existing.scalars().first() is not None:
+        return
+
+    width_m, depth_m, dimension_status = _derive_lot_dimensions(project_spec.spec_json or {})
+    if not width_m or not depth_m:
+        return
+
+    vertices = [
+        (1, 0.0, 0.0, True),
+        (2, width_m, 0.0, True),
+        (3, width_m, depth_m, False),
+        (4, 0.0, depth_m, False),
+    ]
+    for order, x_m, y_m, is_road_frontage in vertices:
+        db.add(SiteBoundaryVertex(
+            project_id=project.id,
+            vertex_order=order,
+            x_m=Decimal(str(x_m)),
+            y_m=Decimal(str(y_m)),
+            distance_to_next_m=Decimal(str(width_m if order in (1, 3) else depth_m)),
+            properties={
+                "is_road_frontage": is_road_frontage,
+                "dimension_status": dimension_status,
+                "source_rule": "brief_materialization.site_rect",
+            },
+            source_spec_id=project_spec.id,
+            design_run_id=source_mapping_run_id,
+            status="preliminary",
+            source="ai",
+        ))
+
+
+async def _ensure_section_lines(
+    db: AsyncSession,
+    project: Project,
+    project_spec: ProjectSpec,
+    source_mapping_run_id: uuid.UUID | None,
+) -> None:
+    extent = await _project_wall_extent(db, project.id) or _fallback_building_extent(project_spec.spec_json or {})
+    min_x, min_y, max_x, max_y = extent
+    width = max(max_x - min_x, 4.0)
+    depth = max(max_y - min_y, 4.0)
+    lines = [
+        ("A-A", min_x, min_y + depth / 2.0, max_x, min_y + depth / 2.0, "looking_north"),
+        ("B-B", min_x + width / 2.0, min_y, min_x + width / 2.0, max_y, "looking_east"),
+    ]
+    for section_id, sx, sy, ex, ey, direction in lines:
+        existing = await db.execute(
+            select(SectionLineORM).where(
+                SectionLineORM.project_id == project.id,
+                SectionLineORM.section_id == section_id,
+            )
+        )
+        if existing.scalars().first() is not None:
+            continue
+        db.add(SectionLineORM(
+            project_id=project.id,
+            section_id=section_id,
+            start_x_m=Decimal(str(round(sx, 4))),
+            start_y_m=Decimal(str(round(sy, 4))),
+            end_x_m=Decimal(str(round(ex, 4))),
+            end_y_m=Decimal(str(round(ey, 4))),
+            view_direction=direction,
+            properties={
+                "source_rule": "brief_materialization.wall_extent_section",
+                "source_status": "preliminary",
+            },
+            source_spec_id=project_spec.id,
+            design_run_id=source_mapping_run_id,
+            status="preliminary",
+            source="ai",
+        ))
+
+
+async def _ensure_roof_plane(
+    db: AsyncSession,
+    project: Project,
+    project_spec: ProjectSpec,
+    floor_count: int,
+    source_mapping_run_id: uuid.UUID | None,
+) -> None:
+    existing_plane = await db.execute(
+        select(RoofPlane).where(
+            RoofPlane.project_id == project.id,
+            RoofPlane.plane_label == "R1",
+        )
+    )
+    roof_plane = existing_plane.scalars().first()
+
+    spec_json = project_spec.spec_json or {}
+    extent = await _project_wall_extent(db, project.id) or _fallback_building_extent(spec_json)
+    min_x, min_y, max_x, max_y = extent
+    f2f = _extract_float(spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
+    slope = _extract_float(spec_json, "roof", "slope", default=None)
+    if slope is None:
+        slope = _extract_float(spec_json, "roof", "roof_slope", default=25.0) or 25.0
+    roof_type = str(_extract_scalar(spec_json, "roof", "type", default="gable_roof") or "gable_roof")
+    material = str(_extract_scalar(spec_json, "roof", "material", default="metal_sheet") or "metal_sheet")
+    eave_elevation = max(float(floor_count) * f2f, f2f)
+    ridge_elevation = eave_elevation + max((max_y - min_y) / 2.0 * math.tan(math.radians(slope)), 0.6)
+
+    if roof_plane is None:
+        roof_plane = RoofPlane(
+            project_id=project.id,
+            floor_id=None,
+            roof_type_code=roof_type,
+            plane_label="R1",
+            slope_deg=Decimal(str(round(slope, 2))),
+            slope_direction_deg=Decimal("90.0"),
+            ridge_elevation_m=Decimal(str(round(ridge_elevation, 3))),
+            eave_elevation_m=Decimal(str(round(eave_elevation, 3))),
+            overhang_m=Decimal("0.600"),
+            material=material,
+            properties={
+                "drainage_type": "gutter_downspout",
+                "downspout_positions": [
+                    {"x_m": round(min_x, 3), "y_m": round(min_y, 3)},
+                    {"x_m": round(max_x, 3), "y_m": round(max_y, 3)},
+                ],
+                "source_rule": "brief_materialization.roof_from_building_extent",
+            },
+            source_spec_id=project_spec.id,
+            design_run_id=source_mapping_run_id,
+            status="preliminary",
+            source="ai",
+        )
+        db.add(roof_plane)
+        await db.flush()
+
+    existing_vertices = await db.execute(
+        select(RoofPlaneBoundaryVertex).where(RoofPlaneBoundaryVertex.roof_plane_id == roof_plane.id)
+    )
+    if existing_vertices.scalars().first() is not None:
+        return
+
+    overhang = float(roof_plane.overhang_m or Decimal("0.600"))
+    vertices = [
+        (1, min_x - overhang, min_y - overhang, eave_elevation),
+        (2, max_x + overhang, min_y - overhang, eave_elevation),
+        (3, max_x + overhang, max_y + overhang, eave_elevation),
+        (4, min_x - overhang, max_y + overhang, eave_elevation),
+    ]
+    for order, x_m, y_m, z_m in vertices:
+        db.add(RoofPlaneBoundaryVertex(
+            roof_plane_id=roof_plane.id,
+            project_id=project.id,
+            vertex_order=order,
+            x_m=Decimal(str(round(x_m, 4))),
+            y_m=Decimal(str(round(y_m, 4))),
+            z_m=Decimal(str(round(z_m, 4))),
+            status="preliminary",
+            source="ai",
+        ))
+
+
+async def _materialize_brief_geometry(
+    db: AsyncSession,
+    project: Project,
+    project_spec: ProjectSpec,
+    floor_count: int,
+    source_mapping_run_id: uuid.UUID | None,
+) -> None:
+    await _ensure_site_boundary(db, project, project_spec, source_mapping_run_id)
+    await _ensure_section_lines(db, project, project_spec, source_mapping_run_id)
+    await _ensure_roof_plane(db, project, project_spec, floor_count, source_mapping_run_id)
+
+
 async def materialize_brief_to_rooms(
     *,
     db: AsyncSession,
@@ -285,6 +545,9 @@ async def materialize_brief_to_rooms(
     # ── 1. Extract floor/bedroom count from spec_json ─────────────────────
     floor_count, floor_assumptions, floor_missing = _coerce_int_field(spec_json, ["program", "floor_count"], default_val=1)
     bedroom_count, bed_assumptions, bed_missing = _coerce_int_field(spec_json, ["program", "bedroom_count"], default_val=3)
+    floor_to_floor_m = _extract_float(spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
+    slab_thickness_raw = _extract_float(spec_json, "structure", "floor_thickness", default=150.0) or 150.0
+    slab_thickness_m = slab_thickness_raw if slab_thickness_raw <= 1.0 else slab_thickness_raw / 1000.0
 
     # Persist assumptions and missing inputs if any
     for item in (floor_assumptions + bed_assumptions):
@@ -349,6 +612,9 @@ async def materialize_brief_to_rooms(
                 project_id=project.id,
                 floor_number=floor_num,
                 name=floor_name,
+                level_z_m=Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3))),
+                z_top_m=Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3))),
+                slab_thickness_m=Decimal(str(round(slab_thickness_m, 3))),
                 status="preliminary",
                 source_spec_id=project_spec.id,
             )
@@ -357,6 +623,12 @@ async def materialize_brief_to_rooms(
             floors_created += 1
         else:
             floor = existing_floor
+            if floor.level_z_m is None:
+                floor.level_z_m = Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3)))
+            if floor.z_top_m is None:
+                floor.z_top_m = Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3)))
+            if floor.slab_thickness_m is None:
+                floor.slab_thickness_m = Decimal(str(round(slab_thickness_m, 3)))
 
         # ── 4. Create/ensure Room rows for this floor ─────────────────────
         room_defs = per_floor_rooms[floor_num - 1] if floor_num - 1 < len(per_floor_rooms) else []
@@ -501,6 +773,14 @@ async def materialize_brief_to_rooms(
             )
             db.add(window_obj)
 
+    await db.flush()
+    await _materialize_brief_geometry(
+        db,
+        project,
+        project_spec,
+        floor_count,
+        source_mapping_run_id,
+    )
     await db.flush()
     return MaterializationSummary(
         floors_created=floors_created,

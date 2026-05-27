@@ -53,18 +53,25 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
 
     mode = detect_input_mode(content, explicit_tier, input_type)
     text = content.strip()
+    program = _parse_program_wide(text)
+    site = _parse_site_wide(text)
+    engineering = _parse_engineering(text)
+    defaults = _baseline_defaults()
     mapping: dict[str, Any] = {
         "source": {"input_type": input_type, "mode": mode},
-        "program": _parse_program(text),
-        "site": _parse_site(text),
-        "engineering": _parse_engineering(text),
+        "program": program,
+        "site": site,
+        "engineering": engineering,
         "catalog": _map_catalog_keys(text),
-        "defaults": _baseline_defaults(),
+        "defaults": defaults,
+        "roof": _parse_roof(text),
     }
     # Override baseline defaults with explicit engineering values
     _merge_engineering_defaults(mapping)
+    mapping["structure"] = _derive_structure(mapping)
     # Calculate setbacks from site/program data and add to the mapping
     mapping["site"].update(_calculate_setbacks(text, mapping))
+    mapping["site"].update(_derive_site_aliases(mapping["site"]))
     unresolved = _unresolved_fields(mapping)
     confidence = _confidence(mapping, unresolved)
     questions = _follow_up_questions(unresolved)
@@ -75,6 +82,31 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
         confidence=confidence,
         follow_up_questions=questions,
     )
+
+
+_NUMBER_WORDS: dict[str, float] = {
+    "zero": 0,
+    "one": 1,
+    "single": 1,
+    "a": 1,
+    "an": 1,
+    "two": 2,
+    "double": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+}
+_NUMBER_TOKEN = (
+    r"(\d+(?:\.\d+)?|zero|one|single|two|double|three|four|five|six|"
+    r"seven|eight|nine|ten|eleven|twelve)"
+)
 
 
 def _parse_program(text: str) -> dict[str, Any]:
@@ -97,6 +129,79 @@ def _parse_site(text: str) -> dict[str, Any]:
         "front_orientation": _orientation(text),
         "plot_width_m": _first_float(text, [r"(?:กว้าง|หน้ากว้าง)\s*(\d+(?:\.\d+)?)\s*(?:ม\.|เมตร|m)"]),
         "plot_depth_m": _first_float(text, [r"(?:ลึก|ยาว)\s*(\d+(?:\.\d+)?)\s*(?:ม\.|เมตร|m)"]),
+    }
+
+
+def _parse_program_wide(text: str) -> dict[str, Any]:
+    """Parse common Thai/English brief variants into the canonical program map."""
+
+    program = _parse_program(text)
+    program["floor_count"] = program.get("floor_count") or _first_int(text, [
+        rf"{_NUMBER_TOKEN}\s*[- ]?(?:story|stories|storey|storeys|floor|floors)\b",
+        rf"(?:house|home)\s*(?:with|of)?\s*{_NUMBER_TOKEN}\s*[- ]?(?:story|stories|storey|storeys)\b",
+    ])
+    program["bedroom_count"] = program.get("bedroom_count") or _first_int(text, [
+        rf"{_NUMBER_TOKEN}\s*(?:bedrooms?|beds?)\b",
+    ])
+    program["bathroom_count"] = program.get("bathroom_count") or _first_int(text, [
+        rf"{_NUMBER_TOKEN}\s*(?:bathrooms?|baths?)\b",
+    ])
+    program["occupant_count"] = program.get("occupant_count") or _first_int(text, [
+        rf"{_NUMBER_TOKEN}\s*(?:people|persons|occupants?)\b",
+    ])
+    program["parking_count"] = program.get("parking_count") or _first_int(text, [
+        rf"{_NUMBER_TOKEN}\s*(?:cars?|parking\s*spaces?|car\s*parks?)\b",
+    ])
+    return program
+
+
+def _parse_site_wide(text: str) -> dict[str, Any]:
+    """Parse site data and expose aliases used by live artifact evidence."""
+
+    site = _parse_site(text)
+    site["land_area_sqw"] = site.get("land_area_sqw") or _first_float(text, [
+        r"(?:lot|land|site)\s*(?:area)?\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:square\s*wah|sq\.?\s*wah|sqw)\b",
+        r"(\d+(?:\.\d+)?)\s*(?:square\s*wah|sq\.?\s*wah|sqw)\b",
+    ])
+    site["plot_width_m"] = site.get("plot_width_m") or _first_float(text, [
+        r"(?:lot|plot|site)?\s*(?:width|frontage)\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*m\b",
+        r"(\d+(?:\.\d+)?)\s*m\s*(?:wide|frontage)\b",
+    ])
+    site["plot_depth_m"] = site.get("plot_depth_m") or _first_float(text, [
+        r"(?:lot|plot|site)?\s*(?:depth|length)\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*m\b",
+        r"(\d+(?:\.\d+)?)\s*m\s*(?:deep|long)\b",
+    ])
+    return site
+
+
+def _parse_roof(text: str) -> dict[str, Any]:
+    lower = text.lower()
+    mentioned = any(term in lower for term in ["roof", "gable", "hip", "flat", "skillion", "solar"])
+    if not mentioned:
+        return {}
+
+    roof_type = "gable_roof"
+    if "hip" in lower:
+        roof_type = "hip_roof"
+    elif "flat" in lower:
+        roof_type = "flat_roof"
+    elif "skillion" in lower or "shed roof" in lower:
+        roof_type = "skillion_roof"
+
+    slope = _first_float(text, [
+        r"(?:roof\s*)?slope\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:deg|degree|degrees)?\b",
+        r"(\d+(?:\.\d+)?)\s*(?:deg|degree|degrees)\s*(?:roof\s*)?slope\b",
+    ]) or 25.0
+    material = "metal_sheet_solar_ready" if "solar" in lower else "metal_sheet"
+    return {
+        "type": roof_type,
+        "roof_type": roof_type,
+        "slope": slope,
+        "roof_slope": slope,
+        "material": material,
+        "roof_material": material,
+        "solar_ready": "solar" in lower,
+        "source_status": "user_provided" if "roof" in lower else "assumption",
     }
 
 
@@ -140,6 +245,81 @@ def _baseline_defaults() -> dict[str, Any]:
         "soil_bearing": {"value": "engineering_review_required", "status": "engineer_review"},
         "hvac_btu_method": {"value": "room_area_x_factor", "status": "assumption"},
     }
+
+
+def _value_leaf(value: Any) -> Any:
+    if isinstance(value, dict) and "value" in value:
+        return value["value"]
+    return value
+
+
+def _as_float(value: Any) -> float | None:
+    value = _value_leaf(value)
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _derive_structure(mapping: dict[str, Any]) -> dict[str, Any]:
+    defaults = mapping.get("defaults", {})
+    external_mm = _as_float(defaults.get("external_wall_mm")) or 200.0
+    internal_mm = _as_float(defaults.get("internal_wall_mm")) or 100.0
+    return {
+        "wall_layers": [
+            {"name": "exterior_wall", "thickness_mm": external_mm, "status": "assumption"},
+            {"name": "interior_partition", "thickness_mm": internal_mm, "status": "assumption"},
+        ],
+        "wall_thickness": external_mm,
+        "external_wall_mm": external_mm,
+        "internal_wall_mm": internal_mm,
+        "floor_thickness": 150.0,
+        "slab_thickness_mm": 150.0,
+        "source_status": "assumption",
+    }
+
+
+def _derive_site_aliases(site: dict[str, Any]) -> dict[str, Any]:
+    aliases: dict[str, Any] = {}
+    land_sqw = _as_float(site.get("land_area_sqw"))
+    width_m = _as_float(site.get("plot_width_m"))
+    depth_m = _as_float(site.get("plot_depth_m"))
+
+    if width_m is None or depth_m is None:
+        if land_sqw is not None:
+            area_m2 = land_sqw * 4.0
+            width_m = width_m or round((area_m2 * 2.0 / 3.0) ** 0.5, 2)
+            depth_m = depth_m or round(area_m2 / width_m, 2)
+            aliases["lot_dimension_status"] = "assumed_from_area"
+        else:
+            aliases["lot_dimension_status"] = "needs_data"
+    else:
+        aliases["lot_dimension_status"] = "user_provided"
+
+    if land_sqw is not None:
+        aliases["lot_area"] = land_sqw
+        aliases["area_sqwah"] = land_sqw
+    if width_m is not None:
+        aliases["lot_width"] = width_m
+    if depth_m is not None:
+        aliases["lot_depth"] = depth_m
+
+    aliases["setback_front"] = site.get("setback_front_m")
+    aliases["setback_side"] = site.get("setback_side_m")
+    aliases["setback_rear"] = site.get("setback_rear_m")
+
+    if width_m is not None and depth_m is not None:
+        aliases["site_boundary_vertices"] = [
+            {"vertex_order": 1, "x_m": 0.0, "y_m": 0.0, "properties": {"is_road_frontage": True}},
+            {"vertex_order": 2, "x_m": width_m, "y_m": 0.0, "properties": {"is_road_frontage": True}},
+            {"vertex_order": 3, "x_m": width_m, "y_m": depth_m, "properties": {"is_road_frontage": False}},
+            {"vertex_order": 4, "x_m": 0.0, "y_m": depth_m, "properties": {"is_road_frontage": False}},
+        ]
+    return aliases
 
 
 def _parse_engineering(text: str) -> dict[str, Any]:
@@ -298,7 +478,7 @@ def _first_float(text: str, patterns: list[str]) -> float | None:
     for pattern in patterns:
         match = re.search(pattern, text, flags=re.IGNORECASE)
         if match:
-            return float(match.group(1))
+            return _parse_number_token(match.group(1))
     return None
 
 
@@ -306,6 +486,13 @@ def _first_float(text: str, patterns: list[str]) -> float | None:
 _BUDGET_UNITS_THAI: set[str] = {"ล้าน", "แสน", "พัน", "หมื่น", "ร้อย", "สิบ"}
 _BUDGET_UNITS_EN: set[str] = {"million", "k", "m", "kwb", "thb"}
 _BUDGET_UNITS_SCI: set[str] = {"10^3", "10^6", "10^9"}
+
+
+def _parse_number_token(value: str) -> float:
+    token = value.strip().lower()
+    if token in _NUMBER_WORDS:
+        return float(_NUMBER_WORDS[token])
+    return float(token)
 
 
 def _budget_million(text: str) -> float | None:

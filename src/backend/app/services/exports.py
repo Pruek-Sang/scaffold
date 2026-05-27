@@ -478,6 +478,208 @@ def _compute_export_source_status(
     return "verified" if has_any else "needs_data"
 
 
+def _source_value(value: Any, default: Any = None) -> Any:
+    if isinstance(value, dict) and "value" in value:
+        return value["value"]
+    return value if value is not None else default
+
+
+def _float_source(value: Any, default: float) -> float:
+    raw = _source_value(value, default)
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def _loaded_geometry_source_status(geom_data: dict[str, Any]) -> str:
+    statuses: list[str] = []
+    for rows in geom_data.values():
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            status = getattr(row, "status", None)
+            if status:
+                statuses.append(str(status))
+    if not statuses:
+        return "needs_data"
+    if any(status == "needs_data" for status in statuses):
+        return "needs_data"
+    if any(status == "preliminary" for status in statuses):
+        return "preliminary"
+    return "verified"
+
+
+def _setback_value(spec_json: dict[str, Any], key: str, default: float) -> float:
+    site = spec_json.get("site", {})
+    if not isinstance(site, dict):
+        return default
+    return _float_source(site.get(key), default)
+
+
+def _geometry_payload_from_loaded_rows(
+    rooms_list: list[dict[str, Any]],
+    spec_json: dict[str, Any],
+    geom_data: dict[str, Any],
+) -> dict[str, Any]:
+    """Convert loaded ORM rows into the dict shape consumed by load_geometry."""
+
+    floors_by_number: dict[int, dict[str, Any]] = {}
+    for room in rooms_list:
+        floor_number = int(room.get("floor_number", 1) or 1)
+        floors_by_number.setdefault(
+            floor_number,
+            {
+                "floor_number": floor_number,
+                "name": room.get("floor_name") or f"Floor {floor_number}",
+                "properties": {
+                    "z_top_mm": float(floor_number - 1) * 3000.0,
+                    "z_bottom_mm": (float(floor_number - 1) * 3000.0) - 150.0,
+                    "slab_thickness_mm": 150.0,
+                },
+            },
+        )
+
+    roof_boundaries = [
+        {
+            "roof_plane_id": str(vertex.roof_plane_id),
+            "vertex_order": vertex.vertex_order,
+            "x_m": float(vertex.x_m),
+            "y_m": float(vertex.y_m),
+            "z_m": float(vertex.z_m or 0.0),
+        }
+        for vertex in geom_data.get("roof_plane_boundary_vertices", [])
+    ]
+    payload: dict[str, Any] = {
+        "floors": list(floors_by_number.values()),
+        "room_boundary_vertices": [
+            {
+                "room_id": str(v.room_id),
+                "vertex_order": v.vertex_order,
+                "x_m": float(v.x_m),
+                "y_m": float(v.y_m),
+            }
+            for v in geom_data.get("room_boundary_vertices", [])
+        ],
+        "wall_segments": [
+            {
+                "start_x_m": float(w.start_x_m),
+                "start_y_m": float(w.start_y_m),
+                "end_x_m": float(w.end_x_m),
+                "end_y_m": float(w.end_y_m),
+                "thickness_m": float(w.thickness_m),
+                "height_m": float(w.height_m),
+                "is_exterior": bool(w.is_exterior),
+            }
+            for w in geom_data.get("wall_segments", [])
+        ],
+        "openings": [
+            {
+                "width_m": float(o.width_m),
+                "height_m": float(o.height_m),
+                "sill_height_m": float(o.sill_height_m),
+                "position_along_wall_m": float(o.position_along_wall_m),
+                "opening_type": o.opening_type,
+            }
+            for o in geom_data.get("openings", [])
+        ],
+        "section_lines": [
+            {
+                "section_id": sl.section_id,
+                "start_point": {"x_m": float(sl.start_x_m), "y_m": float(sl.start_y_m)},
+                "end_point": {"x_m": float(sl.end_x_m), "y_m": float(sl.end_y_m)},
+                "view_direction": sl.view_direction,
+            }
+            for sl in geom_data.get("section_lines", [])
+        ],
+        "roof_planes": [
+            {
+                "id": str(rp.id),
+                "plane_label": rp.plane_label,
+                "slope_deg": float(rp.slope_deg),
+                "slope_direction_deg": float(rp.slope_direction_deg),
+                "ridge_elevation_m": float(rp.ridge_elevation_m),
+                "eave_elevation_m": float(rp.eave_elevation_m),
+                "overhang_m": float(rp.overhang_m),
+                "material": rp.material or "metal_sheet",
+                "properties": rp.properties or {},
+            }
+            for rp in geom_data.get("roof_planes", [])
+        ],
+        "roof_plane_boundary_vertices": roof_boundaries,
+        "site_boundary_vertices": [
+            {
+                "vertex_order": v.vertex_order,
+                "x_m": float(v.x_m),
+                "y_m": float(v.y_m),
+                "properties": v.properties or {},
+            }
+            for v in geom_data.get("site_boundary_vertices", [])
+        ],
+        "structural_grids": [
+            {
+                "axis_label": g.axis_label,
+                "axis_direction": g.axis_direction,
+                "position_m": float(g.position_m),
+            }
+            for g in geom_data.get("structural_grids", [])
+        ],
+        "columns": [
+            {
+                "column_label": c.column_label,
+                "x_m": float(c.x_m),
+                "y_m": float(c.y_m),
+                "section_width_m": float(c.section_width_m),
+                "section_depth_m": float(c.section_depth_m),
+            }
+            for c in geom_data.get("columns", [])
+        ],
+        "footings": [
+            {
+                "footing_type_code": f.footing_type_code,
+                "x_m": float(f.x_m),
+                "y_m": float(f.y_m),
+                "width_m": float(f.width_m),
+                "length_m": float(f.length_m),
+                "depth_m": float(f.depth_m),
+                "bearing_capacity_kpa": float(f.bearing_capacity_kpa or 150.0),
+                "properties": f.properties or {},
+            }
+            for f in geom_data.get("footings", [])
+        ],
+        "grade_beams": [
+            {
+                "start_x_m": float(gb.start_x_m),
+                "start_y_m": float(gb.start_y_m),
+                "end_x_m": float(gb.end_x_m),
+                "end_y_m": float(gb.end_y_m),
+                "width_m": float(gb.width_m),
+                "height_m": float(gb.depth_m),
+            }
+            for gb in geom_data.get("grade_beams", [])
+        ],
+    }
+    payload["project"] = {
+        "properties": {
+            "setback_rules": {
+                "front_m": _setback_value(spec_json, "setback_front", 3.0),
+                "rear_m": _setback_value(spec_json, "setback_rear", 2.0),
+                "left_m": _setback_value(spec_json, "setback_side", 2.0),
+                "right_m": _setback_value(spec_json, "setback_side", 2.0),
+            },
+            "road_frontage": [
+                {
+                    "start_vertex_index": 0,
+                    "end_vertex_index": 1,
+                    "road_name": "Public Road",
+                    "road_width_m": 8.0,
+                }
+            ],
+        }
+    }
+    return payload
+
+
 def _build_generator_input(
     design_run: DesignRun,
     project: Any,
@@ -557,8 +759,9 @@ def _build_generator_input(
             )
         )
         if has_db_geometry:
-            geo = _load_geom(spec_json)
-            geo.source_status = _compute_export_source_status(None, geo)
+            geometry_payload = _geometry_payload_from_loaded_rows(rooms_list, spec_json, geom_data)
+            geo = _load_geom(geometry_payload)
+            geo.source_status = _loaded_geometry_source_status(geom_data)
 
     return GeneratorInput(
         project_id=project.id if hasattr(project, "id") else design_run.project_id,
