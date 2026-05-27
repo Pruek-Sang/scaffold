@@ -1,0 +1,43 @@
+﻿VERDICT: ROOT_CAUSE_CONFIRMED
+
+PROVEN_ROOT_CAUSE:
+Two independent failures are proven by the packet: the live E2E/visual failures are a test-harness false positive where Chromium emits a generic 401 console message without the auth endpoint path, while the current filters only suppress 401s when the console text itself contains `/api/v1/me` or `/api/v1/auth/refresh`; the smoke/catalog/gate failures are self-hosted runner workspace cleanup failures where checkout hits local `EACCES` removing stale `src/frontend/node_modules/.bin` before tests can run.
+
+DISPROVEN_HYPOTHESES:
+- H4 checkout service/network issue: checkout failed on local filesystem removal with `EACCES: permission denied, rmdir .../src/frontend/node_modules/.bin`, not remote fetch/auth/network.
+- Broad live-flow/product failure: packet shows citations UI verified, canvas-data fetched, document download returned `200`, and the observed 401 diagnostics are auth probe endpoints, not the proven user-flow APIs.
+
+EVIDENCE_USED:
+- RCA packet: `post-deploy-live-e2e` job `78033383471`, assertion `src/frontend/e2e/live-integration.spec.ts:1047`, generic Chromium console 401.
+- RCA packet: diagnostics around failure show `POST /api/v1/auth/refresh`, `POST /api/v1/auth/login`, `GET /api/v1/me`, later repeated `POST /api/v1/auth/refresh` and `GET /api/v1/me`.
+- RCA packet: `post-deploy-live-visual` job `78033383546`, assertions `src/frontend/e2e/live-visual.spec.ts:302` and `:429`, six failures, zero skips.
+- RCA packet: checkout failures in jobs `78033383706`, `78033383605`, `78034140156` with `EACCES` under `src/frontend/node_modules/.bin`.
+- RCA packet: `.github/workflows/ci-cd.yml` affected post-deploy checkout locations and missing stale workspace cleanup.
+
+FAIL_PATH:
+Playwright live gate -> console error collector -> Chromium generic `Failed to load resource ... 401` -> exact-path auth-probe parser cannot extract `/api/v1/me` or `/api/v1/auth/refresh` -> criticalErrors remains nonempty -> assertion fails. Separately: self-hosted runner shared workspace -> stale frontend artifacts with inaccessible permissions -> `actions/checkout@v4` clean/reset tries to remove `src/frontend/node_modules/.bin` -> `EACCES` -> smoke/catalog/gate steps skipped or fail before status aggregation.
+
+MINIMAL_FIX:
+Preserve exact auth-probe policy but add response-based 401 accounting: suppress a generic Chromium 401 console message only when all observed 401 responses are exact allowed auth probes and each generic console event consumes one observed auth-probe 401 budget. Add pre-checkout stale artifact cleanup to affected post-deploy jobs; use Docker-assisted cleanup for host jobs and direct `rm -rf` for the container job.
+
+REGRESSION_TESTS:
+- `npx playwright test e2e/live-integration.spec.ts --project=chromium --workers=1`
+- `npx playwright test e2e/live-visual.spec.ts --project=visual-desktop --project=visual-tablet --project=visual-mobile --workers=1`
+- Unit/static guard: generic 401 is suppressed only with observed `/api/v1/me` or `/api/v1/auth/refresh`; non-auth 401 and suffix paths like `/api/v1/me-extra` remain critical.
+- Remote CD verification: final `post-deploy-live-gate` succeeds and visual JUnit reports `Skipped: 0`.
+
+DO_NOT_TOUCH:
+- Cloud Run service configuration, secrets, and auth provider settings.
+- Live/visual gates as blocking acceptance.
+- Auth bypasses, mocked live APIs, or broad generic 401 suppression.
+- Unrelated dirty tree files.
+
+NEXT_COMMANDS:
+- `rg -n "INTEGRATION_AUTH_PROBE_401_PATHS|extractIntegrationReferencedAuthPath|isIntegrationAuthProbe401Error|criticalErrors" src/frontend/e2e/live-integration.spec.ts`
+- `rg -n "AUTH_PROBE_401_PATHS|extractReferencedAuthPath|isAuthProbe401Error|criticalErrors" src/frontend/e2e/live-visual.spec.ts`
+- `rg -n "post-deploy-(smoke|live-file-open|live-e2e|catalog-guard|live-visual|live-gate)|Clean stale workspace artifacts|actions/checkout" .github/workflows/ci-cd.yml`
+- `gh run view 26497665738 --job 78033383471 --log`
+- `gh run view 26497665738 --job 78033383706 --log`
+
+CONFIDENCE:
+HIGH

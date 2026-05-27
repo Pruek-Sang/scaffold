@@ -457,7 +457,35 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
 }
 
 // ── Track 401 responses from known unauthenticated auth-probe endpoints ────
-const INTEGRATION_AUTH_PROBE_401_PATHS = ["/api/v1/me", "/api/v1/auth/refresh"];
+// Only EXACT paths /api/v1/me and /api/v1/auth/refresh are allowed.
+// Suffix/child paths like /api/v1/me-extra or /api/v1/me/settings are NOT allowed.
+const INTEGRATION_AUTH_PROBE_401_PATHS: readonly string[] = ["/api/v1/me", "/api/v1/auth/refresh"];
+
+/**
+ * Observed 401 response accounting for a page session.
+ *
+ * - `authProbePaths`: set of exact auth-probe paths that returned 401.
+ * - `authProbeBudget`: count of generic 401 console messages still eligible for
+ *   suppression.  Each generic 401 consumes one budget unit.
+ * - `nonAuthProbePaths`: set of paths that returned 401 but are NOT allowed
+ *   auth probes.  If non-empty, NO generic 401 may be suppressed.
+ * - `nonAuthProbeCount`: total non-auth-probe 401 responses observed.
+ */
+interface Page401Account {
+  readonly authProbePaths: Set<string>;
+  authProbeBudget: number;
+  readonly nonAuthProbePaths: Set<string>;
+  nonAuthProbeCount: number;
+}
+
+function createPage401Account(): Page401Account {
+  return {
+    authProbePaths: new Set(),
+    authProbeBudget: 0,
+    nonAuthProbePaths: new Set(),
+    nonAuthProbeCount: 0,
+  };
+}
 
 /**
  * Extract the exact API path from a console error message.
@@ -491,34 +519,73 @@ function extractIntegrationReferencedAuthPath(msgText: string): string | null {
   return null;
 }
 
-function isIntegrationAuthProbe401Error(msgText: string, observed401Paths: Set<string>): boolean {
-  if (observed401Paths.size === 0) {
-    return false;
-  }
+/**
+ * Determine whether a console error message should be suppressed as a
+ * known auth-probe 401.  Uses response-based 401 accounting:
+ *
+ * 1. If the console message itself contains an exact known auth-probe path,
+ *    suppress it if that path was observed as a 401 response.
+ * 2. If the console message is a generic "status of 401" (no path embedded),
+ *    suppress it ONLY if:
+ *    a. No non-auth-probe 401 response was observed in the session,
+ *    b. At least one auth-probe 401 was observed,
+ *    c. There is remaining budget (authProbeBudget > 0).
+ * 3. Each suppressed generic 401 consumes one budget unit.
+ *
+ * This prevents unlimited hiding while still tolerating Chromium's
+ * generic console error format for known auth probes.
+ */
+function isIntegrationAuthProbe401Error(
+  msgText: string,
+  account: Page401Account,
+): boolean {
   const is401Pattern = msgText.includes("status of 401") || msgText.includes("401 ()");
   if (!is401Pattern) {
     return false;
   }
-  // Extract the exact referenced auth-probe path with boundary safety.
-  // This prevents /api/v1/me-extra from matching /api/v1/me.
+
+  // Case 1: Console message contains an explicit path reference.
   const referencedPath = extractIntegrationReferencedAuthPath(msgText);
-  if (referencedPath !== null && observed401Paths.has(referencedPath)) {
+  if (referencedPath !== null && account.authProbePaths.has(referencedPath)) {
     return true;
   }
-  return false;
+
+  // Case 2: Generic 401 console message (no path) — budget-based suppression.
+  if (account.nonAuthProbePaths.size > 0) {
+    // Observed a non-auth-probe 401 response — do NOT suppress anything.
+    return false;
+  }
+  if (account.authProbeBudget <= 0) {
+    return false;
+  }
+  account.authProbeBudget--;
+  return true;
 }
 
-async function observeIntegrationAuthProbe401s(page: Page): Promise<Set<string>> {
-  const observed: Set<string> = new Set();
+/**
+ * Observe ALL 401 responses during a page session, both auth-probe and
+ * non-auth-probe.  Populates the Page401Account for later filtering.
+ *
+ * For each observed auth-probe 401, the budget is incremented so that
+ * generic Chromium 401 console messages can be suppressed one-for-one.
+ * Non-auth-probe 401 paths are tracked separately and prevent generic
+ * suppression.
+ */
+function observePage401s(page: Page): Page401Account {
+  const account = createPage401Account();
   page.on("response", (response) => {
     if (response.status() === 401) {
       const pathname = new URL(response.url()).pathname;
       if (INTEGRATION_AUTH_PROBE_401_PATHS.some((p) => pathname === p)) {
-        observed.add(pathname);
+        account.authProbePaths.add(pathname);
+        account.authProbeBudget++;
+      } else {
+        account.nonAuthProbePaths.add(pathname);
+        account.nonAuthProbeCount++;
       }
     }
   });
-  return observed;
+  return account;
 }
 
 function unwrapMappingValue(value: unknown): unknown {
@@ -629,7 +696,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       consoleErrors.push(`[pageerror] ${error.message}\n${error.stack ?? ""}`);
     });
 
-    const observed401Paths = await observeIntegrationAuthProbe401s(page);
+    const page401Account = observePage401s(page);
 
     const rootResponse = await page.goto("/", { waitUntil: "domcontentloaded" });
     expect(rootResponse?.ok(), "deployed frontend root must return 2xx").toBe(true);
@@ -1031,15 +1098,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(false);
 
     // ── Console error gate: fail if any console errors or pageerror accumulated ──
-    // Narrow 401 filtering: only suppress when a 401 was actually observed on
-    // known auth-probe endpoints (/api/v1/me, /api/v1/auth/refresh). Generic 401
-    // messages from other sources are NOT suppressed.
+    // Response-based 401 accounting: only suppress 401s when:
+    // 1) All observed 401 responses are exact allowed auth-probe paths
+    //    (/api/v1/me, /api/v1/auth/refresh) — no suffix/child paths.
+    // 2) Each generic Chromium console 401 consumes one budget unit from
+    //    observed auth-probe 401 count.
+    // 3) If any non-auth-probe 401 response was observed, NO generic 401 is
+    //    suppressed (path-bearing messages are still handled individually).
     const criticalErrors = consoleErrors.filter((e) =>
       !e.includes("[warning]") &&
       !e.includes("Download the React DevTools") &&
       !e.includes("CORS") &&
       !e.includes("favicon.ico") &&
-      !isIntegrationAuthProbe401Error(e, observed401Paths)
+      !isIntegrationAuthProbe401Error(e, page401Account)
     );
     expect(
       criticalErrors,

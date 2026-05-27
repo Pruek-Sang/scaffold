@@ -1265,6 +1265,12 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 25
     steps:
+      - name: Clean stale workspace artifacts (Docker-assisted)
+        shell: bash
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - uses: actions/checkout@v4
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
@@ -1320,6 +1326,12 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 35
     steps:
+      - name: Clean stale workspace artifacts (Docker-assisted)
+        shell: bash
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - uses: actions/checkout@v4
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
@@ -1372,6 +1384,11 @@ jobs:
       options: --ipc=host
     timeout-minutes: 20
     steps:
+      # Container job — no Docker socket available, use direct rm -rf.
+      - name: Clean stale workspace artifacts (direct)
+        shell: bash
+        run: |
+          rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" "${GITHUB_WORKSPACE}/src/frontend/test-results" || true
       - uses: actions/checkout@v4
       - name: Assert stable runner for live E2E
         run: |
@@ -1434,6 +1451,12 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 15
     steps:
+      - name: Clean stale workspace artifacts (Docker-assisted)
+        shell: bash
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - uses: actions/checkout@v4
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
@@ -1465,6 +1488,12 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 15
     steps:
+      - name: Clean stale workspace artifacts (Docker-assisted)
+        shell: bash
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -1540,6 +1569,12 @@ jobs:
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     steps:
+      - name: Clean stale workspace artifacts (Docker-assisted)
+        shell: bash
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
 

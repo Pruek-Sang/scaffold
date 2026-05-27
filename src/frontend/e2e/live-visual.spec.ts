@@ -38,9 +38,35 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
 }
 
 // ── Track 401 responses from known unauthenticated auth-probe endpoints ────
-// Only suppress console errors tied to explicit 401 responses on these known
-// probe endpoints. Generic 401 messages from other sources are NOT suppressed.
-const AUTH_PROBE_401_PATHS = ["/api/v1/me", "/api/v1/auth/refresh"];
+// Only EXACT paths /api/v1/me and /api/v1/auth/refresh are allowed.
+// Suffix/child paths like /api/v1/me-extra or /api/v1/me/settings are NOT allowed.
+const AUTH_PROBE_401_PATHS: readonly string[] = ["/api/v1/me", "/api/v1/auth/refresh"];
+
+/**
+ * Observed 401 response accounting for a page session.
+ *
+ * - `authProbePaths`: set of exact auth-probe paths that returned 401.
+ * - `authProbeBudget`: count of generic 401 console messages still eligible for
+ *   suppression.  Each generic 401 consumes one budget unit.
+ * - `nonAuthProbePaths`: set of paths that returned 401 but are NOT allowed
+ *   auth probes.  If non-empty, NO generic 401 may be suppressed.
+ * - `nonAuthProbeCount`: total non-auth-probe 401 responses observed.
+ */
+interface Page401Account {
+  readonly authProbePaths: Set<string>;
+  authProbeBudget: number;
+  readonly nonAuthProbePaths: Set<string>;
+  nonAuthProbeCount: number;
+}
+
+function createPage401Account(): Page401Account {
+  return {
+    authProbePaths: new Set(),
+    authProbeBudget: 0,
+    nonAuthProbePaths: new Set(),
+    nonAuthProbeCount: 0,
+  };
+}
 
 /**
  * Extract the exact API path from a console error message.
@@ -81,35 +107,43 @@ function extractReferencedAuthPath(msgText: string): string | null {
 }
 
 /**
- * Expected 401 console-error patterns for auth-probe endpoints.
- * The SPA fires these before the auth token is set (initial load).
+ * Determine whether a console error message should be suppressed as a
+ * known auth-probe 401.  Uses response-based 401 accounting:
  *
- * Only suppresses when:
- *   1. A 401 was observed on a known auth-probe endpoint.
- *   2. The console message contains an exact reference to that probe path
- *      (via URL parsing or boundary-safe regex).
+ * 1. If the console message itself contains an exact known auth-probe path,
+ *    suppress it if that path was observed as a 401 response.
+ * 2. If the console message is a generic "status of 401" (no path embedded),
+ *    suppress it ONLY if:
+ *    a. No non-auth-probe 401 response was observed in the session,
+ *    b. At least one auth-probe 401 was observed,
+ *    c. There is remaining budget (authProbeBudget > 0).
+ * 3. Each suppressed generic 401 consumes one budget unit.
  *
- * Generic 401 messages and 401s referencing unrelated paths are NOT suppressed.
+ * This prevents unlimited hiding while still tolerating Chromium's
+ * generic console error format for known auth probes.
  */
-function isAuthProbe401Error(msgText: string, observed401Paths: Set<string>): boolean {
-  if (observed401Paths.size === 0) {
-    return false; // No auth-probe 401 was observed, never suppress
-  }
-  // Match "status of 401" or "401 ()" patterns
+function isAuthProbe401Error(msgText: string, account: Page401Account): boolean {
   const is401Pattern = msgText.includes("status of 401") || msgText.includes("401 ()");
   if (!is401Pattern) {
     return false;
   }
-  // Extract the exact referenced auth-probe path with boundary safety.
-  // This ensures:
-  //   - /api/v1/me-extra   does NOT match /api/v1/me
-  //   - /api/v1/me/settings does NOT match /api/v1/me
-  //   - /api/v1/auth/refresh-extra does NOT match /api/v1/auth/refresh
+
+  // Case 1: Console message contains an explicit path reference.
   const referencedPath = extractReferencedAuthPath(msgText);
-  if (referencedPath !== null && observed401Paths.has(referencedPath)) {
+  if (referencedPath !== null && account.authProbePaths.has(referencedPath)) {
     return true;
   }
-  return false;
+
+  // Case 2: Generic 401 console message (no path) — budget-based suppression.
+  if (account.nonAuthProbePaths.size > 0) {
+    // Observed a non-auth-probe 401 response — do NOT suppress anything.
+    return false;
+  }
+  if (account.authProbeBudget <= 0) {
+    return false;
+  }
+  account.authProbeBudget--;
+  return true;
 }
 
 // ── Helper: capture console errors for a page ──────────────────────────────
@@ -127,27 +161,36 @@ function captureConsoleErrors(page: Page): string[] {
 }
 
 /**
- * Observe 401 responses on known auth-probe endpoints during an active page session.
- * Call before navigation, then check after navigation to determine which probes fired.
+ * Observe ALL 401 responses during a page session, both auth-probe and
+ * non-auth-probe.  Populates the Page401Account for later filtering.
+ *
+ * For each observed auth-probe 401, the budget is incremented so that
+ * generic Chromium 401 console messages can be suppressed one-for-one.
+ * Non-auth-probe 401 paths are tracked separately and prevent generic
+ * suppression.
  */
-async function observeAuthProbe401s(page: Page): Promise<Set<string>> {
-  const observed: Set<string> = new Set();
+function observePage401s(page: Page): Page401Account {
+  const account = createPage401Account();
   page.on("response", (response) => {
     if (response.status() === 401) {
       const pathname = new URL(response.url()).pathname;
       if (AUTH_PROBE_401_PATHS.some((p) => pathname === p)) {
-        observed.add(pathname);
+        account.authProbePaths.add(pathname);
+        account.authProbeBudget++;
+      } else {
+        account.nonAuthProbePaths.add(pathname);
+        account.nonAuthProbeCount++;
       }
     }
   });
-  return observed;
+  return account;
 }
 
-function filterNonCriticalConsoleErrors(errors: string[], observed401Paths: Set<string> = new Set()): string[] {
+function filterNonCriticalConsoleErrors(errors: string[], account: Page401Account): string[] {
   return errors.filter((e) =>
     !e.includes("Download the React DevTools") &&
     !e.includes("favicon.ico") &&
-    !isAuthProbe401Error(e, observed401Paths)
+    !isAuthProbe401Error(e, account)
   );
 }
 
@@ -285,7 +328,7 @@ test.describe("SCAFFOLD visual live gate", () => {
   // ── Login page ───────────────────────────────────────────────────────────
   test("login page renders without visual defects", async ({ page }, testInfo) => {
     const errors = captureConsoleErrors(page);
-    const observed401Paths = await observeAuthProbe401s(page);
+    const page401Account = observePage401s(page);
     const runId = `${testInfo.project.name}-${Date.now()}`;
 
     await page.goto(liveFrontendUrl, { waitUntil: "domcontentloaded" });
@@ -295,7 +338,7 @@ test.describe("SCAFFOLD visual live gate", () => {
     const screenshotPath = `screenshots/login-${testInfo.project.name}.png`;
     await page.screenshot({ path: path.join(VERDICT_DIR, screenshotPath), fullPage: true });
 
-    const criticalErrors = filterNonCriticalConsoleErrors(errors, observed401Paths);
+    const criticalErrors = filterNonCriticalConsoleErrors(errors, page401Account);
     expect(
       criticalErrors,
       `Login page must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
@@ -319,7 +362,7 @@ test.describe("SCAFFOLD visual live gate", () => {
   test("brief, canvas, and documents pages render without visual defects", async ({ page }, testInfo) => {
     test.setTimeout(360_000); // 6 min
     const errors = captureConsoleErrors(page);
-    const observed401Paths = await observeAuthProbe401s(page);
+    const page401Account = observePage401s(page);
     const results: VisualTestResult[] = [];
     const runId = `${testInfo.project.name}-${Date.now()}`;
     const projectCode = `VISUAL-${Date.now()}`;
@@ -422,7 +465,7 @@ test.describe("SCAFFOLD visual live gate", () => {
     });
 
     // ── Final: assert no console errors and write verdict ──────────────
-    const criticalErrors = filterNonCriticalConsoleErrors(errors, observed401Paths);
+    const criticalErrors = filterNonCriticalConsoleErrors(errors, page401Account);
     expect(
       criticalErrors,
       `All pages must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
