@@ -35,3 +35,19 @@ class ProjectRead(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+
+
+class ProjectMemberCreate(BaseModel):
+    """Payload for adding a member to a project."""
+    user_id: uuid.UUID
+    role: str = Field(default="viewer", max_length=50)
+
+
+class ProjectMemberRead(BaseModel):
+    """Read schema returned from the project members API."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    user_id: uuid.UUID
+    role: str

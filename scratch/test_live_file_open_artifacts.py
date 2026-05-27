@@ -770,6 +770,50 @@ class TestEnvGuard:
 
 
 # ══════════════════════════════════════════════════════════════════
+# Project member helper — used by audience ZIP tests
+# ══════════════════════════════════════════════════════════════════
+
+def _add_project_member(
+    owner_headers: dict[str, str],
+    project_id: str,
+    user_email: str,
+    user_password: str,
+    role: str = "viewer",
+) -> None:
+    """Add a user as a project member using the owner's auth token.
+
+    Logs in as *user_email* to discover the user's ID via /me,
+    then calls the project members API (owner-only endpoint) to
+    add the user with the given *role*.
+
+    Raises AssertionError on any failure so callers can handle it.
+    """
+    # 1. Login as the target user to get their token and user ID
+    member_token = _login(user_email, user_password)
+    me_res = requests.get(
+        f"{POST_URL}/api/v1/me",
+        headers={"Authorization": f"Bearer {member_token}"},
+        timeout=TIMEOUT,
+    )
+    assert me_res.status_code == 200, (
+        f"Failed to fetch /me for {user_email}: HTTP {me_res.status_code} {me_res.text[:200]}"
+    )
+    member_user_id: str = me_res.json()["id"]
+
+    # 2. Add member using owner's token
+    add_res = requests.post(
+        f"{POST_URL}/api/v1/projects/{project_id}/members",
+        headers=owner_headers,
+        json={"user_id": member_user_id, "role": role},
+        timeout=TIMEOUT,
+    )
+    assert add_res.status_code == 201, (
+        f"Failed to add {user_email} as project member: HTTP {add_res.status_code} "
+        f"{add_res.text[:300]}"
+    )
+
+
+# ══════════════════════════════════════════════════════════════════
 # Session fixtures (shared by all live test classes)
 # ══════════════════════════════════════════════════════════════════
 
@@ -1857,7 +1901,11 @@ class TestAudienceZipPackages:
             try:
                 self._generate_export_silent(headers, dr_id, doc_code)
             except AssertionError:
-                pass  # Export may already exist or fail — best effort
+                _record_coverage(
+                    f"{audience}.zip/export_{doc_code}", "NEEDS_EVIDENCE",
+                    f"Export generation failed for {doc_code} before {audience} package download. "
+                    "Package may be incomplete. Owner: backend-team.",
+                )
 
         # Attempt package download
         res = requests.get(
@@ -1869,12 +1917,18 @@ class TestAudienceZipPackages:
         # Handle 409 contractor_pack_locked as EXPECTED behavior
         if expect_409_contractor_locked and res.status_code == 409:
             body_text = res.text[:300]
-            error_body = {}
+            error_body: dict[str, object] = {}
+            json_parse_failed = False
             try:
-                error_body = res.json()
+                parsed = res.json()
+                if isinstance(parsed, dict):
+                    error_body = parsed
             except Exception:
-                pass
-            error_code = error_body.get("code", "") if isinstance(error_body, dict) else ""
+                json_parse_failed = True
+            error_code = ""
+            if error_body:
+                code_val = error_body.get("code", "")
+                error_code = str(code_val) if code_val is not None else ""
             if "contractor_pack_locked" in error_code or "contractor_pack_locked" in body_text:
                 _record_coverage(
                     f"{audience}.zip", "PASS",
@@ -1887,12 +1941,19 @@ class TestAudienceZipPackages:
                     "409 contractor_pack_locked (expected)",
                     True,
                 )
+                if json_parse_failed:
+                    rationale = (
+                        "Contractor package correctly locked (409 contractor_pack_locked). "
+                        "JSON parse of response body failed — confirmed via body_text fallback."
+                    )
+                else:
+                    rationale = "Contractor package correctly locked until signoff completes"
                 _save_evidence_json(f"PT-ZIP-001_{audience}_locked_expected", {
                     "test": f"test_{audience}_zip_opens_and_has_content",
                     "audience": audience,
                     "status_code": res.status_code,
                     "response": body_text,
-                    "rationale": "Contractor package correctly locked until signoff completes",
+                    "rationale": rationale,
                 })
                 return
             # 409 but not contractor_pack_locked — different issue
@@ -2121,6 +2182,23 @@ class TestAudienceZipPackages:
             )
             return
 
+        # Add engineer as a project member so they can access the owner's project
+        try:
+            _add_project_member(
+                shared_pipeline["headers"],
+                shared_pipeline["project_id"],
+                self.ENGINEER_EMAIL,
+                self.ENGINEER_PASSWORD,
+                role="viewer",
+            )
+        except AssertionError:
+            _record_coverage(
+                "engineer.zip", "NEEDS_EVIDENCE",
+                "Failed to add engineer as project member. "
+                "Owner: backend-team. Unblock: ensure engineer seed account exists and members API is deployed.",
+            )
+            return
+
         self._validate_zip_package(
             "engineer", shared_pipeline,
             auth_token=eng_token,
@@ -2142,6 +2220,23 @@ class TestAudienceZipPackages:
                 "contractor.zip", "NEEDS_EVIDENCE",
                 "Contractor seed account login failed. "
                 "Owner: backend-team. Unblock: seed contractor account in CD pipeline.",
+            )
+            return
+
+        # Add contractor as a project member so they can reach the 409 lock check
+        try:
+            _add_project_member(
+                shared_pipeline["headers"],
+                shared_pipeline["project_id"],
+                self.CONTRACTOR_EMAIL,
+                self.CONTRACTOR_PASSWORD,
+                role="viewer",
+            )
+        except AssertionError:
+            _record_coverage(
+                "contractor.zip", "NEEDS_EVIDENCE",
+                "Failed to add contractor as project member. "
+                "Owner: backend-team. Unblock: ensure contractor seed account exists and members API is deployed.",
             )
             return
 

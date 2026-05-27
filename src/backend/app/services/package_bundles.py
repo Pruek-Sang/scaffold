@@ -286,33 +286,52 @@ async def build_project_package(
         for index, doc_code in enumerate(required_codes, start=1):
             export = export_map[doc_code]
             if doc_code == "FLR-PLAN-DXF" and export.content and export.content.startswith(b"PK\x03\x04"):
+                dxf_filenames: list[str] = []
                 with ZipFile(io.BytesIO(export.content)) as sub_zip:
                     for sub_name in sub_zip.namelist():
                         sub_data = sub_zip.read(sub_name)
                         if sub_name == "manifest.json":
+                            # Write the DXF sub-manifest under an audience-scoped path
+                            # instead of root manifest.json (Step 3 writes the real one).
                             try:
                                 manifest_data = json.loads(sub_data.decode("utf-8"))
                                 manifest_data["audience"] = normalized_audience
-                                # Support both new "floors" (spec §5.1.1) and legacy "files"
                                 floor_entries = manifest_data.get("floors", manifest_data.get("files", []))
                                 for file_info in floor_entries:
                                     path_key = "dxf_file" if "dxf_file" in file_info else "path"
                                     if path_key in file_info:
                                         file_info[path_key] = f"{normalized_audience}/{file_info[path_key]}"
-                                zip_file.writestr("manifest.json", json.dumps(manifest_data, indent=2))
+                                zip_file.writestr(
+                                    f"{normalized_audience}/dxf_manifest.json",
+                                    json.dumps(manifest_data, indent=2),
+                                )
                             except Exception:
-                                zip_file.writestr("manifest.json", sub_data)
+                                zip_file.writestr(
+                                    f"{normalized_audience}/dxf_manifest.json",
+                                    sub_data,
+                                )
                         else:
                             entry_path = f"{normalized_audience}/{sub_name}"
                             zip_file.writestr(entry_path, sub_data)
-                # Add FLR-PLAN-DXF to manifest entries
+                            dxf_filenames.append(entry_path)
+                # Add FLR-PLAN-DXF to manifest entries — one per concrete DXF file
                 extension = export.format or "dxf"
-                document_manifest_entries.append({
-                    "index": index,
-                    "doc_code": doc_code,
-                    "filename": f"{normalized_audience}/",
-                    "format": extension,
-                })
+                if dxf_filenames:
+                    for df_name in dxf_filenames:
+                        document_manifest_entries.append({
+                            "index": index,
+                            "doc_code": doc_code,
+                            "filename": df_name,
+                            "format": extension,
+                        })
+                else:
+                    # Fallback: no DXF files found in sub-zip, record the audience prefix
+                    document_manifest_entries.append({
+                        "index": index,
+                        "doc_code": doc_code,
+                        "filename": f"{normalized_audience}/",
+                        "format": extension,
+                    })
             else:
                 extension = export.format or "bin"
                 entry_name = (

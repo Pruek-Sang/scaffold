@@ -4,7 +4,9 @@ Project CRUD Routes — /api/v1/projects
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,7 +16,13 @@ from app.models.bim_core import Project, ProjectMember
 from app.repositories.base import BaseRepository
 from app.services.base import BaseService
 from app.schemas.common import PaginationParams, PaginatedResponse
-from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.schemas.project import (
+    ProjectCreate,
+    ProjectMemberCreate,
+    ProjectMemberRead,
+    ProjectRead,
+    ProjectUpdate,
+)
 from app.schemas.filters import ProjectFilterParams, ProjectSortParams
 from app.auth.dependencies import get_current_user, require_role
 from app.security.project_access import (
@@ -143,3 +151,42 @@ async def delete_project(
     """Delete a project. Only the project owner can delete."""
     repo = BaseRepository(Project, db)
     await repo.delete(project)
+
+
+@router.post("/{project_id}/members", response_model=ProjectMemberRead, status_code=201)
+async def add_project_member(
+    payload: ProjectMemberCreate,
+    project: Project = Depends(require_project_access(AccessPolicy.OWNER_ONLY)),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectMember:
+    """Add a member to a project. Only the project owner can add members.
+
+    The caller must be the project owner. The target user must exist
+    in the admin.users table. Returns the created ProjectMember record.
+    """
+    # Verify the target user exists
+    user_stmt = select(User).where(User.id == payload.user_id)
+    user_result = await db.execute(user_stmt)
+    target_user = user_result.scalar_one_or_none()
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+
+    # Check if already a member
+    existing_stmt = select(ProjectMember).where(
+        ProjectMember.project_id == project.id,
+        ProjectMember.user_id == payload.user_id,
+    )
+    existing_result = await db.execute(existing_stmt)
+    existing = existing_result.scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="User is already a member of this project",
+        )
+
+    repo = BaseRepository(ProjectMember, db)
+    member = await repo.create(payload)
+    return member
