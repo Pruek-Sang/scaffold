@@ -8,20 +8,40 @@
 
 ## Accepted Items
 
-| # | Requirement ID | Summary | Gap Reason | Owner | Expires | Rationale |
-|---|---------------|---------|------------|-------|---------|-----------|
-| 1 | DOD-21-DOCS | SCAFFOLD MVP supports 4 disciplines, 21 documents | 4 new docs (A6, A7, C4, X3) registered but generators not yet implemented | Phase 24+ | 2026-06-10 | Generator implementation is Phase 24+ scope; catalog registration and test scaffolding exist |
-| 2 | DOD-A6-SECTION | Building Sections PDF (2 section views, levels, walls) | A6 generator not implemented | Phase 24+ | 2026-06-10 | Vertical cut algorithm required; non-blocking for current acceptance |
-| 3 | DOD-A7-ROOF | Roof Plan PDF (slope, eaves, drainage, solar) | A7 generator not implemented | Phase 24+ | 2026-06-10 | Top floor outline overhang logic required; non-blocking |
-| 4 | DOD-C4-FOUNDATION | Foundation Plan PDF (footing, grade beams, soil) | C4 generator not implemented | Phase 24+ | 2026-06-10 | Footing scheduling + load capacity calc required; non-blocking |
-| 5 | DOD-X3-SITE | Site Plan PDF (boundaries, setbacks, FAR) | X3 generator not implemented | Phase 24+ | 2026-06-10 | Lot boundary offset setback logic required; non-blocking |
+> **Total: 8 items** — matching CD gate log `accepted_needs=8` and
+> `_ACCEPTED_NEEDS_EVIDENCE_METADATA` in `scratch/test_live_file_open_artifacts.py`.
+
+| # | Code / ID | Summary | Gap Reason | Owner | Expires |
+|---|-----------|---------|------------|-------|---------|
+| 1 | `mapping.floor_count` | Brief parsing does not extract floor_count reliably from all brief formats | LLM extraction gap | AI-team | 2026-06-10 |
+| 2 | `A6` | Building Sections PDF not generated | No wall/section source data in DB yet | backend-team | 2026-06-10 |
+| 3 | `A7` | Roof Plan PDF not generated | No roof source data in DB yet | backend-team | 2026-06-10 |
+| 4 | `X3` | Site Plan PDF not generated | No site boundary source data in DB yet | backend-team | 2026-06-10 |
+| 5 | `owner.zip` | Owner ZIP package missing manifest.json | ZIP builder does not generate manifest.json | backend-team | 2026-06-10 |
+| 6 | `owner.zip/cover.pdf` | Cover PDF not yet generated | ZIP builder does not generate cover.pdf | backend-team | 2026-06-10 |
+| 7 | `engineer.zip` | Engineer ZIP not downloadable | Seed account lacks engineer role | backend-team | 2026-06-10 |
+| 8 | `contractor.zip` | Contractor ZIP not downloadable | Contractor package locked pending discipline sign-off | backend-team | 2026-06-10 |
+
+### Full metadata (per `_ACCEPTED_NEEDS_EVIDENCE_METADATA`)
+
+| Code | rationale | unblock |
+|------|-----------|---------|
+| `mapping.floor_count` | LLM extraction gap | Improve brief extraction prompt for floor_count |
+| `A6` | No wall/section source data in DB yet | Populate wall layers/thickness in spec mapping |
+| `A7` | No roof source data in DB yet | Populate roof type/slope/material in spec mapping |
+| `X3` | No site boundary source data in DB yet | Populate lot boundary/setback data in spec mapping |
+| `owner.zip` | ZIP package missing manifest.json | Implement manifest.json generation in ZIP builder |
+| `owner.zip/cover.pdf` | cover.pdf not yet generated | Implement cover.pdf generation in ZIP builder |
+| `engineer.zip` | Seed account lacks engineer role | Create engineer seed account or audience-based role assignment |
+| `contractor.zip` | Contractor package locked pending discipline sign-off | Implement contractor audience filter and seed contractor account |
 
 ## Rules
 
-1. These items remain `NEEDS_EVIDENCE` — never converted to PASS without generator implementation + live evidence.
-2. Each item has an expiry date. If not resolved by expiry, it must be renewed with updated rationale or escalated.
-3. Phase 24 implementation of these generators will close the corresponding items.
-4. The `source-data` LOD 300 requirement is also tied to these generators — cannot claim LOD 300 for A6/A7/C4/X3 until generators produce real output.
+1. These items remain `NEEDS_EVIDENCE` — never converted to PASS without implementation + live evidence.
+2. Each item has an expiry date (`2026-06-10`). If not resolved by expiry, it must be renewed with updated rationale or escalated.
+3. Source of truth: `_ACCEPTED_NEEDS_EVIDENCE_METADATA` in `scratch/test_live_file_open_artifacts.py` — this document mirrors it.
+4. CD gate log must show `accepted_needs=8` and `unaccepted_needs=0` for Phase 23.7 acceptance.
+5. Phase 24+ implementation will close the corresponding items.
 
 ## Evidence That IS Present (Phase 23.7)
 

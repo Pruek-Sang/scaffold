@@ -14,12 +14,12 @@
 
 | Check | Result |
 |-------|--------|
-| Current branch | `main` (`9fd4186`) |
-| `origin/main` | `9fd4186` — up to date |
-| Pending PR branches | none |
-| CI Required `9fd4186` | `26502495796` — success |
-| CD Deploy `9fd4186` | `26503039697` — success (17/17 jobs GREEN) |
-| Live Smoke Fast `9fd4186` | `26504313213` — success |
+| Current HEAD | `main` (`bb859c5`) — docs-only housekeeping |
+| `origin/main` | `bb859c5` — up to date |
+| CI Required `bb859c5` | `26505822200` — success (docs-only) |
+| CD Deploy `bb859c5` | `26506293843` — success (17/17 jobs GREEN) |
+| Live Smoke Fast `bb859c5` | `26507434376` — success |
+| **Product acceptance SHA** | **`9fd4186`** (CI `26502495796`, CD `26503039697`, Live Smoke `26504313213`) |
 | Post-deploy gates | catalog-guard ✅, live-file-open ✅, live-e2e ✅, smoke ✅, live-visual ✅, live-gate ✅ |
 
 ### Completed Phases (all merged to main)
@@ -72,9 +72,9 @@ Frontend vitest:        11/11 PASS
 Frontend build:         PASS (main=234KB, lazy Canvas=12KB, lazy BriefChat=25KB)
 Golden tests:           170/170 PASS (schema + validators + bridge, pre-deploy gate)
 Frontend smoke:         3/3 PASS
-CD deploy (9fd4186):    17/17 jobs GREEN (run 26503039697)
-Post-deploy gates:      6/6 GREEN (smoke, file-open, e2e, catalog-guard, live-visual, live-gate)
-Live Smoke Fast:        8/8 PASS (run 26504313213)
+CD deploy (9fd4186):    17/17 jobs GREEN (run 26503039697) — product acceptance
+CD deploy (bb859c5):    17/17 jobs GREEN (run 26506293843) — housekeeping verification
+Live Smoke Fast:        8/8 PASS (run 26507434376, commit bb859c5)
 RCA regression tests:   37/37 PASS (test_cd_post_deploy_rca_contract.py)
 ```
 

@@ -668,13 +668,17 @@ Build the reusable test/evidence foundation required to safely continue into Pha
 **Effort:** 3-5 days  
 **Status:** ACCEPTED — all post-deploy gates verified green on production  
 **Accepted on:** 2026-05-27  
-**Acceptance evidence:**
-  - CI Required `26502495796` (commit `9fd4186`): success
-  - CD Deploy `26503039697` (commit `9fd4186`): success (17/17 jobs)
-  - Live Smoke Fast `26504313213` (commit `9fd4186`): success
+**Product acceptance evidence (commit `9fd4186` — code changes):**
+  - CI Required `26502495796`: success
+  - CD Deploy `26503039697`: success (17/17 jobs)
+  - Live Smoke Fast `26504313213`: success
   - All post-deploy gates: catalog-guard ✅, live-file-open ✅, live-e2e ✅, smoke ✅, live-visual ✅, live-gate ✅
   - Visual JUnit: 6 tests, 0 skipped, 0 failures
-  - Accepted NEEDS_EVIDENCE items recorded honestly (A6/A7/X3/source-data LOD 300) — not converted to PASS
+  - Accepted NEEDS_EVIDENCE items: 8 items recorded honestly (see 23-7-ACCEPTED_NEEDS_EVIDENCE.md) — not converted to PASS
+**Housekeeping verification (commit `bb859c5` — docs/status only):**
+  - CI Required `26505822200`: success
+  - CD Deploy `26506293843`: success (17/17 jobs, re-confirmed gates green)
+  - Live Smoke Fast `26507434376`: success
 
 ### Goal
 
