@@ -187,6 +187,12 @@ async def add_project_member(
             detail="User is already a member of this project",
         )
 
-    repo = BaseRepository(ProjectMember, db)
-    member = await repo.create(payload)
+    member = ProjectMember(
+        project_id=project.id,
+        user_id=payload.user_id,
+        role=payload.role,
+    )
+    db.add(member)
+    await db.commit()
+    await db.refresh(member)
     return member

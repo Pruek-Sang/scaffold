@@ -969,8 +969,8 @@ def shared_pipeline(
             headers=post_headers,
             timeout=TIMEOUT,
         )
-    except Exception:
-        pass  # Best-effort cleanup (session teardown)
+    except Exception as exc:
+        _record_coverage("cleanup", "WARN", f"Cleanup /project delete failed: {exc}")
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -1900,10 +1900,11 @@ class TestAudienceZipPackages:
         for doc_code in required_exports:
             try:
                 self._generate_export_silent(headers, dr_id, doc_code)
-            except AssertionError:
+            except AssertionError as exc:
                 _record_coverage(
                     f"{audience}.zip/export_{doc_code}", "NEEDS_EVIDENCE",
                     f"Export generation failed for {doc_code} before {audience} package download. "
+                    f"Error: {exc}. "
                     "Package may be incomplete. Owner: backend-team.",
                 )
 
@@ -1953,6 +1954,7 @@ class TestAudienceZipPackages:
                     "audience": audience,
                     "status_code": res.status_code,
                     "response": body_text,
+                    "json_parse_failed": json_parse_failed,
                     "rationale": rationale,
                 })
                 return

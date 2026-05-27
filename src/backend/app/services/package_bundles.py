@@ -325,13 +325,9 @@ async def build_project_package(
                             "format": extension,
                         })
                 else:
-                    # Fallback: no DXF files found in sub-zip, record the audience prefix
-                    document_manifest_entries.append({
-                        "index": index,
-                        "doc_code": doc_code,
-                        "filename": f"{normalized_audience}/",
-                        "format": extension,
-                    })
+                    # No DXF files found in sub-zip — skip manifest entry entirely.
+                    # A manifest entry with a bare directory prefix is worse than none.
+                    pass
             else:
                 extension = export.format or "bin"
                 entry_name = (
