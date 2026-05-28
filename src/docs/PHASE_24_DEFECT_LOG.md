@@ -36,6 +36,13 @@
 - **Proof:** Local package_bundle test PASSED
 - **Status:** FIXED ✅
 
+### DEF-004a: test_zip_manifest expected underscore filenames (DEF-004 follow-up)
+- **Found:** CI run `26577767913` — document-semantic-gate FAILED
+- **Root cause:** `test_zip_manifest.py` line 189 used `code.lower().replace('-', '_')` to match filenames. After fixing DEF-004 (preserving dashes), the test expected `owner_summary` but filename is now `owner-summary`.
+- **Fix:** Removed `.replace('-', '_')` from assertion to match new dash-preserving convention.
+- **Proof:** Commit `ed6daab`
+- **Status:** FIXED ✅
+
 ### DEF-005: CI build-verify transient npm ECONNRESET
 - **Found:** CI run `26571710433` — build-verify FAILED
 - **Root cause:** GitHub Actions runner network transient error during `npm ci` in frontend Docker build
