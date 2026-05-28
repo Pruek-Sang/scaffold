@@ -1722,7 +1722,6 @@ jobs:
   trigger-live-smoke-fast:
     name: "💨 trigger-live-smoke-fast"
     needs: [deploy, post-deploy-live-gate]
-    if: ${{ needs.post-deploy-live-gate.result == 'success' }}
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     permissions:
