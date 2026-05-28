@@ -37,7 +37,7 @@ import secrets
 import time
 import zipfile
 from datetime import datetime, timezone
-from io import BytesIO, StringIO
+from io import BytesIO
 import io
 
 import pytest
@@ -50,16 +50,14 @@ _BACKEND_DIR = os.path.join(_ROOT_DIR, "src", "backend")
 if _BACKEND_DIR not in sys.path:
     sys.path.insert(0, _BACKEND_DIR)
 
-from tests.helpers.format_validators import (
+from tests.helpers.format_validators import (  # noqa: E402
     validate_pdf_format,
     validate_xlsx_format,
     validate_dxf_format,
-    validate_zip_package,
     STANDARD_LAYERS,
 )
-from tests.helpers.document_semantic_expectations import (
+from tests.helpers.document_semantic_expectations import (  # noqa: E402
     validate_document_semantics,
-    DOCUMENT_SEMANTIC_EXPECTATIONS,
 )
 
 # ── External parsers (installed on CI runner) ─────────────────────
@@ -127,18 +125,18 @@ _ACCEPTED_NEEDS_EVIDENCE_METADATA: dict[str, dict[str, str]] = {
         "unblock": "Improve brief extraction prompt for floor_count.",
     },
     "A6": {
-        "owner": "backend-team",
+        "owner": "backend-team + AI-team",
         "accepted_at": "2026-05-28",
         "expires_at": "2026-06-15",
-        "rationale": "Content validation PASS (foundation label present) but source_data (wall_layers, wall_thickness) not yet in mapping. Batch D will populate.",
-        "unblock": "Batch D: populate wall/structure source data in spec mapping.",
+        "rationale": "Content validation PASS (foundation label present) but source_data (wall_layers, wall_thickness) not yet in mapping. Deferred to Batch E / Wave 9.",
+        "unblock": "Batch E / Wave 9: populate wall/structure source data in spec mapping. Evidence path: acceptance-runs/post-test-*/PT-DOC-003_A6_proof.json. Contract ref: SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md §9 row 6.",
     },
     "A7": {
-        "owner": "backend-team",
+        "owner": "backend-team + AI-team",
         "accepted_at": "2026-05-28",
         "expires_at": "2026-06-15",
-        "rationale": "Content validation PASS but source_data (roof_type, roof_slope) not yet in mapping. Batch D will populate.",
-        "unblock": "Batch D: populate roof source data in spec mapping.",
+        "rationale": "Content validation PASS but source_data (roof_type, roof_slope) not yet in mapping. Deferred to Batch E / Wave 9.",
+        "unblock": "Batch E / Wave 9: populate roof source data in spec mapping. Evidence path: acceptance-runs/post-test-*/PT-DOC-003_A7_proof.json. Contract ref: SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md §9 row 7.",
     },
     "X3": {
         "owner": "backend-team",
@@ -204,6 +202,13 @@ _artifact_index: list[dict] = []
 _lineage_records: list[dict] = []
 _db_contracts: list[dict] = []
 _negative_controls: list[dict] = []
+
+_REQUIRED_POST_DEPLOY_COVERAGE_ROWS: dict[str, str] = {
+    "FLR-PLAN-DXF-CAD-QC": (
+        "Phase 24B CAD Quality Gate requires a live/post-deploy CAD oracle "
+        "verdict for the real FLR-PLAN-DXF artifact."
+    ),
+}
 
 # ── Canonical brief (Scenario A) ─────────────────────────────────
 CANONICAL_BRIEF = (
@@ -337,9 +342,8 @@ def assert_dxf_unit_contract(doc, required_layers: list[str], required_units: li
                 found_text.append(txt_val)
                 _assert_no_mojibake(txt_val, label=f"DXF text on layer {layer}")
 
-    missing_layers = [l for l in required_layers if l not in found_layers]
     if "A-WALL" in required_layers:
-        assert "A-WALL" in found_layers, f"DXF missing required A-WALL layer"
+        assert "A-WALL" in found_layers, "DXF missing required A-WALL layer"
         
     if required_units:
         joined_text = " ".join(found_text)
@@ -359,7 +363,6 @@ def assert_manifest_contract(zf: zipfile.ZipFile, manifest: dict, expected_audie
     for doc in docs:
         if isinstance(doc, dict):
             file_path = doc.get("file_path") or doc.get("path") or doc.get("filename")
-            doc_code = doc.get("document_code") or doc.get("code")
             expected_sha = doc.get("sha256") or doc.get("hash")
             expected_size = doc.get("byte_size") or doc.get("size")
             
@@ -458,9 +461,22 @@ def _record_negative_control(test: str, status_code: int, expected: str, passed:
     })
 
 
+def _ensure_required_post_deploy_coverage_rows() -> None:
+    """Fail closed when a mandatory live proof row was not recorded."""
+    present = {row["doc_code"] for row in _coverage_rows}
+    for doc_code, rationale in _REQUIRED_POST_DEPLOY_COVERAGE_ROWS.items():
+        if doc_code not in present:
+            _record_coverage(
+                doc_code,
+                "FAIL",
+                f"Mandatory post-deploy coverage row missing. {rationale}",
+            )
+
+
 def _write_evidence_summary() -> None:
     """Write final evidence summary files. Called by session-scoped fixture."""
     _ensure_dirs()
+    _ensure_required_post_deploy_coverage_rows()
 
     # run-context.json
     with open(os.path.join(EVIDENCE_DIR, "run-context.json"), "w", encoding="utf-8") as f:
@@ -1514,9 +1530,9 @@ class TestLSPExport:
             if "404" in err_msg:
                 _record_coverage(
                     "AUTOLISP", "NEEDS_EVIDENCE",
-                    f"Export endpoint returned 404 for AUTOLISP. "
-                    f"Product does not support this document type yet. "
-                    f"Owner: backend-team. Unblock: implement AUTOLISP generator.",
+                    "Export endpoint returned 404 for AUTOLISP. "
+                    "Product does not support this document type yet. "
+                    "Owner: backend-team. Unblock: implement AUTOLISP generator.",
                 )
                 return
             raise
@@ -1940,8 +1956,8 @@ class TestAudienceZipPackages:
             if "contractor_pack_locked" in error_code or "contractor_pack_locked" in body_text:
                 _record_coverage(
                     f"{audience}.zip", "PASS",
-                    f"Contractor package correctly locked (409 contractor_pack_locked). "
-                    f"This is the EXPECTED behavior when signoff is not complete.",
+                    "Contractor package correctly locked (409 contractor_pack_locked). "
+                    "This is the EXPECTED behavior when signoff is not complete.",
                 )
                 _record_negative_control(
                     f"{audience}_zip_locked_check",
@@ -2376,3 +2392,195 @@ class TestNegativeControls:
             "status_code": res.status_code,
             "expected": "404/403",
         })
+
+
+# ══════════════════════════════════════════════════════════════════
+# PT-CAD-QC-001: Post-deploy-live CAD Quality Gate
+# Per SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md §9 row 14 + §8
+# ══════════════════════════════════════════════════════════════════
+
+class TestCADQualityLive:
+    """Post-deploy CAD quality gate against real live FLR-PLAN-DXF artifact.
+
+    Runs the cad_quality oracle (verify_dxf_zip_quality) against the actual
+    ZIP produced by the live Cloud Run backend after CD deployment.
+
+    Evidence saved:
+      - cad_quality_verdict.json (oracle verdict + checks + errors)
+      - manifest.json (from ZIP)
+      - dim_source_map_floor-*.json (from ZIP)
+      - Parser dimension logs
+
+    This class does NOT touch CI/CD yml files. It only adds post-deploy
+    live test enforcement. If it fails, the CD gate will catch it via
+    the existing verdict.json + coverage-matrix mechanism.
+    """
+
+    pytestmark = _live_skipif()
+
+    def test_flr_plan_dxf_cad_quality_gate(
+        self, shared_pipeline: dict,
+    ) -> None:
+        """PT-CAD-QC-001: Run cad_quality oracle against live FLR-PLAN-DXF.
+
+        Downloads the real FLR-PLAN-DXF ZIP, runs verify_dxf_zip_quality(),
+        saves all extracted artifacts, records coverage.
+
+        Per HARDENING §9 row 14:
+          - post-deploy CAD quality job + verdict.json gate
+          - Checks: manifest schema v2, building_id ≠ design_run_id,
+            source_status not 'verified', proofs present + hash match,
+            dim_id XDATA on acceptance dims, dim_source_map ↔ DXF cross-check,
+            source_status_by_discipline present.
+        """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage(
+                "FLR-PLAN-DXF-CAD-QC", "NEEDS_EVIDENCE",
+                "AI quota exceeded — cannot run CAD quality gate.",
+            )
+            pytest.fail("AI quota exceeded — cannot verify CAD quality")
+            return  # pragma: no cover
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+
+        # Generate + download FLR-PLAN-DXF (reuses existing pipeline)
+        gen = _generate_export(headers, dr_id, "FLR-PLAN-DXF")
+        export_id = gen.get("id", "")
+        assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
+
+        dl = _download_export(headers, export_id)
+        assert dl.status_code == 200, f"DXF download: HTTP {dl.status_code}"
+        body: bytes = dl.content
+        assert len(body) > 100, f"DXF body too small: {len(body)} bytes"
+
+        lineage = {"project_id": pid, "design_run_id": dr_id, "export_id": export_id}
+
+        # Only run CAD quality oracle on ZIP output (multi-floor)
+        if body[:4] != b"PK\x03\x04":
+            # Single-floor raw DXF — CAD quality gate requires ZIP with manifest
+            message = (
+                "Live output is single-DXF (not ZIP). CAD quality oracle requires "
+                "ZIP package with manifest, proofs/, dim_source_map. "
+                "This typically means the live brief produced only 1 floor. "
+                "Owner: test-infrastructure. "
+                "Unblock: ensure test brief produces >=2 floors, or extend oracle "
+                "to handle single-DXF mode."
+            )
+            _record_coverage(
+                "FLR-PLAN-DXF-CAD-QC", "FAIL", message,
+            )
+            _save_evidence_json("PT-CAD-QC-001_single_dxf_mode", {
+                "test": "test_flr_plan_dxf_cad_quality_gate",
+                "status": "FAIL",
+                "rationale": message,
+                "byte_size": len(body),
+                "lineage": lineage,
+            })
+            pytest.fail(message)
+
+        # ── ZIP mode: run full CAD quality oracle ──────────────────
+        from app.services.generators.cad_quality import verify_dxf_zip_quality
+
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        names = zf.namelist()
+
+        # Run oracle
+        report = verify_dxf_zip_quality(body)
+
+        # ── Save extracted artifacts for upload ────────────────────
+        artifact_evidence = {
+            "zip_byte_size": len(body),
+            "zip_sha256": _sha256(body),
+            "zip_contents": sorted(names),
+            "lineage": lineage,
+        }
+
+        # Extract manifest.json
+        if "manifest.json" in names:
+            manifest_data = json.loads(zf.read("manifest.json"))
+            artifact_evidence["manifest"] = manifest_data
+            _save_evidence_json("PT-CAD-QC-001_manifest", {
+                "test": "test_flr_plan_dxf_cad_quality_gate",
+                "manifest": manifest_data,
+                "lineage": lineage,
+            })
+
+        # Extract dim_source_map files
+        ds_map_files = sorted(n for n in names if "dim_source_map" in n and n.endswith(".json"))
+        for ds_path in ds_map_files:
+            ds_data = json.loads(zf.read(ds_path))
+            _save_evidence_json(f"PT-CAD-QC-001_{ds_path.replace('/', '_')}", {
+                "test": "test_flr_plan_dxf_cad_quality_gate",
+                "file": ds_path,
+                "data": ds_data,
+                "lineage": lineage,
+            })
+
+        # Extract DXF floor files — save SHA-256 for parser log evidence
+        dxf_files = sorted(n for n in names if n.endswith(".dxf"))
+        dxf_parser_log = []
+        for dxf_path in dxf_files:
+            dxf_bytes = zf.read(dxf_path)
+            dxf_parser_log.append({
+                "file": dxf_path,
+                "byte_size": len(dxf_bytes),
+                "sha256": hashlib.sha256(dxf_bytes).hexdigest(),
+            })
+        artifact_evidence["dxf_parser_log"] = dxf_parser_log
+        _save_evidence_json("PT-CAD-QC-001_zip_artifact_summary", {
+            "test": "test_flr_plan_dxf_cad_quality_gate",
+            **artifact_evidence,
+        })
+        _save_evidence_json("PT-CAD-QC-001_dxf_parser_log", {
+            "test": "test_flr_plan_dxf_cad_quality_gate",
+            "dxf_parser_log": dxf_parser_log,
+            "lineage": lineage,
+        })
+
+        zf.close()
+
+        # ── Save oracle verdict ────────────────────────────────────
+        _save_evidence_json("PT-CAD-QC-001_cad_quality_verdict", {
+            "test": "test_flr_plan_dxf_cad_quality_gate",
+            "verdict": report["verdict"],
+            "checks": report["checks"],
+            "errors": report["errors"],
+            "lineage": lineage,
+        })
+
+        # ── Record coverage ────────────────────────────────────────
+        if report["verdict"] == "PASS":
+            _record_coverage(
+                "FLR-PLAN-DXF-CAD-QC", "PASS",
+                f"CAD quality oracle PASS. "
+                f"Checks: {len(report['checks'])}. "
+                f"Floors: {len(dxf_files)}. "
+                f"dim_source_maps: {len(ds_map_files)}. "
+                f"All HARDENING §9 row 14 requirements verified against live artifact.",
+            )
+            _record_artifact(
+                "FLR-PLAN-DXF-CAD-QC", "DXF-ZIP", len(body),
+                _sha256(body), lineage, "PASS",
+            )
+        else:
+            error_summary = "; ".join(report["errors"][:5])
+            _record_coverage(
+                "FLR-PLAN-DXF-CAD-QC", "FAIL",
+                f"CAD quality oracle FAIL. "
+                f"Errors ({len(report['errors'])}): {error_summary}",
+            )
+            _record_artifact(
+                "FLR-PLAN-DXF-CAD-QC", "DXF-ZIP", len(body),
+                _sha256(body), lineage, "FAIL",
+            )
+
+        _record_lineage({**lineage, "action": "cad_quality_gate", "doc_code": "FLR-PLAN-DXF-CAD-QC"})
+
+        # ── Assert oracle PASS (this makes it a gate, not just a monitor) ──
+        assert report["verdict"] == "PASS", (
+            f"CAD quality gate FAILED. "
+            f"{len(report['errors'])} error(s): "
+            + "; ".join(report["errors"][:10])
+        )

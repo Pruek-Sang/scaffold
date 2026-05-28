@@ -58,10 +58,13 @@
 
 ### DEF-006: A6/A7 NEEDS_EVIDENCE blocks CD gate (source data gap)
 - **Found:** CD run `26582984654` (commit `c984a2a`) — post-deploy-live-file-open ERROR in teardown
-- **Root cause:** A6/A7 were in `retired_exceptions` which means CD gate rejects NEEDS_EVIDENCE for them. Content validation now PASS (DEF-002 fix added foundation label, DEF-003 added boundary label) but **source data check** (`wall_layers`, `roof_type` in mapping) still returns empty → NEEDS_EVIDENCE recorded. Mapping population is Batch D scope.
+- **Root cause:** A6/A7 were in `retired_exceptions` which means CD gate rejects NEEDS_EVIDENCE for them. Content validation now PASS (DEF-002 fix added foundation label, DEF-003 added boundary label) but **source data check** (`wall_layers`, `roof_type` in mapping) still returns empty → NEEDS_EVIDENCE recorded. Mapping population is Batch E scope.
 - **Fix:** Unretired A6/A7 from `retired_exceptions`. Updated metadata with new rationale and extended expiry to 2026-06-15. X3 remains retired because it now passes source data check.
-- **Deferred to:** Batch D (Wave 6-8) — populate wall/structure/roof source data in spec mapping
-- **Status:** ACCEPTED (NEEDS_EVIDENCE with rationale, pending Batch D)
+- **Owner:** backend-team + AI-team
+- **Deferred to:** Batch E / Wave 9 — populate wall/structure/roof source data in spec mapping
+- **Evidence path:** `acceptance-runs/post-test-*/PT-DOC-003_A6_proof.json` and `PT-DOC-003_A7_proof.json`
+- **Contract ref:** SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md §9 row 6 (site boundary → X3) and row 7 (roof → A7)
+- **Status:** ACCEPTED (NEEDS_EVIDENCE with exact owner/wave/evidence path, pending Batch E Wave 9)
 
 ---
 
@@ -111,4 +114,12 @@ _(no defects found — all 10 tests pass on first run)_
 
 ## Batch E / Wave 9-10: Security + Final Readiness
 
-_(to be filled)_
+### WORK-010: Post-deploy-live CAD quality gate implemented
+- **Added:** `TestCADQualityLive` class in `scratch/test_live_file_open_artifacts.py`
+- **What it does:** Downloads real live FLR-PLAN-DXF from Cloud Run, runs `cad_quality.verify_dxf_zip_quality()` oracle against the ZIP package, extracts and saves manifest.json, dim_source_map_floor-*.json, DXF parser logs, ZIP artifact summary, and cad_quality_verdict.json
+- **Gate enforcement:** Asserts oracle PASS — if oracle FAILs, test fails and CD gate catches it via existing verdict.json + coverage-matrix mechanism
+- **Missing-row enforcement:** `FLR-PLAN-DXF-CAD-QC` is a mandatory post-deploy coverage row; if it is not recorded, `verdict.json` becomes FAIL.
+- **Handles:** Single-DXF mode as FAIL (CAD Quality requires ZIP manifest/proofs), quota exceeded, all oracle error conditions
+- **Contract ref:** SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md §9 row 14, §8
+- **Evidence path:** `acceptance-runs/post-test-*/PT-CAD-QC-001_*.json`
+- **Status:** IMPLEMENTED ✅ (pending CD run to verify)
