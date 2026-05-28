@@ -798,6 +798,7 @@ jobs:
 
   trigger-cd:
     needs: ci-pass
+    if: ${{ always() && needs.ci-pass.result == 'success' }}
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     permissions:
