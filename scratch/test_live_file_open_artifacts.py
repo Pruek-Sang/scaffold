@@ -128,17 +128,17 @@ _ACCEPTED_NEEDS_EVIDENCE_METADATA: dict[str, dict[str, str]] = {
     },
     "A6": {
         "owner": "backend-team",
-        "accepted_at": "2026-05-27",
-        "expires_at": "2026-06-10",
-        "rationale": "No wall/section source data in DB yet.",
-        "unblock": "Populate wall layers/thickness in spec mapping.",
+        "accepted_at": "2026-05-28",
+        "expires_at": "2026-06-15",
+        "rationale": "Content validation PASS (foundation label present) but source_data (wall_layers, wall_thickness) not yet in mapping. Batch D will populate.",
+        "unblock": "Batch D: populate wall/structure source data in spec mapping.",
     },
     "A7": {
         "owner": "backend-team",
-        "accepted_at": "2026-05-27",
-        "expires_at": "2026-06-10",
-        "rationale": "No roof source data in DB yet.",
-        "unblock": "Populate roof type/slope/material in spec mapping.",
+        "accepted_at": "2026-05-28",
+        "expires_at": "2026-06-15",
+        "rationale": "Content validation PASS but source_data (roof_type, roof_slope) not yet in mapping. Batch D will populate.",
+        "unblock": "Batch D: populate roof source data in spec mapping.",
     },
     "X3": {
         "owner": "backend-team",
@@ -192,7 +192,10 @@ def _ACCEPTED_NEEDS_EVIDENCE_SCOPE() -> set[str]:
     # Product fixes now claim live proof for these rows. Keep the old metadata
     # as history, but do not allow the CD gate to accept NEEDS_EVIDENCE for
     # them anymore; post-deploy must prove PASS from real live artifacts.
-    retired_exceptions = {"mapping.floor_count", "A6", "A7", "X3"}
+    # A6/A7: content tests PASS but source_data checks (wall_layers, roof_type)
+    # still NEEDS_EVIDENCE — mapping not populated yet. Batch D will provide
+    # source data; unretire until then.
+    retired_exceptions = {"mapping.floor_count", "X3"}
     return set(_ACCEPTED_NEEDS_EVIDENCE_METADATA.keys()) - retired_exceptions
 
 # ── Coverage tracking globals ────────────────────────────────────

@@ -56,6 +56,13 @@
 - **Fix:** Rerun CI — passed on retry
 - **Status:** FIXED ✅ (transient)
 
+### DEF-006: A6/A7 NEEDS_EVIDENCE blocks CD gate (source data gap)
+- **Found:** CD run `26582984654` (commit `c984a2a`) — post-deploy-live-file-open ERROR in teardown
+- **Root cause:** A6/A7 were in `retired_exceptions` which means CD gate rejects NEEDS_EVIDENCE for them. Content validation now PASS (DEF-002 fix added foundation label, DEF-003 added boundary label) but **source data check** (`wall_layers`, `roof_type` in mapping) still returns empty → NEEDS_EVIDENCE recorded. Mapping population is Batch D scope.
+- **Fix:** Unretired A6/A7 from `retired_exceptions`. Updated metadata with new rationale and extended expiry to 2026-06-15. X3 remains retired because it now passes source data check.
+- **Deferred to:** Batch D (Wave 6-8) — populate wall/structure/roof source data in spec mapping
+- **Status:** ACCEPTED (NEEDS_EVIDENCE with rationale, pending Batch D)
+
 ---
 
 ## Batch B / Wave 2-3: Source-linked Dimensions + Oracle
