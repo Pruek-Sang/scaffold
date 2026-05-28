@@ -1,0 +1,17 @@
+{
+  "notes": [
+    "Read-only scratch evidence pack.",
+    "No product code, workflow, or acceptance tests were modified by this script.",
+    "Graph/chunk regeneration intentionally deferred until the next Claude doc update."
+  ],
+  "outputs": [
+    "cad_quality_current_state_audit.md",
+    "cad_quality_current_state_audit.json",
+    "cad_one_house_reality_probe.md",
+    "cad_one_house_reality_probe.json",
+    "test_coverage_gap_audit.md",
+    "layer_naming_mismatch.md",
+    "layer_naming_mismatch.json",
+    "cipher_implementation_checklist.md"
+  ]
+}

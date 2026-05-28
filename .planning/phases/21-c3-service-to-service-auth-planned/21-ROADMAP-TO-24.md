@@ -14,7 +14,7 @@
 |-------|------|-------|------|------------|--------|
 | **22** | C2 | Secret Manager Migration | Security/Hardening | Phase 21 verified | 2–3 days |
 | **23** | C4 | Rollback & Canary Deployment | Infrastructure/CI | Phase 22 | 1–2 days |
-| **24** | C5 | Exporter Worker Evaluation | Architecture/Deploy | Phase 23 | 1–2 days |
+| **24** | C5->Final | Exporter Worker Evaluation - SUPERSEDED by `24-SPEC.md` v2.0 (now 24A Exporter + 24B Quality + 24S Security) | Final readiness | Phase 23.7 | final phase |
 | — | C6 | GCS+LB+CDN/Custom Domain | **EXCLUDED** by user | — | — |
 
 ---
@@ -91,38 +91,41 @@ Implement a safe rollback and canary deployment strategy for Cloud Run services,
 
 ---
 
-## Phase 24: C5 — Exporter Worker Evaluation
+## Phase 24: Final Product Readiness Gate
 
 ### Scope
-Evaluate whether the `scaffold-exporter` (document generation worker) should run as a separate Cloud Run service, a long-running batch job, or stay in-process within the Gateway. This is an evaluation phase — not an implementation phase — that produces a recommendation.
+Phase 24 was originally planned as C5 exporter worker evaluation only. It is now
+the final active SCAFFOLD programming phase before a deliberate pause, so the
+exporter evaluation is preserved as **24A** and the phase also includes **24B**
+quality proof plus **24S** minimum security baseline.
 
 ### Dependencies
-- **Phase 23** verified (canary/rollback infrastructure exists for whichever topology is chosen).
-- Existing export endpoints and 16 document generators (Phase 13).
-- Cloud Run timeout limit (60s default, max 3600s for async requests).
+- **Phase 23.7** accepted with all current post-deploy gates green.
+- Existing export endpoints and document generators.
+- CAD/document/BOQ quality contracts under `src/docs/testing/`.
+- Security/auth hardening context from Phases 20-22.
 
 ### Deliverables
-1. **Performance benchmark** — measure in-process export time for complex projects (worst-case 16 documents) under realistic load.
-2. **Cloud Run async request evaluation** — test `Cloud Run --async` or `--max-instances` for heavy exports.
-3. **Separate service analysis** — cost vs. benefit of running exporter on a separate minimal Cloud Run service with its own scaling.
-4. **Alternative: in-process streaming** — evaluate chunked transfer encoding or Server-Sent Events for large exports without separate service.
-5. **Recommendation document** — `src/docs/decisions/C5_EXPORTER_EVALUATION.md` with clear decision (separate service / stay in-process / hybrid) and rationale.
-6. **If separate service is recommended**: architecture sketch, IaC changes, CD changes, cost estimate, migration plan.
+1. **24A Exporter Decision** — benchmark export latency, timeout risk, and in-process vs separate worker vs hybrid architecture.
+2. **24B Quality Gate** — CAD quality 25-row matrix, BOQ/item-ledger consistency, formula/numeric correctness traces, and live/post-deploy artifact verdicts.
+3. **24S Security Baseline** — project/account isolation, artifact authorization, direct-private-access failure, no secret leakage, auth/session/CORS/rate-limit smoke, and export/download audit trace.
+4. **Final Review Packet** — readiness status and evidence map.
 
 ### Verification Gates
 | Gate | Method |
 |------|--------|
-| Benchmark data collected | `scratch/bench_exporter.py` output with p50/p95/p99 latency |
-| Timeout analysis done | Checklist of all 16 generators with expected output size and processing time |
-| Recommendation written | Decision document with pro/con tables |
-| Stakeholder review | Cipher + user review of recommendation |
+| 24A benchmark/decision | `scratch/bench_exporter.py` output + `src/docs/decisions/C5_EXPORTER_EVALUATION.md` |
+| 24B quality | CAD/document/BOQ matrices + parser/live/post-deploy verdicts |
+| 24S security | security smoke matrix with run/log/artifact evidence |
+| Final readiness | review packet assigns `READY_FOR_PILOT`, `READY_FOR_PAID_BETA`, `READY_FOR_SALE`, `NEEDS_EVIDENCE`, `NEEDS_IMPLEMENTATION`, or `BLOCKED_WITH_REASON` |
 
 ### Risks & Rollback
 | Risk | Mitigation |
 |------|------------|
-| Recommendation favors separate service but user rejects cost | Document in-process alternative with timeout mitigation (streaming chunked responses) |
-| Separate service introduces auth boundary | Auth boundary follows Phase 21 pattern (Cloud Run IAM + user JWT forwarding) |
-| Benchmark over-optimistic | Run benchmark with production-like data volume and cold/hot cache scenarios |
+| Phase keeps expanding because final quality is hard | Stop rule: close with honest readiness status and remaining gaps |
+| Exporter recommendation favors costly worker | Keep in-process/hybrid fallback with timeout mitigations |
+| Quality proof exposes missing source models | Classify as `NEEDS_DATA` or `NEEDS_IMPLEMENTATION`; do not fake PASS |
+| Security is not sale-ready | `READY_FOR_SALE` remains blocked until review/pentest and operations policy exist |
 
 ---
 

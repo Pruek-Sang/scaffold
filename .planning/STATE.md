@@ -2,9 +2,9 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Phase 23.7 ACCEPTED ✅ — all post-deploy gates GREEN (CD 17/17). Phase 24 unblocked. |
-| **Date** | 2026-05-27 |
-| **Next Recommended Action** | Start Phase 24 (C5 Exporter Worker) via GSD workflow: `gsd:spec-phase 24` |
+| **Current Stage** | Phase 23.7 ACCEPTED ✅ — all post-deploy gates GREEN (CD 17/17). Phase 24 Final Product Readiness Gate unblocked. |
+| **Date** | 2026-05-28 |
+| **Next Recommended Action** | Start Phase 24 final readiness execution from `.planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md` and `24-01-PLAN.md` |
 | **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
 | **Phase 23.7 Acceptance** | commit `9fd4186`, CI `26502495796`, CD `26503039697` (17/17), Live Smoke Fast `26504313213` |
 
@@ -78,6 +78,22 @@ Live Smoke Fast:        8/8 PASS (run 26507434376, commit bb859c5)
 RCA regression tests:   37/37 PASS (test_cd_post_deploy_rca_contract.py)
 ```
 
+## Phase 24 Readiness Tracking
+
+Final status must be exactly one of:
+`READY_FOR_PILOT`, `READY_FOR_PAID_BETA`, `READY_FOR_SALE`,
+`NEEDS_EVIDENCE`, `NEEDS_IMPLEMENTATION`, or `BLOCKED_WITH_REASON`.
+
+| Track | Current state | Note |
+|-------|---------------|------|
+| 24A Exporter Decision | NEEDS_EVIDENCE | Benchmark has not run yet. |
+| 24B CAD/Document/BOQ Quality | NEEDS_EVIDENCE | Parser/live verdict is not produced yet; current probe is a stale local snapshot, not live proof. |
+| 24S Security Baseline | NEEDS_EVIDENCE | Security smoke matrix has not run yet. |
+| **Phase 24 overall** | **NEEDS_EVIDENCE** | No Phase 24 track has live proof yet. |
+
+`READY_FOR_SALE` is forbidden until security review/pentest, privacy/data
+retention, backup/incident policy, and zero blocking quality gaps all exist.
+
 ### Neon Live State
 ```
 Revision:  018_fix_voltage_230v (head)
@@ -136,7 +152,7 @@ Track C — Hardening (GSD PHASES 20-24; C6 EXCLUDED)
   Phase 23.5 / Production Test Hardening                     ✅ COMPLETE
   Phase 23.6 / Generator/Product Acceptance Fixes            ✅ COMPLETE
   Phase 23.7 / Visual Live Gate + Acceptance                 ✅ ACCEPTED (CD 17/17 GREEN)
-  Phase 24 / C5. Exporter Worker (Async)                     📋 READY (unblocked)
+  Phase 24 / Final Product Readiness Gate (24A/24B/24S)      📋 READY (final active phase)
   C6. GCS+LB+CDN/custom domain evaluation                    ⛔ excluded by user
 ```
 
@@ -153,7 +169,7 @@ Track C — Hardening (GSD PHASES 20-24; C6 EXCLUDED)
 | **Track C Phase 20** | ✅ verified | Continue with `gsd:spec-phase 21` |
 | **Track C Phase 21** | ⚡ in execution | Service-to-service auth |
 | **Track C Phase 23.7** | ✅ ACCEPTED | All post-deploy GREEN, CD 17/17 |
-| **Track C Phase 24** | 📋 READY | Unblocked by Phase 23.7 |
+| **Track C Phase 24** | 📋 READY | Final active phase: 24A Exporter Decision + 24B CAD/Document/BOQ Quality + 24S Security Baseline |
 
 ### Known Issues & Tech Debt
 

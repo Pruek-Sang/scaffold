@@ -573,8 +573,8 @@ Week 1 — P0 Security (3-5 days):
   Rationale: Know first → Lock first → Then migrate secrets safely
 
 Week 2 — P1 Resilience + Evidence Hardening:
-  Phase 23: C4 Rollback (1-2 days) → Phase 23.5: Production Test Hardening / DoD Evidence Foundation → Phase 23.6: Generator/Product Acceptance Fixes → Phase 23.7: Visual Live Gate + LOD Compliance → Phase 24: C5 Exporter Worker (3-4 days)
-  Rationale: Safe deploy first → prove reproducible evidence/DoD foundation → close real live/product acceptance → enforce visual/LOD proof → then decouple heavy export work
+  Phase 23: C4 Rollback (1-2 days) → Phase 23.5: Production Test Hardening / DoD Evidence Foundation → Phase 23.6: Generator/Product Acceptance Fixes → Phase 23.7: Visual Live Gate + LOD Compliance → Phase 24: Final Product Readiness Gate (24A Exporter Decision + 24B Quality + 24S Security)
+  Rationale: Safe deploy first → prove reproducible evidence/DoD foundation → close real live/product acceptance → enforce visual/LOD proof → then close final readiness honestly before programming pause
 ```
 
 | GSD Phase | Track | Name | Priority | Effort | Depends On |
@@ -586,7 +586,7 @@ Week 2 — P1 Resilience + Evidence Hardening:
 | **Phase 23.5** | Evidence | Production Test Hardening / DoD Evidence Foundation | P0.5 | 1-2d | Phase 23 |
 | **Phase 23.6** | Product | Generator/Product Acceptance Fixes (A2/E3/E4/X2/E2 + geometry/document fixes) | P0 | code-reality | Phase 23.5 |
 | **Phase 23.7** | Acceptance | Visual Live Gate + Live Acceptance Fixes + LOD Compliance | P0 | 3-5d | Phase 23.5 + 23.6 |
-| **Phase 24** | C5 | Exporter Worker (Async) | P1 | 3-4d | Phase 23.7 |
+| **Phase 24** | Final | Final Product Readiness Gate (24A Exporter Decision + 24B CAD/Document/BOQ Quality + 24S Security Baseline) | P0 | final phase | Phase 23.7 |
 
 ## Phase 20: C1 Secrets & IAM Inventory — ✅ VERIFIED
 
@@ -715,7 +715,54 @@ Complete production acceptance so that every post-deploy job passes with real pr
 
 ---
 
-## Phase 24: C5 Exporter Worker (Async) — 📋 READY (unblocked by Phase 23.7)
+## Phase 24: Final Product Readiness Gate — READY (final active phase)
+
+**Depends on:** Phase 23.7 accepted with real post-deploy evidence
+**Priority:** P0 final readiness
+**Status:** READY FOR EXECUTION
+**Plan:** `.planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-01-PLAN.md`
+**Spec:** `.planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md`
+
+### Goal
+
+Close the current SCAFFOLD programming cycle with the strongest honest readiness
+status possible. Phase 24 no longer means "exporter evaluation only"; it now
+contains three mandatory tracks:
+
+1. **24A Exporter Decision** — benchmark export latency, timeout risk, and
+   in-process vs worker vs hybrid architecture.
+2. **24B CAD / Document / BOQ Quality Gate** — prove CAD, documents,
+   calculations, schedules, equipment/device lists, packages, and BOQ are
+   source-linked and consistent, or classify gaps honestly.
+3. **24S Minimum Security Baseline** — prove account/project isolation,
+   artifact authorization, direct private access failure, secret leakage guard,
+   auth/session/CORS/rate-limit smoke, and export/download audit trace.
+
+### Exit Statuses
+
+Phase 24 must close with exactly one:
+
+- `READY_FOR_PILOT`
+- `READY_FOR_PAID_BETA`
+- `READY_FOR_SALE`
+- `NEEDS_EVIDENCE`
+- `NEEDS_IMPLEMENTATION`
+- `BLOCKED_WITH_REASON`
+
+`READY_FOR_SALE` requires paid-beta proof plus security review/pentest,
+privacy/data-retention policy, backup/incident policy, and no blocking quality
+gaps. Anything less must not be called sale-ready.
+
+### UAT Criteria
+
+- [ ] 24A benchmark and exporter decision document complete
+- [ ] 24B CAD Quality 25-row matrix refreshed and mapped to code/test/live proof
+- [ ] BOQ/item-ledger consistency proven or classified by exact source gap
+- [ ] Electrical, sanitary, civil/structural, CAD, schedules, BOQ, package, and
+      equipment/device artifacts share traceable source IDs where supported
+- [ ] 24S security smoke matrix complete
+- [ ] Review packet produced per `REVIEW_PACKET_CONTRACT.md`
+- [ ] Final readiness status assigned honestly
 
 ---
 
@@ -755,7 +802,7 @@ Complete production acceptance so that every post-deploy job passes with real pr
 | **Phase 23.5** | Production Test Hardening / DoD Evidence Foundation | 📋 PLANNED | Hold Phase 24 until evidence foundation reviewed |
 | **Phase 23.6** | Document Generator Implementation (A2/E3/E4/X2/E2) | ✅ COMPLETE | 24 generators, CI+CD green, Alembic migration fix |
 | **Phase 23.7** | Visual Live Gate + Live Acceptance + LOD Compliance | ✅ ACCEPTED | All post-deploy GREEN, CD 17/17, visual 6/6, accepted NEEDS_EVIDENCE recorded |
-| **Phase 24** | C5: Exporter Worker (Async) | 📋 READY | P1, 3-4d, unblocked by Phase 23.7 |
+| **Phase 24** | Final Product Readiness Gate | 📋 READY | Final phase: 24A exporter, 24B quality, 24S security |
 | 19 | Pre-launch Hardening | ⛔ EXCLUDED | Only if user requests |
 
 ---

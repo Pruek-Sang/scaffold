@@ -1,130 +1,242 @@
-# Phase 24: C5 Exporter Worker Evaluation — Specification
+# Phase 24: Final Product Readiness Gate - Specification
 
 **Created:** 2026-05-19
-**GSD command:** manual GSD (OpenCode mode — no gsd-sdk available)
-**Ambiguity score:** 0.18 (gate: ≤ 0.20)
-**Requirements:** 5 locked
-**Prerequisite:** Phase 23 MUST be verified (canary/rollback infrastructure exists for whichever topology is chosen).
+**Revised:** 2026-05-28
+**Status:** READY FOR EXECUTION
+**Supersedes:** prior evaluation-only "C5 Exporter Worker Evaluation" scope
+**User decision:** Phase 24 is the final SCAFFOLD work phase before a deliberate programming pause.
 
-> **EVALUATION-ONLY PHASE.** Phase 24 produces a decision document and non-invasive recommendations. It does NOT implement a worker, change deployment, or modify application code. Implementation, if recommended, requires a separate phase with user approval.
+> Phase 24 is no longer a single exporter-worker evaluation. It is the final
+> readiness gate for the current product state. It still preserves the original
+> C5 exporter decision as Phase 24A, but adds Phase 24B quality proof and Phase
+> 24S minimum security baseline. The outcome may be `READY_FOR_PILOT`,
+> `READY_FOR_PAID_BETA`, `READY_FOR_SALE`, or an honest blocked/needs-evidence
+> status. It must not claim more than the evidence proves.
 
 ---
 
 ## Goal
 
-Evaluate whether the SCAFFOLD document generation pipeline (16 generators, package bundles) should run as a separate Cloud Run service, a long-running batch job, or stay in-process within the Gateway — producing a benchmark-backed recommendation document with architecture sketch, IaC/CD changes, cost estimate, and migration plan IF a separate service is recommended.
+Produce the strongest honest SCAFFOLD readiness outcome before pausing active
+programming work.
+
+Phase 24 must answer three questions:
+
+1. Can the current export architecture handle real document generation load, or
+   does SCAFFOLD need an exporter worker/hybrid architecture?
+2. Are CAD, documents, BOQ, schedules, calculations, equipment/device lists, and
+   packages consistent from source model to generated artifacts?
+3. Is there a minimum security baseline sufficient for pilot or paid beta
+   readiness, even if full security review/pentest is deferred?
 
 ---
 
-## Background
+## Scope Split
 
-SCAFFOLD's document generation pipeline (Phase 13/17) currently runs in-process within the Gateway FastAPI process. The Gateway deploys as `scaffold-gateway` on Cloud Run with:
+### Phase 24A - Exporter Decision
 
-- Default request timeout: 60s (configurable up to 3600s for async).
-- 16 document generators: PDF (reportlab), XLSX (openpyxl), DXF (ezdxf), AutoLISP text.
-- Package bundles: Owner Pack (6 docs), Engineer Pack (19 files), Contractor Pack (10 files).
-- Export is synchronous in-process: a single `generate_all(project_id)` call runs all 16 generators in sequence (or with limited concurrency via `asyncio.gather`).
+Preserves the original C5 scope.
 
-Known issues (from STATE.md and tech debt):
-- **TD-004**: Phase 7B async worker infrastructure deferred — exports run synchronous. Export of all 16 docs may timeout on large projects (Cloud Run 60s default).
-- Current Cloud Run timeout for Gateway: unknown (likely 60s default).
-- No streaming or chunked transfer encoding for large exports.
-- No separate worker service exists.
-- Export is triggered by user via `/api/v1/exports/generate` (part of Phase 17).
+**Purpose:** benchmark export latency, assess Cloud Run timeout risk, compare
+in-process vs worker vs hybrid architecture, and write a decision document.
 
-The question Phase 24 must answer: **Should we keep document generation in-process, or spin it out to a separate service?**
+**Allowed changes:**
+
+- `scratch/bench_exporter.py`
+- benchmark outputs under `scratch/`
+- `src/docs/decisions/C5_EXPORTER_EVALUATION.md`
+
+**Exit evidence:**
+
+- p50/p95/p99 latency for all generators and package bundles
+- timeout risk table
+- architecture comparison
+- one clear recommendation
+
+### Phase 24B - CAD / Document / BOQ Quality Gate
+
+**Purpose:** promote artifact proof from shallow file-open/keyword checks to
+source-linked quality proof.
+
+**Required contract sources:**
+
+- `src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md`
+- `src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md`
+- `scratch/cad-quality-current-state/claude_cad_and_document_quality_handoff.md`
+- `scratch/cad-quality-current-state/cipher_implementation_checklist.md`
+- `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md`
+- `src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md`
+- `src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION_PART2.md`
+- `src/docs/SCAFFOLD_GENERATOR_IMPLEMENTATION_GUIDE.md`
+- `src/docs/governance/REVIEW_PACKET_CONTRACT.md`
+
+**Minimum quality areas:**
+
+- CAD scale, viewport, scale bar, DIMSTYLE, lineweight, title block, dimensions,
+  `dim_source_map.json`, `dim_id` XDATA, and one-house DXF package proof.
+- Document numeric correctness against source fields.
+- Formula correctness for electrical load, voltage drop, load schedule, pump,
+  structural, BOQ, and schedules where source data exists.
+- BOQ downstream consistency: BOQ must derive from the same item ledger used by
+  electrical, sanitary, civil/structural, architectural, CAD, schedules, and
+  equipment/device lists.
+- BOQ acceptance is BLOCKING: every billable BOQ row MUST resolve to a
+  Canonical Item Ledger id shared with the discipline schedule/CAD that produced
+  it. A BOQ row with no ledger source is `FAIL_CONTRACT`; a schedule/CAD item
+  missing from BOQ is `FAIL_CONTRACT`; a missing source model is `NEEDS_DATA`
+  with the exact path.
+- Voltage drop MAY be `PASS_WITH_EVIDENCE` only when per-circuit route length,
+  voltage, current, conductor size, and resistance are present. If route length
+  is absent, verdict is `NEEDS_DATA: electrical.circuits[].route_length_m`.
+  A computed voltage drop without route length is `FAIL_CONTRACT`.
+- Cross-artifact consistency:
+
+```text
+source model/equipment item
+  -> discipline calculation/document
+  -> CAD/PDF/XLSX artifact
+  -> BOQ item
+  -> QuantityTrace
+  -> ZIP/package manifest
+```
+
+**Exit evidence:**
+
+- CAD Quality base matrix: 25 rows (24 CAD parser/live rows + 1 cross-reference
+  row to the separate Visual Live Gate) plus Hardening rows 26-45:
+  `Requirement | Doc row | Code exists | Parser test exists | Live/post-deploy proof exists | Status | Fix owner`
+- live/post-deploy CAD quality verdict artifact, or explicit `NEEDS_DATA` /
+  `NEEDS_IMPLEMENTATION` per row
+- BOQ/item-ledger consistency verdict
+- review packet proving which claims are pilot-ready vs beta-ready vs not ready
+
+### Phase 24S - Minimum Security Baseline
+
+**Purpose:** add a small but real security smoke baseline before pause. This is
+not a full pentest and does not equal sale readiness.
+
+**Minimum checks:**
+
+- Project/account isolation: user A cannot read or download user B project,
+  export, artifact, package, or review packet.
+- Artifact authorization: owner, engineer, and contractor packages are gated by
+  role and sign-off rules.
+- No public direct access to private docs/packages.
+- Direct service/RAG/exporter access fails without gateway/auth identity where
+  the production policy requires it.
+- Secrets do not leak into repo, logs, artifacts, review packets, screenshots,
+  traces, or generated packages.
+- Auth refresh/session/CORS/basic rate-limit behavior has a smoke check.
+- Export/download creates at least one audit/security event or equivalent
+  traceable event.
+
+**Exit evidence:**
+
+- security smoke test matrix with command/log/run evidence
+- accepted limitations for anything below paid-beta readiness
+- no secret values printed in evidence
 
 ---
 
-## Requirements
+## Final Readiness Statuses
 
-1. **Performance benchmark**: Collect in-process export latency for worst-case scenarios under realistic load, reported with p50/p95/p99 latency per generator and for full package bundles.
-   - Current: No benchmark data exists. Timeout risk is suspected but unmeasured.
-   - Target: A benchmark script (`scratch/bench_exporter.py`) produces measured latency data for all 16 generators individually and for package bundles.
-   - Acceptance: Benchmark output shows p50/p95/p99 for each generator and each package bundle. Results are stored in a machine-readable format (JSON) and a human-readable summary.
+Phase 24 must end with exactly one top-level status:
 
-2. **Cloud Run timeout analysis**: Determine whether in-process export fits within Cloud Run timeout limits or requires async/worker architecture.
-   - Current: Cloud Run default timeout is 60s. Unknown how close exports approach this limit.
-   - Target: Analysis document listing all 16 generators with expected output size and measured processing time, compared against Cloud Run timeout limits.
-   - Acceptance: Each generator has a row in a timeout risk table. If any generator exceeds 50% of timeout, it is flagged YELLOW. If any exceeds 80%, it is flagged RED.
+| Status | Meaning |
+| --- | --- |
+| `READY_FOR_PILOT` | Quality proof chain is honest. Some CAD/BOQ/document areas may remain `NEEDS_DATA`, but no fake PASS is present. Suitable for supervised pilot/demo only. |
+| `READY_FOR_PAID_BETA` | Pilot criteria plus minimum security baseline, role isolation, artifact authorization, and package access proof. |
+| `READY_FOR_SALE` | Paid-beta criteria plus external/security review or pentest, privacy/data-retention policy, backup/incident policy, and no blocking quality gaps. |
+| `NEEDS_EVIDENCE` | Product may work, but live/post-deploy evidence is missing or incomplete. |
+| `NEEDS_IMPLEMENTATION` | Required product/test/security functionality does not exist yet. |
+| `BLOCKED_WITH_REASON` | Work cannot continue without external data, credentials, reviewer, or user decision. |
 
-3. **Architecture analysis**: Evaluate at least 3 alternatives:
-   a) **In-process (status quo)** — keep exports in Gateway, possibly with streaming/chunked responses or increased timeout.
-   b) **Separate Cloud Run service** — create `scaffold-exporter` as a standalone Cloud Run service with its own scaling, invoked via HTTP from Gateway.
-   c) **Hybrid** — in-process for small exports (< 2 docs), separate service for large exports (full packages) or async queue-based.
-   - Acceptance: Each alternative has a pro/con table covering: cost, complexity, latency, scalability, auth boundary, deployment impact, and maintenance burden.
-
-4. **Recommendation document**: Produce a decision document at `src/docs/decisions/C5_EXPORTER_EVALUATION.md` with:
-   - Benchmark data summary.
-   - Timeout analysis.
-   - Alternative comparison.
-   - Clear recommendation (separate service / stay in-process / hybrid).
-   - If separate service recommended: architecture sketch, IaC changes, CD changes, cost estimate, migration plan.
-   - If in-process recommended: mitigation for any timeout risks (streaming, increased timeout, concurrency limits).
-   - Acceptance: Document is reviewed by Cipher + user. Decision is recorded and actionable.
-
-5. **Non-invasive recommendations only**: Phase 24 MUST NOT modify application code, deploy new services, change CD workflows, or implement any alternative.
-   - Current: No code changes in Phase 24 scope.
-   - Target: All outputs are documents and benchmark scripts under `src/docs/decisions/` and `scratch/`.
-   - Acceptance: `git diff --stat` after Phase 24 shows only files under `src/docs/decisions/` and `scratch/`.
+`PASS_WITH_EVIDENCE` may be used for individual rows only. It is not a valid
+top-level Phase 24 status unless mapped to one of the readiness statuses above.
 
 ---
 
-## Boundaries
+## Non-Negotiable Rules
 
-**In scope:**
-- Performance benchmarking of existing export pipeline.
-- Cloud Run timeout analysis.
-- Architecture analysis of 3+ alternatives.
-- Decision document with architecture sketch and migration plan (if needed).
-- All deliverables are documents and benchmark scripts only.
-
-**Out of scope:**
-- Implementation of any alternative — requires separate phase with user approval.
-- Changes to Gateway, RAG, or frontend application code.
-- CI/CD or infrastructure changes.
-- Creation of new Cloud Run services or workers.
-- Secret Manager migration (Phase 22), service auth (Phase 21), rollback/canary (Phase 23).
-- C6 hosting (excluded by user).
-
----
-
-## Constraints
-
-- No application code changes. Everything is `scratch/` scripts and `src/docs/decisions/` documents.
-- Benchmark must run against a real (or realistically seeded) database — no mock-only benchmarks.
-- Benchmark must respect Drive C safety: heavy benchmark runs belong on CI/cloud.
-- Cost estimates for separate service must be explicit: Cloud Run minimum instances (1), vCPU/memory per instance, estimated monthly cost.
-- Decision document must be actionable: someone reading it can decide YES/NO and know exactly what to implement.
-- All benchmarks and analysis must be reproducible by another agent.
+- No mock, fake PASS, hidden parser bait, skipped tests, or lowered assertions.
+- Green pytest, 200 OK, file-open parse, graph coverage, or keyword presence is
+  not final quality proof.
+- If source data is missing, report `NEEDS_DATA` with exact source path.
+- If code/test does not exist, report `NEEDS_IMPLEMENTATION`.
+- If live/post-deploy proof is missing, report `NEEDS_EVIDENCE`.
+- Do not mark LOD300, sale-ready, or beta-ready without evidence for source
+  data, generator output, parser proof, and live/post-deploy artifact proof.
+- Security work must never print or store secret values.
+- If Phase 24 ends below the desired status, document the gap and stop
+  programming work anyway per user decision.
 
 ---
 
 ## Acceptance Criteria
 
-- [ ] `scratch/bench_exporter.py` exists and produces measurable latency output.
-- [ ] Timeout risk analysis table covers all 16 generators.
-- [ ] Architecture analysis covers in-process / separate service / hybrid alternatives.
-- [ ] `src/docs/decisions/C5_EXPORTER_EVALUATION.md` exists with clear recommendation.
-- [ ] If separate service recommended: architecture sketch + IaC/CD changes + cost estimate + migration plan.
-- [ ] If in-process recommended: timeout mitigation strategies documented.
-- [ ] No application code, CD workflow, or infrastructure files modified.
-- [ ] Review evidence: benchmark data, analysis, and decision doc reviewed by Cipher.
+### 24A - Exporter Decision
+
+- [ ] Benchmark script exists and produces non-empty p50/p95/p99 results.
+- [ ] Timeout risk table covers all generators and package bundles.
+- [ ] In-process, separate worker, and hybrid alternatives are compared.
+- [ ] `src/docs/decisions/C5_EXPORTER_EVALUATION.md` contains one clear recommendation.
+
+### 24B - Quality Gate
+
+- [ ] CAD Quality 25-row matrix is refreshed from current repo state.
+- [ ] CAD one-house reality probe is refreshed or explicitly reused with stale-warning.
+- [ ] CAD quality parser/verdict exists or every missing row is classified honestly.
+- [ ] BOQ/equipment/item-ledger consistency contract is implemented or classified.
+- [ ] Electrical, sanitary, civil/structural, architectural, schedule, CAD, PDF,
+      XLSX, ZIP, and BOQ artifacts are traced through shared IDs where supported.
+- [ ] Live/post-deploy proof exists for every readiness claim.
+
+### 24S - Security Baseline
+
+- [ ] Account/project isolation proof exists.
+- [ ] Artifact/package authorization proof exists for owner/engineer/contractor.
+- [ ] Direct private artifact access without auth fails.
+- [ ] Direct service access policy is verified.
+- [ ] Secret leak scan/check is recorded.
+- [ ] Secret-leak guard scans repo tree, CI logs, generated artifacts
+      (PDF/XLSX/DXF/ZIP), review packets, screenshots, and traces. Any
+      unscanned surface is `NEEDS_EVIDENCE`, not PASS.
+- [ ] Auth/session/CORS/rate-limit smoke evidence exists.
+- [ ] Export/download audit trace evidence exists.
+
+### Final Closeout
+
+- [ ] Review packet is produced per `REVIEW_PACKET_CONTRACT.md`.
+- [ ] Final status is one of the readiness statuses in this spec.
+- [ ] Remaining gaps are listed as `NEEDS_DATA`, `NEEDS_EVIDENCE`,
+      `NEEDS_IMPLEMENTATION`, or `BLOCKED_WITH_REASON`.
+- [ ] No claim says "ready to sell" unless `READY_FOR_SALE` criteria are met.
 
 ---
 
-## Ambiguity Report
+## Boundaries
 
-| Dimension          | Score | Min  | Status | Notes |
-|--------------------|-------|------|--------|-------|
-| Goal Clarity       | 0.82  | 0.75 | ✓      | Evaluation-only phase; decision document output. |
-| Boundary Clarity   | 0.86  | 0.70 | ✓      | No implementation; docs + benchmarks only. |
-| Constraint Clarity | 0.78  | 0.65 | ✓      | No code changes; Drive C; reproducible benchmarks. |
-| Acceptance Criteria| 0.80  | 0.70 | ✓      | Specific evidence requirements for each alternative. |
-| **Ambiguity**      | 0.18  | ≤0.20| ✓      | Gate passed. Higher than other phases due to unresolved evaluation outcome. |
+Phase 24A remains evaluation-heavy and should avoid product code changes.
+Phase 24B and 24S may require product/test/CI changes if current behavior cannot
+produce the required proof. Those changes must be scoped, reviewed, and mapped
+to a contract row.
+
+Full security/pentest, privacy legal review, SLA, billing, and production
+support operations are out of scope unless explicitly pulled into `READY_FOR_SALE`.
 
 ---
 
-*Phase: 24-c5-exporter-worker-async-planned-see-continuation-roadmap*
-*Spec created: 2026-05-19*
-*BLOCKED until Phase 23 verified. Evaluation-only.*
+## Required Final Output
+
+1. Phase 24A exporter decision summary.
+2. Phase 24B quality matrix and artifact verdict summary.
+3. Phase 24S security baseline matrix.
+4. Readiness decision: `READY_FOR_PILOT`, `READY_FOR_PAID_BETA`,
+   `READY_FOR_SALE`, `NEEDS_EVIDENCE`, `NEEDS_IMPLEMENTATION`, or
+   `BLOCKED_WITH_REASON`.
+5. Review packet with commands, run IDs, artifact paths, and remaining risks.
+
+---
+
+*Phase: 24 final product readiness gate*
+*This is the final active coding phase before the requested programming pause.*

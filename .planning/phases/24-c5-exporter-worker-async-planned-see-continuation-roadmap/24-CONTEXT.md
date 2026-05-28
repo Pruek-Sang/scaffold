@@ -1,119 +1,94 @@
-# Phase 24: C5 Exporter Worker Evaluation — Context
+# Phase 24: Final Product Readiness Gate - Context
 
-**Gathered:** 2026-05-19 (OpenCode mode — auto-derived from existing artifacts)
-**Status:** Ready for planning (BLOCKED until Phase 23 verified)
-**Prerequisite:** Phase 23 MUST be verified (canary/rollback infrastructure exists for whichever topology is chosen).
+**Revised:** 2026-05-28
+**Status:** Ready for execution after Phase 23.7 acceptance
+**Canonical spec:** `24-SPEC.md`
 
-<domain>
-## Phase Boundary
+Phase 24 was originally created as C5 exporter-worker evaluation only. The user
+has now made Phase 24 the final active SCAFFOLD work phase before a programming
+pause. Therefore Phase 24 is expanded into three coordinated tracks:
 
-Phase 24 evaluates the SCAFFOLD document generation export pipeline architecture. It produces benchmarks, timeout analysis, alternative comparison, and a decision document with clear recommendation. It does NOT implement anything — all outputs are documents and benchmark scripts under `src/docs/decisions/` and `scratch/`.
+- **24A - Exporter Decision:** preserve original C5 benchmark/timeout/worker
+  architecture decision.
+- **24B - CAD / Document / BOQ Quality Gate:** prove source-linked quality for
+  CAD, documents, schedules, calculations, BOQ, equipment/device lists, and
+  package manifests.
+- **24S - Minimum Security Baseline:** prove a small real security smoke gate
+  before pause. This is not a full pentest.
 
-This is an EVALUATION-ONLY phase. Implementation requires user approval and a separate phase.
-</domain>
-
-<spec_lock>
-## Requirements (locked via SPEC.md)
-
-**5 requirements are locked.** See `24-SPEC.md` for full requirements, boundaries, and acceptance criteria.
-
-Downstream agents MUST read `24-SPEC.md` before planning or implementing.
-</spec_lock>
-
-<decisions>
-## Implementation Decisions
-
-### Benchmark Design
-- **D-01:** Benchmark script goes to `scratch/bench_exporter.py` (scratch = temporary scripts per AGENTS.md).
-- **D-02:** Benchmark uses the existing test database (Neon) with a realistic project that has all 16 generator types. Use an existing seed project or create a minimal fixture.
-- **D-03:** Measure each generator individually: run it N times (N >= 5), record wall-clock time. Also measure package bundles (Owner/Engineer/Contractor) end-to-end.
-- **D-04:** Report p50/p95/p99 in milliseconds. Include min/max for visibility.
-- **D-05:** Benchmark must be reproducible: script accepts `--project-id` (or uses a default), `--iterations` (default 5), `--output` (JSON file path).
-- **D-06:** Respect Drive C safety: if running locally, use a limited iteration count. Full benchmarks run on CI runner or cloud.
-
-### Analysis Scope
-- **D-07:** Three alternatives are mandatory: in-process (status quo), separate Cloud Run service, hybrid.
-- **D-08:** For separate service alternative, sketch: REST API surface, auth boundary (reuse Phase 21 pattern), scaling config (min 0, max 10, CPU 1, memory 512Mi), CD changes (new deploy block), cost estimate.
-- **D-09:** For in-process alternative, document: increased `--timeout=300`, streaming response via `StreamingResponse`, chunked JSON or SSE for progress updates, concurrency limits to avoid exhausting Gateway instance resources.
-- **D-10:** For hybrid alternative, define threshold: small exports (1-2 docs) in-process, full packages and bulk exports sent to separate service.
-
-### Decision Document Format
-- **D-11:** Location: `src/docs/decisions/C5_EXPORTER_EVALUATION.md` per AGENTS.md (docs in `src/docs/`).
-- **D-12:** Format: Executive summary → Benchmark data → Timeout analysis → Alternative comparison (pro/con table for each) → Recommendation → Migration plan (if applicable) → Appendices.
-- **D-13:** Decision must be a single recommendation, not a "both are viable" non-decision. If the evaluator can't decide, list what evidence would break the tie.
-
-### Evaluation Method
-- **D-14:** Run benchmark on the CI runner (WSL2 Ubuntu) against live Neon, not a local PG instance, to measure realistic latency.
-- **D-15:** Cold-start measurement: first request after deploy (cold proxy/functions). Warm measurement: subsequent requests.
-- **D-16:** Include DB query overhead in the measurement (but don't separate it from generator time — total export time is what matters).
-</decisions>
-
-<canonical_refs>
 ## Canonical References
 
-### Phase 24 Artifacts
-- `24-SPEC.md`
-- `24-RESEARCH.md`
-- `24-DISCUSSION-LOG.md`
+### Phase 24
 
-### Prerequisite Phases
-- All Phase 21-23 artifacts
-- Phase 17 (Document Generation Complete) — the subject of evaluation
+- `.planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md`
+- `.planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-01-PLAN.md`
+- `.planning/ROADMAP.md`
+- `.planning/STATE.md`
 
-### Application Code (read-only reference)
-- `src/backend/app/api/exports.py` — export endpoint
-- `src/backend/app/services/export/` — export service layer
-- `src/backend/app/services/export/generators/` — individual generators
+### 24A - Exporter Decision
 
-### Deployment
-- `.github/workflows/ci-cd.yml` — current deploy pattern (for cost/effort estimation)
-
-### Governance
+- `src/backend/app/api/exports.py`
+- `src/backend/app/services/exports.py`
+- `src/backend/app/services/generators/`
+- `.github/workflows/ci-cd.yml`
+- `.planning/phases/21-c3-service-to-service-auth-planned/21-ROADMAP-TO-24.md`
 - `src/docs/governance/REVIEW_PACKET_CONTRACT.md`
-</canonical_refs>
 
-<code_context>
-## Existing Code Insights
+### 24B - CAD / Document / BOQ Quality
 
-### Export Pipeline
-- Entrypoint: `POST /api/v1/exports/generate` — triggers export generation.
-- Service: `ExportService` with async methods.
-- Generators: 16 files under `src/backend/app/services/export/generators/`.
-- Formats: PDF (reportlab), XLSX (openpyxl), DXF (ezdxf), LSP (text).
-- Packages: Owner Pack (6), Engineer Pack (19), Contractor Pack (10).
-- Current timeout behavior: Cloud Run default 60s. No explicit timeout override in deploy config.
+- `src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md`
+- `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md`
+- `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md`
+- `src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md`
+- `src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION_PART2.md`
+- `src/docs/SCAFFOLD_GENERATOR_IMPLEMENTATION_GUIDE.md`
+- `scratch/cad-quality-current-state/cad_quality_current_state_audit.md`
+- `scratch/cad-quality-current-state/cad_one_house_reality_probe.md`
+- `scratch/cad-quality-current-state/layer_naming_mismatch.md`
+- `scratch/cad-quality-current-state/test_coverage_gap_audit.md`
+- `scratch/cad-quality-current-state/claude_cad_and_document_quality_handoff.md`
+- `scratch/cad-quality-current-state/cipher_implementation_checklist.md`
+- `scratch/test_live_file_open_artifacts.py`
+- `src/backend/tests/helpers/document_semantic_expectations.py`
 
-### Known Performance Concerns
-- Some generators (PDF with complex layouts, DXF with many entities) may be slow.
-- Package bundles concatenate individual generators with metadata (zip).
-- No caching: every export regenerates from scratch.
-- No streaming: response is buffered in memory until complete.
+### 24S - Minimum Security Baseline
 
-### Test Database
-- Live Neon with 43+ tables, seeded with catalog data (4464 entries) and project data.
-- A realistic project with all disciplines, rooms, elements exists (from Phase 17 testing).
-</code_context>
+- `.planning/phases/20-c1-secrets-iam-inventory-planned/`
+- `.planning/phases/21-c3-service-to-service-auth-planned/`
+- `.planning/phases/22-c2-secret-manager-migration-planned-see-continuation-roadmap/`
+- `src/backend/app/api/`
+- `src/backend/app/middleware/`
+- `src/backend/app/models/admin_security.py`
+- `.github/workflows/ci-cd.yml`
+- `src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md`
+- `src/docs/governance/REVIEW_PACKET_CONTRACT.md`
 
-<specifics>
-## Specific Ideas
+## Evidence Boundary
 
-- Use the Golden Test infrastructure project for benchmarking — it's the most realistic project fixture.
-- Benchmark should run on CI runner (WSL2 Ubuntu) not locally (Drive C safety).
-- The benchmark itself should be a non-blocking step — it can be a throwaway script.
-- Cost estimate for separate service: Cloud Run always-on min instance = ~$15-20/month for e2-small equivalent.
-</specifics>
+CodeGraph, Graphify, BM25, matrix coverage, golden tests, local unit tests, and
+green CI are useful context but are not final Phase 24 acceptance by themselves.
+Phase 24 readiness claims require:
 
-<deferred>
-## Deferred Ideas
+```text
+source/model data -> product code -> parser/semantic test -> live/post-deploy artifact or security proof -> review packet
+```
 
-- Implementation of separate worker service — requires user approval after evaluation.
-- Redis/arq-based async queue — TD-004; Phase 24 evaluates need but does not implement.
-- Caching layer for exports — Phase 24 may recommend, but implementation is separate.
-- Export progress SSE endpoint — would require Gateway code changes, out of scope for evaluation.
-</deferred>
+## Known Risks
 
----
+- The old Phase 24 plan was evaluation-only. Any agent using stale context may
+  incorrectly refuse product/test/security changes. `24-SPEC.md` supersedes that
+  boundary.
+- CAD quality is the weakest current evidence layer. Existing DXF proof is
+  shallow: parse/layers/text rather than scale, DIMSTYLE, lineweight,
+  source-linked dimensions, and cross-artifact consistency.
+- BOQ may exist as generated output without proving it is downstream from the
+  same electrical/sanitary/civil/architectural source entities used by documents
+  and CAD.
+- Security may be enough for pilot but not for sale. `READY_FOR_SALE` requires
+  security review/pentest and operational policies beyond minimum smoke checks.
 
-*Phase: 24-c5-exporter-worker-async-planned-see-continuation-roadmap*
-*Context gathered: 2026-05-19*
-*BLOCKED until Phase 23 verified. Evaluation-only.*
+## Finality Rule
+
+Phase 24 must close with an honest readiness status even if that status is not
+sale-ready. If evidence is missing, report it and stop programming work per user
+decision rather than extending the phase indefinitely.

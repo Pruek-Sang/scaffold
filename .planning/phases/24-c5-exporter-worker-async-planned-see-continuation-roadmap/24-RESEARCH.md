@@ -1,5 +1,11 @@
 # Phase 24: C5 Exporter Worker Evaluation — Research
 
+> **Historical note (2026-05-28):** This research remains valid as Phase 24A
+> exporter-decision background only. It does not define the full current Phase
+> 24 scope. The canonical current scope is `24-SPEC.md`: Final Product
+> Readiness Gate with 24A Exporter Decision, 24B CAD/Document/BOQ Quality Gate,
+> and 24S Minimum Security Baseline.
+
 **Date:** 2026-05-19
 **Researcher:** deepseek-coder (research mode)
 **Status:** Complete
