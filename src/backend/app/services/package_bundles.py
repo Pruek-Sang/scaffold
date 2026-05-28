@@ -338,8 +338,7 @@ async def build_project_package(
                 document_manifest_entries.append({
                     "index": index,
                     "doc_code": doc_code,
-                    "filename": f"{normalized_audience}/"
-                                f"{index:02d}_{doc_code.lower().replace('-', '_')}.{extension}",
+                    "filename": entry_name,
                     "format": extension,
                 })
 
