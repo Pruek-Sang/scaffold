@@ -1,0 +1,193 @@
+{
+  "graph_id": "scaffold_phase24_cipher_spec_guard",
+  "generated_at": "2026-05-28",
+  "purpose": "Compact GraphRAG-ready map for Cipher to avoid Phase 24 spec drift.",
+  "proof_boundary": "This graph is navigation only. It is not runtime proof.",
+  "nodes": [
+    {
+      "id": "phase24",
+      "label": "Phase 24 Final Product Readiness Gate",
+      "type": "phase",
+      "summary": "Final active SCAFFOLD readiness phase before programming pause; includes 24A, 24B, and 24S.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md"
+      ]
+    },
+    {
+      "id": "status_top_level",
+      "label": "Top-level readiness statuses",
+      "type": "status_contract",
+      "summary": "Must be exactly one of READY_FOR_PILOT, READY_FOR_PAID_BETA, READY_FOR_SALE, NEEDS_EVIDENCE, NEEDS_IMPLEMENTATION, BLOCKED_WITH_REASON. PASS_WITH_EVIDENCE is row-level only.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md#Final Readiness Statuses"
+      ]
+    },
+    {
+      "id": "phase24a",
+      "label": "24A Exporter Decision",
+      "type": "scope_branch",
+      "summary": "Benchmark exporter latency and timeout risk; decide in-process vs worker vs hybrid.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md#Phase 24A - Exporter Decision"
+      ]
+    },
+    {
+      "id": "phase24b",
+      "label": "24B CAD / Document / BOQ Quality Gate",
+      "type": "scope_branch",
+      "summary": "Promote shallow file-open/keyword evidence into source-linked artifact correctness proof.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md#Phase 24B - CAD / Document / BOQ Quality Gate",
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+        "src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md"
+      ]
+    },
+    {
+      "id": "phase24s",
+      "label": "24S Minimum Security Baseline",
+      "type": "scope_branch",
+      "summary": "Minimum security smoke baseline for pilot/paid beta readiness; not a full pentest.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md#Phase 24S - Minimum Security Baseline"
+      ]
+    },
+    {
+      "id": "cad_quality_gate",
+      "label": "CAD Quality Gate",
+      "type": "contract",
+      "summary": "Phase 24 CAD quality ceiling: scale, dimensions, DIMSTYLE, lineweight, title block, source map, cross-artifact consistency, and verdict schema.",
+      "source_refs": [
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md"
+      ]
+    },
+    {
+      "id": "cad_hardening",
+      "label": "CAD Quality Gate Hardening Rows 26-45",
+      "type": "contract_extension",
+      "summary": "Extends CAD gate with canonical layer names, discipline XDATA, title block, manifest proofs, routing, and cross-refs.",
+      "source_refs": [
+        "src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md"
+      ]
+    },
+    {
+      "id": "cad_honesty_lock",
+      "label": "source_status honesty lock",
+      "type": "fail_closed_rule",
+      "summary": "verified is forbidden unless real building id, dim_id XDATA, SCAFFOLD-DIM styles, dim_source_map hash, and live parser proof all exist.",
+      "source_refs": [
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md#5.0a source_status Honesty Lock"
+      ]
+    },
+    {
+      "id": "cad_wave_order",
+      "label": "CAD implementation wave order",
+      "type": "workflow",
+      "summary": "Wave 1 layers/DIMSTYLE/lineweight/title block; Wave 2 dim_source_map + dim_id XDATA; Wave 3 cad_quality.py; Wave 4 blocking post-deploy job; Wave 5 cross-artifact proof.",
+      "source_refs": [
+        "C:/Users/Welcome/.config/opencode/skills/scaffold-cad-quality-gate/SKILL.md",
+        "scratch/cad-quality-current-state/cipher_implementation_checklist.md"
+      ]
+    },
+    {
+      "id": "boq_ledger",
+      "label": "BOQ Canonical Item Ledger",
+      "type": "quality_contract",
+      "summary": "Every billable BOQ row must resolve to a ledger id shared with the discipline schedule/CAD that produced it.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md#Phase 24B - CAD / Document / BOQ Quality Gate"
+      ]
+    },
+    {
+      "id": "engineering_calculation_trace",
+      "label": "Engineering calculation trace",
+      "type": "quality_contract",
+      "summary": "Formula proof needs source inputs, calculation path, generated artifact values, and parser verdict; keyword presence is not enough.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md#Phase 24B - CAD / Document / BOQ Quality Gate",
+        "src/docs/reference/SCAFFOLD_PHASE24_DOC_REVIEW.md"
+      ]
+    },
+    {
+      "id": "voltage_drop",
+      "label": "Voltage drop proof",
+      "type": "specific_rule",
+      "summary": "PASS_WITH_EVIDENCE only when route length, voltage, current, conductor size, and resistance are present. Missing route length is NEEDS_DATA; computing without it is FAIL_CONTRACT.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md#Phase 24B - CAD / Document / BOQ Quality Gate"
+      ]
+    },
+    {
+      "id": "security_smoke",
+      "label": "Security smoke baseline",
+      "type": "security_contract",
+      "summary": "Project isolation, package authz, direct private access failure, direct service policy, secret scan, session/CORS/rate smoke, and audit trace.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md#Phase 24S - Minimum Security Baseline"
+      ]
+    },
+    {
+      "id": "proof_chain",
+      "label": "Required proof chain",
+      "type": "acceptance_rule",
+      "summary": "source data -> generator/code -> parser/semantic test -> live/post-deploy artifact -> review packet.",
+      "source_refs": [
+        "src/docs/governance/REVIEW_PACKET_CONTRACT.md",
+        "src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md",
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md"
+      ]
+    },
+    {
+      "id": "shallow_not_proof",
+      "label": "Shallow evidence is not proof",
+      "type": "negative_rule",
+      "summary": "Green pytest, 200 OK, file-open parse, keyword presence, Graphify, CodeGraph, BM25, and matrix coverage are not final quality proof.",
+      "source_refs": [
+        ".planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md#Evidence Rules",
+        "C:/Users/Welcome/.config/opencode/skills/scaffold-cad-quality-gate/SKILL.md"
+      ]
+    },
+    {
+      "id": "current_state_snapshot",
+      "label": "CAD current-state snapshot",
+      "type": "snapshot",
+      "summary": "Read-only audit/probe with known gaps. It may become stale and must be refreshed after code/doc changes.",
+      "source_refs": [
+        "scratch/cad-quality-current-state/cad_quality_current_state_audit.md",
+        "scratch/cad-quality-current-state/cad_one_house_reality_probe.md",
+        "scratch/cad-quality-current-state/layer_naming_mismatch.md"
+      ]
+    },
+    {
+      "id": "review_packet",
+      "label": "Review packet",
+      "type": "delivery_contract",
+      "summary": "Final delivery must include contract mapping, commands, run IDs, artifact paths, changed files, and remaining risks.",
+      "source_refs": [
+        "src/docs/governance/REVIEW_PACKET_CONTRACT.md"
+      ]
+    }
+  ],
+  "edges": [
+    { "source": "phase24", "target": "status_top_level", "relation": "must_end_with" },
+    { "source": "phase24", "target": "phase24a", "relation": "contains" },
+    { "source": "phase24", "target": "phase24b", "relation": "contains" },
+    { "source": "phase24", "target": "phase24s", "relation": "contains" },
+    { "source": "phase24a", "target": "proof_chain", "relation": "requires_evidence" },
+    { "source": "phase24b", "target": "cad_quality_gate", "relation": "governed_by" },
+    { "source": "phase24b", "target": "cad_hardening", "relation": "extended_by" },
+    { "source": "phase24b", "target": "boq_ledger", "relation": "requires" },
+    { "source": "phase24b", "target": "engineering_calculation_trace", "relation": "requires" },
+    { "source": "phase24s", "target": "security_smoke", "relation": "requires" },
+    { "source": "cad_quality_gate", "target": "cad_honesty_lock", "relation": "enforces" },
+    { "source": "cad_quality_gate", "target": "cad_wave_order", "relation": "implemented_by" },
+    { "source": "cad_hardening", "target": "cad_wave_order", "relation": "implemented_by" },
+    { "source": "boq_ledger", "target": "proof_chain", "relation": "must_map_to" },
+    { "source": "engineering_calculation_trace", "target": "voltage_drop", "relation": "includes" },
+    { "source": "voltage_drop", "target": "proof_chain", "relation": "must_prove" },
+    { "source": "security_smoke", "target": "proof_chain", "relation": "must_prove" },
+    { "source": "proof_chain", "target": "review_packet", "relation": "reported_in" },
+    { "source": "shallow_not_proof", "target": "status_top_level", "relation": "guards" },
+    { "source": "current_state_snapshot", "target": "cad_quality_gate", "relation": "diagnoses_but_does_not_prove" },
+    { "source": "current_state_snapshot", "target": "shallow_not_proof", "relation": "subject_to" }
+  ]
+}
