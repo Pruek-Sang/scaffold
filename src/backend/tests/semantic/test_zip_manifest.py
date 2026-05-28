@@ -186,7 +186,7 @@ class TestOwnerPackage:
         # Check that all required doc codes have corresponding entries
         name_lower = " ".join(n.lower() for n in names)
         for code in owner_codes:
-            code_lower = code.lower().replace("-", "_")
+            code_lower = code.lower()
             assert code_lower in name_lower, (
                 f"Owner package missing {code}. "
                 f"Entries: {names}"
