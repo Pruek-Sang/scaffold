@@ -788,3 +788,34 @@ jobs:
             exit 1
           }
           echo "✅ All required checks passed."
+
+  # ===========================================================================
+  # CD TRIGGER — dispatch CD only after CI Required has fully passed on main
+  #
+  # This avoids workflow_run noise: failed/cancelled CI creates no CD run, and
+  # CD still verifies the exact head_sha before deployment starts.
+  # ===========================================================================
+
+  trigger-cd:
+    needs: ci-pass
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.ci-pass.result == 'success' }}
+    runs-on: [self-hosted, Linux, X64, stable-ci]
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch CD Deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.sha }}
+          CI_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Dispatching CD Deploy for CI-passed commit ${HEAD_SHA}..."
+          gh workflow run ci-cd.yml --ref main \
+            -f head_sha="${HEAD_SHA}" \
+            -f ci_run_id="${CI_RUN_ID}"
+          echo "CD Deploy dispatch requested."

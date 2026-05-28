@@ -1,8 +1,8 @@
 # =============================================================================
 # Live Smoke Fast - HTTP-only Cloud Run checks
 # =============================================================================
-# Runs independent of the long Docker/deploy path, so operators can quickly see
-# whether the currently deployed SCAFFOLD services are healthy.
+# Runs manually or when dispatched by CD Deploy after post-deploy-live-gate
+# succeeds. Failed/cancelled/skipped CD runs do not create Live Smoke runs.
 #
 # Runner: [self-hosted, Linux, X64, stable-ci] — matches CD post-deploy smoke
 # to avoid GitHub-hosted billing/spending-limit allocation failures.
@@ -25,10 +25,6 @@ on:
         description: "RAG service URL"
         required: false
         default: "https://scaffold-rag-rc5mtgajza-as.a.run.app"
-  workflow_run:
-    workflows: ["CD Deploy"]
-    types: [completed]
-    branches: [main, develop]
 
 concurrency:
   group: live-smoke-fast-${{ github.ref }}
@@ -40,7 +36,6 @@ permissions:
 jobs:
   live-smoke-fast:
     name: Live smoke against Cloud Run
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 8
     env:
@@ -55,8 +50,8 @@ jobs:
           echo "runner_name=${RUNNER_NAME:-$(hostname 2>/dev/null || echo 'unknown')}"
           echo "runner_os=${RUNNER_OS:-$(uname -s 2>/dev/null || echo 'unknown')}"
           echo "event_name=${{ github.event_name }}"
-          echo "trigger_workflow=${{ github.event.workflow_run.name || 'workflow_dispatch' }}"
-          echo "trigger_conclusion=${{ github.event.workflow_run.conclusion || 'N/A' }}"
+          echo "trigger_workflow=workflow_dispatch"
+          echo "trigger_conclusion=N/A"
           echo "LIVE_API_URL=${LIVE_API_URL}"
           echo "LIVE_FRONTEND_URL=${LIVE_FRONTEND_URL}"
           echo "LIVE_RAG_URL=${LIVE_RAG_URL}"

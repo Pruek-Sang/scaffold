@@ -1,7 +1,9 @@
 ﻿# =============================================================================
 # CD Deploy — SCAFFOLD Delivery Pipeline
 # =============================================================================
-# Runs ONLY after CI Required passes (no bypass).
+# Runs ONLY when dispatched by CI Required after ci-pass succeeds (no bypass).
+# Manual dispatch must provide head_sha; ci-gate verifies CI Required success,
+# or the exact CI Required run's ci-pass job success, before any deploy job runs.
 # Full test gate -> Docker build & push to Google Artifact Registry -> Deploy.
 #
 # Runner routing:
@@ -26,11 +28,16 @@
 name: CD Deploy
 
 on:
-  workflow_run:
-    workflows: ["CI Required"]
-    types: [completed]
-    branches: [main, develop]
   workflow_dispatch:
+    inputs:
+      head_sha:
+        description: "Commit SHA whose CI Required run must be successful before CD starts"
+        required: true
+        type: string
+      ci_run_id:
+        description: "CI Required run id that dispatched CD; optional for manual reruns after CI completion"
+        required: false
+        type: string
 
 concurrency:
   group: cd-deploy-${{ github.ref }}
@@ -67,50 +74,81 @@ jobs:
   # ===========================================================================
   ci-gate:
     name: "🛂 ci-gate"
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     steps:
       - name: Verify CI Required passed
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          WF_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          COMMIT_SHA: ${{ github.sha }}
+          TARGET_SHA: ${{ inputs.head_sha }}
+          CI_RUN_ID: ${{ inputs.ci_run_id }}
           REPO: ${{ github.repository }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          
-          # When triggered by workflow_run, check the triggering workflow's conclusion
-          if [ "$EVENT_NAME" = "workflow_run" ]; then
-            echo "Triggered by workflow_run. CI Required conclusion: $WF_CONCLUSION"
-            if [ "$WF_CONCLUSION" != "success" ]; then
-              echo "::error::CI Required did NOT pass (conclusion=$WF_CONCLUSION). CD blocked."
-              exit 1
-            fi
-            echo "CI Required passed. CD proceeding."
+
+          if ! printf '%s' "$TARGET_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Invalid or missing head_sha input: ${TARGET_SHA:-<empty>}"
+            exit 1
+          fi
+
+          if [ -n "${CI_RUN_ID:-}" ] && ! printf '%s' "$CI_RUN_ID" | grep -Eq '^[0-9]+$'; then
+            echo "::error::Invalid ci_run_id input: $CI_RUN_ID"
+            exit 1
+          fi
+
+          if [ -n "${CI_RUN_ID:-}" ]; then
+            echo "Checking CI Required run_id=$CI_RUN_ID for commit $TARGET_SHA..."
+            RUN=$(gh api "repos/$REPO/actions/runs/$CI_RUN_ID")
+          else
+            echo "Checking latest CI Required status for commit $TARGET_SHA on branch $REF_NAME..."
+            RUNS=$(gh api "repos/$REPO/actions/workflows/ci-required.yml/runs?branch=$REF_NAME&per_page=20")
+            RUN=$(echo "$RUNS" | jq --arg sha "$TARGET_SHA" '.workflow_runs | map(select(.head_sha == $sha)) | first')
+          fi
+
+          if [ -z "$RUN" ] || [ "$RUN" = "null" ]; then
+            echo "::error::No CI Required run found for commit ${TARGET_SHA}. CD BLOCKED — CI must pass first."
+            exit 1
+          fi
+
+          RUN_SHA=$(echo "$RUN" | jq -r '.head_sha')
+          if [ "$RUN_SHA" != "$TARGET_SHA" ]; then
+            echo "::error::CI Required run SHA mismatch: expected=$TARGET_SHA actual=$RUN_SHA"
+            exit 1
+          fi
+
+          STATUS=$(echo "$RUN" | jq -r '.status')
+          CONCLUSION=$(echo "$RUN" | jq -r '.conclusion')
+          RUN_ID=$(echo "$RUN" | jq -r '.id')
+          echo "CI Required run_id=$RUN_ID status=$STATUS conclusion=$CONCLUSION"
+
+          if [ "$STATUS" = "completed" ] && [ "$CONCLUSION" = "success" ]; then
+            echo "CI Required completed successfully for ${TARGET_SHA}. CD proceeding."
             exit 0
           fi
-          
-          # For manual triggers, query the latest CI Required run on this commit
-          echo "Checking CI Required status for commit $COMMIT_SHA..."
-          RUN=$(gh api "repos/$REPO/actions/workflows/ci-required.yml/runs?branch=$REF_NAME&per_page=5" --jq '.workflow_runs | map(select(.head_sha == "'"$COMMIT_SHA"'")) | first')
-          
-          if [ -z "$RUN" ] || [ "$RUN" = "null" ]; then
-            echo "::error::No CI Required run found for commit ${COMMIT_SHA}. CD BLOCKED — CI must pass first."
+
+          if [ -z "${CI_RUN_ID:-}" ]; then
+            echo "::error::CI Required is not successful for ${TARGET_SHA} (status=$STATUS conclusion=$CONCLUSION). CD blocked."
             exit 1
           fi
-          
-          CONCLUSION=$(echo "$RUN" | jq -r '.conclusion')
-          echo "CI Required conclusion: $CONCLUSION"
-          
-          if [ "$CONCLUSION" != "success" ]; then
-            echo "::error::CI Required did NOT pass (conclusion=$CONCLUSION). CD blocked."
+
+          echo "CI Required run is not completed yet; validating ci-pass job for dispatch race..."
+          JOBS=$(gh api "repos/$REPO/actions/runs/$CI_RUN_ID/jobs?per_page=100")
+          CI_PASS=$(echo "$JOBS" | jq '.jobs | map(select(.name == "ci-pass")) | first')
+          if [ -z "$CI_PASS" ] || [ "$CI_PASS" = "null" ]; then
+            echo "::error::ci-pass job not found in CI Required run $CI_RUN_ID. CD blocked."
             exit 1
           fi
-          
-          echo "CI Required passed. CD proceeding."
+
+          CI_PASS_STATUS=$(echo "$CI_PASS" | jq -r '.status')
+          CI_PASS_CONCLUSION=$(echo "$CI_PASS" | jq -r '.conclusion')
+          echo "ci-pass status=$CI_PASS_STATUS conclusion=$CI_PASS_CONCLUSION"
+          if [ "$CI_PASS_STATUS" != "completed" ] || [ "$CI_PASS_CONCLUSION" != "success" ]; then
+            echo "::error::ci-pass is not successful for ${TARGET_SHA}. CD blocked."
+            exit 1
+          fi
+
+          echo "ci-pass succeeded for ${TARGET_SHA}. CD proceeding while trigger-cd finishes."
 
   # ===========================================================================
   # Job 1: Determine deploy target
@@ -1673,3 +1711,36 @@ jobs:
           echo "==========================================="
 
           echo "ALL LIVE GATES PASSED."
+
+  # ===========================================================================
+  # Post-deploy 7: Dispatch fast live smoke after the full CD gate is green
+  #
+  # This replaces workflow_run-based Live Smoke triggering. No Live Smoke run is
+  # created for skipped, failed, or cancelled CD runs.
+  # ===========================================================================
+
+  trigger-live-smoke-fast:
+    name: "💨 trigger-live-smoke-fast"
+    needs: [deploy, post-deploy-live-gate]
+    if: ${{ needs.post-deploy-live-gate.result == 'success' }}
+    runs-on: [self-hosted, Linux, X64, stable-ci]
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch Live Smoke Fast
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_URL: ${{ needs.deploy.outputs.gateway_url }}
+          FRONTEND_URL: ${{ needs.deploy.outputs.frontend_url }}
+          RAG_URL: ${{ needs.deploy.outputs.rag_url }}
+        run: |
+          set -euo pipefail
+
+          echo "Dispatching Live Smoke Fast after successful post-deploy-live-gate..."
+          gh workflow run live-smoke-fast.yml --ref main \
+            -f api_url="$API_URL" \
+            -f frontend_url="$FRONTEND_URL" \
+            -f rag_url="$RAG_URL"
+          echo "Live Smoke Fast dispatch requested."
