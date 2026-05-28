@@ -189,7 +189,11 @@ def _ACCEPTED_NEEDS_EVIDENCE_SCOPE() -> set[str]:
     Metadata is maintained in _ACCEPTED_NEEDS_EVIDENCE_METADATA; each entry
     requires owner, accepted_at, expires_at, rationale, and unblock fields.
     """
-    return set(_ACCEPTED_NEEDS_EVIDENCE_METADATA.keys())
+    # Product fixes now claim live proof for these rows. Keep the old metadata
+    # as history, but do not allow the CD gate to accept NEEDS_EVIDENCE for
+    # them anymore; post-deploy must prove PASS from real live artifacts.
+    retired_exceptions = {"mapping.floor_count", "A6", "A7", "X3"}
+    return set(_ACCEPTED_NEEDS_EVIDENCE_METADATA.keys()) - retired_exceptions
 
 # ── Coverage tracking globals ────────────────────────────────────
 _coverage_rows: list[dict] = []
@@ -1437,7 +1441,7 @@ class TestDXFExport:
                 assert len(dxf_bytes) > 100, f"{dxf_name} too small: {len(dxf_bytes)} bytes"
                 validate_dxf_format(dxf_bytes)
                 doc = ezdxf.read(io.StringIO(dxf_bytes.decode("utf-8", errors="replace")))
-                assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM-NAME"], required_units=["m"])
+                assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM"], required_units=["m"])
                 dxf_text = dxf_bytes.decode("utf-8", errors="replace")
                 _assert_no_mojibake(dxf_text, label=dxf_name)
 
@@ -1449,7 +1453,7 @@ class TestDXFExport:
             # Single-floor: raw DXF
             validate_dxf_format(body)
             doc = ezdxf.read(io.StringIO(body.decode("utf-8", errors="replace")))
-            assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM-NAME"], required_units=["m"])
+            assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM"], required_units=["m"])
             text = body.decode("utf-8", errors="replace")
             _assert_no_mojibake(text, label="FLR-PLAN-DXF")
         sha = _sha256(body)
