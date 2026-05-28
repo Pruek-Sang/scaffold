@@ -43,6 +43,13 @@
 - **Proof:** Commit `ed6daab`
 - **Status:** FIXED ✅
 
+### DEF-004b: Manifest filename field mismatch with ZIP entry (DEF-004 follow-up #2)
+- **Found:** CD run `26579535848` — post-deploy-live-file-open FAILED
+- **Root cause:** `package_bundles.py` line 341-342 manifest `filename` field still used old `lower().replace('-', '_')` while ZIP `entry_name` was changed to preserve dashes. Manifest referenced `owner/01_flr_plan_pdf.pdf` but ZIP contained `owner/01_FLR-PLAN-PDF.pdf`.
+- **Fix:** Changed manifest `filename` to use same `entry_name` variable as ZIP entry.
+- **Proof:** Commit `d39e2e7`
+- **Status:** FIXED ✅
+
 ### DEF-005: CI build-verify transient npm ECONNRESET
 - **Found:** CI run `26571710433` — build-verify FAILED
 - **Root cause:** GitHub Actions runner network transient error during `npm ci` in frontend Docker build
