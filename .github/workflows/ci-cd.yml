@@ -1557,14 +1557,15 @@ jobs:
   # ===========================================================================
   # Post-deploy 6: LIVE GATE — final acceptance gate
   #
-  # This job is the CD acceptance gate. It only passes when ALL four
-  # post-deploy jobs pass. CD is not "done" until this job is green.
+  # This job is the CD acceptance gate. It only runs after a real deploy and
+  # only passes when ALL post-deploy jobs pass. CD is not "done" until this job
+  # is green.
   # ===========================================================================
 
   post-deploy-live-gate:
     name: "✅ post-deploy-live-gate"
-    needs: [post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard, post-deploy-live-visual]
-    if: always()
+    needs: [deploy, post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard, post-deploy-live-visual]
+    if: always() && needs.deploy.result == 'success'
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     steps:
