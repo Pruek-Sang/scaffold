@@ -36,34 +36,76 @@ APPID_SCAFFOLD = "SCAFFOLD"
 
 @dataclass(frozen=True)
 class LayerSpec:
-    """CAD layer definition from the locked drawing convention."""
+    """CAD layer definition from the locked drawing convention.
+
+    ``lineweight`` is in hundredths of a mm (e.g. 50 = 0.50 mm).
+    Use 0 for fill/hatch layers that should not plot.
+    """
 
     name: str
     color: int
     linetype: str
     description: str
+    lineweight: int = 0  # hundredths of mm; 0 = default/inherit
 
 
 CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
-    LayerSpec("A-WALL", 7, "CONTINUOUS", "Architecture wall and room outline"),
-    LayerSpec("A-DOOR", 4, "CONTINUOUS", "Door blocks and swing arcs"),
-    LayerSpec("A-WINDOW", 4, "CONTINUOUS", "Window blocks"),
-    LayerSpec("A-OPENING", 6, "CONTINUOUS", "Openings without door/window"),
-    LayerSpec("A-ROOM-AREA", 252, "CONTINUOUS", "Closed room boundary polygon"),
-    LayerSpec("A-ROOM-NAME", 7, "CONTINUOUS", "Room name and area text"),
-    LayerSpec("A-TEXT", 7, "CONTINUOUS", "General architectural text"),
-    LayerSpec("A-DIMS", 3, "CONTINUOUS", "Architecture dimensions"),
-    LayerSpec("A-GRID", 4, "CENTER", "Column grid lines and labels"),
-    LayerSpec("A-GRID-IDEN", 4, "CONTINUOUS", "Grid bubbles and identifiers"),
-    LayerSpec("A-NORTH", 7, "CONTINUOUS", "North arrow and label"),
-    LayerSpec("A-TITLE", 7, "CONTINUOUS", "Title block and sheet metadata"),
-    LayerSpec("A-ANNO-NOTE", 7, "CONTINUOUS", "Drawing title and notes"),
-    LayerSpec("X-SCAL-BAR", 7, "CONTINUOUS", "Paper-space scale bar"),
+    # ── Architecture (A-*) ──────────────────────────────────────────────
+    LayerSpec("A-WALL",       7, "CONTINUOUS", "Walls (heaviest)",                           50),
+    LayerSpec("A-WALL-HATCH", 7, "CONTINUOUS", "Wall poché hatch (fill)",                     0),
+    LayerSpec("A-DOOR",       4, "CONTINUOUS", "Doors + swing arcs",                         25),
+    LayerSpec("A-WIND",       5, "CONTINUOUS", "Windows",                                    25),
+    LayerSpec("A-ROOM",       3, "CONTINUOUS", "Room labels/area polygons",                  18),
+    LayerSpec("A-DIMS",       3, "CONTINUOUS", "Architecture dimensions",                    13),
+    LayerSpec("A-FIXT",       6, "CONTINUOUS", "Fixtures (WC, sink, etc.)",                  18),
+    LayerSpec("A-ANNO",       7, "CONTINUOUS", "Notes/legend/NEEDS_DATA markers",            13),
+    LayerSpec("A-GRID",       4, "CENTER",     "Structural grid lines",                      13),
+    LayerSpec("A-ELEV",       7, "CONTINUOUS", "Elevation markers",                          18),
+    # ── Electrical (E-*) ────────────────────────────────────────────────
+    LayerSpec("E-LIGHT",      2, "CONTINUOUS", "Light fixtures",                             25),
+    LayerSpec("E-POWER",      5, "CONTINUOUS", "Receptacles / outlets",                      25),
+    LayerSpec("E-CIRC",       1, "DASHED",     "Circuit / home-run lines",                   18),
+    LayerSpec("E-PANEL",      2, "CONTINUOUS", "Panelboard symbols",                         25),
+    LayerSpec("E-TEXT",       2, "CONTINUOUS", "Electrical text/labels",                     13),
+    LayerSpec("E-DIMS",       2, "CONTINUOUS", "Electrical dims (rare)",                     13),
+    # ── Sanitary (S-*) ──────────────────────────────────────────────────
+    LayerSpec("S-PIPE",       5, "CONTINUOUS", "All pipe runs (CW/HW/DR/VT differentiated by entity attribute)", 35),
+    LayerSpec("S-FIXT",       6, "CONTINUOUS", "Plumbing fixtures",                          18),
+    LayerSpec("S-VENT",       4, "DASHED2",    "Vent stacks / risers",                       25),
+    LayerSpec("S-TEXT",       6, "CONTINUOUS", "Pipe labels (Ø, slope)",                     13),
+    # ── Civil / Structural (C-*) ────────────────────────────────────────
+    LayerSpec("C-GRID",       4, "CENTER",     "Structural grid lines",                      18),
+    LayerSpec("C-COL",        7, "CONTINUOUS", "Columns (heavy like walls)",                 50),
+    LayerSpec("C-FOOT",       7, "HIDDEN",     "Footings (below grade)",                     35),
+    LayerSpec("C-BEAM",       7, "HIDDEN",     "Beams (overhead, hidden in plan)",           35),
+    LayerSpec("C-REBAR",      1, "CONTINUOUS", "Rebar callouts",                             25),
+    LayerSpec("C-DIMS",       3, "CONTINUOUS", "Structural dimensions",                      13),
+    LayerSpec("C-TEXT",       7, "CONTINUOUS", "Column/footing/beam IDs",                    13),
+    # ── Shared / Sheet (X-*) ────────────────────────────────────────────
+    LayerSpec("X-TBLK",       7, "CONTINUOUS", "Title block frame + ATTRIB",                 35),
+    LayerSpec("X-NORT",       7, "CONTINUOUS", "North arrow",                                25),
+    LayerSpec("X-SCBAR",      7, "CONTINUOUS", "Scale bar",                                  25),
+    # ── Non-plot ────────────────────────────────────────────────────────
+    LayerSpec("DEFPOINTS",    7, "CONTINUOUS", "Audit XDATA marker points",                   0),
 )
 
 CANONICAL_LAYER_BY_NAME = {layer.name: layer for layer in CANONICAL_LAYER_SPECS}
 
-LEGACY_LAYER_NAMES = frozenset({"A-ROOM-TEXT", "X-GRID", "X-NORTH"})
+LEGACY_LAYER_NAMES: frozenset[str] = frozenset({
+    "A-ROOM-TEXT",
+    "X-GRID",
+    "X-NORTH",
+    "A-WINDOW",      # → A-WIND
+    "A-ROOM-NAME",   # → A-ROOM
+    "A-ROOM-AREA",   # → A-ROOM
+    "A-ANNO-NOTE",   # → A-ANNO
+    "A-TITLE",       # → X-TBLK (legacy during transition; keep in validator)
+    "A-NORTH",       # → X-NORT
+    "X-SCAL-BAR",    # → X-SCBAR
+    "A-OPENING",     # superseded by A-DOOR / A-WIND entity attributes
+    "A-GRID-IDEN",   # merged into A-GRID
+    "A-TEXT",        # superseded by discipline-specific A-ANNO / E-TEXT / S-TEXT / C-TEXT
+})
 
 NORTH_ARROW_ROTATION_DEG = {
     # §10.4: arrow points toward building front/facade direction.

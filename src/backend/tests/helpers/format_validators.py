@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from io import BytesIO
-from typing import Any
 import zipfile
 
 import pypdf
@@ -12,48 +11,74 @@ import openpyxl
 import ezdxf
 
 # Standard CAD layers allowed across disciplines
+# Canonical set from Hardening §2 table.
+# Legacy aliases remain in STANDARD_LAYERS during migration (deprecation note)
+# but will FAIL_CONTRACT at the quality gate.
 STANDARD_LAYERS = {
-    # Default AutoCAD
     "0",
     "DEFPOINTS",
     # Architecture
     "A-WALL",
+    "A-WALL-HATCH",
     "A-DOOR",
-    "A-WINDOW",
-    "A-TEXT",
+    "A-WIND",
+    "A-ROOM",
     "A-DIMS",
-    "A-TITLE",
-    "A-ELEV",
-    "A-ROOF",
-    "A-ROOM-NAME",
-    "A-ROOM-AREA",
+    "A-FIXT",
+    "A-ANNO",
     "A-GRID",
-    "A-NORTH",
-    "A-ANNO-NOTE",
+    "A-ELEV",
     # Electrical
     "E-LIGHT",
     "E-POWER",
+    "E-CIRC",
     "E-PANEL",
     "E-TEXT",
     "E-DIMS",
+    # Sanitary
+    "S-PIPE",
+    "S-FIXT",
+    "S-VENT",
+    "S-TEXT",
     # Civil/Structural
+    "C-GRID",
     "C-COL",
     "C-FOOT",
     "C-BEAM",
-    "C-TEXT",
+    "C-REBAR",
     "C-DIMS",
-    # Sanitary
-    "S-PIPE",
-    "S-VENT",
-    "S-TEXT",
+    "C-TEXT",
+    # Shared/Sheet
+    "X-TBLK",
+    "X-NORT",
+    "X-SCBAR",
+    # Legacy aliases (transitional — still accepted during migration, but quality gate FAILs)
+    "A-TITLE",
+    "A-WINDOW",
+    "A-ROOM-NAME",
+    "A-ROOM-AREA",
+    "A-ANNO-NOTE",
+    "A-NORTH",
+    "X-SCAL-BAR",
+    "A-OPENING",
+    "A-GRID-IDEN",
+    "A-TEXT",
+    "A-ROOF",
+    "A-ROOM-TEXT",
+    "E-LITE",
+    "E-POWR",
+    "S-PIPE-CW",
+    "S-PIPE-DR",
+    "S-PIPE-VT",
     "S-DIMS",
-    # Cross-discipline/Site
+    # Cross-discipline/Site (kept for backward compat)
     "X-SITE",
     "X-ROOF",
     "X-ROAD",
-    "X-TEXT",
     "X-DIMS",
-    "X-SCAL-BAR",
+    "X-TEXT",
+    "X-GRID",
+    "X-NORTH",
 }
 
 

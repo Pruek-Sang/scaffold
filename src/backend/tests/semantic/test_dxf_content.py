@@ -27,20 +27,18 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.current, pytest.mark.golden_full]
 EXPECTED_DXF_LAYERS: set[str] = {
     "A-WALL",
     "A-DOOR",
-    "A-WINDOW",
-    "A-OPENING",
-    "A-ROOM-AREA",
-    "A-ROOM-NAME",
-    "A-TEXT",
+    "A-WIND",
+    "A-ROOM",
     "A-DIMS",
     "A-GRID",
-    "A-GRID-IDEN",
-    "A-NORTH",
-    "A-TITLE",
-    "A-ANNO-NOTE",
-    "X-SCAL-BAR",
+    "X-NORT",
+    "X-TBLK",
+    "X-SCBAR",
 }
-LEGACY_LAYER_NAMES: set[str] = {"A-ROOM-TEXT", "X-GRID", "X-NORTH"}
+LEGACY_LAYER_NAMES: set[str] = {"A-ROOM-TEXT", "X-GRID", "X-NORTH", "A-WINDOW",
+                                 "A-ROOM-NAME", "A-ROOM-AREA", "A-ANNO-NOTE",
+                                 "A-NORTH", "A-TITLE", "X-SCAL-BAR", "A-OPENING",
+                                 "A-GRID-IDEN", "A-TEXT"}
 
 
 async def _download_dxf_export(
@@ -187,18 +185,16 @@ class TestFloorPlanDXF:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        room_entities = list(msp.query('LWPOLYLINE[layer=="A-ROOM-AREA"]'))
+        room_entities = list(msp.query('LWPOLYLINE[layer=="A-ROOM"]'))
         assert len(room_entities) >= 1, (
-            "Expected at least 1 LWPOLYLINE on A-ROOM-AREA layer"
+            "Expected at least 1 LWPOLYLINE on A-ROOM layer"
         )
 
         # Each room should have a closed polyline with 4 points
         for ent in room_entities:
-            assert ent.closed, (
-                "A-ROOM-AREA polyline must be closed"
-            )
+            assert ent.closed, "A-ROOM polyline must be closed"
             assert len(ent) >= 4, (
-                f"A-ROOM-AREA polyline has {len(ent)} points, expected >= 4"
+                f"A-ROOM polyline has {len(ent)} points, expected >= 4"
             )
 
     async def test_room_text_annotations_exist(
@@ -219,9 +215,9 @@ class TestFloorPlanDXF:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        text_entities = list(msp.query('TEXT[layer=="A-ROOM-NAME"]'))
+        text_entities = list(msp.query('TEXT[layer=="A-ROOM"]'))
         assert len(text_entities) >= 1, (
-            "Expected at least 1 TEXT entity on A-ROOM-NAME layer"
+            "Expected at least 1 TEXT entity on A-ROOM layer"
         )
 
         # Text should contain room-related labels
@@ -250,9 +246,9 @@ class TestFloorPlanDXF:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        north_lines = list(msp.query('LINE[layer=="A-NORTH"]'))
+        north_lines = list(msp.query('LINE[layer=="X-NORT"]'))
         assert len(north_lines) >= 2, (
-            f"Expected at least 2 LINEs on A-NORTH layer, "
+            f"Expected at least 2 LINEs on X-NORT layer, "
             f"found {len(north_lines)}"
         )
 
@@ -276,15 +272,15 @@ class TestFloorPlanDXF:
         title_entities = [
             entity
             for entity in paper
-            if getattr(entity.dxf, "layer", "") == "A-TITLE"
+            if getattr(entity.dxf, "layer", "") == "X-TBLK"
         ]
         scale_bar_entities = [
             entity
             for entity in paper
-            if getattr(entity.dxf, "layer", "") == "X-SCAL-BAR"
+            if getattr(entity.dxf, "layer", "") == "X-SCBAR"
         ]
-        assert title_entities, "Expected A-TITLE title block entities in paper space"
-        assert scale_bar_entities, "Expected X-SCAL-BAR entities in paper space"
+        assert title_entities, "Expected X-TBLK title block entities in paper space"
+        assert scale_bar_entities, "Expected X-SCBAR entities in paper space"
 
         def _xdata_text(entity: Any) -> str:
             try:

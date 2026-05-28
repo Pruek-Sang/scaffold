@@ -16,7 +16,6 @@ Key assertions:
 from __future__ import annotations
 
 import re
-from io import StringIO
 from typing import Any
 
 import ezdxf
@@ -32,12 +31,11 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.current]
 REQUIRED_LAYERS: set[str] = {
     "A-WALL",
     "A-DOOR",
-    "A-WINDOW",
-    "A-TEXT",
+    "A-WIND",
     "A-DIMS",
     "A-GRID",
-    "A-NORTH",
-    "A-TITLE",
+    "X-NORT",
+    "X-TBLK",
 }
 
 EXPECTED_ROOM_LABELS = {"LIVING", "KITCHEN", "BEDROOM", "BATHROOM"}
@@ -251,22 +249,38 @@ class TestDXFLayers:
         doc = _load_dxf(content)
 
         known_layers: set[str] = {
+            "0",
+            "DEFPOINTS",
             "A-WALL",
+            "A-WALL-HATCH",
             "A-DOOR",
-            "A-WINDOW",
-            "A-OPENING",
-            "A-ROOM-AREA",
-            "A-ROOM-NAME",
-            "A-TEXT",
+            "A-WIND",
+            "A-ROOM",
             "A-DIMS",
+            "A-FIXT",
+            "A-ANNO",
             "A-GRID",
-            "A-GRID-IDEN",
-            "A-NORTH",
-            "A-TITLE",
-            "A-ANNO-NOTE",
-            "X-SCAL-BAR",
-            "0",  # AutoCAD default
-            "Defpoints",  # ezdxf auto-created system layer (cannot be removed)
+            "A-ELEV",
+            "E-LIGHT",
+            "E-POWER",
+            "E-CIRC",
+            "E-PANEL",
+            "E-TEXT",
+            "E-DIMS",
+            "S-PIPE",
+            "S-FIXT",
+            "S-VENT",
+            "S-TEXT",
+            "C-GRID",
+            "C-COL",
+            "C-FOOT",
+            "C-BEAM",
+            "C-REBAR",
+            "C-DIMS",
+            "C-TEXT",
+            "X-TBLK",
+            "X-NORT",
+            "X-SCBAR",
         }
 
         dxf_layers = {layer.dxf.name for layer in doc.layers}
@@ -308,15 +322,15 @@ class TestDXFGeometry:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        room_polylines = list(msp.query('LWPOLYLINE[layer=="A-ROOM-AREA"]'))
+        room_polylines = list(msp.query('LWPOLYLINE[layer=="A-ROOM"]'))
         assert len(room_polylines) >= 1, (
-            "Expected at least 1 LWPOLYLINE on A-ROOM-AREA"
+            "Expected at least 1 LWPOLYLINE on A-ROOM"
         )
 
         for ent in room_polylines:
-            assert ent.closed, "A-ROOM-AREA polyline must be closed"
+            assert ent.closed, "A-ROOM polyline must be closed"
             assert len(ent) >= 4, (
-                f"A-ROOM-AREA polyline has {len(ent)} points, expected >= 4"
+                f"A-ROOM polyline has {len(ent)} points, expected >= 4"
             )
 
     async def test_room_text_labels_present(
@@ -336,10 +350,10 @@ class TestDXFGeometry:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        text_entities = list(msp.query('TEXT[layer=="A-ROOM-NAME"]'))
-        text_entities += list(msp.query('MTEXT[layer=="A-ROOM-NAME"]'))
+        text_entities = list(msp.query('TEXT[layer=="A-ROOM"]'))
+        text_entities += list(msp.query('MTEXT[layer=="A-ROOM"]'))
         assert len(text_entities) >= 1, (
-            "Expected at least 1 TEXT/MTEXT entity on A-ROOM-NAME"
+            "Expected at least 1 TEXT/MTEXT entity on A-ROOM"
         )
 
         found_labels = set()
@@ -392,25 +406,25 @@ class TestDXFGeometry:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        north_text = list(msp.query('TEXT[layer=="A-NORTH"]'))
-        north_inserts = list(msp.query('INSERT[layer=="A-NORTH"]'))
+        north_text = list(msp.query('TEXT[layer=="X-NORT"]'))
+        north_inserts = list(msp.query('INSERT[layer=="X-NORT"]'))
 
         if north_text:
             found = any(
                 "N" in (t.dxf.text or "").upper() for t in north_text
             )
-            assert found, "TEXT on A-NORTH does not contain 'N' for north"
+            assert found, "TEXT on X-NORT does not contain 'N' for north"
         elif north_inserts:
             # Check for block named NORTH_ARROW
             block_names = {ins.dxf.name.upper() for ins in north_inserts}
             assert "NORTH_ARROW" in block_names or any(
                 "NORTH" in name for name in block_names
             ), (
-                f"No INSERT with NORTH in block name on A-NORTH: {block_names}"
+                f"No INSERT with NORTH in block name on X-NORT: {block_names}"
             )
         else:
             pytest.fail(
-                "No TEXT or INSERT entities found on A-NORTH layer"
+                "No TEXT or INSERT entities found on X-NORT layer"
             )
 
 
@@ -474,10 +488,10 @@ class TestDXFOpeningsAndBlocks:
         msp = doc.modelspace()
 
         window_entities = list(
-            msp.query('*[layer=="A-WINDOW"]')
+            msp.query('*[layer=="A-WIND"]')
         )
         assert len(window_entities) >= 2, (
-            f"Expected at least 2 entities on A-WINDOW, found {len(window_entities)}"
+            f"Expected at least 2 entities on A-WIND, found {len(window_entities)}"
         )
 
     async def test_block_library_has_door_and_window(

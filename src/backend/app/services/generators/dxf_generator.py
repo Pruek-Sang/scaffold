@@ -87,6 +87,7 @@ class CompositeAssembler:
         self._ensure_appid()
         self._ensure_linetypes()
         self._ensure_layers()
+        self._ensure_dimstyles()
         self._ensure_blocks()
 
     def _ensure_appid(self) -> None:
@@ -95,20 +96,90 @@ class CompositeAssembler:
         except DXFTableEntryError:
             self.doc.appids.new(APPID_SCAFFOLD)
 
+    # ── SCAFFOLD DIMSTYLE definitions (Hardening §6) ──────────────────
+    SCAFFOLD_DIMSTYLE_DEFS: dict[str, dict[str, float | int | str]] = {
+        "SCAFFOLD-DIM-PLAN-1-50": {
+            "dimscale": 50, "dimtxt": 125, "dimasz": 125, "dimexo": 31.25,
+            "dimexe": 62.5, "dimdec": 0, "dimblk": "OBLIQUE",
+            "dimtad": 1, "dimlunit": 2, "dimzin": 8,
+        },
+        "SCAFFOLD-DIM-PLAN-1-100": {
+            "dimscale": 100, "dimtxt": 250, "dimasz": 250, "dimexo": 62.5,
+            "dimexe": 125, "dimdec": 0, "dimblk": "OBLIQUE",
+            "dimtad": 1, "dimlunit": 2, "dimzin": 8,
+        },
+        "SCAFFOLD-DIM-ELEV-1-50": {
+            "dimscale": 50, "dimtxt": 125, "dimasz": 150, "dimexo": 31.25,
+            "dimexe": 62.5, "dimdec": 0, "dimblk": "CLOSEDFILLED",
+            "dimtad": 1, "dimlunit": 2, "dimzin": 8,
+        },
+        "SCAFFOLD-DIM-ELEV-1-100": {
+            "dimscale": 100, "dimtxt": 250, "dimasz": 300, "dimexo": 62.5,
+            "dimexe": 125, "dimdec": 0, "dimblk": "CLOSEDFILLED",
+            "dimtad": 1, "dimlunit": 2, "dimzin": 8,
+        },
+        "SCAFFOLD-DIM-DETAIL-1-20": {
+            "dimscale": 20, "dimtxt": 36, "dimasz": 36, "dimexo": 10,
+            "dimexe": 20, "dimdec": 0, "dimblk": "OBLIQUE",
+            "dimtad": 1, "dimlunit": 2, "dimzin": 8,
+        },
+    }
+
+    def _ensure_dimstyles(self) -> None:
+        """Create SCAFFOLD DIMSTYLE entries per Hardening §6 table."""
+        from ezdxf import ARROWS
+
+        for dim_name, attrs in self.SCAFFOLD_DIMSTYLE_DEFS.items():
+            try:
+                _ = self.doc.dimstyles.get(dim_name)
+                continue  # already exists
+            except DXFTableEntryError:
+                pass
+            dimstyle = self.doc.dimstyles.new(dim_name)
+            for key, value in attrs.items():
+                if key == "dimblk":
+                    arrow_name = str(value)
+                    # CLOSEDFILLED is the default AutoCAD arrow (empty string in dimblk)
+                    if arrow_name == "CLOSEDFILLED":
+                        dimstyle.dxf.dimblk = ""
+                    else:
+                        # Register the arrow block so the block handle can be resolved
+                        ARROWS.create_block(self.doc.blocks, arrow_name)
+                        dimstyle.dxf.dimblk = arrow_name
+                else:
+                    setattr(dimstyle.dxf, key, value)
+
+    SCAFFOLD_LINETYPE_DEFS: dict[str, dict[str, Any]] = {
+        "CENTER": {
+            "description": "Center ____ _ ____",
+            "pattern": [2.0, 1.25, -0.25, 0.25, -0.25],
+        },
+        "DASHED": {
+            "description": "Dashed __ __ __ __ __",
+            "pattern": [0.5, -0.25],
+        },
+        "DASHED2": {
+            "description": "Dashed (2x) __ __ __ __",
+            "pattern": [1.0, -0.5],
+        },
+        "HIDDEN": {
+            "description": "Hidden __ __ __ __ __",
+            "pattern": [0.25, -0.125],
+        },
+    }
+
     def _ensure_linetypes(self) -> None:
-        try:
-            self.doc.linetypes.get("CENTER")
-        except DXFTableEntryError:
-            self.doc.linetypes.new(
-                "CENTER",
-                dxfattribs={
-                    "description": "Center ____ _ ____",
-                    "pattern": [2.0, 1.25, -0.25, 0.25, -0.25],
-                },
-            )
+        for lt_name, lt_attrs in self.SCAFFOLD_LINETYPE_DEFS.items():
+            try:
+                self.doc.linetypes.get(lt_name)
+            except DXFTableEntryError:
+                self.doc.linetypes.new(lt_name, dxfattribs=lt_attrs)
 
     def _ensure_layers(self) -> None:
         for spec in CANONICAL_LAYER_SPECS:
+            # Skip DEFPOINTS — ezdxf creates "Defpoints" automatically
+            if spec.name == "DEFPOINTS":
+                continue
             try:
                 layer = self.doc.layers.get(spec.name)
                 layer.dxf.color = spec.color
@@ -118,11 +189,58 @@ class CompositeAssembler:
                     name=spec.name,
                     dxfattribs={"color": spec.color, "linetype": spec.linetype},
                 )
+            layer.dxf.lineweight = spec.lineweight
             layer.description = spec.description
         try:
             self.doc.layers.remove("Defpoints")
         except Exception:
             pass
+
+    TITLEBLOCK_FIELD_DEFS: list[tuple[str, str, float, float, float]] = [
+        # (tag, prompt, x_mm, y_mm, height_mm)
+        ("PROJECT_CODE",  "Project Code?",             8.0,  67.0,  3.0),
+        ("PROJECT_NAME",  "Project Name?",              8.0,  60.0,  3.5),
+        ("SHEET_NUMBER",  "Sheet Number?",              8.0,  53.0,  3.0),
+        ("DRAWING_TITLE", "Drawing Title?",             8.0,  46.0,  3.5),
+        ("SCALE",         "Drawing Scale?",             8.0,  39.0,  3.0),
+        ("DATE",          "Date?",                      8.0,  32.0,  3.0),
+        ("AUDIT_TAG",     "Audit Tag?",                 8.0,  25.0,  2.0),
+        ("DESIGN_RUN_ID", "Design Run ID?",             8.0,  19.0,  2.0),
+        ("EXPORT_ID",     "Export ID?",                 8.0,  13.0,  2.0),
+        ("SOURCE_STATUS", "Source Status?",             8.0,   7.0,  2.0),
+        ("LOD_STATUS",    "LOD Status?",              100.0,  67.0,  3.0),
+    ]
+
+    def _create_title_block_def(self) -> None:
+        """Create the SCAFFOLD-TITLEBLOCK block with ATTDEF fields (Hardening §7)."""
+        if self.doc.blocks.get("SCAFFOLD-TITLEBLOCK") is not None:
+            return
+        tbw = TITLE_BLOCK_WIDTH_MM
+        tbh = TITLE_BLOCK_HEIGHT_MM
+        blk = self.doc.blocks.new("SCAFFOLD-TITLEBLOCK")
+        # Frame rectangle on X-TBLK (paperspace mm, lineweight 35)
+        blk.add_lwpolyline(
+            [
+                (0, 0),
+                (tbw, 0),
+                (tbw, tbh),
+                (0, tbh),
+            ],
+            close=True,
+            dxfattribs={"layer": "X-TBLK"},
+        )
+        for tag, prompt, x, y, height in self.TITLEBLOCK_FIELD_DEFS:
+            blk.add_attdef(
+                tag=tag,
+                insert=(x, y),
+                text="",
+                dxfattribs={
+                    "layer": "X-TBLK",
+                    "height": height,
+                    "tag": tag,
+                    "prompt": prompt,
+                },
+            )
 
     def _ensure_blocks(self) -> None:
         if self.doc.blocks.get("DOOR") is None:
@@ -139,6 +257,8 @@ class CompositeAssembler:
             win_block.add_line((300, 100), (300, 0), dxfattribs={"layer": "0"})
             win_block.add_line((-300, 50), (300, 50), dxfattribs={"layer": "0"})
 
+        self._create_title_block_def()
+
     def add_anchor(
         self,
         point: tuple[float, float],
@@ -148,7 +268,7 @@ class CompositeAssembler:
         export_id: str,
     ) -> None:
         """Add a DEFPOINTS anchor entity with metadata lineage XDATA."""
-        marker = self.msp.add_point(point, dxfattribs={"layer": "A-ANNO-NOTE"})
+        marker = self.msp.add_point(point, dxfattribs={"layer": "A-ANNO"})
         marker.set_xdata(
             APPID_SCAFFOLD,
             [
@@ -195,7 +315,7 @@ class OpeningContributor:
                 layer = "A-DOOR"
             else:
                 block_name = "WINDOW"
-                layer = "A-WINDOW"
+                layer = "A-WIND"
             
             xdata = xdata_strings("OPENING", f"opening_id={op.get('id')}", audit_tag)
             ref = msp.add_blockref(block_name, (op_x, op_y), dxfattribs={"layer": layer})
@@ -230,7 +350,7 @@ class ElectricalContributor:
             dev_id = str(getattr(dev, "id", "") if hasattr(dev, "id") else dev.get("id", ""))
             dev_label = str(getattr(dev, "label", "") if hasattr(dev, "label") else dev.get("label", ""))
             
-            layer = "E-LITE" if "light" in dev_type.lower() else "E-POWR"
+            layer = "E-LIGHT" if "light" in dev_type.lower() else "E-POWER"
             xdata = xdata_strings("DEVICE", f"device_id={dev_id}", f"type={dev_type}", audit_tag)
             pt = msp.add_point((dx, dy), dxfattribs={"layer": layer})
             pt.set_xdata(APPID_SCAFFOLD, xdata)
@@ -264,7 +384,7 @@ class SanitaryContributor:
             route_id = str(getattr(route, "route_id", "") if hasattr(route, "route_id") else route.get("route_id", ""))
             vertices = list(getattr(route, "vertices", []) if hasattr(route, "vertices") else route.get("vertices", []))
             
-            layer = "S-PIPE-CW" if "cold" in route_type.lower() else "S-PIPE-DR"
+            layer = "S-PIPE"
             xdata = xdata_strings("ROUTE", f"route_id={route_id}", f"type={route_type}", audit_tag)
             
             points = []
@@ -394,7 +514,7 @@ class DXFGenerator(BaseGenerator):
             self._draw_north_arrow(asm.msp, total_w, total_h, 0.0, 0.0, orientation, audit_tag)
 
             self._draw_model_notes(asm.msp, _TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number), total_h, 0.0, 0.0, is_prelim, audit_tag)
-            self._draw_paper_space(asm.doc, input_data, audit_tag, 1)
+            self._draw_paper_space(asm.doc, input_data, audit_tag, 1, design_run_id, export_id)
             asm.add_anchor((0.0, 0.0), audit_tag, floor.floor_number, str(design_run_id), str(export_id))
 
             content = asm.write_buffer()
@@ -462,7 +582,7 @@ class DXFGenerator(BaseGenerator):
                 # Offset next floor: width + 5000mm spacing gap
                 offset_x += total_w + 5000.0
 
-            self._draw_paper_space(asm.doc, input_data, audit_tag, len(floors))
+            self._draw_paper_space(asm.doc, input_data, audit_tag, len(floors), design_run_id, export_id)
             content = asm.write_buffer()
             
             source_status_raw = getattr(input_data.dxf_composition, "source_status", None) if input_data.dxf_composition else None
@@ -526,7 +646,7 @@ class DXFGenerator(BaseGenerator):
                     self._draw_north_arrow(asm.msp, total_w, total_h, 0.0, 0.0, orientation, audit_tag)
 
                     self._draw_model_notes(asm.msp, _TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number), total_h, 0.0, 0.0, is_prelim, audit_tag)
-                    self._draw_paper_space(asm.doc, input_data, audit_tag, 1)
+                    self._draw_paper_space(asm.doc, input_data, audit_tag, 1, design_run_id, export_id)
                     
                     asm.add_anchor((0.0, 0.0), audit_tag, floor.floor_number, str(design_run_id), str(export_id))
 
@@ -690,17 +810,17 @@ class DXFGenerator(BaseGenerator):
 
         wall = msp.add_lwpolyline(points, close=True, dxfattribs={"layer": "A-WALL"})
         wall.set_xdata(APPID_SCAFFOLD, xdata)
-        area = msp.add_lwpolyline(points, close=True, dxfattribs={"layer": "A-ROOM-AREA"})
+        area = msp.add_lwpolyline(points, close=True, dxfattribs={"layer": "A-ROOM"})
         area.set_xdata(APPID_SCAFFOLD, xdata)
 
         cx = rx + rw / 2.0
         cy = ry + rh / 2.0
         room_label = room_type.upper()
-        name_text = msp.add_text(room_label, dxfattribs={"layer": "A-ROOM-NAME", "height": 250})
+        name_text = msp.add_text(room_label, dxfattribs={"layer": "A-ROOM", "height": 250})
         name_text.set_placement(Vec2(cx, cy + 150), align=TextEntityAlignment.CENTER)
         name_text.set_xdata(APPID_SCAFFOLD, xdata)
 
-        area_text = msp.add_text(f"{area_m2:.1f} m\u00b2", dxfattribs={"layer": "A-ROOM-NAME", "height": 180})
+        area_text = msp.add_text(f"{area_m2:.1f} m\u00b2", dxfattribs={"layer": "A-ROOM", "height": 180})
         area_text.set_placement(Vec2(cx, cy - 150), align=TextEntityAlignment.CENTER)
         area_text.set_xdata(APPID_SCAFFOLD, xdata)
         self._draw_dimensions(msp, rx, ry, rw, rh, room, offset_x, offset_y)
@@ -715,28 +835,32 @@ class DXFGenerator(BaseGenerator):
             door2.set_xdata(APPID_SCAFFOLD, xdata)
 
             win_x = rx + rw * 0.4
-            window = msp.add_blockref("WINDOW", (win_x, ry + rh), dxfattribs={"layer": "A-WINDOW"})
+            window = msp.add_blockref("WINDOW", (win_x, ry + rh), dxfattribs={"layer": "A-WIND"})
             window.set_xdata(APPID_SCAFFOLD, xdata)
 
     def _draw_dimensions(self, msp: Any, rx: float, ry: float, rw: float, rh: float, room: Any, offset_x: float, offset_y: float) -> None:
         dim_offset = 300.0
+        dim_dimstyle = "SCAFFOLD-DIM-PLAN-1-50"
         p1 = (rx, ry + rh)
         p2 = (rx + rw, ry + rh)
         d = msp.add_aligned_dim(p1, p2, distance=dim_offset + rh, dxfattribs={"layer": "A-DIMS"})
         d.render()
+        # DimStyleOverride wraps the DIMENSION entity; access .dimension for the real entity
+        d.dimension.dxf.dimstyle = dim_dimstyle
 
         p3 = (rx, ry)
         p4 = (rx, ry + rh)
         d2 = msp.add_aligned_dim(p3, p4, distance=rw + dim_offset, dxfattribs={"layer": "A-DIMS"})
         d2.render()
+        d2.dimension.dxf.dimstyle = dim_dimstyle
 
         width = room.width if hasattr(room, "width") else room.get("width_m", room.get("width", 3.0))
         length = room.length if hasattr(room, "length") else room.get("length_m", room.get("length", 4.0))
 
-        msp.add_text(f"{width:.2f} m", dxfattribs={"layer": "A-TEXT", "height": 180}).set_placement(
+        msp.add_text(f"{width:.2f} m", dxfattribs={"layer": "A-ANNO", "height": 180}).set_placement(
             Vec2(rx + rw / 2.0, ry + rh + dim_offset + 80), align=TextEntityAlignment.CENTER,
         )
-        msp.add_text(f"{length:.2f} m", dxfattribs={"layer": "A-TEXT", "height": 180}).set_placement(
+        msp.add_text(f"{length:.2f} m", dxfattribs={"layer": "A-ANNO", "height": 180}).set_placement(
             Vec2(rx + rw + dim_offset + 150, ry + rh / 2.0), align=TextEntityAlignment.CENTER,
         )
 
@@ -748,16 +872,16 @@ class DXFGenerator(BaseGenerator):
         y = offset_y + max(1000.0, total_h - 1200.0)
         tip = (x + math.cos(angle) * size, y + math.sin(angle) * size)
         base = (x, y)
-        stem = msp.add_line(base, tip, dxfattribs={"layer": "A-NORTH"})
+        stem = msp.add_line(base, tip, dxfattribs={"layer": "X-NORT"})
         stem.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", f"orientation={orientation}", audit_tag))
         for head_angle in (angle + math.radians(150), angle - math.radians(150)):
             head = (
                 tip[0] + math.cos(head_angle) * size * 0.35,
                 tip[1] + math.sin(head_angle) * size * 0.35,
             )
-            line = msp.add_line(tip, head, dxfattribs={"layer": "A-NORTH"})
+            line = msp.add_line(tip, head, dxfattribs={"layer": "X-NORT"})
             line.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", audit_tag))
-        label = msp.add_text("N", dxfattribs={"layer": "A-NORTH", "height": 300})
+        label = msp.add_text("N", dxfattribs={"layer": "X-NORT", "height": 300})
         label.set_placement(Vec2(tip[0], tip[1] + 250), align=TextEntityAlignment.CENTER)
         label.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", audit_tag))
 
@@ -769,11 +893,19 @@ class DXFGenerator(BaseGenerator):
         if is_prelim:
             lines.append("PRELIMINARY - pending engineer sign-off")
         for index, text_value in enumerate(lines):
-            text = msp.add_text(text_value, dxfattribs={"layer": "A-ANNO-NOTE", "height": 220})
+            text = msp.add_text(text_value, dxfattribs={"layer": "A-ANNO", "height": 220})
             text.set_placement(Vec2(offset_x, offset_y + total_h + 700.0 + (index * 350.0)), align=TextEntityAlignment.LEFT)
             text.set_xdata(APPID_SCAFFOLD, xdata_strings("NOTE", audit_tag))
 
-    def _draw_paper_space(self, doc: Any, input_data: GeneratorInput, audit_tag: str, floor_count: int) -> None:
+    def _draw_paper_space(
+        self,
+        doc: Any,
+        input_data: GeneratorInput,
+        audit_tag: str,
+        floor_count: int,
+        design_run_id: uuid.UUID,
+        export_id: uuid.UUID,
+    ) -> None:
         psp = doc.layout("Layout1")
         try:
             psp.delete_all_entities()
@@ -783,33 +915,31 @@ class DXFGenerator(BaseGenerator):
         sheet_w, _sheet_h = A3_LANDSCAPE_MM
         tb_x = sheet_w - SHEET_MARGIN_MM - TITLE_BLOCK_WIDTH_MM
         tb_y = SHEET_MARGIN_MM
-        title = psp.add_lwpolyline(
-            [
-                Vec2(tb_x, tb_y),
-                Vec2(tb_x + TITLE_BLOCK_WIDTH_MM, tb_y),
-                Vec2(tb_x + TITLE_BLOCK_WIDTH_MM, tb_y + TITLE_BLOCK_HEIGHT_MM),
-                Vec2(tb_x, tb_y + TITLE_BLOCK_HEIGHT_MM),
-            ],
-            close=True,
-            dxfattribs={"layer": "A-TITLE"},
-        )
-        title.set_xdata(APPID_SCAFFOLD, xdata_strings("TITLE_BLOCK", audit_tag))
 
-        rows = [
-            (TITLE_BLOCK_TITLE, 7.0),
-            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", 4.0),
-            (f"SHEET {TITLE_BLOCK_SHEET_NO}", 4.0),
-            (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", 3.5),
-            (f"FLOORS {floor_count}", 3.5),
-            (audit_tag, 2.3),
-        ]
-        for index, (text_value, height) in enumerate(rows):
-            text = psp.add_text(str(text_value), dxfattribs={"layer": "A-TITLE", "height": height})
-            text.set_placement(
-                Vec2(tb_x + 5.0, tb_y + TITLE_BLOCK_HEIGHT_MM - 10.0 - index * 10.0),
-                align=TextEntityAlignment.LEFT,
-            )
-            text.set_xdata(APPID_SCAFFOLD, xdata_strings("TITLE_TEXT", audit_tag))
+        # Insert the SCAFFOLD-TITLEBLOCK block reference on X-TBLK (Hardening §7)
+        block_ref = psp.add_blockref(
+            "SCAFFOLD-TITLEBLOCK",
+            insert=(tb_x, tb_y),
+            dxfattribs={"layer": "X-TBLK"},
+        )
+        source_status_raw = (
+            getattr(input_data.dxf_composition, "source_status", None)
+            if input_data.dxf_composition else None
+        )
+        block_ref.add_auto_attribs({
+            "PROJECT_CODE": input_data.project_code or "N/A",
+            "PROJECT_NAME": input_data.project_name or "SCAFFOLD PROJECT",
+            "SHEET_NUMBER": TITLE_BLOCK_SHEET_NO,
+            "DRAWING_TITLE": TITLE_BLOCK_TITLE,
+            "SCALE": f"1:{DEFAULT_DRAWING_SCALE}",
+            "DATE": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "AUDIT_TAG": audit_tag,
+            "DESIGN_RUN_ID": str(design_run_id),
+            "EXPORT_ID": str(export_id),
+            "SOURCE_STATUS": _normalize_source_status(source_status_raw),
+            "LOD_STATUS": "LOD 200",
+        })
+        block_ref.set_xdata(APPID_SCAFFOLD, xdata_strings("TITLE_BLOCK", audit_tag))
 
         self._draw_scale_bar(psp, tb_x, tb_y + TITLE_BLOCK_HEIGHT_MM + 10.0, audit_tag)
 
@@ -824,12 +954,12 @@ class DXFGenerator(BaseGenerator):
                     Vec2(x + index * segment_w, y + 5.0),
                 ],
                 close=True,
-                dxfattribs={"layer": "X-SCAL-BAR"},
+                dxfattribs={"layer": "X-SCBAR"},
             )
             rect.set_xdata(APPID_SCAFFOLD, xdata_strings("SCALE_BAR", audit_tag))
         label = psp.add_text(
             f"0 1 2 3 4 {int(SCALE_BAR_MODEL_LENGTH_M)} m  SCALE 1:{DEFAULT_DRAWING_SCALE}",
-            dxfattribs={"layer": "X-SCAL-BAR", "height": 3.0},
+            dxfattribs={"layer": "X-SCBAR", "height": 3.0},
         )
         label.set_placement(Vec2(x, y - 5.0), align=TextEntityAlignment.LEFT)
         label.set_xdata(APPID_SCAFFOLD, xdata_strings("SCALE_BAR", audit_tag))
