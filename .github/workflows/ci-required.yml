@@ -798,7 +798,6 @@ jobs:
 
   trigger-cd:
     needs: ci-pass
-    if: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     permissions:
@@ -810,9 +809,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.sha }}
           CI_RUN_ID: ${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
+
+          if [ "$EVENT_NAME" != "push" ] || [ "$REF_NAME" != "main" ]; then
+            echo "CD dispatch skipped for event=$EVENT_NAME ref=$REF_NAME (only push/main dispatches CD)."
+            exit 0
+          fi
 
           echo "Dispatching CD Deploy for CI-passed commit ${HEAD_SHA}..."
           gh workflow run ci-cd.yml --ref main \
