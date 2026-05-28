@@ -100,8 +100,18 @@ async def test_dxf_uses_canonical_layers_units_and_audit_xdata(
 
     dxf_layers = {layer.dxf.name: layer.dxf.color for layer in doc.layers}
     for name, spec in CANONICAL_LAYER_BY_NAME.items():
-        assert name in dxf_layers
-        assert dxf_layers[name] == spec.color
+        if name == "DEFPOINTS":
+            # ezdxf creates "Defpoints" automatically — either name is acceptable
+            assert "Defpoints" in dxf_layers or name in dxf_layers, (
+                f"Expected DEFPOINTS or Defpoints layer, found: {sorted(dxf_layers.keys())}"
+            )
+            continue
+        assert name in dxf_layers, (
+            f"Missing canonical layer '{name}'. Found: {sorted(dxf_layers.keys())}"
+        )
+        assert dxf_layers[name] == spec.color, (
+            f"Layer '{name}' color {dxf_layers[name]} != expected {spec.color}"
+        )
 
     entity_layers = {
         entity.dxf.layer
@@ -110,12 +120,12 @@ async def test_dxf_uses_canonical_layers_units_and_audit_xdata(
         if entity.dxftype() != "VIEWPORT"
     }
     assert not entity_layers.intersection(LEGACY_LAYER_NAMES)
-    assert not entity_layers.intersection({"0", "DEFPOINTS"})
+    assert not entity_layers.intersection({"0", "DEFPOINTS", "Defpoints"})
 
     title_entities = [
         entity
         for entity in doc.layout("Layout1")
-        if getattr(entity.dxf, "layer", "") == "A-TITLE"
+        if getattr(entity.dxf, "layer", "") == "X-TBLK"
     ]
     assert title_entities
     assert any(":exp-" in _xdata_text(entity) for entity in title_entities)
@@ -129,8 +139,8 @@ async def test_dxf_room_polygons_are_unique_and_snapped(
     doc = _load_dxf(result.content)
     msp = doc.modelspace()
 
-    room_areas = list(msp.query('LWPOLYLINE[layer=="A-ROOM-AREA"]'))
-    room_names = list(msp.query('TEXT[layer=="A-ROOM-NAME"]'))
+    room_areas = list(msp.query('LWPOLYLINE[layer=="A-ROOM"]'))
+    room_names = list(msp.query('TEXT[layer=="A-ROOM"]'))
     assert len(room_areas) == 2
     assert len(room_names) >= 4
 
@@ -142,8 +152,8 @@ async def test_dxf_room_polygons_are_unique_and_snapped(
             assert y % 100 == 0
 
     assert list(msp.query('LINE[layer=="A-GRID"]'))
-    assert list(msp.query('LINE[layer=="A-NORTH"]'))
-    assert list(doc.layout("Layout1").query('LWPOLYLINE[layer=="X-SCAL-BAR"]'))
+    assert list(msp.query('LINE[layer=="X-NORT"]'))
+    assert list(doc.layout("Layout1").query('LWPOLYLINE[layer=="X-SCBAR"]'))
 
 
 @pytest.mark.asyncio

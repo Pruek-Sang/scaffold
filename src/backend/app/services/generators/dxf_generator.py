@@ -177,8 +177,15 @@ class CompositeAssembler:
 
     def _ensure_layers(self) -> None:
         for spec in CANONICAL_LAYER_SPECS:
-            # Skip DEFPOINTS — ezdxf creates "Defpoints" automatically
+            # ezdxf auto-creates "Defpoints" — handle both names
             if spec.name == "DEFPOINTS":
+                try:
+                    layer = self.doc.layers.get("Defpoints")
+                    layer.dxf.color = spec.color
+                    layer.dxf.lineweight = spec.lineweight
+                    layer.description = spec.description
+                except DXFTableEntryError:
+                    pass
                 continue
             try:
                 layer = self.doc.layers.get(spec.name)
@@ -191,10 +198,6 @@ class CompositeAssembler:
                 )
             layer.dxf.lineweight = spec.lineweight
             layer.description = spec.description
-        try:
-            self.doc.layers.remove("Defpoints")
-        except Exception:
-            pass
 
     TITLEBLOCK_FIELD_DEFS: list[tuple[str, str, float, float, float]] = [
         # (tag, prompt, x_mm, y_mm, height_mm)

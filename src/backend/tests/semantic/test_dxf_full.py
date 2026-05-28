@@ -251,6 +251,7 @@ class TestDXFLayers:
         known_layers: set[str] = {
             "0",
             "DEFPOINTS",
+            "Defpoints",  # ezdxf auto-creates this variant
             "A-WALL",
             "A-WALL-HATCH",
             "A-DOOR",
