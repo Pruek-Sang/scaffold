@@ -1,14 +1,19 @@
 flowchart TD
   P24["Phase 24: Final Product Readiness Gate"]
+  QUEUE["Cipher execution queue"]
   STATUS["Top-level readiness status"]
   P24A["24A: Exporter Decision"]
   P24B["24B: CAD / Document / BOQ Quality Gate"]
   P24S["24S: Minimum Security Baseline"]
 
+  P24 --> QUEUE
   P24 --> STATUS
   P24 --> P24A
   P24 --> P24B
   P24 --> P24S
+  QUEUE --> P24A
+  QUEUE --> P24B
+  QUEUE --> P24S
 
   STATUS --> READY_PILOT["READY_FOR_PILOT"]
   STATUS --> READY_BETA["READY_FOR_PAID_BETA"]
@@ -41,6 +46,7 @@ flowchart TD
   WAVE2 --> WAVE3["Wave 3: cad_quality.py verdict"]
   WAVE3 --> WAVE4["Wave 4: blocking post-deploy CAD job"]
   WAVE4 --> WAVE5["Wave 5: BIM/PDF/DXF/XLSX/BOQ proof"]
+  QUEUE --> WAVE1
 
   ROW26_45 --> CANON_LAYERS["canonical layers only"]
   ROW26_45 --> DISC_XDATA["electrical / sanitary / civil XDATA"]
@@ -48,11 +54,13 @@ flowchart TD
   ROW26_45 --> ROUTING["site=>X3, roof=>A7, footings=>C4"]
 
   BOQ --> LEDGER["Canonical Item Ledger id"]
+  QUEUE --> BOQ
   LEDGER --> BOQ_CHAIN["source item -> doc/CAD/XLSX -> BOQ -> QuantityTrace -> manifest"]
   BOQ_CHAIN --> BOQ_FAIL1["BOQ row with no ledger source => FAIL_CONTRACT"]
   BOQ_CHAIN --> BOQ_FAIL2["schedule/CAD item missing from BOQ => FAIL_CONTRACT"]
 
   CALC --> VD["Voltage drop"]
+  QUEUE --> CALC
   VD --> VD_INPUTS["route length + voltage + current + conductor + resistance"]
   VD_INPUTS --> VD_PASS["all present => possible PASS_WITH_EVIDENCE"]
   VD --> VD_NEEDS["missing route length => NEEDS_DATA"]
@@ -62,6 +70,7 @@ flowchart TD
   PROOF_CHAIN --> NO_SHALLOW["200 OK / green pytest / graph coverage is not enough"]
 
   P24S --> ISO["project/account isolation"]
+  QUEUE --> P24S
   P24S --> AUTHZ["artifact/package authorization"]
   P24S --> DIRECT["private direct access fails"]
   P24S --> SECRET["secret leak scan surfaces"]

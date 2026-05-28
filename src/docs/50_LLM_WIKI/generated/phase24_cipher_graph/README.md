@@ -13,6 +13,7 @@ Purpose: compress the current Phase 24 / CAD Quality / BOQ / Security readiness 
 | `phase24_cipher_graph.json` | GraphRAG-ready nodes and edges with source references. |
 | `phase24_cipher_chunks.md` | Chunked reading pack for Cipher prompts and memory. |
 | `cipher_phase24_spec_guard_prompt.md` | Ready-to-send guard prompt for Cipher. |
+| `cipher_phase24_execution_queue.md` | Ordered task queue distilled from the Phase 24 session context. |
 
 ## Mandatory Rule
 
@@ -27,6 +28,7 @@ This graph does not replace the source contracts. Cipher must still read:
 7. `src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md`
 8. `src/docs/reference/SCAFFOLD_PHASE24_DOC_REVIEW.md`
 9. `src/docs/governance/REVIEW_PACKET_CONTRACT.md`
+10. `src/docs/50_LLM_WIKI/generated/phase24_cipher_graph/cipher_phase24_execution_queue.md`
 
 If any source contract disagrees with this generated pack, the source contract wins and this pack must be refreshed.
 

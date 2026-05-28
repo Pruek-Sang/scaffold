@@ -14,6 +14,15 @@
       ]
     },
     {
+      "id": "cipher_execution_queue",
+      "label": "Cipher Phase 24 execution queue",
+      "type": "execution_handoff",
+      "summary": "Ordered task queue distilled from the session: refresh audit, close 24A, implement CAD waves 1-5, add BOQ/engineering/spatial/security proof, and produce final review packet.",
+      "source_refs": [
+        "src/docs/50_LLM_WIKI/generated/phase24_cipher_graph/cipher_phase24_execution_queue.md"
+      ]
+    },
+    {
       "id": "status_top_level",
       "label": "Top-level readiness statuses",
       "type": "status_contract",
@@ -168,10 +177,18 @@
     }
   ],
   "edges": [
+    { "source": "phase24", "target": "cipher_execution_queue", "relation": "operationalized_by" },
     { "source": "phase24", "target": "status_top_level", "relation": "must_end_with" },
     { "source": "phase24", "target": "phase24a", "relation": "contains" },
     { "source": "phase24", "target": "phase24b", "relation": "contains" },
     { "source": "phase24", "target": "phase24s", "relation": "contains" },
+    { "source": "cipher_execution_queue", "target": "phase24a", "relation": "queues" },
+    { "source": "cipher_execution_queue", "target": "phase24b", "relation": "queues" },
+    { "source": "cipher_execution_queue", "target": "phase24s", "relation": "queues" },
+    { "source": "cipher_execution_queue", "target": "cad_wave_order", "relation": "expands" },
+    { "source": "cipher_execution_queue", "target": "boq_ledger", "relation": "expands" },
+    { "source": "cipher_execution_queue", "target": "engineering_calculation_trace", "relation": "expands" },
+    { "source": "cipher_execution_queue", "target": "security_smoke", "relation": "expands" },
     { "source": "phase24a", "target": "proof_chain", "relation": "requires_evidence" },
     { "source": "phase24b", "target": "cad_quality_gate", "relation": "governed_by" },
     { "source": "phase24b", "target": "cad_hardening", "relation": "extended_by" },

@@ -16,6 +16,7 @@ Before planning, coding, reviewing, or claiming status, read:
 - src/docs/governance/REVIEW_PACKET_CONTRACT.md
 - src/docs/50_LLM_WIKI/generated/phase24_cipher_graph/GRAPH_REPORT.md
 - src/docs/50_LLM_WIKI/generated/phase24_cipher_graph/phase24_cipher_chunks.md
+- src/docs/50_LLM_WIKI/generated/phase24_cipher_graph/cipher_phase24_execution_queue.md
 
 Hard rules:
 - No mock, no fake PASS, no hidden parser bait, no skipped/xfail tests, no lowered assertions.
