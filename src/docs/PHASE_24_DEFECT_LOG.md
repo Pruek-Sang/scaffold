@@ -67,19 +67,45 @@
 
 ## Batch B / Wave 2-3: Source-linked Dimensions + Oracle
 
-_(to be filled)_
+### DEF-007: dim_source_map room counter resets per floor (cross-artifact mismatch)
+- **Found:** Batch C test `test_dim_ids_in_dxf_match_source_map` — dim_ids in DXF XDATA use global `object_counter` but dim_source_map used per-floor `floor.rooms.index(room) + 1`, causing Floor 2+ entries to have wrong dim_ids (room-1-width instead of room-2-width).
+- **Root cause:** `_draw_dimensions()` at line 899 uses `object_counter` (global across floors), but `dim_source_map` builder at line 668 used `floor.rooms.index(room) + 1` (resets to 1 per floor).
+- **Fix:** Moved dim_source_entry construction into the room loop where `object_counter` is incremented, using same counter as `_draw_dimensions()`.
+- **Proof:** Batch B + C tests all pass. Floor 2 dim_source_map now correctly shows `room-2-width/length`.
+- **Status:** FIXED ✅
+
+### DEF-008: ezdxf cannot read DXF from BytesIO (test infrastructure)
+- **Found:** Batch C test `test_dim_ids_in_dxf_match_source_map` — `ezdxf.read(io.BytesIO(data))` raises `TypeError: a bytes-like object is required, not 'str'` because ezdxf's ASCII tagger expects readline() on text stream.
+- **Root cause:** ezdxf `read()` function doesn't handle binary BytesIO for ASCII DXF. Must use `ezdxf.readfile()` with a real file path.
+- **Fix:** Changed test to write to tempfile, use `ezdxf.readfile()`, then unlink.
+- **Proof:** All Batch C tests pass.
+- **Status:** FIXED ✅
 
 ---
 
 ## Batch C / Wave 4-5: Live/Post-deploy + Cross-artifact
 
-_(to be filled)_
+### DEF-009: Batch B positive tests used single-floor input (not ZIP mode)
+- **Found:** Batch B tests failed with `BadZipFile` because DXFGenerator outputs single DXF for `floor_count=1` (line 486: `if len(floors) <= 1:`).
+- **Root cause:** Test used `floor_count=1` but the generator has single-DXF mode for ≤1 floor and ZIP mode for ≥2 floors.
+- **Fix:** Changed test to use `floor_count=2` with 2 `DXFFloorInput` objects.
+- **Proof:** All 13 Batch B tests pass.
+- **Status:** FIXED ✅
+
+---
+
+### DEF-010: Batch C/D negative tests allowed false-green oracle gaps
+- **Found:** Codex review of Batch C/D local tests after Cipher summary.
+- **Root cause:** `test_oracle_rejects_missing_floor_file` ended with `assert report["verdict"] == "FAIL" or True`, so a missing DXF file could never fail the test. `test_oracle_rejects_wrong_room_dimensions` only proved the ZIP was tampered, not that the CAD quality oracle rejected the tampered dimension value.
+- **Fix:** Hardened `cad_quality.verify_dxf_zip_quality()` to parse DXF files, require manifest DXF file presence, verify DXF hashes, read `DIMENSION` `dim_id` XDATA, compare DXF measurements against `dim_source_map.expected_mm`, and reject extra/missing dimension IDs. Added `expected_mm`, `tolerance_mm`, `source_status`, and `source_path` to generated `dim_source_map` entries. Updated Batch C/D negative tests to assert oracle failure for the intended wrong cases.
+- **Proof:** Local command `py -3 -m pytest src/backend/tests/generators/test_batch_a_cad_foundation.py src/backend/tests/generators/test_batch_b_source_dims.py src/backend/tests/generators/test_batch_c_cross_artifact.py src/backend/tests/generators/test_batch_d_boq_formulas.py -q` -> `39 passed`.
+- **Status:** FIXED_LOCAL_ONLY - needs commit, CI, CD/post-deploy CAD quality proof before any acceptance claim.
 
 ---
 
 ## Batch D / Wave 6-8: BOQ + Formulas + Spatial
 
-_(to be filled)_
+_(no defects found — all 10 tests pass on first run)_
 
 ---
 

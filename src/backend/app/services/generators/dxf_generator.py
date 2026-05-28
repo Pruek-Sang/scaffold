@@ -630,12 +630,46 @@ class DXFGenerator(BaseGenerator):
                         max_y = max((float(r.get("y", 0.0)) + float(r.get("length_m", r.get("length", 4.0)))) for r in floor.rooms)
                         total_w = meters_to_snapped_mm(max_x)
                         total_h = meters_to_snapped_mm(max_y)
+                    raw_status = getattr(input_data.dxf_composition, "source_status", "needs_data") if input_data.dxf_composition else "needs_data"
+                    normalized_status = _normalize_source_status(raw_status)
 
                     self._draw_grid(asm.msp, total_w, total_h, 0.0, 0.0, audit_tag)
+                    dim_source_entries = []
                     for room in floor.rooms:
                         object_counter += 1
                         source_status = getattr(input_data.dxf_composition, "source_status", None) if input_data.dxf_composition else None
                         self._draw_room(asm.msp, room, object_counter, 0.0, 0.0, audit_tag, source_status)
+                        # Build dim_source_map entry using same object_counter as _draw_dimensions
+                        room_name = room.get("name", f"Room-{object_counter}")
+                        width_m = float(room.get("width_m", room.get("width", 3.0)))
+                        length_m = float(room.get("length_m", room.get("length", 4.0)))
+                        room_source_path = f"dxf_composition.floors[{floor.floor_number}].rooms[{object_counter}]"
+                        dim_source_entries.append({
+                            "dim_id": f"room-{object_counter}-width",
+                            "source": "brief",
+                            "source_path": f"{room_source_path}.width_m",
+                            "entity_type": "room",
+                            "entity_name": room_name,
+                            "axis": "width",
+                            "value_m": width_m,
+                            "expected_mm": width_m * 1000.0,
+                            "tolerance_mm": 1.0,
+                            "source_status": normalized_status,
+                            "discipline": "architecture",
+                        })
+                        dim_source_entries.append({
+                            "dim_id": f"room-{object_counter}-length",
+                            "source": "brief",
+                            "source_path": f"{room_source_path}.length_m",
+                            "entity_type": "room",
+                            "entity_name": room_name,
+                            "axis": "length",
+                            "value_m": length_m,
+                            "expected_mm": length_m * 1000.0,
+                            "tolerance_mm": 1.0,
+                            "source_status": normalized_status,
+                            "discipline": "architecture",
+                        })
 
                     if floor.openings:
                         OpeningContributor().contribute(asm.msp, floor.openings, 0.0, 0.0, audit_tag)
@@ -659,20 +693,44 @@ class DXFGenerator(BaseGenerator):
 
                     # sha256
                     sha256_hash = hashlib.sha256(floor_dxf_bytes).hexdigest()
-                    raw_status = getattr(input_data.dxf_composition, "source_status", "needs_data") if input_data.dxf_composition else "needs_data"
-                    normalized_status = _normalize_source_status(raw_status)
+
+                    # Write dim_source_map proof file
+                    dim_map_data = {
+                        "schema": "scaffold.dim_source_map/1",
+                        "floor_number": floor.floor_number,
+                        "design_run_id": str(design_run_id),
+                        "dim_count": len(dim_source_entries),
+                        "entries": dim_source_entries,
+                    }
+                    dim_map_json = json.dumps(dim_map_data, indent=2).encode("utf-8")
+                    dim_map_path = f"proofs/dim_source_map_floor-{floor.floor_number}.json"
+                    zf.writestr(dim_map_path, dim_map_json)
+                    dim_map_sha = hashlib.sha256(dim_map_json).hexdigest()
+
                     file_manifests.append({
                         "floor_number": floor.floor_number,
                         "dxf_file": file_path,
                         "sha256": sha256_hash,
                         "bytes": len(floor_dxf_bytes),
                         "source_status": normalized_status,
+                        "source_status_by_discipline": {
+                            "architecture": normalized_status,
+                            "electrical": "needs_data",
+                            "sanitary": "needs_data",
+                            "civil": "needs_data",
+                        },
+                        "proofs": {
+                            "dim_source_map": dim_map_path,
+                        },
+                        "proof_hashes": {
+                            "dim_source_map": dim_map_sha,
+                        },
                     })
 
                 # Write manifest.json — aligned with DXF Composition Spec v2 §5.1.1
                 building_id_str = str(input_data.dxf_composition.building_id) if input_data.dxf_composition else str(design_run_id)
                 manifest = {
-                    "schema": "scaffold.dxf.manifest/1",
+                    "schema": "scaffold.dxf.manifest/2",
                     "project_id": str(input_data.project_id),
                     "spec_version": input_data.spec_version,
                     "design_run_id": str(design_run_id),
@@ -826,7 +884,7 @@ class DXFGenerator(BaseGenerator):
         area_text = msp.add_text(f"{area_m2:.1f} m\u00b2", dxfattribs={"layer": "A-ROOM", "height": 180})
         area_text.set_placement(Vec2(cx, cy - 150), align=TextEntityAlignment.CENTER)
         area_text.set_xdata(APPID_SCAFFOLD, xdata)
-        self._draw_dimensions(msp, rx, ry, rw, rh, room, offset_x, offset_y)
+        self._draw_dimensions(msp, rx, ry, rw, rh, room, offset_x, offset_y, object_counter, audit_tag)
 
         # Fallback door/window mockups if openings are empty and source_status is not verified
         openings_list = getattr(room, "openings", room.get("openings", []) if isinstance(room, dict) else [])
@@ -841,21 +899,25 @@ class DXFGenerator(BaseGenerator):
             window = msp.add_blockref("WINDOW", (win_x, ry + rh), dxfattribs={"layer": "A-WIND"})
             window.set_xdata(APPID_SCAFFOLD, xdata)
 
-    def _draw_dimensions(self, msp: Any, rx: float, ry: float, rw: float, rh: float, room: Any, offset_x: float, offset_y: float) -> None:
+    def _draw_dimensions(self, msp: Any, rx: float, ry: float, rw: float, rh: float, room: Any, offset_x: float, offset_y: float, object_counter: int = 0, audit_tag: str = "") -> None:
         dim_offset = 300.0
         dim_dimstyle = "SCAFFOLD-DIM-PLAN-1-50"
+        room_width_dim_id = f"room-{object_counter}-width"
+        room_length_dim_id = f"room-{object_counter}-length"
         p1 = (rx, ry + rh)
         p2 = (rx + rw, ry + rh)
         d = msp.add_aligned_dim(p1, p2, distance=dim_offset + rh, dxfattribs={"layer": "A-DIMS"})
         d.render()
         # DimStyleOverride wraps the DIMENSION entity; access .dimension for the real entity
         d.dimension.dxf.dimstyle = dim_dimstyle
+        d.dimension.set_xdata(APPID_SCAFFOLD, xdata_strings("DIM", f"dim_id={room_width_dim_id}", audit_tag))
 
         p3 = (rx, ry)
         p4 = (rx, ry + rh)
         d2 = msp.add_aligned_dim(p3, p4, distance=rw + dim_offset, dxfattribs={"layer": "A-DIMS"})
         d2.render()
         d2.dimension.dxf.dimstyle = dim_dimstyle
+        d2.dimension.set_xdata(APPID_SCAFFOLD, xdata_strings("DIM", f"dim_id={room_length_dim_id}", audit_tag))
 
         width = room.width if hasattr(room, "width") else room.get("width_m", room.get("width", 3.0))
         length = room.length if hasattr(room, "length") else room.get("length_m", room.get("length", 4.0))
