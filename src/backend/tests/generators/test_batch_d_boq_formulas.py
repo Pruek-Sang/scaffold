@@ -68,7 +68,7 @@ def _make_2floor_input():
 
 def _generate_and_open():
     gen = DXFGenerator()
-    result = asyncio.get_event_loop().run_until_complete(gen.generate(_make_2floor_input()))
+    result = asyncio.run(gen.generate(_make_2floor_input()))
     zf = zipfile.ZipFile(io.BytesIO(result.content))
     return zf
 
@@ -253,7 +253,7 @@ class TestBOQNegative:
         """Oracle must detect if source_map reports dimensions different from input."""
         # Generate valid output then tamper with dim values
         gen = DXFGenerator()
-        result = asyncio.get_event_loop().run_until_complete(gen.generate(_make_2floor_input()))
+        result = asyncio.run(gen.generate(_make_2floor_input()))
 
         buf = io.BytesIO(result.content)
         with zipfile.ZipFile(buf, "r") as zf_read:

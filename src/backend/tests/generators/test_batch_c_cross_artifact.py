@@ -61,7 +61,7 @@ def _make_2floor_input() -> GeneratorInput:
 
 def _generate_and_open():
     gen = DXFGenerator()
-    result = asyncio.get_event_loop().run_until_complete(gen.generate(_make_2floor_input()))
+    result = asyncio.run(gen.generate(_make_2floor_input()))
     zf = zipfile.ZipFile(io.BytesIO(result.content))
     return zf
 
@@ -147,7 +147,7 @@ class TestCrossArtifactIntegrity:
     def test_oracle_full_pass_on_valid_output(self) -> None:
         """Full oracle pass on multi-floor output."""
         gen = DXFGenerator()
-        result = asyncio.get_event_loop().run_until_complete(gen.generate(_make_2floor_input()))
+        result = asyncio.run(gen.generate(_make_2floor_input()))
         report = verify_dxf_zip_quality(result.content)
         assert report["verdict"] == "PASS", f"Oracle FAIL: {report['errors']}"
 
@@ -158,7 +158,7 @@ class TestPostDeployGateNegative:
     def test_oracle_rejects_tampered_dim_source_map(self) -> None:
         """Oracle must detect tampered dim_source_map (hash mismatch)."""
         gen = DXFGenerator()
-        result = asyncio.get_event_loop().run_until_complete(gen.generate(_make_2floor_input()))
+        result = asyncio.run(gen.generate(_make_2floor_input()))
         # Tamper with the ZIP
         buf = io.BytesIO(result.content)
         with zipfile.ZipFile(buf, "r") as zf_read:
@@ -180,7 +180,7 @@ class TestPostDeployGateNegative:
     def test_oracle_rejects_missing_floor_file(self) -> None:
         """Oracle must detect missing DXF floor file."""
         gen = DXFGenerator()
-        result = asyncio.get_event_loop().run_until_complete(gen.generate(_make_2floor_input()))
+        result = asyncio.run(gen.generate(_make_2floor_input()))
         # Remove floor-2.dxf from ZIP
         buf = io.BytesIO(result.content)
         with zipfile.ZipFile(buf, "r") as zf_read:

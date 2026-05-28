@@ -75,7 +75,7 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
 def _generate_zip(input_data: GeneratorInput) -> bytes:
     """Generate DXF ZIP and return bytes."""
     gen = DXFGenerator()
-    result = asyncio.get_event_loop().run_until_complete(gen.generate(input_data))
+    result = asyncio.run(gen.generate(input_data))
     return result.content
 
 
