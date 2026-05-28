@@ -58,6 +58,13 @@ jobs:
           echo "python3_version=$(python3 --version 2>/dev/null || python --version 2>/dev/null || echo 'missing')"
           echo "::endgroup::"
 
+      - name: Clean stale workspace artifacts (Docker-assisted)
+        shell: bash
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
