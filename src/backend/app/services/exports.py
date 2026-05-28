@@ -183,7 +183,7 @@ def _map_dxf_composition(
                 )
             )
         return DXFCompositionInput(
-            building_id=design_run.id,
+            building_id=design_run.project_id,
             profile="simple_house",
             floor_count=len(floor_entries),
             stair_shaft=None,
@@ -373,9 +373,12 @@ def _map_dxf_composition(
         len(geom_data.get("plumbing_fixture_placements", [])) > 0 or
         len(geom_data.get("pipe_routes", [])) > 0
     )
-    source_status = "verified" if has_geom else "needs_data"
+    # Source status: "verified" requires dim_id XDATA + locked DIMSTYLE + dim_source_map.
+    # Until Batch D completes full source data population, maximum honest value is
+    # "preliminary" when geometry exists, "needs_data" when not.
+    source_status = "preliminary" if has_geom else "needs_data"
 
-    building_id = design_run.id
+    building_id = design_run.project_id
     spec_json = {}
     if hasattr(design_run, "input_snapshot") and design_run.input_snapshot:
         spec_json = design_run.input_snapshot

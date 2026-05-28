@@ -115,6 +115,12 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
         geom_data=geom_data,
     )
 
+    dxf_comp = gen_input.dxf_composition
+    assert dxf_comp is not None
+    assert dxf_comp.building_id == project_id
+    assert dxf_comp.building_id != run_id
+    assert dxf_comp.source_status == "preliminary"
+
     geo = gen_input.geometry_data
     assert geo is not None
     assert geo.source_status == "preliminary"
