@@ -67,6 +67,7 @@ jobs:
   # ===========================================================================
   ci-gate:
     name: "🛂 ci-gate"
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 5
     steps:
@@ -117,9 +118,7 @@ jobs:
   setup:
     name: "⚙️ setup"
     needs: ci-gate
-    if: |
-      always() &&
-      (needs.ci-gate.result == 'success' || needs.ci-gate.result == 'skipped')
+    if: ${{ needs.ci-gate.result == 'success' }}
     runs-on: [self-hosted, Linux, X64, stable-ci]
     outputs:
       environment: ${{ steps.target.outputs.environment }}

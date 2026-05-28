@@ -40,6 +40,7 @@ permissions:
 jobs:
   live-smoke-fast:
     name: Live smoke against Cloud Run
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: [self-hosted, Linux, X64, stable-ci]
     timeout-minutes: 8
     env:
