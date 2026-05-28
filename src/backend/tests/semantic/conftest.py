@@ -93,17 +93,26 @@ async def test_project(
     from app.models.bim_core import Project as ProjectModel
 
     factory = _make_session_factory(test_engine)
-    code = f"SEM-{uuid.uuid4().hex[:6]}"
+    code = f"SEM-{uuid.uuid4().hex[:10]}"
     proj_data: dict[str, Any] = {}
     async with factory() as session:
-        proj = ProjectModel(
-            owner_id=test_user["id"],
-            code=code,
-            name=f"Semantic Test {code}",
-            status="draft",
-        )
-        session.add(proj)
-        await session.flush()
+        # Retry loop in case of unique code collision with stale DB data
+        for _attempt in range(3):
+            try:
+                proj = ProjectModel(
+                    owner_id=test_user["id"],
+                    code=code,
+                    name=f"Semantic Test {code}",
+                    status="draft",
+                )
+                session.add(proj)
+                await session.flush()
+                break
+            except Exception:
+                await session.rollback()
+                code = f"SEM-{uuid.uuid4().hex[:10]}"
+        else:
+            raise
         await session.commit()
         proj_data = {"id": proj.id, "owner_id": proj.owner_id, "code": code}
     yield proj_data
