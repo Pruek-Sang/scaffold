@@ -332,7 +332,7 @@ async def build_project_package(
                 extension = export.format or "bin"
                 entry_name = (
                     f"{normalized_audience}/"
-                    f"{index:02d}_{doc_code.lower().replace('-', '_')}.{extension}"
+                    f"{index:02d}_{doc_code}.{extension}"
                 )
                 zip_file.writestr(entry_name, export.content or b"")
                 document_manifest_entries.append({

@@ -288,6 +288,24 @@ class SectionGenerator(BaseGenerator):
             c.setLineWidth(0.3)
             c.line(draw_left + 70.0 * mm, y_mm, draw_left + 80.0 * mm, y_mm)
 
+        # ── Foundation & ground line labels ────────────────────────────────
+        c.setFont(_font(), 7)
+        c.setFillColorRGB(0.0, 0.3, 0.6)
+        # Foundation reference — always present in section view
+        found_depth = -1.5  # default foundation depth
+        for ft in geo.footings:
+            found_depth = -abs(ft.foundation_depth_m)
+            break
+        foundation_y = _label_pdf(found_depth)
+        c.drawString(draw_left, foundation_y - 3.0 * mm, f"Foundation {found_depth:.2f}m")
+        c.setStrokeColorRGB(0.0, 0.3, 0.6)
+        c.setLineWidth(0.3)
+        c.line(draw_left + 70.0 * mm, foundation_y, draw_left + 80.0 * mm, foundation_y)
+        # Ground line label
+        ground_y = _label_pdf(0.0)
+        c.drawString(draw_left + draw_w - 60.0 * mm, ground_y - 3.0 * mm, "Ground Line +0.00m")
+        c.line(draw_left + draw_w - 80.0 * mm, ground_y, draw_left + draw_w - 70.0 * mm, ground_y)
+
         # ── Title block ───────────────────────────────────────────────────
         self._draw_title_block(
             c, page_size, input_data, audit_tag,

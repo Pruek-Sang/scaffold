@@ -184,6 +184,13 @@ class SitePlanGenerator(BaseGenerator):
             px, py = _to_pdf(first_v.x_m, first_v.y_m)
             c.line(prev_px, prev_py, px, py)
 
+            # Site boundary label — always label the boundary line
+            mid_sv = geo.site_boundary[len(geo.site_boundary) // 2]
+            lbl_x, lbl_y = _to_pdf(mid_sv.x_m, mid_sv.y_m)
+            c.setFont(_font(bold=True), 8)
+            c.setFillColorRGB(0.05, 0.05, 0.05)
+            c.drawString(lbl_x + 3.0 * mm, lbl_y + 3.0 * mm, "Site Boundary")
+
             # ── Road frontage (thick line) ────────────────────────────────
             c.setStrokeColorRGB(0.0, 0.3, 0.6)
             c.setLineWidth(2.0)
