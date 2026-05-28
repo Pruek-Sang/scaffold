@@ -205,7 +205,7 @@ class TestFloorPlanDXF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """DXF must have TEXT entities on A-ROOM-NAME layer with room labels."""
+        """DXF must have TEXT entities on A-ROOM layer with room labels."""
         content = await _download_dxf_export(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),

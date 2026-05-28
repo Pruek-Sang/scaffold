@@ -22,7 +22,7 @@ from tests.helpers.format_validators import STANDARD_LAYERS
 DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
     "FLR-PLAN-DXF": {
         "format": "dxf",
-        "required_layers": ["A-WALL", "A-ROOM-NAME"],
+        "required_layers": ["A-WALL", "A-ROOM"],
         "required_units": ["m"],
         "required_texts": ["floor", "room"],
     },
@@ -103,7 +103,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
     },
     "AUTOLISP": {
         "format": "lsp",
-        "required_texts": ["defun", "setq", "command", "entmake", "vl-cmdf", "A-WALL", "A-DOOR", "A-ROOM-NAME"],
+        "required_texts": ["defun", "setq", "command", "entmake", "vl-cmdf", "A-WALL", "A-DOOR", "A-ROOM"],
     },
     "A6": {
         "format": "pdf",

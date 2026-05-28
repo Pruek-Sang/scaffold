@@ -236,7 +236,7 @@ class TestAutoLISPContent:
             async_client, str(design_run["design_run_id"]), "AUTOLISP", auth_headers
         )
         text = data.decode("utf-8", errors="replace")
-        canonical_layers = ["A-WALL", "A-DOOR", "A-ROOM-NAME"]
+        canonical_layers = ["A-WALL", "A-DOOR", "A-ROOM"]
         found = [layer for layer in canonical_layers if layer in text]
         assert len(found) >= 2, (
             f"AUTOLISP must reference at least 2 canonical layers. "
