@@ -1160,7 +1160,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       await page.locator('input[type="email"]').fill(userAEmail);
       await page.locator('input[type="password"]').fill(userAPassword);
       await page.locator('button[type="submit"]').click();
-      await expect(page.getByText("e2e-isolation")).first().toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("E2E Isolation Test")).first().toBeVisible({ timeout: 30_000 });
 
       // Navigate to dashboard and create project via UI
       await page.goto("/", { waitUntil: "domcontentloaded" });

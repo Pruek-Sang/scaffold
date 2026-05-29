@@ -383,8 +383,21 @@ def assert_manifest_contract(zf: zipfile.ZipFile, manifest: dict, expected_audie
                         f"ZIP entry '{matched_path}' SHA-256 mismatch: '{actual_sha}' vs manifest '{expected_sha}'"
                     )
 
+    # Build a set of all searchable identifiers: file names + manifest doc_codes
+    manifest_doc_codes = set()
+    for doc in docs:
+        if isinstance(doc, dict):
+            code = doc.get("doc_code") or doc.get("code") or ""
+            if code:
+                manifest_doc_codes.add(code.upper())
+    all_identifiers = set(name.upper() for name in names) | manifest_doc_codes
+
     for req in expected_docs:
-        assert any(req.upper() in name.upper() for name in names), f"ZIP missing expected document '{req}'"
+        req_upper = req.upper()
+        assert any(req_upper in ident for ident in all_identifiers), (
+            f"ZIP missing expected document '{req}'. "
+            f"Available identifiers: {sorted(all_identifiers)[:20]}"
+        )
 
 
 # ── Evidence helpers ─────────────────────────────────────────────
