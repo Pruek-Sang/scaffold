@@ -17,6 +17,7 @@ import { inferStatus, toExtractedProperty } from "../briefMappingAdapter";
 import { parseApiResponse } from "../useBriefConversation";
 import type { FlatMappingEntry } from "../briefMappingAdapter";
 import type { ExtractedProperty } from "../types";
+import type { BriefTurnResponse } from "../../../services/scaffoldApi";
 
 function makeEntry(overrides: Partial<FlatMappingEntry> = {}): FlatMappingEntry {
   return {
@@ -294,7 +295,7 @@ describe("parseApiResponse — backend source_status override", () => {
       source_status: { "catalog.style_profile": "preliminary" },
     };
 
-    const result = parseApiResponse(mockResponse as any);
+    const result = parseApiResponse(mockResponse as unknown as BriefTurnResponse);
     const styleProp = result.properties.find(
       (p: ExtractedProperty) => p.rawPath === "catalog.style_profile",
     );
@@ -323,7 +324,7 @@ describe("parseApiResponse — backend source_status override", () => {
       source_status: {},
     };
 
-    const result = parseApiResponse(mockResponse as any);
+    const result = parseApiResponse(mockResponse as unknown as BriefTurnResponse);
     const floorProp = result.properties.find(
       (p: ExtractedProperty) => p.rawPath === "program.floor_count",
     );
@@ -351,7 +352,7 @@ describe("parseApiResponse — backend source_status override", () => {
       source_status: {},
     };
 
-    const result = parseApiResponse(mockResponse as any);
+    const result = parseApiResponse(mockResponse as unknown as BriefTurnResponse);
     const needsDataProps = result.properties.filter(
       (p: ExtractedProperty) => p.status === "needs_data",
     );
