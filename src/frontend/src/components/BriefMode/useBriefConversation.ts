@@ -57,11 +57,7 @@ export function parseApiResponse(response: BriefTurnResponse): {
   const properties = flattenMapping(mapping)
     .filter((entry) => entry.key !== "corrections")
     .map((entry) => {
-      const prop = toExtractedProperty(
-        entry,
-        response.confidence,
-        unresolved,
-      );
+      const prop = toExtractedProperty(entry, response.confidence, unresolved);
       // Backend source_status overrides heuristic inference
       const backendStatus = backendSourceStatus[entry.path];
       if (backendStatus) {

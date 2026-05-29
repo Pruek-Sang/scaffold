@@ -33,18 +33,12 @@ describe("PropertyField — new status rendering", () => {
     // Type '"needs_data"' is not assignable to type 'PropertyStatus'.
     const property: Property<number> = {
       value: 0,
-      status: "needs_data" as PropertyStatus,  // cast to bypass TS — will runtime fail
+      status: "needs_data" as PropertyStatus, // cast to bypass TS — will runtime fail
       source: "system_default",
       confidence: 0.3,
     };
 
-    render(
-      <PropertyField
-        label="Plot Width"
-        property={property}
-        unit="m"
-      />,
-    );
+    render(<PropertyField label="Plot Width" property={property} unit="m" />);
 
     // If we get past type check and render, check it shows something
     expect(screen.getByText(/Plot Width/i)).toBeInTheDocument();
@@ -57,17 +51,13 @@ describe("PropertyField — new status rendering", () => {
     // runtime TypeError because PROPERTY_STATUS_META["inferred"] is undefined.
     const property: Property<number> = {
       value: 2.7,
-      status: "inferred" as PropertyStatus,  // cast to bypass TS
+      status: "inferred" as PropertyStatus, // cast to bypass TS
       source: "system_default",
       confidence: 0.82,
     };
 
     render(
-      <PropertyField
-        label="Ceiling Height"
-        property={property}
-        unit="m"
-      />,
+      <PropertyField label="Ceiling Height" property={property} unit="m" />,
     );
 
     expect(screen.getByText(/Ceiling Height/i)).toBeInTheDocument();
@@ -80,17 +70,13 @@ describe("PropertyField — new status rendering", () => {
     // runtime TypeError because PROPERTY_STATUS_META["preliminary"] is undefined.
     const property: Property<number> = {
       value: 50,
-      status: "preliminary" as PropertyStatus,  // cast to bypass TS
+      status: "preliminary" as PropertyStatus, // cast to bypass TS
       source: "user",
       confidence: 0.6,
     };
 
     render(
-      <PropertyField
-        label="Land Area"
-        property={property}
-        unit="sq.wah"
-      />,
+      <PropertyField label="Land Area" property={property} unit="sq.wah" />,
     );
 
     expect(screen.getByText(/Land Area/i)).toBeInTheDocument();
@@ -109,13 +95,7 @@ describe("PropertyField — new status rendering", () => {
       confidence: 0.3,
     };
 
-    render(
-      <PropertyField
-        label="Plot Width"
-        property={property}
-        unit="m"
-      />,
-    );
+    render(<PropertyField label="Plot Width" property={property} unit="m" />);
 
     // The button with the aria-label contains the status description
     const tooltipButton = screen.getByRole("button");

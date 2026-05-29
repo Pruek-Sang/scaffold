@@ -19,7 +19,9 @@ import type { FlatMappingEntry } from "../briefMappingAdapter";
 import type { ExtractedProperty } from "../types";
 import type { BriefTurnResponse } from "../../../services/scaffoldApi";
 
-function makeEntry(overrides: Partial<FlatMappingEntry> = {}): FlatMappingEntry {
+function makeEntry(
+  overrides: Partial<FlatMappingEntry> = {},
+): FlatMappingEntry {
   return {
     key: "floor_count",
     path: "program.floor_count",
@@ -158,7 +160,11 @@ describe("toExtractedProperty — source_status propagation", () => {
       pathParts: ["program", "bedroom_count"],
       value: 3,
     });
-    const result: ExtractedProperty = toExtractedProperty(entry, { "program.bedroom_count": 0.91 }, []);
+    const result: ExtractedProperty = toExtractedProperty(
+      entry,
+      { "program.bedroom_count": 0.91 },
+      [],
+    );
 
     expect(result.status).toBe("verified");
   });
@@ -171,11 +177,7 @@ describe("toExtractedProperty — source_status propagation", () => {
       pathParts: ["defaults", "soil_bearing"],
       value: "engineering_review_required",
     });
-    const result: ExtractedProperty = toExtractedProperty(
-      entry,
-      {},
-      [],
-    );
+    const result: ExtractedProperty = toExtractedProperty(entry, {}, []);
 
     // soil_bearing has value that is not "?" and high confidence
     // Current code: returns "system_default" because path has "defaults"
@@ -295,7 +297,9 @@ describe("parseApiResponse — backend source_status override", () => {
       source_status: { "catalog.style_profile": "preliminary" },
     };
 
-    const result = parseApiResponse(mockResponse as unknown as BriefTurnResponse);
+    const result = parseApiResponse(
+      mockResponse as unknown as BriefTurnResponse,
+    );
     const styleProp = result.properties.find(
       (p: ExtractedProperty) => p.rawPath === "catalog.style_profile",
     );
@@ -324,7 +328,9 @@ describe("parseApiResponse — backend source_status override", () => {
       source_status: {},
     };
 
-    const result = parseApiResponse(mockResponse as unknown as BriefTurnResponse);
+    const result = parseApiResponse(
+      mockResponse as unknown as BriefTurnResponse,
+    );
     const floorProp = result.properties.find(
       (p: ExtractedProperty) => p.rawPath === "program.floor_count",
     );
@@ -352,7 +358,9 @@ describe("parseApiResponse — backend source_status override", () => {
       source_status: {},
     };
 
-    const result = parseApiResponse(mockResponse as unknown as BriefTurnResponse);
+    const result = parseApiResponse(
+      mockResponse as unknown as BriefTurnResponse,
+    );
     const needsDataProps = result.properties.filter(
       (p: ExtractedProperty) => p.status === "needs_data",
     );
