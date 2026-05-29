@@ -766,6 +766,121 @@ gaps. Anything less must not be called sale-ready.
 
 ---
 
+## Phase 25: Brief Robustness + Cross-Artifact Consistency + UX Hardening
+
+**Depends on:** Phase 24 complete (all 5 post-deploy gates GREEN)
+**Priority:** P0 quality hardening
+**Status:** PLANNED
+**Motivation:** Phase 24 proved files open and UI works, but does not guarantee:
+  - Brief chat handles incomplete/typo/missing-field inputs gracefully
+  - Unresolved/inferred fields show `!` tooltip markers in the UI
+  - BOQ PDF, BOQ XLSX, DXF dimensions, and source model agree on the same numbers
+  - One-house source of truth → many documents → all documents agree
+
+### Goal
+
+Harden SCAFFOLD from "export opens correctly" to "all documents agree and
+the system handles imperfect user input honestly" through three incremental
+waves with regression guards protecting the existing golden-path chat flow.
+
+### Wave A — Prompt Robustness (Low Refactor)
+
+Add live E2E scenarios for incomplete/typo/golden brief inputs. Test behavior
+contracts, not exact wording. Prove the system does not crash, hallucinate,
+or silently invent critical values on incomplete input.
+
+**Deliverables:**
+- Live E2E test: incomplete prompt ("want to build a 2-story house") →
+  system asks follow-up or shows unresolved fields, no fake critical values
+- Live E2E test: typo prompt (misspelled Thai words) → system catches main
+  intent or asks politely, no crash
+- Live E2E test: partial forgot prompt (has floors+rooms but missing
+  land area/budget) → system generates draft as preliminary, marks missing
+  fields
+- Existing golden brief test remains untouched (additive only)
+
+**Regression Guard:**
+- Before any code change, lock baseline: chat route opens, composer visible,
+  send works, API returns response, assistant message renders on live deploy
+- Any wave A commit must pass CI + CD + all 5 post-deploy gates unchanged
+
+### Wave B — Source Status / `!` Tooltip UX (Medium Refactor)
+
+Add UI markers for unresolved/inferred/preliminary fields with accessible
+tooltips. Backend must emit field-level status (verified / preliminary /
+needs_data) in brief response.
+
+**Deliverables:**
+- Backend contract: brief response includes per-field `source_status`
+  (verified | preliminary | needs_data | inferred) where supported
+- Frontend: `!` icon on unresolved/inferred fields, focusable, with
+  `aria-label` and tooltip explaining status
+- Live E2E: incomplete prompt → assert `!` tooltip appears on at least
+  one inferred/missing field
+- Accessibility: tooltip works on hover and focus, readable by screen
+  reader, tested on mobile viewport
+
+**Regression Guard:**
+- Chat invariant tests from Wave A still pass
+- Visual gate still GREEN on all viewports
+- No new critical console errors
+
+### Wave C — Cross-Artifact Consistency (Medium-High Refactor)
+
+Prove BOQ PDF, BOQ XLSX, DXF dimensions, and source model agree. Implement
+normalized row comparison, not layout matching. Join by shared keys
+(dim_id, item_code) per SCAFFOLD_CAD_QUALITY_GATE.md §9.
+
+**Deliverables:**
+- Normalized comparison: BOQ PDF rows vs BOQ XLSX rows → item_code,
+  description, unit, quantity, amount must agree within tolerance
+- CAD dimension comparison: dim_source_map expected_mm vs DXF DIMENSION
+  measurement → must agree within tolerance_mm per entry
+- Cross-artifact drift detection: if any pair disagrees beyond tolerance,
+  fail the test (not the file-open, but the value agreement)
+- Tolerance policy: comma formatting, unit display format, rounding within
+  spec do NOT fail. Out-of-tolerance values, missing items, wrong units,
+  or fabricated source_status DO fail.
+
+**Regression Guard:**
+- All Wave A + B tests still pass
+- All 5 post-deploy gates still GREEN
+- file-open tests still pass (new tests are additive)
+
+### UAT Criteria
+
+- [ ] Wave A: 3 new live E2E scenarios pass (incomplete, typo, partial-forgot)
+- [ ] Wave A: existing golden brief test unchanged and passing
+- [ ] Wave A: baseline regression harness locks chat invariant before any
+      code change
+- [ ] Wave B: `!` tooltip visible on unresolved/inferred fields after
+      incomplete prompt
+- [ ] Wave B: tooltip has `aria-label`, works on hover+focus, accessible
+- [ ] Wave B: backend emits per-field `source_status` in brief response
+- [ ] Wave C: BOQ PDF normalized rows match BOQ XLSX normalized rows
+- [ ] Wave C: DXF dimensions match dim_source_map within tolerance
+- [ ] Wave C: no cross-artifact drift (source → PDF → DXF → XLSX agree)
+- [ ] All 5 post-deploy gates GREEN after each wave (smoke, catalog-guard,
+      file-open, visual, live-e2e)
+- [ ] No existing test deleted or weakened
+- [ ] Review packet per REVIEW_PACKET_CONTRACT.md produced
+
+### Key Contracts
+
+- `src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md`
+- `src/docs/governance/REVIEW_PACKET_CONTRACT.md`
+- `src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md` §9 Cross-Artifact Consistency
+- `src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md`
+
+### Execution Policy
+
+- Incremental waves: Wave A → CI → CD → verify → Wave B → CI → CD → verify → Wave C
+- No big-bang refactor across multiple subsystems in one commit
+- Each wave commit must pass full CI + CD + post-deploy gates
+- If any wave breaks existing chat behavior, stop and fix before proceeding
+
+---
+
 > **Phase 20 complete:** Inventory created at `src/docs/hardening/C1_SECRETS_IAM_INVENTORY.md`.
 > **Phase 21 in execution:** Code changes under review. Continuation roadmap for Phases 22–24 at `21-ROADMAP-TO-24.md`.
 > **Phases 22–24:** Detailed planning artifacts in the continuation roadmap — go/no-go gate requires Phase 21 verification.
@@ -802,7 +917,8 @@ gaps. Anything less must not be called sale-ready.
 | **Phase 23.5** | Production Test Hardening / DoD Evidence Foundation | 📋 PLANNED | Hold Phase 24 until evidence foundation reviewed |
 | **Phase 23.6** | Document Generator Implementation (A2/E3/E4/X2/E2) | ✅ COMPLETE | 24 generators, CI+CD green, Alembic migration fix |
 | **Phase 23.7** | Visual Live Gate + Live Acceptance + LOD Compliance | ✅ ACCEPTED | All post-deploy GREEN, CD 17/17, visual 6/6, accepted NEEDS_EVIDENCE recorded |
-| **Phase 24** | Final Product Readiness Gate | 📋 READY | Final phase: 24A exporter, 24B quality, 24S security |
+| **Phase 24** | Final Product Readiness Gate | ✅ COMPLETE | All 5 post-deploy gates GREEN (CD 26636047947), file-open, live-e2e, visual, smoke, catalog-guard |
+| **Phase 25** | Brief Robustness + Cross-Artifact Consistency + UX Hardening | 📋 PLANNED | 3 waves: prompt robustness + tooltip UX + BOQ/PDF/DXF cross-artifact |
 | 19 | Pre-launch Hardening | ⛔ EXCLUDED | Only if user requests |
 
 ---

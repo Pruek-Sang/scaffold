@@ -2,9 +2,9 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Phase 23.7 ACCEPTED ✅ — all post-deploy gates GREEN (CD 17/17). Phase 24 Final Product Readiness Gate unblocked. |
-| **Date** | 2026-05-28 |
-| **Next Recommended Action** | Start Phase 24 final readiness execution from `.planning/phases/24-c5-exporter-worker-async-planned-see-continuation-roadmap/24-SPEC.md` and `24-01-PLAN.md` |
+| **Current Stage** | Phase 24 COMPLETE ✅ — all 5 post-deploy gates GREEN (CD 26636047947). Phase 25 Brief Robustness + Cross-Artifact Consistency + UX Hardening unblocked. |
+| **Date** | 2026-05-29 |
+| **Next Recommended Action** | Start Phase 25 Wave A: add prompt robustness live E2E scenarios (incomplete/typo/partial-forgot brief) with regression harness locking existing chat behavior |
 | **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
 | **Phase 23.7 Acceptance** | commit `9fd4186`, CI `26502495796`, CD `26503039697` (17/17), Live Smoke Fast `26504313213` |
 
