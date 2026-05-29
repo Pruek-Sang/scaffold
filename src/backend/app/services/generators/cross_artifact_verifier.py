@@ -6,7 +6,6 @@ DXF dimensions ↔ dim_source_map, and 4-way drift detection.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import math
