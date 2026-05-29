@@ -89,7 +89,10 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
         data-testid="project-picker"
         aria-label="สร้างโปรเจกต์ใหม่"
       >
-        <CreateProjectPanel targetRoute={target} onClose={() => setShowCreateForm(false)} />
+        <CreateProjectPanel
+          targetRoute={target}
+          onClose={() => setShowCreateForm(false)}
+        />
       </section>
     );
   }

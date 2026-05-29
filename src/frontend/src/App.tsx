@@ -1858,9 +1858,7 @@ function CatalogEntryCard({ entry }: { entry: CatalogEntryRead }) {
       <div>
         <div className="catalog-entry-header">
           <p className="eyebrow">{entry.discipline}</p>
-          {isRough ? (
-            <StatusBadge tone="warn" label="Needs cleanup" />
-          ) : null}
+          {isRough ? <StatusBadge tone="warn" label="Needs cleanup" /> : null}
         </div>
         <h2>{displayName}</h2>
         <p>{displayDesc}</p>

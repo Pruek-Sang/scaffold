@@ -118,7 +118,9 @@ describe("ProjectPickerPage", () => {
 
     // Click create button -> should show create form (async state update)
     await user.click(createButton);
-    expect(await screen.findByTestId("create-project-form")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("create-project-form"),
+    ).toBeInTheDocument();
     expect(screen.getByTestId("project-name-input")).toBeInTheDocument();
     expect(screen.getByTestId("project-code-input")).toBeInTheDocument();
     expect(screen.getByTestId("create-project-submit")).toBeInTheDocument();
@@ -162,6 +164,8 @@ describe("ProjectPickerPage", () => {
 
     // Click the create button (async state update)
     await user.click(createButton);
-    expect(await screen.findByTestId("create-project-form")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("create-project-form"),
+    ).toBeInTheDocument();
   });
 });
