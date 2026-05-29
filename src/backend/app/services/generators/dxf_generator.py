@@ -19,6 +19,10 @@ from ezdxf.math import Vec2
 
 from app.services.calculators.layout_engine import generate_layout
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
+from app.services.generators.cross_artifact_verifier import (
+    build_cross_artifact_verdict,
+)
+from app.services.generators.dim_label_map_emit import build_dim_label_map
 from app.services.generators.drawing_conventions import (
     A3_LANDSCAPE_MM,
     APPID_SCAFFOLD,
@@ -707,6 +711,11 @@ class DXFGenerator(BaseGenerator):
                     zf.writestr(dim_map_path, dim_map_json)
                     dim_map_sha = hashlib.sha256(dim_map_json).hexdigest()
 
+                    # Write dim_label_map proof file (D3)
+                    dim_label_json, dim_label_sha = build_dim_label_map(dim_source_entries)
+                    dim_label_path = f"proofs/dim_label_map_floor-{floor.floor_number}.json"
+                    zf.writestr(dim_label_path, dim_label_json)
+
                     file_manifests.append({
                         "floor_number": floor.floor_number,
                         "dxf_file": file_path,
@@ -721,9 +730,11 @@ class DXFGenerator(BaseGenerator):
                         },
                         "proofs": {
                             "dim_source_map": dim_map_path,
+                            "dim_label_map": dim_label_path,
                         },
                         "proof_hashes": {
                             "dim_source_map": dim_map_sha,
+                            "dim_label_map": dim_label_sha,
                         },
                     })
 
@@ -744,7 +755,23 @@ class DXFGenerator(BaseGenerator):
                 }
                 zf.writestr("manifest.json", json.dumps(manifest, indent=2))
 
-            content = zip_buffer.getvalue()
+            # Write cross_artifact_verdict.json (D5) — must read back from buffer
+            # after closing the write context
+            written_bytes = zip_buffer.getvalue()
+            with zipfile.ZipFile(io.BytesIO(written_bytes), "r") as zf_read:
+                bundle = {n: zf_read.read(n) for n in zf_read.namelist()}
+            verdict_data = build_cross_artifact_verdict(manifest, bundle)
+            # Re-open ZIP, re-write everything plus the verdict
+            final_buf = io.BytesIO()
+            with zipfile.ZipFile(final_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf_out:
+                for name, data in bundle.items():
+                    zf_out.writestr(name, data)
+                zf_out.writestr(
+                    "proofs/cross_artifact_verdict.json",
+                    json.dumps(verdict_data, indent=2),
+                )
+
+            content = final_buf.getvalue()
             
             source_status_raw = getattr(input_data.dxf_composition, "source_status", None) if input_data.dxf_composition else None
             metadata = {
