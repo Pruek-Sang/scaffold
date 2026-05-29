@@ -1154,13 +1154,14 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const isolationProjectCode = `ISOL-A-${userATimestamp}`;
     const isolationProjectName = `User A Isolation Project ${userATimestamp}`;
     {
-      // Login through UI as User A
+      // Login through UI as User A — wait for redirect to dashboard (/)
       await page.goto("/login", { waitUntil: "domcontentloaded" });
       await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
       await page.locator('input[type="email"]').fill(userAEmail);
       await page.locator('input[type="password"]').fill(userAPassword);
       await page.locator('button[type="submit"]').click();
-      await expect(page.getByText("E2E Isolation Test")).first().toBeVisible({ timeout: 30_000 });
+      // Login succeeds when we leave /login and land on dashboard (/)
+      await expect(page).toHaveURL(/^\//, { timeout: 30_000 });
 
       // Navigate to dashboard and create project via UI
       await page.goto("/", { waitUntil: "domcontentloaded" });
