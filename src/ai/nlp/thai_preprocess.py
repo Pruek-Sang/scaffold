@@ -333,7 +333,8 @@ def extract_thai_numbers(text: str) -> dict[str, float | None]:
     """Enhanced number extraction from Thai construction text.
 
     Goes beyond ``brief_contract._first_float`` by handling:
-      - Numbers written as Thai words (e.g. "สามสิบ" → 30) — via pythainlp
+      - Numbers written as Thai words (e.g. "สามสิบ" → 30) — standalone
+        parser first, with optional pythainlp fallback
       - Implicit units (e.g. "กว้าง 12" without explicit "เมตร")
       - Continuous Thai text where numbers are not space-delimited
         (e.g. "กว้าง12เมตร" → width=12.0)
@@ -405,9 +406,10 @@ def extract_thai_numbers(text: str) -> dict[str, float | None]:
                     value = value / 10.0
             result[field] = value
 
-    # --- Thai word numeral conversion via pythainlp ---
-    if _HAS_PYTHAINLP:
-        _extract_thai_word_numbers(processed, result, text)
+    # --- Thai word numeral conversion (standalone + pythainlp fallback) ---
+    # Always attempt standalone Thai word parser first; only use pythainlp
+    # fallback if the standalone parser could not resolve a match.
+    _extract_thai_word_numbers(processed, result, text)
 
     return result
 
@@ -415,59 +417,69 @@ def extract_thai_numbers(text: str) -> dict[str, float | None]:
 def _extract_thai_word_numbers(
     processed: str, result: dict[str, float | None], original: str
 ) -> None:
-    """Fallback: convert Thai word numerals using pythainlp.
+    """Convert Thai word numerals without requiring pythainlp.
 
-    Handles cases like ``"สามสิบตารางวา"`` (thirty sqw) where the number
-    is written as Thai words rather than digits.
+    Handles cases like ``"สามสิบตารางวา"`` (thirty sqw) or ``"สองชั้น"``
+    (two floors) where the number is written as Thai words rather than digits.
+
+    Strategy:
+        1. Attempt standalone ``_parse_thai_word_number`` directly on the
+           matched Thai word — this works without any external dependency.
+        2. If that returns ``None`` and pythainlp is available, fall back to
+           ``pythainlp.util.thai_digit_to_arabic_digit()`` for edge cases
+           the standalone parser may not handle (e.g. non-standard tokens).
 
     Args:
         processed: Preprocessed text (synonyms expanded, tokenised).
         result: In-out dict to populate with values.
         original: Original text for context.
     """
-    import pythainlp.util  # type: ignore[import-not-found]  # noqa: F811
-
-    # Pattern: Thai word numeral followed by unit keyword
-    # Supported number words: หนึ่ง-เก้า, สิบ, ร้อย, พัน, หมื่น, แสน, ล้าน
+    # Pattern: Thai word numeral followed by unit keyword.
+    # Use number-word tokens only (not arbitrary Thai letters) so synonym
+    # expansion cannot accidentally capture surrounding words such as the
+    # tail of "สร้างบ้านสองชั้น" before the "floor" synonym.
+    thai_number_word = (
+        r"(?:ยี่สิบ|ศูนย์|หนึ่ง|เอ็ด|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ร้อย|พัน|หมื่น|แสน|ล้าน)+"
+    )
     thai_num_pairs: list[tuple[re.Pattern[str], str]] = [
         (
             re.compile(
-                r"(?:กว้าง|width|frontage)\s*([\u0e01-\u0e4e]+)\s*(?:เมตร|meter|ม\.|m)?",
+                rf"(?:กว้าง|width|frontage)\s*({thai_number_word})\s*(?:เมตร|meter|ม\.|m)?",
                 re.IGNORECASE,
             ),
             "plot_width_m",
         ),
         (
             re.compile(
-                r"(?:ลึก|depth)\s*([\u0e01-\u0e4e]+)\s*(?:เมตร|meter|ม\.|m)?",
+                rf"(?:ลึก|depth)\s*({thai_number_word})\s*(?:เมตร|meter|ม\.|m)?",
                 re.IGNORECASE,
             ),
             "plot_depth_m",
         ),
         (
             re.compile(
-                r"([\u0e01-\u0e4e]+)\s*(?:ตร\.ว\.|ตารางวา|sqw|square wa)",
+                rf"({thai_number_word})\s*(?:ตร\.ว\.|ตารางวา|sqw|square wa)",
                 re.IGNORECASE,
             ),
             "land_area_sqw",
         ),
         (
             re.compile(
-                r"([\u0e01-\u0e4e]+)\s*(?:ชั้น|floor)",
+                rf"({thai_number_word})\s*(?:ชั้น|floor)",
                 re.IGNORECASE,
             ),
             "floor_count",
         ),
         (
             re.compile(
-                r"([\u0e01-\u0e4e]+)\s*(?:ห้องนอน|bedroom|bed)",
+                rf"({thai_number_word})\s*(?:ห้องนอน|bedroom|bed)",
                 re.IGNORECASE,
             ),
             "bedroom_count",
         ),
         (
             re.compile(
-                r"([\u0e01-\u0e4e]+)\s*(?:คน|person|occupant)",
+                rf"({thai_number_word})\s*(?:คน|person|occupant)",
                 re.IGNORECASE,
             ),
             "occupant_count",
@@ -480,13 +492,22 @@ def _extract_thai_word_numbers(
         match = pattern.search(processed)
         if match:
             thai_word = match.group(1)
+            parsed: int | None = None
+            # Step 1: standalone parser — works without pythainlp
             try:
-                numeric = pythainlp.util.thai_digit_to_arabic_digit(thai_word)
-                parsed = _parse_thai_word_number(str(numeric))
-                if parsed is not None:
-                    result[field] = float(parsed)
+                parsed = _parse_thai_word_number(thai_word)
             except (ValueError, TypeError):
                 pass
+            # Step 2: pythainlp fallback if standalone parser failed
+            if parsed is None and _HAS_PYTHAINLP:
+                try:
+                    import pythainlp.util  # type: ignore[import-not-found]  # noqa: F811
+                    numeric = pythainlp.util.thai_digit_to_arabic_digit(thai_word)
+                    parsed = _parse_thai_word_number(str(numeric))
+                except (ValueError, TypeError, ImportError):
+                    pass
+            if parsed is not None:
+                result[field] = float(parsed)
 
 
 # Separate from pythainlp's own function to handle compound numbers

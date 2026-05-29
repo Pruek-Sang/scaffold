@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from src.ai.nlp import thai_preprocess
 from src.ai.nlp.pipeline import (
     NlpPipeline,
     _merge_tier2,
@@ -412,6 +413,26 @@ class TestPipelineIntegration:
         # Non-critical unresolved fields should also be present
         assert "parking_count" in result.unresolved or result.mapping["program"]["parking_count"] is None
         assert "budget_range" in result.unresolved
+
+    @pytest.mark.asyncio
+    async def test_incomplete_thai_word_number_without_pythainlp(
+        self, pipeline: NlpPipeline, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Thai word-number extraction must not depend on optional pythainlp.
+
+        CI Linux may not have pythainlp installed. The dependency-free
+        _parse_thai_word_number path must still resolve "สองชั้น" to 2
+        floors while leaving missing critical fields unresolved.
+        """
+        monkeypatch.setattr(thai_preprocess, "_HAS_PYTHAINLP", False)
+
+        result = await pipeline.process("อยากสร้างบ้านสองชั้น")
+
+        assert result.mapping["program"]["floor_count"] == 2
+        assert result.mapping["site"]["land_area_sqw"] is None
+        assert "land_area_sqw" in result.unresolved
+        assert "plot_width" in result.unresolved
+        assert "plot_depth" in result.unresolved
 
     @pytest.mark.asyncio
     async def test_incomplete_brief_does_not_pretend_verified(
