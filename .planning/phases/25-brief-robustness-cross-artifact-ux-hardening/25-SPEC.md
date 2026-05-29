@@ -34,13 +34,14 @@ This phase closes that gap incrementally.
 ### In Scope
 - **Wave A:** Prompt robustness — 3 new live E2E scenarios (incomplete, typo, partial-forgot)
 - **Wave B:** `!` Tooltip UX — source status visibility for unresolved/inferred fields
-- **Wave C:** Cross-artifact consistency — normalized BOQ PDF/XLSX comparison, DXF dim_source_map verification
+- **Wave C:** Shallow-to-medium cross-artifact consistency — normalized BOQ PDF/XLSX comparison and DXF dim_source_map verification
+- **Wave D:** Deep CAD/PDF/DXF shared `dim_id` traceability — source map → DXF XDATA → PDF dimension label/metadata → parser verdict
 
 ### Non-Goals
 - Big-bang refactor of generators
 - Exact wording matching on assistant responses
 - Layout/format 1:1 matching between PDF and XLSX
-- CAD/PDF/DXF full dim_id XDATA join (deferred to future phase §9 deep implementation)
+- A single all-subsystem rewrite. Full CAD/PDF/DXF `dim_id` traceability IS in scope, but must be reached through staged regression-safe commits.
 
 ---
 
@@ -134,20 +135,92 @@ Tolerance policy:
 
 ---
 
-## 6. Execution Policy
+## 6. Wave D — Deep CAD/PDF/DXF Shared `dim_id` Traceability
+
+Wave D is the final Phase 25 target, not a future-phase deferral. It implements
+the deep path described in `SCAFFOLD_CAD_QUALITY_GATE.md` §9 while preserving
+zero regression in the existing live chat/document/export gates.
+
+### 6.1 Source Map Contract
+
+Generation must emit `dim_source_map` during artifact generation, not reconstruct
+it post-hoc. Each acceptance dimension entry must include:
+
+- `dim_id` — stable key such as `A1-F1-OVR-X`
+- `source` — source path such as `building.floor[1].footprint.width_mm`
+- `expected_mm`
+- `tolerance_mm`
+- `source_status` — honest status (`verified`, `preliminary`, `needs_data`)
+- `artifact_refs` where available (DXF entity handle, PDF label reference)
+
+### 6.2 DXF Contract
+
+- Every acceptance DXF DIMENSION must carry SCAFFOLD XDATA with the same `dim_id`
+- Parser must locate DIMENSION entities by `dim_id`
+- Parser must compare DXF measurement to `dim_source_map.expected_mm`
+- Out-of-tolerance drift is a FAIL, not a warning
+- `source_status="verified"` is allowed only when the source is real and parser-proven
+
+### 6.3 PDF Contract
+
+- PDF drawing labels must be traceable to the same `dim_id` where supported
+- Acceptable trace mechanisms:
+  - visible dim_id-adjacent label token in generated drawing text,
+  - embedded metadata/annotation keyed by `dim_id`, or
+  - deterministic label mapping emitted in an evidence JSON referenced by the export manifest
+- Parser/verdict must join PDF label value to the same `dim_id` and compare it to DXF/source values
+
+### 6.4 Parser / Verdict Contract
+
+The cross-artifact verifier must join:
+
+```text
+source/dim_source_map.expected_mm
+  ↔ DXF DIMENSION XDATA dim_id measurement
+  ↔ PDF label/metadata dim_id value
+```
+
+Verdict behavior:
+- PASS: all three agree within tolerance
+- FAIL: any pair disagrees beyond tolerance
+- NEEDS_DATA: required source is absent and honestly marked as such
+- FAIL_CONTRACT: artifact claims `verified` without source + parser proof
+
+### 6.5 Regression-Zero Policy
+
+Wave D must not break any previously accepted user-facing behavior:
+
+- Existing golden brief live E2E remains unchanged and passing
+- Incomplete/typo/partial-forgot scenarios remain passing
+- Chat route, composer, send button, backend response, assistant message all remain passing
+- BOQ PDF/XLSX normalized comparison remains passing
+- All 5 post-deploy gates remain GREEN after each Wave D slice
+
+If a Wave D slice breaks existing chat, visual, file-open, or live-e2e behavior,
+stop and fix the regression before continuing. Do not proceed to the next slice.
+
+---
+
+## 7. Execution Policy
 
 1. Wave A first — test-only initially, no generator changes
 2. CI → CD → all 5 post-deploy gates GREEN → proceed
 3. Wave B — add backend status + frontend tooltip
 4. CI → CD → all 5 post-deploy gates GREEN → proceed
 5. Wave C — add normalized comparisons
-6. CI → CD → all 5 post-deploy gates GREEN → done
+6. CI → CD → all 5 post-deploy gates GREEN → proceed
+7. Wave D — implement shared dim_id traceability in small slices:
+   1. source map schema and local parser guard
+   2. DXF XDATA dim_id emission + parser check
+   3. PDF trace mechanism + parser check
+   4. source ↔ DXF ↔ PDF verdict in live/file-open gate
+8. CI → CD → all 5 post-deploy gates GREEN after each Wave D slice → done
 
 Each wave is a separate commit chain. No big-bang refactor.
 
 ---
 
-## 7. Acceptance Criteria
+## 8. Acceptance Criteria
 
 - [ ] 3 new live E2E scenarios pass (incomplete, typo, partial-forgot)
 - [ ] Existing golden brief test unchanged and passing
@@ -155,6 +228,10 @@ Each wave is a separate commit chain. No big-bang refactor.
 - [ ] Tooltip accessible (aria-label, hover, focus)
 - [ ] BOQ PDF normalized rows match BOQ XLSX normalized rows
 - [ ] DXF dimensions match dim_source_map within tolerance
-- [ ] All 5 post-deploy gates GREEN after each wave
+- [ ] PDF drawing dimension labels/metadata trace to the same `dim_id` as source map and DXF where supported
+- [ ] Cross-artifact verifier joins source ↔ DXF ↔ PDF by shared `dim_id`
+- [ ] Any source/PDF/DXF dimension drift beyond tolerance fails with exact `dim_id`
+- [ ] No artifact claims `source_status="verified"` without real source + parser proof
+- [ ] All 5 post-deploy gates GREEN after each wave and each Wave D slice
 - [ ] No existing test deleted or weakened
 - [ ] Review packet produced

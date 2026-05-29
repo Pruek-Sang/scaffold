@@ -780,7 +780,7 @@ gaps. Anything less must not be called sale-ready.
 ### Goal
 
 Harden SCAFFOLD from "export opens correctly" to "all documents agree and
-the system handles imperfect user input honestly" through three incremental
+the system handles imperfect user input honestly" through four incremental
 waves with regression guards protecting the existing golden-path chat flow.
 
 ### Wave A — Prompt Robustness (Low Refactor)
@@ -847,6 +847,27 @@ normalized row comparison, not layout matching. Join by shared keys
 - All 5 post-deploy gates still GREEN
 - file-open tests still pass (new tests are additive)
 
+### Wave D — Deep CAD/PDF/DXF Shared `dim_id` Traceability (High Refactor)
+
+Reach the full `SCAFFOLD_CAD_QUALITY_GATE.md` §9 target without a big-bang
+rewrite. Every Wave D change is sliced behind regression guards.
+
+**Deliverables:**
+- Emit `dim_source_map` during generation, not post-hoc reconstruction
+- Attach SCAFFOLD XDATA `dim_id` to acceptance DXF DIMENSION entities
+- Add a PDF trace mechanism for the same `dim_id` where supported (visible token,
+  metadata/annotation, or deterministic evidence JSON referenced by manifest)
+- Parser/verdict joins source → DXF → PDF by shared `dim_id`
+- Out-of-tolerance drift fails with exact `dim_id`
+- `source_status="verified"` allowed only when real source + parser proof exists
+
+**Regression Guard:**
+- Existing golden Brief live E2E remains unchanged and passing
+- Incomplete/typo/partial-forgot scenarios remain passing
+- BOQ PDF/XLSX normalized comparison remains passing
+- All 5 post-deploy gates remain GREEN after each Wave D slice
+- If chat, visual, file-open, or live-e2e regresses, stop and fix before continuing
+
 ### UAT Criteria
 
 - [ ] Wave A: 3 new live E2E scenarios pass (incomplete, typo, partial-forgot)
@@ -860,6 +881,11 @@ normalized row comparison, not layout matching. Join by shared keys
 - [ ] Wave C: BOQ PDF normalized rows match BOQ XLSX normalized rows
 - [ ] Wave C: DXF dimensions match dim_source_map within tolerance
 - [ ] Wave C: no cross-artifact drift (source → PDF → DXF → XLSX agree)
+- [ ] Wave D: `dim_source_map` emitted during generation with stable `dim_id`
+- [ ] Wave D: DXF DIMENSION entities carry SCAFFOLD XDATA `dim_id`
+- [ ] Wave D: PDF dimension labels/metadata/evidence trace to the same `dim_id`
+- [ ] Wave D: parser/verdict joins source ↔ DXF ↔ PDF and fails exact drift
+- [ ] Wave D: no artifact claims verified source without source + parser proof
 - [ ] All 5 post-deploy gates GREEN after each wave (smoke, catalog-guard,
       file-open, visual, live-e2e)
 - [ ] No existing test deleted or weakened
@@ -874,7 +900,7 @@ normalized row comparison, not layout matching. Join by shared keys
 
 ### Execution Policy
 
-- Incremental waves: Wave A → CI → CD → verify → Wave B → CI → CD → verify → Wave C
+- Incremental waves: Wave A → CI → CD → verify → Wave B → CI → CD → verify → Wave C → CI → CD → verify → Wave D slices
 - No big-bang refactor across multiple subsystems in one commit
 - Each wave commit must pass full CI + CD + post-deploy gates
 - If any wave breaks existing chat behavior, stop and fix before proceeding
@@ -918,7 +944,7 @@ normalized row comparison, not layout matching. Join by shared keys
 | **Phase 23.6** | Document Generator Implementation (A2/E3/E4/X2/E2) | ✅ COMPLETE | 24 generators, CI+CD green, Alembic migration fix |
 | **Phase 23.7** | Visual Live Gate + Live Acceptance + LOD Compliance | ✅ ACCEPTED | All post-deploy GREEN, CD 17/17, visual 6/6, accepted NEEDS_EVIDENCE recorded |
 | **Phase 24** | Final Product Readiness Gate | ✅ COMPLETE | All 5 post-deploy gates GREEN (CD 26636047947), file-open, live-e2e, visual, smoke, catalog-guard |
-| **Phase 25** | Brief Robustness + Cross-Artifact Consistency + UX Hardening | 📋 PLANNED | 3 waves: prompt robustness + tooltip UX + BOQ/PDF/DXF cross-artifact |
+| **Phase 25** | Brief Robustness + Cross-Artifact Consistency + UX Hardening | 📋 PLANNED | 4 waves: prompt robustness + tooltip UX + BOQ/PDF-XLSX + deep CAD/PDF/DXF dim_id traceability |
 | 19 | Pre-launch Hardening | ⛔ EXCLUDED | Only if user requests |
 
 ---
