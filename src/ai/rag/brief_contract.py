@@ -565,9 +565,9 @@ def _compute_source_status(
         "number_of_users": "program.occupant_count",
         "engineer_default_confirmation": "defaults.engineer_default_confirmation",
     }
-    for field in unresolved:
-        if field in unresolved_to_path:
-            source_status[unresolved_to_path[field]] = "needs_data"
+    for unresolved_field in unresolved:
+        if unresolved_field in unresolved_to_path:
+            source_status[unresolved_to_path[unresolved_field]] = "needs_data"
 
     return source_status
 
