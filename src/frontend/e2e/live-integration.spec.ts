@@ -82,11 +82,13 @@ let authPassword: string;
 
 type BriefTurnBody = {
   citations: unknown[];
+  follow_up_questions?: string[];
   mapping: Record<string, unknown>;
   project_id: string;
   response_text: string;
   spec_generated: boolean;
   spec_id: string | null;
+  unresolved?: string[];
 };
 
 type DesignRunBody = {
@@ -1129,6 +1131,310 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       criticalErrors,
       `Live E2E must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
     ).toHaveLength(0);
+  });
+
+  // ── Phase 25 Wave A — Prompt Robustness ─────────────────────────────
+  // These tests verify the brief handles incomplete/typo/partial-forgot
+  // prompts gracefully without crashing, hallucinating, or silently inventing
+  // critical values. Each test creates a fresh project via UI, then submits
+  // a prompt variant via the brief input/send control.
+  //
+  // Assertions check behavior contracts (not exact wording):
+  //   - Response exists and is readable (no mojibake)
+  //   - spec_generated is true OR unresolved fields list is non-empty
+  //   - If spec_generated, mapping values are plausible
+  //   - For incomplete/partial: missing critical fields are visible in
+  //     unresolved OR follow-up evidence clearly asks for more info
+  //   - No critical console/page errors
+  //   - Assistant message renders on UI
+
+  /**
+   * Create a project through the UI and return its ID.
+   * No API context — pure Playwright UI interaction.
+   */
+  async function uiCreateProject(
+    page: Page,
+    timestamp: string,
+  ): Promise<string> {
+    const projectName = `E2E Phase25 ${timestamp}`;
+    const projectCode = `P25-${timestamp}`;
+
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const createButton = page.getByTestId("dashboard-create-project-button");
+    await expect(createButton).toBeVisible({ timeout: 30_000 });
+    await createButton.click();
+    await expect(page.getByTestId("create-project-form")).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByTestId("project-name-input").fill(projectName);
+    await page.getByTestId("project-code-input").fill(projectCode);
+
+    const projectResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/v1/projects") &&
+        response.request().method() === "POST",
+      { timeout: 30_000 },
+    );
+    await page.getByTestId("create-project-submit").click();
+    const projectResponse = await projectResponsePromise;
+    expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
+    const projectBody = (await projectResponse.json()) as { id: string };
+    const projectId = projectBody.id;
+    expect(projectId, "UI create project must return a project id").toBeTruthy();
+
+    // After creation, the form navigates to /projects/:id/brief automatically.
+    await expect(page).toHaveURL(/\/projects\/[^/]+\/brief$/, { timeout: 15_000 });
+    await expect(page.getByTestId("brief-chat-shell")).toBeVisible({
+      timeout: 30_000,
+    });
+    return projectId;
+  }
+
+  type PromptRobustnessExpectation = {
+    expectedResolved?: Record<string, unknown>;
+    expectedStillMissing?: string[];
+    expectedUnresolvedFields?: string[];
+    requireFollowUpEvidence?: boolean;
+  };
+
+  function setupConsoleCapture(page: Page): {
+    consoleErrors: string[];
+    page401Account: Page401Account;
+  } {
+    const consoleErrors: string[] = [];
+    const page401Account = observePage401s(page);
+    page.on("console", (msg) => {
+      if (msg.type() === "error" || msg.type() === "warning") {
+        consoleErrors.push(`[${msg.type()}] ${msg.text()}`);
+      }
+    });
+    page.on("pageerror", (error) => {
+      consoleErrors.push(`[pageerror] ${error.message}\n${error.stack ?? ""}`);
+    });
+    return { consoleErrors, page401Account };
+  }
+
+  function expectNoCriticalConsoleErrors(
+    consoleErrors: string[],
+    page401Account: Page401Account,
+    label: string,
+  ): void {
+    const criticalErrors = consoleErrors.filter(
+      (e) =>
+        !e.includes("[warning]") &&
+        !e.includes("Download the React DevTools") &&
+        !e.includes("CORS") &&
+        !e.includes("favicon.ico") &&
+        !isIntegrationAuthProbe401Error(e, page401Account),
+    );
+    expect(
+      criticalErrors,
+      `${label}: expected zero critical console/page errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
+    ).toHaveLength(0);
+  }
+
+  function valueIsMissing(value: unknown): boolean {
+    return value === null || value === undefined || value === "";
+  }
+
+  function responseLooksLikeFollowUp(responseText: string): boolean {
+    return /\?|อะไร|ไหน|ขอ|กรุณา|เพิ่มเติม|ต้องการ|ระบุ|please|need|missing|confirm/i.test(
+      responseText,
+    );
+  }
+
+  function normalizeBriefFieldName(field: string): string {
+    return field.replace(/\./g, "_").toLowerCase();
+  }
+
+  async function sendBriefAndAssert(
+    page: Page,
+    projectId: string,
+    promptText: string,
+    testInfo: TestInfo,
+    scenarioLabel: string,
+    expectation: PromptRobustnessExpectation = {},
+  ): Promise<BriefTurnBody> {
+    await page.getByTestId("brief-input").fill(promptText);
+
+    const briefResponsePromise = page.waitForResponse((response) => {
+      return (
+        apiPath(response.url()) === `/api/v1/brief/projects/${projectId}/turns` &&
+        response.request().method() === "POST"
+      );
+    }, { timeout: 120_000 });
+
+    await page.getByTestId("brief-send-button").click();
+    const briefResponse = await briefResponsePromise;
+    expect(
+      briefResponse.ok(),
+      `${scenarioLabel}: POST /brief/turns must succeed: ${await briefResponse.text()}`,
+    ).toBe(true);
+
+    const briefBody = (await briefResponse.json()) as BriefTurnBody;
+    expect(briefBody.project_id, `${scenarioLabel}: project_id must match`).toBe(projectId);
+
+    // Behavior contract: response must be readable
+    expectReadableText(briefBody.response_text, `${scenarioLabel} response_text`);
+
+    expect(briefBody.mapping, `${scenarioLabel}: mapping must exist`).toBeTruthy();
+
+    for (const [pathName, expectedValue] of Object.entries(expectation.expectedResolved ?? {})) {
+      const actualValue = unwrapMappingValue(lookupMappingValue(briefBody.mapping, pathName));
+      expect(actualValue, `${scenarioLabel}: expected ${pathName} to resolve`).toBe(
+        expectedValue,
+      );
+    }
+
+    const unresolved = briefBody.unresolved ?? [];
+    const normalizedUnresolved = new Set(unresolved.map(normalizeBriefFieldName));
+    for (const pathName of expectation.expectedStillMissing ?? []) {
+      const actualValue = unwrapMappingValue(lookupMappingValue(briefBody.mapping, pathName));
+      expect(
+        valueIsMissing(actualValue),
+        `${scenarioLabel}: ${pathName} must remain missing; do not silently invent critical values. Actual=${String(actualValue)}`,
+      ).toBe(true);
+    }
+
+    for (const fieldName of expectation.expectedUnresolvedFields ?? []) {
+      expect(
+        normalizedUnresolved.has(normalizeBriefFieldName(fieldName)),
+        `${scenarioLabel}: unresolved must contain exact missing field '${fieldName}'. Actual unresolved=${JSON.stringify(unresolved)}`,
+      ).toBe(true);
+    }
+
+    if (expectation.requireFollowUpEvidence) {
+      const bodyText = await page.locator("body").innerText();
+      const followUps = briefBody.follow_up_questions ?? [];
+      const hasUnresolved = unresolved.length > 0;
+      const uiShowsUnresolved = /inputs still need confirmation|Missing inputs|Needs check/i.test(
+        bodyText,
+      );
+      const hasFollowUpQuestion =
+        followUps.length > 0 || responseLooksLikeFollowUp(briefBody.response_text);
+      expect(
+        hasUnresolved || uiShowsUnresolved || hasFollowUpQuestion,
+        `${scenarioLabel}: incomplete/partial prompt must expose unresolved/follow-up evidence, not silently pass as complete`,
+      ).toBe(true);
+    }
+
+    // Assistant message renders on UI
+    await expect(page.getByTestId("brief-assistant-message").last()).toBeVisible({
+      timeout: 15_000,
+    });
+    expectReadableText(await page.locator("body").innerText(), `${scenarioLabel} UI text`);
+
+    await attachScreenshot(page, testInfo, `p25-brief-${scenarioLabel}.png`);
+    return briefBody;
+  }
+
+  // Phase 25 — Typo prompt: Thai with typos should not crash
+  test("Phase 25 Wave A: typo prompt handles gracefully", async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+
+    const p25Timestamp = `TYPO-${Date.now()}`;
+    // Login via UI
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+
+    const projectId = await uiCreateProject(page, p25Timestamp);
+
+    // Typo: "สร้างบาน" (typo for "สร้างบ้าน"), "2 ช้น" (missing tone mark for "ชั้น"),
+    // "ห้อน้ำ" (typo for "ห้องน้ำ")
+    const typoPrompt = "สร้างบาน 2 ช้น 3 ห้องนอน 2 ห้อน้ำ";
+    await sendBriefAndAssert(page, projectId, typoPrompt, testInfo, "typo-prompt", {
+      expectedStillMissing: [
+        "program.budget_million_thb",
+        "site.land_area_sqw",
+        "site.plot_width_m",
+        "site.plot_depth_m",
+      ],
+      expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth", "budget_range"],
+      requireFollowUpEvidence: true,
+    });
+    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "typo-prompt");
+  });
+
+  // Phase 25 — Incomplete prompt: very brief input should not hallucinate critical values
+  test("Phase 25 Wave A: incomplete prompt marks missing fields unresolved", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+
+    const p25Timestamp = `INC-${Date.now()}`;
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+
+    const projectId = await uiCreateProject(page, p25Timestamp);
+
+    // Incomplete prompt: no rooms, no land, no budget
+    const incompletePrompt = "อยากสร้างบ้านสองชั้น";
+    await sendBriefAndAssert(page, projectId, incompletePrompt, testInfo, "incomplete-prompt", {
+      expectedResolved: {
+        "program.floor_count": 2,
+      },
+      expectedStillMissing: [
+        "program.bedroom_count",
+        "program.bathroom_count",
+        "program.budget_million_thb",
+        "site.land_area_sqw",
+        "site.plot_width_m",
+        "site.plot_depth_m",
+      ],
+      expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth", "budget_range"],
+      requireFollowUpEvidence: true,
+    });
+    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "incomplete-prompt");
+  });
+
+  // Phase 25 — Partial forgot: has floors+rooms but missing land/budget
+  test("Phase 25 Wave A: partial-forgot prompt leaves missing fields as preliminary", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+
+    const p25Timestamp = `PAR-${Date.now()}`;
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+
+    const projectId = await uiCreateProject(page, p25Timestamp);
+
+    // Partial forgot: has floors+rooms but missing land area and budget
+    const partialPrompt = "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ";
+    await sendBriefAndAssert(page, projectId, partialPrompt, testInfo, "partial-forgot-prompt", {
+      expectedResolved: {
+        "program.floor_count": 2,
+        "program.bedroom_count": 3,
+        "program.bathroom_count": 2,
+      },
+      expectedStillMissing: [
+        "program.budget_million_thb",
+        "site.land_area_sqw",
+        "site.plot_width_m",
+        "site.plot_depth_m",
+      ],
+      expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth", "budget_range"],
+      requireFollowUpEvidence: true,
+    });
+    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "partial-forgot-prompt");
   });
 
   // 7d. User A/B Isolation Test

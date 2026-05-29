@@ -350,3 +350,147 @@ class TestPipelineIntegration:
         assert result.mapping["program"]["bedroom_count"] is None
         assert "plot_width" in result.unresolved
         assert "land_area_sqw" in result.unresolved
+
+    # ------------------------------------------------------------------
+    # Phase 25 Wave A — Prompt robustness tests (Tier 1, no Gemini)
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_typo_brief_does_not_crash(self, pipeline: NlpPipeline) -> None:
+        """Thai text with typos should not crash the pipeline."""
+        text = "สร้างบาน 2 ช้น ห้องนอน 3"
+        result = await pipeline.process(text)
+
+        # Must not crash
+        assert result.mapping is not None
+        assert result.unresolved is not None
+        # The critical contract is: pipeline does NOT crash, unresolved is honest.
+        # Thai typo "ช้น" (missing tone mark) vs "ชั้น" — regex looking for
+        # "(\d+)\s*(?:ชั้น|floor)" will NOT match "ช้น", so floor_count stays None.
+        # "ห้องนอน" is intact so bedroom_count may extract from "3 ห้องนอน".
+        # We do NOT assert exact extraction — only that the pipeline survived
+        # and unresolved fields are present.
+        assert isinstance(result.unresolved, list), "unresolved must be a list"
+        # Values that were not present in the typo prompt must remain missing
+        # and unresolved. This catches silent invention while still allowing
+        # future typo-tolerant extraction for values that are visibly present.
+        assert result.mapping["program"]["budget_million_thb"] is None
+        assert result.mapping["site"]["land_area_sqw"] is None
+        assert result.mapping["site"]["plot_width_m"] is None
+        assert result.mapping["site"]["plot_depth_m"] is None
+        for critical_field in (
+            "land_area_sqw",
+            "plot_width",
+            "plot_depth",
+            "budget_range",
+        ):
+            assert critical_field in result.unresolved, (
+                f"unresolved must contain '{critical_field}' for typo prompt"
+            )
+
+    @pytest.mark.asyncio
+    async def test_incomplete_brief_marks_critical_fields_unresolved(
+        self, pipeline: NlpPipeline,
+    ) -> None:
+        """Very incomplete prompt returns unresolved for critical missing fields."""
+        text = "อยากสร้างบ้านสองชั้น"
+        result = await pipeline.process(text)
+
+        assert result.mapping["program"]["floor_count"] == 2
+        # No bedrooms, no bathrooms, no land, no budget provided
+        assert result.mapping["program"]["bedroom_count"] is None
+        assert result.mapping["program"]["bathroom_count"] is None
+        assert result.mapping["program"]["budget_million_thb"] is None
+        assert result.mapping["site"]["land_area_sqw"] is None
+        # Critical site fields MUST be unresolved — the parser does not fabricate them
+        assert "land_area_sqw" in result.unresolved, (
+            "land_area_sqw must be unresolved when not provided — "
+            "do NOT pretend critical missing data is verified"
+        )
+        assert "plot_width" in result.unresolved
+        assert "plot_depth" in result.unresolved
+        # Non-critical unresolved fields should also be present
+        assert "parking_count" in result.unresolved or result.mapping["program"]["parking_count"] is None
+        assert "budget_range" in result.unresolved
+
+    @pytest.mark.asyncio
+    async def test_incomplete_brief_does_not_pretend_verified(
+        self, pipeline: NlpPipeline,
+    ) -> None:
+        """Incomplete prompt must NOT set fields that it could not parse.
+
+        Regression guard: if the parser ever silently invents default values for
+        missing critical fields, this test fails.
+        """
+        text = "ต้องการบ้าน"
+        result = await pipeline.process(text)
+
+        # None of the critical program/site fields should be resolved from
+        # a completely vague prompt
+        assert result.mapping["program"]["floor_count"] is None, (
+            "floor_count must be None for vague input — parser must not guess"
+        )
+        assert result.mapping["program"]["bedroom_count"] is None
+        assert result.mapping["program"]["bathroom_count"] is None
+        assert result.mapping["site"]["land_area_sqw"] is None
+        assert result.mapping["site"]["plot_width_m"] is None
+        assert result.mapping["site"]["plot_depth_m"] is None
+        # unresolved must reflect the missing fields honestly
+        for critical_field in ("land_area_sqw", "plot_width", "plot_depth",
+                                "parking_count", "budget_range"):
+            assert critical_field in result.unresolved, (
+                f"unresolved must contain '{critical_field}' for vague input"
+            )
+
+    @pytest.mark.asyncio
+    async def test_partial_forgot_brief_preserves_provided_fields(
+        self, pipeline: NlpPipeline,
+    ) -> None:
+        """Partial prompt (has floors+rooms but missing land/budget) extracts
+        provided values and leaves missing fields unresolved."""
+        text = "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ"
+        result = await pipeline.process(text)
+
+        # Provided fields are extracted
+        assert result.mapping["program"]["floor_count"] == 2
+        assert result.mapping["program"]["bedroom_count"] == 3
+        assert result.mapping["program"]["bathroom_count"] == 2
+        # Missing fields are None
+        assert result.mapping["program"]["budget_million_thb"] is None
+        assert result.mapping["site"]["land_area_sqw"] is None
+        assert result.mapping["site"]["plot_width_m"] is None
+        assert result.mapping["site"]["plot_depth_m"] is None
+        # Unresolved list honestly reflects missing land, budget, site
+        assert "land_area_sqw" in result.unresolved, (
+            "land_area_sqw must be unresolved — missing land area is critical"
+        )
+        assert "budget_range" in result.unresolved, (
+            "budget_range must be unresolved — missing budget is critical"
+        )
+        assert "parking_count" in result.unresolved or result.mapping["program"]["parking_count"] is None
+        # Parser should generate follow-up questions for missing critical fields
+        assert len(result.follow_up_questions) > 0, (
+            "Partial prompt must produce follow-up questions for missing fields"
+        )
+
+    @pytest.mark.asyncio
+    async def test_partial_forgot_budget_only(self, pipeline: NlpPipeline) -> None:
+        """Prompt with floors+rooms+land but missing budget."""
+        text = "บ้าน 2 ชั้น 3 ห้องนอน ที่ดิน 50 ตร.ว."
+        result = await pipeline.process(text)
+
+        assert result.mapping["program"]["floor_count"] == 2
+        assert result.mapping["program"]["bedroom_count"] == 3
+        assert result.mapping["site"]["land_area_sqw"] == 50
+        # Budget missing
+        assert result.mapping["program"]["budget_million_thb"] is None
+        assert "budget_range" in result.unresolved, (
+            "budget_range must be unresolved when budget is not provided"
+        )
+        # Follow-up questions should exist for missing critical fields.
+        # Note: _follow_up_questions templates do NOT include budget_range directly,
+        # but plot_width, plot_depth, land_area_sqw etc. should have questions.
+        # At minimum, there should be some follow-up for missing site/program info.
+        assert len(result.follow_up_questions) > 0, (
+            "Partial prompt must produce follow-up questions for missing fields"
+        )
