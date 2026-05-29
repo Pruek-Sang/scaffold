@@ -1161,7 +1161,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       await page.locator('input[type="password"]').fill(userAPassword);
       await page.locator('button[type="submit"]').click();
       // Login succeeds when we leave /login and land on dashboard (/)
-      await expect(page).toHaveURL(/^\//, { timeout: 30_000 });
+      await expect(page).not.toHaveURL(/\/login/, { timeout: 30_000 });
 
       // Navigate to dashboard and create project via UI
       await page.goto("/", { waitUntil: "domcontentloaded" });
