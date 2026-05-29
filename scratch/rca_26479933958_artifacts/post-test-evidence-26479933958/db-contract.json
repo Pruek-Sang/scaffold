@@ -1,0 +1,56 @@
+{
+  "contracts": [
+    {
+      "doc_code": "A6",
+      "source_data_keys": [
+        "floor_thickness",
+        "wall_layers",
+        "wall_thickness"
+      ],
+      "has_required_data": false,
+      "timestamp": "2026-05-26T23:19:46.784182+00:00"
+    },
+    {
+      "doc_code": "A7",
+      "source_data_keys": [
+        "roof_material",
+        "roof_slope",
+        "roof_type"
+      ],
+      "has_required_data": false,
+      "timestamp": "2026-05-26T23:19:47.126211+00:00"
+    },
+    {
+      "doc_code": "C4",
+      "source_data_keys": [
+        "footing_depth",
+        "footing_type",
+        "grid_data",
+        "soil_type"
+      ],
+      "has_required_data": true,
+      "timestamp": "2026-05-26T23:19:47.496214+00:00"
+    },
+    {
+      "doc_code": "X3",
+      "source_data_keys": [
+        "lot_area_sqwah",
+        "lot_depth",
+        "lot_width",
+        "setback_front",
+        "setback_side"
+      ],
+      "has_required_data": false,
+      "timestamp": "2026-05-26T23:19:47.903492+00:00"
+    },
+    {
+      "doc_code": "X2",
+      "source_data_keys": [
+        "validation_status"
+      ],
+      "has_required_data": true,
+      "timestamp": "2026-05-26T23:19:48.329707+00:00"
+    }
+  ],
+  "total": 5
+}

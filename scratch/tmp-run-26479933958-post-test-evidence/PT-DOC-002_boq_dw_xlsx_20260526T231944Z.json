@@ -1,0 +1,16 @@
+{
+  "test": "test_boq_dw_xlsx_opens_and_has_content",
+  "document_code": "BOQ-DW",
+  "byte_size": 7147,
+  "sha256": "04b6734dbd8003acf1671b97c3dcff68ce7f7173a44d7cb2e8e96bd03bfa640c",
+  "sheet_names": [
+    "BOQ-DW",
+    "metadata"
+  ],
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+    "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+    "export_id": "16373c2d-85c1-4098-b50f-167721348ed3"
+  }
+}

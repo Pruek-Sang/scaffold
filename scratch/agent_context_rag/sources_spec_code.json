@@ -1,0 +1,46 @@
+{
+  "include": [
+    "src/docs/reference/**/*.md",
+    "src/docs/reference/**/*.pdf",
+    "src/docs/reference/**/*.txt",
+    "src/docs/BIM native Series/**/*.md",
+    "src/docs/BIM native Series/**/*.pdf",
+    "src/docs/BIM native Series/**/*.txt",
+    "src/docs/testing/**/*.md",
+    "src/docs/testing/**/*.pdf",
+    "src/docs/testing/**/*.txt",
+    "src/docs/spec-code/**/*.md",
+    "src/docs/spec-code/**/*.json",
+    "src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION*.md",
+    "src/docs/SCAFFOLD_GENERATOR_IMPLEMENTATION_GUIDE.md",
+    "src/docs/DOCUMENT_GENERATOR_REAL_CODE_HANDOFF.md",
+    "src/docs/TECH_DEBT_CLOSURE_LEDGER.md"
+  ],
+  "exclude_parts": [
+    ".git",
+    ".planning",
+    "__pycache__",
+    "node_modules",
+    "graphify-out",
+    "generated",
+    "acceptance-runs",
+    "50_LLM_WIKI",
+    "antigravity"
+  ],
+  "exclude_name_patterns": [
+    "phase[_ -]?\\d+",
+    "RCA",
+    "REPORT"
+  ],
+  "exclude_suffixes": [
+    ".zip",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".docx"
+  ],
+  "max_pdf_chars": 120000,
+  "max_pdf_pages": 80,
+  "max_chunk_chars": 1600,
+  "chunk_overlap_chars": 180
+}

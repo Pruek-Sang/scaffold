@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { FolderOpen, Loader2 } from "lucide-react";
-import type { FC } from "react";
+import { FolderOpen, Loader2, Plus } from "lucide-react";
+import { type FC, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { fetchProjects, type ProjectRead } from "../services/scaffoldApi";
+import { CreateProjectPanel } from "./CreateProjectPanel";
 
 interface ProjectPickerPageProps {
   target: "brief" | "canvas" | "documents";
@@ -17,6 +18,7 @@ const TARGET_LABELS: Record<ProjectPickerPageProps["target"], string> = {
 
 export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
   const navigate = useNavigate();
+  const [showCreateForm, setShowCreateForm] = useState(false);
 
   const projectsQuery = useQuery({
     queryFn: ({ signal }) => fetchProjects(signal),
@@ -34,8 +36,8 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
         data-testid="project-picker"
         aria-label="กำลังโหลดรายการโปรเจกต์"
       >
-        <Loader2 aria-hidden="true" size={22} />
-        <span>กำลังโหลดรายการโปรเจกต์...</span>
+        <Loader2 className="spin-icon" aria-hidden="true" size={22} />
+        <span role="status">กำลังโหลดรายการโปรเจกต์...</span>
       </section>
     );
   }
@@ -56,7 +58,7 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
 
   const projects = projectsQuery.data?.items ?? [];
 
-  if (projects.length === 0) {
+  if (projects.length === 0 && !showCreateForm) {
     return (
       <section
         className="panel data-state"
@@ -66,6 +68,28 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
         <p className="eyebrow">{TARGET_LABELS[target]}</p>
         <strong>ยังไม่มีโปรเจกต์</strong>
         <p>สร้างโปรเจกต์ใหม่ก่อนเริ่มใช้งาน {TARGET_LABELS[target]}</p>
+        <button
+          className="primary-action"
+          type="button"
+          data-testid="picker-create-button"
+          onClick={() => setShowCreateForm(true)}
+          style={{ marginTop: 12 }}
+        >
+          <Plus aria-hidden="true" size={17} />
+          สร้างโปรเจกต์
+        </button>
+      </section>
+    );
+  }
+
+  if (showCreateForm) {
+    return (
+      <section
+        className="panel"
+        data-testid="project-picker"
+        aria-label="สร้างโปรเจกต์ใหม่"
+      >
+        <CreateProjectPanel targetRoute={target} onClose={() => setShowCreateForm(false)} />
       </section>
     );
   }
@@ -81,6 +105,16 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
         <h2>เลือกโปรเจกต์</h2>
         <span className="panel-note">{projects.length} รายการ</span>
       </div>
+      <button
+        className="primary-action"
+        type="button"
+        data-testid="picker-create-button"
+        onClick={() => setShowCreateForm(true)}
+        style={{ marginBottom: 12 }}
+      >
+        <Plus aria-hidden="true" size={17} />
+        สร้างโปรเจกต์ใหม่
+      </button>
       <div className="project-card-list">
         {projects.map((project) => (
           <button

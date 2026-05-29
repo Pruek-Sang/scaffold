@@ -1,8 +1,8 @@
 """Generate a deterministic SCAFFOLD docs knowledge graph.
 
 This script intentionally avoids LLM calls. It parses Markdown/text headings,
-known SCAFFOLD document groups, explicit filename references, and lightweight
-keyword topics so agents can navigate docs before implementation.
+indexes PDF files as metadata nodes, explicit filename references, and
+lightweight keyword topics so agents can navigate docs before implementation.
 """
 
 from __future__ import annotations
@@ -19,13 +19,15 @@ DOCS = ROOT / "src" / "docs"
 OUT = DOCS / "50_LLM_WIKI" / "generated"
 
 
-GROUPS: tuple[tuple[str, str, Path], ...] = (
-    ("bim_native", "BIM Native Series", DOCS / "BIM native Series"),
-    ("testing", "Testing Docs", DOCS / "testing"),
-    ("reference", "Reference Docs", DOCS / "reference"),
-    ("governance", "Governance Docs", DOCS / "governance"),
-    ("llm_wiki", "LLM Wiki", DOCS / "50_LLM_WIKI"),
-)
+SUPPORTED_DOC_SUFFIXES = {".md", ".txt", ".pdf"}
+
+KNOWN_GROUPS: dict[str, tuple[str, str]] = {
+    "50_LLM_WIKI": ("llm_wiki", "LLM Wiki"),
+    "BIM native Series": ("bim_native", "BIM Native Series"),
+    "governance": ("governance", "Governance Docs"),
+    "reference": ("reference", "Reference Docs"),
+    "testing": ("testing", "Testing Docs"),
+}
 
 TOPIC_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("brief", "Brief / NLP / RAG", ("brief", "nlp", "rag", "citation", "mapping")),
@@ -52,29 +54,75 @@ ROUTE_SEEDS: dict[str, list[str]] = {
         "src/docs/BIM native Series/SCAFFOLD_DOCUMENT_GENERATOR_SPEC.md",
         "src/docs/BIM native Series/SCAFFOLD_DOCUMENT_CATALOG.md",
         "src/docs/BIM native Series/SCAFFOLD_02_document_engine_spec.txt",
+        "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC.md",
+        "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md",
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
         "src/docs/reference/SCAFFOLD_DOCUMENT_CATALOG_ADDENDUM_v2.md",
         "src/docs/reference/SCAFFOLD_DOCUMENT_LAYOUT_SPECIFICATION.md",
     ],
     "Geometry / CAD / DXF": [
         "src/docs/BIM native Series/SCAFFOLD_03_text_to_2d_cad_plugin_spec.txt",
         "src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_ENGINEER_HANDOFF.md",
+        "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC.md",
+        "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md",
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+        "src/docs/reference/SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md",
         "src/docs/reference/SCAFFOLD_BIM_CONVENTION_ADDENDUM_v1.1.md",
     ],
     "Validation / Rules / Evidence": [
         "src/docs/BIM native Series/SCAFFOLD_VALIDATION_ENGINE_SPEC.md",
         "src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md",
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+        "src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md",
+        "src/docs/testing/SCAFFOLD_TEST_CANONICAL_AND_COVERAGE.md",
+        "src/docs/testing/SCAFFOLD_TEST_IMPLEMENTATION_PLAN.md",
         "src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md",
         "src/docs/governance/REVIEW_PACKET_CONTRACT.md",
     ],
     "Live / Post-Deploy Acceptance": [
         "src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md",
         "src/docs/testing/SCAFFOLD_HUMAN_ACCEPTANCE_TEST_DESIGN.md",
+        "src/docs/testing/SCAFFOLD_TEST_STRATEGY_AND_LIVE_TESTING.md",
+        "src/docs/testing/SCAFFOLD_TEST_CANONICAL_AND_COVERAGE.md",
+        "src/docs/testing/SCAFFOLD_TEST_IMPLEMENTATION_PLAN.md",
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
         "src/docs/BIM native Series/AI_DOCUMENT_TEST_HANDOFF/2026-05-20_PIPELINE_CODE_VS_BIM_NATIVE_HANDOFF.md",
     ],
     "Frontend / Canvas / UX": [
         "src/docs/BIM native Series/SCAFFOLD_FRONTEND_HANDOFF.md",
         "src/docs/BIM native Series/SCAFFOLD_COMPONENT_LIBRARY.md",
         "src/docs/BIM native Series/SCAFFOLD_DESIGN.md",
+    ],
+    "Track B — Test / Acceptance / DoD Contract": [
+        "src/docs/reference/SCAFFOLD_DEFINITION_OF_DONE.md",
+        "src/docs/reference/SCAFFOLD_DEFINITION_OF_DONE_v1.1.md",
+        "src/docs/reference/SCAFFOLD_TEST_HANDOFF_ADDENDUM_v1.1.md",
+        "src/docs/reference/Refactor/00_MASTER_TEST_PLAN.md",
+        "src/docs/reference/Refactor/01_LINEAGE_AND_SCENARIO_MATRIX.md",
+        "src/docs/reference/Refactor/02_DOCUMENT_SEMANTIC_TESTS.md",
+        "src/docs/reference/Refactor/03_LIVE_ACCEPTANCE_AND_ISOLATION.md",
+        "src/docs/reference/Refactor/04_RAG_AND_ENCODING_TESTS.md",
+        "src/docs/reference/Refactor/05_DATA_POLLUTION_AND_GOVERNANCE.md",
+        "src/docs/reference/Refactor/06_REVIEW_PACKET_TEMPLATE.md",
+        "src/docs/testing/SCAFFOLD_HUMAN_ACCEPTANCE_TEST_DESIGN.md",
+        "src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md",
+        "src/docs/testing/SCAFFOLD_VISUAL_QA_TEST_DESIGN.md",
+        "src/docs/testing/SCAFFOLD_TEST_STRATEGY_AND_LIVE_TESTING.md",
+        "src/docs/testing/SCAFFOLD_TEST_CANONICAL_AND_COVERAGE.md",
+        "src/docs/testing/SCAFFOLD_TEST_IMPLEMENTATION_PLAN.md",
+        "src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md",
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+    ],
+    "DXF Composition / BIM Geometry Runtime": [
+        "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC.md",
+        "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md",
+        "src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md",
+        "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+        "src/docs/antigravity/SCAFFOLD_DXF_COMPOSITION_REALITY_MAP.md",
+        "src/docs/antigravity/dxf_composition_handoff.md",
+        "src/docs/reference/SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md",
+        "src/docs/reference/SCAFFOLD_BIM_CONVENTION_ADDENDUM_v1.1.md",
+        "src/docs/antigravity/DOCUMENT_GEOMETRY_RUNTIME_MODEL_HANDOFF.md",
     ],
 }
 
@@ -90,20 +138,34 @@ class DocFile:
     text: str
 
 
+def group_for_path(path: Path) -> tuple[str, str]:
+    rel_parts = path.relative_to(DOCS).parts
+    if len(rel_parts) == 1:
+        return "docs_root", "Docs Root"
+    first = rel_parts[0]
+    known = KNOWN_GROUPS.get(first)
+    if known:
+        return known
+    return node_id("group", first).removeprefix("group_"), first.replace("_", " ").replace("-", " ").title()
+
+
 def iter_docs() -> Iterable[DocFile]:
-    for group_id, group_label, base in GROUPS:
-        if not base.exists():
+    for path in sorted(DOCS.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in SUPPORTED_DOC_SUFFIXES:
             continue
-        for path in sorted(base.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
-                continue
-            if "generated" in path.parts:
-                continue
-            rel = path.relative_to(ROOT).as_posix()
+        if "generated" in path.relative_to(DOCS).parts:
+            continue
+        group_id, group_label = group_for_path(path)
+        rel = path.relative_to(ROOT).as_posix()
+        if path.suffix.lower() == ".pdf":
+            text = f"{path.stem} {rel}"
+            headings: list[str] = []
+            title = path.stem
+        else:
             text = path.read_text(encoding="utf-8", errors="replace")
             headings = extract_headings(text)
             title = headings[0] if headings else path.stem
-            yield DocFile(path, rel, group_id, group_label, title, headings[:30], text)
+        yield DocFile(path, rel, group_id, group_label, title, headings[:30], text)
 
 
 def extract_headings(text: str) -> list[str]:
@@ -134,7 +196,8 @@ def build_graph() -> dict[str, object]:
     }
     edges: list[dict[str, str]] = []
 
-    for group_id, group_label, _ in GROUPS:
+    groups = sorted({(doc.group_id, doc.group_label) for doc in docs}, key=lambda item: item[1])
+    for group_id, group_label in groups:
         gid = node_id("group", group_id)
         nodes[gid] = {"id": gid, "kind": "group", "label": group_label}
         edges.append({"source": "scaffold_docs", "target": gid, "relation": "contains"})
@@ -153,6 +216,7 @@ def build_graph() -> dict[str, object]:
             "group": doc.group_id,
             "headings": doc.headings,
             "bytes": doc.path.stat().st_size,
+            "extension": doc.path.suffix.lower(),
         }
         edges.append({"source": node_id("group", doc.group_id), "target": did, "relation": "contains"})
 

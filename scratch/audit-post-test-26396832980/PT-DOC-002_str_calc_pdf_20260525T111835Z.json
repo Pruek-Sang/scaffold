@@ -1,0 +1,13 @@
+{
+  "test": "test_str_calc_pdf_opens_and_has_content",
+  "document_code": "STR-CALC",
+  "byte_size": 10544,
+  "sha256": "a5c7a270b5859f5fea2beb802c7024b2f6bf400625625f0cc476f288b758fcaa",
+  "pdf_page_count": 6,
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "463af074-12c1-4f1a-8abd-3c2058ddcd24"
+  }
+}

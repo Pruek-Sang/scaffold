@@ -90,6 +90,18 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spin-icon {
+    animation: spin 0.8s linear infinite;
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -503,8 +515,10 @@ p {
 }
 
 .panel-heading {
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 10px;
+  row-gap: 6px;
   margin-bottom: 12px;
 }
 
@@ -701,6 +715,10 @@ p {
 .status-badge {
   flex: 0 0 auto;
   text-transform: capitalize;
+}
+
+[data-testid="audit-mock-badge"] {
+  text-transform: none;
 }
 
 .tone-pass {
@@ -1755,8 +1773,12 @@ p {
 }
 
 .primary-action:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.62;
+}
+
+.primary-action.pending {
+  cursor: wait;
 }
 
 .dashboard-grid,
@@ -3155,6 +3177,68 @@ p {
   width: 100%;
   border-collapse: collapse;
   background: var(--panel);
+}
+
+/* ── Create Project Form ──────────────────────── */
+.create-project-form {
+  display: grid;
+  gap: 12px;
+}
+
+.create-project-form .panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+
+.create-project-form .panel-heading span {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.create-project-close {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.create-project-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.create-project-form input {
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 0 11px;
+}
+
+/* ── Catalog Entry Curation ──────────────────── */
+.catalog-entry-card-rough {
+  opacity: 0.82;
+}
+
+.catalog-entry-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .xlsx-preview-table td {

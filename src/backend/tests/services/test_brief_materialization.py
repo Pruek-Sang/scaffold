@@ -18,6 +18,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
+from app.models.geometry_runtime import (
+    RoofPlane,
+    RoofPlaneBoundaryVertex,
+    SectionLineORM,
+    SiteBoundaryVertex,
+)
 from app.models.admin import User
 from app.services.brief_materialization import materialize_brief_to_rooms
 
@@ -204,6 +210,53 @@ class TestBriefMaterialization:
         res_op = await test_session.execute(stmt_op)
         openings = res_op.scalars().all()
         assert len(openings) == len(rooms) * 2 # 1 door and 1 window per room
+
+    async def test_materializes_a6_a7_x3_geometry_sources(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_2floor: ProjectSpec,
+    ) -> None:
+        """Should create preliminary source rows for section, roof, and site documents."""
+
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_2floor,
+            source_mapping_run_id=None,
+        )
+
+        section_result = await test_session.execute(
+            select(SectionLineORM).where(SectionLineORM.project_id == test_project.id)
+        )
+        sections = section_result.scalars().all()
+        assert {section.section_id for section in sections} == {"A-A", "B-B"}
+        assert all(section.status == "preliminary" for section in sections)
+
+        roof_result = await test_session.execute(
+            select(RoofPlane).where(RoofPlane.project_id == test_project.id)
+        )
+        roof_planes = roof_result.scalars().all()
+        assert len(roof_planes) == 1
+        assert roof_planes[0].plane_label == "R1"
+        assert roof_planes[0].status == "preliminary"
+        assert float(roof_planes[0].slope_deg) > 0
+
+        roof_vertex_result = await test_session.execute(
+            select(RoofPlaneBoundaryVertex)
+            .where(RoofPlaneBoundaryVertex.project_id == test_project.id)
+        )
+        assert len(roof_vertex_result.scalars().all()) == 4
+
+        site_result = await test_session.execute(
+            select(SiteBoundaryVertex)
+            .where(SiteBoundaryVertex.project_id == test_project.id)
+            .order_by(SiteBoundaryVertex.vertex_order)
+        )
+        site_vertices = site_result.scalars().all()
+        assert len(site_vertices) == 4
+        assert site_vertices[0].properties["is_road_frontage"] is True
+        assert all(vertex.status == "preliminary" for vertex in site_vertices)
 
     async def test_idempotent(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
         """Re-running materialization should not create duplicates."""

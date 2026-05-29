@@ -1,0 +1,32 @@
+{
+  "test": "test_owner_zip_opens_and_has_content",
+  "audience": "owner",
+  "byte_size": 94223,
+  "sha256": "53910d567e39b46f22981267549595fd280ecfd9e0fae9933b8a4c4b88502b48",
+  "file_count": 8,
+  "file_names": [
+    "cover.pdf",
+    "owner/01_FLR-PLAN-PDF.pdf",
+    "owner/02_BOQ-ARCH.xlsx",
+    "owner/03_BOQ-ELEC.xlsx",
+    "owner/04_BOQ-SAN.xlsx",
+    "owner/05_BOQ-CONC.xlsx",
+    "owner/06_OWNER-SUMMARY.pdf",
+    "manifest.json"
+  ],
+  "file_hashes_sample": {
+    "cover.pdf": "e4439468f20173c1...",
+    "owner/01_FLR-PLAN-PDF.pdf": "9b6b5d217b673af5...",
+    "owner/02_BOQ-ARCH.xlsx": "bde8ad70799306de...",
+    "owner/03_BOQ-ELEC.xlsx": "642cc992fee6ca26...",
+    "owner/04_BOQ-SAN.xlsx": "43a2f2da9a6f196d..."
+  },
+  "has_manifest": true,
+  "has_cover_pdf": true,
+  "content_type": "application/zip",
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "audience": "owner"
+  }
+}

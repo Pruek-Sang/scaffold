@@ -1,0 +1,17 @@
+{
+  "test": "test_brief_creates_project_with_mapping",
+  "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+  "spec_id": "22358cc0-c977-4c5c-970d-ca791e495653",
+  "mapping_program_keys": [
+    "bathroom_count",
+    "bedroom_count",
+    "budget_million_thb",
+    "floor_count",
+    "occupant_count",
+    "parking_count"
+  ],
+  "bedroom_count": 3,
+  "floor_count": null,
+  "front_orientation": "north",
+  "spec_generated": true
+}

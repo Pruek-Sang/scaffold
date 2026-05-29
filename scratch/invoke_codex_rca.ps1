@@ -8,6 +8,7 @@
 # NLP/materialization, or Brief/Canvas/Documents runtime failures.
 # ================================================================================
 
+[CmdletBinding(DefaultParameterSetName = "Stdin")]
 param(
     [Parameter(ParameterSetName = "Packet", Mandatory = $true)]
     [string]$PacketPath,
@@ -29,7 +30,11 @@ param(
 
     [int]$TimeoutSeconds = 600,
 
-    [switch]$SkipGitRepoCheck
+    [switch]$SkipGitRepoCheck,
+
+    [string]$CodexCliPath,
+
+    [switch]$DryRun
 )
 
 $ErrorActionPreference = "Stop"
@@ -67,10 +72,82 @@ function Get-RcaVerdict {
     return $matches[0].Groups[1].Value
 }
 
-$codexPath = Get-Command codex -ErrorAction SilentlyContinue
-if (-not $codexPath) {
-    Write-Error "codex CLI not found on PATH. Install and login to Codex CLI before using this RCA gate."
+function ConvertTo-CliArgument {
+    param([string]$Arg)
+    if ([string]::IsNullOrEmpty($Arg)) {
+        return '""'
+    }
+    if ($Arg -match '[ \t"]') {
+        $escaped = $Arg -replace '([\\]*)"', '$1$1\"' -replace '([\\]*)\z', '$1$1'
+        return '"' + $escaped + '"'
+    }
+    return $Arg
+}
+
+function Resolve-CodexCli {
+    param([string]$ExplicitPath)
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) {
+        $candidates.Add($ExplicitPath)
+    }
+
+    $envPath = [Environment]::GetEnvironmentVariable('CODEX_CLI_PATH', 'Process')
+    if (-not [string]::IsNullOrWhiteSpace($envPath)) {
+        $candidates.Add($envPath)
+    }
+
+    $found = Get-Command codex -ErrorAction SilentlyContinue
+    if ($found) {
+        $source = $found.Source
+        if ($source.EndsWith('.ps1', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $cmdShim = [System.IO.Path]::ChangeExtension($source, '.cmd')
+            if (Test-Path -LiteralPath $cmdShim) {
+                $candidates.Add($cmdShim)
+            }
+        }
+        $candidates.Add($source)
+    }
+
+    $foundCmd = Get-Command codex.cmd -ErrorAction SilentlyContinue
+    if ($foundCmd) {
+        $candidates.Add($foundCmd.Source)
+    }
+
+    $foundExe = Get-Command codex.exe -ErrorAction SilentlyContinue
+    if ($foundExe -and $foundExe.CommandType -eq 'Application') {
+        $candidates.Add($foundExe.Source)
+    }
+
+    $desktopBin = Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin'
+    if (Test-Path -LiteralPath $desktopBin) {
+        Get-ChildItem -LiteralPath $desktopBin -Filter codex.exe -Recurse -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending |
+            ForEach-Object { $candidates.Add($_.FullName) }
+    }
+
+    foreach ($candidate in ($candidates | Select-Object -Unique)) {
+        if (Test-Path -LiteralPath $candidate) {
+            return $candidate
+        }
+    }
+
+    return $null
+}
+
+$codexExe = Resolve-CodexCli -ExplicitPath $CodexCliPath
+if (-not $codexExe) {
+    Write-Error "codex CLI not found. Install/login Codex CLI, or pass -CodexCliPath / set CODEX_CLI_PATH."
     exit 1
+}
+
+if ($DryRun) {
+    Write-Output "Codex RCA dry run"
+    Write-Output "codex_cli=$codexExe"
+    Write-Output "workdir=$WorkDir"
+    Write-Output "model=$Model"
+    exit 0
 }
 
 $body = Read-Body
@@ -138,13 +215,6 @@ $proc = $null
 try {
     [System.IO.File]::WriteAllText($tempFile, $fullPrompt, [System.Text.Encoding]::UTF8)
 
-    $codexExe = (Get-Command codex -ErrorAction Stop).Source
-    if ($codexExe.EndsWith(".ps1", [System.StringComparison]::OrdinalIgnoreCase)) {
-        $cmdShim = [System.IO.Path]::ChangeExtension($codexExe, ".cmd")
-        if (Test-Path -LiteralPath $cmdShim) {
-            $codexExe = $cmdShim
-        }
-    }
     $args = @("exec")
     if ($SkipGitRepoCheck) {
         $args += "--skip-git-repo-check"
@@ -154,16 +224,16 @@ try {
     $args += "-"
 
     Write-Host "[invoke_codex_rca] calling codex exec with model=$Model ..." -ForegroundColor Cyan
+    Write-Host "[invoke_codex_rca] codex cli: $codexExe" -ForegroundColor DarkGray
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     if ($codexExe.EndsWith(".ps1", [System.StringComparison]::OrdinalIgnoreCase)) {
         $psi.FileName = "powershell.exe"
-        $quotedCodex = '"' + $codexExe.Replace('"', '\"') + '"'
-        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File $quotedCodex " + ($args -join " ")
+        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File $(ConvertTo-CliArgument $codexExe) " + (($args | ForEach-Object { ConvertTo-CliArgument $_ }) -join " ")
     }
     else {
         $psi.FileName = $codexExe
-        $psi.Arguments = $args -join " "
+        $psi.Arguments = ($args | ForEach-Object { ConvertTo-CliArgument $_ }) -join " "
     }
     $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true

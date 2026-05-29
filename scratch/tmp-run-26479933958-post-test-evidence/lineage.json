@@ -1,0 +1,170 @@
+{
+  "records": [
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "spec_id": "c17ee953-6e4c-4b74-8702-64c68e74790e",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "action": "shared_pipeline_setup",
+      "timestamp": "2026-05-26T23:19:39.733198+00:00"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "spec_id": "c17ee953-6e4c-4b74-8702-64c68e74790e",
+      "action": "brief_mapping",
+      "timestamp": "2026-05-26T23:19:39.734178+00:00"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "745af35b-d22c-4d22-8a7d-49b371c178e2",
+      "action": "pdf_export",
+      "doc_code": "OWNER-SUMMARY"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "076e1998-d0f1-4c8a-94ec-ed61e44ac340",
+      "action": "pdf_export",
+      "doc_code": "STR-CALC"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "9bf89f6a-e6bc-4fb7-bc28-98afdc61f134",
+      "action": "pdf_export",
+      "doc_code": "PUMP-CALC"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "5e27c3f5-b78e-4701-95f6-0679210ae2e2",
+      "action": "pdf_export",
+      "doc_code": "SLD"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "db74a679-6cd2-42e6-9e38-72d571bd6f96",
+      "action": "pdf_export",
+      "doc_code": "FLR-PLAN-PDF"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "1a302590-be53-4d66-bf14-6099b1aaad89",
+      "action": "pdf_export",
+      "doc_code": "PIPE-LAYOUT"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "ed889066-e2b0-4f80-a2ff-3486cc1ca495",
+      "action": "xlsx_export",
+      "doc_code": "BOQ-ARCH"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "0e294ae1-6c61-4beb-8937-b988f75d2e0b",
+      "action": "xlsx_export",
+      "doc_code": "BOQ-ELEC"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "fd3f925f-20a3-460c-ad80-b422c81cae3b",
+      "action": "xlsx_export",
+      "doc_code": "BOQ-SAN"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "e45ce2e7-5473-406e-bc12-934c5e2dd442",
+      "action": "xlsx_export",
+      "doc_code": "BOQ-CONC"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "16373c2d-85c1-4098-b50f-167721348ed3",
+      "action": "xlsx_export",
+      "doc_code": "BOQ-DW"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "d4f730db-c61d-46f7-b1d7-1ab34c93c4b3",
+      "action": "xlsx_export",
+      "doc_code": "LOAD-SCHEDULE"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "5aa18a96-2e8a-4f5c-81bf-5366e24999d5",
+      "action": "xlsx_export",
+      "doc_code": "FIXTURE-SCHEDULE"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "1aad96d0-55fb-42fd-a953-0a2a88fb5a70",
+      "action": "xlsx_export",
+      "doc_code": "REBAR-SCHEDULE"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "86f51da4-722f-4333-b35f-d5201f4b5e90",
+      "action": "dxf_export",
+      "doc_code": "FLR-PLAN-DXF"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "e6c923be-a016-4586-b730-461c7ec3406a",
+      "action": "autolisp_export",
+      "doc_code": "AUTOLISP"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "f3495597-f7b5-46b4-9564-9952f4869eee",
+      "action": "advanced_export",
+      "doc_code": "A6"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "8f03e17e-dccd-4e37-9591-cba1523acd94",
+      "action": "advanced_export",
+      "doc_code": "A7"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "cc5855ec-6768-458f-9765-32dc844feda1",
+      "action": "advanced_export",
+      "doc_code": "C4"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "264e411b-b3df-4693-b779-924fcc1392a5",
+      "action": "advanced_export",
+      "doc_code": "X3"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+      "export_id": "5db83a95-8875-41a5-8849-5688a842a9be",
+      "action": "advanced_export",
+      "doc_code": "X2"
+    },
+    {
+      "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+      "audience": "owner",
+      "action": "zip_package"
+    }
+  ],
+  "total": 24
+}

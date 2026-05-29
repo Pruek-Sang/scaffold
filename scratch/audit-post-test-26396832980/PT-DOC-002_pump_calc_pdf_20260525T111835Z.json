@@ -1,0 +1,13 @@
+{
+  "test": "test_pump_calc_pdf_opens_and_has_content",
+  "document_code": "PUMP-CALC",
+  "byte_size": 7063,
+  "sha256": "b548759c5d51a6d7a601f4892c621c76adc2e14291c2a556ddd0bbe86b5b64f7",
+  "pdf_page_count": 4,
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "5ec038ce-2e9c-4328-9050-50bab39c84c7"
+  }
+}

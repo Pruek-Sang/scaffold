@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "task_id": "phase24-batch-e-source-role-fixes",
+  "source_agent": "cipher",
+  "stage": "local-verification",
+  "timestamp_utc": "2026-05-29T00:00:00Z",
+  "status": "NEEDS_EVIDENCE",
+  "files": [
+    {"path": "src/ai/nlp/conversation_state.py", "change": "preserve roof/structure mapping sections"},
+    {"path": "src/database/seeds/seed_e2e_test_accounts.py", "change": "seed role-specific E2E accounts through CD-invoked script"},
+    {"path": "src/backend/tests/unit/test_conversation_state.py", "change": "add roof/structure merge and round-trip tests"},
+    {"path": "src/backend/tests/db/test_seed_e2e_test_accounts.py", "change": "add E2E account role structure tests"},
+    {"path": "src/docs/PHASE_24_DEFECT_LOG.md", "change": "document DEF-011 and DEF-012"},
+    {"path": "scratch/phase24_batch_e_review_packet.md", "change": "review packet and verification log"}
+  ],
+  "evidence": [
+    {"type": "pytest", "content": "64 passed in 5.90s for targeted Batch E suite"},
+    {"type": "compileall", "content": "changed production Python files compile successfully"},
+    {"type": "gpt-review", "content": "chatgpt-reviewer VERDICT PASS; INFO only for pending live evidence"}
+  ],
+  "blockers": [
+    "Codex RCA wrapper blocked by usage limit; no external RCA verdict produced",
+    "GLM primary review blocked by ProviderModelNotFoundError / HTTP 429 rate limit",
+    "Final A6/A7 and engineer.zip/contractor.zip acceptance requires new CD/post-deploy live evidence"
+  ],
+  "warnings": [
+    "bridge/latest-handoff.json is stale Batch A content and lacks timestamp_utc, so it was not used for successful sync",
+    "working tree contains many unrelated dirty/untracked files outside this task scope"
+  ]
+}

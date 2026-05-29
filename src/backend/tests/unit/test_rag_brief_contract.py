@@ -30,6 +30,37 @@ def test_mode_detection_respects_structured_input() -> None:
     assert detect_input_mode("text", explicit_tier="detailed") == "detailed"
 
 
+def test_canonical_english_brief_maps_floor_roof_structure_and_site_proof() -> None:
+    result = map_brief_text(
+        "two-story detached house, 3 bedrooms, 2 bathrooms, facing north, "
+        "50 square wah lot, 2.5 million THB budget, solar-ready roof, "
+        "4 occupants, 1 parking space"
+    )
+
+    program = result.mapping["program"]
+    site = result.mapping["site"]
+    roof = result.mapping["roof"]
+    structure = result.mapping["structure"]
+
+    assert program["floor_count"] == 2
+    assert program["bedroom_count"] == 3
+    assert program["bathroom_count"] == 2
+    assert program["occupant_count"] == 4
+    assert program["parking_count"] == 1
+    assert site["front_orientation"] == "north"
+    assert site["lot_area"] == 50
+    assert site["area_sqwah"] == 50
+    assert site["lot_width"] > 0
+    assert site["lot_depth"] > 0
+    assert site["site_boundary_vertices"]
+    assert roof["roof_type"] == "gable_roof"
+    assert roof["roof_slope"] == 25.0
+    assert roof["roof_material"] == "metal_sheet_solar_ready"
+    assert structure["wall_layers"]
+    assert structure["wall_thickness"] == 200.0
+    assert structure["floor_thickness"] == 150.0
+
+
 def test_rag_corpus_excludes_eval_and_handoff_artifacts() -> None:
     documents, chunks = build_knowledge_chunks()
 

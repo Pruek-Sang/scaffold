@@ -1,0 +1,6 @@
+{
+  "test": "test_cross_account_isolation",
+  "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+  "status_code": 404,
+  "expected": "404/403"
+}

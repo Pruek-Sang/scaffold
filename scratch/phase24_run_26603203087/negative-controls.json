@@ -1,0 +1,33 @@
+{
+  "controls": [
+    {
+      "test": "cross_user_zip_download",
+      "status_code": 404,
+      "expected": "401/403/404",
+      "passed": true,
+      "timestamp": "2026-05-28T21:52:44.544022+00:00"
+    },
+    {
+      "test": "invalid_token",
+      "status_code": 401,
+      "expected": "401/403",
+      "passed": true,
+      "timestamp": "2026-05-28T21:52:44.595335+00:00"
+    },
+    {
+      "test": "nonexistent_project",
+      "status_code": 404,
+      "expected": "404/403",
+      "passed": true,
+      "timestamp": "2026-05-28T21:52:44.666090+00:00"
+    },
+    {
+      "test": "cross_account_project_access",
+      "status_code": 404,
+      "expected": "404/403",
+      "passed": true,
+      "timestamp": "2026-05-28T21:52:45.005501+00:00"
+    }
+  ],
+  "total": 4
+}

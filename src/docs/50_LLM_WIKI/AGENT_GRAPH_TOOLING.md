@@ -32,13 +32,15 @@ Regenerate:
 py -3 scratch/context_graph/generate_scaffold_docs_graph.py
 ```
 
-The graph is deterministic and does not call any model or external API. It currently covers:
+The graph is deterministic and does not call any model or external API. It scans `src/docs/` recursively for:
 
-- `src/docs/BIM native Series/`
-- `src/docs/testing/`
-- `src/docs/reference/`
-- `src/docs/governance/`
-- `src/docs/50_LLM_WIKI/`
+- `.md`
+- `.txt`
+- `.pdf`
+
+Markdown and text files are indexed by headings, filenames, references, and keyword topics. PDF files are indexed as metadata nodes by filename/path/size only, so large price-list PDFs do not slow down the bootstrap by text extraction.
+
+Generated files under `src/docs/50_LLM_WIKI/generated/` are skipped to avoid self-referential graph noise.
 
 ## CodeGraph
 

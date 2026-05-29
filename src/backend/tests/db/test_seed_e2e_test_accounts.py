@@ -147,6 +147,66 @@ class TestNormalizeDatabaseUrlForAsyncpg:
 
 
 # ===========================================================================
+# E2E_ACCOUNTS structural tests
+# ===========================================================================
+
+
+class TestE2EAccounts:
+    """Verify seed accounts include engineer and contractor with correct roles."""
+
+    def _get_accounts(self) -> list[dict[str, str]]:
+        from src.database.seeds.seed_e2e_test_accounts import E2E_ACCOUNTS
+        return E2E_ACCOUNTS
+
+    def _get_account_by_key(self, key: str) -> dict[str, str] | None:
+        for acct in self._get_accounts():
+            if acct["key"] == key:
+                return acct
+        return None
+
+    def test_has_four_accounts(self) -> None:
+        accounts = self._get_accounts()
+        assert len(accounts) == 4, (
+            f"Expected 4 E2E accounts, got {len(accounts)}"
+        )
+
+    def test_has_live_account(self) -> None:
+        acct = self._get_account_by_key("e2e-live")
+        assert acct is not None
+        assert acct["email"] == "e2e-live@scaffold-ci.example.com"
+        assert acct["role_name"] == "Project Owner"
+
+    def test_has_isolation_account(self) -> None:
+        acct = self._get_account_by_key("e2e-isolation")
+        assert acct is not None
+        assert acct["email"] == "e2e-isolation@scaffold-ci.example.com"
+        assert acct["role_name"] == "Project Owner"
+
+    def test_has_engineer_account(self) -> None:
+        acct = self._get_account_by_key("e2e-engineer")
+        assert acct is not None, "Missing e2e-engineer account"
+        assert acct["email"] == "e2e-engineer@scaffold-ci.example.com"
+        assert acct["password"] == "E2eEngineer!2026"
+        assert acct["role_name"] == "Design Engineer"
+
+    def test_has_contractor_account(self) -> None:
+        acct = self._get_account_by_key("e2e-contractor")
+        assert acct is not None, "Missing e2e-contractor account"
+        assert acct["email"] == "e2e-contractor@scaffold-ci.example.com"
+        assert acct["password"] == "E2eContractor!2026"
+        assert acct["role_name"] == "Contractor"
+
+    def test_each_account_has_role_name_key(self) -> None:
+        for acct in self._get_accounts():
+            assert "role_name" in acct, (
+                f"Account {acct['key']} missing 'role_name' field"
+            )
+            assert isinstance(acct["role_name"], str) and acct["role_name"], (
+                f"Account {acct['key']} has empty role_name"
+            )
+
+
+# ===========================================================================
 # argon2 configuration tests
 # ===========================================================================
 

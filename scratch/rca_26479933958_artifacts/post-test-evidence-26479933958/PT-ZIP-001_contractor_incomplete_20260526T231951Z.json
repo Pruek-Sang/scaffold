@@ -1,0 +1,6 @@
+{
+  "test": "test_contractor_zip_opens_and_has_content",
+  "audience": "contractor",
+  "status_code": 409,
+  "response": "{\"detail\":{\"code\":\"contractor_pack_locked\",\"message\":\"Contractor package is locked until all disciplines are signed off\",\"missing_codes\":[]}}"
+}

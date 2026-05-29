@@ -1,0 +1,5 @@
+{
+  "test": "test_nonexistent_project_returns_404",
+  "status_code": 404,
+  "project_id": "00000000-0000-0000-0000-000000000000"
+}

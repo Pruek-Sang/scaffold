@@ -1,0 +1,11 @@
+{
+  "test": "test_rag_has_sources",
+  "source_count": 18,
+  "rag_status_keys": [
+    "chunk_count",
+    "embedded_chunk_count",
+    "embedding_models",
+    "source_count",
+    "vector_ready"
+  ]
+}

@@ -1,0 +1,180 @@
+{
+  "rows": [
+    {
+      "doc_code": "OWNER-SUMMARY",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A4), no mojibake",
+      "timestamp": "2026-05-28T21:52:35.339680+00:00"
+    },
+    {
+      "doc_code": "STR-CALC",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A4), no mojibake",
+      "timestamp": "2026-05-28T21:52:35.848074+00:00"
+    },
+    {
+      "doc_code": "PUMP-CALC",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A3), no mojibake",
+      "timestamp": "2026-05-28T21:52:36.278045+00:00"
+    },
+    {
+      "doc_code": "SLD",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A3), no mojibake",
+      "timestamp": "2026-05-28T21:52:36.660041+00:00"
+    },
+    {
+      "doc_code": "FLR-PLAN-PDF",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A3), no mojibake",
+      "timestamp": "2026-05-28T21:52:37.069654+00:00"
+    },
+    {
+      "doc_code": "PIPE-LAYOUT",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A3), no mojibake",
+      "timestamp": "2026-05-28T21:52:37.424673+00:00"
+    },
+    {
+      "doc_code": "BOQ-ARCH",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-28T21:52:37.819676+00:00"
+    },
+    {
+      "doc_code": "BOQ-ELEC",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-28T21:52:38.199149+00:00"
+    },
+    {
+      "doc_code": "BOQ-SAN",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-28T21:52:38.540552+00:00"
+    },
+    {
+      "doc_code": "BOQ-CONC",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-28T21:52:38.890220+00:00"
+    },
+    {
+      "doc_code": "BOQ-DW",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-28T21:52:39.226380+00:00"
+    },
+    {
+      "doc_code": "LOAD-SCHEDULE",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-28T21:52:39.574096+00:00"
+    },
+    {
+      "doc_code": "FIXTURE-SCHEDULE",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-28T21:52:39.905425+00:00"
+    },
+    {
+      "doc_code": "REBAR-SCHEDULE",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-28T21:52:40.238347+00:00"
+    },
+    {
+      "doc_code": "FLR-PLAN-DXF",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_dxf_format passed, ezdxf parsed, layer and unit contracts verified, no mojibake",
+      "timestamp": "2026-05-28T21:52:41.092280+00:00"
+    },
+    {
+      "doc_code": "AUTOLISP",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "AutoLISP opened, parentheses and functions present, no mojibake",
+      "timestamp": "2026-05-28T21:52:41.373187+00:00"
+    },
+    {
+      "doc_code": "A6",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "Export generated but no source data found for A6. Mapping keys checked: ['floor_thickness', 'wall_layers', 'wall_thickness']. All values were None/empty. Owner: backend-team. Unblock: populate source data in mapping for A6.",
+      "timestamp": "2026-05-28T21:52:41.736361+00:00"
+    },
+    {
+      "doc_code": "A7",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "Export generated but no source data found for A7. Mapping keys checked: ['roof_material', 'roof_slope', 'roof_type']. All values were None/empty. Owner: backend-team. Unblock: populate source data in mapping for A7.",
+      "timestamp": "2026-05-28T21:52:42.065843+00:00"
+    },
+    {
+      "doc_code": "C4",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "Export generated + source data present. Keys: ['footing_depth', 'footing_type', 'grid_data', 'soil_type']",
+      "timestamp": "2026-05-28T21:52:42.412658+00:00"
+    },
+    {
+      "doc_code": "X3",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "Export generated + source data present. Keys: ['lot_area_sqwah', 'lot_depth', 'lot_width', 'setback_front', 'setback_side']",
+      "timestamp": "2026-05-28T21:52:42.742931+00:00"
+    },
+    {
+      "doc_code": "X2",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "Export generated + source data present. Keys: ['validation_status']",
+      "timestamp": "2026-05-28T21:52:43.138221+00:00"
+    },
+    {
+      "doc_code": "owner.zip",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "ZIP valid, manifest.json parsed and verified audience docs. File count: 8.",
+      "timestamp": "2026-05-28T21:52:44.084908+00:00"
+    },
+    {
+      "doc_code": "engineer.zip",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "Engineer seed account login failed. Owner: backend-team. Unblock: seed engineer account in CD pipeline.",
+      "timestamp": "2026-05-28T21:52:44.175762+00:00"
+    },
+    {
+      "doc_code": "contractor.zip",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "Contractor seed account login failed. Owner: backend-team. Unblock: seed contractor account in CD pipeline.",
+      "timestamp": "2026-05-28T21:52:44.255508+00:00"
+    },
+    {
+      "doc_code": "FLR-PLAN-DXF-CAD-QC",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "CAD quality oracle PASS. Checks: 18. Floors: 2. dim_source_maps: 2. All HARDENING §9 row 14 requirements verified against live artifact.",
+      "timestamp": "2026-05-28T21:52:46.183723+00:00"
+    }
+  ],
+  "total": 25
+}

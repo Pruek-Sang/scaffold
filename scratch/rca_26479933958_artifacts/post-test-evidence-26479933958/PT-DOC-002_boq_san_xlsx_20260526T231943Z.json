@@ -1,0 +1,16 @@
+{
+  "test": "test_boq_san_xlsx_opens_and_has_content",
+  "document_code": "BOQ-SAN",
+  "byte_size": 7136,
+  "sha256": "b233bb49322914631dc3ff7550c233c78b0d10b0912e8ad84925107db55286c0",
+  "sheet_names": [
+    "BOQ-SAN",
+    "metadata"
+  ],
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+    "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+    "export_id": "fd3f925f-20a3-460c-ad80-b422c81cae3b"
+  }
+}

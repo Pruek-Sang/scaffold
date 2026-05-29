@@ -1,0 +1,15 @@
+{
+  "test": "_try_export_with_source_data_X2",
+  "document_code": "X2",
+  "byte_size": 26202,
+  "sha256": "ebecf64f7eb98d4328eb50dcacc8bdf2475343d1e2e3a0ada14770af8a4c440f",
+  "source_data": {
+    "validation_status": "completed"
+  },
+  "has_required_source_data": true,
+  "lineage": {
+    "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+    "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+    "export_id": "5db83a95-8875-41a5-8849-5688a842a9be"
+  }
+}

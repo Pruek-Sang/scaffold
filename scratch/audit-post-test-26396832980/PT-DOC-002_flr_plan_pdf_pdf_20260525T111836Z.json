@@ -1,0 +1,13 @@
+{
+  "test": "test_flr_plan_pdf_pdf_opens_and_has_content",
+  "document_code": "FLR-PLAN-PDF",
+  "byte_size": 3534,
+  "sha256": "49050e11cd4c4513dba6a14091fb8efc67bbd329e88618e251d29e22bdcb8c1e",
+  "pdf_page_count": 1,
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "99404cf3-ae9b-43eb-a5c1-688fcb8d7e52"
+  }
+}

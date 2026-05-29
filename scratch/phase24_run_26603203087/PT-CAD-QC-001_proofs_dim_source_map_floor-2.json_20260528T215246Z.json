@@ -1,0 +1,147 @@
+{
+  "test": "test_flr_plan_dxf_cad_quality_gate",
+  "file": "proofs/dim_source_map_floor-2.json",
+  "data": {
+    "schema": "scaffold.dim_source_map/1",
+    "floor_number": 2,
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "dim_count": 10,
+    "entries": [
+      {
+        "dim_id": "room-7-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[7].width_m",
+        "entity_type": "room",
+        "entity_name": "Bedroom 1",
+        "axis": "width",
+        "value_m": 4.0,
+        "expected_mm": 4000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-7-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[7].length_m",
+        "entity_type": "room",
+        "entity_name": "Bedroom 1",
+        "axis": "length",
+        "value_m": 4.0,
+        "expected_mm": 4000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-8-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[8].width_m",
+        "entity_type": "room",
+        "entity_name": "Bedroom 2",
+        "axis": "width",
+        "value_m": 4.0,
+        "expected_mm": 4000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-8-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[8].length_m",
+        "entity_type": "room",
+        "entity_name": "Bedroom 2",
+        "axis": "length",
+        "value_m": 4.0,
+        "expected_mm": 4000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-9-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[9].width_m",
+        "entity_type": "room",
+        "entity_name": "Bedroom 3",
+        "axis": "width",
+        "value_m": 4.0,
+        "expected_mm": 4000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-9-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[9].length_m",
+        "entity_type": "room",
+        "entity_name": "Bedroom 3",
+        "axis": "length",
+        "value_m": 4.0,
+        "expected_mm": 4000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-10-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[10].width_m",
+        "entity_type": "room",
+        "entity_name": "Bathroom 2",
+        "axis": "width",
+        "value_m": 2.0,
+        "expected_mm": 2000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-10-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[10].length_m",
+        "entity_type": "room",
+        "entity_name": "Bathroom 2",
+        "axis": "length",
+        "value_m": 2.5,
+        "expected_mm": 2500.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-11-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[11].width_m",
+        "entity_type": "room",
+        "entity_name": "Hallway",
+        "axis": "width",
+        "value_m": 1.5,
+        "expected_mm": 1500.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-11-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[2].rooms[11].length_m",
+        "entity_type": "room",
+        "entity_name": "Hallway",
+        "axis": "length",
+        "value_m": 4.0,
+        "expected_mm": 4000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      }
+    ]
+  },
+  "lineage": {
+    "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "export_id": "e1c1d2a8-0fe9-42b3-af76-78a9a002a98e"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "test": "test_fixture_schedule_xlsx_opens_and_has_content",
+  "document_code": "FIXTURE-SCHEDULE",
+  "byte_size": 6383,
+  "sha256": "0f8f68cacfdd7f24efb65ed7f9d2cb3b4de021f97d08d1b988b769a23aafc6f2",
+  "sheet_names": [
+    "FIXTURE-SCHEDULE",
+    "metadata"
+  ],
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+    "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+    "export_id": "5aa18a96-2e8a-4f5c-81bf-5366e24999d5"
+  }
+}

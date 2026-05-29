@@ -1,0 +1,369 @@
+﻿post-deploy-live-visual	Install Playwright browsers	๏ปฟ2026-05-26T20:13:20.0790264Z ##[group]Run cd src/frontend && npx playwright install --with-deps chromium
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0791078Z ^[[36;1mcd src/frontend && npx playwright install --with-deps chromium^[[0m
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0810850Z shell: /usr/bin/bash -e {0}
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0811197Z env:
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0811453Z   CI_DB_USER: postgres
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0811738Z   CI_DB_PASSWORD: postgres
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0812049Z   CI_DB_NAME: scaffold_ci
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0812336Z   CI_DB_HOST: localhost
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0812621Z   CI_DB_PORT: 5432
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0812931Z   REGISTRY_HOST: asia-southeast1-docker.pkg.dev
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0813646Z   GATEWAY_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0814690Z   RAG_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-rag
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0815657Z   FRONTEND_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-web-portal
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.0816627Z ##[endgroup]
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.8517812Z Installing dependencies...
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.8652440Z Switching to root user to install dependencies...
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.8817293Z sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.8842926Z sudo: a password is required
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.8893387Z Failed to install browsers
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.8902383Z Error: Installation process exited with code: 1
+post-deploy-live-visual	Install Playwright browsers	2026-05-26T20:13:20.9073384Z ##[error]Process completed with exit code 1.
+post-deploy-live-visual	Run JUnit no-skip guard	๏ปฟ2026-05-26T20:13:20.9145269Z ##[group]Run node scratch/governance/assert_playwright_junit_no_skips.js src/frontend/test-results/visual-junit.xml
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9146476Z ^[[36;1mnode scratch/governance/assert_playwright_junit_no_skips.js src/frontend/test-results/visual-junit.xml^[[0m
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9166626Z shell: /usr/bin/bash -e {0}
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9166993Z env:
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9167234Z   CI_DB_USER: postgres
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9167533Z   CI_DB_PASSWORD: postgres
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9167840Z   CI_DB_NAME: scaffold_ci
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9168122Z   CI_DB_HOST: localhost
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9168401Z   CI_DB_PORT: 5432
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9168706Z   REGISTRY_HOST: asia-southeast1-docker.pkg.dev
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9169415Z   GATEWAY_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9170334Z   RAG_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-rag
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9171286Z   FRONTEND_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-web-portal
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9172078Z ##[endgroup]
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9630192Z ##[error]JUnit XML file not found: src/frontend/test-results/visual-junit.xml
+post-deploy-live-visual	Run JUnit no-skip guard	2026-05-26T20:13:20.9652433Z ##[error]Process completed with exit code 1.
+post-deploy-live-e2e	Live E2E test against deployed frontend	๏ปฟ2026-05-26T20:13:57.1803537Z ##[group]Run npx playwright test e2e/live-integration.spec.ts --project=chromium --workers=1
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1805016Z ^[[36;1mnpx playwright test e2e/live-integration.spec.ts --project=chromium --workers=1^[[0m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1806131Z shell: sh -e {0}
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1806502Z env:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1806859Z   CI_DB_USER: postgres
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1807722Z   CI_DB_PASSWORD: postgres
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1808240Z   CI_DB_NAME: scaffold_ci
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1808687Z   CI_DB_HOST: localhost
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1809110Z   CI_DB_PORT: 5432
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1809602Z   REGISTRY_HOST: asia-southeast1-docker.pkg.dev
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1810911Z   GATEWAY_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1812415Z   RAG_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-rag
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1814359Z   FRONTEND_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-web-portal
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1815974Z   PLAYWRIGHT_BASE_URL: https://scaffold-web-portal-rc5mtgajza-as.a.run.app
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1817062Z   LIVE_API_URL: https://scaffold-gateway-rc5mtgajza-as.a.run.app
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1817923Z   SCAFFOLD_LIVE_E2E: 1
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:57.1818428Z ##[endgroup]
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:59.2932771Z [global-setup] Backend warm after 1 attempt(s): https://scaffold-gateway-rc5mtgajza-as.a.run.app/health
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:59.7385280Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:13:59.7386355Z Running 2 tests using 1 worker
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:04.5205042Z [brief-citations] 5 citations returned and UI verified MANDATORY
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4755290Z [canvas-diagnostics] Console errors after canvas navigation:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4756283Z [error] Failed to load resource: the server responded with a status of 401 ()
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4757036Z [canvas-diagnostics] API calls before canvas-data wait:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4757594Z POST /api/v1/auth/refresh
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4757941Z POST /api/v1/auth/login
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4758572Z GET /api/v1/me
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4792390Z GET /api/v1/projects
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4798305Z GET /api/v1/ai/quota
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4814742Z POST /api/v1/auth/refresh
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4819471Z GET /api/v1/me
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4827869Z POST /api/v1/brief/projects/b3a94280-4feb-4579-bd6e-e44fe09bd389/turns
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4833374Z POST /api/v1/auth/refresh
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4833888Z GET /api/v1/me
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:13.4834525Z GET /api/v1/projects/b3a94280-4feb-4579-bd6e-e44fe09bd389/canvas-data
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:14.4223564Z [documents-diagnostics] UI-facing LOAD-SCHEDULE exportId=0b8ca838-aebb-4e10-94e4-079b38f166f9 test exportId=530ceb3f-9a3f-47d5-ade1-70085e828671 match=false
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:14.5227236Z [documents-diagnostics] Preview buttons=1 Generate buttons=0
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:14.6368890Z [documents-diagnostics] Download response matched: https://scaffold-gateway-rc5mtgajza-as.a.run.app/api/v1/exports/0b8ca838-aebb-4e10-94e4-079b38f166f9/download status=200
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:21.1325916Z ร—[brief-citations] 5 citations returned and UI verified MANDATORY
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5486096Z [canvas-diagnostics] Console errors after canvas navigation:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5487256Z [error] Failed to load resource: the server responded with a status of 401 ()
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5488170Z [canvas-diagnostics] API calls before canvas-data wait:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5489022Z POST /api/v1/auth/refresh
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5491751Z POST /api/v1/auth/login
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5492194Z GET /api/v1/me
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5492613Z GET /api/v1/projects
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5493036Z GET /api/v1/ai/quota
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5493478Z POST /api/v1/auth/refresh
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5493961Z GET /api/v1/me
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5494629Z POST /api/v1/brief/projects/05a71415-319d-448f-9b0a-7cf111b2cdaa/turns
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5512043Z POST /api/v1/auth/refresh
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5515897Z GET /api/v1/me
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:29.5517008Z GET /api/v1/projects/05a71415-319d-448f-9b0a-7cf111b2cdaa/canvas-data
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:30.5481862Z [documents-diagnostics] UI-facing LOAD-SCHEDULE exportId=322df636-c95c-474c-9872-d3357f8f5c45 test exportId=9864f3ad-ca84-48ac-b1e9-fffcd2dad5ee match=false
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:30.6700364Z [documents-diagnostics] Preview buttons=1 Generate buttons=0
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:30.7776005Z [documents-diagnostics] Download response matched: https://scaffold-gateway-rc5mtgajza-as.a.run.app/api/v1/exports/322df636-c95c-474c-9872-d3357f8f5c45/download status=200
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:36.9964496Z ร—[brief-citations] 5 citations returned and UI verified MANDATORY
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3835605Z [canvas-diagnostics] Console errors after canvas navigation:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3836531Z [error] Failed to load resource: the server responded with a status of 401 ()
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3842248Z [canvas-diagnostics] API calls before canvas-data wait:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3851711Z POST /api/v1/auth/refresh
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3852188Z POST /api/v1/auth/login
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3852514Z GET /api/v1/me
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3852802Z GET /api/v1/projects
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3853194Z GET /api/v1/ai/quota
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3853507Z POST /api/v1/auth/refresh
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3853900Z GET /api/v1/me
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3854456Z POST /api/v1/brief/projects/5072b79a-ec4a-483a-805c-6b54eb92f338/turns
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3854994Z POST /api/v1/auth/refresh
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3855317Z GET /api/v1/me
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:45.3855872Z GET /api/v1/projects/5072b79a-ec4a-483a-805c-6b54eb92f338/canvas-data
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:46.3722280Z [documents-diagnostics] UI-facing LOAD-SCHEDULE exportId=0a3aed57-dfd2-4412-a74d-e8af357145a6 test exportId=657fad91-563d-4884-86b8-c6d53392f466 match=false
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:46.4831740Z [documents-diagnostics] Preview buttons=1 Generate buttons=0
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:46.5895015Z [documents-diagnostics] Download response matched: https://scaffold-gateway-rc5mtgajza-as.a.run.app/api/v1/exports/0a3aed57-dfd2-4412-a74d-e8af357145a6/download status=200
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5189250Z Fยท
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5190356Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5227428Z   1) [chromium] โ€บ e2e/live-integration.spec.ts:546:3 โ€บ SCAFFOLD live integration (deployed) โ€บ frontend drives brief, canvas, and documents against deployed APIs 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5232745Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5234094Z     Error: Live E2E must have zero critical console errors. Got 1:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5241647Z     [error] Failed to load resource: the server responded with a status of 401 ()
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5248047Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5249231Z     ^[[2mexpect(^[[22m^[[31mreceived^[[39m^[[2m).^[[22mtoHaveLength^[[2m(^[[22m^[[32mexpected^[[39m^[[2m)^[[22m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5250245Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5250696Z     Expected length: ^[[32m0^[[39m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5256219Z     Received length: ^[[31m1^[[39m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5257814Z     Received array:  ^[[31m["[error] Failed to load resource: the server responded with a status of 401 ()"]^[[39m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5262829Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5263922Z       975 |       criticalErrors,
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5265018Z       976 |       `Live E2E must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5274315Z     > 977 |     ).toHaveLength(0);
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5274936Z           |       ^
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5275708Z       978 |   });
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5276163Z       979 |
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5276855Z       980 |   // 7d. User A/B Isolation Test
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5277659Z         at /__w/scaffold/scaffold/src/frontend/e2e/live-integration.spec.ts:977:7
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5278196Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5278942Z     attachment #11: screenshot (image/png) โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5289411Z     test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium/test-failed-1.png
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5291559Z     โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5292145Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5292985Z     attachment #12: video (video/webm) โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5294854Z     test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium/video.webm
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5296255Z     โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5296830Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5297753Z     Error Context: test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium/error-context.md
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5298846Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5299700Z     attachment #14: trace (application/zip) โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5300994Z     test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium/trace.zip
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5301981Z     Usage:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5302238Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5303197Z         npx playwright show-trace test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium/trace.zip
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5304228Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5305449Z     โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5306551Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5307633Z     Retry #1 โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5308212Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5308795Z     Error: Live E2E must have zero critical console errors. Got 1:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5310260Z     [error] Failed to load resource: the server responded with a status of 401 ()
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5311110Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5311948Z     ^[[2mexpect(^[[22m^[[31mreceived^[[39m^[[2m).^[[22mtoHaveLength^[[2m(^[[22m^[[32mexpected^[[39m^[[2m)^[[22m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5312654Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5313114Z     Expected length: ^[[32m0^[[39m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5313676Z     Received length: ^[[31m1^[[39m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5314845Z     Received array:  ^[[31m["[error] Failed to load resource: the server responded with a status of 401 ()"]^[[39m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5315656Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5316317Z       975 |       criticalErrors,
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5317601Z       976 |       `Live E2E must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5318664Z     > 977 |     ).toHaveLength(0);
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5319174Z           |       ^
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5319836Z       978 |   });
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5320265Z       979 |
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5321195Z       980 |   // 7d. User A/B Isolation Test
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5324728Z         at /__w/scaffold/scaffold/src/frontend/e2e/live-integration.spec.ts:977:7
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5325578Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5326376Z     attachment #11: screenshot (image/png) โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5327789Z     test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry1/test-failed-1.png
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5329713Z     โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5331689Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5332929Z     attachment #12: video (video/webm) โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5335451Z     test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry1/video.webm
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5337948Z     โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5338900Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5339928Z     Error Context: test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry1/error-context.md
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5340963Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5341821Z     attachment #14: trace (application/zip) โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5345821Z     test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry1/trace.zip
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5346806Z     Usage:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5347236Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5348145Z         npx playwright show-trace test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry1/trace.zip
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5349246Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5350653Z     โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5351206Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5352003Z     Retry #2 โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5352603Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5353288Z     Error: Live E2E must have zero critical console errors. Got 1:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5354142Z     [error] Failed to load resource: the server responded with a status of 401 ()
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5354865Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5355563Z     ^[[2mexpect(^[[22m^[[31mreceived^[[39m^[[2m).^[[22mtoHaveLength^[[2m(^[[22m^[[32mexpected^[[39m^[[2m)^[[22m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5356344Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5357344Z     Expected length: ^[[32m0^[[39m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5358047Z     Received length: ^[[31m1^[[39m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5359046Z     Received array:  ^[[31m["[error] Failed to load resource: the server responded with a status of 401 ()"]^[[39m
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5359915Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5361886Z       975 |       criticalErrors,
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5362756Z       976 |       `Live E2E must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5363728Z     > 977 |     ).toHaveLength(0);
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5364147Z           |       ^
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5364448Z       978 |   });
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5375120Z       979 |
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5375575Z       980 |   // 7d. User A/B Isolation Test
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5376188Z         at /__w/scaffold/scaffold/src/frontend/e2e/live-integration.spec.ts:977:7
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5376625Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5377270Z     attachment #11: screenshot (image/png) โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5378384Z     test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry2/test-failed-1.png
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5379883Z     โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5380277Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5381212Z     attachment #12: video (video/webm) โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5382290Z     test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry2/video.webm
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5383781Z     โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5384178Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5384912Z     Error Context: test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry2/error-context.md
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5385684Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5386243Z     attachment #14: trace (application/zip) โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5387330Z     test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry2/trace.zip
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5388123Z     Usage:
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5388294Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5389060Z         npx playwright show-trace test-results/live-integration-SCAFFOLD--f6b19-ments-against-deployed-APIs-chromium-retry2/trace.zip
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5389876Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5390355Z     โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5390896Z 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5391004Z   1 failed
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5392122Z     [chromium] โ€บ e2e/live-integration.spec.ts:546:3 โ€บ SCAFFOLD live integration (deployed) โ€บ frontend drives brief, canvas, and documents against deployed APIs 
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5393187Z   1 passed (54.7s)
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5428826Z ##[error]  1) [chromium] โ€บ e2e/live-integration.spec.ts:546:3 โ€บ SCAFFOLD live integration (deployed) โ€บ frontend drives brief, canvas, and documents against deployed APIs 
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Error: Live E2E must have zero critical console errors. Got 1:
+post-deploy-live-e2e	Live E2E test against deployed frontend	    [error] Failed to load resource: the server responded with a status of 401 ()
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	    expect(received).toHaveLength(expected)
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Expected length: 0
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Received length: 1
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Received array:  ["[error] Failed to load resource: the server responded with a status of 401 ()"]
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	      975 |       criticalErrors,
+post-deploy-live-e2e	Live E2E test against deployed frontend	      976 |       `Live E2E must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
+post-deploy-live-e2e	Live E2E test against deployed frontend	    > 977 |     ).toHaveLength(0);
+post-deploy-live-e2e	Live E2E test against deployed frontend	          |       ^
+post-deploy-live-e2e	Live E2E test against deployed frontend	      978 |   });
+post-deploy-live-e2e	Live E2E test against deployed frontend	      979 |
+post-deploy-live-e2e	Live E2E test against deployed frontend	      980 |   // 7d. User A/B Isolation Test
+post-deploy-live-e2e	Live E2E test against deployed frontend	        at /__w/scaffold/scaffold/src/frontend/e2e/live-integration.spec.ts:977:7
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5453999Z ##[error]  1) [chromium] โ€บ e2e/live-integration.spec.ts:546:3 โ€บ SCAFFOLD live integration (deployed) โ€บ frontend drives brief, canvas, and documents against deployed APIs 
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Retry #1 โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Error: Live E2E must have zero critical console errors. Got 1:
+post-deploy-live-e2e	Live E2E test against deployed frontend	    [error] Failed to load resource: the server responded with a status of 401 ()
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	    expect(received).toHaveLength(expected)
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Expected length: 0
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Received length: 1
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Received array:  ["[error] Failed to load resource: the server responded with a status of 401 ()"]
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	      975 |       criticalErrors,
+post-deploy-live-e2e	Live E2E test against deployed frontend	      976 |       `Live E2E must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
+post-deploy-live-e2e	Live E2E test against deployed frontend	    > 977 |     ).toHaveLength(0);
+post-deploy-live-e2e	Live E2E test against deployed frontend	          |       ^
+post-deploy-live-e2e	Live E2E test against deployed frontend	      978 |   });
+post-deploy-live-e2e	Live E2E test against deployed frontend	      979 |
+post-deploy-live-e2e	Live E2E test against deployed frontend	      980 |   // 7d. User A/B Isolation Test
+post-deploy-live-e2e	Live E2E test against deployed frontend	        at /__w/scaffold/scaffold/src/frontend/e2e/live-integration.spec.ts:977:7
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5469327Z ##[error]  1) [chromium] โ€บ e2e/live-integration.spec.ts:546:3 โ€บ SCAFFOLD live integration (deployed) โ€บ frontend drives brief, canvas, and documents against deployed APIs 
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Retry #2 โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€โ”€
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Error: Live E2E must have zero critical console errors. Got 1:
+post-deploy-live-e2e	Live E2E test against deployed frontend	    [error] Failed to load resource: the server responded with a status of 401 ()
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	    expect(received).toHaveLength(expected)
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Expected length: 0
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Received length: 1
+post-deploy-live-e2e	Live E2E test against deployed frontend	    Received array:  ["[error] Failed to load resource: the server responded with a status of 401 ()"]
+post-deploy-live-e2e	Live E2E test against deployed frontend	
+post-deploy-live-e2e	Live E2E test against deployed frontend	      975 |       criticalErrors,
+post-deploy-live-e2e	Live E2E test against deployed frontend	      976 |       `Live E2E must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
+post-deploy-live-e2e	Live E2E test against deployed frontend	    > 977 |     ).toHaveLength(0);
+post-deploy-live-e2e	Live E2E test against deployed frontend	          |       ^
+post-deploy-live-e2e	Live E2E test against deployed frontend	      978 |   });
+post-deploy-live-e2e	Live E2E test against deployed frontend	      979 |
+post-deploy-live-e2e	Live E2E test against deployed frontend	      980 |   // 7d. User A/B Isolation Test
+post-deploy-live-e2e	Live E2E test against deployed frontend	        at /__w/scaffold/scaffold/src/frontend/e2e/live-integration.spec.ts:977:7
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5478519Z ##[notice]  1 failed
+post-deploy-live-e2e	Live E2E test against deployed frontend	    [chromium] โ€บ e2e/live-integration.spec.ts:546:3 โ€บ SCAFFOLD live integration (deployed) โ€บ frontend drives brief, canvas, and documents against deployed APIs 
+post-deploy-live-e2e	Live E2E test against deployed frontend	  1 passed (54.7s)
+post-deploy-live-e2e	Live E2E test against deployed frontend	2026-05-26T20:14:53.5579542Z ##[error]Process completed with exit code 1.
+post-deploy-live-gate	Verify all jobs succeeded	๏ปฟ2026-05-26T20:15:13.5009693Z ##[group]Run if [ "success" != "success" ]; then
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5010356Z ^[[36;1mif [ "success" != "success" ]; then^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5010923Z ^[[36;1m  echo "::error::post-deploy-smoke did not pass (success)"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5011442Z ^[[36;1m  exit 1^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5011736Z ^[[36;1mfi^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5012142Z ^[[36;1mif [ "success" != "success" ]; then^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5012734Z ^[[36;1m  echo "::error::post-deploy-live-file-open did not pass (success)"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5013288Z ^[[36;1m  exit 1^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5013578Z ^[[36;1mfi^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5013893Z ^[[36;1mif [ "failure" != "success" ]; then^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5014426Z ^[[36;1m  echo "::error::post-deploy-live-e2e did not pass (failure)"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5015363Z ^[[36;1m  exit 1^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5015665Z ^[[36;1mfi^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5015986Z ^[[36;1mif [ "success" != "success" ]; then^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5016665Z ^[[36;1m  echo "::error::post-deploy-catalog-guard did not pass (success)"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5017308Z ^[[36;1m  exit 1^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5017606Z ^[[36;1mfi^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5017927Z ^[[36;1mif [ "failure" != "success" ]; then^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5018504Z ^[[36;1m  echo "::error::post-deploy-live-visual did not pass (failure)"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5019114Z ^[[36;1m  exit 1^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5019407Z ^[[36;1mfi^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5019682Z ^[[36;1m^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5020019Z ^[[36;1mecho "==========================================="^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5020584Z ^[[36;1mecho "STRICT GATE: Checking for all-skipped evasion"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5021127Z ^[[36;1mecho "==========================================="^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5021754Z ^[[36;1mecho "200 OK is not acceptance. File-open proof must use real parsers."^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5022395Z ^[[36;1mecho "All-skipped counts as FAIL, not PASS."^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5022999Z ^[[36;1mecho "Evidence must exist in scratch/acceptance-runs/"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5023489Z ^[[36;1m^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5023833Z ^[[36;1mecho "==========================================="^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5024443Z ^[[36;1mecho "VERDICT GATE: Checking verdict.json from post-test evidence"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5025213Z ^[[36;1mecho "==========================================="^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5026049Z ^[[36;1mVERDICT_FILE=$(find post-test-evidence -name "verdict.json" -type f 2>/dev/null | head -1)^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5026756Z ^[[36;1mif [ -z "$VERDICT_FILE" ]; then^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5027453Z ^[[36;1m  echo "::error::verdict.json not found in post-test evidence โ€” cannot verify honest acceptance"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5028344Z ^[[36;1m  echo "Evidence artifact is missing or incomplete. Post-deploy gate blocked."^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5028946Z ^[[36;1m  exit 1^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5029241Z ^[[36;1mfi^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5029586Z ^[[36;1m  echo "Found verdict.json: $VERDICT_FILE"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5030413Z ^[[36;1m  VERDICT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('verdict','UNKNOWN'))")^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5031576Z ^[[36;1m  FAIL_COUNT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('fail_count',0))")^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5032719Z ^[[36;1m  UNACCEPTED=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(','.join(d.get('unaccepted_needs_evidence',[])))")^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5033747Z ^[[36;1m  echo "Verdict: $VERDICT (fail=$FAIL_COUNT, unaccepted_needs=$UNACCEPTED)"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5034366Z ^[[36;1m  if [ "$VERDICT" = "FAIL" ]; then^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5035106Z ^[[36;1m    echo "::error::verdict.json is FAIL -- $FAIL_COUNT failure(s). Post-deploy gate blocked."^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5035757Z ^[[36;1m    exit 1^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5036092Z ^[[36;1m  fi^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5036404Z ^[[36;1m  if [ -n "$UNACCEPTED" ]; then^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5037012Z ^[[36;1m    echo "::error::verdict.json has unaccepted NEEDS_EVIDENCE items: $UNACCEPTED"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5038403Z ^[[36;1m    echo "Fix the product to provide source data, or add codes to _ACCEPTED_NEEDS_EVIDENCE_SCOPE."^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5039303Z ^[[36;1m    exit 1^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5039610Z ^[[36;1m  fi^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5040215Z ^[[36;1m  echo "Verdict check passed (all NEEDS_EVIDENCE items are in accepted scope or verdict is PASS)."^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5040904Z ^[[36;1m^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5041242Z ^[[36;1mecho "==========================================="^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5041794Z ^[[36;1mecho "LIVE ACCEPTANCE GATE โ€” ALL CHECKS PASSED"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5042317Z ^[[36;1mecho "==========================================="^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5042926Z ^[[36;1mecho "Smoke: โ…  File-open: โ…  E2E: โ…  Catalog-guard: โ…  Visual: โ…"^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5043498Z ^[[36;1mecho "200 OK is not acceptance."^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5044054Z ^[[36;1mecho "All 5 post-deploy jobs verified + verdict.json checked."^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5044888Z ^[[36;1mecho "==========================================="^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5045334Z ^[[36;1m^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5045638Z ^[[36;1mecho "ALL LIVE GATES PASSED."^[[0m
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5065415Z shell: /usr/bin/bash -e {0}
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5065826Z env:
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5066118Z   CI_DB_USER: postgres
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5066482Z   CI_DB_PASSWORD: postgres
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5066832Z   CI_DB_NAME: scaffold_ci
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5067171Z   CI_DB_HOST: localhost
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5067503Z   CI_DB_PORT: 5432
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5067869Z   REGISTRY_HOST: asia-southeast1-docker.pkg.dev
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5068640Z   GATEWAY_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5069613Z   RAG_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-rag
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5070598Z   FRONTEND_IMAGE: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-web-portal
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5071335Z ##[endgroup]
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5148549Z ##[error]post-deploy-live-e2e did not pass (failure)
+post-deploy-live-gate	Verify all jobs succeeded	2026-05-26T20:15:13.5160647Z ##[error]Process completed with exit code 1.

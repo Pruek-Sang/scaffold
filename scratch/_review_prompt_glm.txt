@@ -1,0 +1,70 @@
+﻿## ORIGINAL REQUIREMENTS
+Task prompt 1 sent to deepseek-coder:
+
+Implement the minimal product/test-infrastructure fix confirmed by Codex RCA for CD Deploy run 26497665738 post-deploy failures:
+1) Playwright live integration/visual gates falsely fail on Chromium generic console 401 messages when the only observed 401 network responses are exact auth probes /api/v1/me and /api/v1/auth/refresh.
+2) Post-deploy jobs fail checkout on self-hosted runner due stale src/frontend/node_modules / src/frontend/test-results permissions.
+
+Required files: src/frontend/e2e/live-integration.spec.ts, src/frontend/e2e/live-visual.spec.ts, .github/workflows/ci-cd.yml. Optional tests under scratch/.
+
+A. Console 401 filter fix:
+- Preserve strict policy: only auth-probe 401s for EXACT paths /api/v1/me and /api/v1/auth/refresh may be treated as non-critical.
+- Do NOT suppress all generic 401 console messages.
+- Do NOT allow suffix or child paths like /api/v1/me-extra, /api/v1/me/settings, /api/v1/auth/refresh-extra.
+- Chromium console text may be generic: [error] Failed to load resource: the server responded with a status of 401 () and may not include URL/path.
+- Implement response-based 401 accounting: track all 401 response paths/counts; track allowed auth-probe budget; track non-auth-probe paths/count; suppress a generic 401 only when message matches 401 pattern, remaining allowed auth-probe 401 budget exists, and no non-auth-probe 401 was observed; direct path-bearing console messages only suppressed when exact extracted path is one of the two allowed auth probes and was observed; each generic suppression consumes one budget unit.
+- Apply consistently to both specs; keep explicit typing.
+
+B. Workflow cleanup fix:
+- Add pre-checkout stale workspace cleanup to post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard, post-deploy-live-visual, post-deploy-live-gate.
+- Host jobs use existing Docker-assisted cleanup pattern.
+- Container job post-deploy-live-e2e uses direct rm -rf before checkout, not Docker.
+- Do not weaken gates or mark visual warn-only.
+
+Forbidden: no mocks, no fake PASS, no broad 401 suppression, no disabled tests, no Cloud Run/secrets/auth edits, do not stage/commit.
+
+Task prompt 2 sent to deepseek-coder:
+
+Add minimal targeted regression guards under scratch/ for the fixes:
+- Python pytest stdlib-only static/contract tests acceptable.
+- Verify both specs define exact allowed paths /api/v1/me and /api/v1/auth/refresh.
+- Verify response-based 401 accounting with auth-probe budget and non-auth-probe guard.
+- Verify budget decrement/consume for generic 401 suppression.
+- Verify boundary-safe exact path extraction remains.
+- Verify no broad unconditional suppression like return true for any status of 401 without account/budget guard.
+- Verify .github/workflows/ci-cd.yml cleanup before checkout in all six affected post-deploy jobs; container job uses direct rm -rf, host jobs use Docker-assisted cleanup.
+
+## CODE DELIVERED
+Files changed:
+- src/frontend/e2e/live-integration.spec.ts
+  - Adds Page401Account with authProbePaths, authProbeBudget, nonAuthProbePaths, nonAuthProbeCount.
+  - Replaces old observeIntegrationAuthProbe401s(): Promise<Set<string>> with observePage401s(page): Page401Account that tracks all 401 responses.
+  - isIntegrationAuthProbe401Error(msgText, account) suppresses direct path-bearing messages only for observed exact auth probes; suppresses generic 401 only when no non-auth 401 has been observed and budget exists; decrements budget.
+- src/frontend/e2e/live-visual.spec.ts
+  - Mirrors response-based Page401Account, observePage401s, and budgeted filtering.
+- .github/workflows/ci-cd.yml
+  - Adds Docker-assisted pre-checkout cleanup before host post-deploy jobs: smoke, live-file-open, catalog-guard, live-visual, live-gate.
+  - Adds direct rm -rf cleanup before checkout in Playwright container job post-deploy-live-e2e.
+- scratch/test_cd_post_deploy_rca_contract.py
+  - Adds 37 pytest static/contract tests covering auth probe exactness, budget/non-auth guard, boundary regex, and workflow cleanup placement.
+- scratch/rca_cd_26497665738_post_deploy_failures_20260527.md and scratch/rca_codex_cd_26497665738_post_deploy_failures_20260527.txt
+  - Evidence/RCA artifacts only.
+
+Local verification run by Cipher:
+- py -3 -m pytest scratch/test_cd_post_deploy_rca_contract.py -q -> 37 passed in 0.14s
+- npx tsc --noEmit --pretty false from src/frontend -> pass with no output
+
+## DOMAIN CONTEXT
+SCAFFOLD live acceptance constraints:
+- Visual Live Gate is BLOCKING, not warn-only.
+- No mocks, fake PASS, disabled tests, or broad 401 suppression.
+- Only expected auth-probe 401 console noise for exact endpoints /api/v1/me and /api/v1/auth/refresh may be treated as non-critical.
+- Console 401 filter must NOT suppress unrelated 401s, suffix paths, or child paths.
+- Self-hosted runner workspace often contains container/root-owned src/frontend/node_modules and src/frontend/test-results; cleanup must run before checkout to prevent EACCES.
+
+## REVIEW CRITERIA
+1. Completeness - ALL requested files created? ALL methods implemented? ANY stubs? ALL edge cases handled?
+2. Logic Correctness - Logic errors? Inverted conditions? Off-by-one? Control flow correct? Math correct?
+3. Standards Compliance - Follows codebase conventions? Consistent naming?
+4. Robustness - Input validation? Error handling? Default values? Null checks?
+5. Performance - O(n^2) where O(n) possible? Repeated computations? Memory leaks?

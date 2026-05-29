@@ -1,0 +1,17 @@
+{
+  "test": "_try_export_with_source_data_A6",
+  "document_code": "A6",
+  "byte_size": 21708,
+  "sha256": "ff188eb137bf77dab020c7e5b76584b1e1a5655724bf15292a738cda5453eb79",
+  "source_data": {
+    "wall_layers": null,
+    "wall_thickness": null,
+    "floor_thickness": null
+  },
+  "has_required_source_data": false,
+  "lineage": {
+    "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "export_id": "3de622a1-d47b-445f-9065-959bafc1e937"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "verdict": "NEEDS_EVIDENCE",
+  "total_coverage_rows": 25,
+  "pass_count": 17,
+  "fail_count": 0,
+  "needs_evidence_count": 8,
+  "needs_evidence_doc_codes": [
+    "mapping.floor_count",
+    "A6",
+    "A7",
+    "X3",
+    "owner.zip",
+    "owner.zip/cover.pdf",
+    "engineer.zip",
+    "contractor.zip"
+  ],
+  "fail_doc_codes": [],
+  "total_artifacts": 18,
+  "total_lineage_records": 23,
+  "total_db_contracts": 4,
+  "total_negative_controls": 5,
+  "timestamp_utc": "2026-05-25T11:18:45.848187+00:00"
+}

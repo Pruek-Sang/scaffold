@@ -1,0 +1,16 @@
+{
+  "test": "test_boq_elec_xlsx_opens_and_has_content",
+  "document_code": "BOQ-ELEC",
+  "byte_size": 7311,
+  "sha256": "e958006ce346db95a185dbbf2a02512998a5c329cc45090febe5a35e170dad62",
+  "sheet_names": [
+    "BOQ-ELEC",
+    "metadata"
+  ],
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "db444d13-0527-4850-8da6-66f76d8c093a"
+  }
+}

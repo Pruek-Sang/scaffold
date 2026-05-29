@@ -1,0 +1,1184 @@
+﻿2026-05-23T18:36:57.6209875Z Current runner version: '2.334.0'
+2026-05-23T18:36:57.6218213Z Runner name: 'scaffold-do-sgp1-runner'
+2026-05-23T18:36:57.6219552Z Runner group name: 'Default'
+2026-05-23T18:36:57.6221342Z Machine name: 'Scaffold-Runner'
+2026-05-23T18:36:57.6226720Z ##[group]GITHUB_TOKEN Permissions
+2026-05-23T18:36:57.6231183Z Actions: read
+2026-05-23T18:36:57.6232074Z Contents: read
+2026-05-23T18:36:57.6232908Z Metadata: read
+2026-05-23T18:36:57.6233766Z PullRequests: read
+2026-05-23T18:36:57.6234638Z SecurityEvents: write
+2026-05-23T18:36:57.6235548Z ##[endgroup]
+2026-05-23T18:36:57.6239804Z Secret source: Actions
+2026-05-23T18:36:57.6241170Z Prepare workflow directory
+2026-05-23T18:36:57.7076415Z Prepare all required actions
+2026-05-23T18:36:57.7140264Z Getting action download info
+2026-05-23T18:36:58.8081291Z Download action repository 'actions/checkout@v4' (SHA:34e114876b0b11c390a56381ad16ebd13914f8d5)
+2026-05-23T18:36:59.1883048Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-05-23T18:36:59.7573454Z Complete job name: document-semantic-gate
+2026-05-23T18:36:59.8204462Z ##[group]Checking docker version
+2026-05-23T18:36:59.8257048Z ##[command]/usr/bin/docker version --format '{{.Server.APIVersion}}'
+2026-05-23T18:36:59.8512252Z '1.54'
+2026-05-23T18:36:59.8542512Z Docker daemon API version: '1.54'
+2026-05-23T18:36:59.8543725Z ##[command]/usr/bin/docker version --format '{{.Client.APIVersion}}'
+2026-05-23T18:36:59.8809717Z '1.54'
+2026-05-23T18:36:59.8814050Z Docker client API version: '1.54'
+2026-05-23T18:36:59.8821690Z ##[endgroup]
+2026-05-23T18:36:59.8825083Z ##[group]Clean up resources from previous jobs
+2026-05-23T18:36:59.8832566Z ##[command]/usr/bin/docker ps --all --quiet --no-trunc --filter "label=63054c"
+2026-05-23T18:36:59.9054719Z ##[command]/usr/bin/docker network prune --force --filter "label=63054c"
+2026-05-23T18:36:59.9259112Z ##[endgroup]
+2026-05-23T18:36:59.9260335Z ##[group]Create local container network
+2026-05-23T18:36:59.9281926Z ##[command]/usr/bin/docker network create --label 63054c github_network_8ee51f4270eb48ed96f5ee2e0615f242
+2026-05-23T18:36:59.9820013Z 2d13d5276c096f54d3d5a00db69b9afa50731022cbf092ed79b73d5c27e70820
+2026-05-23T18:36:59.9829717Z ##[endgroup]
+2026-05-23T18:36:59.9863785Z ##[group]Starting postgres service container
+2026-05-23T18:36:59.9894610Z ##[command]/usr/bin/docker pull pgvector/pgvector:pg16
+2026-05-23T18:37:01.4353677Z pg16: Pulling from pgvector/pgvector
+2026-05-23T18:37:03.0954121Z Digest: sha256:00ba258a66dac104fd5171074a0084462a64a1369d8513f3d0a634e2f24d15bc
+2026-05-23T18:37:03.0962016Z Status: Image is up to date for pgvector/pgvector:pg16
+2026-05-23T18:37:03.0989309Z docker.io/pgvector/pgvector:pg16
+2026-05-23T18:37:03.1162232Z ##[command]/usr/bin/docker create --name 6c83f97e2aaa4882afa7f126ac3a1d60_pgvectorpgvectorpg16_ebd13d --label 63054c --network github_network_8ee51f4270eb48ed96f5ee2e0615f242 --network-alias postgres -p 5432/tcp --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10 -e "POSTGRES_USER=postgres" -e "POSTGRES_PASSWORD=postgres" -e "POSTGRES_DB=scaffold_ci" -e GITHUB_ACTIONS=true -e CI=true pgvector/pgvector:pg16
+2026-05-23T18:37:03.1974822Z a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:37:03.2005631Z ##[command]/usr/bin/docker start a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:37:03.3844938Z a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:37:03.3882430Z ##[command]/usr/bin/docker ps --all --filter id=a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a --filter status=running --no-trunc --format "{{.ID}} {{.Status}}"
+2026-05-23T18:37:03.4256271Z a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a Up Less than a second (health: starting)
+2026-05-23T18:37:03.4292396Z ##[command]/usr/bin/docker port a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:37:03.4499486Z 5432/tcp -> 0.0.0.0:32790
+2026-05-23T18:37:03.4517795Z 5432/tcp -> [::]:32790
+2026-05-23T18:37:03.4567418Z ##[endgroup]
+2026-05-23T18:37:03.4579096Z ##[group]Waiting for all services to be ready
+2026-05-23T18:37:03.4596901Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:37:03.4885235Z starting
+2026-05-23T18:37:03.4922702Z postgres service is starting, waiting 2 seconds before checking again.
+2026-05-23T18:37:05.4919235Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:37:05.5127893Z starting
+2026-05-23T18:37:05.5149523Z postgres service is starting, waiting 3 seconds before checking again.
+2026-05-23T18:37:09.4343488Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:37:09.4579249Z healthy
+2026-05-23T18:37:09.4603954Z postgres service is healthy.
+2026-05-23T18:37:09.4605452Z ##[endgroup]
+2026-05-23T18:37:09.5178825Z ##[group]Run actions/checkout@v4
+2026-05-23T18:37:09.5180051Z with:
+2026-05-23T18:37:09.5180709Z   repository: Pruek-Sang/scaffold
+2026-05-23T18:37:09.5181780Z   token: ***
+2026-05-23T18:37:09.5182213Z   ssh-strict: true
+2026-05-23T18:37:09.5182685Z   ssh-user: git
+2026-05-23T18:37:09.5183115Z   persist-credentials: true
+2026-05-23T18:37:09.5183569Z   clean: true
+2026-05-23T18:37:09.5183949Z   sparse-checkout-cone-mode: true
+2026-05-23T18:37:09.5184518Z   fetch-depth: 1
+2026-05-23T18:37:09.5184985Z   fetch-tags: false
+2026-05-23T18:37:09.5185433Z   show-progress: true
+2026-05-23T18:37:09.5185877Z   lfs: false
+2026-05-23T18:37:09.5186284Z   submodules: false
+2026-05-23T18:37:09.5186754Z   set-safe-directory: true
+2026-05-23T18:37:09.5187945Z env:
+2026-05-23T18:37:09.5188368Z   CI_DB_USER: postgres
+2026-05-23T18:37:09.5188871Z   CI_DB_PASSWORD: postgres
+2026-05-23T18:37:09.5189448Z   CI_DB_NAME: scaffold_ci
+2026-05-23T18:37:09.5189968Z   CI_DB_HOST: localhost
+2026-05-23T18:37:09.5190778Z   CI_DB_PORT: 5432
+2026-05-23T18:37:09.5191240Z ##[endgroup]
+2026-05-23T18:37:09.6801530Z Syncing repository: Pruek-Sang/scaffold
+2026-05-23T18:37:09.6803898Z ##[group]Getting Git version info
+2026-05-23T18:37:09.6804494Z Working directory is '/home/actions/actions-runner/_work/scaffold/scaffold'
+2026-05-23T18:37:09.6805326Z [command]/usr/bin/git version
+2026-05-23T18:37:09.6806655Z git version 2.43.0
+2026-05-23T18:37:09.6837080Z ##[endgroup]
+2026-05-23T18:37:09.6849256Z Copying '/home/actions/.gitconfig' to '/home/actions/actions-runner/_work/_temp/0cf05c1e-63b1-4032-a834-72cae2c98bfe/.gitconfig'
+2026-05-23T18:37:09.6861007Z Temporarily overriding HOME='/home/actions/actions-runner/_work/_temp/0cf05c1e-63b1-4032-a834-72cae2c98bfe' before making global git config changes
+2026-05-23T18:37:09.6862568Z Adding repository directory to the temporary git global config as a safe directory
+2026-05-23T18:37:09.6866849Z [command]/usr/bin/git config --global --add safe.directory /home/actions/actions-runner/_work/scaffold/scaffold
+2026-05-23T18:37:09.6921016Z [command]/usr/bin/git config --local --get remote.origin.url
+2026-05-23T18:37:09.6951198Z https://github.com/Pruek-Sang/scaffold
+2026-05-23T18:37:09.6969941Z ##[group]Removing previously created refs, to avoid conflicts
+2026-05-23T18:37:09.6974915Z [command]/usr/bin/git rev-parse --symbolic-full-name --verify --quiet HEAD
+2026-05-23T18:37:09.7002250Z HEAD
+2026-05-23T18:37:09.7049085Z ##[endgroup]
+2026-05-23T18:37:09.7050632Z [command]/usr/bin/git submodule status
+2026-05-23T18:37:09.7337068Z ##[group]Cleaning the repository
+2026-05-23T18:37:09.7340002Z [command]/usr/bin/git clean -ffdx
+2026-05-23T18:37:09.7439602Z Removing src/ai/__pycache__/
+2026-05-23T18:37:09.7440657Z Removing src/ai/nlp/__pycache__/
+2026-05-23T18:37:09.7441317Z Removing src/ai/rag/__pycache__/
+2026-05-23T18:37:09.7441854Z Removing src/backend/.pytest_cache/
+2026-05-23T18:37:09.7442788Z Removing src/backend/__pycache__/
+2026-05-23T18:37:09.7443279Z Removing src/backend/app/__pycache__/
+2026-05-23T18:37:09.7443823Z Removing src/backend/app/api/__pycache__/
+2026-05-23T18:37:09.7444381Z Removing src/backend/app/auth/__pycache__/
+2026-05-23T18:37:09.7444941Z Removing src/backend/app/constants/__pycache__/
+2026-05-23T18:37:09.7445500Z Removing src/backend/app/core/__pycache__/
+2026-05-23T18:37:09.7446026Z Removing src/backend/app/errors/__pycache__/
+2026-05-23T18:37:09.7446591Z Removing src/backend/app/middleware/__pycache__/
+2026-05-23T18:37:09.7447139Z Removing src/backend/app/models/__pycache__/
+2026-05-23T18:37:09.7447713Z Removing src/backend/app/repositories/__pycache__/
+2026-05-23T18:37:09.7448303Z Removing src/backend/app/schemas/__pycache__/
+2026-05-23T18:37:09.7449194Z Removing src/backend/app/security/__pycache__/
+2026-05-23T18:37:09.7449767Z Removing src/backend/app/services/__pycache__/
+2026-05-23T18:37:09.7450405Z Removing src/backend/app/services/ai_governance/__pycache__/
+2026-05-23T18:37:09.7452599Z Removing src/backend/app/services/calculators/__pycache__/
+2026-05-23T18:37:09.7453564Z Removing src/backend/app/services/events/__pycache__/
+2026-05-23T18:37:09.7454258Z Removing src/backend/app/services/generators/__pycache__/
+2026-05-23T18:37:09.7454884Z Removing src/backend/app/services/rag/__pycache__/
+2026-05-23T18:37:09.7455522Z Removing src/backend/app/services/validation/__pycache__/
+2026-05-23T18:37:09.7456117Z Removing src/backend/tests/__pycache__/
+2026-05-23T18:37:09.7456657Z Removing src/backend/tests/integration/__pycache__/
+2026-05-23T18:37:09.7457242Z Removing src/database/migrations/__pycache__/
+2026-05-23T18:37:09.7462091Z Removing src/database/migrations/versions/__pycache__/
+2026-05-23T18:37:09.7462828Z Removing src/shared/__pycache__/
+2026-05-23T18:37:09.7463336Z Removing src/shared/utils/__pycache__/
+2026-05-23T18:37:09.7466920Z [command]/usr/bin/git reset --hard HEAD
+2026-05-23T18:37:09.7551314Z HEAD is now at 8972a6d83 Merge a25cb9a26e1b59f58bac92a5fe19551e406e39d9 into 433fecbe64f12557519f519a7ab8c4628d7b7ec3
+2026-05-23T18:37:09.7583386Z ##[endgroup]
+2026-05-23T18:37:09.7584130Z ##[group]Disabling automatic garbage collection
+2026-05-23T18:37:09.7584919Z [command]/usr/bin/git config --local gc.auto 0
+2026-05-23T18:37:09.7635638Z ##[endgroup]
+2026-05-23T18:37:09.7636334Z ##[group]Setting up auth
+2026-05-23T18:37:09.7645986Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-05-23T18:37:09.7685289Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-05-23T18:37:09.7963825Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-05-23T18:37:09.8003852Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-05-23T18:37:09.8300447Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-05-23T18:37:09.8343223Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-05-23T18:37:09.8625861Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-05-23T18:37:09.8699803Z ##[endgroup]
+2026-05-23T18:37:09.8701084Z ##[group]Fetching the repository
+2026-05-23T18:37:09.8712915Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +8972a6d83f3d66862d262b52a29cd26b27fdd013:refs/remotes/pull/49/merge
+2026-05-23T18:37:10.4570856Z ##[endgroup]
+2026-05-23T18:37:10.4631080Z ##[group]Determining the checkout info
+2026-05-23T18:37:10.4635387Z ##[endgroup]
+2026-05-23T18:37:10.4651644Z [command]/usr/bin/git sparse-checkout disable
+2026-05-23T18:37:10.4681753Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-05-23T18:37:10.4734267Z ##[group]Checking out the ref
+2026-05-23T18:37:10.4761670Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/49/merge
+2026-05-23T18:37:10.4842217Z HEAD is now at 8972a6d83 Merge a25cb9a26e1b59f58bac92a5fe19551e406e39d9 into 433fecbe64f12557519f519a7ab8c4628d7b7ec3
+2026-05-23T18:37:10.4891960Z ##[endgroup]
+2026-05-23T18:37:10.4916166Z [command]/usr/bin/git log -1 --format=%H
+2026-05-23T18:37:10.4961568Z 8972a6d83f3d66862d262b52a29cd26b27fdd013
+2026-05-23T18:37:10.5271799Z ##[group]Run actions/setup-python@v5
+2026-05-23T18:37:10.5272194Z with:
+2026-05-23T18:37:10.5272427Z   python-version: 3.12
+2026-05-23T18:37:10.5272708Z   cache: pip
+2026-05-23T18:37:10.5273130Z   cache-dependency-path: src/backend/requirements.txt
+2026-05-23T18:37:10.5273549Z   check-latest: false
+2026-05-23T18:37:10.5274146Z   token: ***
+2026-05-23T18:37:10.5274389Z   update-environment: true
+2026-05-23T18:37:10.5274730Z   allow-prereleases: false
+2026-05-23T18:37:10.5275016Z   freethreaded: false
+2026-05-23T18:37:10.5275279Z env:
+2026-05-23T18:37:10.5275526Z   CI_DB_USER: postgres
+2026-05-23T18:37:10.5275792Z   CI_DB_PASSWORD: postgres
+2026-05-23T18:37:10.5276090Z   CI_DB_NAME: scaffold_ci
+2026-05-23T18:37:10.5276366Z   CI_DB_HOST: localhost
+2026-05-23T18:37:10.5276645Z   CI_DB_PORT: 5432
+2026-05-23T18:37:10.5276882Z ##[endgroup]
+2026-05-23T18:37:10.7663033Z ##[group]Installed versions
+2026-05-23T18:37:10.7819941Z Successfully set up CPython (3.12.13)
+2026-05-23T18:37:10.7841821Z ##[endgroup]
+2026-05-23T18:37:10.8081805Z [command]/home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/bin/pip cache dir
+2026-05-23T18:37:11.0397928Z /home/actions/.cache/pip
+2026-05-23T18:37:11.8663731Z Cache hit for: setup-python-Linux-x64-24.04-Ubuntu-python-3.12.13-pip-c24bd90be5c028a710f10b7b00fd9b614751c4afbb7c2087e11202731e307cec
+2026-05-23T18:37:13.8072471Z Received 0 of 137558393 (0.0%), 0.0 MBs/sec
+2026-05-23T18:37:14.8082112Z Received 0 of 137558393 (0.0%), 0.0 MBs/sec
+2026-05-23T18:37:15.8089657Z Received 4194304 of 137558393 (3.0%), 1.3 MBs/sec
+2026-05-23T18:37:16.8096060Z Received 20971520 of 137558393 (15.2%), 5.0 MBs/sec
+2026-05-23T18:37:17.8104987Z Received 41943040 of 137558393 (30.5%), 8.0 MBs/sec
+2026-05-23T18:37:18.8113267Z Received 67108864 of 137558393 (48.8%), 10.7 MBs/sec
+2026-05-23T18:37:19.8125563Z Received 88080384 of 137558393 (64.0%), 12.0 MBs/sec
+2026-05-23T18:37:20.8131937Z Received 109051904 of 137558393 (79.3%), 13.0 MBs/sec
+2026-05-23T18:37:21.9137802Z Received 134217728 of 137558393 (97.6%), 14.1 MBs/sec
+2026-05-23T18:37:22.9108875Z Received 134217728 of 137558393 (97.6%), 12.7 MBs/sec
+2026-05-23T18:37:23.0913053Z Received 137558393 of 137558393 (100.0%), 12.8 MBs/sec
+2026-05-23T18:37:23.0914088Z Cache Size: ~131 MB (137558393 B)
+2026-05-23T18:37:23.0966787Z [command]/usr/bin/tar -xf /home/actions/actions-runner/_work/_temp/4dcf7abc-fd56-4a02-bd42-28ea3dc828ee/cache.tzst -P -C /home/actions/actions-runner/_work/scaffold/scaffold --use-compress-program unzstd
+2026-05-23T18:37:23.3765164Z Cache restored successfully
+2026-05-23T18:37:23.4028579Z Cache restored from key: setup-python-Linux-x64-24.04-Ubuntu-python-3.12.13-pip-c24bd90be5c028a710f10b7b00fd9b614751c4afbb7c2087e11202731e307cec
+2026-05-23T18:37:23.4318416Z ##[group]Run pip install -r requirements.txt
+2026-05-23T18:37:23.4318942Z [36;1mpip install -r requirements.txt[0m
+2026-05-23T18:37:23.4349105Z shell: /usr/bin/bash -e {0}
+2026-05-23T18:37:23.4349461Z env:
+2026-05-23T18:37:23.4349718Z   CI_DB_USER: postgres
+2026-05-23T18:37:23.4350002Z   CI_DB_PASSWORD: postgres
+2026-05-23T18:37:23.4350311Z   CI_DB_NAME: scaffold_ci
+2026-05-23T18:37:23.4350734Z   CI_DB_HOST: localhost
+2026-05-23T18:37:23.4351019Z   CI_DB_PORT: 5432
+2026-05-23T18:37:23.4351456Z   pythonLocation: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:23.4352240Z   PKG_CONFIG_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/pkgconfig
+2026-05-23T18:37:23.4353300Z   Python_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:23.4353974Z   Python2_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:23.4354769Z   Python3_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:23.4355466Z   LD_LIBRARY_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib
+2026-05-23T18:37:23.4355975Z ##[endgroup]
+2026-05-23T18:37:23.9774245Z Requirement already satisfied: fastapi<1.0.0,>=0.115.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 6)) (0.136.1)
+2026-05-23T18:37:23.9778783Z Requirement already satisfied: uvicorn<1.0.0,>=0.32.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7)) (0.47.0)
+2026-05-23T18:37:23.9781489Z Requirement already satisfied: pydantic<3.0.0,>=2.10.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 8)) (2.13.4)
+2026-05-23T18:37:23.9783635Z Requirement already satisfied: pydantic-settings<3.0.0,>=2.7.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 9)) (2.14.1)
+2026-05-23T18:37:23.9786809Z Requirement already satisfied: email-validator>=2.1.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 10)) (2.3.0)
+2026-05-23T18:37:23.9796978Z Requirement already satisfied: sqlalchemy<3.0.0,>=2.0.0 in /home/actions/.local/lib/python3.12/site-packages (from sqlalchemy[asyncio]<3.0.0,>=2.0.0->-r requirements.txt (line 13)) (2.0.49)
+2026-05-23T18:37:23.9799670Z Requirement already satisfied: asyncpg<1.0.0,>=0.30.0 in /home/actions/.local/lib/python3.12/site-packages (from -r requirements.txt (line 14)) (0.31.0)
+2026-05-23T18:37:23.9807133Z Requirement already satisfied: alembic<2.0.0,>=1.14.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 15)) (1.18.4)
+2026-05-23T18:37:23.9814050Z Requirement already satisfied: psycopg2-binary<3.0.0,>=2.9.9 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 17)) (2.9.12)
+2026-05-23T18:37:23.9819882Z Requirement already satisfied: redis<6.0.0,>=5.2.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 20)) (5.3.1)
+2026-05-23T18:37:23.9826941Z Requirement already satisfied: python-jose>=3.3.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23)) (3.5.0)
+2026-05-23T18:37:23.9832931Z Requirement already satisfied: passlib>=1.7.4 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from passlib[bcrypt]>=1.7.4->-r requirements.txt (line 24)) (1.7.4)
+2026-05-23T18:37:23.9837137Z Requirement already satisfied: argon2-cffi>=23.1.0 in /home/actions/.local/lib/python3.12/site-packages (from -r requirements.txt (line 26)) (25.1.0)
+2026-05-23T18:37:23.9842996Z Requirement already satisfied: python-multipart>=0.0.9 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 27)) (0.0.29)
+2026-05-23T18:37:23.9848568Z Requirement already satisfied: pyotp<3.0.0,>=2.9.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 30)) (2.9.0)
+2026-05-23T18:37:23.9855271Z Requirement already satisfied: qrcode<8.0.0,>=7.4.2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from qrcode[pil]<8.0.0,>=7.4.2->-r requirements.txt (line 31)) (7.4.2)
+2026-05-23T18:37:23.9878823Z Requirement already satisfied: slowapi<1.0.0,>=0.1.9 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 34)) (0.1.9)
+2026-05-23T18:37:23.9881972Z Requirement already satisfied: httpx<1.0.0,>=0.28.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 37)) (0.28.1)
+2026-05-23T18:37:23.9902110Z Requirement already satisfied: google-auth>=2.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 40)) (2.53.0)
+2026-05-23T18:37:23.9921959Z Requirement already satisfied: google-generativeai>=0.8.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 43)) (0.8.6)
+2026-05-23T18:37:23.9928196Z Requirement already satisfied: openai>=1.58.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 44)) (2.37.0)
+2026-05-23T18:37:23.9952076Z Requirement already satisfied: prometheus-fastapi-instrumentator>=7.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 49)) (7.1.0)
+2026-05-23T18:37:23.9954358Z Requirement already satisfied: opentelemetry-api>=1.28.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 50)) (1.42.0)
+2026-05-23T18:37:23.9972374Z Requirement already satisfied: opentelemetry-sdk>=1.28.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 51)) (1.42.0)
+2026-05-23T18:37:23.9991749Z Requirement already satisfied: structlog>=24.4.0 in /home/actions/.local/lib/python3.12/site-packages (from -r requirements.txt (line 52)) (25.5.0)
+2026-05-23T18:37:24.0010365Z Requirement already satisfied: python-dotenv>=1.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 55)) (1.2.2)
+2026-05-23T18:37:24.0013112Z Requirement already satisfied: pyyaml>=6.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 56)) (6.0.3)
+2026-05-23T18:37:24.0017652Z Requirement already satisfied: tenacity>=9.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 57)) (9.1.4)
+2026-05-23T18:37:24.0019541Z Requirement already satisfied: openpyxl>=3.1.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 58)) (3.1.5)
+2026-05-23T18:37:24.0021507Z Requirement already satisfied: reportlab>=4.2.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 59)) (4.5.1)
+2026-05-23T18:37:24.0023282Z Requirement already satisfied: ezdxf>=1.3.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 60)) (1.4.4)
+2026-05-23T18:37:24.0025567Z Requirement already satisfied: pypdf>=5.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 61)) (6.11.0)
+2026-05-23T18:37:24.0027379Z Requirement already satisfied: pytest<9.0.0,>=8.3.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 64)) (8.4.2)
+2026-05-23T18:37:24.0029351Z Requirement already satisfied: pytest-asyncio>=0.24.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 65)) (1.3.0)
+2026-05-23T18:37:24.0037778Z Requirement already satisfied: pytest-cov>=6.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 66)) (7.1.0)
+2026-05-23T18:37:24.0039652Z Requirement already satisfied: ruff>=0.8.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 68)) (0.15.13)
+2026-05-23T18:37:24.0042021Z Requirement already satisfied: mypy>=1.13.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from -r requirements.txt (line 69)) (2.1.0)
+2026-05-23T18:37:24.0043908Z Requirement already satisfied: starlette>=0.46.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from fastapi<1.0.0,>=0.115.0->-r requirements.txt (line 6)) (0.52.1)
+2026-05-23T18:37:24.0045962Z Requirement already satisfied: typing-extensions>=4.8.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from fastapi<1.0.0,>=0.115.0->-r requirements.txt (line 6)) (4.15.0)
+2026-05-23T18:37:24.0048115Z Requirement already satisfied: typing-inspection>=0.4.2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from fastapi<1.0.0,>=0.115.0->-r requirements.txt (line 6)) (0.4.2)
+2026-05-23T18:37:24.0050158Z Requirement already satisfied: annotated-doc>=0.0.2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from fastapi<1.0.0,>=0.115.0->-r requirements.txt (line 6)) (0.0.4)
+2026-05-23T18:37:24.0065727Z Requirement already satisfied: click>=7.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from uvicorn<1.0.0,>=0.32.0->uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7)) (8.4.0)
+2026-05-23T18:37:24.0071483Z Requirement already satisfied: h11>=0.8 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from uvicorn<1.0.0,>=0.32.0->uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7)) (0.16.0)
+2026-05-23T18:37:24.0117137Z Requirement already satisfied: annotated-types>=0.6.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from pydantic<3.0.0,>=2.10.0->-r requirements.txt (line 8)) (0.7.0)
+2026-05-23T18:37:24.0127245Z Requirement already satisfied: pydantic-core==2.46.4 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from pydantic<3.0.0,>=2.10.0->-r requirements.txt (line 8)) (2.46.4)
+2026-05-23T18:37:24.0199119Z Requirement already satisfied: greenlet>=1 in /home/actions/.local/lib/python3.12/site-packages (from sqlalchemy<3.0.0,>=2.0.0->sqlalchemy[asyncio]<3.0.0,>=2.0.0->-r requirements.txt (line 13)) (3.5.1)
+2026-05-23T18:37:24.0250035Z Requirement already satisfied: Mako in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from alembic<2.0.0,>=1.14.0->-r requirements.txt (line 15)) (1.3.12)
+2026-05-23T18:37:24.0282458Z Requirement already satisfied: PyJWT>=2.9.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from redis<6.0.0,>=5.2.0->-r requirements.txt (line 20)) (2.12.1)
+2026-05-23T18:37:24.0330820Z Requirement already satisfied: pypng in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from qrcode<8.0.0,>=7.4.2->qrcode[pil]<8.0.0,>=7.4.2->-r requirements.txt (line 31)) (0.20220715.0)
+2026-05-23T18:37:24.0347081Z Requirement already satisfied: limits>=2.3 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from slowapi<1.0.0,>=0.1.9->-r requirements.txt (line 34)) (5.8.0)
+2026-05-23T18:37:24.0371866Z Requirement already satisfied: anyio in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from httpx<1.0.0,>=0.28.0->-r requirements.txt (line 37)) (4.13.0)
+2026-05-23T18:37:24.0402275Z Requirement already satisfied: certifi in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from httpx<1.0.0,>=0.28.0->-r requirements.txt (line 37)) (2026.5.20)
+2026-05-23T18:37:24.0422186Z Requirement already satisfied: httpcore==1.* in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from httpx<1.0.0,>=0.28.0->-r requirements.txt (line 37)) (1.0.9)
+2026-05-23T18:37:24.0439489Z Requirement already satisfied: idna in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from httpx<1.0.0,>=0.28.0->-r requirements.txt (line 37)) (3.15)
+2026-05-23T18:37:24.0462589Z Requirement already satisfied: iniconfig>=1 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from pytest<9.0.0,>=8.3.0->-r requirements.txt (line 64)) (2.3.0)
+2026-05-23T18:37:24.0464836Z Requirement already satisfied: packaging>=20 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from pytest<9.0.0,>=8.3.0->-r requirements.txt (line 64)) (26.2)
+2026-05-23T18:37:24.0471656Z Requirement already satisfied: pluggy<2,>=1.5 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from pytest<9.0.0,>=8.3.0->-r requirements.txt (line 64)) (1.6.0)
+2026-05-23T18:37:24.0485369Z Requirement already satisfied: pygments>=2.7.2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from pytest<9.0.0,>=8.3.0->-r requirements.txt (line 64)) (2.20.0)
+2026-05-23T18:37:24.0493769Z Requirement already satisfied: pillow>=9.1.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from qrcode[pil]<8.0.0,>=7.4.2->-r requirements.txt (line 31)) (12.2.0)
+2026-05-23T18:37:24.0529696Z Requirement already satisfied: httptools>=0.6.3 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7)) (0.7.1)
+2026-05-23T18:37:24.0547793Z Requirement already satisfied: uvloop>=0.15.1 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7)) (0.22.1)
+2026-05-23T18:37:24.0558730Z Requirement already satisfied: watchfiles>=0.20 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7)) (1.2.0)
+2026-05-23T18:37:24.0570276Z Requirement already satisfied: websockets>=10.4 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from uvicorn[standard]<1.0.0,>=0.32.0->-r requirements.txt (line 7)) (16.0)
+2026-05-23T18:37:24.0604744Z Requirement already satisfied: dnspython>=2.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from email-validator>=2.1.0->-r requirements.txt (line 10)) (2.8.0)
+2026-05-23T18:37:24.0632415Z Requirement already satisfied: ecdsa!=0.15 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from python-jose>=3.3.0->python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23)) (0.19.2)
+2026-05-23T18:37:24.0639395Z Requirement already satisfied: rsa!=4.1.1,!=4.4,<5.0,>=4.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from python-jose>=3.3.0->python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23)) (4.9.1)
+2026-05-23T18:37:24.0645605Z Requirement already satisfied: pyasn1>=0.5.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from python-jose>=3.3.0->python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23)) (0.6.3)
+2026-05-23T18:37:24.0709384Z Requirement already satisfied: argon2-cffi-bindings in /home/actions/.local/lib/python3.12/site-packages (from argon2-cffi>=23.1.0->-r requirements.txt (line 26)) (25.1.0)
+2026-05-23T18:37:24.0742126Z Requirement already satisfied: pyasn1-modules>=0.2.1 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-auth>=2.0.0->-r requirements.txt (line 40)) (0.4.2)
+2026-05-23T18:37:24.0747821Z Requirement already satisfied: cryptography>=38.0.3 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-auth>=2.0.0->-r requirements.txt (line 40)) (48.0.0)
+2026-05-23T18:37:24.0788414Z Requirement already satisfied: google-ai-generativelanguage==0.6.15 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-generativeai>=0.8.0->-r requirements.txt (line 43)) (0.6.15)
+2026-05-23T18:37:24.0792788Z Requirement already satisfied: google-api-core in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-generativeai>=0.8.0->-r requirements.txt (line 43)) (2.30.3)
+2026-05-23T18:37:24.0798103Z Requirement already satisfied: google-api-python-client in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-generativeai>=0.8.0->-r requirements.txt (line 43)) (2.196.0)
+2026-05-23T18:37:24.0805555Z Requirement already satisfied: protobuf in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-generativeai>=0.8.0->-r requirements.txt (line 43)) (5.29.6)
+2026-05-23T18:37:24.0811670Z Requirement already satisfied: tqdm in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-generativeai>=0.8.0->-r requirements.txt (line 43)) (4.67.3)
+2026-05-23T18:37:24.0854925Z Requirement already satisfied: proto-plus<2.0.0dev,>=1.22.3 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-ai-generativelanguage==0.6.15->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (1.28.0)
+2026-05-23T18:37:24.0883952Z Requirement already satisfied: googleapis-common-protos<2.0.0,>=1.63.2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-api-core->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (1.75.0)
+2026-05-23T18:37:24.0897651Z Requirement already satisfied: requests<3.0.0,>=2.20.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-api-core->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (2.34.2)
+2026-05-23T18:37:24.0936467Z Requirement already satisfied: grpcio<2.0.0,>=1.33.2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-api-core[grpc]!=2.0.*,!=2.1.*,!=2.10.*,!=2.2.*,!=2.3.*,!=2.4.*,!=2.5.*,!=2.6.*,!=2.7.*,!=2.8.*,!=2.9.*,<3.0.0dev,>=1.34.1->google-ai-generativelanguage==0.6.15->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (1.80.0)
+2026-05-23T18:37:24.0945852Z Requirement already satisfied: grpcio-status<2.0.0,>=1.33.2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-api-core[grpc]!=2.0.*,!=2.1.*,!=2.10.*,!=2.2.*,!=2.3.*,!=2.4.*,!=2.5.*,!=2.6.*,!=2.7.*,!=2.8.*,!=2.9.*,<3.0.0dev,>=1.34.1->google-ai-generativelanguage==0.6.15->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (1.71.2)
+2026-05-23T18:37:24.1082191Z Requirement already satisfied: charset_normalizer<4,>=2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from requests<3.0.0,>=2.20.0->google-api-core->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (3.4.7)
+2026-05-23T18:37:24.1089851Z Requirement already satisfied: urllib3<3,>=1.26 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from requests<3.0.0,>=2.20.0->google-api-core->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (2.7.0)
+2026-05-23T18:37:24.1245802Z Requirement already satisfied: distro<2,>=1.7.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from openai>=1.58.0->-r requirements.txt (line 44)) (1.9.0)
+2026-05-23T18:37:24.1259249Z Requirement already satisfied: jiter<1,>=0.10.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from openai>=1.58.0->-r requirements.txt (line 44)) (0.15.0)
+2026-05-23T18:37:24.1268256Z Requirement already satisfied: sniffio in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from openai>=1.58.0->-r requirements.txt (line 44)) (1.3.1)
+2026-05-23T18:37:24.1382624Z Requirement already satisfied: prometheus-client<1.0.0,>=0.8.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from prometheus-fastapi-instrumentator>=7.0.0->-r requirements.txt (line 49)) (0.25.0)
+2026-05-23T18:37:24.1465731Z Requirement already satisfied: opentelemetry-semantic-conventions==0.63b0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from opentelemetry-sdk>=1.28.0->-r requirements.txt (line 51)) (0.63b0)
+2026-05-23T18:37:24.1636337Z Requirement already satisfied: et-xmlfile in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from openpyxl>=3.1.0->-r requirements.txt (line 58)) (2.0.0)
+2026-05-23T18:37:24.1709677Z Requirement already satisfied: pyparsing>=3.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from ezdxf>=1.3.0->-r requirements.txt (line 60)) (3.3.2)
+2026-05-23T18:37:24.1717442Z Requirement already satisfied: numpy in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from ezdxf>=1.3.0->-r requirements.txt (line 60)) (2.4.6)
+2026-05-23T18:37:24.1954637Z Requirement already satisfied: fonttools in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from ezdxf>=1.3.0->-r requirements.txt (line 60)) (4.63.0)
+2026-05-23T18:37:24.2128956Z Requirement already satisfied: coverage>=7.10.6 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from coverage[toml]>=7.10.6->pytest-cov>=6.0.0->-r requirements.txt (line 66)) (7.14.0)
+2026-05-23T18:37:24.2232347Z Requirement already satisfied: mypy_extensions>=1.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from mypy>=1.13.0->-r requirements.txt (line 69)) (1.1.0)
+2026-05-23T18:37:24.2242371Z Requirement already satisfied: pathspec>=1.0.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from mypy>=1.13.0->-r requirements.txt (line 69)) (1.1.1)
+2026-05-23T18:37:24.2258422Z Requirement already satisfied: librt>=0.11.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from mypy>=1.13.0->-r requirements.txt (line 69)) (0.11.0)
+2026-05-23T18:37:24.2270073Z Requirement already satisfied: ast-serialize<1.0.0,>=0.3.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from mypy>=1.13.0->-r requirements.txt (line 69)) (0.5.0)
+2026-05-23T18:37:24.2587251Z Requirement already satisfied: cffi>=2.0.0 in /home/actions/.local/lib/python3.12/site-packages (from cryptography>=38.0.3->google-auth>=2.0.0->-r requirements.txt (line 40)) (2.0.0)
+2026-05-23T18:37:24.2634804Z Requirement already satisfied: pycparser in /home/actions/.local/lib/python3.12/site-packages (from cffi>=2.0.0->cryptography>=38.0.3->google-auth>=2.0.0->-r requirements.txt (line 40)) (3.0)
+2026-05-23T18:37:24.2748109Z Requirement already satisfied: six>=1.9.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from ecdsa!=0.15->python-jose>=3.3.0->python-jose[cryptography]>=3.3.0->-r requirements.txt (line 23)) (1.17.0)
+2026-05-23T18:37:24.2922492Z Requirement already satisfied: deprecated>=1.2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from limits>=2.3->slowapi<1.0.0,>=0.1.9->-r requirements.txt (line 34)) (1.3.1)
+2026-05-23T18:37:24.2965917Z Requirement already satisfied: wrapt<3,>=1.10 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from deprecated>=1.2->limits>=2.3->slowapi<1.0.0,>=0.1.9->-r requirements.txt (line 34)) (2.1.2)
+2026-05-23T18:37:24.3056930Z Requirement already satisfied: bcrypt>=3.1.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from passlib[bcrypt]>=1.7.4->-r requirements.txt (line 24)) (5.0.0)
+2026-05-23T18:37:24.3744201Z Requirement already satisfied: httplib2<1.0.0,>=0.19.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-api-python-client->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (0.31.2)
+2026-05-23T18:37:24.3754760Z Requirement already satisfied: google-auth-httplib2<1.0.0,>=0.2.0 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-api-python-client->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (0.4.0)
+2026-05-23T18:37:24.3764753Z Requirement already satisfied: uritemplate<5,>=3.0.1 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from google-api-python-client->google-generativeai>=0.8.0->-r requirements.txt (line 43)) (4.2.0)
+2026-05-23T18:37:24.3869118Z Requirement already satisfied: MarkupSafe>=0.9.2 in /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/python3.12/site-packages (from Mako->alembic<2.0.0,>=1.14.0->-r requirements.txt (line 15)) (3.0.3)
+2026-05-23T18:37:24.5912892Z ##[group]Run cd /home/actions/actions-runner/_work/scaffold/scaffold/src/database/migrations
+2026-05-23T18:37:24.5913817Z [36;1mcd /home/actions/actions-runner/_work/scaffold/scaffold/src/database/migrations[0m
+2026-05-23T18:37:24.5915210Z [36;1malembic -x "sqlalchemy.url=***localhost:32790/scaffold_ci" upgrade head[0m
+2026-05-23T18:37:24.5937951Z shell: /usr/bin/bash -e {0}
+2026-05-23T18:37:24.5938295Z env:
+2026-05-23T18:37:24.5938535Z   CI_DB_USER: postgres
+2026-05-23T18:37:24.5938846Z   CI_DB_PASSWORD: postgres
+2026-05-23T18:37:24.5939153Z   CI_DB_NAME: scaffold_ci
+2026-05-23T18:37:24.5939436Z   CI_DB_HOST: localhost
+2026-05-23T18:37:24.5939718Z   CI_DB_PORT: 5432
+2026-05-23T18:37:24.5940166Z   pythonLocation: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:24.5941073Z   PKG_CONFIG_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/pkgconfig
+2026-05-23T18:37:24.5941891Z   Python_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:24.5942573Z   Python2_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:24.5943272Z   Python3_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:24.5943980Z   LD_LIBRARY_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib
+2026-05-23T18:37:24.5945043Z   DATABASE_URL: ***localhost:32790/scaffold_ci
+2026-05-23T18:37:24.5945408Z ##[endgroup]
+2026-05-23T18:37:25.5522203Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-05-23T18:37:25.5523823Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-05-23T18:37:25.6208320Z INFO  [alembic.runtime.migration] Running upgrade  -> 001_wave_0_foundation, Wave 0 Foundation — SCAFFOLD Neon DB
+2026-05-23T18:37:25.6209340Z =====================================
+2026-05-23T18:37:25.6209757Z Revision ID: 001_wave_0_foundation
+2026-05-23T18:37:25.6210195Z Revises: None (initial migration)
+2026-05-23T18:37:25.6887231Z INFO  [alembic.runtime.migration] Running upgrade 001_wave_0_foundation -> 002_catalog_price_reference, Wave 1 — Catalog, Price Book, Standard Profile & Validation Rules
+2026-05-23T18:37:25.6888430Z ==================================================================
+2026-05-23T18:37:25.6888949Z Revision ID: 002_wave_1_catalog_price_reference
+2026-05-23T18:37:25.6889418Z Revises: 001_wave_0_foundation
+2026-05-23T18:37:25.7329130Z INFO  [alembic.runtime.migration] Running upgrade 002_catalog_price_reference -> 003_bim_core_chat, Phase 3 — BIM Core + Chat (11 tables)
+2026-05-23T18:37:25.7330383Z =======================================
+2026-05-23T18:37:25.7331242Z Revision ID: 003_bim_core_chat
+2026-05-23T18:37:25.7338618Z Revises: 002_catalog_price_reference
+2026-05-23T18:37:25.8192487Z INFO  [alembic.runtime.migration] Running upgrade 003_bim_core_chat -> 004_discipline_runtime, Phase 4 — Discipline Runtime (7 tables)
+2026-05-23T18:37:25.8193514Z =========================================
+2026-05-23T18:37:25.8194021Z Revision ID: 004_discipline_runtime
+2026-05-23T18:37:25.8194446Z Revises: 003_bim_core_chat
+2026-05-23T18:37:25.9085594Z INFO  [alembic.runtime.migration] Running upgrade 004_discipline_runtime -> 005_run_results_boq, Phase 5 — Run/Results/BOQ (6 tables + Phase 4 FK additions)
+2026-05-23T18:37:25.9092221Z =============================================================
+2026-05-23T18:37:25.9092804Z Revision ID: 005_run_results_boq
+2026-05-23T18:37:25.9093266Z Revises: 004_discipline_runtime
+2026-05-23T18:37:25.9683619Z INFO  [alembic.runtime.migration] Running upgrade 005_run_results_boq -> 006_drawing_export_files, Phase 6 — Drawing/Export/Files + Admin Security (7 tables)
+2026-05-23T18:37:25.9684767Z ===========================================================
+2026-05-23T18:37:25.9685276Z Revision ID: 006_drawing_export_files
+2026-05-23T18:37:25.9685711Z Revises: 005_run_results_boq
+2026-05-23T18:37:26.0911772Z INFO  [alembic.runtime.migration] Running upgrade 006_drawing_export_files -> 007_price_source_meta, Add source_meta JSONB to bim.price_book_items
+2026-05-23T18:37:26.0950109Z INFO  [alembic.runtime.migration] Running upgrade 007_price_source_meta -> 008_auth_totp_fields, Add TOTP fields to admin.users and admin.auth_sessions, create totp_recovery_codes
+2026-05-23T18:37:26.1088609Z INFO  [alembic.runtime.migration] Running upgrade 008_auth_totp_fields -> 009_ops_security_runtime, Add operations and security runtime tables.
+2026-05-23T18:37:26.2012754Z INFO  [alembic.runtime.migration] Running upgrade 009_ops_security_runtime -> 010_model_runtime, Add model runtime fields: is_latest on project_specs, status on assumptions, sign_offs table.
+2026-05-23T18:37:26.2133421Z INFO  [alembic.runtime.migration] Running upgrade 010_model_runtime -> 011_lod_level_and_defaults, Add LOD level columns and DefaultValue reference table (Phase 11).
+2026-05-23T18:37:26.3530384Z INFO  [alembic.runtime.migration] Running upgrade 011_lod_level_and_defaults -> 012_ai_governance, Add AI governance request logging and quota runtime tables.
+2026-05-23T18:37:26.3877954Z INFO  [alembic.runtime.migration] Running upgrade 012_ai_governance -> 013_brief_mapping_catalog, Add brief mapping run audit table.
+2026-05-23T18:37:26.4059053Z INFO  [alembic.runtime.migration] Running upgrade 013_brief_mapping_catalog -> 014_rag_pgvector, Add curated RAG source and pgvector chunk tables.
+2026-05-23T18:37:26.4653511Z INFO  [alembic.runtime.migration] Running upgrade 014_rag_pgvector -> 015_ai_request_log_set_null_fk, Make append-only AI request logs survive user/project deletion.
+2026-05-23T18:37:26.4715939Z INFO  [alembic.runtime.migration] Running upgrade 015_ai_request_log_set_null_fk -> 016_ai_log_fk_nulling, Allow FK nulling on append-only AI request logs.
+2026-05-23T18:37:26.4732241Z INFO  [alembic.runtime.migration] Running upgrade 016_ai_log_fk_nulling -> 017_export_content_bytea, Add content BYTEA column to bim.exports for in-DB file storage.
+2026-05-23T18:37:26.4754441Z INFO  [alembic.runtime.migration] Running upgrade 017_export_content_bytea -> 018_fix_voltage_230v, Fix supply voltage from 220V to 230V per IEC/PEA nominal.
+2026-05-23T18:37:26.4788487Z INFO  [alembic.runtime.migration] Running upgrade 018_fix_voltage_230v -> 019_room_provenance, Add room provenance columns — source tracking for bim.floors, bim.rooms, bim.exports, bim.design_runs.
+2026-05-23T18:37:26.5115304Z INFO  [alembic.runtime.migration] Running upgrade 019_room_provenance -> 020_bim_geometry_runtime, 020_bim_geometry_runtime.py — Active migration for BIM Geometry Runtime
+2026-05-23T18:37:26.5138654Z ====================================================================
+2026-05-23T18:37:26.5162363Z Creates 12 new tables in the `bim` schema:
+2026-05-23T18:37:26.5163033Z   1.  room_boundary_vertices
+2026-05-23T18:37:26.5166682Z   2.  wall_segments
+2026-05-23T18:37:26.5180461Z   3.  openings
+2026-05-23T18:37:26.5191557Z   4.  electrical_device_placements
+2026-05-23T18:37:26.5192491Z   5.  plumbing_fixture_placements
+2026-05-23T18:37:26.5212721Z   6.  pipe_routes
+2026-05-23T18:37:26.5219908Z   7.  site_boundary_vertices
+2026-05-23T18:37:26.5229216Z   8.  roof_planes
+2026-05-23T18:37:26.5238327Z   9.  roof_plane_boundary_vertices
+2026-05-23T18:37:26.5239019Z   10. structural_grids
+2026-05-23T18:37:26.5239471Z   11. columns
+2026-05-23T18:37:26.5239917Z   12. footings
+2026-05-23T18:37:26.9479832Z ##[group]Run cd /home/actions/actions-runner/_work/scaffold/scaffold
+2026-05-23T18:37:26.9480481Z [36;1mcd /home/actions/actions-runner/_work/scaffold/scaffold[0m
+2026-05-23T18:37:26.9481165Z [36;1mpython src/database/seeds/seed_roles.py[0m
+2026-05-23T18:37:26.9481668Z [36;1mpython src/database/seeds/seed_catalog_price_v2.py[0m
+2026-05-23T18:37:26.9504580Z shell: /usr/bin/bash -e {0}
+2026-05-23T18:37:26.9504895Z env:
+2026-05-23T18:37:26.9505147Z   CI_DB_USER: postgres
+2026-05-23T18:37:26.9505479Z   CI_DB_PASSWORD: postgres
+2026-05-23T18:37:26.9505786Z   CI_DB_NAME: scaffold_ci
+2026-05-23T18:37:26.9506070Z   CI_DB_HOST: localhost
+2026-05-23T18:37:26.9506535Z   CI_DB_PORT: 5432
+2026-05-23T18:37:26.9507125Z   pythonLocation: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:26.9508177Z   PKG_CONFIG_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/pkgconfig
+2026-05-23T18:37:26.9509094Z   Python_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:26.9509769Z   Python2_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:26.9510463Z   Python3_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:26.9511323Z   LD_LIBRARY_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib
+2026-05-23T18:37:26.9512688Z   DATABASE_URL: ***localhost:32790/scaffold_ci
+2026-05-23T18:37:26.9513183Z ##[endgroup]
+2026-05-23T18:37:27.4349104Z [[32m[1minfo     [0m] [1mseeded_role                   [0m [36mid[0m=[35m4230dde3-ec03-5635-915c-a5a18db218c9[0m [36mkey[0m=[35mowner[0m [36mname[0m=[35m'Project Owner'[0m
+2026-05-23T18:37:27.4359361Z [[32m[1minfo     [0m] [1mseeded_role                   [0m [36mid[0m=[35m7d19fbeb-9fcb-58fb-a3b5-d7d7a762f865[0m [36mkey[0m=[35mengineer[0m [36mname[0m=[35m'Design Engineer'[0m
+2026-05-23T18:37:27.4363639Z [[32m[1minfo     [0m] [1mseeded_role                   [0m [36mid[0m=[35m2b6db3b4-ad23-5cf1-be5f-8d7a6fd75dd7[0m [36mkey[0m=[35mcontractor[0m [36mname[0m=[35mContractor[0m
+2026-05-23T18:37:27.4419462Z 
+2026-05-23T18:37:27.4431707Z ✅ Seeded 3 roles (skipped existing)
+2026-05-23T18:37:28.0516302Z [[32m[1minfo     [0m] [1mloaded_seed_json              [0m [36mcount[0m=[35m4462[0m [36mpath[0m=[35m/home/actions/actions-runner/_work/scaffold/scaffold/src/database/seeds/price_catalog_seed_v2.json[0m
+2026-05-23T18:37:28.0522092Z [[32m[1minfo     [0m] [1mseeding_start                 [0m [36mtotal_items[0m=[35m4462[0m
+2026-05-23T18:37:28.1067251Z [[32m[1minfo     [0m] [1mcreated_price_book            [0m [36mid[0m=[35mc5a4f184-2811-54a3-96cd-ba29df8a8a3c[0m [36mname[0m=[35m'ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์'[0m
+2026-05-23T18:37:28.4180172Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m200[0m [36mbatch_start[0m=[35m0[0m [36mcatalog_inserted[0m=[35m200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:28.6743413Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m400[0m [36mbatch_start[0m=[35m200[0m [36mcatalog_inserted[0m=[35m400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:28.9785838Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m600[0m [36mbatch_start[0m=[35m400[0m [36mcatalog_inserted[0m=[35m600[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m600[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:29.2409701Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m800[0m [36mbatch_start[0m=[35m600[0m [36mcatalog_inserted[0m=[35m800[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m800[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:29.5058959Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1000[0m [36mbatch_start[0m=[35m800[0m [36mcatalog_inserted[0m=[35m1000[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1000[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:29.7556679Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1200[0m [36mbatch_start[0m=[35m1000[0m [36mcatalog_inserted[0m=[35m1200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:30.0138274Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1400[0m [36mbatch_start[0m=[35m1200[0m [36mcatalog_inserted[0m=[35m1400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:30.2591772Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1600[0m [36mbatch_start[0m=[35m1400[0m [36mcatalog_inserted[0m=[35m1600[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1600[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:30.5082041Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m1800[0m [36mbatch_start[0m=[35m1600[0m [36mcatalog_inserted[0m=[35m1800[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m1800[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:30.7865570Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2000[0m [36mbatch_start[0m=[35m1800[0m [36mcatalog_inserted[0m=[35m2000[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2000[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:31.0733580Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2200[0m [36mbatch_start[0m=[35m2000[0m [36mcatalog_inserted[0m=[35m2200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:31.3661251Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2400[0m [36mbatch_start[0m=[35m2200[0m [36mcatalog_inserted[0m=[35m2400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:31.6254225Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2600[0m [36mbatch_start[0m=[35m2400[0m [36mcatalog_inserted[0m=[35m2600[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2600[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:31.8815557Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m2800[0m [36mbatch_start[0m=[35m2600[0m [36mcatalog_inserted[0m=[35m2800[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m2800[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:32.1291289Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3000[0m [36mbatch_start[0m=[35m2800[0m [36mcatalog_inserted[0m=[35m3000[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3000[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:32.3709810Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3200[0m [36mbatch_start[0m=[35m3000[0m [36mcatalog_inserted[0m=[35m3200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:32.6078732Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3400[0m [36mbatch_start[0m=[35m3200[0m [36mcatalog_inserted[0m=[35m3400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:32.8650085Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3600[0m [36mbatch_start[0m=[35m3400[0m [36mcatalog_inserted[0m=[35m3600[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3600[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:33.1164815Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m3800[0m [36mbatch_start[0m=[35m3600[0m [36mcatalog_inserted[0m=[35m3800[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m3800[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:33.3620981Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m4000[0m [36mbatch_start[0m=[35m3800[0m [36mcatalog_inserted[0m=[35m4000[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m4000[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:33.6098984Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m4200[0m [36mbatch_start[0m=[35m4000[0m [36mcatalog_inserted[0m=[35m4200[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m4200[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:33.8774725Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m4400[0m [36mbatch_start[0m=[35m4200[0m [36mcatalog_inserted[0m=[35m4400[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m4400[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:33.9842224Z [[32m[1minfo     [0m] [1mbatch_committed               [0m [36mbatch_end[0m=[35m4462[0m [36mbatch_start[0m=[35m4400[0m [36mcatalog_inserted[0m=[35m4462[0m [36mcatalog_updated[0m=[35m0[0m [36mprice_item_inserted[0m=[35m4462[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:33.9863179Z [[32m[1minfo     [0m] [1mseeding_complete              [0m [36mcatalog_inserted[0m=[35m4462[0m [36mcatalog_updated[0m=[35m0[0m [36mdiscipline_counts[0m=[35m{'civil': 203, 'architectural': 3756, 'electrical': 430, 'sanitary': 73}[0m [36mprice_book[0m=[35m1[0m [36mprice_item_inserted[0m=[35m4462[0m [36mprice_item_updated[0m=[35m0[0m
+2026-05-23T18:37:33.9932438Z 
+2026-05-23T18:37:33.9933384Z [OK] Seeded: 4462 catalog inserted, 0 catalog updated, 1 price book, 4462 price items inserted, 0 price items updated
+2026-05-23T18:37:33.9934090Z 
+2026-05-23T18:37:33.9962004Z Discipline breakdown:
+2026-05-23T18:37:33.9962458Z   architectural: 3756
+2026-05-23T18:37:33.9962801Z   civil: 203
+2026-05-23T18:37:33.9963124Z   electrical: 430
+2026-05-23T18:37:33.9963451Z   sanitary: 73
+2026-05-23T18:37:34.1162163Z ##[group]Run pytest tests/generators tests/semantic -v --tb=short
+2026-05-23T18:37:34.1162818Z [36;1mpytest tests/generators tests/semantic -v --tb=short[0m
+2026-05-23T18:37:34.1185278Z shell: /usr/bin/bash -e {0}
+2026-05-23T18:37:34.1185620Z env:
+2026-05-23T18:37:34.1185879Z   CI_DB_USER: postgres
+2026-05-23T18:37:34.1186169Z   CI_DB_PASSWORD: postgres
+2026-05-23T18:37:34.1186483Z   CI_DB_NAME: scaffold_ci
+2026-05-23T18:37:34.1186778Z   CI_DB_HOST: localhost
+2026-05-23T18:37:34.1187045Z   CI_DB_PORT: 5432
+2026-05-23T18:37:34.1187493Z   pythonLocation: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:34.1188259Z   PKG_CONFIG_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/pkgconfig
+2026-05-23T18:37:34.1189273Z   Python_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:34.1189955Z   Python2_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:34.1190943Z   Python3_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+2026-05-23T18:37:34.1191648Z   LD_LIBRARY_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib
+2026-05-23T18:37:34.1192853Z   DATABASE_URL: ***localhost:32790/scaffold_ci
+2026-05-23T18:37:34.1193316Z   ENVIRONMENT: test
+2026-05-23T18:37:34.1193771Z   PYTHONPATH: /home/actions/actions-runner/_work/scaffold/scaffold
+2026-05-23T18:37:34.1194232Z ##[endgroup]
+2026-05-23T18:37:36.0424658Z ============================= test session starts ==============================
+2026-05-23T18:37:36.0432295Z platform linux -- Python 3.12.13, pytest-8.4.2, pluggy-1.6.0 -- /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/bin/python
+2026-05-23T18:37:36.0433613Z cachedir: .pytest_cache
+2026-05-23T18:37:36.0434308Z rootdir: /home/actions/actions-runner/_work/scaffold/scaffold/src/backend
+2026-05-23T18:37:36.0435072Z configfile: pytest.ini
+2026-05-23T18:37:36.0435568Z plugins: cov-7.1.0, anyio-4.13.0, asyncio-1.3.0
+2026-05-23T18:37:36.0436445Z asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+2026-05-23T18:37:36.5595638Z collecting ... collected 85 items
+2026-05-23T18:37:36.5596397Z 
+2026-05-23T18:37:36.8886419Z tests/generators/test_drawing_convention.py::test_dxf_uses_canonical_layers_units_and_audit_xdata PASSED [  1%]
+2026-05-23T18:37:36.9276490Z tests/generators/test_drawing_convention.py::test_dxf_room_polygons_are_unique_and_snapped PASSED [  2%]
+2026-05-23T18:37:36.9413714Z tests/generators/test_drawing_convention.py::test_pdf_is_a3_sheet_without_blank_page_and_has_audit_text PASSED [  3%]
+2026-05-23T18:37:40.3233067Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_expected_layers_exist PASSED [  4%]
+2026-05-23T18:37:41.9782714Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_units_are_millimeters PASSED [  5%]
+2026-05-23T18:37:43.5543097Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_scaffold_appid_registered PASSED [  7%]
+2026-05-23T18:37:45.4867013Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_room_entities_on_room_area_layer PASSED [  8%]
+2026-05-23T18:37:47.1171433Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_room_text_annotations_exist PASSED [  9%]
+2026-05-23T18:37:48.6636142Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_north_arrow_exists PASSED [ 10%]
+2026-05-23T18:37:50.5103253Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_title_block_scale_bar_and_audit_xdata_exist PASSED [ 11%]
+2026-05-23T18:37:52.0352391Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_legacy_layers_are_not_used PASSED [ 12%]
+2026-05-23T18:37:53.6242652Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_dxf_has_minimum_size PASSED [ 14%]
+2026-05-23T18:37:53.6243903Z tests/semantic/test_future_document_quality.py::test_pdf_exports_validate_against_pdfa_profile SKIPPED [ 15%]
+2026-05-23T18:37:53.6256046Z tests/semantic/test_future_document_quality.py::test_architecture_door_and_window_schedules_match_brief SKIPPED [ 16%]
+2026-05-23T18:37:53.6263272Z tests/semantic/test_future_document_quality.py::test_xlsx_exports_preserve_formulas_units_and_totals SKIPPED [ 17%]
+2026-05-23T18:37:53.6280441Z tests/semantic/test_future_document_quality.py::test_dxf_exports_round_trip_without_geometry_loss SKIPPED [ 18%]
+2026-05-23T18:37:53.6287295Z tests/semantic/test_future_document_quality.py::test_dxf_floor_plan_uses_two_face_wall_lines_from_wall_graph SKIPPED [ 20%]
+2026-05-23T18:37:53.6295103Z tests/semantic/test_future_document_quality.py::test_dxf_exterior_wall_loop_is_closed_from_canonical_wall_model SKIPPED [ 21%]
+2026-05-23T18:37:53.6302799Z tests/semantic/test_future_document_quality.py::test_dxf_door_and_window_blocks_carry_object_xdata SKIPPED [ 22%]
+2026-05-23T18:37:53.6369704Z tests/semantic/test_future_document_quality.py::test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists PASSED [ 23%]
+2026-05-23T18:37:53.6379339Z tests/semantic/test_future_document_quality.py::test_zip_manifest_hashes_match_archive_entries SKIPPED [ 24%]
+2026-05-23T18:37:55.1444601Z tests/semantic/test_generator_content_depth.py::TestStructuralCalcContent::test_str_calc_has_pages PASSED [ 25%]
+2026-05-23T18:37:56.9392440Z tests/semantic/test_generator_content_depth.py::TestStructuralCalcContent::test_str_calc_contains_load_combinations PASSED [ 27%]
+2026-05-23T18:37:58.5802265Z tests/semantic/test_generator_content_depth.py::TestStructuralCalcContent::test_str_calc_has_preliminary_watermark PASSED [ 28%]
+2026-05-23T18:38:00.1532880Z tests/semantic/test_generator_content_depth.py::TestSLDContent::test_sld_has_pages PASSED [ 29%]
+2026-05-23T18:38:02.0132133Z tests/semantic/test_generator_content_depth.py::TestSLDContent::test_sld_contains_electrical_content PASSED [ 30%]
+2026-05-23T18:38:03.7224994Z tests/semantic/test_generator_content_depth.py::TestAutoLISPContent::test_autolisp_is_valid_lisp PASSED [ 31%]
+2026-05-23T18:38:05.4517403Z tests/semantic/test_generator_content_depth.py::TestAutoLISPContent::test_autolisp_uses_canonical_layers PASSED [ 32%]
+2026-05-23T18:38:07.3278540Z tests/semantic/test_generator_content_depth.py::TestAutoLISPContent::test_autolisp_contains_room_drawing_commands PASSED [ 34%]
+2026-05-23T18:38:08.8662704Z tests/semantic/test_generator_content_depth.py::TestPipeLayoutContent::test_pipe_layout_has_pages PASSED [ 35%]
+2026-05-23T18:38:10.4568222Z tests/semantic/test_generator_content_depth.py::TestPipeLayoutContent::test_pipe_layout_contains_sanitary_content PASSED [ 36%]
+2026-05-23T18:38:11.9706019Z tests/semantic/test_generator_content_depth.py::TestPumpCalcContent::test_pump_calc_has_pages PASSED [ 37%]
+2026-05-23T18:38:13.8448326Z tests/semantic/test_generator_content_depth.py::TestPumpCalcContent::test_pump_calc_contains_pump_content PASSED [ 38%]
+2026-05-23T18:38:15.4155645Z tests/semantic/test_generator_content_depth.py::TestPumpCalcContent::test_pump_calc_has_pipe_sizing_table PASSED [ 40%]
+2026-05-23T18:38:19.9732963Z tests/semantic/test_generator_content_depth.py::TestAllGeneratorsProduceContent::test_all_sixteen_codes_generate PASSED [ 41%]
+2026-05-23T18:38:19.9752302Z tests/semantic/test_negative_controls.py::TestCorruptPDFDetection::test_rejects_empty_bytes PASSED [ 42%]
+2026-05-23T18:38:19.9762572Z tests/semantic/test_negative_controls.py::TestCorruptPDFDetection::test_rejects_random_bytes PASSED [ 43%]
+2026-05-23T18:38:19.9775289Z tests/semantic/test_negative_controls.py::TestCorruptPDFDetection::test_rejects_html_bytes PASSED [ 44%]
+2026-05-23T18:38:19.9783923Z tests/semantic/test_negative_controls.py::TestCorruptPDFDetection::test_accepts_valid_pdf_magic PASSED [ 45%]
+2026-05-23T18:38:19.9794319Z tests/semantic/test_negative_controls.py::TestCorruptXLSXDetection::test_rejects_empty_bytes PASSED [ 47%]
+2026-05-23T18:38:19.9803418Z tests/semantic/test_negative_controls.py::TestCorruptXLSXDetection::test_rejects_text_bytes PASSED [ 48%]
+2026-05-23T18:38:19.9812922Z tests/semantic/test_negative_controls.py::TestCorruptXLSXDetection::test_accepts_valid_xlsx_magic PASSED [ 49%]
+2026-05-23T18:38:19.9821968Z tests/semantic/test_negative_controls.py::TestCorruptDXFDetection::test_rejects_empty_bytes PASSED [ 50%]
+2026-05-23T18:38:19.9830785Z tests/semantic/test_negative_controls.py::TestCorruptDXFDetection::test_rejects_random_text PASSED [ 51%]
+2026-05-23T18:38:19.9839022Z tests/semantic/test_negative_controls.py::TestCorruptDXFDetection::test_accepts_valid_dxf_ac1024 PASSED [ 52%]
+2026-05-23T18:38:19.9850385Z tests/semantic/test_negative_controls.py::TestCorruptDXFDetection::test_accepts_valid_dxf_section PASSED [ 54%]
+2026-05-23T18:38:19.9862706Z tests/semantic/test_negative_controls.py::TestCorruptZIPDetection::test_rejects_non_zip_bytes PASSED [ 55%]
+2026-05-23T18:38:19.9874471Z tests/semantic/test_negative_controls.py::TestCorruptZIPDetection::test_accepts_valid_zip PASSED [ 56%]
+2026-05-23T18:38:19.9894674Z tests/semantic/test_negative_controls.py::TestInlineStrDetection::test_detects_inline_str_in_workbook PASSED [ 57%]
+2026-05-23T18:38:19.9920872Z tests/semantic/test_negative_controls.py::TestInlineStrDetection::test_numeric_cell_is_number_type PASSED [ 58%]
+2026-05-23T18:38:19.9949821Z tests/semantic/test_negative_controls.py::TestDXFUnitsControl::test_valid_dxf_with_insunits_4 PASSED [ 60%]
+2026-05-23T18:38:19.9976528Z tests/semantic/test_negative_controls.py::TestDXFUnitsControl::test_dxf_with_wrong_units_detected PASSED [ 61%]
+2026-05-23T18:38:20.0002641Z tests/semantic/test_negative_controls.py::TestDXFUnitsControl::test_dxf_without_insunits_detected PASSED [ 62%]
+2026-05-23T18:38:20.0013348Z tests/semantic/test_negative_controls.py::TestLineageNegativeControl::test_incomplete_lineage_rejected PASSED [ 63%]
+2026-05-23T18:38:20.0023066Z tests/semantic/test_negative_controls.py::TestLineageNegativeControl::test_missing_export_id_rejected_when_required PASSED [ 64%]
+2026-05-23T18:38:20.0032093Z tests/semantic/test_negative_controls.py::TestLineageNegativeControl::test_incomplete_lineage_passes_when_export_not_required PASSED [ 65%]
+2026-05-23T18:38:20.0043487Z tests/semantic/test_negative_controls.py::TestManifestNegativeControl::test_missing_document_in_manifest_detected PASSED [ 67%]
+2026-05-23T18:38:20.0054085Z tests/semantic/test_negative_controls.py::TestManifestNegativeControl::test_valid_manifest_structure PASSED [ 68%]
+2026-05-23T18:38:20.0063053Z tests/semantic/test_negative_controls.py::TestMojibakeDetection::test_mojibake_pattern_detected PASSED [ 69%]
+2026-05-23T18:38:20.0073498Z tests/semantic/test_negative_controls.py::TestMojibakeDetection::test_clean_thai_text_not_flagged PASSED [ 70%]
+2026-05-23T18:38:21.9563057Z tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_owner_summary_contains_brief_values PASSED [ 71%]
+2026-05-23T18:38:23.4893289Z tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_floor_plan_pdf_contains_room_names PASSED [ 72%]
+2026-05-23T18:38:25.0812749Z tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_floor_plan_pdf_has_minimum_size PASSED [ 74%]
+2026-05-23T18:38:26.8572938Z tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_all_generated_exports_have_content PASSED [ 75%]
+2026-05-23T18:38:26.8627155Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_every_required_doc_has_generator_or_justified_gap PASSED [ 76%]
+2026-05-23T18:38:26.8682087Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_justified_gaps_have_not_expired PASSED [ 77%]
+2026-05-23T18:38:26.9955047Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_no_unguarded_future_skips_for_current_requirements FAILED [ 78%]
+2026-05-23T18:38:26.9966835Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_sarabun_font_gap_is_tracked PASSED [ 80%]
+2026-05-23T18:38:26.9978114Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_total_document_count_matches_dod PASSED [ 81%]
+2026-05-23T18:38:28.7316247Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_arch_has_expected_columns PASSED [ 82%]
+2026-05-23T18:38:30.2642958Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_arch_has_data_rows PASSED [ 83%]
+2026-05-23T18:38:32.6772819Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_all_disciplines_generate PASSED [ 84%]
+2026-05-23T18:38:34.2472871Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_sheet_names_are_meaningful PASSED [ 85%]
+2026-05-23T18:38:36.0754890Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_arch_contains_discipline_name PASSED [ 87%]
+2026-05-23T18:38:37.6259293Z tests/semantic/test_xlsx_content.py::TestXLSXCellTypeIntegrity::test_boq_arch_numeric_cells_are_number_type PASSED [ 88%]
+2026-05-23T18:38:39.9654927Z tests/semantic/test_xlsx_content.py::TestXLSXCellTypeIntegrity::test_boq_arch_no_inline_str_cells PASSED [ 89%]
+2026-05-23T18:38:42.1302088Z tests/semantic/test_xlsx_content.py::TestXLSXCellTypeIntegrity::test_schedule_xlsx_no_inline_str_cells PASSED [ 90%]
+2026-05-23T18:38:43.6094391Z tests/semantic/test_xlsx_content.py::TestXLSXCellTypeIntegrity::test_boq_numeric_format_preserved PASSED [ 91%]
+2026-05-23T18:38:45.4024826Z tests/semantic/test_zip_manifest.py::TestOwnerPackage::test_owner_package_contains_expected_docs PASSED [ 92%]
+2026-05-23T18:38:47.5562638Z tests/semantic/test_zip_manifest.py::TestOwnerPackage::test_owner_package_no_engineer_only_docs PASSED [ 94%]
+2026-05-23T18:38:49.4308808Z tests/semantic/test_zip_manifest.py::TestOwnerPackage::test_owner_package_file_naming PASSED [ 95%]
+2026-05-23T18:38:51.2732695Z tests/semantic/test_zip_manifest.py::TestEngineerPackage::test_engineer_package_contains_all_docs PASSED [ 96%]
+2026-05-23T18:38:53.0022195Z tests/semantic/test_zip_manifest.py::TestContractorPackage::test_contractor_package_locked_without_signoff PASSED [ 97%]
+2026-05-23T18:38:54.5392560Z tests/semantic/test_zip_manifest.py::TestAccessDenial::test_no_role_cannot_download_any_package PASSED [ 98%]
+2026-05-23T18:38:56.7847676Z tests/semantic/test_zip_manifest.py::TestAccessDenial::test_contractor_cannot_download_engineer_package PASSED [100%]
+2026-05-23T18:38:56.7861709Z 
+2026-05-23T18:38:56.7881919Z =================================== FAILURES ===================================
+2026-05-23T18:38:56.7891493Z _________ test_v1_1_no_unguarded_future_skips_for_current_requirements _________
+2026-05-23T18:38:56.7892455Z tests/semantic/test_v1_1_catalog_guard.py:506: in test_v1_1_no_unguarded_future_skips_for_current_requirements
+2026-05-23T18:38:56.7893298Z     assert not unguarded, (
+2026-05-23T18:38:56.7893947Z E   AssertionError: @future skip tests that need milestone references:
+2026-05-23T18:38:56.7898728Z E       ⚠️ test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists — no @pytest.mark.skip(reason=...) decorator found. F7 Sarabun font — v1.1 Thai permit output requires Thai-capable fonts (§4). Skip reason must reference Sarabun implementation timeline. GA target is 2027-03-01 per DoD §10.1.
+2026-05-23T18:38:56.7901056Z E     
+2026-05-23T18:38:56.7901888Z E     Add milestone/owner references to each @pytest.mark.skip(reason=...) decorator to justify why the v1.1 current requirement is deferred.
+2026-05-23T18:38:56.7904406Z E   assert not ['test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists — no @pytest.mark.skip(reason=...) decorator found. F7 Sarabun font — v1.1 Thai permit output requires Thai-capable fonts (§4). Skip reason must reference Sarabun implementation timeline. GA target is 2027-03-01 per DoD §10.1.']
+2026-05-23T18:38:56.7906176Z =========================== short test summary info ============================
+2026-05-23T18:38:56.7907429Z FAILED tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_no_unguarded_future_skips_for_current_requirements - AssertionError: @future skip tests that need milestone references:
+2026-05-23T18:38:56.7910077Z     ⚠️ test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists — no @pytest.mark.skip(reason=...) decorator found. F7 Sarabun font — v1.1 Thai permit output requires Thai-capable fonts (§4). Skip reason must reference Sarabun implementation timeline. GA target is 2027-03-01 per DoD §10.1.
+2026-05-23T18:38:56.7912063Z   
+2026-05-23T18:38:56.7913551Z   Add milestone/owner references to each @pytest.mark.skip(reason=...) decorator to justify why the v1.1 current requirement is deferred.
+2026-05-23T18:38:56.7916120Z assert not ['test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists — no @pytest.mark.skip(reason=...) decorator found. F7 Sarabun font — v1.1 Thai permit output requires Thai-capable fonts (§4). Skip reason must reference Sarabun implementation timeline. GA target is 2027-03-01 per DoD §10.1.']
+2026-05-23T18:38:56.7918252Z ============== 1 failed, 76 passed, 8 skipped in 79.90s (0:01:19) ==============
+2026-05-23T18:38:57.5443243Z ##[error]Process completed with exit code 1.
+2026-05-23T18:38:57.5605365Z Post job cleanup.
+2026-05-23T18:38:57.6973333Z [command]/usr/bin/git version
+2026-05-23T18:38:57.7042836Z git version 2.43.0
+2026-05-23T18:38:57.7073450Z Copying '/home/actions/.gitconfig' to '/home/actions/actions-runner/_work/_temp/a504fa1e-3c21-4642-b769-539061b1a97c/.gitconfig'
+2026-05-23T18:38:57.7086793Z Temporarily overriding HOME='/home/actions/actions-runner/_work/_temp/a504fa1e-3c21-4642-b769-539061b1a97c' before making global git config changes
+2026-05-23T18:38:57.7088337Z Adding repository directory to the temporary git global config as a safe directory
+2026-05-23T18:38:57.7106209Z [command]/usr/bin/git config --global --add safe.directory /home/actions/actions-runner/_work/scaffold/scaffold
+2026-05-23T18:38:57.7158072Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-05-23T18:38:57.7213357Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-05-23T18:38:57.7610307Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-05-23T18:38:57.7672114Z http.https://github.com/.extraheader
+2026-05-23T18:38:57.7682775Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-05-23T18:38:57.7751479Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-05-23T18:38:57.8202174Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-05-23T18:38:57.8254790Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-05-23T18:38:57.8670322Z Print service container logs: 6c83f97e2aaa4882afa7f126ac3a1d60_pgvectorpgvectorpg16_ebd13d
+2026-05-23T18:38:57.8676701Z ##[command]/usr/bin/docker logs --details a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:38:57.8925138Z  The files belonging to this database system will be owned by user "postgres".
+2026-05-23T18:38:57.8925982Z  This user must also own the server process.
+2026-05-23T18:38:57.8929323Z  
+2026-05-23T18:38:57.8929797Z  The database cluster will be initialized with locale "en_US.utf8".
+2026-05-23T18:38:57.8938009Z  initdb: warning: enabling "trust" authentication for local connections
+2026-05-23T18:38:57.8938676Z  The default database encoding has accordingly been set to "UTF8".
+2026-05-23T18:38:57.8939814Z  initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+2026-05-23T18:38:57.8940905Z  The default text search configuration will be set to "english".
+2026-05-23T18:38:57.8941928Z  2026-05-23 18:37:04.537 UTC [1] LOG:  starting PostgreSQL 16.14 (Debian 16.14-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+2026-05-23T18:38:57.8942798Z  
+2026-05-23T18:38:57.8966129Z  2026-05-23 18:37:04.537 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-05-23T18:38:57.8966742Z  Data page checksums are disabled.
+2026-05-23T18:38:57.8967329Z  2026-05-23 18:37:04.537 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+2026-05-23T18:38:57.8967810Z  
+2026-05-23T18:38:57.8968376Z  2026-05-23 18:37:04.538 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-05-23T18:38:57.8969212Z  fixing permissions on existing directory /var/lib/postgresql/data ... ok
+2026-05-23T18:38:57.8970010Z  2026-05-23 18:37:04.542 UTC [62] LOG:  database system was shut down at 2026-05-23 18:37:04 UTC
+2026-05-23T18:38:57.8970713Z  creating subdirectories ... ok
+2026-05-23T18:38:57.8971423Z  2026-05-23 18:37:04.547 UTC [1] LOG:  database system is ready to accept connections
+2026-05-23T18:38:57.8972260Z  2026-05-23 18:37:37.250 UTC [117] ERROR:  duplicate key value violates unique constraint "ix_admin_roles_name"
+2026-05-23T18:38:57.8973040Z  2026-05-23 18:37:37.250 UTC [117] DETAIL:  Key (name)=(Project Owner) already exists.
+2026-05-23T18:38:57.8974736Z  2026-05-23 18:37:37.250 UTC [117] STATEMENT:  INSERT INTO admin.roles (name, description) VALUES ($1::VARCHAR, $2::VARCHAR) RETURNING admin.roles.is_system, admin.roles.id, admin.roles.created_at, admin.roles.updated_at
+2026-05-23T18:38:57.8976137Z  2026-05-23 18:37:37.261 UTC [117] ERROR:  duplicate key value violates unique constraint "ix_admin_roles_name"
+2026-05-23T18:38:57.8976915Z  2026-05-23 18:37:37.261 UTC [117] DETAIL:  Key (name)=(Contractor) already exists.
+2026-05-23T18:38:57.8978195Z  2026-05-23 18:37:37.261 UTC [117] STATEMENT:  INSERT INTO admin.roles (name, description) VALUES ($1::VARCHAR, $2::VARCHAR) RETURNING admin.roles.is_system, admin.roles.id, admin.roles.created_at, admin.roles.updated_at
+2026-05-23T18:38:57.8979837Z  2026-05-23 18:37:40.119 UTC [139] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.8984243Z  2026-05-23 18:37:40.119 UTC [139] DETAIL:  Key (id)=(87456689-2950-407c-b851-a3e543b6cff1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.8985313Z  2026-05-23 18:37:40.119 UTC [139] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.8986482Z  2026-05-23 18:37:40.172 UTC [140] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.8987748Z  2026-05-23 18:37:40.172 UTC [140] DETAIL:  Key (id)=(87456689-2950-407c-b851-a3e543b6cff1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.8989093Z  2026-05-23 18:37:40.172 UTC [140] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.8989834Z  selecting dynamic shared memory implementation ... posix
+2026-05-23T18:38:57.8991041Z  2026-05-23 18:37:40.247 UTC [141] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.8992318Z  2026-05-23 18:37:40.247 UTC [141] DETAIL:  Key (id)=(87456689-2950-407c-b851-a3e543b6cff1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.8993347Z  2026-05-23 18:37:40.247 UTC [141] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.8994453Z  2026-05-23 18:37:40.315 UTC [142] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.8995647Z  2026-05-23 18:37:40.315 UTC [142] DETAIL:  Key (id)=(6f23586b-4011-439b-bd40-fc2d4a4e7919) is still referenced from table "projects".
+2026-05-23T18:38:57.8996615Z  2026-05-23 18:37:40.315 UTC [142] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.8997711Z  2026-05-23 18:37:41.774 UTC [156] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.8998983Z  2026-05-23 18:37:41.774 UTC [156] DETAIL:  Key (id)=(47d00946-0cce-4add-9169-95df80555758) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9000016Z  2026-05-23 18:37:41.774 UTC [156] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9001346Z  2026-05-23 18:37:41.837 UTC [157] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9002754Z  2026-05-23 18:37:41.837 UTC [157] DETAIL:  Key (id)=(47d00946-0cce-4add-9169-95df80555758) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9003929Z  2026-05-23 18:37:41.837 UTC [157] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9005255Z  2026-05-23 18:37:41.914 UTC [158] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9006729Z  2026-05-23 18:37:41.914 UTC [158] DETAIL:  Key (id)=(47d00946-0cce-4add-9169-95df80555758) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9007771Z  2026-05-23 18:37:41.914 UTC [158] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9008981Z  2026-05-23 18:37:41.970 UTC [159] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9010188Z  2026-05-23 18:37:41.970 UTC [159] DETAIL:  Key (id)=(b7e04cbd-d08f-43be-9100-01fe56155230) is still referenced from table "projects".
+2026-05-23T18:38:57.9011274Z  2026-05-23 18:37:41.970 UTC [159] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9012385Z  2026-05-23 18:37:43.349 UTC [173] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9013673Z  2026-05-23 18:37:43.349 UTC [173] DETAIL:  Key (id)=(1a4e4e6c-0572-4de0-bfb6-2c59b5aece22) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9015190Z  2026-05-23 18:37:43.349 UTC [173] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9016387Z  2026-05-23 18:37:43.405 UTC [174] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9017678Z  2026-05-23 18:37:43.405 UTC [174] DETAIL:  Key (id)=(1a4e4e6c-0572-4de0-bfb6-2c59b5aece22) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9018950Z  2026-05-23 18:37:43.405 UTC [174] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9020148Z  2026-05-23 18:37:43.477 UTC [175] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9021563Z  2026-05-23 18:37:43.477 UTC [175] DETAIL:  Key (id)=(1a4e4e6c-0572-4de0-bfb6-2c59b5aece22) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9022622Z  2026-05-23 18:37:43.477 UTC [175] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9023734Z  2026-05-23 18:37:43.546 UTC [176] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9024920Z  2026-05-23 18:37:43.546 UTC [176] DETAIL:  Key (id)=(928910d9-4c1b-4441-8198-a7eedac44781) is still referenced from table "projects".
+2026-05-23T18:38:57.9025911Z  2026-05-23 18:37:43.546 UTC [176] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9027039Z  2026-05-23 18:37:45.262 UTC [198] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9028296Z  2026-05-23 18:37:45.262 UTC [198] DETAIL:  Key (id)=(82a18853-5102-4846-bbf3-cca76e22b15c) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9029339Z  2026-05-23 18:37:45.262 UTC [198] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9030513Z  2026-05-23 18:37:45.342 UTC [199] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9032146Z  2026-05-23 18:37:45.342 UTC [199] DETAIL:  Key (id)=(82a18853-5102-4846-bbf3-cca76e22b15c) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9033177Z  2026-05-23 18:37:45.342 UTC [199] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9034343Z  2026-05-23 18:37:45.421 UTC [200] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9047565Z  2026-05-23 18:37:45.421 UTC [200] DETAIL:  Key (id)=(82a18853-5102-4846-bbf3-cca76e22b15c) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9049246Z  2026-05-23 18:37:45.421 UTC [200] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9050341Z  2026-05-23 18:37:45.478 UTC [201] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9051645Z  2026-05-23 18:37:45.478 UTC [201] DETAIL:  Key (id)=(577808b5-407f-45e9-9412-275d0e280953) is still referenced from table "projects".
+2026-05-23T18:38:57.9052587Z  2026-05-23 18:37:45.478 UTC [201] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9053720Z  2026-05-23 18:37:46.927 UTC [215] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9054990Z  2026-05-23 18:37:46.927 UTC [215] DETAIL:  Key (id)=(89b76819-80e5-41f8-a8ed-8ea708a08d77) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9056010Z  2026-05-23 18:37:46.927 UTC [215] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9057170Z  2026-05-23 18:37:46.980 UTC [216] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9058416Z  2026-05-23 18:37:46.980 UTC [216] DETAIL:  Key (id)=(89b76819-80e5-41f8-a8ed-8ea708a08d77) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9059432Z  2026-05-23 18:37:46.980 UTC [216] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9060776Z  2026-05-23 18:37:47.054 UTC [217] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9062047Z  2026-05-23 18:37:47.054 UTC [217] DETAIL:  Key (id)=(89b76819-80e5-41f8-a8ed-8ea708a08d77) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9063066Z  2026-05-23 18:37:47.054 UTC [217] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9064164Z  2026-05-23 18:37:47.110 UTC [218] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9065365Z  2026-05-23 18:37:47.110 UTC [218] DETAIL:  Key (id)=(dc478efa-712a-416e-9868-5b1e186f38ff) is still referenced from table "projects".
+2026-05-23T18:38:57.9066330Z  2026-05-23 18:37:47.110 UTC [218] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9067454Z  2026-05-23 18:37:48.478 UTC [232] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9068709Z  2026-05-23 18:37:48.478 UTC [232] DETAIL:  Key (id)=(27c26262-9137-4512-971f-56bb7674493a) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9069724Z  2026-05-23 18:37:48.478 UTC [232] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9070934Z  2026-05-23 18:37:48.532 UTC [233] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9072188Z  2026-05-23 18:37:48.532 UTC [233] DETAIL:  Key (id)=(27c26262-9137-4512-971f-56bb7674493a) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9073212Z  2026-05-23 18:37:48.532 UTC [233] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9074379Z  2026-05-23 18:37:48.601 UTC [234] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9075630Z  2026-05-23 18:37:48.601 UTC [234] DETAIL:  Key (id)=(27c26262-9137-4512-971f-56bb7674493a) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9076638Z  2026-05-23 18:37:48.601 UTC [234] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9077846Z  2026-05-23 18:37:48.656 UTC [235] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9079046Z  2026-05-23 18:37:48.656 UTC [235] DETAIL:  Key (id)=(19f03686-0ccf-439a-9ab6-c67cacab9049) is still referenced from table "projects".
+2026-05-23T18:38:57.9080022Z  2026-05-23 18:37:48.656 UTC [235] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9081232Z  2026-05-23 18:37:50.269 UTC [257] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9082715Z  2026-05-23 18:37:50.269 UTC [257] DETAIL:  Key (id)=(ff89c35c-f582-42fb-a46f-3616116a6bd5) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9083749Z  2026-05-23 18:37:50.269 UTC [257] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9084908Z  2026-05-23 18:37:50.333 UTC [258] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9086166Z  2026-05-23 18:37:50.333 UTC [258] DETAIL:  Key (id)=(ff89c35c-f582-42fb-a46f-3616116a6bd5) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9087199Z  2026-05-23 18:37:50.333 UTC [258] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9088483Z  2026-05-23 18:37:50.424 UTC [259] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9089814Z  2026-05-23 18:37:50.424 UTC [259] DETAIL:  Key (id)=(ff89c35c-f582-42fb-a46f-3616116a6bd5) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9090917Z  2026-05-23 18:37:50.424 UTC [259] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9092019Z  2026-05-23 18:37:50.502 UTC [260] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9093196Z  2026-05-23 18:37:50.502 UTC [260] DETAIL:  Key (id)=(81248134-bb97-4fa3-a7bf-7c5936036671) is still referenced from table "projects".
+2026-05-23T18:38:57.9094147Z  2026-05-23 18:37:50.502 UTC [260] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9095261Z  2026-05-23 18:37:51.847 UTC [274] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9096525Z  2026-05-23 18:37:51.847 UTC [274] DETAIL:  Key (id)=(067ba1a0-357c-476d-9e67-c1b7fe1b3f09) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9097547Z  2026-05-23 18:37:51.847 UTC [274] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9098708Z  2026-05-23 18:37:51.901 UTC [275] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9099971Z  2026-05-23 18:37:51.901 UTC [275] DETAIL:  Key (id)=(067ba1a0-357c-476d-9e67-c1b7fe1b3f09) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9101060Z  2026-05-23 18:37:51.901 UTC [275] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9102223Z  2026-05-23 18:37:51.975 UTC [276] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9103484Z  2026-05-23 18:37:51.975 UTC [276] DETAIL:  Key (id)=(067ba1a0-357c-476d-9e67-c1b7fe1b3f09) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9104514Z  2026-05-23 18:37:51.975 UTC [276] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9105804Z  2026-05-23 18:37:52.028 UTC [277] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9106995Z  2026-05-23 18:37:52.028 UTC [277] DETAIL:  Key (id)=(8850d97c-1ce3-4d29-83f2-6a34283096a7) is still referenced from table "projects".
+2026-05-23T18:38:57.9107967Z  2026-05-23 18:37:52.028 UTC [277] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9109073Z  2026-05-23 18:37:53.434 UTC [291] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9110341Z  2026-05-23 18:37:53.434 UTC [291] DETAIL:  Key (id)=(597d3ad2-0889-4872-8f81-2741556af29c) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9111473Z  2026-05-23 18:37:53.434 UTC [291] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9112639Z  2026-05-23 18:37:53.487 UTC [292] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9113903Z  2026-05-23 18:37:53.487 UTC [292] DETAIL:  Key (id)=(597d3ad2-0889-4872-8f81-2741556af29c) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9114935Z  2026-05-23 18:37:53.487 UTC [292] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9116084Z  2026-05-23 18:37:53.561 UTC [293] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9117472Z  2026-05-23 18:37:53.561 UTC [293] DETAIL:  Key (id)=(597d3ad2-0889-4872-8f81-2741556af29c) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9118499Z  2026-05-23 18:37:53.561 UTC [293] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9119596Z  2026-05-23 18:37:53.616 UTC [294] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9120853Z  2026-05-23 18:37:53.616 UTC [294] DETAIL:  Key (id)=(9f0f397f-3aa7-42dc-b426-44422985fca5) is still referenced from table "projects".
+2026-05-23T18:38:57.9121816Z  2026-05-23 18:37:53.616 UTC [294] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9122907Z  2026-05-23 18:37:54.956 UTC [317] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9124178Z  2026-05-23 18:37:54.956 UTC [317] DETAIL:  Key (id)=(6e2f3aeb-02e4-448a-acfd-099c648b52c9) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9125210Z  2026-05-23 18:37:54.956 UTC [317] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9126379Z  2026-05-23 18:37:55.009 UTC [318] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9127663Z  2026-05-23 18:37:55.009 UTC [318] DETAIL:  Key (id)=(6e2f3aeb-02e4-448a-acfd-099c648b52c9) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9128783Z  2026-05-23 18:37:55.009 UTC [318] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9129934Z  2026-05-23 18:37:55.082 UTC [319] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9131259Z  2026-05-23 18:37:55.082 UTC [319] DETAIL:  Key (id)=(6e2f3aeb-02e4-448a-acfd-099c648b52c9) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9132293Z  2026-05-23 18:37:55.082 UTC [319] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9133396Z  2026-05-23 18:37:55.135 UTC [320] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9134793Z  2026-05-23 18:37:55.135 UTC [320] DETAIL:  Key (id)=(3b42af39-13cb-496e-88a3-b6e7931ad9f5) is still referenced from table "projects".
+2026-05-23T18:38:57.9135751Z  2026-05-23 18:37:55.135 UTC [320] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9136867Z  2026-05-23 18:37:56.746 UTC [334] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9138136Z  2026-05-23 18:37:56.746 UTC [334] DETAIL:  Key (id)=(adbe411c-0665-496f-9e5d-101138e0a718) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9139164Z  2026-05-23 18:37:56.746 UTC [334] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9140321Z  2026-05-23 18:37:56.801 UTC [335] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9141667Z  2026-05-23 18:37:56.801 UTC [335] DETAIL:  Key (id)=(adbe411c-0665-496f-9e5d-101138e0a718) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9142686Z  2026-05-23 18:37:56.801 UTC [335] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9143849Z  2026-05-23 18:37:56.875 UTC [336] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9145227Z  2026-05-23 18:37:56.875 UTC [336] DETAIL:  Key (id)=(adbe411c-0665-496f-9e5d-101138e0a718) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9146271Z  2026-05-23 18:37:56.875 UTC [336] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9147376Z  2026-05-23 18:37:56.931 UTC [337] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9148575Z  2026-05-23 18:37:56.931 UTC [337] DETAIL:  Key (id)=(711c75ae-c7d4-4dae-99b9-41634b880994) is still referenced from table "projects".
+2026-05-23T18:38:57.9149527Z  2026-05-23 18:37:56.931 UTC [337] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9150719Z  2026-05-23 18:37:58.373 UTC [351] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9151988Z  2026-05-23 18:37:58.373 UTC [351] DETAIL:  Key (id)=(3e167992-dee5-4357-b648-9481e0d71ab0) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9153034Z  2026-05-23 18:37:58.373 UTC [351] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9154203Z  2026-05-23 18:37:58.428 UTC [352] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9155461Z  2026-05-23 18:37:58.428 UTC [352] DETAIL:  Key (id)=(3e167992-dee5-4357-b648-9481e0d71ab0) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9156470Z  2026-05-23 18:37:58.428 UTC [352] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9157634Z  2026-05-23 18:37:58.516 UTC [353] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9158892Z  2026-05-23 18:37:58.516 UTC [353] DETAIL:  Key (id)=(3e167992-dee5-4357-b648-9481e0d71ab0) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9159923Z  2026-05-23 18:37:58.516 UTC [353] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9161091Z  2026-05-23 18:37:58.573 UTC [354] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9162399Z  2026-05-23 18:37:58.573 UTC [354] DETAIL:  Key (id)=(95270d4c-d622-4e9d-a610-cbeeb96d4fab) is still referenced from table "projects".
+2026-05-23T18:38:57.9163367Z  2026-05-23 18:37:58.573 UTC [354] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9164487Z  2026-05-23 18:37:59.938 UTC [376] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9165748Z  2026-05-23 18:37:59.938 UTC [376] DETAIL:  Key (id)=(4f16a82e-f2b0-453e-8a72-b158b4b1dfb0) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9166789Z  2026-05-23 18:37:59.938 UTC [376] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9167950Z  2026-05-23 18:38:00.000 UTC [377] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9169724Z  2026-05-23 18:38:00.000 UTC [377] DETAIL:  Key (id)=(4f16a82e-f2b0-453e-8a72-b158b4b1dfb0) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9171114Z  2026-05-23 18:38:00.000 UTC [377] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9172290Z  2026-05-23 18:38:00.090 UTC [378] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9173556Z  2026-05-23 18:38:00.090 UTC [378] DETAIL:  Key (id)=(4f16a82e-f2b0-453e-8a72-b158b4b1dfb0) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9174765Z  2026-05-23 18:38:00.090 UTC [378] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9175870Z  2026-05-23 18:38:00.145 UTC [379] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9177040Z  2026-05-23 18:38:00.145 UTC [379] DETAIL:  Key (id)=(ee582999-8f25-4a97-8b5b-47117caf2464) is still referenced from table "projects".
+2026-05-23T18:38:57.9178013Z  2026-05-23 18:38:00.145 UTC [379] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9179124Z  2026-05-23 18:38:01.760 UTC [393] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9180387Z  2026-05-23 18:38:01.760 UTC [393] DETAIL:  Key (id)=(4043eedb-262d-4326-819d-b38854e0414e) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9181495Z  2026-05-23 18:38:01.760 UTC [393] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9182655Z  2026-05-23 18:38:01.834 UTC [394] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9183900Z  2026-05-23 18:38:01.834 UTC [394] DETAIL:  Key (id)=(4043eedb-262d-4326-819d-b38854e0414e) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9184933Z  2026-05-23 18:38:01.834 UTC [394] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9186094Z  2026-05-23 18:38:01.919 UTC [395] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9187417Z  2026-05-23 18:38:01.919 UTC [395] DETAIL:  Key (id)=(4043eedb-262d-4326-819d-b38854e0414e) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9188456Z  2026-05-23 18:38:01.919 UTC [395] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9189552Z  2026-05-23 18:38:02.003 UTC [396] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9190886Z  2026-05-23 18:38:02.003 UTC [396] DETAIL:  Key (id)=(ad7faf61-5266-4d95-8e42-789e7570c615) is still referenced from table "projects".
+2026-05-23T18:38:57.9192002Z  2026-05-23 18:38:02.003 UTC [396] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9193105Z  2026-05-23 18:38:03.525 UTC [410] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9194381Z  2026-05-23 18:38:03.525 UTC [410] DETAIL:  Key (id)=(2b5ac1b3-3d42-48b8-a11b-c16cd2abee26) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9195421Z  2026-05-23 18:38:03.525 UTC [410] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9196586Z  2026-05-23 18:38:03.579 UTC [411] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9197853Z  2026-05-23 18:38:03.579 UTC [411] DETAIL:  Key (id)=(2b5ac1b3-3d42-48b8-a11b-c16cd2abee26) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9198892Z  2026-05-23 18:38:03.579 UTC [411] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9200038Z  2026-05-23 18:38:03.661 UTC [412] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9201366Z  2026-05-23 18:38:03.661 UTC [412] DETAIL:  Key (id)=(2b5ac1b3-3d42-48b8-a11b-c16cd2abee26) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9202401Z  2026-05-23 18:38:03.661 UTC [412] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9203595Z  2026-05-23 18:38:03.716 UTC [413] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9204791Z  2026-05-23 18:38:03.716 UTC [413] DETAIL:  Key (id)=(721e9b57-adf5-465d-b1d8-8fa0c77bf866) is still referenced from table "projects".
+2026-05-23T18:38:57.9205763Z  2026-05-23 18:38:03.716 UTC [413] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9206862Z  2026-05-23 18:38:05.249 UTC [435] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9208127Z  2026-05-23 18:38:05.249 UTC [435] DETAIL:  Key (id)=(3e946afa-0a2b-4927-a499-9cd166dd75a1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9209276Z  2026-05-23 18:38:05.249 UTC [435] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9210445Z  2026-05-23 18:38:05.306 UTC [436] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9211775Z  2026-05-23 18:38:05.306 UTC [436] DETAIL:  Key (id)=(3e946afa-0a2b-4927-a499-9cd166dd75a1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9212810Z  2026-05-23 18:38:05.306 UTC [436] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9213954Z  2026-05-23 18:38:05.386 UTC [437] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9215218Z  2026-05-23 18:38:05.386 UTC [437] DETAIL:  Key (id)=(3e946afa-0a2b-4927-a499-9cd166dd75a1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9216246Z  2026-05-23 18:38:05.386 UTC [437] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9217353Z  2026-05-23 18:38:05.442 UTC [438] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9218557Z  2026-05-23 18:38:05.442 UTC [438] DETAIL:  Key (id)=(9bc03c9f-baf3-4b6f-bdc4-e38b42ad0bc5) is still referenced from table "projects".
+2026-05-23T18:38:57.9219629Z  2026-05-23 18:38:05.442 UTC [438] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9220796Z  2026-05-23 18:38:07.131 UTC [452] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9222064Z  2026-05-23 18:38:07.131 UTC [452] DETAIL:  Key (id)=(3271483d-53a9-4d84-9fdb-5297bbb8ebf0) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9223095Z  2026-05-23 18:38:07.131 UTC [452] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9224264Z  2026-05-23 18:38:07.187 UTC [453] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9225528Z  2026-05-23 18:38:07.187 UTC [453] DETAIL:  Key (id)=(3271483d-53a9-4d84-9fdb-5297bbb8ebf0) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9226541Z  2026-05-23 18:38:07.187 UTC [453] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9227705Z  2026-05-23 18:38:07.266 UTC [454] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9228969Z  2026-05-23 18:38:07.266 UTC [454] DETAIL:  Key (id)=(3271483d-53a9-4d84-9fdb-5297bbb8ebf0) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9229993Z  2026-05-23 18:38:07.266 UTC [454] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9231285Z  2026-05-23 18:38:07.321 UTC [455] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9232472Z  2026-05-23 18:38:07.321 UTC [455] DETAIL:  Key (id)=(998ab315-1e35-4880-8e42-1342381b28f5) is still referenced from table "projects".
+2026-05-23T18:38:57.9233422Z  2026-05-23 18:38:07.321 UTC [455] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9234545Z  2026-05-23 18:38:08.672 UTC [469] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9235820Z  2026-05-23 18:38:08.672 UTC [469] DETAIL:  Key (id)=(ff5f04ed-39fd-4294-b33a-357cb70a2562) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9236855Z  2026-05-23 18:38:08.672 UTC [469] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9238021Z  2026-05-23 18:38:08.729 UTC [470] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9239287Z  2026-05-23 18:38:08.729 UTC [470] DETAIL:  Key (id)=(ff5f04ed-39fd-4294-b33a-357cb70a2562) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9240310Z  2026-05-23 18:38:08.729 UTC [470] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9241535Z  2026-05-23 18:38:08.805 UTC [471] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9243011Z  2026-05-23 18:38:08.805 UTC [471] DETAIL:  Key (id)=(ff5f04ed-39fd-4294-b33a-357cb70a2562) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9244377Z  2026-05-23 18:38:08.805 UTC [471] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9245603Z  2026-05-23 18:38:08.860 UTC [472] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9246795Z  2026-05-23 18:38:08.860 UTC [472] DETAIL:  Key (id)=(f53970c7-501a-49da-ab52-86423fc6f996) is still referenced from table "projects".
+2026-05-23T18:38:57.9247746Z  2026-05-23 18:38:08.860 UTC [472] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9249339Z  2026-05-23 18:38:10.255 UTC [494] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9250745Z  2026-05-23 18:38:10.255 UTC [494] DETAIL:  Key (id)=(6e9036a3-acad-4bad-bb30-2c9649b57de9) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9251797Z  2026-05-23 18:38:10.255 UTC [494] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9252975Z  2026-05-23 18:38:10.312 UTC [495] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9254251Z  2026-05-23 18:38:10.312 UTC [495] DETAIL:  Key (id)=(6e9036a3-acad-4bad-bb30-2c9649b57de9) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9255292Z  2026-05-23 18:38:10.312 UTC [495] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9256464Z  2026-05-23 18:38:10.391 UTC [496] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9257999Z  2026-05-23 18:38:10.391 UTC [496] DETAIL:  Key (id)=(6e9036a3-acad-4bad-bb30-2c9649b57de9) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9259531Z  2026-05-23 18:38:10.391 UTC [496] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9260820Z  2026-05-23 18:38:10.449 UTC [497] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9262236Z  2026-05-23 18:38:10.449 UTC [497] DETAIL:  Key (id)=(224656aa-ee7e-4075-8b60-59a3e4e38635) is still referenced from table "projects".
+2026-05-23T18:38:57.9263198Z  2026-05-23 18:38:10.449 UTC [497] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9264316Z  2026-05-23 18:38:11.755 UTC [511] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9265591Z  2026-05-23 18:38:11.755 UTC [511] DETAIL:  Key (id)=(e4704058-5f7b-4cf2-92d6-8255dedbb389) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9266633Z  2026-05-23 18:38:11.755 UTC [511] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9267795Z  2026-05-23 18:38:11.818 UTC [512] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9269050Z  2026-05-23 18:38:11.818 UTC [512] DETAIL:  Key (id)=(e4704058-5f7b-4cf2-92d6-8255dedbb389) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9270086Z  2026-05-23 18:38:11.818 UTC [512] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9271322Z  2026-05-23 18:38:11.900 UTC [513] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9272599Z  2026-05-23 18:38:11.900 UTC [513] DETAIL:  Key (id)=(e4704058-5f7b-4cf2-92d6-8255dedbb389) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9273622Z  2026-05-23 18:38:11.900 UTC [513] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9274713Z  2026-05-23 18:38:11.964 UTC [514] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9275908Z  2026-05-23 18:38:11.964 UTC [514] DETAIL:  Key (id)=(c75cde1c-4a7e-4f0e-9f0d-0e5ad63748d2) is still referenced from table "projects".
+2026-05-23T18:38:57.9276882Z  2026-05-23 18:38:11.964 UTC [514] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9277994Z  2026-05-23 18:38:13.652 UTC [528] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9279401Z  2026-05-23 18:38:13.652 UTC [528] DETAIL:  Key (id)=(875e25b8-cdbc-4e93-a7dd-8cd1cc1adb30) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9280439Z  2026-05-23 18:38:13.652 UTC [528] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9281695Z  2026-05-23 18:38:13.709 UTC [529] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9282962Z  2026-05-23 18:38:13.709 UTC [529] DETAIL:  Key (id)=(875e25b8-cdbc-4e93-a7dd-8cd1cc1adb30) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9284002Z  2026-05-23 18:38:13.709 UTC [529] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9285177Z  2026-05-23 18:38:13.784 UTC [530] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9286452Z  2026-05-23 18:38:13.784 UTC [530] DETAIL:  Key (id)=(875e25b8-cdbc-4e93-a7dd-8cd1cc1adb30) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9287487Z  2026-05-23 18:38:13.784 UTC [530] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9288574Z  2026-05-23 18:38:13.838 UTC [531] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9289963Z  2026-05-23 18:38:13.838 UTC [531] DETAIL:  Key (id)=(eb065080-2308-4f18-820f-d38b64206e78) is still referenced from table "projects".
+2026-05-23T18:38:57.9291005Z  2026-05-23 18:38:13.838 UTC [531] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9292118Z  2026-05-23 18:38:15.215 UTC [554] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9293389Z  2026-05-23 18:38:15.215 UTC [554] DETAIL:  Key (id)=(805577b4-00bb-4f11-848b-2a65dd8b1f29) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9294422Z  2026-05-23 18:38:15.215 UTC [554] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9295574Z  2026-05-23 18:38:15.269 UTC [555] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9296841Z  2026-05-23 18:38:15.269 UTC [555] DETAIL:  Key (id)=(805577b4-00bb-4f11-848b-2a65dd8b1f29) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9297875Z  2026-05-23 18:38:15.269 UTC [555] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9299044Z  2026-05-23 18:38:15.349 UTC [556] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9300313Z  2026-05-23 18:38:15.349 UTC [556] DETAIL:  Key (id)=(805577b4-00bb-4f11-848b-2a65dd8b1f29) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9301448Z  2026-05-23 18:38:15.349 UTC [556] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9302536Z  2026-05-23 18:38:15.408 UTC [557] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9303721Z  2026-05-23 18:38:15.408 UTC [557] DETAIL:  Key (id)=(27381425-465d-4312-ad82-4dd1f08e489f) is still referenced from table "projects".
+2026-05-23T18:38:57.9304687Z  2026-05-23 18:38:15.408 UTC [557] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9305798Z  2026-05-23 18:38:19.733 UTC [616] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9307190Z  2026-05-23 18:38:19.733 UTC [616] DETAIL:  Key (id)=(1214cd1e-a02e-4fa7-b925-a7ce43b0855b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9308223Z  2026-05-23 18:38:19.733 UTC [616] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9309371Z  2026-05-23 18:38:19.787 UTC [617] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9310784Z  2026-05-23 18:38:19.787 UTC [617] DETAIL:  Key (id)=(1214cd1e-a02e-4fa7-b925-a7ce43b0855b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9311829Z  2026-05-23 18:38:19.787 UTC [617] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9313045Z  2026-05-23 18:38:19.891 UTC [618] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9314318Z  2026-05-23 18:38:19.891 UTC [618] DETAIL:  Key (id)=(1214cd1e-a02e-4fa7-b925-a7ce43b0855b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9315350Z  2026-05-23 18:38:19.891 UTC [618] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9316441Z  2026-05-23 18:38:19.964 UTC [625] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9317633Z  2026-05-23 18:38:19.964 UTC [625] DETAIL:  Key (id)=(09fc0b10-c0d8-4bd9-9a56-168a3d77f846) is still referenced from table "projects".
+2026-05-23T18:38:57.9318698Z  2026-05-23 18:38:19.964 UTC [625] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9319815Z  2026-05-23 18:38:21.752 UTC [641] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9321165Z  2026-05-23 18:38:21.752 UTC [641] DETAIL:  Key (id)=(e2c16e9c-6cbe-4d0e-9b34-f77a35fecdf3) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9322194Z  2026-05-23 18:38:21.752 UTC [641] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9323353Z  2026-05-23 18:38:21.811 UTC [642] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9324629Z  2026-05-23 18:38:21.811 UTC [642] DETAIL:  Key (id)=(e2c16e9c-6cbe-4d0e-9b34-f77a35fecdf3) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9325674Z  2026-05-23 18:38:21.811 UTC [642] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9326835Z  2026-05-23 18:38:21.889 UTC [643] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9328106Z  2026-05-23 18:38:21.889 UTC [643] DETAIL:  Key (id)=(e2c16e9c-6cbe-4d0e-9b34-f77a35fecdf3) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9329214Z  2026-05-23 18:38:21.889 UTC [643] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9330318Z  2026-05-23 18:38:21.948 UTC [644] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9331587Z  2026-05-23 18:38:21.948 UTC [644] DETAIL:  Key (id)=(49f29070-372e-4ed2-ab67-67bac77d3113) is still referenced from table "projects".
+2026-05-23T18:38:57.9332555Z  2026-05-23 18:38:21.948 UTC [644] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9333667Z  2026-05-23 18:38:23.287 UTC [659] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9334943Z  2026-05-23 18:38:23.287 UTC [659] DETAIL:  Key (id)=(729a5691-00d6-40bf-92fc-83c94e440d1d) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9336100Z  2026-05-23 18:38:23.287 UTC [659] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9337262Z  2026-05-23 18:38:23.345 UTC [660] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9338523Z  2026-05-23 18:38:23.345 UTC [660] DETAIL:  Key (id)=(729a5691-00d6-40bf-92fc-83c94e440d1d) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9339557Z  2026-05-23 18:38:23.345 UTC [660] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9340914Z  2026-05-23 18:38:23.421 UTC [661] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9342107Z  2026-05-23 18:38:23.421 UTC [661] DETAIL:  Key (id)=(729a5691-00d6-40bf-92fc-83c94e440d1d) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9343068Z  2026-05-23 18:38:23.421 UTC [661] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9344114Z  2026-05-23 18:38:23.482 UTC [662] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9345484Z  2026-05-23 18:38:23.482 UTC [662] DETAIL:  Key (id)=(30a38528-aab1-4ac2-87ef-2af082fddbe4) is still referenced from table "projects".
+2026-05-23T18:38:57.9346453Z  2026-05-23 18:38:23.482 UTC [662] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9347715Z  2026-05-23 18:38:24.859 UTC [677] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9348974Z  2026-05-23 18:38:24.859 UTC [677] DETAIL:  Key (id)=(6273fe29-d08e-4d13-b420-d5828ed0fc2b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9350014Z  2026-05-23 18:38:24.859 UTC [677] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9351248Z  2026-05-23 18:38:24.916 UTC [678] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9352524Z  2026-05-23 18:38:24.916 UTC [678] DETAIL:  Key (id)=(6273fe29-d08e-4d13-b420-d5828ed0fc2b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9353557Z  2026-05-23 18:38:24.916 UTC [678] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9354727Z  2026-05-23 18:38:24.998 UTC [679] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9355978Z  2026-05-23 18:38:24.998 UTC [679] DETAIL:  Key (id)=(6273fe29-d08e-4d13-b420-d5828ed0fc2b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9357019Z  2026-05-23 18:38:24.998 UTC [679] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9358116Z  2026-05-23 18:38:25.075 UTC [687] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9359308Z  2026-05-23 18:38:25.075 UTC [687] DETAIL:  Key (id)=(f35ed75c-8355-4faa-b77d-54073aba00a0) is still referenced from table "projects".
+2026-05-23T18:38:57.9360275Z  2026-05-23 18:38:25.075 UTC [687] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9361448Z  2026-05-23 18:38:26.631 UTC [703] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9362707Z  2026-05-23 18:38:26.631 UTC [703] DETAIL:  Key (id)=(fbac8150-a46f-4b6d-9d7c-ebb42d748338) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9374292Z  2026-05-23 18:38:26.631 UTC [703] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9375510Z  2026-05-23 18:38:26.688 UTC [704] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9376802Z  2026-05-23 18:38:26.688 UTC [704] DETAIL:  Key (id)=(fbac8150-a46f-4b6d-9d7c-ebb42d748338) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9377847Z  2026-05-23 18:38:26.688 UTC [704] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9379012Z  2026-05-23 18:38:26.763 UTC [705] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9380284Z  2026-05-23 18:38:26.763 UTC [705] DETAIL:  Key (id)=(fbac8150-a46f-4b6d-9d7c-ebb42d748338) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9381480Z  2026-05-23 18:38:26.763 UTC [705] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9382580Z  2026-05-23 18:38:26.850 UTC [706] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9383761Z  2026-05-23 18:38:26.850 UTC [706] DETAIL:  Key (id)=(753c4a81-0063-4500-b141-3a37c8c09056) is still referenced from table "projects".
+2026-05-23T18:38:57.9384715Z  2026-05-23 18:38:26.850 UTC [706] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9386119Z  2026-05-23 18:38:28.541 UTC [720] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9387385Z  2026-05-23 18:38:28.541 UTC [720] DETAIL:  Key (id)=(5cbd8923-714d-4d0b-a44b-985489b47979) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9388418Z  2026-05-23 18:38:28.541 UTC [720] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9389579Z  2026-05-23 18:38:28.595 UTC [721] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9390914Z  2026-05-23 18:38:28.595 UTC [721] DETAIL:  Key (id)=(5cbd8923-714d-4d0b-a44b-985489b47979) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9391945Z  2026-05-23 18:38:28.595 UTC [721] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9393099Z  2026-05-23 18:38:28.668 UTC [722] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9394363Z  2026-05-23 18:38:28.668 UTC [722] DETAIL:  Key (id)=(5cbd8923-714d-4d0b-a44b-985489b47979) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9395389Z  2026-05-23 18:38:28.668 UTC [722] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9396490Z  2026-05-23 18:38:28.725 UTC [723] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9397681Z  2026-05-23 18:38:28.725 UTC [723] DETAIL:  Key (id)=(9d0c660e-1b8f-4f08-b9de-8030d0328073) is still referenced from table "projects".
+2026-05-23T18:38:57.9398644Z  2026-05-23 18:38:28.725 UTC [723] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9399742Z  2026-05-23 18:38:30.016 UTC [737] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9401059Z  2026-05-23 18:38:30.016 UTC [737] DETAIL:  Key (id)=(f5bbd88d-6156-4720-9ed1-27c612f69f28) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9402379Z  2026-05-23 18:38:30.016 UTC [737] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9403680Z  2026-05-23 18:38:30.083 UTC [738] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9404942Z  2026-05-23 18:38:30.083 UTC [738] DETAIL:  Key (id)=(f5bbd88d-6156-4720-9ed1-27c612f69f28) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9405957Z  2026-05-23 18:38:30.083 UTC [738] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9407123Z  2026-05-23 18:38:30.179 UTC [747] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9408384Z  2026-05-23 18:38:30.179 UTC [747] DETAIL:  Key (id)=(f5bbd88d-6156-4720-9ed1-27c612f69f28) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9409696Z  2026-05-23 18:38:30.179 UTC [747] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9410872Z  2026-05-23 18:38:30.257 UTC [749] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9412063Z  2026-05-23 18:38:30.257 UTC [749] DETAIL:  Key (id)=(b9a4ed3f-22f5-486b-a9b8-14e73b40758d) is still referenced from table "projects".
+2026-05-23T18:38:57.9413019Z  2026-05-23 18:38:30.257 UTC [749] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9414128Z  2026-05-23 18:38:32.450 UTC [775] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9415491Z  2026-05-23 18:38:32.450 UTC [775] DETAIL:  Key (id)=(8ab50c74-d473-4876-a676-568ed9198104) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9416530Z  2026-05-23 18:38:32.450 UTC [775] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9417696Z  2026-05-23 18:38:32.504 UTC [776] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9418958Z  2026-05-23 18:38:32.504 UTC [776] DETAIL:  Key (id)=(8ab50c74-d473-4876-a676-568ed9198104) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9419971Z  2026-05-23 18:38:32.504 UTC [776] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9421277Z  2026-05-23 18:38:32.582 UTC [777] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9422539Z  2026-05-23 18:38:32.582 UTC [777] DETAIL:  Key (id)=(8ab50c74-d473-4876-a676-568ed9198104) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9423566Z  2026-05-23 18:38:32.582 UTC [777] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9424670Z  2026-05-23 18:38:32.668 UTC [778] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9425862Z  2026-05-23 18:38:32.668 UTC [778] DETAIL:  Key (id)=(6314906f-5970-4284-80bd-96a4f58d18a8) is still referenced from table "projects".
+2026-05-23T18:38:57.9426811Z  2026-05-23 18:38:32.668 UTC [778] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9428169Z  2026-05-23 18:38:33.980 UTC [792] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9429904Z  2026-05-23 18:38:33.980 UTC [792] DETAIL:  Key (id)=(7031b9b7-c38a-4a78-8be4-a00d78ec3fd8) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9431084Z  2026-05-23 18:38:33.980 UTC [792] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9432258Z  2026-05-23 18:38:34.044 UTC [793] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9433773Z  2026-05-23 18:38:34.044 UTC [793] DETAIL:  Key (id)=(7031b9b7-c38a-4a78-8be4-a00d78ec3fd8) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9434798Z  2026-05-23 18:38:34.044 UTC [793] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9435962Z  2026-05-23 18:38:34.156 UTC [794] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9437235Z  2026-05-23 18:38:34.156 UTC [794] DETAIL:  Key (id)=(7031b9b7-c38a-4a78-8be4-a00d78ec3fd8) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9438268Z  2026-05-23 18:38:34.156 UTC [794] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9439367Z  2026-05-23 18:38:34.237 UTC [795] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9440934Z  2026-05-23 18:38:34.237 UTC [795] DETAIL:  Key (id)=(79d62e7f-7ce5-4166-97e6-84427ac18781) is still referenced from table "projects".
+2026-05-23T18:38:57.9442251Z  2026-05-23 18:38:34.237 UTC [795] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9443837Z  2026-05-23 18:38:35.860 UTC [818] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9446003Z  2026-05-23 18:38:35.860 UTC [818] DETAIL:  Key (id)=(1dcb0115-9ad2-4e35-acd0-405cced83d56) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9447114Z  2026-05-23 18:38:35.860 UTC [818] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9448286Z  2026-05-23 18:38:35.939 UTC [819] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9449656Z  2026-05-23 18:38:35.939 UTC [819] DETAIL:  Key (id)=(1dcb0115-9ad2-4e35-acd0-405cced83d56) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9450813Z  2026-05-23 18:38:35.939 UTC [819] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9451983Z  2026-05-23 18:38:36.015 UTC [820] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9453262Z  2026-05-23 18:38:36.015 UTC [820] DETAIL:  Key (id)=(1dcb0115-9ad2-4e35-acd0-405cced83d56) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9454297Z  2026-05-23 18:38:36.015 UTC [820] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9455406Z  2026-05-23 18:38:36.069 UTC [821] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9456587Z  2026-05-23 18:38:36.069 UTC [821] DETAIL:  Key (id)=(1df45596-09b5-4808-bc55-1b51386213a9) is still referenced from table "projects".
+2026-05-23T18:38:57.9457548Z  2026-05-23 18:38:36.069 UTC [821] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9458665Z  2026-05-23 18:38:37.419 UTC [835] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9459931Z  2026-05-23 18:38:37.419 UTC [835] DETAIL:  Key (id)=(9242cd5c-64ac-4214-b18b-9065b7602bb1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9461016Z  2026-05-23 18:38:37.419 UTC [835] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9462168Z  2026-05-23 18:38:37.480 UTC [836] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9463600Z  2026-05-23 18:38:37.480 UTC [836] DETAIL:  Key (id)=(9242cd5c-64ac-4214-b18b-9065b7602bb1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9464636Z  2026-05-23 18:38:37.480 UTC [836] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9465800Z  2026-05-23 18:38:37.565 UTC [837] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9467062Z  2026-05-23 18:38:37.565 UTC [837] DETAIL:  Key (id)=(9242cd5c-64ac-4214-b18b-9065b7602bb1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9468098Z  2026-05-23 18:38:37.565 UTC [837] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9469185Z  2026-05-23 18:38:37.619 UTC [838] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9470380Z  2026-05-23 18:38:37.619 UTC [838] DETAIL:  Key (id)=(c6855630-e279-4dc3-90ab-b390f422da06) is still referenced from table "projects".
+2026-05-23T18:38:57.9471398Z  2026-05-23 18:38:37.619 UTC [838] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9472510Z  2026-05-23 18:38:39.778 UTC [864] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9473769Z  2026-05-23 18:38:39.778 UTC [864] DETAIL:  Key (id)=(c9f6f547-5c73-4689-8b39-b5964cd50537) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9474906Z  2026-05-23 18:38:39.778 UTC [864] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9476060Z  2026-05-23 18:38:39.831 UTC [865] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9477325Z  2026-05-23 18:38:39.831 UTC [865] DETAIL:  Key (id)=(c9f6f547-5c73-4689-8b39-b5964cd50537) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9478356Z  2026-05-23 18:38:39.831 UTC [865] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9479513Z  2026-05-23 18:38:39.907 UTC [866] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9480838Z  2026-05-23 18:38:39.907 UTC [866] DETAIL:  Key (id)=(c9f6f547-5c73-4689-8b39-b5964cd50537) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9501196Z  2026-05-23 18:38:39.907 UTC [866] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9502431Z  2026-05-23 18:38:39.959 UTC [867] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9503652Z  2026-05-23 18:38:39.959 UTC [867] DETAIL:  Key (id)=(8bc57a63-404c-4e39-8c9d-52af0915f9e6) is still referenced from table "projects".
+2026-05-23T18:38:57.9504622Z  2026-05-23 18:38:39.959 UTC [867] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9505738Z  2026-05-23 18:38:41.911 UTC [895] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9507011Z  2026-05-23 18:38:41.911 UTC [895] DETAIL:  Key (id)=(2701ebb3-92a4-4cad-9bd8-f980d6d3d587) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9508039Z  2026-05-23 18:38:41.911 UTC [895] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9509203Z  2026-05-23 18:38:41.965 UTC [896] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9510479Z  2026-05-23 18:38:41.965 UTC [896] DETAIL:  Key (id)=(2701ebb3-92a4-4cad-9bd8-f980d6d3d587) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9511869Z  2026-05-23 18:38:41.965 UTC [896] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9513501Z  2026-05-23 18:38:42.042 UTC [897] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9515514Z  2026-05-23 18:38:42.042 UTC [897] DETAIL:  Key (id)=(2701ebb3-92a4-4cad-9bd8-f980d6d3d587) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9516780Z  2026-05-23 18:38:42.042 UTC [897] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9517885Z  2026-05-23 18:38:42.123 UTC [898] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9519077Z  2026-05-23 18:38:42.123 UTC [898] DETAIL:  Key (id)=(52d242ab-9da1-4863-b1b6-dfb06326a648) is still referenced from table "projects".
+2026-05-23T18:38:57.9520112Z  2026-05-23 18:38:42.123 UTC [898] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9521416Z  2026-05-23 18:38:43.426 UTC [912] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9522689Z  2026-05-23 18:38:43.426 UTC [912] DETAIL:  Key (id)=(8808d492-a2ad-4c02-9e9a-2b4a19e4bbf1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9523707Z  2026-05-23 18:38:43.426 UTC [912] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9525085Z  2026-05-23 18:38:43.478 UTC [913] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9526357Z  2026-05-23 18:38:43.478 UTC [913] DETAIL:  Key (id)=(8808d492-a2ad-4c02-9e9a-2b4a19e4bbf1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9527387Z  2026-05-23 18:38:43.478 UTC [913] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9528548Z  2026-05-23 18:38:43.551 UTC [914] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9529992Z  2026-05-23 18:38:43.551 UTC [914] DETAIL:  Key (id)=(8808d492-a2ad-4c02-9e9a-2b4a19e4bbf1) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9531171Z  2026-05-23 18:38:43.551 UTC [914] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9532278Z  2026-05-23 18:38:43.603 UTC [915] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9533467Z  2026-05-23 18:38:43.603 UTC [915] DETAIL:  Key (id)=(75f59918-7ab9-410e-9fc3-8d63e8a58fcb) is still referenced from table "projects".
+2026-05-23T18:38:57.9534437Z  2026-05-23 18:38:43.603 UTC [915] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9535544Z  2026-05-23 18:38:45.204 UTC [931] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9536803Z  2026-05-23 18:38:45.204 UTC [931] DETAIL:  Key (id)=(c589bdc7-e61d-440a-bb5c-791c378b27a3) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9537839Z  2026-05-23 18:38:45.204 UTC [931] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9539002Z  2026-05-23 18:38:45.257 UTC [932] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9540268Z  2026-05-23 18:38:45.257 UTC [932] DETAIL:  Key (id)=(c589bdc7-e61d-440a-bb5c-791c378b27a3) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9541527Z  2026-05-23 18:38:45.257 UTC [932] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9542696Z  2026-05-23 18:38:45.331 UTC [933] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9543950Z  2026-05-23 18:38:45.331 UTC [933] DETAIL:  Key (id)=(c589bdc7-e61d-440a-bb5c-791c378b27a3) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9544981Z  2026-05-23 18:38:45.331 UTC [933] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9546085Z  2026-05-23 18:38:45.393 UTC [934] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9547410Z  2026-05-23 18:38:45.393 UTC [934] DETAIL:  Key (id)=(a6df3047-ac00-467d-8e07-da9bf7e61dbb) is still referenced from table "projects".
+2026-05-23T18:38:57.9548335Z  2026-05-23 18:38:45.393 UTC [934] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9549382Z  2026-05-23 18:38:47.323 UTC [958] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9550569Z  2026-05-23 18:38:47.323 UTC [958] DETAIL:  Key (id)=(0d5316cc-4fbf-494a-a9ff-ef13c232ebcc) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9551641Z  2026-05-23 18:38:47.323 UTC [958] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9552876Z  2026-05-23 18:38:47.377 UTC [959] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9554089Z  2026-05-23 18:38:47.377 UTC [959] DETAIL:  Key (id)=(0d5316cc-4fbf-494a-a9ff-ef13c232ebcc) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9555077Z  2026-05-23 18:38:47.377 UTC [959] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9556175Z  2026-05-23 18:38:47.487 UTC [960] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9557361Z  2026-05-23 18:38:47.487 UTC [960] DETAIL:  Key (id)=(0d5316cc-4fbf-494a-a9ff-ef13c232ebcc) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9558344Z  2026-05-23 18:38:47.487 UTC [960] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9559382Z  2026-05-23 18:38:47.549 UTC [961] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9560495Z  2026-05-23 18:38:47.549 UTC [961] DETAIL:  Key (id)=(62906b16-b337-4be4-9f23-935ff026c628) is still referenced from table "projects".
+2026-05-23T18:38:57.9561464Z  2026-05-23 18:38:47.549 UTC [961] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9562747Z  2026-05-23 18:38:49.238 UTC [977] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9564012Z  2026-05-23 18:38:49.238 UTC [977] DETAIL:  Key (id)=(5c842076-5bbc-447f-95ec-a35194f2201b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9565048Z  2026-05-23 18:38:49.238 UTC [977] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9566212Z  2026-05-23 18:38:49.293 UTC [978] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9567476Z  2026-05-23 18:38:49.293 UTC [978] DETAIL:  Key (id)=(5c842076-5bbc-447f-95ec-a35194f2201b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9568503Z  2026-05-23 18:38:49.293 UTC [978] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9569899Z  2026-05-23 18:38:49.369 UTC [979] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9571234Z  2026-05-23 18:38:49.369 UTC [979] DETAIL:  Key (id)=(5c842076-5bbc-447f-95ec-a35194f2201b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9572259Z  2026-05-23 18:38:49.369 UTC [979] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9573362Z  2026-05-23 18:38:49.424 UTC [980] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9574553Z  2026-05-23 18:38:49.424 UTC [980] DETAIL:  Key (id)=(9a479e65-ac76-4d65-ace7-6de58b1a8185) is still referenced from table "projects".
+2026-05-23T18:38:57.9575517Z  2026-05-23 18:38:49.424 UTC [980] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9576869Z  2026-05-23 18:38:51.077 UTC [1003] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9578219Z  2026-05-23 18:38:51.077 UTC [1003] DETAIL:  Key (id)=(feab7aca-af1b-4e2c-afd2-1db992724a7b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9579274Z  2026-05-23 18:38:51.077 UTC [1003] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9580728Z  2026-05-23 18:38:51.133 UTC [1004] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9582036Z  2026-05-23 18:38:51.133 UTC [1004] DETAIL:  Key (id)=(feab7aca-af1b-4e2c-afd2-1db992724a7b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9583096Z  2026-05-23 18:38:51.133 UTC [1004] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9584261Z  2026-05-23 18:38:51.206 UTC [1005] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9585555Z  2026-05-23 18:38:51.206 UTC [1005] DETAIL:  Key (id)=(feab7aca-af1b-4e2c-afd2-1db992724a7b) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9586609Z  2026-05-23 18:38:51.206 UTC [1005] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9587830Z  2026-05-23 18:38:51.264 UTC [1006] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9588967Z  2026-05-23 18:38:51.264 UTC [1006] DETAIL:  Key (id)=(061a2c92-b0a1-4715-b613-f1aaed2aa270) is still referenced from table "projects".
+2026-05-23T18:38:57.9589872Z  2026-05-23 18:38:51.264 UTC [1006] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9591231Z  2026-05-23 18:38:52.790 UTC [1019] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9592918Z  2026-05-23 18:38:52.790 UTC [1019] DETAIL:  Key (id)=(d5c6939f-fb52-4365-a741-566a68d2fd3e) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9593902Z  2026-05-23 18:38:52.790 UTC [1019] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9595239Z  2026-05-23 18:38:52.849 UTC [1020] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9596517Z  2026-05-23 18:38:52.849 UTC [1020] DETAIL:  Key (id)=(d5c6939f-fb52-4365-a741-566a68d2fd3e) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9597538Z  2026-05-23 18:38:52.849 UTC [1020] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9598848Z  2026-05-23 18:38:52.926 UTC [1021] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9600132Z  2026-05-23 18:38:52.926 UTC [1021] DETAIL:  Key (id)=(d5c6939f-fb52-4365-a741-566a68d2fd3e) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9601252Z  2026-05-23 18:38:52.926 UTC [1021] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9602367Z  2026-05-23 18:38:52.995 UTC [1022] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9603589Z  2026-05-23 18:38:52.995 UTC [1022] DETAIL:  Key (id)=(eef4bc8f-cda6-454a-b79b-4aa177a649cc) is still referenced from table "projects".
+2026-05-23T18:38:57.9604567Z  2026-05-23 18:38:52.995 UTC [1022] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9605693Z  2026-05-23 18:38:54.341 UTC [1034] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9606977Z  2026-05-23 18:38:54.341 UTC [1034] DETAIL:  Key (id)=(02d1a1ff-f170-43a6-af34-f82077466418) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9613156Z  2026-05-23 18:38:54.341 UTC [1034] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9614371Z  2026-05-23 18:38:54.397 UTC [1035] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9615898Z  2026-05-23 18:38:54.397 UTC [1035] DETAIL:  Key (id)=(02d1a1ff-f170-43a6-af34-f82077466418) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9616940Z  2026-05-23 18:38:54.397 UTC [1035] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9618120Z  2026-05-23 18:38:54.476 UTC [1036] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9619412Z  2026-05-23 18:38:54.476 UTC [1036] DETAIL:  Key (id)=(02d1a1ff-f170-43a6-af34-f82077466418) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9620456Z  2026-05-23 18:38:54.476 UTC [1036] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9621670Z  2026-05-23 18:38:54.532 UTC [1037] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9622876Z  2026-05-23 18:38:54.532 UTC [1037] DETAIL:  Key (id)=(bd8479e9-f91e-429c-931f-4b16c6655f1a) is still referenced from table "projects".
+2026-05-23T18:38:57.9623835Z  2026-05-23 18:38:54.532 UTC [1037] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9624961Z  2026-05-23 18:38:55.740 UTC [1060] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9626250Z  2026-05-23 18:38:55.740 UTC [1060] DETAIL:  Key (id)=(e05a4206-aaab-4e30-a749-3f98bc2899ed) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9627290Z  2026-05-23 18:38:55.740 UTC [1060] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9628462Z  2026-05-23 18:38:55.799 UTC [1061] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9629734Z  2026-05-23 18:38:55.799 UTC [1061] DETAIL:  Key (id)=(e05a4206-aaab-4e30-a749-3f98bc2899ed) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9630871Z  2026-05-23 18:38:55.799 UTC [1061] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9632046Z  2026-05-23 18:38:55.873 UTC [1062] ERROR:  update or delete on table "project_specs" violates foreign key constraint "design_runs_spec_id_fkey" on table "design_runs"
+2026-05-23T18:38:57.9633466Z  2026-05-23 18:38:55.873 UTC [1062] DETAIL:  Key (id)=(e05a4206-aaab-4e30-a749-3f98bc2899ed) is still referenced from table "design_runs".
+2026-05-23T18:38:57.9634507Z  2026-05-23 18:38:55.873 UTC [1062] STATEMENT:  DELETE FROM bim.project_specs WHERE bim.project_specs.id = $1::UUID
+2026-05-23T18:38:57.9635618Z  2026-05-23 18:38:55.929 UTC [1063] ERROR:  update or delete on table "users" violates foreign key constraint "projects_owner_id_fkey" on table "projects"
+2026-05-23T18:38:57.9636807Z  2026-05-23 18:38:55.929 UTC [1063] DETAIL:  Key (id)=(b7a20f2e-cf42-40f7-8c16-86b5ed7132b1) is still referenced from table "projects".
+2026-05-23T18:38:57.9637780Z  2026-05-23 18:38:55.929 UTC [1063] STATEMENT:  DELETE FROM admin.users WHERE admin.users.id = $1::UUID
+2026-05-23T18:38:57.9638426Z  selecting default max_connections ... 100
+2026-05-23T18:38:57.9638822Z  selecting default shared_buffers ... 128MB
+2026-05-23T18:38:57.9639216Z  selecting default time zone ... Etc/UTC
+2026-05-23T18:38:57.9639576Z  creating configuration files ... ok
+2026-05-23T18:38:57.9639937Z  running bootstrap script ... ok
+2026-05-23T18:38:57.9640328Z  performing post-bootstrap initialization ... ok
+2026-05-23T18:38:57.9640811Z  syncing data to disk ... ok
+2026-05-23T18:38:57.9641095Z  
+2026-05-23T18:38:57.9641310Z  
+2026-05-23T18:38:57.9641616Z  Success. You can now start the database server using:
+2026-05-23T18:38:57.9642011Z  
+2026-05-23T18:38:57.9642319Z      pg_ctl -D /var/lib/postgresql/data -l logfile start
+2026-05-23T18:38:57.9642757Z  
+2026-05-23T18:38:57.9643770Z  waiting for server to start....2026-05-23 18:37:04.194 UTC [46] LOG:  starting PostgreSQL 16.14 (Debian 16.14-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+2026-05-23T18:38:57.9645012Z  2026-05-23 18:37:04.195 UTC [46] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-05-23T18:38:57.9645776Z  2026-05-23 18:37:04.199 UTC [49] LOG:  database system was shut down at 2026-05-23 18:37:04 UTC
+2026-05-23T18:38:57.9646479Z  2026-05-23 18:37:04.205 UTC [46] LOG:  database system is ready to accept connections
+2026-05-23T18:38:57.9646984Z   done
+2026-05-23T18:38:57.9647218Z  server started
+2026-05-23T18:38:57.9647464Z  CREATE DATABASE
+2026-05-23T18:38:57.9647710Z  
+2026-05-23T18:38:57.9647929Z  
+2026-05-23T18:38:57.9648347Z  /usr/local/bin/docker-entrypoint.sh: ignoring /docker-entrypoint-initdb.d/*
+2026-05-23T18:38:57.9648975Z  
+2026-05-23T18:38:57.9649437Z  2026-05-23 18:37:04.409 UTC [46] LOG:  received fast shutdown request
+2026-05-23T18:38:57.9650159Z  waiting for server to shut down....2026-05-23 18:37:04.410 UTC [46] LOG:  aborting any active transactions
+2026-05-23T18:38:57.9651199Z  2026-05-23 18:37:04.415 UTC [46] LOG:  background worker "logical replication launcher" (PID 52) exited with exit code 1
+2026-05-23T18:38:57.9651933Z  2026-05-23 18:37:04.416 UTC [47] LOG:  shutting down
+2026-05-23T18:38:57.9652449Z  2026-05-23 18:37:04.417 UTC [47] LOG:  checkpoint starting: shutdown immediate
+2026-05-23T18:38:57.9653935Z  2026-05-23 18:37:04.443 UTC [47] LOG:  checkpoint complete: wrote 922 buffers (5.6%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.016 s, sync=0.009 s, total=0.027 s; sync files=301, longest=0.001 s, average=0.001 s; distance=4255 kB, estimate=4255 kB; lsn=0/1912118, redo lsn=0/1912118
+2026-05-23T18:38:57.9655404Z  2026-05-23 18:37:04.451 UTC [46] LOG:  database system is shut down
+2026-05-23T18:38:57.9655843Z   done
+2026-05-23T18:38:57.9656083Z  server stopped
+2026-05-23T18:38:57.9656320Z  
+2026-05-23T18:38:57.9656636Z  PostgreSQL init process complete; ready for start up.
+2026-05-23T18:38:57.9657036Z  
+2026-05-23T18:38:57.9666462Z Stop and remove container: 6c83f97e2aaa4882afa7f126ac3a1d60_pgvectorpgvectorpg16_ebd13d
+2026-05-23T18:38:57.9672968Z ##[command]/usr/bin/docker rm --force a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:38:58.1349645Z a16cfb463d9ba8c7d904d71d981869ba802d38f66a79e544fa23e67f2ac4ba2a
+2026-05-23T18:38:58.1383469Z Remove container network: github_network_8ee51f4270eb48ed96f5ee2e0615f242
+2026-05-23T18:38:58.1392089Z ##[command]/usr/bin/docker network rm github_network_8ee51f4270eb48ed96f5ee2e0615f242
+2026-05-23T18:38:58.2498074Z github_network_8ee51f4270eb48ed96f5ee2e0615f242
+2026-05-23T18:38:58.2588706Z Cleaning up orphan processes
+2026-05-23T18:38:58.3017613Z ##[warning]Node.js 20 actions are deprecated. The following actions are running on Node.js 20 and may not work as expected: actions/checkout@v4, actions/setup-python@v5. Actions will be forced to run with Node.js 24 by default starting June 2nd, 2026. Node.js 20 will be removed from the runner on September 16th, 2026. Please check if updated versions of these actions are available that support Node.js 24. To opt into Node.js 24 now, set the FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true environment variable on the runner or in your workflow file. Once Node.js 24 becomes the default, you can temporarily opt out by setting ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION=true. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -33,3 +33,7 @@ Use PostgreSQL 16 with async SQLAlchemy...
 - ✅ JSON support for flexible schema
 - ❌ Requires migration management (Alembic)
 ```
+
+## Current Design Handoffs
+
+- `src/docs/antigravity/DOCUMENT_GEOMETRY_RUNTIME_MODEL_HANDOFF.md` - proposed BIM geometry runtime model for wall/opening/device/roof/site/foundation source data.

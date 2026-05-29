@@ -1,0 +1,17 @@
+{
+  "test": "_try_export_with_source_data_A7",
+  "document_code": "A7",
+  "byte_size": 19369,
+  "sha256": "6feab60b02bf7a720751aa93c3b90c48473ee133911d252b2973ecb217e3ea61",
+  "source_data": {
+    "roof_type": null,
+    "roof_slope": null,
+    "roof_material": null
+  },
+  "has_required_source_data": false,
+  "lineage": {
+    "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+    "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+    "export_id": "8f03e17e-dccd-4e37-9591-cba1523acd94"
+  }
+}

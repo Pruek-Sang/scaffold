@@ -1,0 +1,36 @@
+{
+  "verdict": "NEEDS_EVIDENCE",
+  "total_coverage_rows": 26,
+  "pass_count": 18,
+  "fail_count": 0,
+  "needs_evidence_count": 8,
+  "needs_evidence_doc_codes": [
+    "mapping.floor_count",
+    "A6",
+    "A7",
+    "X3",
+    "owner.zip",
+    "owner.zip/cover.pdf",
+    "engineer.zip",
+    "contractor.zip"
+  ],
+  "fail_doc_codes": [],
+  "accepted_needs_evidence_scope": [
+    "A6",
+    "A7",
+    "C4",
+    "X2",
+    "X3",
+    "contractor.zip",
+    "engineer.zip",
+    "mapping.floor_count",
+    "owner.zip",
+    "owner.zip/cover.pdf"
+  ],
+  "unaccepted_needs_evidence": [],
+  "total_artifacts": 19,
+  "total_lineage_records": 24,
+  "total_db_contracts": 5,
+  "total_negative_controls": 5,
+  "timestamp_utc": "2026-05-26T23:19:52.137049+00:00"
+}

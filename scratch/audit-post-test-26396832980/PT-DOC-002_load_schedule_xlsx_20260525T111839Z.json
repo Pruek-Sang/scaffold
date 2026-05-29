@@ -1,0 +1,16 @@
+{
+  "test": "test_load_schedule_xlsx_opens_and_has_content",
+  "document_code": "LOAD-SCHEDULE",
+  "byte_size": 6489,
+  "sha256": "4dd427cb47d2056cd96d9a573af878f963494ac2198d2629ba831cc98c2a0106",
+  "sheet_names": [
+    "LOAD-SCHEDULE",
+    "metadata"
+  ],
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "3be1fb47-dcaf-445d-b0b9-fb01a2c75525"
+  }
+}

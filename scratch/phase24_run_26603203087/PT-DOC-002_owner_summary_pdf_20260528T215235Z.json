@@ -1,0 +1,13 @@
+{
+  "test": "test_owner_summary_pdf_opens_and_has_content",
+  "document_code": "OWNER-SUMMARY",
+  "byte_size": 31182,
+  "sha256": "e0858b5e02ac79b390e6119c14c11ee6b469b2d376ce2f6ebc0ab4b1aa4ba151",
+  "pdf_page_count": 6,
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "export_id": "c1fa2b79-1dce-42cd-bc11-021b3547f19c"
+  }
+}

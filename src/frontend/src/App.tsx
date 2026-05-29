@@ -27,6 +27,7 @@ import {
   Network,
   PanelLeft,
   PenTool,
+  Plus,
   Search,
   ShieldCheck,
   Sparkles,
@@ -48,6 +49,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { CreateProjectPanel } from "./components/CreateProjectPanel";
 import {
   Link,
   Navigate,
@@ -1116,6 +1118,7 @@ function DashboardPage() {
     queryFn: ({ signal }) => fetchAiQuota(signal),
     queryKey: ["ai", "quota"],
   });
+  const [showCreateForm, setShowCreateForm] = useState(false);
 
   const projects = projectsQuery.data?.items ?? [];
   const quota = quotaQuery.data;
@@ -1131,7 +1134,9 @@ function DashboardPage() {
             {formatDate(new Date().toISOString())}
           </p>
         </div>
-        <AiQuotaMeter quota={quota} />
+        <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+          <AiQuotaMeter quota={quota} />
+        </div>
       </section>
 
       <section className="panel project-list-panel">
@@ -1143,28 +1148,47 @@ function DashboardPage() {
         </div>
         {projectsQuery.isError ? (
           <DataState label="โหลดโปรเจกต์ไม่สำเร็จ" tone="warn" />
-        ) : projects.length === 0 ? (
-          <DataState label="ยังไม่มีโปรเจกต์ใน backend" tone="info" />
+        ) : showCreateForm ? (
+          <CreateProjectPanel
+            targetRoute="brief"
+            onClose={() => setShowCreateForm(false)}
+          />
         ) : (
-          <div className="project-card-list">
-            {projects.map((project) => (
-              <Link
-                className="project-card"
-                key={project.id}
-                to={`/projects/${project.id}`}
-              >
-                <FolderOpen aria-hidden="true" size={18} />
-                <span>
-                  <strong>{project.name}</strong>
-                  <small>
-                    {project.code} / {project.status} /{" "}
-                    {formatDate(project.updated_at)}
-                  </small>
-                </span>
-                <ChevronRight aria-hidden="true" size={16} />
-              </Link>
-            ))}
-          </div>
+          <>
+            {projects.length === 0 ? (
+              <DataState label="ยังไม่มีโปรเจกต์ใน backend" tone="info" />
+            ) : (
+              <div className="project-card-list">
+                {projects.map((project) => (
+                  <Link
+                    className="project-card"
+                    key={project.id}
+                    to={`/projects/${project.id}`}
+                  >
+                    <FolderOpen aria-hidden="true" size={18} />
+                    <span>
+                      <strong>{project.name}</strong>
+                      <small>
+                        {project.code} / {project.status} /{" "}
+                        {formatDate(project.updated_at)}
+                      </small>
+                    </span>
+                    <ChevronRight aria-hidden="true" size={16} />
+                  </Link>
+                ))}
+              </div>
+            )}
+            <button
+              className="primary-action"
+              type="button"
+              data-testid="dashboard-create-project-button"
+              onClick={() => setShowCreateForm(true)}
+              style={{ marginTop: 12 }}
+            >
+              <Plus aria-hidden="true" size={17} />
+              สร้างโปรเจกต์
+            </button>
+          </>
         )}
       </section>
 
@@ -1192,6 +1216,42 @@ function DashboardPage() {
   );
 }
 
+/**
+ * Check if a catalog entry looks like a fixture/test/rough row.
+ * Rough rows are pushed later in the display order (not hidden).
+ */
+function isRoughCatalogEntry(entry: CatalogEntryRead): boolean {
+  const code = entry.code?.toUpperCase() ?? "";
+  // Fixture/Test codes or names containing test-like patterns
+  if (code.startsWith("FIXT-") || code.startsWith("TEST-")) {
+    return true;
+  }
+  if (/Fixture\s+[A-Z]/i.test(entry.name)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Sanitize a catalog display string:
+ * - Convert digit??digit to digit×digit (e.g. 900??2100 → 900×2100)
+ * - Keep other content intact
+ */
+function sanitizeCatalogText(text: string): string {
+  return text.replace(/(\d)\?\?(\d)/g, "$1×$2");
+}
+
+/**
+ * Build a safe display description for a catalog entry.
+ * Falls back to English when the original is null or empty.
+ */
+function displayCatalogDescription(entry: CatalogEntryRead): string {
+  if (entry.description && entry.description.trim().length > 0) {
+    return sanitizeCatalogText(entry.description);
+  }
+  return "Description pending";
+}
+
 function CatalogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
@@ -1200,25 +1260,42 @@ function CatalogPage() {
     queryKey: ["catalog"],
   });
   const catalogEntries = catalogQuery.data?.items;
-  const filteredEntries = useMemo(() => {
+
+  const { sortedEntries, roughCount } = useMemo(() => {
     const entries = catalogEntries ?? [];
+    const good: CatalogEntryRead[] = [];
+    const rough: CatalogEntryRead[] = [];
+    for (const entry of entries) {
+      if (isRoughCatalogEntry(entry)) {
+        rough.push(entry);
+      } else {
+        good.push(entry);
+      }
+    }
+    return {
+      sortedEntries: [...good, ...rough],
+      roughCount: rough.length,
+    };
+  }, [catalogEntries]);
+
+  const filteredEntries = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) {
-      return entries;
+      return sortedEntries;
     }
-    return entries.filter((entry) =>
+    return sortedEntries.filter((entry) =>
       [
         entry.name,
         entry.code,
         entry.kind,
         entry.discipline,
-        entry.description ?? "",
+        sanitizeCatalogText(entry.description ?? ""),
       ]
         .join(" ")
         .toLowerCase()
         .includes(needle),
     );
-  }, [catalogEntries, query]);
+  }, [sortedEntries, query]);
 
   const handleSearch = (value: string) => {
     if (!value) {
@@ -1247,6 +1324,9 @@ function CatalogPage() {
             label={`${filteredEntries.length} results`}
           />
           <StatusBadge tone="pass" label="API catalog" />
+          {roughCount > 0 ? (
+            <StatusBadge tone="warn" label={`${roughCount} rough`} />
+          ) : null}
         </div>
       </section>
       {catalogQuery.isError ? (
@@ -1767,12 +1847,23 @@ function AiQuotaMeter({ quota }: { quota: AiQuota | undefined }) {
 }
 
 function CatalogEntryCard({ entry }: { entry: CatalogEntryRead }) {
+  const isRough = isRoughCatalogEntry(entry);
+  const displayName = sanitizeCatalogText(entry.name);
+  const displayDesc = displayCatalogDescription(entry);
+
   return (
-    <article className="catalog-entry-card">
+    <article
+      className={`catalog-entry-card${isRough ? " catalog-entry-card-rough" : ""}`}
+    >
       <div>
-        <p className="eyebrow">{entry.discipline}</p>
-        <h2>{entry.name}</h2>
-        <p>{entry.description ?? "ไม่มีคำอธิบาย"}</p>
+        <div className="catalog-entry-header">
+          <p className="eyebrow">{entry.discipline}</p>
+          {isRough ? (
+            <StatusBadge tone="warn" label="Needs cleanup" />
+          ) : null}
+        </div>
+        <h2>{displayName}</h2>
+        <p>{displayDesc}</p>
       </div>
       <div className="catalog-entry-meta">
         <StatusBadge
@@ -2191,6 +2282,15 @@ function ValidationPage() {
 }
 
 function AuditPage() {
+  // MOCK DATA NOTICE — Start of mock/static placeholder audit entries.
+  // This is NOT real versioned history from the backend. The data below
+  // is hardcoded frontend-only placeholder copy. When the audit trail API
+  // endpoint is available, replace this entire block with a React Query
+  // fetch from the backend (see fetchProjectAuditTrail or similar).
+  //
+  // MOCK DATA NOTICE — End of mock data section.
+  //
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const entries = [
     ["15:42", "Aether", "Generated validation report from model v0.8"],
     ["15:36", "Owner", "Confirmed land area and orientation assumptions"],
@@ -2201,6 +2301,12 @@ function AuditPage() {
 
   return (
     <section className="panel audit-panel" aria-label="Project audit timeline">
+      <div className="panel-heading">
+        <h2>Audit Trail</h2>
+        <span className="status-badge tone-warn" data-testid="audit-mock-badge">
+          ⚡ MOCK DATA — Not real project history
+        </span>
+      </div>
       <div className="audit-filters">
         {["All", "Model", "Validation", "Documents", "People"].map((item) => (
           <button

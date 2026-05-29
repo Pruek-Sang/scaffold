@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   configureAuthTokenProvider,
+  createProject,
   downloadExportFile,
   downloadProjectPackage,
   fetchDesignRunExports,
@@ -66,6 +67,85 @@ function headersOf(init: RequestInit): Headers {
     ? init.headers
     : new Headers(init.headers);
 }
+
+describe("scaffoldApi authentication and request framing", () => {
+  beforeEach(() => {
+    configureAuthTokenProvider(() => "frontend-contract-token");
+  });
+
+  afterEach(() => {
+    configureAuthTokenProvider(() => null);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("creates a project with owner_id, code, name and default status", async () => {
+    const fetchMock = mockFetch(
+      jsonResponse({
+        code: "PRJ-001",
+        created_at: "2026-05-01T00:00:00Z",
+        id: "new-project-1",
+        name: "My Project",
+        owner_id: "owner-1",
+        status: "draft",
+        updated_at: "2026-05-01T00:00:00Z",
+      }),
+    );
+
+    const project = await createProject({
+      owner_id: "owner-1",
+      code: "PRJ-001",
+      name: "My Project",
+    });
+
+    const { init, url } = firstRequest(fetchMock);
+    const headers = headersOf(init);
+
+    expect(url).toBe("/api/v1/projects");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("include");
+    expect(headers.get("Authorization")).toBe("Bearer frontend-contract-token");
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(JSON.parse(String(init.body))).toEqual({
+      owner_id: "owner-1",
+      code: "PRJ-001",
+      name: "My Project",
+      status: "draft",
+    });
+    expect(project.id).toBe("new-project-1");
+    expect(project.name).toBe("My Project");
+    expect(project.status).toBe("draft");
+  });
+
+  it("creates a project with explicit status override", async () => {
+    const fetchMock = mockFetch(
+      jsonResponse({
+        code: "PRJ-002",
+        created_at: "2026-05-01T00:00:00Z",
+        id: "new-project-2",
+        name: "Another",
+        owner_id: "owner-1",
+        status: "active",
+        updated_at: "2026-05-01T00:00:00Z",
+      }),
+    );
+
+    await createProject({
+      owner_id: "owner-1",
+      code: "PRJ-002",
+      name: "Another",
+      status: "active",
+    });
+
+    const { init } = firstRequest(fetchMock);
+    expect(JSON.parse(String(init.body))).toEqual({
+      owner_id: "owner-1",
+      code: "PRJ-002",
+      name: "Another",
+      status: "active",
+    });
+  });
+});
 
 describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
   beforeEach(() => {

@@ -1,0 +1,106 @@
+{
+  "test": "test_flr_plan_dxf_cad_quality_gate",
+  "verdict": "PASS",
+  "checks": [
+    {
+      "check": "manifest_schema",
+      "value": "scaffold.dxf.manifest/2",
+      "pass": true
+    },
+    {
+      "check": "building_id_neq_design_run_id",
+      "pass": true,
+      "building_id": "395dbe05-0791-44ab-b611-7551f120aff5"
+    },
+    {
+      "check": "dxf_file_exists",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dxf_hash",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dxf_dim_id_xdata",
+      "floor": 1,
+      "dim_count": 12,
+      "pass": true
+    },
+    {
+      "check": "proofs_present",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_exists",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_hash",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_entries",
+      "floor": 1,
+      "dim_count": 12,
+      "pass": true
+    },
+    {
+      "check": "dxf_file_exists",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dxf_hash",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dxf_dim_id_xdata",
+      "floor": 2,
+      "dim_count": 10,
+      "pass": true
+    },
+    {
+      "check": "proofs_present",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_exists",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_hash",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_entries",
+      "floor": 2,
+      "dim_count": 10,
+      "pass": true
+    },
+    {
+      "check": "source_status_by_discipline",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "source_status_by_discipline",
+      "floor": 2,
+      "pass": true
+    }
+  ],
+  "errors": [],
+  "lineage": {
+    "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "export_id": "e1c1d2a8-0fe9-42b3-af76-78a9a002a98e"
+  }
+}

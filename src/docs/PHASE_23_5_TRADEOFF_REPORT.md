@@ -4,6 +4,13 @@
 > **Authors:** Cipher (orchestrator) + Artesia (geometry implementation) + Cipher (regression audit + fixes)
 > **Scope:** SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md v1.0 — partial compliance implementation
 > **Convention document:** LOCKED v1.0 — no convention changes without proposal PR
+>
+> ⛔ **THIS IS NOT PHASE ACCEPTANCE EVIDENCE.**
+> This report covers geometry-generator implementation only.
+> Phase 23.5 acceptance requires SEPARATE post-test evidence:
+> `cd_run_id`, `runner-evidence.json`, `coverage-matrix.json`, `lineage.json`,
+> `verdict.json`, live screenshots/HAR, and strict review packet validation.
+> See `scratch/acceptance-runs/` for actual acceptance artifacts.
 
 ---
 
@@ -11,7 +18,7 @@
 
 Phase 23.5 implements the first convention-compliant geometry layer for SCAFFOLD's DXF and PDF generators. The implementation is **partial compliance**: core structural elements (coordinate system, units, layers, snapping, title block, scale bar, north arrow, audit tagging) are now convention-compliant, while advanced features (two-face wall geometry, door/window block inserts, paper-space viewports, Sarabun font, XMP metadata) are deferred as `@future` tests with documented rationale.
 
-Three regressions introduced by the initial implementation were caught and fixed before push.
+Six regressions were found in total: **3 introduced by initial implementation** (R1–R3: north arrow mapping, m²→sqm in DXF, m²→sqm in PDF) and **3 caught by Cipher's regression audit** (R4–R6: misplaced test assertions, test matching old output, room-type colours removed). All six were fixed before push.
 
 ---
 
@@ -199,10 +206,38 @@ Three regressions introduced by the initial implementation were caught and fixed
 
 ## 9. Acceptance Statement
 
-This implementation brings SCAFFOLD generators to **79% convention compliance** with **zero non-compliant items** — all gaps are explicitly deferred as `@future` with documented rationale and tracking. Three regressions introduced during implementation were caught by Cipher's regression audit and fixed before push.
+This implementation brings SCAFFOLD generators to **79% convention compliance** with **zero non-compliant items** — all gaps are explicitly deferred as `@future` with documented rationale and tracking. Six regressions were found in total (3 introduced by initial implementation + 3 caught by regression audit) and all were fixed before push.
 
-The implementation is safe to merge for CI/CD validation. Live E2E testing is required after deployment to confirm runtime behavior matches local test results.
+**This report is geometry-generator evidence only — it does not constitute phase acceptance.** Live E2E testing, CD post-deploy verification, and strict review packet validation are required separately after deployment.
+
+---
+
+## 10. v1.1 Cross-Reference — Deferred Items vs DoD Milestones
+
+> Added 2026-05-22 by Cipher after RCA: original report was written in isolation
+> from `SCAFFOLD_DEFINITION_OF_DONE_v1.1.md`. This section maps every FUTURE
+> item to its v1.1 milestone target or justifies why it remains deferred.
+
+| Item | Requirement | v1.1 Milestone | Status | Justification |
+|------|------------|----------------|--------|---------------|
+| F1 | Two-face wall lines | M2 (2026-08-01): DXF Generator Enhancement | PLANNED | DB model gap — wall centreline/thickness not in schema yet. M2 scope includes "door/window openings + blocks". Requires DB migration first. |
+| F2 | Door block inserts | M2 (2026-08-01) | PLANNED | Depends on F1 wall data + door placement data in DB. |
+| F3 | Window block inserts | M2 (2026-08-01) | PLANNED | Same dependency as F2. |
+| F4 | Paper-space viewport | M2 (2026-08-01) | PLANNED | Requires model-to-paper scaling. Planned in M2 scope. |
+| F5 | Dimension style (mm) | M2 (2026-08-01) | PLANNED | Layout engine outputs metres; conversion is a single pass. Non-blocking. |
+| F6 | Required dimension set | M2 (2026-08-01) | PLANNED | Depends on F1 wall geometry data. |
+| F7 | Sarabun embedded font | **PRE-GA** (before M8/M9) | **CURRENT REQUIREMENT** | ⚠️ v1.1 §4 PDF format + Thai permit output requires Thai-capable fonts. **Cannot remain skip/future for GA.** Unblock: (1) license Sarabun TTF, (2) add to Docker image, (3) register in Reportlab. Owner: M2 engineer. |
+| F8 | XMP metadata | M2 (2026-08-01) | PLANNED | Reportlab XMP requires manual stream construction. Low priority, non-blocking for Beta. |
+| F9 | Grid identifiers/bubbles | M2 (2026-08-01) | PLANNED | Requires column grid labelling convention in spec. |
+| F10 | Wall graph adjacency | **M3+** (2026-09-15) | DEFERRED | Requires topological analysis beyond current scope. Not blocking for Level 2. |
+
+**Items that CANNOT remain skip/future without explicit justification:**
+- **F7 (Sarabun)**: v1.1 requires Thai permit output. Thai text without Sarabun = tofu boxes. This is a **current requirement** per DoD §4 + Thai Building Control Act. Must be implemented before GA (M9 2027-03-01).
+
+**Items safely deferred to M2/M3 (justified):**
+- F1-F6, F8-F10: All depend on DB schema changes (wall/door/window data) that are planned for M2/M3 milestones per v1.1 roadmap.
 
 ---
 
 *Report generated by Cipher — 2026-05-22*
+*Red flags RCA + v1.1 cross-reference added by Cipher — 2026-05-22*

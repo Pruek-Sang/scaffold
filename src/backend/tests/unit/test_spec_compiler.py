@@ -260,6 +260,26 @@ class TestSpecCompilerUserOverrides:
         assert arch["wall.thickness_interior"]["value"] == 100
         assert arch["wall.thickness_interior"]["source"] == "system_default"
 
+    def test_brief_geometry_sections_are_preserved_for_materialization(self, compiler: SpecCompiler) -> None:
+        mapping: dict[str, Any] = {
+            "program": {"floor_count": 2},
+            "site": {"area_sqwah": 50, "lot_width": 11.55, "lot_depth": 17.32},
+            "catalog": {},
+            "engineering": {"floor_to_floor_m": 3.0},
+            "structure": {"wall_layers": [{"name": "exterior_wall"}], "floor_thickness": 150.0},
+            "roof": {"roof_type": "gable_roof", "roof_slope": 25.0, "roof_material": "metal_sheet"},
+        }
+        confidence: dict[str, float] = {"overall": 0.9}
+
+        spec = compiler.compile(mapping, confidence)
+
+        assert spec["engineering"]["floor_to_floor_m"]["value"] == 3.0
+        assert spec["structure"]["wall_layers"]["value"] == [{"name": "exterior_wall"}]
+        assert spec["structure"]["floor_thickness"]["value"] == 150.0
+        assert spec["roof"]["roof_type"]["value"] == "gable_roof"
+        assert spec["roof"]["roof_slope"]["value"] == 25.0
+        assert spec["roof"]["roof_material"]["value"] == "metal_sheet"
+
     def test_partial_user_values_mixed_with_defaults(self, compiler: SpecCompiler) -> None:
         """Partial user values → mix of user + defaults."""
         mapping: dict[str, Any] = {

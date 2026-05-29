@@ -78,3 +78,10 @@ src/frontend/test-results/
 .codegraph/
 .gitnexus/
 graphify-out/
+
+# === Agent Context Retrieval Indexes ===
+scratch/agent_context_rag/index/
+scratch/agent_context_rag/cache/
+*.faiss
+*.joblib
+*.pkl

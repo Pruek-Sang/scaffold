@@ -2,18 +2,20 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `116`
-- Edges: `1257`
+- Nodes: `217`
+- Edges: `2452`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
 ## Agent Routes
 
 - **Brief / NLP / RAG** (`route_brief_nlp_rag`)
+- **DXF Composition / BIM Geometry Runtime** (`route_dxf_composition_bim_geometry_runtime`)
 - **Document Generation** (`route_document_generation`)
 - **Frontend / Canvas / UX** (`route_frontend_canvas_ux`)
 - **Geometry / CAD / DXF** (`route_geometry_cad_dxf`)
 - **Live / Post-Deploy Acceptance** (`route_live_post_deploy_acceptance`)
+- **Track B — Test / Acceptance / DoD Contract** (`route_track_b_test_acceptance_dod_contract`)
 - **Validation / Rules / Evidence** (`route_validation_rules_evidence`)
 
 ## Topics
@@ -49,6 +51,13 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/50_LLM_WIKI/obsidian-cli-quickref.md](../../50_LLM_WIKI/obsidian-cli-quickref.md): Obsidian CLI Quick Reference
 - [src/docs/50_LLM_WIKI/obsidian-skills-crosscheck-2026-05-01.md](../../50_LLM_WIKI/obsidian-skills-crosscheck-2026-05-01.md): obsidian-skills Crosscheck 2026-05-01
 - [src/docs/50_LLM_WIKI/repomix-context-packer.md](../../50_LLM_WIKI/repomix-context-packer.md): Repomix Context Packer — SCAFFOLD Policy
+- [src/docs/90_TEMPLATES/DECISION_TEMPLATE.md](../../90_TEMPLATES/DECISION_TEMPLATE.md): {{title}}
+- [src/docs/90_TEMPLATES/LLM_WIKI_TEMPLATE.md](../../90_TEMPLATES/LLM_WIKI_TEMPLATE.md): {{title}}
+- [src/docs/90_TEMPLATES/NOTE_TEMPLATE.md](../../90_TEMPLATES/NOTE_TEMPLATE.md): {{title}}
+- [src/docs/ACA_Mozart_KNOWHOW.md](../../ACA_Mozart_KNOWHOW.md): 🎹 ACA_Mozart — AI Agent Knowledge Cache
+- [src/docs/ACA_Mozart_UseCase.pdf](../../ACA_Mozart_UseCase.pdf): ACA_Mozart_UseCase
+- [src/docs/ARTIFACT_GOLDEN_TEST_IMPLEMENTATION_REPORT.md](../../ARTIFACT_GOLDEN_TEST_IMPLEMENTATION_REPORT.md): SCAFFOLD — Artifact Golden Test + Dynamic Preview Implementation Report
+- [src/docs/ARTIFACT_GOLDEN_TEST_STRATEGY.md](../../ARTIFACT_GOLDEN_TEST_STRATEGY.md): SCAFFOLD — Unified Artifact Golden Test + Dynamic Preview Strategy
 - [src/docs/BIM native Series/07_FAILURE_MODES.md](<../../BIM native Series/07_FAILURE_MODES.md>): SCAFFOLD CAD Plugin — Failure Modes
 - [src/docs/BIM native Series/AI_DOCUMENT_TEST_HANDOFF/2026-05-20_LIVE_BRIEF_NLP_MATERIALIZATION_RCA_HANDOFF.md](<../../BIM native Series/AI_DOCUMENT_TEST_HANDOFF/2026-05-20_LIVE_BRIEF_NLP_MATERIALIZATION_RCA_HANDOFF.md>): 2026-05-20 Live Brief NLP + Materialization RCA Handoff
 - [src/docs/BIM native Series/AI_DOCUMENT_TEST_HANDOFF/2026-05-20_PIPELINE_CODE_VS_BIM_NATIVE_HANDOFF.md](<../../BIM native Series/AI_DOCUMENT_TEST_HANDOFF/2026-05-20_PIPELINE_CODE_VS_BIM_NATIVE_HANDOFF.md>): SCAFFOLD Pipeline Code vs BIM Native Series Handoff
@@ -68,17 +77,91 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/BIM native Series/SCAFFOLD_DESIGN.md](<../../BIM native Series/SCAFFOLD_DESIGN.md>): SCAFFOLD Design System
 - [src/docs/BIM native Series/SCAFFOLD_DOCUMENT_CATALOG.md](<../../BIM native Series/SCAFFOLD_DOCUMENT_CATALOG.md>): SCAFFOLD Document Catalog
 - [src/docs/BIM native Series/SCAFFOLD_DOCUMENT_GENERATOR_SPEC.md](<../../BIM native Series/SCAFFOLD_DOCUMENT_GENERATOR_SPEC.md>): SCAFFOLD Document Generator Specification
+- [src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC.md](<../../BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC.md>): SCAFFOLD — DXF Composition Spec (Single-File, Composite) PART 1-3
+- [src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md](<../../BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md>): SCAFFOLD — DXF Composition Spec (Single-File, Composite) v2 PART 1-5
 - [src/docs/BIM native Series/SCAFFOLD_FRONTEND_HANDOFF.md](<../../BIM native Series/SCAFFOLD_FRONTEND_HANDOFF.md>): SCAFFOLD Frontend Handoff
 - [src/docs/BIM native Series/SCAFFOLD_OBSERVABILITY_SPEC.md](<../../BIM native Series/SCAFFOLD_OBSERVABILITY_SPEC.md>): SCAFFOLD Observability Specification
 - [src/docs/BIM native Series/SCAFFOLD_REALTIME_SYNC_SPEC.md](<../../BIM native Series/SCAFFOLD_REALTIME_SYNC_SPEC.md>): SCAFFOLD Realtime Sync Specification
 - [src/docs/BIM native Series/SCAFFOLD_STORAGE_STRATEGY_SPEC.md](<../../BIM native Series/SCAFFOLD_STORAGE_STRATEGY_SPEC.md>): SCAFFOLD Storage Strategy Specification
 - [src/docs/BIM native Series/SCAFFOLD_VALIDATION_ENGINE_SPEC.md](<../../BIM native Series/SCAFFOLD_VALIDATION_ENGINE_SPEC.md>): SCAFFOLD Validation Engine Specification
+- [src/docs/CLAUDE_ECOSYSTEM_REPOS.md](../../CLAUDE_ECOSYSTEM_REPOS.md): คลังรีพอ GitHub ที่เกี่ยวข้องกับ Claude Code Ecosystem
+- [src/docs/CONTEXT_INDEX.md](../../CONTEXT_INDEX.md): SCAFFOLD — Context Loading Guide for Agents
+- [src/docs/CURRENT_IMPLEMENTATION_MATRIX.md](../../CURRENT_IMPLEMENTATION_MATRIX.md): SCAFFOLD Current Implementation Matrix
+- [src/docs/DB connector MCP.txt](<../../DB connector MCP.txt>): DB connector MCP
+- [src/docs/DEEPSEEK_ROLE_CONTRACT.md](../../DEEPSEEK_ROLE_CONTRACT.md): DEEPSEEK ROLE CONTRACT — การแบ่งงาน DeepSeek ตามความรับผิดชอบ
+- [src/docs/DEPLOY_NOTES.md](../../DEPLOY_NOTES.md): DEPLOY_NOTES.md — One-Time Setup & Operational Runbook
+- [src/docs/DOCUMENT_GENERATOR_REAL_CODE_HANDOFF.md](../../DOCUMENT_GENERATOR_REAL_CODE_HANDOFF.md): SCAFFOLD Document Generator Real-Code Handoff
+- [src/docs/EXECUTION_SEQUENCE_CONVERGED.md](../../EXECUTION_SEQUENCE_CONVERGED.md): SCAFFOLD — Converged Execution Sequence
+- [src/docs/GSD_ROADMAP_BIM_NATIVE.md](../../GSD_ROADMAP_BIM_NATIVE.md): SCAFFOLD BIM Native — GSD Roadmap
+- [src/docs/OBSIDIAN_OPENCODE_SECOND_BRAIN.md](../../OBSIDIAN_OPENCODE_SECOND_BRAIN.md): Obsidian + OpenCode Second Brain — Operational Guide
+- [src/docs/PARALLEL_AI_HANDOFF.md](../../PARALLEL_AI_HANDOFF.md): Parallel AI Handoff — Phase 10 + Phase 15
+- [src/docs/PHASE_23_5_TRADEOFF_REPORT.md](../../PHASE_23_5_TRADEOFF_REPORT.md): Phase 23.5 — Geometry Convention Trade-off Report
+- [src/docs/POST_DEPLOY_SMOKE_RCA.md](../../POST_DEPLOY_SMOKE_RCA.md): Post-Deploy Smoke Test — Root Cause Analysis
+- [src/docs/PRICE_CATALOG_RESEARCH_MODEL.md](../../PRICE_CATALOG_RESEARCH_MODEL.md): Price & Catalog Research Model SPEC
+- [src/docs/README Mozart Use CAse.md](<../../README Mozart Use CAse.md>): 🎹 ACA Mozart
+- [src/docs/README.md](../../README.md): docs/ — Architecture Decision Records & Design Docs
+- [src/docs/README_OBSIDIAN_VAULT.md](../../README_OBSIDIAN_VAULT.md): 🏗️ SCAFFOLD — Obsidian Vault (Entry Point)
+- [src/docs/REPO_INTEGRATION_PLAN.md](../../REPO_INTEGRATION_PLAN.md): REPO_INTEGRATION_PLAN — แผนผนวก 4 Repos เข้า SCAFFOLD
+- [src/docs/Repo.txt](../../Repo.txt): Repo
+- [src/docs/SCAFFOLD_01_formula_registry.txt](../../SCAFFOLD_01_formula_registry.txt): SCAFFOLD_01_formula_registry
+- [src/docs/SCAFFOLD_02_document_engine_spec.txt](../../SCAFFOLD_02_document_engine_spec.txt): SCAFFOLD_02_document_engine_spec
+- [src/docs/SCAFFOLD_03_text_to_2d_cad_plugin_spec.txt](../../SCAFFOLD_03_text_to_2d_cad_plugin_spec.txt): SCAFFOLD_03_text_to_2d_cad_plugin_spec
+- [src/docs/SCAFFOLD_04_special_standards_handbook.txt](../../SCAFFOLD_04_special_standards_handbook.txt): SCAFFOLD_04_special_standards_handbook
+- [src/docs/SCAFFOLD_BIM_DOCUMENTS.md](../../SCAFFOLD_BIM_DOCUMENTS.md): 🏗️ SCAFFOLD BIM — เอกสารที่ต้องสร้าง (Residential ≤ 3 Floors)
+- [src/docs/SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md](../../SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md): 🏛️ SCAFFOLD BIM-Native — Appendix to Handoff v2
+- [src/docs/SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1.md](../../SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1.md): 🏛️ SCAFFOLD BIM-Native — Appendix v2.1 (Operational Concerns)
+- [src/docs/SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md](../../SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md): 🏗️ SCAFFOLD BIM-Native — Database Handoff Document
+- [src/docs/SCAFFOLD_BIM_NATIVE_HANDOFF.md](../../SCAFFOLD_BIM_NATIVE_HANDOFF.md): 🏛️ SCAFFOLD BIM-Native — Conversation Handoff Document
+- [src/docs/SCAFFOLD_BIM_NATIVE_HANDOFF_v2  edit .md](<../../SCAFFOLD_BIM_NATIVE_HANDOFF_v2  edit .md>): 🏛️ SCAFFOLD BIM-Native — Production Handoff v2
+- [src/docs/SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md](../../SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md): 🏛️ SCAFFOLD BIM-Native — Production Handoff v2
+- [src/docs/SCAFFOLD_BIM_NATIVE_SOURCE_OF_TRUTH.md](../../SCAFFOLD_BIM_NATIVE_SOURCE_OF_TRUTH.md): SCAFFOLD BIM Native — Source of Truth Cache / Persistent Index
+- [src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md](../../SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md): SCAFFOLD — Document Detail Specification (LOD 300)
+- [src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION_PART2.md](../../SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION_PART2.md): SCAFFOLD — Document Detail Specification (LOD 300) — PART 2
+- [src/docs/SCAFFOLD_GENERATOR_IMPLEMENTATION_GUIDE.md](../../SCAFFOLD_GENERATOR_IMPLEMENTATION_GUIDE.md): SCAFFOLD — Document Generator Implementation Guide (LOD 300 ↔ Real Code)
+- [src/docs/SCAFFOLD_database_raw_summary.txt](../../SCAFFOLD_database_raw_summary.txt): SCAFFOLD_database_raw_summary
+- [src/docs/SCAFFOLD_one_shot_copy.txt](../../SCAFFOLD_one_shot_copy.txt): SCAFFOLD_one_shot_copy
+- [src/docs/SCAFFOLD_raw_ideation_log.txt](../../SCAFFOLD_raw_ideation_log.txt): SCAFFOLD_raw_ideation_log
+- [src/docs/SECOND_BRAIN_AGENT_OS.md](../../SECOND_BRAIN_AGENT_OS.md): SCAFFOLD Agent OS — Second Brain Operating Model
+- [src/docs/StandardPriceList_Dec66.pdf](../../StandardPriceList_Dec66.pdf): StandardPriceList_Dec66
+- [src/docs/TECH_DEBT_CLOSURE_LEDGER.md](../../TECH_DEBT_CLOSURE_LEDGER.md): TECH DEBT CLOSURE LEDGER
+- [src/docs/adr/ADR-001-primary-db-neon.md](../../adr/ADR-001-primary-db-neon.md): ADR-001: Primary Database — Neon PostgreSQL
+- [src/docs/adr/ADR-002-project-spec-source-of-truth.md](../../adr/ADR-002-project-spec-source-of-truth.md): ADR-002: Project Spec Source of Truth — Versioned `project_specs`
+- [src/docs/adr/ADR-003-discipline-runtime-tables.md](../../adr/ADR-003-discipline-runtime-tables.md): ADR-003: Discipline-Separated Runtime Tables
+- [src/docs/adr/ADR-004-polymorphic-result-trace.md](../../adr/ADR-004-polymorphic-result-trace.md): ADR-004: Polymorphic Result Trace — `calc_results` with Discipline + Source Table + Source ID
+- [src/docs/adr/ADR-005-immutable-design-runs.md](../../adr/ADR-005-immutable-design-runs.md): ADR-005: Immutable Design Runs
+- [src/docs/adr/ADR-006-boq-price-snapshots.md](../../adr/ADR-006-boq-price-snapshots.md): ADR-006: BOQ Price Snapshots
+- [src/docs/adr/ADR-007-formulas-in-code-profiles-in-db.md](../../adr/ADR-007-formulas-in-code-profiles-in-db.md): ADR-007: Formulas in Code, Standard Profiles in DB
+- [src/docs/adr/ADR-008-append-only-audit-liability.md](../../adr/ADR-008-append-only-audit-liability.md): ADR-008: Append-Only Audit and Liability Events
+- [src/docs/adr/ADR-009-schema-namespaces.md](../../adr/ADR-009-schema-namespaces.md): ADR-009: Schema Namespaces — `bim`, `admin`, `audit`
+- [src/docs/adr/ADR-010-uuid-strategy.md](../../adr/ADR-010-uuid-strategy.md): ADR-010: UUID Strategy — v4 with `gen_random_uuid()`
+- [src/docs/adr/ADR-011-room-as-primary-bim-unit.md](../../adr/ADR-011-room-as-primary-bim-unit.md): ADR-011: Room as Primary BIM Unit
+- [src/docs/adr/ADR-012-catalog-polymorphism-jsonb.md](../../adr/ADR-012-catalog-polymorphism-jsonb.md): ADR-012: Catalog Polymorphism via JSONB
+- [src/docs/antigravity/AGENT.md](../../antigravity/AGENT.md): Antigravity Agent Configuration & Persona
+- [src/docs/antigravity/DOCUMENT_GEOMETRY_RUNTIME_MODEL_HANDOFF.md](../../antigravity/DOCUMENT_GEOMETRY_RUNTIME_MODEL_HANDOFF.md): SCAFFOLD BIM Geometry Runtime Model v1 — Design Handoff
+- [src/docs/antigravity/DXF_COMPOSITION_IMPLEMENTATION_PLAN.md](../../antigravity/DXF_COMPOSITION_IMPLEMENTATION_PLAN.md): DXF Composition & One-House Deliverable — Implementation Plan (Revised v3)
+- [src/docs/antigravity/DXF_COMPOSITION_TASK_CHECKLIST.md](../../antigravity/DXF_COMPOSITION_TASK_CHECKLIST.md): DXF Composition & One-House Deliverable — Task Checklist
+- [src/docs/antigravity/PHASE_23_6_GEOMETRY_SOURCE_CASES_HANDOFF.md](../../antigravity/PHASE_23_6_GEOMETRY_SOURCE_CASES_HANDOFF.md): PHASE 23.6 GEOMETRY SOURCE CASES HANDOFF
+- [src/docs/antigravity/SCAFFOLD_DXF_COMPOSITION_REALITY_MAP.md](../../antigravity/SCAFFOLD_DXF_COMPOSITION_REALITY_MAP.md): SCAFFOLD DXF Composition & One-House Deliverable — Design Reality Map
+- [src/docs/antigravity/dxf_composition_handoff.md](../../antigravity/dxf_composition_handoff.md): SCAFFOLD DXF Composition & One-House Deliverable — Design Handoff (Revised v3)
+- [src/docs/antigravity/phase_23_5_crosscheck_report.md](../../antigravity/phase_23_5_crosscheck_report.md): Phase 23.5 Spec Compliance Crosscheck & Code Audit Report
+- [src/docs/database/GLM_DB_SESSION_CACHE.md](../../database/GLM_DB_SESSION_CACHE.md): GLM DB Session Cache — SCAFFOLD
+- [src/docs/download price Matrial Central .pdf](<../../download price Matrial Central .pdf>): download price Matrial Central 
 - [src/docs/governance/AGENT_DELIVERY_GOVERNANCE.md](../../governance/AGENT_DELIVERY_GOVERNANCE.md): Agent Delivery Governance
 - [src/docs/governance/FIRST_PASS_DEFINITION_OF_DONE.md](../../governance/FIRST_PASS_DEFINITION_OF_DONE.md): First-Pass Definition Of Done
 - [src/docs/governance/REVIEW_PACKET_CONTRACT.md](../../governance/REVIEW_PACKET_CONTRACT.md): Review Packet Contract
 - [src/docs/governance/WAVE_2_3_REVIEW_GATE.md](../../governance/WAVE_2_3_REVIEW_GATE.md): Wave 2/3 Review Gate And Contract Lock
 - [src/docs/governance/constitution.md](../../governance/constitution.md): 1. Read Order (Mandatory Sequence)
 - [src/docs/governance/skill.md](../../governance/skill.md): 1. Backend (`src/backend/`)
+- [src/docs/hardening/C1_SECRETS_IAM_INVENTORY.md](../../hardening/C1_SECRETS_IAM_INVENTORY.md): C1: Secrets & IAM Inventory
+- [src/docs/hardening/SECRET_ROTATION_POLICY.md](../../hardening/SECRET_ROTATION_POLICY.md): Secret Rotation Policy — SCAFFOLD
+- [src/docs/policies/AUTH_SESSION_POLICY.md](../../policies/AUTH_SESSION_POLICY.md): Auth Session Policy
+- [src/docs/policies/COOKIE_CORS_POLICY.md](../../policies/COOKIE_CORS_POLICY.md): Cookie & CORS Policy
+- [src/docs/policies/RATE_LIMIT_POLICY.md](../../policies/RATE_LIMIT_POLICY.md): Rate Limit Policy
+- [src/docs/policies/RBAC_POLICY.md](../../policies/RBAC_POLICY.md): RBAC Policy
+- [src/docs/policies/TOKEN_SECURITY_POLICY.md](../../policies/TOKEN_SECURITY_POLICY.md): Token Security Policy
+- [src/docs/price material .pdf](<../../price material .pdf>): price material 
+- [src/docs/price_material.md](../../price_material.md): Page 1
+- [src/docs/price_material_central.md](../../price_material_central.md): ราคาวัสดุก่อสร้าง (กระทรวงพาณิชย์)
 - [src/docs/reference/BIM.txt](../../reference/BIM.txt): BIM
 - [src/docs/reference/BIM_DB_DESIGN.md](../../reference/BIM_DB_DESIGN.md): 🗄️ BIM Database & Document Design — Complete Reference
 - [src/docs/reference/BIM_DB_RATIONALE.md](../../reference/BIM_DB_RATIONALE.md): BIM / DB Schema Rationale
@@ -117,11 +200,20 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/reference/ocr_sanitary_plumbing.txt](../../reference/ocr_sanitary_plumbing.txt): ocr_sanitary_plumbing
 - [src/docs/reference/ocr_structural_engineering.txt](../../reference/ocr_structural_engineering.txt): ocr_structural_engineering
 - [src/docs/reference/sanitary_formulas.md](../../reference/sanitary_formulas.md): 🚿 Sanitary / Plumbing Engineering Formula Reference
+- [src/docs/spec-code/SPEC_TO_CODE_COVERAGE_MATRIX.md](../../spec-code/SPEC_TO_CODE_COVERAGE_MATRIX.md): SCAFFOLD - Spec-to-Code Coverage Matrix
+- [src/docs/tech-debt/TECH_DEBT_REGISTRY.md](../../tech-debt/TECH_DEBT_REGISTRY.md): Tech Debt Registry — SCAFFOLD
 - [src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md](../../testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md): Live Acceptance Test Protocol
 - [src/docs/testing/LIVE_TESTING_PLAN.md](../../testing/LIVE_TESTING_PLAN.md): SCAFFOLD Live Testing Plan
+- [src/docs/testing/LOD_AUDIT_MATRIX.md](../../testing/LOD_AUDIT_MATRIX.md): LOD Audit Matrix — SCAFFOLD Document Generators
 - [src/docs/testing/RAG_TEST_ARCHITECTURE.md](../../testing/RAG_TEST_ARCHITECTURE.md): RAG Test Architecture — SCAFFOLD
+- [src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md](../../testing/SCAFFOLD_CAD_QUALITY_GATE.md): SCAFFOLD — CAD Quality Gate (Phase 24 Ceiling)
+- [src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT.md](../../testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT.md): SCAFFOLD — DXF Test & Verdict Contract (PART 5)
+- [src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md](../../testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md): SCAFFOLD - DXF Test & Verdict Contract v2 (PART 5A + PART 5B)
 - [src/docs/testing/SCAFFOLD_HUMAN_ACCEPTANCE_TEST_DESIGN.md](../../testing/SCAFFOLD_HUMAN_ACCEPTANCE_TEST_DESIGN.md): SCAFFOLD — Human Acceptance Test Design
+- [src/docs/testing/SCAFFOLD_TEST_CANONICAL_AND_COVERAGE.md](../../testing/SCAFFOLD_TEST_CANONICAL_AND_COVERAGE.md): SCAFFOLD — Test Canonical Conventions & Missing Coverage
+- [src/docs/testing/SCAFFOLD_TEST_IMPLEMENTATION_PLAN.md](../../testing/SCAFFOLD_TEST_IMPLEMENTATION_PLAN.md): SCAFFOLD — Test Implementation Plan (Verify-First) v2.0
 - [src/docs/testing/SCAFFOLD_TEST_STRATEGY_AND_LIVE_TESTING.md](../../testing/SCAFFOLD_TEST_STRATEGY_AND_LIVE_TESTING.md): SCAFFOLD — Test Strategy & Live Testing Design
+- [src/docs/testing/SCAFFOLD_VISUAL_LIVE_GATE.md](../../testing/SCAFFOLD_VISUAL_LIVE_GATE.md): SCAFFOLD Visual Live Gate
 - [src/docs/testing/SCAFFOLD_VISUAL_QA_TEST_DESIGN.md](../../testing/SCAFFOLD_VISUAL_QA_TEST_DESIGN.md): SCAFFOLD — Visual QA Test Design
 - [src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md](../../testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md): Phase 23.5 Human Acceptance Post-Test Cases
 - [src/docs/testing/xfail-policy.md](../../testing/xfail-policy.md): XFail Policy — SCAFFOLD Test Quality Gate

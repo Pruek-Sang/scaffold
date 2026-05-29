@@ -1,13 +1,17 @@
 """
 Seed E2E test accounts into admin.users + admin.user_roles.
 ============================================================
-Creates 2 pre-built test accounts with deterministic UUIDs (uuid5).
+Creates 4 pre-built test accounts with deterministic UUIDs (uuid5).
 
 Accounts:
-  1. e2e-live@scaffold-ci.example.com / E2eLive!2026     — "E2E Live Test"
-  2. e2e-isolation@scaffold-ci.example.com / E2eIsolation!2026 — "E2E Isolation Test"
+  1. e2e-live@scaffold-ci.example.com / E2eLive!2026              — "E2E Live Test"
+  2. e2e-isolation@scaffold-ci.example.com / E2eIsolation!2026    — "E2E Isolation Test"
+  3. e2e-engineer@scaffold-ci.example.com / E2eEngineer!2026      — "E2E Engineer Test"
+  4. e2e-contractor@scaffold-ci.example.com / E2eContractor!2026  — "E2E Contractor Test"
 
-Both are assigned the "Project Owner" role (looked up from admin.roles).
+Account 1-2 are assigned the "Project Owner" role.
+Account 3 is assigned the "Design Engineer" role.
+Account 4 is assigned the "Contractor" role.
 
 Idempotent: ON CONFLICT (email) DO UPDATE — repairs stale password_hash,
 inactive status, or changed display_name on re-runs. This ensures the E2E
@@ -58,12 +62,28 @@ E2E_ACCOUNTS: list[dict[str, str]] = [
         "email": "e2e-live@scaffold-ci.example.com",
         "password": "E2eLive!2026",
         "display_name": "E2E Live Test",
+        "role_name": "Project Owner",
     },
     {
         "key": "e2e-isolation",
         "email": "e2e-isolation@scaffold-ci.example.com",
         "password": "E2eIsolation!2026",
         "display_name": "E2E Isolation Test",
+        "role_name": "Project Owner",
+    },
+    {
+        "key": "e2e-engineer",
+        "email": "e2e-engineer@scaffold-ci.example.com",
+        "password": "E2eEngineer!2026",
+        "display_name": "E2E Engineer Test",
+        "role_name": "Design Engineer",
+    },
+    {
+        "key": "e2e-contractor",
+        "email": "e2e-contractor@scaffold-ci.example.com",
+        "password": "E2eContractor!2026",
+        "display_name": "E2E Contractor Test",
+        "role_name": "Contractor",
     },
 ]
 
@@ -75,20 +95,22 @@ async def seed_e2e_test_accounts(session: AsyncSession) -> dict[str, int]:
     users_inserted = 0
     user_roles_inserted = 0
 
-    # Look up the "Project Owner" role once
-    role_result = await session.execute(
-        text("SELECT id FROM admin.roles WHERE name = :name"),
-        {"name": ROLE_NAME},
-    )
-    role_row = role_result.one_or_none()
-    if role_row is None:
-        raise RuntimeError(
-            f"Role '{ROLE_NAME}' not found in admin.roles. "
-            "Run seed_roles.py first."
-        )
-    role_id: uuid.UUID = role_row[0]
-
     for acct in E2E_ACCOUNTS:
+        role_name: str = acct["role_name"]
+
+        # Look up the per-account role
+        role_result = await session.execute(
+            text("SELECT id FROM admin.roles WHERE name = :name"),
+            {"name": role_name},
+        )
+        role_row = role_result.one_or_none()
+        if role_row is None:
+            raise RuntimeError(
+                f"Role '{role_name}' not found in admin.roles. "
+                "Run seed_roles.py first."
+            )
+        role_id: uuid.UUID = role_row[0]
+
         acct_id = uuid.uuid5(NAMESPACE_E2E, acct["key"])
         password_hash = _PH.hash(acct["password"])
 
@@ -140,7 +162,7 @@ async def seed_e2e_test_accounts(session: AsyncSession) -> dict[str, int]:
         actual_user_id: uuid.UUID = actual_user_row[0]
 
         # Insert user_role — idempotent on (user_id, role_id) unique constraint
-        ur_id = uuid.uuid5(NAMESPACE_E2E, f"{acct['key']}:role:{ROLE_NAME}")
+        ur_id = uuid.uuid5(NAMESPACE_E2E, f"{acct['key']}:role:{role_name}")
         role_result = await session.execute(
             text("""
                 INSERT INTO admin.user_roles (id, user_id, role_id, granted_at)
@@ -158,13 +180,13 @@ async def seed_e2e_test_accounts(session: AsyncSession) -> dict[str, int]:
             logger.info(
                 "seeded_e2e_user_role",
                 key=acct["key"],
-                role=ROLE_NAME,
+                role=role_name,
             )
         else:
             logger.info(
                 "e2e_user_role_exists",
                 key=acct["key"],
-                role=ROLE_NAME,
+                role=role_name,
             )
 
     await session.commit()
@@ -195,10 +217,14 @@ async def main() -> None:
     try:
         async with AsyncSession(engine) as session:
             counts = await seed_e2e_test_accounts(session)
+            role_summary = ", ".join(
+                f"{a['key']} → {a['role_name']}" for a in E2E_ACCOUNTS
+            )
             print(
                 f"\n\u2705 Seeded {counts['users']} E2E test accounts "
                 f"({counts['user_roles']} role assignments)"
             )
+            logger.info("e2e_accounts", accounts=role_summary)
     finally:
         await engine.dispose()
 

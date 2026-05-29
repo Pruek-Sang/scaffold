@@ -1,0 +1,19 @@
+{
+  "test": "_try_export_with_source_data_X3",
+  "document_code": "X3",
+  "byte_size": 19613,
+  "sha256": "388505efb872ec50e7d6dd192923edda3046e25e082d2e904464f569f7d8bf21",
+  "source_data": {
+    "lot_area_sqwah": null,
+    "lot_width": null,
+    "lot_depth": null,
+    "setback_front": null,
+    "setback_side": null
+  },
+  "has_required_source_data": false,
+  "lineage": {
+    "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+    "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+    "export_id": "264e411b-b3df-4693-b779-924fcc1392a5"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "test": "test_boq_arch_xlsx_opens_and_has_content",
+  "document_code": "BOQ-ARCH",
+  "byte_size": 7627,
+  "sha256": "7637697273309a94c0003926b4effffdb23cb2481cb66950addf240e0ceb5e7c",
+  "sheet_names": [
+    "BOQ-ARCH",
+    "metadata"
+  ],
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+    "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+    "export_id": "ed889066-e2b0-4f80-a2ff-3486cc1ca495"
+  }
+}

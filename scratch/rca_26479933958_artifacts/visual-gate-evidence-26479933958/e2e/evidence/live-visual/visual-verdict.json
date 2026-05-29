@@ -1,0 +1,34 @@
+{
+  "verdict": "PASS",
+  "run_id": "visual-mobile-1779837652027",
+  "timestamp": "2026-05-26T23:21:08.678Z",
+  "total_tests": 3,
+  "pass_count": 3,
+  "fail_count": 0,
+  "results": [
+    {
+      "pageName": "brief",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/brief-visual-mobile.png"
+    },
+    {
+      "pageName": "canvas",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/canvas-visual-mobile.png"
+    },
+    {
+      "pageName": "documents",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/documents-visual-mobile.png"
+    }
+  ]
+}

@@ -1,0 +1,277 @@
+{
+  "artifacts": [
+    {
+      "doc_code": "OWNER-SUMMARY",
+      "file_type": "PDF",
+      "byte_size": 31182,
+      "sha256": "e0858b5e02ac79b390e6119c14c11ee6b469b2d376ce2f6ebc0ab4b1aa4ba151",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "c1fa2b79-1dce-42cd-bc11-021b3547f19c"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:35.339655+00:00"
+    },
+    {
+      "doc_code": "STR-CALC",
+      "file_type": "PDF",
+      "byte_size": 36044,
+      "sha256": "b0ff9d7db8e4eac61a16083ef3dfefdbc4ad4288d140b92245d2777712b58bd7",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "148758fd-883c-420c-a6e4-990575278cda"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:35.848031+00:00"
+    },
+    {
+      "doc_code": "PUMP-CALC",
+      "file_type": "PDF",
+      "byte_size": 32698,
+      "sha256": "d9f32d8b42e91c269f9e8d37185a54af99f37aa8ecffeba351b0b81bbf3214fd",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "153789b4-88ff-4b00-8e41-d9eac617b797"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:36.278020+00:00"
+    },
+    {
+      "doc_code": "SLD",
+      "file_type": "PDF",
+      "byte_size": 28294,
+      "sha256": "d44483d795709bd017ede064c0b604709d294b48527e611da04e8645ca0bc6d5",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "fa1ac6ee-7f24-4c49-addc-5938095e0660"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:36.660015+00:00"
+    },
+    {
+      "doc_code": "FLR-PLAN-PDF",
+      "file_type": "PDF",
+      "byte_size": 22116,
+      "sha256": "9b6b5d217b673af517bea33f3024e0a7e91c7c5df7762d03e4b92f9dd7791861",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "b0f4942d-6922-47fd-b034-805b3b55e808"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:37.069623+00:00"
+    },
+    {
+      "doc_code": "PIPE-LAYOUT",
+      "file_type": "PDF",
+      "byte_size": 22392,
+      "sha256": "d0b5cdaa2baece9b3fc125a0da3c797ae35a8b384a7e1210503a45a9b0d334a3",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "ff027679-7889-447c-8f17-ccb36aae9137"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:37.424640+00:00"
+    },
+    {
+      "doc_code": "BOQ-ARCH",
+      "file_type": "XLSX",
+      "byte_size": 7874,
+      "sha256": "b983c51eafb6a11cf0fa45d0c3f8c72e446f6437fd8476f0a2717bc7bdd0d76c",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "4586a45f-ef1f-4635-8387-268dc730df57"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:37.819646+00:00"
+    },
+    {
+      "doc_code": "BOQ-ELEC",
+      "file_type": "XLSX",
+      "byte_size": 7312,
+      "sha256": "642cc992fee6ca263bfd2bf4a9cf8db369ef830e8723bc998c67977a21718474",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "f238dc1e-8029-4d88-8989-2f8bbaa9c3c8"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:38.199120+00:00"
+    },
+    {
+      "doc_code": "BOQ-SAN",
+      "file_type": "XLSX",
+      "byte_size": 7138,
+      "sha256": "43a2f2da9a6f196d3cab25ca60ad9e9d2cd12dac12c7abd5b941832b8f494e26",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "8f8fd04e-006a-4d45-a8d5-32397c1cb855"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:38.540528+00:00"
+    },
+    {
+      "doc_code": "BOQ-CONC",
+      "file_type": "XLSX",
+      "byte_size": 7879,
+      "sha256": "3ba202bdfce82f1b7d23d961390d32078f8a73a52944b1df3315c025e3a38181",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "7914530a-3c84-492a-82e3-4d7a67659a71"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:38.890199+00:00"
+    },
+    {
+      "doc_code": "BOQ-DW",
+      "file_type": "XLSX",
+      "byte_size": 7148,
+      "sha256": "4908be8c471b46ea4758201fffa32c5a890a7cae9bf528f6ab54c3167a5e7f14",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "3a33c37c-7327-4c12-a4fd-cb469a59b45a"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:39.226359+00:00"
+    },
+    {
+      "doc_code": "LOAD-SCHEDULE",
+      "file_type": "XLSX",
+      "byte_size": 6641,
+      "sha256": "2545851ff5ea1b21854b8ed64bc9e1b3fc7f9619fada5321a8637ce66a7c78c4",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "4b1ad79a-9305-40d8-bbc4-6ff5f1c76790"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:39.574073+00:00"
+    },
+    {
+      "doc_code": "FIXTURE-SCHEDULE",
+      "file_type": "XLSX",
+      "byte_size": 6384,
+      "sha256": "9d9cf22404b81970111d89f2eea50d21b33674b57eb6532be8a6eeb29f4b5af7",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "46485f0d-62d3-4f7c-b0f6-e007c32c2d24"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:39.905400+00:00"
+    },
+    {
+      "doc_code": "REBAR-SCHEDULE",
+      "file_type": "XLSX",
+      "byte_size": 6788,
+      "sha256": "78ff7c30ff81e1d3283bce39fb9f2ffcc3b5d710a3b956514b3135efdfbd297a",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "1dfbc91f-1706-4ea2-98fe-33d660b4d557"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:40.238326+00:00"
+    },
+    {
+      "doc_code": "FLR-PLAN-DXF",
+      "file_type": "DXF",
+      "byte_size": 23765,
+      "sha256": "6a01bf9d16c65a45b873324d9e215946420982e699aad0e7dea90eb2a96a1465",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "a08fe823-7b23-4058-83ea-62d26859b294"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:41.092249+00:00"
+    },
+    {
+      "doc_code": "AUTOLISP",
+      "file_type": "LSP",
+      "byte_size": 8612,
+      "sha256": "b0ee952d25b0b067050bc6341601ed382ff570eda2712b7f7a5cee3ebc00aac2",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "2171632c-6c93-4777-8c95-0de8e3ca3555"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:41.373165+00:00"
+    },
+    {
+      "doc_code": "C4",
+      "file_type": "PDF",
+      "byte_size": 20339,
+      "sha256": "09ea60af2389d357d909e4493d673a8d767ab03f96266f8b7199a84c823bce1d",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "eb6f9158-ec95-4661-b142-0a4e1b18267a"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:42.412693+00:00"
+    },
+    {
+      "doc_code": "X3",
+      "file_type": "PDF",
+      "byte_size": 19937,
+      "sha256": "251d6ac8a2cac906c39f1c619dc3c420a43944bcf62f14da843384f7cc207fc4",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "89a29966-f2fd-4fb3-9fb5-6a6e021f17c4"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:42.742966+00:00"
+    },
+    {
+      "doc_code": "X2",
+      "file_type": "PDF",
+      "byte_size": 26242,
+      "sha256": "eaab35b555d23918e99435f55da08e77c4773a2f40b0a8e6e6b215de90fc0dc6",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "116edef2-d7b5-4937-a467-e220aa62721f"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:43.138256+00:00"
+    },
+    {
+      "doc_code": "owner.zip",
+      "file_type": "ZIP",
+      "byte_size": 94223,
+      "sha256": "53910d567e39b46f22981267549595fd280ecfd9e0fae9933b8a4c4b88502b48",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "audience": "owner"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:44.093235+00:00"
+    },
+    {
+      "doc_code": "FLR-PLAN-DXF-CAD-QC",
+      "file_type": "DXF-ZIP",
+      "byte_size": 23761,
+      "sha256": "2f9519d3267d9a5d07c35c4e6bf811f1e3061a6fa0df4b2644e612ab874591d6",
+      "lineage": {
+        "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+        "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+        "export_id": "e1c1d2a8-0fe9-42b3-af76-78a9a002a98e"
+      },
+      "parser_result": "PASS",
+      "timestamp": "2026-05-28T21:52:46.183808+00:00"
+    }
+  ],
+  "total": 21
+}

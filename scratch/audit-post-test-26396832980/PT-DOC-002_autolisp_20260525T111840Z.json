@@ -1,0 +1,13 @@
+{
+  "test": "test_autolisp_opens_and_has_content",
+  "document_code": "AUTOLISP",
+  "byte_size": 7640,
+  "sha256": "6310009c2e74d9285b67ff8bd87928c05c69b37884b7e4f47b52221bc618f020",
+  "has_parentheses": true,
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "9096f656-dc0d-45b7-9343-4f6c2052ba1d"
+  }
+}

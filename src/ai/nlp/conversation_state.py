@@ -28,8 +28,11 @@ _CRITICAL_READY_FIELDS: list[tuple[str, str]] = [
     ("site", "front_orientation"),
 ]
 
-# Fields that the user can provide in a turn (merged sections)
-_MERGE_SECTIONS: list[str] = ["program", "site", "catalog", "engineering"]
+# Fields that the user can provide in a turn (merged sections).
+# roof and structure are derived by brief_contract.py from program/site/engineering
+# data and must be preserved in the merged mapping so live tests (A6, A7) can read
+# wall_layers, wall_thickness, floor_thickness, roof_type, roof_slope, roof_material.
+_MERGE_SECTIONS: list[str] = ["program", "site", "catalog", "engineering", "roof", "structure"]
 
 
 # ===================================================================
@@ -250,8 +253,9 @@ def _empty_mapping() -> dict[str, Any]:
     """Create an empty mapping dict with the expected sections and all sub-keys.
 
     Returns:
-        Dict with ``program``, ``site``, ``catalog`` sub-dicts populated
-        with all recognised keys initialised to ``None``.  This ensures
+        Dict with ``program``, ``site``, ``catalog``, ``engineering``, ``roof``,
+        and ``structure`` sub-dicts populated with all recognised keys initialised
+        to ``None`` or empty containers.  This ensures
         ``_unresolved_fields()`` does not encounter ``KeyError``.
     """
     return {
@@ -280,6 +284,10 @@ def _empty_mapping() -> dict[str, Any]:
             "pump_head_m": None,
             "soil_bearing_kpa": None,
         },
+        # Roof and structure are derived by brief_contract and must be
+        # preserved for A6/A7 source_data live tests.
+        "roof": {},
+        "structure": {},
     }
 
 

@@ -1,42 +1,72 @@
-﻿{
-  "task_id": "fix-review-packet-ids",
+{
+  "schema_version": "1.0",
+  "task_id": "phase24-frontend-create-project-ux-final",
   "source_agent": "deepseek-coder",
-  "timestamp": "2026-05-21T22:35:00Z",
-  "status": "MODIFIED",
-  "files_changed": [
-    "src/backend/app/services/review_packet/builder.py",
-    "scratch/acceptance-runs/scenario_a_evidence.py"
+  "stage": "implementation-review-fix-ux-polish",
+  "timestamp_utc": "2026-05-29T15:40:00Z",
+  "status": "PASS",
+  "files": [
+    { "path": "src/frontend/src/components/CreateProjectPanel.tsx", "change_type": "added" },
+    { "path": "src/frontend/src/components/ProjectPickerPage.tsx", "change_type": "modified" },
+    { "path": "src/frontend/src/components/ProjectPickerPage.test.tsx", "change_type": "modified" },
+    { "path": "src/frontend/src/App.tsx", "change_type": "modified" },
+    { "path": "src/frontend/src/styles.css", "change_type": "modified" },
+    { "path": "src/frontend/src/services/scaffoldApi.contract.test.ts", "change_type": "modified" },
+    { "path": "src/frontend/e2e/live-integration.spec.ts", "change_type": "modified" }
   ],
-  "changes_summary": {
-    "builder.py": [
-      "Added `requirement_labels: dict[int, str] | None = None` field to ReviewPacketInput",
-      "Added `_render_requirement_row()` helper that generates R{index+1} IDs with optional labels",
-      "Updated `_render_markdown()` to delegate requirement rows to new helper",
-      "Updated visual_evidence default: `- Visual evidence NOT_APPLICABLE — task scope is backend-only; no frontend, browser, or screenshot scope`",
-      "Updated runtime_evidence default: `- Runtime evidence NOT_APPLICABLE — static analysis packet; no live runtime scope`"
-    ],
-    "scenario_a_evidence.py": [
-      "Added `requirement_labels` dict built from enumerated requirements for R-number labeling",
-      "Passed `requirement_labels` to ReviewPacketInput",
-      "Changed visual_evidence to scope-aware NOT_APPLICABLE message",
-      "Added runtime_evidence line: `Isolation test coverage: test_child_resource_access.py validates 403 Forbidden on cross-user design-run access and cross-user export access`"
-    ]
-  },
-  "quality_gates": {
-    "compile": "PASS — py -3 -m compileall on builder.py and scenario_a_evidence.py both clean",
-    "existing_tests": "DB-INFRA ERROR (pre-existing) — PostgreSQL not running; all 5 tests error at seed_roles fixture setup, not test logic",
-    "scenario_run": "PASS — scenario_a_evidence.py runs successfully, generates REVIEW_PACKET.md with R1/R2/R3 format",
-    "validator": "KNOWN ISSUE — pre-existing regex bug in validate_review_packet.ps1 line 91: `[^|]+` and `\\d+` columns are inverted. Not fixed per task constraint"
+  "files_changed": [
+    "src/frontend/src/components/CreateProjectPanel.tsx",
+    "src/frontend/src/components/ProjectPickerPage.tsx",
+    "src/frontend/src/components/ProjectPickerPage.test.tsx",
+    "src/frontend/src/App.tsx",
+    "src/frontend/src/styles.css",
+    "src/frontend/src/services/scaffoldApi.contract.test.ts",
+    "src/frontend/e2e/live-integration.spec.ts"
+  ],
+  "implementation_summary": {
+    "create_project_ux": "Shared CreateProjectPanel uses real createProject(), dashboard and ProjectPicker expose create buttons/forms, required testids are present, and successful create navigates to /projects/:id/brief.",
+    "live_e2e_project_creation": "live-integration.spec.ts main flow and account-isolation setup create projects through UI and capture the real POST /api/v1/projects response; no APIRequestContext project creation bypass remains.",
+    "catalog_curation": "Catalog stays API-backed, rough FIXT-/TEST-/Fixture rows are sorted later and labeled Needs cleanup, empty descriptions show Description pending, digit??digit display is sanitized to digit×digit.",
+    "audit_mock_clarity": "Audit static entries have source comments and visible audit-mock-badge warning that data is not real project history.",
+    "ux_accessibility_polish": "Loader2 has spin-icon animation with reduced-motion guard; panel-heading wraps with row-gap; disabled/pending cursor states are separated; pending/loading text uses role=status; create submit exposes aria-busy and aria-disabled."
   },
   "verification": {
-    "packet_format": "CONFIRMED — REVIEW_PACKET.md uses R1 — spec.program.floor_count.value format",
-    "requirement_labels": "CONFIRMED — 16 requirements from R1 through R16 with descriptive labels",
-    "visual_evidence": "CONFIRMED — NOT_APPLICABLE message with scope rationale",
-    "runtime_evidence": "CONFIRMED — includes isolation test coverage with 403 Forbidden mention"
+    "type_check": "PASS - npm run type-check from src/frontend; tsc --noEmit completed with 0 errors.",
+    "targeted_tests": "PASS - npm run test -- --run src/components/ProjectPickerPage.test.tsx src/services/scaffoldApi.contract.test.ts; 2 files / 18 tests passed.",
+    "build": "PASS - npm run build from src/frontend; tsc and vite build completed.",
+    "diff_check": "PASS - git diff --check over scoped frontend files and bridge/latest-handoff.json; only Git LF-to-CRLF warnings.",
+    "forbidden_pattern_scan": "PASS - Select-String over src/frontend/e2e/live-integration.spec.ts found no page.route and no post(\"/api/v1/projects\") API-context project creation strings."
   },
-  "risks": [
-    "Pre-existing validator regex bug: verification log row regex expects [^|]+ for exit code and \\d+ for result — inverted. All existing packets fail this check. Fix belongs in separate task if needed.",
-    "DB-dependent pytest fixtures block automated test execution without PostgreSQL. All 5 review_packet tests error at seed_roles fixture (session-scoped)."
+  "review_gate_status": {
+    "glm_primary_review": "BLOCKED - glm-reviewer returned ProviderModelNotFoundError in OpenCode session.",
+    "gpt_secondary_review": "PASS - final GPT review after accessibility polish found no blocking issues.",
+    "opus_ux_review": "NEEDS_EVIDENCE - code-level concerns corrected; Opus still requires screenshots/contrast/accessibility-tree/responsive evidence before UX PASS.",
+    "codex_rca": "BLOCKED - Codex RCA wrapper previously blocked by usage limit for this live-correctness work."
+  },
+  "blockers": [
+    "Post-deploy live evidence is still required before claiming Phase 24 or frontend live acceptance PASS.",
+    "Claude Opus UX review remains NEEDS_EVIDENCE until visual/runtime evidence is supplied.",
+    "GLM primary review is blocked by ProviderModelNotFoundError in this session.",
+    "Hermes sync currently fails because the WSL memory path is unavailable."
   ],
-  "handoff_notes": "Ready for Cipher review. GPT reviewer previously accepted the approach. GLM reviewer should verify R-numbering, labels, default evidence text, and backward compatibility with existing test fixtures (test_verdict_blocks_missing_must_evidence uses 'R1' verbatim which remains compatible)."
+  "warnings": [
+    "Catalog curation is presentation-only and does not remove rough live rows.",
+    "Audit trail remains mock/static but is now visibly labeled.",
+    "Opus recommends eventual retry affordance and visual evidence for ProjectPicker error/focus/contrast states."
+  ],
+  "evidence": [
+    { "type": "type_check", "content": "npm run type-check PASS from src/frontend" },
+    { "type": "targeted_tests", "content": "ProjectPickerPage + scaffoldApi contract tests PASS: 18/18" },
+    { "type": "build", "content": "npm run build PASS from src/frontend" },
+    { "type": "static_scan", "content": "live-integration.spec.ts has no page.route and no API-context project creation string post(\"/api/v1/projects\")" },
+    { "type": "gpt_review", "content": "GPT reviewer VERDICT PASS after UX/accessibility polish" },
+    { "type": "opus_review", "content": "Opus frontend review VERDICT NEEDS_EVIDENCE pending screenshots, contrast, accessibility tree, and responsive captures" }
+  ],
+  "remaining_gaps": [
+    "Need deployed live E2E evidence for UI-driven project creation and Brief continuation.",
+    "Need visual screenshots/traces for create form idle/pending/error/success, ProjectPicker loading/empty/error, Catalog curation, Audit mock badge, and mobile responsive states.",
+    "Need CI/CD/post-deploy live-file-open/final-gate evidence before Phase 24 PASS."
+  ],
+  "confidence": "high",
+  "requires_cipher_verification": true
 }

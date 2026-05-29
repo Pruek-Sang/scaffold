@@ -1,0 +1,73 @@
+{
+  "verdict": "NEEDS_EVIDENCE",
+  "total_coverage_rows": 25,
+  "pass_count": 21,
+  "fail_count": 0,
+  "needs_evidence_count": 4,
+  "needs_evidence_doc_codes": [
+    "A6",
+    "A7",
+    "engineer.zip",
+    "contractor.zip"
+  ],
+  "fail_doc_codes": [],
+  "accepted_needs_evidence_scope": [
+    "A6",
+    "A7",
+    "contractor.zip",
+    "engineer.zip",
+    "owner.zip",
+    "owner.zip/cover.pdf"
+  ],
+  "accepted_needs_evidence_metadata": {
+    "A6": {
+      "owner": "backend-team + AI-team",
+      "accepted_at": "2026-05-28",
+      "expires_at": "2026-06-15",
+      "rationale": "Content validation PASS (foundation label present) but source_data (wall_layers, wall_thickness) not yet in mapping. Deferred to Batch E / Wave 9.",
+      "unblock": "Batch E / Wave 9: populate wall/structure source data in spec mapping. Evidence path: acceptance-runs/post-test-*/PT-DOC-003_A6_proof.json. Contract ref: SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md §9 row 6."
+    },
+    "A7": {
+      "owner": "backend-team + AI-team",
+      "accepted_at": "2026-05-28",
+      "expires_at": "2026-06-15",
+      "rationale": "Content validation PASS but source_data (roof_type, roof_slope) not yet in mapping. Deferred to Batch E / Wave 9.",
+      "unblock": "Batch E / Wave 9: populate roof source data in spec mapping. Evidence path: acceptance-runs/post-test-*/PT-DOC-003_A7_proof.json. Contract ref: SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md §9 row 7."
+    },
+    "contractor.zip": {
+      "owner": "backend-team",
+      "accepted_at": "2026-05-27",
+      "expires_at": "2026-06-10",
+      "rationale": "Contractor package locked pending discipline sign-off.",
+      "unblock": "Implement contractor audience filter and seed contractor account."
+    },
+    "engineer.zip": {
+      "owner": "backend-team",
+      "accepted_at": "2026-05-27",
+      "expires_at": "2026-06-10",
+      "rationale": "Seed account lacks engineer role.",
+      "unblock": "Create engineer seed account or support audience-based role assignment."
+    },
+    "owner.zip": {
+      "owner": "backend-team",
+      "accepted_at": "2026-05-27",
+      "expires_at": "2026-06-10",
+      "rationale": "ZIP package missing manifest.json.",
+      "unblock": "Implement manifest.json generation in ZIP builder."
+    },
+    "owner.zip/cover.pdf": {
+      "owner": "backend-team",
+      "accepted_at": "2026-05-27",
+      "expires_at": "2026-06-10",
+      "rationale": "cover.pdf not yet generated.",
+      "unblock": "Implement cover.pdf generation in ZIP builder."
+    }
+  },
+  "invalid_accepted_needs_evidence": [],
+  "unaccepted_needs_evidence": [],
+  "total_artifacts": 21,
+  "total_lineage_records": 25,
+  "total_db_contracts": 5,
+  "total_negative_controls": 4,
+  "timestamp_utc": "2026-05-28T21:52:46.188406+00:00"
+}

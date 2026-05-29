@@ -1,0 +1,16 @@
+{
+  "test": "test_rebar_schedule_xlsx_opens_and_has_content",
+  "document_code": "REBAR-SCHEDULE",
+  "byte_size": 6787,
+  "sha256": "5f36db5266de4679b010c401fa6efad6fee305222ce55c79ff2011795509764d",
+  "sheet_names": [
+    "REBAR-SCHEDULE",
+    "metadata"
+  ],
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "9b3f4ac0-4d45-4a39-9a21-d03a293cdee7"
+  }
+}

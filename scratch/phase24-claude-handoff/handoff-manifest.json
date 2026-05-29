@@ -1,0 +1,215 @@
+﻿[
+    {
+        "value":  [
+                      {
+                          "value":  [
+                                        {
+                                            "path":  "AGENTS.md",
+                                            "bytes":  18994
+                                        },
+                                        {
+                                            "path":  ".planning\\ROADMAP.md",
+                                            "bytes":  39687
+                                        },
+                                        {
+                                            "path":  ".planning\\STATE.md",
+                                            "bytes":  30601
+                                        },
+                                        {
+                                            "path":  ".planning\\phases\\24-c5-exporter-worker-async-planned-see-continuation-roadmap\\24-SPEC.md",
+                                            "bytes":  9248
+                                        },
+                                        {
+                                            "path":  ".planning\\phases\\24-c5-exporter-worker-async-planned-see-continuation-roadmap\\24-01-PLAN.md",
+                                            "bytes":  6138
+                                        },
+                                        {
+                                            "path":  ".planning\\phases\\24-c5-exporter-worker-async-planned-see-continuation-roadmap\\24-CONTEXT.md",
+                                            "bytes":  4104
+                                        },
+                                        {
+                                            "path":  ".planning\\phases\\24-c5-exporter-worker-async-planned-see-continuation-roadmap\\24-DISCUSSION-LOG.md",
+                                            "bytes":  2882
+                                        },
+                                        {
+                                            "path":  ".planning\\phases\\24-c5-exporter-worker-async-planned-see-continuation-roadmap\\24-RESEARCH.md",
+                                            "bytes":  10153
+                                        },
+                                        {
+                                            "path":  ".planning\\phases\\21-c3-service-to-service-auth-planned\\21-ROADMAP-TO-24.md",
+                                            "bytes":  10473
+                                        },
+                                        {
+                                            "path":  "src\\docs\\testing\\SCAFFOLD_CAD_QUALITY_GATE.md",
+                                            "bytes":  54110
+                                        },
+                                        {
+                                            "path":  "src\\docs\\testing\\SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md",
+                                            "bytes":  52023
+                                        },
+                                        {
+                                            "path":  "src\\docs\\SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md",
+                                            "bytes":  23175
+                                        },
+                                        {
+                                            "path":  "src\\docs\\SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION_PART2.md",
+                                            "bytes":  20286
+                                        },
+                                        {
+                                            "path":  "src\\docs\\SCAFFOLD_GENERATOR_IMPLEMENTATION_GUIDE.md",
+                                            "bytes":  61615
+                                        },
+                                        {
+                                            "path":  "src\\docs\\governance\\REVIEW_PACKET_CONTRACT.md",
+                                            "bytes":  4420
+                                        },
+                                        {
+                                            "path":  "src\\docs\\testing\\LIVE_ACCEPTANCE_TEST_PROTOCOL.md",
+                                            "bytes":  5906
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\claude_cad_and_document_quality_handoff.md",
+                                            "bytes":  21919
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\claude_doc_fix_handoff.md",
+                                            "bytes":  8827
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\cad_quality_current_state_audit.md",
+                                            "bytes":  8027
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\cad_quality_current_state_audit.json",
+                                            "bytes":  11275
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\cad_one_house_reality_probe.md",
+                                            "bytes":  3221
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\cad_one_house_reality_probe.json",
+                                            "bytes":  14207
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\layer_naming_mismatch.md",
+                                            "bytes":  3321
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\layer_naming_mismatch.json",
+                                            "bytes":  11201
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\test_coverage_gap_audit.md",
+                                            "bytes":  1815
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\cipher_implementation_checklist.md",
+                                            "bytes":  2793
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\artifacts\\probe-flr-plan-dxf.zip",
+                                            "bytes":  15299
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\artifacts\\probe-summary.json",
+                                            "bytes":  3209
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\artifacts\\manifest.json",
+                                            "bytes":  972
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\artifacts\\dxf\\floor-1.dxf",
+                                            "bytes":  43982
+                                        },
+                                        {
+                                            "path":  "scratch\\cad-quality-current-state\\artifacts\\dxf\\floor-2.dxf",
+                                            "bytes":  42346
+                                        },
+                                        {
+                                            "path":  "src\\docs\\BIM native Series\\SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md",
+                                            "bytes":  60379
+                                        },
+                                        {
+                                            "path":  "src\\docs\\reference\\SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md",
+                                            "bytes":  75780
+                                        },
+                                        {
+                                            "path":  "src\\docs\\reference\\combined_edge_cases.md",
+                                            "bytes":  4951
+                                        },
+                                        {
+                                            "path":  "src\\docs\\ARTIFACT_GOLDEN_TEST_STRATEGY.md",
+                                            "bytes":  46572
+                                        },
+                                        {
+                                            "path":  "src\\docs\\ARTIFACT_GOLDEN_TEST_IMPLEMENTATION_REPORT.md",
+                                            "bytes":  21661
+                                        },
+                                        {
+                                            "path":  "src\\docs\\testing\\LOD_AUDIT_MATRIX.md",
+                                            "bytes":  9476
+                                        },
+                                        {
+                                            "path":  "src\\docs\\testing\\SCAFFOLD_VISUAL_LIVE_GATE.md",
+                                            "bytes":  13009
+                                        },
+                                        {
+                                            "path":  "scratch\\test_live_file_open_artifacts.py",
+                                            "bytes":  103058
+                                        },
+                                        {
+                                            "path":  "src\\backend\\tests\\helpers\\document_semantic_expectations.py",
+                                            "bytes":  10760
+                                        }
+                                    ],
+                          "Count":  40
+                      },
+                      {
+                          "path":  "src\\docs\\reference\\SCAFFOLD_PHASE24_DOC_REVIEW.md",
+                          "bytes":  18777
+                      },
+                      {
+                          "path":  "src\\docs\\reference\\SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md",
+                          "bytes":  52805
+                      }
+                  ],
+        "Count":  3
+    },
+    {
+        "path":  ".planning\\STATE.md",
+        "bytes":  31402,
+        "refreshed":  "2026-05-28T14:04:57"
+    },
+    {
+        "path":  ".planning\\phases\\21-c3-service-to-service-auth-planned\\21-ROADMAP-TO-24.md",
+        "bytes":  10561,
+        "refreshed":  "2026-05-28T14:04:57"
+    },
+    {
+        "path":  ".planning\\phases\\24-c5-exporter-worker-async-planned-see-continuation-roadmap\\24-SPEC.md",
+        "bytes":  10257,
+        "refreshed":  "2026-05-28T14:04:57"
+    },
+    {
+        "path":  ".planning\\phases\\24-c5-exporter-worker-async-planned-see-continuation-roadmap\\24-01-PLAN.md",
+        "bytes":  6662,
+        "refreshed":  "2026-05-28T14:04:57"
+    },
+    {
+        "path":  "src\\docs\\testing\\SCAFFOLD_CAD_QUALITY_GATE.md",
+        "bytes":  55307,
+        "refreshed":  "2026-05-28T14:04:57"
+    },
+    {
+        "path":  "src\\docs\\reference\\SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md",
+        "bytes":  53003,
+        "refreshed":  "2026-05-28T14:04:57"
+    },
+    {
+        "path":  "src\\docs\\reference\\SCAFFOLD_PHASE24_DOC_REVIEW.md",
+        "bytes":  18777,
+        "refreshed":  "2026-05-28T14:04:57"
+    }
+]

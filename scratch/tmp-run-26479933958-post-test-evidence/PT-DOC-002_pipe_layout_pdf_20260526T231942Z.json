@@ -1,0 +1,13 @@
+{
+  "test": "test_pipe_layout_pdf_opens_and_has_content",
+  "document_code": "PIPE-LAYOUT",
+  "byte_size": 22390,
+  "sha256": "83e12f862d6c06db78b5a0bf75339489cfcc809974b8c576684e9137fcae3ef9",
+  "pdf_page_count": 1,
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "3a93135c-4cc2-41a9-b7fd-b453a34ee6e1",
+    "design_run_id": "d74d5977-4da6-43c3-8780-db49687a6ac7",
+    "export_id": "1a302590-be53-4d66-bf14-6099b1aaad89"
+  }
+}

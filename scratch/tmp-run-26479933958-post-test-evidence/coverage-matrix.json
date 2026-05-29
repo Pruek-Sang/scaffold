@@ -1,0 +1,187 @@
+{
+  "rows": [
+    {
+      "doc_code": "mapping.floor_count",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "LLM did not extract floor_count from canonical brief. Owner: AI-team. Unblock: improve brief extraction prompt.",
+      "timestamp": "2026-05-26T23:19:39.734160+00:00"
+    },
+    {
+      "doc_code": "OWNER-SUMMARY",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A4), no mojibake",
+      "timestamp": "2026-05-26T23:19:40.527420+00:00"
+    },
+    {
+      "doc_code": "STR-CALC",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A4), no mojibake",
+      "timestamp": "2026-05-26T23:19:41.037793+00:00"
+    },
+    {
+      "doc_code": "PUMP-CALC",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A3), no mojibake",
+      "timestamp": "2026-05-26T23:19:41.497311+00:00"
+    },
+    {
+      "doc_code": "SLD",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A3), no mojibake",
+      "timestamp": "2026-05-26T23:19:41.906391+00:00"
+    },
+    {
+      "doc_code": "FLR-PLAN-PDF",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A3), no mojibake",
+      "timestamp": "2026-05-26T23:19:42.280408+00:00"
+    },
+    {
+      "doc_code": "PIPE-LAYOUT",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_pdf_format passed (A3), no mojibake",
+      "timestamp": "2026-05-26T23:19:42.639675+00:00"
+    },
+    {
+      "doc_code": "BOQ-ARCH",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-26T23:19:43.013935+00:00"
+    },
+    {
+      "doc_code": "BOQ-ELEC",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-26T23:19:43.389890+00:00"
+    },
+    {
+      "doc_code": "BOQ-SAN",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-26T23:19:43.767260+00:00"
+    },
+    {
+      "doc_code": "BOQ-CONC",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-26T23:19:44.151821+00:00"
+    },
+    {
+      "doc_code": "BOQ-DW",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-26T23:19:44.529876+00:00"
+    },
+    {
+      "doc_code": "LOAD-SCHEDULE",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-26T23:19:44.885247+00:00"
+    },
+    {
+      "doc_code": "FIXTURE-SCHEDULE",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-26T23:19:45.251802+00:00"
+    },
+    {
+      "doc_code": "REBAR-SCHEDULE",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_xlsx_format passed, no mojibake",
+      "timestamp": "2026-05-26T23:19:45.615746+00:00"
+    },
+    {
+      "doc_code": "FLR-PLAN-DXF",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "validate_dxf_format passed, ezdxf parsed, layer and unit contracts verified, no mojibake",
+      "timestamp": "2026-05-26T23:19:46.111150+00:00"
+    },
+    {
+      "doc_code": "AUTOLISP",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "AutoLISP opened, parentheses and functions present, no mojibake",
+      "timestamp": "2026-05-26T23:19:46.432720+00:00"
+    },
+    {
+      "doc_code": "A6",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "Export generated but no source data found for A6. Mapping keys checked: ['floor_thickness', 'wall_layers', 'wall_thickness']. All values were None/empty. Owner: backend-team. Unblock: populate source data in mapping for A6.",
+      "timestamp": "2026-05-26T23:19:46.784156+00:00"
+    },
+    {
+      "doc_code": "A7",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "Export generated but no source data found for A7. Mapping keys checked: ['roof_material', 'roof_slope', 'roof_type']. All values were None/empty. Owner: backend-team. Unblock: populate source data in mapping for A7.",
+      "timestamp": "2026-05-26T23:19:47.126177+00:00"
+    },
+    {
+      "doc_code": "C4",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "Export generated + source data present. Keys: ['footing_depth', 'footing_type', 'grid_data', 'soil_type']",
+      "timestamp": "2026-05-26T23:19:47.496185+00:00"
+    },
+    {
+      "doc_code": "X3",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "Export generated but no source data found for X3. Mapping keys checked: ['lot_area_sqwah', 'lot_depth', 'lot_width', 'setback_front', 'setback_side']. All values were None/empty. Owner: backend-team. Unblock: populate source data in mapping for X3.",
+      "timestamp": "2026-05-26T23:19:47.903457+00:00"
+    },
+    {
+      "doc_code": "X2",
+      "status": "PASS",
+      "evidence_file": "",
+      "rationale": "Export generated + source data present. Keys: ['validation_status']",
+      "timestamp": "2026-05-26T23:19:48.329676+00:00"
+    },
+    {
+      "doc_code": "owner.zip",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "ZIP package missing manifest.json. Files: ['owner/01_flr_plan_pdf.pdf', 'owner/02_boq_arch.xlsx', 'owner/03_boq_elec.xlsx', 'owner/04_boq_san.xlsx', 'owner/05_boq_conc.xlsx', 'owner/06_owner_summary.pdf']. Owner: backend-team. Unblock: add manifest.json to owner ZIP generation.",
+      "timestamp": "2026-05-26T23:19:49.352671+00:00"
+    },
+    {
+      "doc_code": "owner.zip/cover.pdf",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "ZIP package missing cover.pdf. Files: ['owner/01_flr_plan_pdf.pdf', 'owner/02_boq_arch.xlsx', 'owner/03_boq_elec.xlsx', 'owner/04_boq_san.xlsx', 'owner/05_boq_conc.xlsx', 'owner/06_owner_summary.pdf']. Owner: backend-team. Unblock: add cover.pdf generation.",
+      "timestamp": "2026-05-26T23:19:49.352701+00:00"
+    },
+    {
+      "doc_code": "engineer.zip",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "Seed account cannot download engineer package (403). Response: {\"detail\":{\"code\":\"package_forbidden\",\"message\":\"Current role cannot download engineer package\",\"missing_codes\":[]}}. Owner: backend-team. Unblock: create engineer/contractor seed accounts.",
+      "timestamp": "2026-05-26T23:19:50.284520+00:00"
+    },
+    {
+      "doc_code": "contractor.zip",
+      "status": "NEEDS_EVIDENCE",
+      "evidence_file": "",
+      "rationale": "contractor package incomplete (409). Response: {\"detail\":{\"code\":\"contractor_pack_locked\",\"message\":\"Contractor package is locked until all disciplines are signed off\",\"missing_codes\":[]}}. Owner: backend-team. Unblock: ensure all required exports are generated before package download.",
+      "timestamp": "2026-05-26T23:19:51.275193+00:00"
+    }
+  ],
+  "total": 26
+}

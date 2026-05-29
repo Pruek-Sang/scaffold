@@ -1,0 +1,16 @@
+{
+  "test": "test_boq_conc_xlsx_opens_and_has_content",
+  "document_code": "BOQ-CONC",
+  "byte_size": 7633,
+  "sha256": "ece4ea56897eaafe23a3a01ac7169f68a31315efb078c94a87d8ffe28930cc42",
+  "sheet_names": [
+    "BOQ-CONC",
+    "metadata"
+  ],
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "74a02a06-c176-4eaf-9201-4c7240fd23c1"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "test": "test_sld_pdf_opens_and_has_content",
+  "document_code": "SLD",
+  "byte_size": 5132,
+  "sha256": "3ba74c96e64e67aaf29253bd379b7cb056acd55aacb5d5253fc5fc9c4a580a30",
+  "pdf_page_count": 2,
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "8da46b38-54ef-4071-9d46-e3e72de7737e"
+  }
+}

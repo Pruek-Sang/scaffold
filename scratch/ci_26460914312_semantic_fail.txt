@@ -1,0 +1,611 @@
+﻿document-semantic-gate	Run generator + semantic tests	๏ปฟ2026-05-26T16:25:19.1546486Z ##[group]Run pytest tests/generators tests/semantic -v --tb=short
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1547289Z ^[[36;1mpytest tests/generators tests/semantic -v --tb=short^[[0m
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1580057Z shell: /usr/bin/bash -e {0}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1580540Z env:
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1580853Z   CI_DB_USER: postgres
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1581164Z   CI_DB_PASSWORD: postgres
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1581481Z   CI_DB_NAME: scaffold_ci
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1581781Z   CI_DB_HOST: localhost
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1582054Z   CI_DB_PORT: 5432
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1582521Z   pythonLocation: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1583322Z   PKG_CONFIG_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib/pkgconfig
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1584094Z   Python_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1585061Z   Python2_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1585791Z   Python3_ROOT_DIR: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1586581Z   LD_LIBRARY_PATH: /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/lib
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1587804Z   DATABASE_URL: ***localhost:32881/scaffold_ci
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1588202Z   ENVIRONMENT: test
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1588599Z   PYTHONPATH: /home/actions/actions-runner/_work/scaffold/scaffold
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:19.1589082Z ##[endgroup]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:21.2687542Z ============================= test session starts ==============================
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:21.2690931Z platform linux -- Python 3.12.13, pytest-8.4.2, pluggy-1.6.0 -- /home/actions/actions-runner/_work/_tool/Python/3.12.13/x64/bin/python
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:21.2694634Z cachedir: .pytest_cache
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:21.2697169Z rootdir: /home/actions/actions-runner/_work/scaffold/scaffold/src/backend
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:21.2699739Z configfile: pytest.ini
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:21.2701784Z plugins: cov-7.1.0, anyio-4.13.0, asyncio-1.4.0
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:21.2704231Z asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:22.1156966Z collecting ... collected 168 items
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:22.1157377Z 
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:22.4955632Z tests/generators/test_drawing_convention.py::test_dxf_uses_canonical_layers_units_and_audit_xdata PASSED [  0%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:22.5506523Z tests/generators/test_drawing_convention.py::test_dxf_room_polygons_are_unique_and_snapped PASSED [  1%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:22.5793338Z tests/generators/test_drawing_convention.py::test_pdf_is_a3_sheet_without_blank_page_and_has_audit_text PASSED [  1%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:26.3612171Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_expected_layers_exist PASSED [  2%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:28.3058326Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_units_are_millimeters PASSED [  2%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:30.1837279Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_scaffold_appid_registered PASSED [  3%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:32.0756823Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_room_entities_on_room_area_layer PASSED [  4%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:33.7643012Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_room_text_annotations_exist PASSED [  4%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:35.4846123Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_north_arrow_exists PASSED [  5%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:37.4067289Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_title_block_scale_bar_and_audit_xdata_exist PASSED [  5%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:38.9823094Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_legacy_layers_are_not_used PASSED [  6%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:40.6031403Z tests/semantic/test_dxf_content.py::TestFloorPlanDXF::test_dxf_has_minimum_size PASSED [  7%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:42.5608208Z tests/semantic/test_dxf_full.py::TestDXFFundamentals::test_parses PASSED [  7%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:44.2151860Z tests/semantic/test_dxf_full.py::TestDXFFundamentals::test_version_ac1024_or_higher PASSED [  8%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:45.9157050Z tests/semantic/test_dxf_full.py::TestDXFFundamentals::test_insunits_millimeters PASSED [  8%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:47.7746797Z tests/semantic/test_dxf_full.py::TestDXFFundamentals::test_scaffold_appid_registered PASSED [  9%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:49.4546793Z tests/semantic/test_dxf_full.py::TestDXFLayers::test_all_required_layers_present PASSED [ 10%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:51.3238111Z tests/semantic/test_dxf_full.py::TestDXFLayers::test_no_unknown_layers PASSED [ 10%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:53.2867575Z tests/semantic/test_dxf_full.py::TestDXFGeometry::test_room_polylines_are_closed PASSED [ 11%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:54.9439850Z tests/semantic/test_dxf_full.py::TestDXFGeometry::test_room_text_labels_present PASSED [ 11%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:56.5326515Z tests/semantic/test_dxf_full.py::TestDXFGeometry::test_dimensions_present PASSED [ 12%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:25:58.4866019Z tests/semantic/test_dxf_full.py::TestDXFGeometry::test_north_arrow_present PASSED [ 13%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:00.1392596Z tests/semantic/test_dxf_full.py::TestDXFOpeningsAndBlocks::test_door_entities_on_a_door PASSED [ 13%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:02.0072161Z tests/semantic/test_dxf_full.py::TestDXFOpeningsAndBlocks::test_window_entities_on_a_window PASSED [ 14%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:04.4743182Z tests/semantic/test_dxf_full.py::TestDXFOpeningsAndBlocks::test_block_library_has_door_and_window PASSED [ 14%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:06.2029100Z tests/semantic/test_dxf_full.py::TestDXFXDATA::test_xdata_on_multiple_entities PASSED [ 15%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:07.9490923Z tests/semantic/test_dxf_full.py::TestDXFXDATA::test_uuid_in_xdata PASSED [ 16%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:09.9265685Z tests/semantic/test_dxf_full.py::TestDXFAuditTag::test_audit_tag_in_raw_bytes PASSED [ 16%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:09.9279818Z tests/semantic/test_future_document_quality.py::test_pdf_exports_validate_against_pdfa_profile SKIPPED [ 17%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:09.9292338Z tests/semantic/test_future_document_quality.py::test_architecture_door_and_window_schedules_match_brief SKIPPED [ 17%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:09.9304223Z tests/semantic/test_future_document_quality.py::test_xlsx_exports_preserve_formulas_units_and_totals SKIPPED [ 18%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:09.9315432Z tests/semantic/test_future_document_quality.py::test_dxf_exports_round_trip_without_geometry_loss SKIPPED [ 19%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:09.9325934Z tests/semantic/test_future_document_quality.py::test_dxf_floor_plan_uses_two_face_wall_lines_from_wall_graph SKIPPED [ 19%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:09.9336748Z tests/semantic/test_future_document_quality.py::test_dxf_exterior_wall_loop_is_closed_from_canonical_wall_model SKIPPED [ 20%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:09.9347743Z tests/semantic/test_future_document_quality.py::test_dxf_door_and_window_blocks_carry_object_xdata SKIPPED [ 20%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:09.9461821Z tests/semantic/test_future_document_quality.py::test_pdf_font_helper_selects_sarabun_when_asset_exists PASSED [ 21%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:10.0613288Z tests/semantic/test_future_document_quality.py::test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists FAILED [ 22%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:10.0627336Z tests/semantic/test_future_document_quality.py::test_zip_manifest_hashes_match_archive_entries SKIPPED [ 22%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:11.6650337Z tests/semantic/test_generator_content_depth.py::TestStructuralCalcContent::test_str_calc_has_pages PASSED [ 23%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:13.2404189Z tests/semantic/test_generator_content_depth.py::TestStructuralCalcContent::test_str_calc_contains_load_combinations PASSED [ 23%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:15.0958117Z tests/semantic/test_generator_content_depth.py::TestStructuralCalcContent::test_str_calc_has_preliminary_watermark PASSED [ 24%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:16.6576942Z tests/semantic/test_generator_content_depth.py::TestSLDContent::test_sld_has_pages PASSED [ 25%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:18.3046958Z tests/semantic/test_generator_content_depth.py::TestSLDContent::test_sld_contains_electrical_content PASSED [ 25%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:20.1551306Z tests/semantic/test_generator_content_depth.py::TestAutoLISPContent::test_autolisp_is_valid_lisp PASSED [ 26%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:21.7227078Z tests/semantic/test_generator_content_depth.py::TestAutoLISPContent::test_autolisp_uses_canonical_layers PASSED [ 26%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:23.2619877Z tests/semantic/test_generator_content_depth.py::TestAutoLISPContent::test_autolisp_contains_room_drawing_commands PASSED [ 27%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:24.8697043Z tests/semantic/test_generator_content_depth.py::TestPipeLayoutContent::test_pipe_layout_has_pages PASSED [ 27%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:26.6547494Z tests/semantic/test_generator_content_depth.py::TestPipeLayoutContent::test_pipe_layout_contains_sanitary_content PASSED [ 28%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:28.0723152Z tests/semantic/test_generator_content_depth.py::TestPumpCalcContent::test_pump_calc_has_pages FAILED [ 29%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:29.5503287Z tests/semantic/test_generator_content_depth.py::TestPumpCalcContent::test_pump_calc_contains_pump_content FAILED [ 29%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:31.1124119Z tests/semantic/test_generator_content_depth.py::TestPumpCalcContent::test_pump_calc_has_pipe_sizing_table FAILED [ 30%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:36.3717823Z tests/semantic/test_generator_content_depth.py::TestAllGeneratorsProduceContent::test_all_twenty_codes_generate FAILED [ 30%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:36.3906839Z tests/semantic/test_geometry_document_content.py::TestA6SectionPDF::test_a6_section_pdf_has_section_cut_and_floor_levels PASSED [ 31%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:36.4096982Z tests/semantic/test_geometry_document_content.py::TestA7RoofPlanPDF::test_a7_roof_plan_pdf_has_slope_and_ridge PASSED [ 32%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:36.4306503Z tests/semantic/test_geometry_document_content.py::TestC4FoundationPlanPDF::test_c4_foundation_plan_pdf_has_grids_and_footings PASSED [ 32%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:36.4491898Z tests/semantic/test_geometry_document_content.py::TestX3SitePlanPDF::test_x3_site_plan_pdf_has_boundary_and_setbacks PASSED [ 33%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:37.9700105Z tests/semantic/test_mojibake_guard.py::TestPDFNoMojibake::test_pdf_no_mojibake[A1-FLR-PLAN-PDF] PASSED [ 33%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:39.6230458Z tests/semantic/test_mojibake_guard.py::TestPDFNoMojibake::test_pdf_no_mojibake[X1-OWNER-SUMMARY] FAILED [ 34%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:41.2349239Z tests/semantic/test_mojibake_guard.py::TestPDFNoMojibake::test_pdf_no_mojibake[C1-STR-CALC] PASSED [ 35%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:42.7736621Z tests/semantic/test_mojibake_guard.py::TestPDFNoMojibake::test_pdf_no_mojibake[E1-SLD] PASSED [ 35%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:44.3500902Z tests/semantic/test_mojibake_guard.py::TestXLSXNoMojibake::test_xlsx_no_mojibake[A5-BOQ-ARCH] PASSED [ 36%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:46.1519838Z tests/semantic/test_mojibake_guard.py::TestXLSXNoMojibake::test_xlsx_no_mojibake[E2-LOAD-SCHEDULE] PASSED [ 36%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7297706Z tests/semantic/test_mojibake_guard.py::TestDXFValidUTF8::test_dxf_valid_utf8 PASSED [ 37%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7313159Z tests/semantic/test_negative_controls.py::TestCorruptPDFDetection::test_rejects_empty_bytes PASSED [ 38%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7336211Z tests/semantic/test_negative_controls.py::TestCorruptPDFDetection::test_rejects_random_bytes PASSED [ 38%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7337490Z tests/semantic/test_negative_controls.py::TestCorruptPDFDetection::test_rejects_html_bytes PASSED [ 39%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7342911Z tests/semantic/test_negative_controls.py::TestCorruptPDFDetection::test_accepts_valid_pdf_magic PASSED [ 39%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7381802Z tests/semantic/test_negative_controls.py::TestCorruptXLSXDetection::test_rejects_empty_bytes PASSED [ 40%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7391432Z tests/semantic/test_negative_controls.py::TestCorruptXLSXDetection::test_rejects_text_bytes PASSED [ 41%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7404361Z tests/semantic/test_negative_controls.py::TestCorruptXLSXDetection::test_accepts_valid_xlsx_magic PASSED [ 41%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7405644Z tests/semantic/test_negative_controls.py::TestCorruptDXFDetection::test_rejects_empty_bytes PASSED [ 42%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7406866Z tests/semantic/test_negative_controls.py::TestCorruptDXFDetection::test_rejects_random_text PASSED [ 42%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7407931Z tests/semantic/test_negative_controls.py::TestCorruptDXFDetection::test_accepts_valid_dxf_ac1024 PASSED [ 43%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7410901Z tests/semantic/test_negative_controls.py::TestCorruptDXFDetection::test_accepts_valid_dxf_section PASSED [ 44%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7420784Z tests/semantic/test_negative_controls.py::TestCorruptZIPDetection::test_rejects_non_zip_bytes PASSED [ 44%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7430915Z tests/semantic/test_negative_controls.py::TestCorruptZIPDetection::test_accepts_valid_zip PASSED [ 45%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7450344Z tests/semantic/test_negative_controls.py::TestInlineStrDetection::test_detects_inline_str_in_workbook PASSED [ 45%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7476361Z tests/semantic/test_negative_controls.py::TestInlineStrDetection::test_numeric_cell_is_number_type PASSED [ 46%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7502698Z tests/semantic/test_negative_controls.py::TestDXFUnitsControl::test_valid_dxf_with_insunits_4 PASSED [ 47%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7529374Z tests/semantic/test_negative_controls.py::TestDXFUnitsControl::test_dxf_with_wrong_units_detected PASSED [ 47%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7554690Z tests/semantic/test_negative_controls.py::TestDXFUnitsControl::test_dxf_without_insunits_detected PASSED [ 48%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7564891Z tests/semantic/test_negative_controls.py::TestLineageNegativeControl::test_incomplete_lineage_rejected PASSED [ 48%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7574877Z tests/semantic/test_negative_controls.py::TestLineageNegativeControl::test_missing_export_id_rejected_when_required PASSED [ 49%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7583984Z tests/semantic/test_negative_controls.py::TestLineageNegativeControl::test_incomplete_lineage_passes_when_export_not_required PASSED [ 50%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7594227Z tests/semantic/test_negative_controls.py::TestManifestNegativeControl::test_missing_document_in_manifest_detected PASSED [ 50%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7604224Z tests/semantic/test_negative_controls.py::TestManifestNegativeControl::test_valid_manifest_structure PASSED [ 51%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7613170Z tests/semantic/test_negative_controls.py::TestMojibakeDetection::test_mojibake_pattern_detected PASSED [ 51%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:47.7623261Z tests/semantic/test_negative_controls.py::TestMojibakeDetection::test_clean_thai_text_not_flagged PASSED [ 52%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:49.3167901Z tests/semantic/test_pdf_architecture.py::TestA1FloorPlansPDF::test_a1_parses_as_pdf PASSED [ 52%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:50.8936995Z tests/semantic/test_pdf_architecture.py::TestA1FloorPlansPDF::test_a1_contains_floor_labels PASSED [ 53%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:52.7004184Z tests/semantic/test_pdf_architecture.py::TestA1FloorPlansPDF::test_a1_contains_orientation PASSED [ 54%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:54.2505148Z tests/semantic/test_pdf_architecture.py::TestA1FloorPlansPDF::test_a1_contains_lot_area PASSED [ 54%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:55.7990791Z tests/semantic/test_pdf_architecture.py::TestA1FloorPlansPDF::test_a1_has_audit_tag PASSED [ 55%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:57.5878081Z tests/semantic/test_pdf_architecture.py::TestA2ElevationsPDF::test_a2_parses_if_present PASSED [ 55%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:26:59.1800538Z tests/semantic/test_pdf_civil.py::TestC1StructuralCalcPDF::test_c1_parses PASSED [ 56%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:00.8205207Z tests/semantic/test_pdf_civil.py::TestC1StructuralCalcPDF::test_c1_load_types PASSED [ 57%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:02.8334341Z tests/semantic/test_pdf_civil.py::TestC1StructuralCalcPDF::test_c1_concrete_grade PASSED [ 57%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:04.7827766Z tests/semantic/test_pdf_civil.py::TestC1StructuralCalcPDF::test_c1_seismic_zone PASSED [ 58%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:06.1676583Z tests/semantic/test_pdf_civil.py::TestC3LoadCombinationsPDF::test_c3_load_combos_if_present SKIPPED [ 58%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:07.6759970Z tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_owner_summary_contains_brief_values FAILED [ 59%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:09.3049484Z tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_floor_plan_pdf_contains_room_names PASSED [ 60%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:11.1897899Z tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_floor_plan_pdf_has_minimum_size PASSED [ 60%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:13.1477105Z tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_all_generated_exports_have_content PASSED [ 61%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:14.6278074Z tests/semantic/test_pdf_cross.py::TestX1ProjectSummaryPDF::test_x1_parses FAILED [ 61%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:16.2983062Z tests/semantic/test_pdf_cross.py::TestX1ProjectSummaryPDF::test_x1_reflects_brief FAILED [ 62%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:17.7444518Z tests/semantic/test_pdf_cross.py::TestX1ProjectSummaryPDF::test_x1_has_review_status FAILED [ 63%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:19.3740842Z tests/semantic/test_pdf_cross.py::TestX2ValidationReportPDF::test_x2_parses_if_present PASSED [ 63%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:21.0445229Z tests/semantic/test_pdf_cross.py::TestX2ValidationReportPDF::test_x2_rule_outcomes PASSED [ 64%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:22.9107606Z tests/semantic/test_pdf_cross.py::TestX2ValidationReportPDF::test_x2_standards_cited PASSED [ 64%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:24.4283825Z tests/semantic/test_pdf_electrical.py::TestE1SLDPDF::test_e1_parses PASSED [ 65%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:25.9823714Z tests/semantic/test_pdf_electrical.py::TestE1SLDPDF::test_e1_contains_breaker_info PASSED [ 66%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:27.8237038Z tests/semantic/test_pdf_electrical.py::TestE1SLDPDF::test_e1_panel_schedule_columns PASSED [ 66%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:29.4387066Z tests/semantic/test_pdf_electrical.py::TestE1SLDPDF::test_e1_grounding_mentioned PASSED [ 67%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:31.0591435Z tests/semantic/test_pdf_electrical.py::TestE3LightingPDF::test_e3_parses_if_present PASSED [ 67%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:32.6056066Z tests/semantic/test_pdf_electrical.py::TestE4ReceptaclePDF::test_e4_parses_if_present PASSED [ 68%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:34.4303624Z tests/semantic/test_pdf_sanitary.py::TestS1PipeLayoutPDF::test_s1_parses_if_present PASSED [ 69%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:36.0310625Z tests/semantic/test_pdf_sanitary.py::TestS1PipeLayoutPDF::test_s1_water_and_drainage PASSED [ 69%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:37.5947409Z tests/semantic/test_pdf_sanitary.py::TestS1PipeLayoutPDF::test_s1_pipe_diameter PASSED [ 70%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:39.0017788Z tests/semantic/test_pdf_sanitary.py::TestS3PumpTankPDF::test_s3_parses_if_present FAILED [ 70%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:40.6687168Z tests/semantic/test_pdf_sanitary.py::TestS3PumpTankPDF::test_s3_calculation_terms FAILED [ 71%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:40.6819271Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_every_required_doc_has_generator_or_justified_gap PASSED [ 72%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:40.6938954Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_justified_gaps_have_not_expired PASSED [ 72%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:40.6959967Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_no_unguarded_future_skips_for_current_requirements PASSED [ 73%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:40.6977879Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_sarabun_font_gap_is_tracked PASSED [ 73%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:40.6991469Z tests/semantic/test_v1_1_catalog_guard.py::test_v1_1_total_document_count_matches_dod PASSED [ 74%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:42.2716639Z tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_parses PASSED [ 75%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:43.8873709Z tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_has_boq_sheet PASSED [ 75%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:45.7254963Z tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_required_columns PASSED [ 76%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:47.3839952Z tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_data_rows PASSED [ 76%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:49.0718444Z tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_metadata_sheet_has_audit_tag PASSED [ 77%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:50.7734368Z tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_quantities_non_zero PASSED [ 77%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:52.6951175Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_arch_has_expected_columns PASSED [ 78%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:54.2727096Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_arch_has_data_rows PASSED [ 79%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:56.9526651Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_all_disciplines_generate PASSED [ 79%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:27:58.7830479Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_sheet_names_are_meaningful PASSED [ 80%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:00.4619214Z tests/semantic/test_xlsx_content.py::TestBOQArchXLSX::test_boq_arch_contains_discipline_name PASSED [ 80%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:02.2617863Z tests/semantic/test_xlsx_content.py::TestXLSXCellTypeIntegrity::test_boq_arch_numeric_cells_are_number_type PASSED [ 81%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:05.4075346Z tests/semantic/test_xlsx_content.py::TestXLSXCellTypeIntegrity::test_boq_arch_no_inline_str_cells PASSED [ 82%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:07.4807015Z tests/semantic/test_xlsx_content.py::TestXLSXCellTypeIntegrity::test_schedule_xlsx_no_inline_str_cells PASSED [ 82%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:09.0651666Z tests/semantic/test_xlsx_content.py::TestXLSXCellTypeIntegrity::test_boq_numeric_format_preserved PASSED [ 83%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:10.9667510Z tests/semantic/test_xlsx_load_schedule.py::TestE2LoadSchedule::test_e2_parses PASSED [ 83%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:12.6093766Z tests/semantic/test_xlsx_load_schedule.py::TestE2LoadSchedule::test_e2_circuit_columns PASSED [ 84%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:14.1567760Z tests/semantic/test_xlsx_load_schedule.py::TestE2LoadSchedule::test_e2_load_values_positive PASSED [ 85%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:15.6981700Z tests/semantic/test_xlsx_load_schedule.py::TestE2LoadSchedule::test_e2_wire_size_with_unit PASSED [ 85%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:17.5308021Z tests/semantic/test_xlsx_schedules.py::TestA3DoorSchedule::test_a3_door_tags PASSED [ 86%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:19.1366820Z tests/semantic/test_xlsx_schedules.py::TestA3DoorSchedule::test_a3_dimensions PASSED [ 86%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:20.7253018Z tests/semantic/test_xlsx_schedules.py::TestA4WindowSchedule::test_a4_window_tags_if_present PASSED [ 87%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:22.2897960Z tests/semantic/test_xlsx_schedules.py::TestS2FixtureSchedule::test_s2_fixture_list_if_present PASSED [ 88%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:24.1430027Z tests/semantic/test_xlsx_schedules.py::TestS2FixtureSchedule::test_s2_wsfu_dfu_if_present PASSED [ 88%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:25.6957192Z tests/semantic/test_xlsx_schedules.py::TestC2RebarSchedule::test_c2_member_tags_if_present PASSED [ 89%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:27.2651038Z tests/semantic/test_xlsx_schedules.py::TestC2RebarSchedule::test_c2_rebar_sizes_if_present PASSED [ 89%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:29.4948117Z tests/semantic/test_zip_manifest.py::TestOwnerPackage::test_owner_package_contains_expected_docs FAILED [ 90%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:31.5275913Z tests/semantic/test_zip_manifest.py::TestOwnerPackage::test_owner_package_no_engineer_only_docs FAILED [ 91%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:33.5062062Z tests/semantic/test_zip_manifest.py::TestOwnerPackage::test_owner_package_file_naming FAILED [ 91%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:35.6640200Z tests/semantic/test_zip_manifest.py::TestEngineerPackage::test_engineer_package_contains_all_docs FAILED [ 92%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:37.1016499Z tests/semantic/test_zip_manifest.py::TestContractorPackage::test_contractor_package_locked_without_signoff PASSED [ 92%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:38.5162192Z tests/semantic/test_zip_manifest.py::TestAccessDenial::test_no_role_cannot_download_any_package PASSED [ 93%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:39.9113727Z tests/semantic/test_zip_manifest.py::TestAccessDenial::test_contractor_cannot_download_engineer_package PASSED [ 94%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:42.1904517Z tests/semantic/test_zip_packages.py::TestPackageOpen::test_zip_opens[owner] FAILED [ 94%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:44.2216591Z tests/semantic/test_zip_packages.py::TestPackageOpen::test_zip_opens[engineer] FAILED [ 95%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:46.8218831Z tests/semantic/test_zip_packages.py::TestPackageOpen::test_zip_opens[contractor] PASSED [ 95%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:48.7481419Z tests/semantic/test_zip_packages.py::TestManifest::test_manifest_matches_contents FAILED [ 96%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:50.6836706Z tests/semantic/test_zip_packages.py::TestManifest::test_forbidden_codes_not_present FAILED [ 97%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:52.1689436Z tests/semantic/test_zip_packages.py::TestContractorPackage::test_contractor_forbidden_codes_not_present PASSED [ 97%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:54.4049335Z tests/semantic/test_zip_packages.py::TestPackageIntegrity::test_no_empty_files FAILED [ 98%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:56.3790049Z tests/semantic/test_zip_packages.py::TestPackageIntegrity::test_manifest_checksums_verify FAILED [ 98%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:28:58.3590234Z tests/semantic/test_zip_packages.py::TestPackageIntegrity::test_manifest_has_lineage FAILED [ 99%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1630366Z tests/semantic/test_zip_packages.py::TestCrossAudienceAccess::test_owner_cannot_access_contractor_package PASSED [100%]
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1631596Z 
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1631886Z =================================== FAILURES ===================================
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1632839Z ________ test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists ________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1634254Z tests/semantic/test_future_document_quality.py:134: in test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1635846Z     result = asyncio.get_event_loop().run_until_complete(gen.generate(test_input))
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1636706Z              ^^^^^^^^^^^^^^^^^^^^^^^^
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1637523Z ../../../../_tool/Python/3.12.13/x64/lib/python3.12/asyncio/events.py:702: in get_event_loop
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1651505Z     raise RuntimeError('There is no current event loop in thread %r.'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1652774Z E   RuntimeError: There is no current event loop in thread 'MainThread'.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1653845Z _________________ TestPumpCalcContent.test_pump_calc_has_pages _________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1655146Z tests/semantic/test_generator_content_depth.py:338: in test_pump_calc_has_pages
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1656050Z     data = await _download_export(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1656811Z tests/semantic/test_generator_content_depth.py:51: in _download_export
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1657650Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1659255Z E   AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1660876Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1661530Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1662478Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1665379Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1668449Z ___________ TestPumpCalcContent.test_pump_calc_contains_pump_content ___________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1669714Z tests/semantic/test_generator_content_depth.py:355: in test_pump_calc_contains_pump_content
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1670707Z     data = await _download_export(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1671465Z tests/semantic/test_generator_content_depth.py:51: in _download_export
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1672293Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1673899Z E   AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1675642Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1676293Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1677221Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1679696Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1682730Z ___________ TestPumpCalcContent.test_pump_calc_has_pipe_sizing_table ___________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1684020Z tests/semantic/test_generator_content_depth.py:375: in test_pump_calc_has_pipe_sizing_table
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1687498Z     data = await _download_export(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1688257Z tests/semantic/test_generator_content_depth.py:51: in _download_export
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1689318Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1690940Z E   AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1692770Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1693395Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1694328Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1697523Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1700156Z ________ TestAllGeneratorsProduceContent.test_all_twenty_codes_generate ________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1701398Z tests/semantic/test_generator_content_depth.py:416: in test_all_twenty_codes_generate
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1702348Z     data = await _download_export(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1703103Z tests/semantic/test_generator_content_depth.py:51: in _download_export
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1703927Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1706668Z E   AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1709025Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1709675Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1710604Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1713063Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1715726Z ___________ TestPDFNoMojibake.test_pdf_no_mojibake[X1-OWNER-SUMMARY] ___________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1716780Z tests/semantic/test_mojibake_guard.py:166: in test_pdf_no_mojibake
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1717874Z     content = await _download_export_content(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1718673Z tests/semantic/test_mojibake_guard.py:97: in _download_export_content
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1719496Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1721200Z E   AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1722894Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1723538Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1724457Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1727048Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1729601Z _________ TestOwnerSummaryPDF.test_owner_summary_contains_brief_values _________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1730785Z tests/semantic/test_pdf_content.py:135: in test_owner_summary_contains_brief_values
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1731725Z     content = await _download_export_content(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1732652Z tests/semantic/test_pdf_content.py:47: in _download_export_content
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1733428Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1735207Z E   AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1736909Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1737739Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1738645Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1741110Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1743619Z ____________________ TestX1ProjectSummaryPDF.test_x1_parses ____________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1744559Z tests/semantic/test_pdf_cross.py:109: in test_x1_parses
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1745419Z     content = await _download_export_content(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1746202Z tests/semantic/test_pdf_cross.py:58: in _download_export_content
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1746984Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1748674Z E   AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1750393Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1751030Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1751958Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1754404Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1756993Z ________________ TestX1ProjectSummaryPDF.test_x1_reflects_brief ________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1758012Z tests/semantic/test_pdf_cross.py:133: in test_x1_reflects_brief
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1758788Z     content = await _download_export_content(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1759543Z tests/semantic/test_pdf_cross.py:58: in _download_export_content
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1760322Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1774207Z E   AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1776510Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1777134Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1778035Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1780628Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1783177Z ______________ TestX1ProjectSummaryPDF.test_x1_has_review_status _______________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1784234Z tests/semantic/test_pdf_cross.py:177: in test_x1_has_review_status
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1785126Z     content = await _download_export_content(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1785878Z tests/semantic/test_pdf_cross.py:58: in _download_export_content
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1786652Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1788365Z E   AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1790076Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1790722Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1791637Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1794101Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1796869Z _________________ TestS3PumpTankPDF.test_s3_parses_if_present __________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1797910Z tests/semantic/test_pdf_sanitary.py:242: in test_s3_parses_if_present
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1798718Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1800317Z E   AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1801920Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1802566Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1803477Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1806002Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1808525Z _________________ TestS3PumpTankPDF.test_s3_calculation_terms __________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1809586Z tests/semantic/test_pdf_sanitary.py:275: in test_s3_calculation_terms
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1810407Z     content = await _download_export_content(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1811210Z tests/semantic/test_pdf_sanitary.py:59: in _download_export_content
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1812020Z     assert resp.status_code in (200, 201), (
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1813712Z E   AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1815385Z E   assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1816028Z E    +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1816934Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1819385Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1822092Z __________ TestOwnerPackage.test_owner_package_contains_expected_docs __________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1823296Z tests/semantic/test_zip_manifest.py:154: in test_owner_package_contains_expected_docs
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1824231Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1824991Z tests/semantic/test_zip_manifest.py:81: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1825710Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1828438Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1831495Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1833961Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1836441Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1838031Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1840144Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1841722Z __________ TestOwnerPackage.test_owner_package_no_engineer_only_docs ___________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1843095Z tests/semantic/test_zip_manifest.py:215: in test_owner_package_no_engineer_only_docs
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1844021Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1844776Z tests/semantic/test_zip_manifest.py:81: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1845507Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1848207Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1851262Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1853805Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1856324Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1857917Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1860024Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1861579Z _______________ TestOwnerPackage.test_owner_package_file_naming ________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1862661Z tests/semantic/test_zip_manifest.py:264: in test_owner_package_file_naming
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1863501Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1864197Z tests/semantic/test_zip_manifest.py:81: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1864980Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1867702Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1870928Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1873389Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1875882Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1877457Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1879572Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1881167Z _________ TestEngineerPackage.test_engineer_package_contains_all_docs __________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1882352Z tests/semantic/test_zip_manifest.py:357: in test_engineer_package_contains_all_docs
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1883241Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1883936Z tests/semantic/test_zip_manifest.py:81: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1884726Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1887511Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY', 'PUMP-CALC'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1891485Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1894403Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1896481Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1897708Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1899259Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1900267Z ____________________ TestPackageOpen.test_zip_opens[owner] _____________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1900938Z tests/semantic/test_zip_packages.py:282: in test_zip_opens
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1901430Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1901907Z tests/semantic/test_zip_packages.py:136: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1902416Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1904215Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1906410Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1908023Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1909661Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1910735Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1912596Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1913644Z ___________________ TestPackageOpen.test_zip_opens[engineer] ___________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1914284Z tests/semantic/test_zip_packages.py:282: in test_zip_opens
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1914857Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1915349Z tests/semantic/test_zip_packages.py:136: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1915851Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1917693Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY', 'PUMP-CALC'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1919771Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1921365Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1922960Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1923992Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1926041Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1927108Z _________________ TestManifest.test_manifest_matches_contents __________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1927849Z tests/semantic/test_zip_packages.py:343: in test_manifest_matches_contents
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1928398Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1928881Z tests/semantic/test_zip_packages.py:136: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1929373Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1931116Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1933406Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1935109Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1936706Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1937805Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1939168Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1940178Z ________________ TestManifest.test_forbidden_codes_not_present _________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1940906Z tests/semantic/test_zip_packages.py:386: in test_forbidden_codes_not_present
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1941486Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1941947Z tests/semantic/test_zip_packages.py:136: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1942440Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1944252Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1947356Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1948958Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1950553Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1951674Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1955297Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1957158Z ___________________ TestPackageIntegrity.test_no_empty_files ___________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1958374Z tests/semantic/test_zip_packages.py:463: in test_no_empty_files
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1959217Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1960008Z tests/semantic/test_zip_packages.py:136: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1960834Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1963763Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1966919Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1968691Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1970498Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1971531Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1973151Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1974196Z _____________ TestPackageIntegrity.test_manifest_checksums_verify ______________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1975037Z tests/semantic/test_zip_packages.py:503: in test_manifest_checksums_verify
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1975597Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1976084Z tests/semantic/test_zip_packages.py:136: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1976587Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1978589Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1980697Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1982299Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1984148Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1985268Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1986630Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1987656Z ________________ TestPackageIntegrity.test_manifest_has_lineage ________________
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1988369Z tests/semantic/test_zip_packages.py:554: in test_manifest_has_lineage
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1988982Z     await _ensure_exports_in_db(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1989452Z tests/semantic/test_zip_packages.py:136: in _ensure_exports_in_db
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1989956Z     pytest.fail(
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1991706Z E   Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1993689Z ------------------------------ Captured log setup ------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1995327Z ERROR    scaffold.calculators.orchestrator:orchestrator.py:94 Discipline hvac failed: Unknown room_type 'utility'. Valid types: ['bedroom', 'living_room', 'kitchen', 'bathroom', 'office', 'dining_room', 'hallway', 'utility_room', 'parking', 'storage', 'default']
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1996906Z ------------------------------ Captured log call -------------------------------
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1998086Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate OWNER-SUMMARY: float() argument must be a string or a real number, not 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.1999542Z ERROR    scaffold.services.exports:exports.py:806 Failed to generate PUMP-CALC: '>' not supported between instances of 'int' and 'dict'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2000454Z =============================== warnings summary ===============================
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2000944Z tests/semantic/test_xlsx_schedules.py:19
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2001937Z   /home/actions/actions-runner/_work/scaffold/scaffold/src/backend/tests/semantic/test_xlsx_schedules.py:19: SyntaxWarning: invalid escape sequence '\d'
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2002921Z     - Door tags: D\d+  (e.g. D01, D2)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2003166Z 
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2003462Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2004085Z =========================== short test summary info ============================
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2005413Z FAILED tests/semantic/test_future_document_quality.py::test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists - RuntimeError: There is no current event loop in thread 'MainThread'.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2007857Z FAILED tests/semantic/test_generator_content_depth.py::TestPumpCalcContent::test_pump_calc_has_pages - AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2009841Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2010257Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2011992Z FAILED tests/semantic/test_generator_content_depth.py::TestPumpCalcContent::test_pump_calc_contains_pump_content - AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2013730Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2014161Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2015962Z FAILED tests/semantic/test_generator_content_depth.py::TestPumpCalcContent::test_pump_calc_has_pipe_sizing_table - AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2017952Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2027033Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2029029Z FAILED tests/semantic/test_generator_content_depth.py::TestAllGeneratorsProduceContent::test_all_twenty_codes_generate - AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2030806Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2031228Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2033049Z FAILED tests/semantic/test_mojibake_guard.py::TestPDFNoMojibake::test_pdf_no_mojibake[X1-OWNER-SUMMARY] - AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2034802Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2035205Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2036965Z FAILED tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_owner_summary_contains_brief_values - AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2038619Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2039031Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2040941Z FAILED tests/semantic/test_pdf_cross.py::TestX1ProjectSummaryPDF::test_x1_parses - AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2042479Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2042898Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2044565Z FAILED tests/semantic/test_pdf_cross.py::TestX1ProjectSummaryPDF::test_x1_reflects_brief - AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2046199Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2046601Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2048277Z FAILED tests/semantic/test_pdf_cross.py::TestX1ProjectSummaryPDF::test_x1_has_review_status - AssertionError: Expected 200/201 for OWNER-SUMMARY, got 500: {"detail":{"code":"E500001","message":"Export generation failed: float() argument must be a string or a real number, not 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2050063Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2050674Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2052781Z FAILED tests/semantic/test_pdf_sanitary.py::TestS3PumpTankPDF::test_s3_parses_if_present - AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2054765Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2055192Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2056787Z FAILED tests/semantic/test_pdf_sanitary.py::TestS3PumpTankPDF::test_s3_calculation_terms - AssertionError: Expected 200/201 for PUMP-CALC, got 500: {"detail":{"code":"E500001","message":"Export generation failed: '>' not supported between instances of 'int' and 'dict'"}}
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2058301Z assert 500 in (200, 201)
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2058724Z  +  where 500 = <Response [500 Internal Server Error]>.status_code
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2061235Z FAILED tests/semantic/test_zip_manifest.py::TestOwnerPackage::test_owner_package_contains_expected_docs - Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2065910Z FAILED tests/semantic/test_zip_manifest.py::TestOwnerPackage::test_owner_package_no_engineer_only_docs - Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2070228Z FAILED tests/semantic/test_zip_manifest.py::TestOwnerPackage::test_owner_package_file_naming - Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:00.2074675Z FAILED tests/semantic/test_zip_manifest.py::TestEngineerPackage::test_engineer_package_contains_all_docs - Failed: Required export codes missing from DB: {'OWNER-SUMMARY', 'PUMP-CALC'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:01.0180594Z FAILED tests/semantic/test_zip_packages.py::TestPackageOpen::test_zip_opens[owner] - Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:01.0185215Z FAILED tests/semantic/test_zip_packages.py::TestPackageOpen::test_zip_opens[engineer] - Failed: Required export codes missing from DB: {'OWNER-SUMMARY', 'PUMP-CALC'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:01.0189508Z FAILED tests/semantic/test_zip_packages.py::TestManifest::test_manifest_matches_contents - Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:01.0193764Z FAILED tests/semantic/test_zip_packages.py::TestManifest::test_forbidden_codes_not_present - Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:01.0209491Z FAILED tests/semantic/test_zip_packages.py::TestPackageIntegrity::test_no_empty_files - Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:01.0215073Z FAILED tests/semantic/test_zip_packages.py::TestPackageIntegrity::test_manifest_checksums_verify - Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:01.0220818Z FAILED tests/semantic/test_zip_packages.py::TestPackageIntegrity::test_manifest_has_lineage - Failed: Required export codes missing from DB: {'OWNER-SUMMARY'}. Present: {'C4', 'A2', 'BOQ-DW', 'FLR-PLAN-PDF', 'STR-CALC', 'FLR-PLAN-DXF', 'REBAR-SCHEDULE', 'SLD', 'FIXTURE-SCHEDULE', 'E3', 'X3', 'X2', 'BOQ-CONC', 'BOQ-ARCH', 'PIPE-LAYOUT', 'A6', 'BOQ-SAN', 'A7', 'AUTOLISP', 'BOQ-ELEC', 'LOAD-SCHEDULE', 'E4'}. The generate_all background task may not have completed.
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:01.0223675Z ======= 23 failed, 136 passed, 9 skipped, 1 warning in 218.90s (0:03:38) =======
+document-semantic-gate	Run generator + semantic tests	2026-05-26T16:29:01.8348043Z ##[error]Process completed with exit code 1.
+ci-pass	Gate โ€” all required jobs must be success or skipped	๏ปฟ2026-05-26T16:34:19.3168678Z ##[group]Run set -euo pipefail
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3169621Z ^[[36;1mset -euo pipefail^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3170198Z ^[[36;1mecho "$NEEDS" | jq -e '^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3170941Z ^[[36;1m  to_entries |^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3171586Z ^[[36;1m  map(select(.key != "detect")) |^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3172643Z ^[[36;1m  all(.value.result == "success" or .value.result == "skipped")^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3173465Z ^[[36;1m' || {^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3174069Z ^[[36;1m  echo "::error::One or more required jobs failed."^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3175032Z ^[[36;1m  echo "$NEEDS" | jq 'to_entries | map({job: .key, result: .value.result})'^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3175868Z ^[[36;1m  exit 1^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3176532Z ^[[36;1m}^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3177053Z ^[[36;1mecho "โ… All required checks passed."^[[0m
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3228481Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3229782Z env:
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3230288Z   CI_DB_USER: postgres
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3231075Z   CI_DB_PASSWORD: postgres
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3231728Z   CI_DB_NAME: scaffold_ci
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3232265Z   CI_DB_HOST: localhost
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3232760Z   CI_DB_PORT: 5432
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3237724Z   NEEDS: {
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "detect": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "success",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	      "frontend": "false",
+ci-pass	Gate โ€” all required jobs must be success or skipped	      "ai": "false",
+ci-pass	Gate โ€” all required jobs must be success or skipped	      "database": "false",
+ci-pass	Gate โ€” all required jobs must be success or skipped	      "infra": "false",
+ci-pass	Gate โ€” all required jobs must be success or skipped	      "risk_paths": "false",
+ci-pass	Gate โ€” all required jobs must be success or skipped	      "file_count": "1",
+ci-pass	Gate โ€” all required jobs must be success or skipped	      "backend": "true"
+ci-pass	Gate โ€” all required jobs must be success or skipped	    }
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "actionlint": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "success",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "lint-backend": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "success",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "lint-frontend": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "skipped",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "test-backend": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "success",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "test-frontend": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "skipped",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "integration": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "skipped",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "check-migrations": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "success",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "build-verify": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "success",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "live-regression": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "success",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  },
+ci-pass	Gate โ€” all required jobs must be success or skipped	  "document-semantic-gate": {
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "result": "failure",
+ci-pass	Gate โ€” all required jobs must be success or skipped	    "outputs": {}
+ci-pass	Gate โ€” all required jobs must be success or skipped	  }
+ci-pass	Gate โ€” all required jobs must be success or skipped	}
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3243199Z ##[endgroup]
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3567162Z false
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3610134Z ##[error]One or more required jobs failed.
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3619866Z [
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3620408Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3621241Z     "job": "detect",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3622327Z     "result": "success"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3623256Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3624061Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3625328Z     "job": "actionlint",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3626416Z     "result": "success"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3627494Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3628420Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3629131Z     "job": "lint-backend",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3629687Z     "result": "success"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3630153Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3630763Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3631192Z     "job": "lint-frontend",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3631729Z     "result": "skipped"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3632201Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3632659Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3633083Z     "job": "test-backend",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3633614Z     "result": "success"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3634087Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3634487Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3635385Z     "job": "test-frontend",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3635934Z     "result": "skipped"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3636423Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3636813Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3637403Z     "job": "integration",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3638102Z     "result": "skipped"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3638649Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3639043Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3639489Z     "job": "check-migrations",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3640033Z     "result": "success"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3640674Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3641237Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3641680Z     "job": "build-verify",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3642205Z     "result": "success"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3642696Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3643086Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3643525Z     "job": "live-regression",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3644090Z     "result": "success"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3644864Z   },
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3645274Z   {
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3645724Z     "job": "document-semantic-gate",
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3646430Z     "result": "failure"
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3646998Z   }
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3647429Z ]
+ci-pass	Gate โ€” all required jobs must be success or skipped	2026-05-26T16:34:19.3660223Z ##[error]Process completed with exit code 1.

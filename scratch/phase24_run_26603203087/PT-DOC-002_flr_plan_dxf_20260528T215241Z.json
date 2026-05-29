@@ -1,0 +1,17 @@
+{
+  "test": "test_flr_plan_dxf_opens_and_has_content",
+  "document_code": "FLR-PLAN-DXF",
+  "byte_size": 23765,
+  "sha256": "6a01bf9d16c65a45b873324d9e215946420982e699aad0e7dea90eb2a96a1465",
+  "has_section": true,
+  "has_eof": true,
+  "has_ac1024_or_start_0": true,
+  "has_insunits": true,
+  "text_sample": "PK\u0003\u0004\u0014\u0000\u0000\u0000\b\u0000���\\�\u0004�4-,\u0000\u0000�N\u0001\u0000\u000f\u0000\u0000\u0000dxf/floor-1.dxf�}ۖ�H��;_��>�l�2�{��\u0015����\u0000ZR��%�\u0000��\u0016\ty\b��r���/��~�Ώ��$��8\u0012QMfE�* L�n�f��f�\u0017��r/�p4���}ػ�l���O���l�v��\u001f�g;@�j\u0006��G��<4�N����3u��}�!�ҳ'��\t@\r��c;\b\u0003��s\u0007�����,_�G�I0�\u0003T\u000b�=����C���o\\�{\boF\u0013R\u0006���\u0014�������\u0003))eE����\u0015\u001e�n�fs��g�!\u0015&O�e$ϧ~x=�A}&l`@߻�&)\u0010P�p4\u001e\u0017a�\b1���7#��p��8\f\u001c{���\b��ð� �\u0017�~�\u0005�;�A}���Gn�:)\u001b>�V�F/8D�e�_�g��~$r7\u0013�\u001co\u001c>�pY�7�6�����3\u001dOQY\u001d���g�+(vG�,\u0018����ʒ7v�s�\u001b\b�=L\tL~��\f�G\u0004��32�?qYQ�+�`�C��k1��ʅ7e\u0010\u0016R�BǛ�`!�I��t\\�\u0002R�\u0002$\u001c\u00159\u0015NK��@\t\u0002��l�W\u0012\u0004�\u0019�;��)d0�H�$��i�R",
+  "mojibake_check": "PASS",
+  "lineage": {
+    "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "export_id": "a08fe823-7b23-4058-83ea-62d26859b294"
+  }
+}

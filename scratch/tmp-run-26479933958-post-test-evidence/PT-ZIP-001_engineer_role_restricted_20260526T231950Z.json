@@ -1,0 +1,7 @@
+{
+  "test": "test_engineer_zip_opens_and_has_content",
+  "audience": "engineer",
+  "status_code": 403,
+  "response": "{\"detail\":{\"code\":\"package_forbidden\",\"message\":\"Current role cannot download engineer package\",\"missing_codes\":[]}}",
+  "rationale": "Seed account has owner role only; engineer/contractor packages require respective roles"
+}

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,16 @@ vi.mock("react-router-dom", async () => {
     );
   return { ...actual, useNavigate: () => mockNavigate };
 });
+
+vi.mock("../stores/authStore", () => ({
+  useAuthStore: vi.fn(() => ({
+    accessToken: "mock-token",
+    user: { id: "user-1", display_name: "Test User", roles: ["User"] },
+    clearAuth: vi.fn(),
+    setAccessToken: vi.fn(),
+    setUser: vi.fn(),
+  })),
+}));
 
 import * as api from "../services/scaffoldApi";
 import { ProjectPickerPage } from "./ProjectPickerPage";
@@ -55,6 +66,13 @@ const mockProjectsPage: api.ApiPage<api.ProjectRead> = {
   total: 2,
 };
 
+const emptyPage: api.ApiPage<api.ProjectRead> = {
+  items: [],
+  total: 0,
+  offset: 0,
+  limit: 20,
+};
+
 describe("ProjectPickerPage", () => {
   afterEach(() => {
     cleanup();
@@ -73,6 +91,7 @@ describe("ProjectPickerPage", () => {
 
   it("click on project navigates to the correct route", async () => {
     vi.spyOn(api, "fetchProjects").mockResolvedValue(mockProjectsPage);
+    const user = userEvent.setup();
 
     render(<ProjectPickerPage target="brief" />, { wrapper: createWrapper() });
 
@@ -82,22 +101,27 @@ describe("ProjectPickerPage", () => {
     expect(firstButton).toBeInTheDocument();
     expect(firstButton).toHaveTextContent("House Test");
 
-    firstButton.click();
+    await user.click(firstButton);
     expect(mockNavigate).toHaveBeenCalledWith("/projects/proj-001/brief");
   });
 
-  it("shows empty state when no projects exist", async () => {
-    vi.spyOn(api, "fetchProjects").mockResolvedValue({
-      items: [],
-      total: 0,
-      offset: 0,
-      limit: 20,
-    });
+  it("shows create button and form when no projects exist", async () => {
+    vi.spyOn(api, "fetchProjects").mockResolvedValue(emptyPage);
+    const user = userEvent.setup();
 
-    render(<ProjectPickerPage target="canvas" />, { wrapper: createWrapper() });
+    render(<ProjectPickerPage target="brief" />, { wrapper: createWrapper() });
 
+    // Should show empty state first with create button
     expect(await screen.findByText("ยังไม่มีโปรเจกต์")).toBeInTheDocument();
-    expect(screen.getByText(/สร้างโปรเจกต์ใหม่/)).toBeInTheDocument();
+    const createButton = screen.getByTestId("picker-create-button");
+    expect(createButton).toBeInTheDocument();
+
+    // Click create button -> should show create form (async state update)
+    await user.click(createButton);
+    expect(await screen.findByTestId("create-project-form")).toBeInTheDocument();
+    expect(screen.getByTestId("project-name-input")).toBeInTheDocument();
+    expect(screen.getByTestId("project-code-input")).toBeInTheDocument();
+    expect(screen.getByTestId("create-project-submit")).toBeInTheDocument();
   });
 
   it("shows loading state", () => {
@@ -122,5 +146,22 @@ describe("ProjectPickerPage", () => {
     expect(
       await screen.findByText("โหลดโปรเจกต์ไม่สำเร็จ"),
     ).toBeInTheDocument();
+  });
+
+  it("shows create button when projects exist and clicking opens form", async () => {
+    vi.spyOn(api, "fetchProjects").mockResolvedValue(mockProjectsPage);
+    const user = userEvent.setup();
+
+    render(<ProjectPickerPage target="canvas" />, { wrapper: createWrapper() });
+
+    // Wait for projects to render
+    await screen.findByText("House Test");
+    const createButton = screen.getByTestId("picker-create-button");
+    expect(createButton).toBeInTheDocument();
+    expect(createButton).toHaveTextContent("สร้างโปรเจกต์ใหม่");
+
+    // Click the create button (async state update)
+    await user.click(createButton);
+    expect(await screen.findByTestId("create-project-form")).toBeInTheDocument();
   });
 });

@@ -1,0 +1,18 @@
+{
+  "test": "_try_export_with_source_data_C4",
+  "document_code": "C4",
+  "byte_size": 2505,
+  "sha256": "56c412d87255f615b74381fa78c65c95a05428d22d8a5843d52a7a26860c10a2",
+  "source_data": {
+    "footing_type": null,
+    "footing_depth": null,
+    "grid_data": false,
+    "soil_type": null
+  },
+  "has_required_source_data": true,
+  "lineage": {
+    "project_id": "ed25c679-bf78-49b5-847f-243214d2cfd6",
+    "design_run_id": "d8fe3dd1-545b-4984-8a56-32b6d0913d55",
+    "export_id": "d73aabd7-b750-4f7c-91ac-48c500f09176"
+  }
+}

@@ -322,6 +322,123 @@ class TestToBriefResult:
 
 
 # ---------------------------------------------------------------------------
+# Tests: roof and structure preservation in merge_turn
+# ---------------------------------------------------------------------------
+
+
+class TestMergeRoofAndStructure:
+    """Verify that roof and structure sections survive merge_turn.
+
+    brief_contract.map_brief_text() produces mapping["roof"] and
+    mapping["structure"] as derived fields. ConversationState.merge_turn()
+    must preserve them so live tests (A6, A7) can read e.g.
+    mapping.structure.wall_layers from the brief API response.
+    """
+
+    def test_merge_turn_preserves_roof(self, project_id: uuid.UUID) -> None:
+        state = create_initial_state(project_id)
+
+        roof_data = {
+            "type": "gable_roof",
+            "roof_type": "gable_roof",
+            "slope": 25.0,
+            "roof_slope": 25.0,
+            "material": "metal_sheet_solar_ready",
+            "roof_material": "metal_sheet_solar_ready",
+            "solar_ready": True,
+            "source_status": "user_provided",
+        }
+
+        result = make_result(
+            mapping={
+                "program": {"floor_count": 2, "occupant_count": 4},
+                "site": {"land_area_sqw": 50, "front_orientation": "north"},
+                "catalog": {},
+                "roof": roof_data,
+            },
+        )
+        state.merge_turn(result)
+
+        merged_roof = state.merged_mapping.get("roof", {})
+        assert merged_roof.get("roof_type") == "gable_roof"
+        assert merged_roof.get("roof_slope") == 25.0
+        assert merged_roof.get("roof_material") == "metal_sheet_solar_ready"
+        assert merged_roof.get("source_status") == "user_provided"
+
+    def test_merge_turn_preserves_structure(self, project_id: uuid.UUID) -> None:
+        state = create_initial_state(project_id)
+
+        structure_data = {
+            "wall_layers": [
+                {"name": "exterior_wall", "thickness_mm": 200, "status": "assumption"},
+                {"name": "interior_partition", "thickness_mm": 100, "status": "assumption"},
+            ],
+            "wall_thickness": 200.0,
+            "external_wall_mm": 200.0,
+            "internal_wall_mm": 100.0,
+            "floor_thickness": 150.0,
+            "slab_thickness_mm": 150.0,
+            "source_status": "assumption",
+        }
+
+        result = make_result(
+            mapping={
+                "program": {"floor_count": 2, "occupant_count": 4},
+                "site": {"land_area_sqw": 50, "front_orientation": "north"},
+                "catalog": {},
+                "structure": structure_data,
+            },
+        )
+        state.merge_turn(result)
+
+        merged_struct = state.merged_mapping.get("structure", {})
+        assert merged_struct.get("wall_layers") == structure_data["wall_layers"]
+        assert merged_struct.get("wall_thickness") == 200.0
+        assert merged_struct.get("floor_thickness") == 150.0
+        assert merged_struct.get("source_status") == "assumption"
+
+    def test_merge_turn_preserves_both_roof_and_structure(
+        self, project_id: uuid.UUID,
+    ) -> None:
+        """Simulate a real brief turn: roof + structure from brief_contract."""
+        state = create_initial_state(project_id)
+
+        roof_data = {
+            "roof_type": "gable_roof",
+            "roof_slope": 25.0,
+            "roof_material": "metal_sheet",
+        }
+        structure_data = {
+            "wall_layers": [
+                {"name": "exterior_wall", "thickness_mm": 200, "status": "assumption"},
+                {"name": "interior_partition", "thickness_mm": 100, "status": "assumption"},
+            ],
+            "wall_thickness": 200.0,
+            "floor_thickness": 150.0,
+        }
+
+        result = make_result(
+            mapping={
+                "program": {"floor_count": 2, "occupant_count": 4},
+                "site": {"land_area_sqw": 50, "front_orientation": "north"},
+                "catalog": {},
+                "roof": roof_data,
+                "structure": structure_data,
+            },
+        )
+        state.merge_turn(result)
+
+        r = state.merged_mapping.get("roof", {})
+        assert r.get("roof_type") == "gable_roof"
+        assert r.get("roof_slope") == 25.0
+        assert r.get("roof_material") == "metal_sheet"
+
+        s = state.merged_mapping.get("structure", {})
+        assert s.get("wall_thickness") == 200.0
+        assert s.get("floor_thickness") == 150.0
+
+
+# ---------------------------------------------------------------------------
 # Tests: state_to_mapping_json / state_from_mapping_run roundtrip
 # ---------------------------------------------------------------------------
 
@@ -395,3 +512,55 @@ class TestMappingJsonRoundtrip:
         assert restored.merged_mapping["site"]["land_area_sqw"] == 50
         # turn_count defaults to 1 since there's mapping data
         assert restored.turn_count == 1
+
+    def test_roundtrip_preserves_roof_and_structure(self, project_id: uuid.UUID) -> None:
+        """state_to_mapping_json / state_from_mapping_run round-trips roof and structure."""
+        original_state = create_initial_state(project_id)
+
+        roof_data = {
+            "roof_type": "gable_roof",
+            "roof_slope": 25.0,
+            "roof_material": "metal_sheet_solar_ready",
+            "source_status": "user_provided",
+        }
+        structure_data = {
+            "wall_layers": [
+                {"name": "exterior_wall", "thickness_mm": 200, "status": "assumption"},
+            ],
+            "wall_thickness": 200.0,
+            "floor_thickness": 150.0,
+        }
+
+        result = make_result(
+            mapping={
+                "program": {"floor_count": 2, "occupant_count": 4},
+                "site": {"land_area_sqw": 60, "front_orientation": "east"},
+                "catalog": {},
+                "roof": roof_data,
+                "structure": structure_data,
+            },
+            unresolved=[],
+            confidence={"overall": 0.9},
+        )
+        original_state.merge_turn(result)
+
+        # Serialize
+        mapping_json = state_to_mapping_json(original_state)
+
+        # Deserialize
+        mock = type("MockRun", (), {"project_id": original_state.project_id,
+                                     "mapping_json": mapping_json})()
+
+        restored = state_from_mapping_run(mock)
+
+        # Check roof
+        r = restored.merged_mapping.get("roof", {})
+        assert r.get("roof_type") == "gable_roof"
+        assert r.get("roof_slope") == 25.0
+        assert r.get("roof_material") == "metal_sheet_solar_ready"
+
+        # Check structure
+        s = restored.merged_mapping.get("structure", {})
+        assert s.get("wall_thickness") == 200.0
+        assert s.get("floor_thickness") == 150.0
+        assert len(s.get("wall_layers", [])) == 1

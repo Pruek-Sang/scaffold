@@ -721,49 +721,62 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const projectName = `E2E Project ${timestamp}`;
     const projectCode = `E2E-${timestamp}`;
-    const apiContext = await createApiContext();
-    let projectId = "";
+
+    // --- UI-driven project creation (no API context bypass) ---
+    // Navigate to the dashboard so we can create via UI.
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
+    // Wait for the dashboard to show the create button (after login redirect).
+    const createButton = page.getByTestId("dashboard-create-project-button");
+    await expect(createButton).toBeVisible({ timeout: 30_000 });
+
+    await createButton.click();
+
+    // Fill the create project form
+    await expect(page.getByTestId("create-project-form")).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByTestId("project-name-input").fill(projectName);
+    await page.getByTestId("project-code-input").fill(projectCode);
+
+    // Intercept the POST /api/v1/projects response to capture projectId
+    const projectResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/v1/projects") &&
+        response.request().method() === "POST",
+      { timeout: 30_000 },
+    );
+
+    await page.getByTestId("create-project-submit").click();
+    const projectResponse = await projectResponsePromise;
+    expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
+    const projectBody = (await projectResponse.json()) as { id: string };
+    const projectId = projectBody.id;
+    expect(projectId, "UI create project must return a project id").toBeTruthy();
+
+    // After creation, the form navigates to /projects/:id/brief automatically.
+    await expect(page).toHaveURL(/\/projects\/[^/]+\/brief$/, { timeout: 15_000 });
+
+    // Wait for the brief page to load.
+    await expect(page.getByTestId("brief-chat-shell")).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // Obtain accessToken for later design run/export API calls (not for project creation).
+    const loginApiContext = await createApiContext();
     let accessToken = "";
     try {
-      const loginResponse = await apiContext.post("/api/v1/auth/login", {
+      const loginResp = await loginApiContext.post("/api/v1/auth/login", {
         data: { email: authEmail, password: authPassword },
       });
-      expect(
-        loginResponse.ok(),
-        `Seed account login must succeed: ${loginResponse.status()} ${await loginResponse.text()}`,
-      ).toBe(true);
-      const loginBody = (await loginResponse.json()) as { access_token: string };
+      expect(loginResp.ok(), `Token fetch login: ${await loginResp.text()}`).toBe(true);
+      const loginBody = (await loginResp.json()) as { access_token: string };
       accessToken = loginBody.access_token;
       expect(accessToken, "E2E login must return access_token").toBeTruthy();
-      const authHeaders = { Authorization: `Bearer ${accessToken}` };
-
-      const meResponse = await apiContext.get("/api/v1/me", {
-        headers: authHeaders,
-      });
-      expect(meResponse.ok(), await meResponse.text()).toBe(true);
-      const me = (await meResponse.json()) as { id: string };
-
-      const projectResponse = await apiContext.post("/api/v1/projects", {
-        data: {
-          code: projectCode,
-          name: projectName,
-          owner_id: me.id,
-        },
-        headers: authHeaders,
-      });
-      expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
-      projectId = ((await projectResponse.json()) as { id: string }).id;
     } finally {
-      await apiContext.dispose();
+      await loginApiContext.dispose();
     }
-    expect(projectId).toBeTruthy();
 
-    await page.goto(`/projects/${projectId}/brief`, {
-      waitUntil: "domcontentloaded",
-    });
-    await expect(page.getByTestId("brief-chat-shell")).toBeVisible({
-      timeout: 15_000,
-    });
     await page.getByTestId("brief-input").fill(thaiGoldenBrief);
 
     const briefResponsePromise = page.waitForResponse((response) => {
@@ -1131,38 +1144,62 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const userBEmail = `e2e-isolation-b-${userATimestamp}@scaffold-ci.example.com`;
     const userBPassword = "IsolationB!2026";
 
-    const apiContextA = await createApiContext();
     let userAProjectId = "";
     let userAAccessToken = "";
     let userASpecId = "";
     let userADesignRunId = "";
     let userAExportId = "";
+
+    // ── UI-driven project creation (no API context bypass) ──
+    const isolationProjectCode = `ISOL-A-${userATimestamp}`;
+    const isolationProjectName = `User A Isolation Project ${userATimestamp}`;
+    {
+      // Login through UI as User A
+      await page.goto("/login", { waitUntil: "domcontentloaded" });
+      await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+      await page.locator('input[type="email"]').fill(userAEmail);
+      await page.locator('input[type="password"]').fill(userAPassword);
+      await page.locator('button[type="submit"]').click();
+      await expect(page.getByText("e2e-isolation")).first().toBeVisible({ timeout: 30_000 });
+
+      // Navigate to dashboard and create project via UI
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      const createButton = page.getByTestId("dashboard-create-project-button");
+      await expect(createButton).toBeVisible({ timeout: 30_000 });
+      await createButton.click();
+      await expect(page.getByTestId("create-project-form")).toBeVisible({ timeout: 10_000 });
+      await page.getByTestId("project-name-input").fill(isolationProjectName);
+      await page.getByTestId("project-code-input").fill(isolationProjectCode);
+
+      const projectResponsePromise = page.waitForResponse(
+        (response) =>
+          response.url().includes("/api/v1/projects") &&
+          response.request().method() === "POST",
+        { timeout: 30_000 },
+      );
+      await page.getByTestId("create-project-submit").click();
+      const projectResponse = await projectResponsePromise;
+      expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
+      userAProjectId = ((await projectResponse.json()) as { id: string }).id;
+      expect(userAProjectId, "UI create project must return a project id").toBeTruthy();
+
+      // After creation, the form navigates to /projects/:id/brief automatically.
+      await expect(page).toHaveURL(/\/projects\/[^/]+\/brief$/, { timeout: 15_000 });
+    }
+
+    // ── API-context setup (brief turn, design run, export) — NOT project creation ──
+    const apiContextA = await createApiContext();
     try {
       const loginA = await apiContextA.post("/api/v1/auth/login", {
         data: { email: userAEmail, password: userAPassword },
       });
       expect(
         loginA.ok(),
-        `Seed isolation account login must succeed: ${loginA.status()} ${await loginA.text()}`,
+        `Seed isolation account token fetch must succeed: ${loginA.status()} ${await loginA.text()}`,
       ).toBe(true);
       const loginABody = (await loginA.json()) as { access_token: string };
       userAAccessToken = loginABody.access_token;
       const headersA = { Authorization: `Bearer ${userAAccessToken}` };
-
-      const meA = await apiContextA.get("/api/v1/me", { headers: headersA });
-      expect(meA.ok(), await meA.text()).toBe(true);
-      const meABody = (await meA.json()) as { id: string };
-
-      const projectResponse = await apiContextA.post("/api/v1/projects", {
-        data: {
-          code: `ISOL-A-${userATimestamp}`,
-          name: `User A Isolation Project ${userATimestamp}`,
-          owner_id: meABody.id,
-        },
-        headers: headersA,
-      });
-      expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
-      userAProjectId = ((await projectResponse.json()) as { id: string }).id;
 
       const briefResponse = await apiContextA.post(
         `/api/v1/brief/projects/${userAProjectId}/turns`,

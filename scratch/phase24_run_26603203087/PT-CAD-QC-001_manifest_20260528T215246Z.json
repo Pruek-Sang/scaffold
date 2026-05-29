@@ -1,0 +1,60 @@
+{
+  "test": "test_flr_plan_dxf_cad_quality_gate",
+  "manifest": {
+    "schema": "scaffold.dxf.manifest/2",
+    "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "spec_version": 1,
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "building_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "export_id": "e1c1d2a8-0fe9-42b3-af76-78a9a002a98e",
+    "audit_tag": "SCAFFOLD-RUN:PT-1780005152-5fd7c6:v1:run-df27e776-bfc8-455d-b02f-ff45e9b1e598:exp-e1c1d2a8-0fe9-42b3-af76-78a9a002a98e",
+    "floor_count": 2,
+    "composition_mode": "per_floor",
+    "generated_at": "2026-05-28T21:52:45.271759+00:00",
+    "floors": [
+      {
+        "floor_number": 1,
+        "dxf_file": "dxf/floor-1.dxf",
+        "sha256": "d91642da5e858a50eebbc7c92bbc69ab139d8d87bc90c3311fd5853657b827fe",
+        "bytes": 85675,
+        "source_status": "preliminary",
+        "source_status_by_discipline": {
+          "architecture": "preliminary",
+          "electrical": "needs_data",
+          "sanitary": "needs_data",
+          "civil": "needs_data"
+        },
+        "proofs": {
+          "dim_source_map": "proofs/dim_source_map_floor-1.json"
+        },
+        "proof_hashes": {
+          "dim_source_map": "cb1a0958490d0c3dcf139619d455a3ba95a02520ddd87f85e24c019ea780aaa4"
+        }
+      },
+      {
+        "floor_number": 2,
+        "dxf_file": "dxf/floor-2.dxf",
+        "sha256": "baa0a647eacbe7b255cf62cd42a7b0ad8ba2444595aa77bd4a8ae4fbf5b6ef37",
+        "bytes": 76999,
+        "source_status": "preliminary",
+        "source_status_by_discipline": {
+          "architecture": "preliminary",
+          "electrical": "needs_data",
+          "sanitary": "needs_data",
+          "civil": "needs_data"
+        },
+        "proofs": {
+          "dim_source_map": "proofs/dim_source_map_floor-2.json"
+        },
+        "proof_hashes": {
+          "dim_source_map": "260a0403f3aa3cdf9f0d8eb6fcde468eee786fb24e7d297e0cd9b55115743660"
+        }
+      }
+    ]
+  },
+  "lineage": {
+    "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "export_id": "e1c1d2a8-0fe9-42b3-af76-78a9a002a98e"
+  }
+}

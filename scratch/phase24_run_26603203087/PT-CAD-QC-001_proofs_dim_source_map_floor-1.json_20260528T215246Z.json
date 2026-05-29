@@ -1,0 +1,173 @@
+{
+  "test": "test_flr_plan_dxf_cad_quality_gate",
+  "file": "proofs/dim_source_map_floor-1.json",
+  "data": {
+    "schema": "scaffold.dim_source_map/1",
+    "floor_number": 1,
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "dim_count": 12,
+    "entries": [
+      {
+        "dim_id": "room-1-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[1].width_m",
+        "entity_type": "room",
+        "entity_name": "Living Room",
+        "axis": "width",
+        "value_m": 4.0,
+        "expected_mm": 4000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-1-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[1].length_m",
+        "entity_type": "room",
+        "entity_name": "Living Room",
+        "axis": "length",
+        "value_m": 5.0,
+        "expected_mm": 5000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-2-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[2].width_m",
+        "entity_type": "room",
+        "entity_name": "Kitchen",
+        "axis": "width",
+        "value_m": 3.0,
+        "expected_mm": 3000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-2-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[2].length_m",
+        "entity_type": "room",
+        "entity_name": "Kitchen",
+        "axis": "length",
+        "value_m": 3.0,
+        "expected_mm": 3000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-3-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[3].width_m",
+        "entity_type": "room",
+        "entity_name": "Bathroom 1",
+        "axis": "width",
+        "value_m": 2.0,
+        "expected_mm": 2000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-3-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[3].length_m",
+        "entity_type": "room",
+        "entity_name": "Bathroom 1",
+        "axis": "length",
+        "value_m": 2.5,
+        "expected_mm": 2500.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-4-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[4].width_m",
+        "entity_type": "room",
+        "entity_name": "Dining Room",
+        "axis": "width",
+        "value_m": 3.0,
+        "expected_mm": 3000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-4-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[4].length_m",
+        "entity_type": "room",
+        "entity_name": "Dining Room",
+        "axis": "length",
+        "value_m": 4.0,
+        "expected_mm": 4000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-5-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[5].width_m",
+        "entity_type": "room",
+        "entity_name": "Utility Room",
+        "axis": "width",
+        "value_m": 2.0,
+        "expected_mm": 2000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-5-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[5].length_m",
+        "entity_type": "room",
+        "entity_name": "Utility Room",
+        "axis": "length",
+        "value_m": 2.0,
+        "expected_mm": 2000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-6-width",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[6].width_m",
+        "entity_type": "room",
+        "entity_name": "Parking",
+        "axis": "width",
+        "value_m": 5.0,
+        "expected_mm": 5000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      },
+      {
+        "dim_id": "room-6-length",
+        "source": "brief",
+        "source_path": "dxf_composition.floors[1].rooms[6].length_m",
+        "entity_type": "room",
+        "entity_name": "Parking",
+        "axis": "length",
+        "value_m": 6.0,
+        "expected_mm": 6000.0,
+        "tolerance_mm": 1.0,
+        "source_status": "preliminary",
+        "discipline": "architecture"
+      }
+    ]
+  },
+  "lineage": {
+    "project_id": "395dbe05-0791-44ab-b611-7551f120aff5",
+    "design_run_id": "df27e776-bfc8-455d-b02f-ff45e9b1e598",
+    "export_id": "e1c1d2a8-0fe9-42b3-af76-78a9a002a98e"
+  }
+}

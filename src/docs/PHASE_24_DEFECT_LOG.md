@@ -123,3 +123,20 @@ _(no defects found — all 10 tests pass on first run)_
 - **Contract ref:** SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md §9 row 14, §8
 - **Evidence path:** `acceptance-runs/post-test-*/PT-CAD-QC-001_*.json`
 - **Status:** IMPLEMENTED ✅ (pending CD run to verify)
+
+### DEF-011: A6/A7 source data dropped by conversation-state merge
+- **Found:** CD run `26603203087` — final verdict `NEEDS_EVIDENCE` with remaining doc codes `A6`, `A7`, `engineer.zip`, `contractor.zip`
+- **Live evidence:** `scratch/phase24_run_26603203087/PT-DOC-003_A6_proof_20260528T215241Z.json` showed `wall_layers=null`, `wall_thickness=null`, `floor_thickness=null`; `PT-DOC-003_A7_proof_20260528T215242Z.json` showed `roof_type=null`, `roof_slope=null`, `roof_material=null`.
+- **Root cause:** `src/ai/rag/brief_contract.py` emits `mapping["roof"]` and `mapping["structure"]`, but `src/ai/nlp/conversation_state.py` only merged `program`, `site`, `catalog`, and `engineering`. The Brief API returns `state.merged_mapping`, so A6/A7 source fields were dropped before live proof could read them.
+- **Fix:** `src/ai/nlp/conversation_state.py` now preserves `roof` and `structure` in `_MERGE_SECTIONS` and initializes both sections in `_empty_mapping()`.
+- **Regression proof:** `py -3 -m pytest src/backend/tests/unit/test_rag_brief_contract.py src/backend/tests/unit/test_conversation_state.py src/backend/tests/unit/test_spec_compiler.py src/backend/tests/db/test_seed_e2e_test_accounts.py -q` → `64 passed`.
+- **RCA packet:** `scratch/phase24_batch_e_rca_packet_26603203087_with_candidate_fix.md`. Codex RCA wrapper was invoked, but Codex CLI returned a usage-limit error before verdict; external RCA confirmation remains blocked until quota resets.
+- **Status:** FIXED_LOCAL_ONLY — requires new CD/post-deploy live proof before A6/A7 can be marked PASS.
+
+### DEF-012: engineer/contractor package proof accounts missing from CD seed path
+- **Found:** CD run `26603203087` — `engineer.zip` and `contractor.zip` remained `NEEDS_EVIDENCE` because live login for package-role accounts failed.
+- **Root cause:** CD invokes `src/database/seeds/seed_e2e_test_accounts.py`, which seeded only owner-style live/isolation accounts. The separate engineer/contractor helper script was not invoked by CD, so the exact live path lacked the expected role accounts.
+- **Fix:** `src/database/seeds/seed_e2e_test_accounts.py` now seeds four deterministic E2E accounts through the CD-invoked script: live/isolation as `Project Owner`, engineer as `Design Engineer`, and contractor as `Contractor`, with per-account role lookup and idempotent role assignment.
+- **Regression proof:** `src/backend/tests/db/test_seed_e2e_test_accounts.py` now asserts the four-account structure and required role names; targeted suite result: `64 passed`.
+- **Boundary:** No workflow YAML was changed; live evidence files were not edited; package tests were not weakened.
+- **Status:** FIXED_LOCAL_ONLY — requires new CD seed + post-deploy package-role evidence before `engineer.zip` / `contractor.zip` can be marked PASS.

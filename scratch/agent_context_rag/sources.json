@@ -1,0 +1,34 @@
+{
+  "include": [
+    "AGENTS.md",
+    ".planning/**/*.md",
+    ".planning/**/*.json",
+    ".planning/**/*.yaml",
+    ".planning/**/*.yml",
+    "src/docs/**/*.md",
+    "src/docs/**/*.pdf",
+    "src/docs/**/*.txt",
+    "src/docs/**/*.json",
+    "src/docs/**/*.yaml",
+    "src/docs/**/*.yml"
+  ],
+  "exclude_parts": [
+    ".git",
+    "__pycache__",
+    "node_modules",
+    "graphify-out",
+    "generated",
+    "acceptance-runs"
+  ],
+  "exclude_suffixes": [
+    ".zip",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".docx"
+  ],
+  "max_pdf_chars": 120000,
+  "max_pdf_pages": 80,
+  "max_chunk_chars": 1600,
+  "chunk_overlap_chars": 180
+}
