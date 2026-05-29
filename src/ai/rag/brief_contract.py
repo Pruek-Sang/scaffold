@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
+
+_SourceStatus = Literal["verified", "inferred", "needs_data", "preliminary"]
 
 
 CRITICAL_FIELDS = [
@@ -31,7 +33,7 @@ class BriefMappingResult:
     unresolved: list[str] = field(default_factory=list)
     confidence: dict[str, float] = field(default_factory=dict)
     follow_up_questions: list[str] = field(default_factory=list)
-    source_status: dict[str, str] = field(default_factory=dict)
+    source_status: dict[str, _SourceStatus] = field(default_factory=dict)
 
 
 def detect_input_mode(content: str, explicit_tier: str | None = None, input_type: str = "text") -> str:
@@ -475,7 +477,7 @@ def _follow_up_questions(unresolved: list[str]) -> list[str]:
 def _compute_source_status(
     mapping: dict[str, Any],
     unresolved: list[str],
-) -> dict[str, str]:
+) -> dict[str, _SourceStatus]:
     """Compute per-field source_status based on extraction source.
 
     Rules:
@@ -484,7 +486,7 @@ def _compute_source_status(
     - Fields in unresolved list → "needs_data"
     - Other sections (roof, structure) → "preliminary"
     """
-    source_status: dict[str, str] = {}
+    source_status: dict[str, _SourceStatus] = {}
 
     # ── Program fields ──────────────────────────────────────────────
     program = mapping.get("program", {})
