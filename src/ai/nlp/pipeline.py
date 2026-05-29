@@ -35,6 +35,7 @@ from typing import Any
 from src.ai.rag.brief_contract import (
     BriefMappingResult,
     map_brief_text,
+    _compute_source_status,
     _follow_up_questions,
 )
 from src.ai.nlp.gemini_extractor import GeminiExtractor
@@ -236,12 +237,16 @@ class NlpPipeline:
             if explicit_tier == "tier2":
                 # Regenerate follow-up questions based on remaining unresolved
                 merged_follow_up = _follow_up_questions(merged_unresolved)
+                merged_source_status = _compute_source_status(
+                    merged_mapping, merged_unresolved
+                )
                 return BriefMappingResult(
                     mode=tier1_result.mode,
                     mapping=merged_mapping,
                     unresolved=merged_unresolved,
                     confidence=merged_confidence,
                     follow_up_questions=merged_follow_up,
+                    source_status=merged_source_status,
                 )
 
         # ── Tier 3: Gemini Flash Lite fallback ────────────────────────
@@ -258,12 +263,17 @@ class NlpPipeline:
         # ── Regenerate follow-up questions ────────────────────────────
         merged_follow_up = _follow_up_questions(merged_unresolved)
 
+        merged_source_status = _compute_source_status(
+            merged_mapping, merged_unresolved
+        )
+
         return BriefMappingResult(
             mode=tier1_result.mode,
             mapping=merged_mapping,
             unresolved=merged_unresolved,
             confidence=merged_confidence,
             follow_up_questions=merged_follow_up,
+            source_status=merged_source_status,
         )
 
 

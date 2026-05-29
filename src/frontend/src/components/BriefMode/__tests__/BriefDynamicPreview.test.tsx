@@ -56,6 +56,7 @@ const baseResponse: api.BriefTurnResponse = {
   response_text: "Preview updated",
   spec_generated: true,
   spec_id: "spec-001",
+  source_status: {},
   unresolved: [],
   user_message_id: "um-1",
 };

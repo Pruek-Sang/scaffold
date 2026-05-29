@@ -31,6 +31,7 @@ class BriefMappingResult:
     unresolved: list[str] = field(default_factory=list)
     confidence: dict[str, float] = field(default_factory=dict)
     follow_up_questions: list[str] = field(default_factory=list)
+    source_status: dict[str, str] = field(default_factory=dict)
 
 
 def detect_input_mode(content: str, explicit_tier: str | None = None, input_type: str = "text") -> str:
@@ -75,12 +76,14 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
     unresolved = _unresolved_fields(mapping)
     confidence = _confidence(mapping, unresolved)
     questions = _follow_up_questions(unresolved)
+    source_status = _compute_source_status(mapping, unresolved)
     return BriefMappingResult(
         mode=mode,
         mapping=mapping,
         unresolved=unresolved,
         confidence=confidence,
         follow_up_questions=questions,
+        source_status=source_status,
     )
 
 
@@ -467,6 +470,104 @@ def _follow_up_questions(unresolved: list[str]) -> list[str]:
         "engineer_default_confirmation": "ค่า assumption งานโครงสร้าง สุขาภิบาล และแอร์ให้ engineer ยืนยันก่อน lock แบบใช่ไหมคะ",
     }
     return [templates[field] for field in unresolved if field in templates][:5]
+
+
+def _compute_source_status(
+    mapping: dict[str, Any],
+    unresolved: list[str],
+) -> dict[str, str]:
+    """Compute per-field source_status based on extraction source.
+
+    Rules:
+    - Fields extracted from user input (non-None in program/site/catalog) → "verified"
+    - Fields from defaults section → "inferred"
+    - Fields in unresolved list → "needs_data"
+    - Other sections (roof, structure) → "preliminary"
+    """
+    source_status: dict[str, str] = {}
+
+    # ── Program fields ──────────────────────────────────────────────
+    program = mapping.get("program", {})
+    for key in ("floor_count", "bedroom_count", "bathroom_count",
+                 "occupant_count", "parking_count", "budget_million_thb"):
+        path = f"program.{key}"
+        if program.get(key) is not None:
+            source_status[path] = "verified"
+        else:
+            source_status[path] = "needs_data"
+
+    # ── Site fields ──────────────────────────────────────────────────
+    site = mapping.get("site", {})
+    for key in ("land_area_sqw", "front_orientation", "plot_width_m",
+                 "plot_depth_m"):
+        path = f"site.{key}"
+        if site.get(key) is not None:
+            source_status[path] = "verified"
+        else:
+            source_status[path] = "needs_data"
+
+    # ── Catalog fields ───────────────────────────────────────────────
+    catalog = mapping.get("catalog", {})
+    for key in ("style_profile", "lifestyle_profile", "kitchen_profile",
+                 "accessibility_profile", "output_intent"):
+        path = f"catalog.{key}"
+        if catalog.get(key) is not None:
+            source_status[path] = "preliminary"
+        else:
+            source_status[path] = "needs_data"
+
+    # ── Defaults (engineer defaults) → always "inferred" ────────────
+    defaults = mapping.get("defaults", {})
+    for key in defaults:
+        path = f"defaults.{key}"
+        source_status[path] = "inferred"
+
+    # ── Engineering fields ───────────────────────────────────────────
+    engineering = mapping.get("engineering", {})
+    for key, value in engineering.items():
+        path = f"engineering.{key}"
+        if value is not None:
+            source_status[path] = "verified"
+        else:
+            source_status[path] = "needs_data"
+
+    # ── Roof fields ──────────────────────────────────────────────────
+    roof = mapping.get("roof", {})
+    for key in roof:
+        path = f"roof.{key}"
+        source_status[path] = "preliminary"
+
+    # ── Structure fields ─────────────────────────────────────────────
+    structure = mapping.get("structure", {})
+    for key in structure:
+        path = f"structure.{key}"
+        source_status[path] = "preliminary"
+
+    # ── Site aliases (derived site values) ───────────────────────────
+    aliases = ("lot_area", "area_sqwah", "lot_width", "lot_depth",
+               "lot_dimension_status")
+    for key in aliases:
+        if key in mapping.get("site", {}):
+            source_status[f"site.{key}"] = "preliminary"
+
+    # ── Override unresolved fields → "needs_data" ────────────────────
+    # Map unresolved short names to their full paths
+    unresolved_to_path: dict[str, str] = {
+        "plot_width": "site.plot_width_m",
+        "plot_depth": "site.plot_depth_m",
+        "land_area_sqw": "site.land_area_sqw",
+        "road_orientation": "site.front_orientation",
+        "north_direction": "site.north_direction",
+        "parking_count": "program.parking_count",
+        "budget_range": "program.budget_million_thb",
+        "number_of_users": "program.occupant_count",
+        "engineer_default_confirmation": "defaults.engineer_default_confirmation",
+    }
+    for field in unresolved:
+        if field in unresolved_to_path:
+            source_status[unresolved_to_path[field]] = "needs_data"
+
+    return source_status
 
 
 def _first_int(text: str, patterns: list[str]) -> int | None:

@@ -1,8 +1,10 @@
 import {
   AlertCircle,
+  Calculator,
   CheckCircle2,
   HelpCircle,
   SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import type { FC } from "react";
 
@@ -14,6 +16,10 @@ const STATUS_ICONS: Record<PropertyStatus, typeof CheckCircle2> = {
   user_provided: CheckCircle2,
   engineer_override: CheckCircle2,
   assumption: AlertCircle,
+  needs_data: AlertCircle,
+  inferred: Sparkles,
+  preliminary: Calculator,
+  verified: CheckCircle2,
 };
 
 const GROUP_ORDER: PropertyGroup[] = [

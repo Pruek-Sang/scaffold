@@ -11,7 +11,11 @@ export type PropertyStatus =
   | "system_default"
   | "user_provided"
   | "engineer_override"
-  | "assumption";
+  | "assumption"
+  | "needs_data"
+  | "inferred"
+  | "preliminary"
+  | "verified";
 
 export type PropertyGroup =
   | "program"
@@ -93,6 +97,10 @@ export const PROPERTY_STATUS_LABELS: Record<PropertyStatus, string> = {
   user_provided: "Confirmed",
   engineer_override: "Engineer",
   assumption: "Needs check",
+  needs_data: "Missing",
+  inferred: "Inferred",
+  preliminary: "Preliminary",
+  verified: "Verified",
 };
 
 export const PROPERTY_GROUP_LABELS: Record<PropertyGroup, string> = {

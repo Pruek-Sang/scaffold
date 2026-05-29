@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { submitBriefTurn } from "../../services/scaffoldApi";
 import type { BriefTurnResponse } from "../../services/scaffoldApi";
-import type { ChatMessage, ExtractedProperty } from "./types";
+import type { ChatMessage, ExtractedProperty, PropertyStatus } from "./types";
 import {
   buildBriefStats,
   buildFallbackResponse,
@@ -37,7 +37,7 @@ interface LatestSpec {
   specId: string | null;
 }
 
-function parseApiResponse(response: BriefTurnResponse): {
+export function parseApiResponse(response: BriefTurnResponse): {
   citations: import("./types").BriefCitation[];
   corrections: import("./types").CorrectionProposal[];
   followUpQuestions: string[];
@@ -53,11 +53,22 @@ function parseApiResponse(response: BriefTurnResponse): {
       : {}
   ) as Record<string, unknown>;
   const corrections = extractCorrections(mapping);
+  const backendSourceStatus = response.source_status ?? {};
   const properties = flattenMapping(mapping)
     .filter((entry) => entry.key !== "corrections")
-    .map((entry) =>
-      toExtractedProperty(entry, response.confidence, unresolved),
-    );
+    .map((entry) => {
+      const prop = toExtractedProperty(
+        entry,
+        response.confidence,
+        unresolved,
+      );
+      // Backend source_status overrides heuristic inference
+      const backendStatus = backendSourceStatus[entry.path];
+      if (backendStatus) {
+        return { ...prop, status: backendStatus as PropertyStatus };
+      }
+      return prop;
+    });
   const knownPropertyIds = new Set(properties.map((property) => property.id));
 
   for (const field of unresolved) {
@@ -74,7 +85,7 @@ function parseApiResponse(response: BriefTurnResponse): {
       label: humanKey(field),
       rawPath: field,
       source: "Required follow-up",
-      status: "assumption",
+      status: "needs_data",
       unit: "",
       value: "?",
     });

@@ -37,6 +37,7 @@ from src.ai.nlp.conversation_state import (
 )
 from src.ai.nlp.pipeline import NlpPipeline
 from src.ai.nlp.spec_compiler import SpecCompiler
+from src.ai.rag.brief_contract import _compute_source_status
 
 router = APIRouter(prefix="/brief", tags=["Brief"])
 
@@ -364,6 +365,7 @@ async def create_brief_turn(
         citations=[_citation_from_hit(hit) for hit in rag_result.hits],
         spec_generated=spec_generated,
         spec_id=spec_id,
+        source_status=_compute_source_status(state.merged_mapping, state.unresolved),
     )
 
 

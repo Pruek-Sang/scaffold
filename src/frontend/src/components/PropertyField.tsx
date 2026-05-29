@@ -81,7 +81,11 @@ export type PropertyStatus =
   | "default"
   | "unknown"
   | "engineer_only"
-  | "calculated";
+  | "calculated"
+  | "needs_data"
+  | "inferred"
+  | "preliminary"
+  | "verified";
 
 export type PropertySource =
   | "user"
@@ -162,6 +166,26 @@ const PROPERTY_STATUS_META: Record<PropertyStatus, StatusMeta> = {
     label: "Calculated",
     toneClassName: "border-blue-200 bg-blue-50 text-blue-700",
     Icon: Calculator,
+  },
+  needs_data: {
+    label: "Missing",
+    toneClassName: "border-red-200 bg-red-50 text-red-700",
+    Icon: AlertCircle,
+  },
+  inferred: {
+    label: "Inferred",
+    toneClassName: "border-amber-200 bg-amber-50 text-amber-700",
+    Icon: Sparkles,
+  },
+  preliminary: {
+    label: "Preliminary",
+    toneClassName: "border-blue-200 bg-blue-50 text-blue-700",
+    Icon: Calculator,
+  },
+  verified: {
+    label: "Verified",
+    toneClassName: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    Icon: Check,
   },
 };
 

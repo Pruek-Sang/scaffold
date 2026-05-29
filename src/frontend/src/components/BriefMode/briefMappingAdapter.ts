@@ -157,12 +157,12 @@ export function inferStatus(
   isUnresolved: boolean,
 ): PropertyStatus {
   if (isUnresolved || confidenceScore < 0.55 || entry.value === "?") {
-    return "assumption";
+    return "needs_data";
   }
   if (entry.pathParts.includes("defaults")) {
-    return "system_default";
+    return "inferred";
   }
-  return "user_provided";
+  return "verified";
 }
 
 export function inferGroup(
@@ -287,7 +287,16 @@ export function toExtractedProperty(
     group: inferGroup(entry.pathParts, entry.key, isUnresolved),
     label: labelForKey(entry.key),
     rawPath: entry.path,
-    source: status === "assumption" ? "Needs confirmation" : "Brief API",
+    source:
+      status === "assumption"
+        ? "Needs confirmation"
+        : status === "needs_data"
+          ? "Needs data"
+          : status === "inferred"
+            ? "Inferred from defaults"
+            : status === "preliminary"
+              ? "Preliminary estimate"
+              : "Brief API",
     status,
     unit: unitForKey(entry.key),
     value: formatValue(entry.key, entry.value),

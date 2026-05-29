@@ -57,6 +57,9 @@ class BriefTurnResponse(BaseModel):
     citations: list[RagCitation]
     spec_generated: bool = False
     spec_id: uuid.UUID | None = None
+    source_status: dict[
+        str, Literal["verified", "inferred", "needs_data", "preliminary"]
+    ] = Field(default_factory=dict)
 
     @field_validator("mapping")
     @classmethod

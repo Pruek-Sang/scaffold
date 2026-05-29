@@ -78,6 +78,7 @@ const nestedBriefResponse: api.BriefTurnResponse = {
   response_text: "อ่าน brief แล้วสร้างค่า BIM เบื้องต้นให้ค่ะ",
   spec_generated: true,
   spec_id: "spec-001",
+  source_status: { "program.floor_count": "verified" },
   unresolved: ["plot_width", "plot_depth", "north_direction"],
   user_message_id: "um-1",
 };

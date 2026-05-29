@@ -148,6 +148,10 @@ export type BriefTurnResponse = {
   citations: RagCitation[];
   spec_generated: boolean;
   spec_id: string | null;
+  source_status: Record<
+    string,
+    "verified" | "inferred" | "needs_data" | "preliminary"
+  >;
 };
 
 export type PackageAudience = "owner" | "engineer" | "contractor";
