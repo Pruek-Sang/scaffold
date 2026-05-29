@@ -2290,7 +2290,6 @@ function AuditPage() {
   //
   // MOCK DATA NOTICE — End of mock data section.
   //
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const entries = [
     ["15:42", "Aether", "Generated validation report from model v0.8"],
     ["15:36", "Owner", "Confirmed land area and orientation assumptions"],
