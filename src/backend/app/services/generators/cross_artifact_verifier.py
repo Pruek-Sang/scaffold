@@ -418,9 +418,9 @@ def extract_dxf_measurements(dxf_bytes: bytes) -> dict[str, float]:
     measurements: dict[str, float] = {}
     for entity in doc.modelspace().query("DIMENSION"):
         dim_id = _extract_dim_id(entity)
-        if dim_id:
+        if dim_id and hasattr(entity, "get_measurement"):
             try:
-                measurements[dim_id] = float(entity.get_measurement())
+                measurements[dim_id] = float(entity.get_measurement())  # type: ignore[union-attr]
             except Exception:
                 pass
     return measurements
