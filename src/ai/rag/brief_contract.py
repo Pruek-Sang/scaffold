@@ -75,6 +75,13 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
     # Calculate setbacks from site/program data and add to the mapping
     mapping["site"].update(_calculate_setbacks(text, mapping))
     mapping["site"].update(_derive_site_aliases(mapping["site"]))
+    # Resolve north_direction (Bug #2) and engineer acknowledgement (Bug #3) so
+    # these fields can leave `unresolved` when the user actually answers them.
+    north_dir = _parse_north_direction(text, mapping["site"])
+    if north_dir is not None:
+        mapping["site"]["north_direction"] = north_dir
+    if _parse_engineer_ack(text):
+        mapping.setdefault("engineering", {})["engineer_ack"] = True
     unresolved = _unresolved_fields(mapping)
     confidence = _confidence(mapping, unresolved)
     questions = _follow_up_questions(unresolved)
@@ -436,7 +443,10 @@ def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
         unresolved.append("land_area_sqw")
     if site.get("front_orientation") is None:
         unresolved.append("road_orientation")
-    if site.get("front_orientation") is not None:
+    # north_direction is resolvable (Bug #2): ask only while orientation is known
+    # AND no explicit north value has been derived/provided. Once resolved it
+    # leaves `unresolved` instead of being asked forever.
+    if site.get("front_orientation") is not None and site.get("north_direction") is None:
         unresolved.append("north_direction")
     if program.get("parking_count") is None:
         unresolved.append("parking_count")
@@ -444,7 +454,11 @@ def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
         unresolved.append("budget_range")
     if program.get("occupant_count") is None:
         unresolved.append("number_of_users")
-    unresolved.extend(["engineer_default_confirmation"])
+    # engineer_default_confirmation is dismissible once acknowledged (Bug #3):
+    # was previously hard-coded into every response with no way to clear it.
+    engineering = mapping.get("engineering", {})
+    if not engineering.get("engineer_ack"):
+        unresolved.append("engineer_default_confirmation")
     return list(dict.fromkeys(unresolved))
 
 
@@ -665,3 +679,78 @@ def _orientation(text: str) -> str | None:
         if key in text.lower():
             return value
     return None
+
+
+# ===================================================================
+# Bug #2 / #3 resolvers — let north_direction and the engineer-default
+# confirmation leave `unresolved` once the user actually answers them.
+# ===================================================================
+
+_ORIENTATION_DEGREES: dict[str, float] = {
+    "north": 0.0,
+    "east": 90.0,
+    "south": 180.0,
+    "west": 270.0,
+}
+
+_NORTH_ALIGN_PHRASES: tuple[str, ...] = (
+    "ตรงกับหน้าบ้าน",
+    "ตรงหน้าบ้าน",
+    "ตรงกับหน้า",
+    "ตรงหน้า",
+    "ตรงกับถนน",
+    "matches front",
+    "aligns with front",
+    "same as front",
+    "align with road",
+)
+
+
+def _parse_north_direction(text: str, site: dict[str, Any]) -> float | None:
+    """Resolve ``north_direction`` (degrees) for Bug #2.
+
+    Resolvable two ways:
+      1. an explicit bearing — "ทิศเหนือ 30 องศา" / "north 30 deg", or
+      2. an alignment phrase tying true north to the already-extracted front
+         orientation — "ทิศเหนือตรงกับหน้าบ้าน" ⇒ north == front bearing.
+
+    Returns ``None`` when neither is present, so the field stays unresolved and
+    the locked design contract (north is independent of orientation) holds.
+    """
+    deg = _first_float(
+        text,
+        [r"(?:ทิศเหนือ|north)\s*(\d+(?:\.\d+)?)\s*(?:องศา|deg|degree|degrees|°)"],
+    )
+    if deg is not None:
+        return deg
+    lower = text.lower()
+    if any(phrase in lower for phrase in _NORTH_ALIGN_PHRASES):
+        front = site.get("front_orientation")
+        if front in _ORIENTATION_DEGREES:
+            return _ORIENTATION_DEGREES[front]
+    return None
+
+
+_ENGINEER_TOKENS: tuple[str, ...] = ("engineer", "วิศวกร")
+_ENGINEER_CONFIRM_TOKENS: tuple[str, ...] = (
+    "ยืนยัน",
+    "confirm",
+    "ทีหลัง",
+    "later",
+    "ยอมรับ",
+    "รับทราบ",
+    "acknowledge",
+)
+
+
+def _parse_engineer_ack(text: str) -> bool:
+    """True when the user explicitly defers/accepts the engineer-default
+    confirmation (Bug #3).
+
+    Requires explicit engineer context ("engineer"/"วิศวกร") so a bare "ยืนยัน"
+    or "confirm" used to confirm a *correction* does not silently dismiss it.
+    """
+    lower = text.lower()
+    has_engineer = any(tok in lower for tok in _ENGINEER_TOKENS)
+    has_confirm = any(tok in lower for tok in _ENGINEER_CONFIRM_TOKENS)
+    return has_engineer and has_confirm
