@@ -1542,21 +1542,57 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     // Find the first status icon button in the parameter panel.
     // PropertyField renders <button aria-label="..."> inside TooltipPrimitive.Trigger.
-    const statusButton = page.locator("button[aria-label]").first();
-    await expect(statusButton, "B7: At least one button with aria-label must exist").toBeVisible({
+    // The status tooltip button lives inside a .property-field or [data-property-field]
+    // container. We scope to the brief parameter panel to avoid matching unrelated
+    // buttons like "Notifications" in the header.
+    const parameterPanel = page.locator(
+      '[data-testid="brief-chat-shell"], .brief-parameter-panel, [class*="property-panel"]',
+    );
+    await expect(parameterPanel.first(), "B7: Parameter panel must be visible").toBeVisible({
       timeout: 10_000,
     });
 
-    // B7 assertion 1: aria-label is non-empty and descriptive
-    const ariaLabel = await statusButton.getAttribute("aria-label") ?? "";
+    // Within the parameter panel, find a button whose aria-label contains
+    // status-related keywords. This targets the PropertyField status icon.
+    const statusButton = parameterPanel.first().locator(
+      "button[aria-label]",
+    );
+    const buttonCount = await statusButton.count();
+
+    let targetButton = null;
+    let targetLabel = "";
+    for (let i = 0; i < buttonCount; i++) {
+      const label = await statusButton.nth(i).getAttribute("aria-label") ?? "";
+      const lower = label.toLowerCase();
+      if (
+        lower.includes("confidence") ||
+        lower.includes("missing") ||
+        lower.includes("needs") ||
+        lower.includes("inferred") ||
+        lower.includes("preliminary") ||
+        lower.includes("verified") ||
+        lower.includes("source")
+      ) {
+        targetButton = statusButton.nth(i);
+        targetLabel = label;
+        break;
+      }
+    }
+
     expect(
-      ariaLabel.length,
-      `B7: aria-label must be non-empty, got: "${ariaLabel}"`,
+      targetButton,
+      `B7: Must find at least one status tooltip button in parameter panel with descriptive aria-label. Found ${buttonCount} buttons, none matched status keywords.`,
+    ).not.toBeNull();
+
+    // B7 assertion 1: aria-label is non-empty and descriptive
+    expect(
+      targetLabel.length,
+      `B7: aria-label must be non-empty, got: "${targetLabel}"`,
     ).toBeGreaterThan(0);
 
     // The aria-label should describe the field status (contains "confidence",
     // "missing", "needs", "inferred", or "preliminary")
-    const labelLower = ariaLabel.toLowerCase();
+    const labelLower = targetLabel.toLowerCase();
     const isDescriptive =
       labelLower.includes("confidence") ||
       labelLower.includes("missing") ||
@@ -1567,15 +1603,14 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       labelLower.includes("source");
     expect(
       isDescriptive,
-      `B7: aria-label must describe status, got: "${ariaLabel}"`,
+      `B7: aria-label must describe status, got: "${targetLabel}"`,
     ).toBe(true);
 
     // B7 assertion 2: the button is focusable via keyboard (Tab)
-    // Click somewhere neutral first, then Tab until we reach the button.
+    // Click somewhere neutral first, then focus the button directly.
     await page.locator("body").click();
-    // Focus the button directly to prove it is focusable
-    await statusButton.focus();
-    await expect(statusButton, "B7: Status button must be focusable").toBeFocused();
+    await targetButton!.focus();
+    await expect(targetButton!, "B7: Status button must be focusable").toBeFocused();
 
     // B7 assertion 3: after focusing, the tooltip content should be accessible
     // (either visible or announced by screen reader via aria-describedby/aria-label)
