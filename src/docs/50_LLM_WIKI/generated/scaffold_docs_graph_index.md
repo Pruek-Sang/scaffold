@@ -2,8 +2,8 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `217`
-- Edges: `2452`
+- Nodes: `225`
+- Edges: `2560`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
@@ -15,6 +15,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - **Frontend / Canvas / UX** (`route_frontend_canvas_ux`)
 - **Geometry / CAD / DXF** (`route_geometry_cad_dxf`)
 - **Live / Post-Deploy Acceptance** (`route_live_post_deploy_acceptance`)
+- **Phase 25 Brief / Canvas Manual Test Bugs** (`route_phase_25_brief_canvas_manual_test_bugs`)
 - **Track B — Test / Acceptance / DoD Contract** (`route_track_b_test_acceptance_dod_contract`)
 - **Validation / Rules / Evidence** (`route_validation_rules_evidence`)
 
@@ -96,6 +97,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/OBSIDIAN_OPENCODE_SECOND_BRAIN.md](../../OBSIDIAN_OPENCODE_SECOND_BRAIN.md): Obsidian + OpenCode Second Brain — Operational Guide
 - [src/docs/PARALLEL_AI_HANDOFF.md](../../PARALLEL_AI_HANDOFF.md): Parallel AI Handoff — Phase 10 + Phase 15
 - [src/docs/PHASE_23_5_TRADEOFF_REPORT.md](../../PHASE_23_5_TRADEOFF_REPORT.md): Phase 23.5 — Geometry Convention Trade-off Report
+- [src/docs/PHASE_24_DEFECT_LOG.md](../../PHASE_24_DEFECT_LOG.md): Phase 24 — Defect Log (Live Evidence)
 - [src/docs/POST_DEPLOY_SMOKE_RCA.md](../../POST_DEPLOY_SMOKE_RCA.md): Post-Deploy Smoke Test — Root Cause Analysis
 - [src/docs/PRICE_CATALOG_RESEARCH_MODEL.md](../../PRICE_CATALOG_RESEARCH_MODEL.md): Price & Catalog Research Model SPEC
 - [src/docs/README Mozart Use CAse.md](<../../README Mozart Use CAse.md>): 🎹 ACA Mozart
@@ -188,11 +190,13 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/reference/Refactor/File 55 Wave 4 — Semantic Tests.txt](<../../reference/Refactor/File 55 Wave 4 — Semantic Tests.txt>): Wave 4 — Semantic Tests (Golden + Artifact + Isolation + Live E2E)
 - [src/docs/reference/SCAFFOLD_BIM_CONVENTION_ADDENDUM_v1.1.md](../../reference/SCAFFOLD_BIM_CONVENTION_ADDENDUM_v1.1.md): SCAFFOLD BIM Geometry Convention — Addendum v1.1
 - [src/docs/reference/SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md](../../reference/SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md): SCAFFOLD — BIM Geometry and Drawing Convention
+- [src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md](../../reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md): SCAFFOLD — CAD Quality Gate HARDENING PASS
 - [src/docs/reference/SCAFFOLD_DEFINITION_OF_DONE.md](../../reference/SCAFFOLD_DEFINITION_OF_DONE.md): SCAFFOLD — Definition of Done (North Star)
 - [src/docs/reference/SCAFFOLD_DEFINITION_OF_DONE_v1.1.md](../../reference/SCAFFOLD_DEFINITION_OF_DONE_v1.1.md): SCAFFOLD — Definition of Done (North Star) — v1.1
 - [src/docs/reference/SCAFFOLD_DOCUMENT_CATALOG_ADDENDUM_v2.md](../../reference/SCAFFOLD_DOCUMENT_CATALOG_ADDENDUM_v2.md): SCAFFOLD Document Catalog — Addendum v2.0
 - [src/docs/reference/SCAFFOLD_DOCUMENT_LAYOUT_SPECIFICATION.md](../../reference/SCAFFOLD_DOCUMENT_LAYOUT_SPECIFICATION.md): SCAFFOLD — Document Layout Specification (Layer 4)
 - [src/docs/reference/SCAFFOLD_HANDOFF.md](../../reference/SCAFFOLD_HANDOFF.md): 🏗️ SCAFFOLD — Complete Session Handoff Document (ULTRA-DETAILED)
+- [src/docs/reference/SCAFFOLD_PHASE24_DOC_REVIEW.md](../../reference/SCAFFOLD_PHASE24_DOC_REVIEW.md): SCAFFOLD Phase 24 — Documentation Review & Patch Plan
 - [src/docs/reference/SCAFFOLD_TEST_HANDOFF_ADDENDUM_v1.1.md](../../reference/SCAFFOLD_TEST_HANDOFF_ADDENDUM_v1.1.md): Test Handoff Addendum — Semantic Tests for New Documents
 - [src/docs/reference/SCHEMA_RELATIONSHIP_DIAGRAM.md](../../reference/SCHEMA_RELATIONSHIP_DIAGRAM.md): SCAFFOLD BIM Native — Schema Relationship Diagram (Reconciled Canonical)
 - [src/docs/reference/civil_formulas.md](../../reference/civil_formulas.md): 📐 Civil/Structural Engineering Formula Reference
@@ -215,5 +219,9 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/testing/SCAFFOLD_TEST_STRATEGY_AND_LIVE_TESTING.md](../../testing/SCAFFOLD_TEST_STRATEGY_AND_LIVE_TESTING.md): SCAFFOLD — Test Strategy & Live Testing Design
 - [src/docs/testing/SCAFFOLD_VISUAL_LIVE_GATE.md](../../testing/SCAFFOLD_VISUAL_LIVE_GATE.md): SCAFFOLD Visual Live Gate
 - [src/docs/testing/SCAFFOLD_VISUAL_QA_TEST_DESIGN.md](../../testing/SCAFFOLD_VISUAL_QA_TEST_DESIGN.md): SCAFFOLD — Visual QA Test Design
+- [src/docs/testing/manual-test/2026-05-30-brief-mode-FINDINGS-REPORT.md](../../testing/manual-test/2026-05-30-brief-mode-FINDINGS-REPORT.md): Brief Mode — Manual Test Findings Report (Verification + Strategy)
+- [src/docs/testing/manual-test/2026-05-30-brief-mode-bugs.md](../../testing/manual-test/2026-05-30-brief-mode-bugs.md): Manual Test: Brief Mode Bugs — 2026-05-30
+- [src/docs/testing/manual-test/2026-05-31-brief-canvas-FOLLOWUPS.md](../../testing/manual-test/2026-05-31-brief-canvas-FOLLOWUPS.md): Phase 25 Brief/Canvas — Follow-up Plan (#4, #5, #7)
+- [src/docs/testing/manual-test/2026-05-31-brief-mode-rca-cipher-handoff.md](../../testing/manual-test/2026-05-31-brief-mode-rca-cipher-handoff.md): Phase 25 Brief Mode RCA + Cipher Handoff
 - [src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md](../../testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md): Phase 23.5 Human Acceptance Post-Test Cases
 - [src/docs/testing/xfail-policy.md](../../testing/xfail-policy.md): XFail Policy — SCAFFOLD Test Quality Gate

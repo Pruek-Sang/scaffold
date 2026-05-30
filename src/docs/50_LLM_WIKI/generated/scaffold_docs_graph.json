@@ -2,8 +2,8 @@
   "schema": "scaffold.docs_graph.v1",
   "root": "D:\\Linux_Work\\SCAFFOLD",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
-  "node_count": 217,
-  "edge_count": 2452,
+  "node_count": 225,
+  "edge_count": 2560,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -2591,6 +2591,38 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_phase_24_defect_log_md",
+      "kind": "document",
+      "label": "Phase 24 — Defect Log (Live Evidence)",
+      "path": "src/docs/PHASE_24_DEFECT_LOG.md",
+      "group": "docs_root",
+      "headings": [
+        "Phase 24 — Defect Log (Live Evidence)",
+        "Batch A / Wave 0-1: CAD Foundation",
+        "DEF-001: A-ROOM-NAME still referenced in test expectations",
+        "DEF-002: A6 PDF missing required text 'foundation'",
+        "DEF-003: X3 PDF missing required text 'boundary'",
+        "DEF-004: OWNER-SUMMARY document missing from owner.zip",
+        "DEF-004a: test_zip_manifest expected underscore filenames (DEF-004 follow-up)",
+        "DEF-004b: Manifest filename field mismatch with ZIP entry (DEF-004 follow-up #2)",
+        "DEF-005: CI build-verify transient npm ECONNRESET",
+        "DEF-006: A6/A7 NEEDS_EVIDENCE blocks CD gate (source data gap)",
+        "Batch B / Wave 2-3: Source-linked Dimensions + Oracle",
+        "DEF-007: dim_source_map room counter resets per floor (cross-artifact mismatch)",
+        "DEF-008: ezdxf cannot read DXF from BytesIO (test infrastructure)",
+        "Batch C / Wave 4-5: Live/Post-deploy + Cross-artifact",
+        "DEF-009: Batch B positive tests used single-floor input (not ZIP mode)",
+        "DEF-010: Batch C/D negative tests allowed false-green oracle gaps",
+        "Batch D / Wave 6-8: BOQ + Formulas + Spatial",
+        "Batch E / Wave 9-10: Security + Final Readiness",
+        "WORK-010: Post-deploy-live CAD quality gate implemented",
+        "DEF-011: A6/A7 source data dropped by conversation-state merge",
+        "DEF-012: engineer/contractor package proof accounts missing from CD seed path"
+      ],
+      "bytes": 12990,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_policies_auth_session_policy_md",
       "kind": "document",
       "label": "Auth Session Policy",
@@ -3985,6 +4017,36 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "kind": "document",
+      "label": "SCAFFOLD — CAD Quality Gate HARDENING PASS",
+      "path": "src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md",
+      "group": "reference",
+      "headings": [
+        "SCAFFOLD — CAD Quality Gate HARDENING PASS",
+        "0. Completeness Contract (read first — audited at the end)",
+        "1. One-House Combined CAD Discipline Contract",
+        "2. Expanded Layer + Lineweight Table (canonical lock + legacy aliases)",
+        "3. Electrical Proof — depth requirements (G3 feedback)",
+        "4. Sanitary Proof — depth requirements (G4 feedback)",
+        "5. Civil / Structural Proof — depth requirements (G5 feedback)",
+        "6. DIMSCALE Wording Lock (G6 feedback)",
+        "7. Title Block — X-TBLK Canonical Lock (G7 feedback)",
+        "8. dim_source_map — Package Location + Manifest Field (G8 feedback)",
+        "9. Current Implementation Reality Matrix",
+        "10. Cross-Reference Snippets (G10 feedback)",
+        "11. Updated Acceptance Matrix Rows (extends Quality Gate §12)",
+        "12. Glossary Updates (extends Quality Gate §2)",
+        "Self-Audit (machine-checked — run from repo root)",
+        "scripts/verify/audit_cad_quality_hardening.sh",
+        "Discipline checks",
+        "Revisions",
+        "End of Hardening Pass"
+      ],
+      "bytes": 53003,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_reference_scaffold_definition_of_done_md",
       "kind": "document",
       "label": "SCAFFOLD — Definition of Done (North Star)",
@@ -4187,6 +4249,43 @@
         "2.6 Mozart's Limitations (What SCAFFOLD Solves)"
       ],
       "bytes": 72006,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "kind": "document",
+      "label": "SCAFFOLD Phase 24 — Documentation Review & Patch Plan",
+      "path": "src/docs/reference/SCAFFOLD_PHASE24_DOC_REVIEW.md",
+      "group": "reference",
+      "headings": [
+        "SCAFFOLD Phase 24 — Documentation Review & Patch Plan",
+        "1. VERDICT",
+        "2. CONTRADICTION TABLE",
+        "3. MISSING ACCEPTANCE RULES TABLE",
+        "4. PATCH PROPOSALS (per file, markdown — no code/evidence edits)",
+        "Patch A — `src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md`",
+        "§5.0a source_status Honesty Lock (ADD)",
+        "Patch B — `.planning/phases/24-.../24-01-PLAN.md` (Wave 2 audit-consumption note)",
+        "Wave 2 stale-evidence guard (ADD under \"Required audit rows\")",
+        "Patch C — `.planning/STATE.md` (ADD a readiness-tracking block)",
+        "Phase 24 Readiness Tracking (ADD)",
+        "Patch D — `.planning/phases/21-c3-service-to-service-auth-planned/21-ROADMAP-TO-24.md`",
+        "Line 17 table row — REPLACE",
+        "WITH",
+        "Patch E — `.planning/.../24-SPEC.md` + `24-01-PLAN.md` (matrix wording)",
+        "REPLACE \"25-row CAD Quality matrix\"",
+        "WITH",
+        "Patch F — `24-SPEC.md` §24B exit-evidence (ADD blocking BOQ + VD + secret-scan rows)",
+        "5. PHASE 24 EXECUTION CHECKLIST FOR CIPHER",
+        "24A — Exporter Decision (evaluation-heavy, avoid product code)",
+        "24B — CAD / Document / BOQ Quality (read-only audit first, code only after gap matrix)",
+        "24S — Minimum Security Baseline (smoke, not pentest)",
+        "Review Packet (per REVIEW_PACKET_CONTRACT.md)",
+        "6. FILES NEEDED BUT NOT UPLOADED",
+        "Appendix — What I verified as CONSISTENT (so it is NOT re-litigated)",
+        "FINAL_DOC_STATUS"
+      ],
+      "bytes": 18777,
       "extension": ".md"
     },
     {
@@ -4832,7 +4931,7 @@
         "Review Packet / Evidence Verdict",
         "Source Documents"
       ],
-      "bytes": 26040,
+      "bytes": 27360,
       "extension": ".md"
     },
     {
@@ -4991,6 +5090,125 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "kind": "document",
+      "label": "Manual Test: Brief Mode Bugs — 2026-05-30",
+      "path": "src/docs/testing/manual-test/2026-05-30-brief-mode-bugs.md",
+      "group": "testing",
+      "headings": [
+        "Manual Test: Brief Mode Bugs — 2026-05-30",
+        "Test Scenario",
+        "Turn 1 (Initial brief)",
+        "Turn 2 (Answer follow-ups)",
+        "Turn 3 (Confirm correction)",
+        "Turn 3b (Second attempt — full brief with all fields)",
+        "Turn 3c (Answer the 2 remaining questions)",
+        "Bug #0: Session lost on page refresh — CRITICAL",
+        "Bugs Found",
+        "Bug #1: Correction flow skips merge_turn — CRITICAL",
+        "Step 3: correction applied",
+        "Step 4: merge_turn ONLY runs if correction_response is None",
+        "After correction is applied, still merge any NEW fields from this turn",
+        "Bug #2: north_direction always appears in unresolved when front_orientation is set — MEDIUM",
+        "Bug #3: engineer_default_confirmation is hard-coded in unresolved — MEDIUM",
+        "Golden Test Coverage Gaps",
+        "Missing Features — Not Bugs But Must Implement",
+        "Feature #4: Parameter inline edit (LOD 200-300)",
+        "UX #5: URL uses raw UUID — not user-friendly",
+        "UX #6: Canvas floor plan image does not fill the viewport",
+        "Feature #7: Canvas discipline tabs (ARC / SAN / ELEC / STRUCT) — unclear purpose, no switching",
+        "Test Matrix — Not Yet Tested",
+        "Priority",
+        "CodeGraph + Read Verification Log",
+        "CodeGraph Traces Performed",
+        "All Files Read and Verified",
+        "Test Files (all Turn 1 only — no multi-turn coverage)",
+        "CD Post-Deploy Test Files",
+        "UPDATE 2026-05-31 — Verification pass (CodeGraph + line-by-line) + NEW findings",
+        "All 4 original bugs CONFIRMED in real source — with 2 corrections to the fixes"
+      ],
+      "bytes": 23736,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "kind": "document",
+      "label": "Brief Mode — Manual Test Findings Report (Verification + Strategy)",
+      "path": "src/docs/testing/manual-test/2026-05-30-brief-mode-FINDINGS-REPORT.md",
+      "group": "testing",
+      "headings": [
+        "Brief Mode — Manual Test Findings Report (Verification + Strategy)",
+        "0. TL;DR for the owner (นายท่าน)",
+        "1. Verification methodology",
+        "2. Bug-by-bug verification",
+        "Bug #1 — Correction flow skips `merge_turn` — **CONFIRMED, but root cause is incomplete in the guideline**",
+        "Bug #2 — `north_direction` always unresolved when `front_orientation` set — **CONFIRMED root, but the guideline's FIX would cause a REGRESSION**",
+        "north_direction is independent of front_orientation —",
+        "knowing the road face does NOT establish true north.",
+        "It stays unresolved until the user explicitly provides it.",
+        "Bug #3 — `engineer_default_confirmation` hard-coded in unresolved — **CONFIRMED (same class as #2)**",
+        "Bug #0 — Session lost on refresh — **CONFIRMED**",
+        "3. Additional problems found (not in the manual test)",
+        "4. Why every test was GREEN while production was BUGGY — \"เขียวปลอม\" PROVEN line-by-line",
+        "4.1 Root cause of the \"ถามวนซ้ำ ไม่จบ\" loop — 3 stacked mechanisms",
+        "4.2 Fake-green audit — exact assertions in each layer",
+        "4.3 Anti-fake-green rules the new tests MUST follow",
+        "5. Production-safety findings (must-read before running anything)",
+        "6. ✅ Answer to \"ควรแก้/พิสูจน์ที่ Live test ไหม?\" — YES. Proposed layered strategy",
+        "7. Planned fixes (regression-guarded — for reference, not yet applied)",
+        "8. Open decisions for the owner",
+        "9. How much refactoring is required? — **SMALL / contained, NOT a big-bang**"
+      ],
+      "bytes": 26745,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "kind": "document",
+      "label": "Phase 25 Brief/Canvas — Follow-up Plan (#4, #5, #7)",
+      "path": "src/docs/testing/manual-test/2026-05-31-brief-canvas-FOLLOWUPS.md",
+      "group": "testing",
+      "headings": [
+        "Phase 25 Brief/Canvas — Follow-up Plan (#4, #5, #7)",
+        "#4 — Parameter inline edit (LOD 200/300) — FULL PLAN",
+        "Is it \"just make the existing button work\"? — No.",
+        "Architectural constraints (must obey)",
+        "Design decisions to lock before build",
+        "Proposed slice (when greenlit) — vertical, versioned-spec",
+        "Recommendation",
+        "#5 — Friendly project URL — Option A (chosen), minimal",
+        "#7 — Per-discipline canvas overlays (full) — FOLLOW-UP",
+        "Status"
+      ],
+      "bytes": 5761,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "kind": "document",
+      "label": "Phase 25 Brief Mode RCA + Cipher Handoff",
+      "path": "src/docs/testing/manual-test/2026-05-31-brief-mode-rca-cipher-handoff.md",
+      "group": "testing",
+      "headings": [
+        "Phase 25 Brief Mode RCA + Cipher Handoff",
+        "Read Order",
+        "Context Tools To Run Before Editing",
+        "Current Local Implementation Status",
+        "18 passed",
+        "passed",
+        "Clarification: \"Old Pending Work\" Means This",
+        "RCA: Why This Escaped Phase 24 / Phase 25",
+        "Bug-by-Bug Truth Table",
+        "Do Not Regress These Invariants",
+        "Minimum Test Gate To Close False Green",
+        "Test-Hardening Contract When Another Agent Is Editing Tests",
+        "What Old Chunks / Matrix Are Good For",
+        "Cipher Delivery Contract"
+      ],
+      "bytes": 12114,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md",
       "kind": "document",
       "label": "Phase 23.5 Human Acceptance Post-Test Cases",
@@ -5076,6 +5294,7 @@
         "3. Existing Contract Summary (what prior docs already require)",
         "4. Gap Closure (the exact list this addendum closes)",
         "5. CAD Quality Requirements (the bar)",
+        "5.0a source_status Honesty Lock",
         "5.1 Scale Proof — beyond a text label (G1)",
         "5.2 Dimension Correctness — source → expected → DXF (G2)",
         "5.3 Dimension Count — expanded breakdown (G3)",
@@ -5094,10 +5313,9 @@
         "8.1 ezdxf checks (per FLR-PLAN-DXF)",
         "INTENT (Cipher to implement — NOT existing code):",
         "For every house ZIP processed by post-deploy CD, run these checks.",
-        "Emit per-check pass/fail into verdict.json (Test Contract v2 §5.11).",
-        "8.2 pypdf checks (for FLR-PLAN-PDF or any PDF paired with DXF)"
+        "Emit per-check pass/fail into verdict.json (Test Contract v2 §5.11)."
       ],
-      "bytes": 54110,
+      "bytes": 55307,
       "extension": ".md"
     },
     {
@@ -5614,6 +5832,11 @@
       "id": "route_frontend_canvas_ux",
       "kind": "route",
       "label": "Frontend / Canvas / UX"
+    },
+    {
+      "id": "route_phase_25_brief_canvas_manual_test_bugs",
+      "kind": "route",
+      "label": "Phase 25 Brief / Canvas Manual Test Bugs"
     },
     {
       "id": "route_track_b_test_acceptance_dod_contract",
@@ -6153,6 +6376,11 @@
       "relation": "contains"
     },
     {
+      "source": "group_docs_root",
+      "target": "doc_src_docs_phase_24_defect_log_md",
+      "relation": "contains"
+    },
+    {
       "source": "group_policies",
       "target": "doc_src_docs_policies_auth_session_policy_md",
       "relation": "contains"
@@ -6374,6 +6602,11 @@
     },
     {
       "source": "group_reference",
+      "target": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_reference",
       "target": "doc_src_docs_reference_scaffold_definition_of_done_md",
       "relation": "contains"
     },
@@ -6395,6 +6628,11 @@
     {
       "source": "group_reference",
       "target": "doc_src_docs_reference_scaffold_handoff_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_reference",
+      "target": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
       "relation": "contains"
     },
     {
@@ -6545,6 +6783,26 @@
     {
       "source": "group_testing",
       "target": "doc_src_docs_testing_lod_audit_matrix_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_testing",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_testing",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_testing",
+      "target": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_testing",
+      "target": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
       "relation": "contains"
     },
     {
@@ -11913,6 +12171,66 @@
       "relation": "references"
     },
     {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_realtime",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_observability",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_phase_24_defect_log_md",
+      "target": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_policies_auth_session_policy_md",
       "target": "topic_geometry",
       "relation": "mentions"
@@ -14283,6 +14601,76 @@
       "relation": "mentions"
     },
     {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_realtime",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "doc_src_docs_bim_native_series_scaffold_dxf_composition_spec_v2_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "doc_src_docs_scaffold_document_detail_specification_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "doc_src_docs_testing_scaffold_cad_quality_gate_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "target": "doc_src_docs_testing_scaffold_dxf_test_and_verdict_contract_v2_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_reference_scaffold_definition_of_done_md",
       "target": "topic_brief",
       "relation": "mentions"
@@ -14565,6 +14953,71 @@
     {
       "source": "doc_src_docs_reference_scaffold_handoff_md",
       "target": "doc_src_docs_reference_sanitary_formulas_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "doc_src_docs_scaffold_document_detail_specification_part2_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_scaffold_phase24_doc_review_md",
+      "target": "doc_src_docs_testing_scaffold_cad_quality_gate_md",
       "relation": "references"
     },
     {
@@ -16409,6 +16862,11 @@
     },
     {
       "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
+      "target": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
       "target": "doc_src_docs_reference_scaffold_definition_of_done_md",
       "relation": "references"
     },
@@ -16474,7 +16932,42 @@
     },
     {
       "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
+      "target": "doc_src_docs_testing_lod_audit_matrix_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
+      "target": "doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
       "target": "doc_src_docs_testing_rag_test_architecture_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_spec_code_spec_to_code_coverage_matrix_md",
+      "target": "doc_src_docs_testing_scaffold_cad_quality_gate_md",
       "relation": "references"
     },
     {
@@ -16803,6 +17296,251 @@
       "relation": "mentions"
     },
     {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "doc_src_docs_scaffold_bim_native_handoff_v2_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "doc_src_docs_bim_native_series_scaffold_frontend_handoff_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_realtime",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_realtime",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md",
+      "target": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md",
       "target": "topic_brief",
       "relation": "mentions"
@@ -16995,6 +17733,11 @@
     {
       "source": "doc_src_docs_testing_scaffold_cad_quality_gate_md",
       "target": "doc_src_docs_bim_native_series_scaffold_dxf_composition_spec_v2_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_scaffold_cad_quality_gate_md",
+      "target": "doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md",
       "relation": "references"
     },
     {
@@ -17740,6 +18483,26 @@
     {
       "source": "route_frontend_canvas_ux",
       "target": "doc_src_docs_bim_native_series_scaffold_design_md",
+      "relation": "must_read"
+    },
+    {
+      "source": "scaffold_docs",
+      "target": "route_phase_25_brief_canvas_manual_test_bugs",
+      "relation": "agent_route"
+    },
+    {
+      "source": "route_phase_25_brief_canvas_manual_test_bugs",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md",
+      "relation": "must_read"
+    },
+    {
+      "source": "route_phase_25_brief_canvas_manual_test_bugs",
+      "target": "doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md",
+      "relation": "must_read"
+    },
+    {
+      "source": "route_phase_25_brief_canvas_manual_test_bugs",
+      "target": "doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md",
       "relation": "must_read"
     },
     {

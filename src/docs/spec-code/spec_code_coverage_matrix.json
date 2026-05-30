@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.spec_code_coverage_matrix.v1",
-  "generated_at": "2026-05-25T18:49:32.973361+00:00",
+  "generated_at": "2026-05-30T23:26:30.448660+00:00",
   "root": "D:\\Linux_Work\\SCAFFOLD",
   "source_scope": {
     "include_patterns": [
@@ -34,7 +34,11 @@
       "RCA",
       "REPORT"
     ],
-    "note": "Canonical docs only. Excludes 50_LLM_WIKI, antigravity, .planning, phase/RCA/report handoffs, generated outputs, and acceptance run evidence."
+    "exclude_name_pattern_exempt_prefixes": [
+      "src/docs/testing/manual-test/",
+      "src/docs/testing/post-test/"
+    ],
+    "note": "Canonical docs only. Excludes 50_LLM_WIKI, antigravity, .planning, phase/RCA/report handoffs outside testing manual/post-test contracts, generated outputs, and acceptance run evidence."
   },
   "source_docs": [
     {
@@ -528,7 +532,7 @@
     },
     {
       "path": "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md",
-      "bytes": 60331,
+      "bytes": 60379,
       "extension": ".md",
       "headings": [
         "SCAFFOLD — DXF Composition Spec (Single-File, Composite) v2 PART 1-5",
@@ -1488,6 +1492,32 @@
       ]
     },
     {
+      "path": "src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md",
+      "bytes": 53003,
+      "extension": ".md",
+      "headings": [
+        "SCAFFOLD — CAD Quality Gate HARDENING PASS",
+        "0. Completeness Contract (read first — audited at the end)",
+        "1. One-House Combined CAD Discipline Contract",
+        "2. Expanded Layer + Lineweight Table (canonical lock + legacy aliases)",
+        "3. Electrical Proof — depth requirements (G3 feedback)",
+        "4. Sanitary Proof — depth requirements (G4 feedback)",
+        "5. Civil / Structural Proof — depth requirements (G5 feedback)",
+        "6. DIMSCALE Wording Lock (G6 feedback)",
+        "7. Title Block — X-TBLK Canonical Lock (G7 feedback)",
+        "8. dim_source_map — Package Location + Manifest Field (G8 feedback)",
+        "9. Current Implementation Reality Matrix",
+        "10. Cross-Reference Snippets (G10 feedback)",
+        "11. Updated Acceptance Matrix Rows (extends Quality Gate §12)",
+        "12. Glossary Updates (extends Quality Gate §2)",
+        "Self-Audit (machine-checked — run from repo root)",
+        "scripts/verify/audit_cad_quality_hardening.sh",
+        "Discipline checks",
+        "Revisions",
+        "End of Hardening Pass"
+      ]
+    },
+    {
       "path": "src/docs/reference/SCAFFOLD_DEFINITION_OF_DONE.md",
       "bytes": 35636,
       "extension": ".md",
@@ -1858,6 +1888,146 @@
       ]
     },
     {
+      "path": "src/docs/testing/LOD_AUDIT_MATRIX.md",
+      "bytes": 9476,
+      "extension": ".md",
+      "headings": [
+        "LOD Audit Matrix — SCAFFOLD Document Generators",
+        "Matrix",
+        "Summary",
+        "Key Gaps",
+        "LOD Promotion Path"
+      ]
+    },
+    {
+      "path": "src/docs/testing/manual-test/2026-05-30-brief-mode-bugs.md",
+      "bytes": 23736,
+      "extension": ".md",
+      "headings": [
+        "Manual Test: Brief Mode Bugs — 2026-05-30",
+        "Test Scenario",
+        "Turn 1 (Initial brief)",
+        "Turn 2 (Answer follow-ups)",
+        "Turn 3 (Confirm correction)",
+        "Turn 3b (Second attempt — full brief with all fields)",
+        "Turn 3c (Answer the 2 remaining questions)",
+        "Bug #0: Session lost on page refresh — CRITICAL",
+        "Bugs Found",
+        "Bug #1: Correction flow skips merge_turn — CRITICAL",
+        "Step 3: correction applied",
+        "Step 4: merge_turn ONLY runs if correction_response is None",
+        "After correction is applied, still merge any NEW fields from this turn",
+        "Bug #2: north_direction always appears in unresolved when front_orientation is set — MEDIUM",
+        "Bug #3: engineer_default_confirmation is hard-coded in unresolved — MEDIUM",
+        "Golden Test Coverage Gaps",
+        "Missing Features — Not Bugs But Must Implement",
+        "Feature #4: Parameter inline edit (LOD 200-300)",
+        "UX #5: URL uses raw UUID — not user-friendly",
+        "UX #6: Canvas floor plan image does not fill the viewport",
+        "Feature #7: Canvas discipline tabs (ARC / SAN / ELEC / STRUCT) — unclear purpose, no switching",
+        "Test Matrix — Not Yet Tested",
+        "Priority",
+        "CodeGraph + Read Verification Log"
+      ]
+    },
+    {
+      "path": "src/docs/testing/manual-test/2026-05-30-brief-mode-FINDINGS-REPORT.md",
+      "bytes": 26745,
+      "extension": ".md",
+      "headings": [
+        "Brief Mode — Manual Test Findings Report (Verification + Strategy)",
+        "0. TL;DR for the owner (นายท่าน)",
+        "1. Verification methodology",
+        "2. Bug-by-bug verification",
+        "Bug #1 — Correction flow skips `merge_turn` — **CONFIRMED, but root cause is incomplete in the guideline**",
+        "Bug #2 — `north_direction` always unresolved when `front_orientation` set — **CONFIRMED root, but the guideline's FIX would cause a REGRESSION**",
+        "north_direction is independent of front_orientation —",
+        "knowing the road face does NOT establish true north.",
+        "It stays unresolved until the user explicitly provides it.",
+        "Bug #3 — `engineer_default_confirmation` hard-coded in unresolved — **CONFIRMED (same class as #2)**",
+        "Bug #0 — Session lost on refresh — **CONFIRMED**",
+        "3. Additional problems found (not in the manual test)",
+        "4. Why every test was GREEN while production was BUGGY — \"เขียวปลอม\" PROVEN line-by-line",
+        "4.1 Root cause of the \"ถามวนซ้ำ ไม่จบ\" loop — 3 stacked mechanisms",
+        "4.2 Fake-green audit — exact assertions in each layer",
+        "4.3 Anti-fake-green rules the new tests MUST follow",
+        "5. Production-safety findings (must-read before running anything)",
+        "6. ✅ Answer to \"ควรแก้/พิสูจน์ที่ Live test ไหม?\" — YES. Proposed layered strategy",
+        "7. Planned fixes (regression-guarded — for reference, not yet applied)",
+        "8. Open decisions for the owner",
+        "9. How much refactoring is required? — **SMALL / contained, NOT a big-bang**"
+      ]
+    },
+    {
+      "path": "src/docs/testing/manual-test/2026-05-31-brief-canvas-FOLLOWUPS.md",
+      "bytes": 5761,
+      "extension": ".md",
+      "headings": [
+        "Phase 25 Brief/Canvas — Follow-up Plan (#4, #5, #7)",
+        "#4 — Parameter inline edit (LOD 200/300) — FULL PLAN",
+        "Is it \"just make the existing button work\"? — No.",
+        "Architectural constraints (must obey)",
+        "Design decisions to lock before build",
+        "Proposed slice (when greenlit) — vertical, versioned-spec",
+        "Recommendation",
+        "#5 — Friendly project URL — Option A (chosen), minimal",
+        "#7 — Per-discipline canvas overlays (full) — FOLLOW-UP",
+        "Status"
+      ]
+    },
+    {
+      "path": "src/docs/testing/manual-test/2026-05-31-brief-mode-rca-cipher-handoff.md",
+      "bytes": 12114,
+      "extension": ".md",
+      "headings": [
+        "Phase 25 Brief Mode RCA + Cipher Handoff",
+        "Read Order",
+        "Context Tools To Run Before Editing",
+        "Current Local Implementation Status",
+        "18 passed",
+        "passed",
+        "Clarification: \"Old Pending Work\" Means This",
+        "RCA: Why This Escaped Phase 24 / Phase 25",
+        "Bug-by-Bug Truth Table",
+        "Do Not Regress These Invariants",
+        "Minimum Test Gate To Close False Green",
+        "Test-Hardening Contract When Another Agent Is Editing Tests",
+        "What Old Chunks / Matrix Are Good For",
+        "Cipher Delivery Contract"
+      ]
+    },
+    {
+      "path": "src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md",
+      "bytes": 25628,
+      "extension": ".md",
+      "headings": [
+        "Phase 23.5 Human Acceptance Post-Test Cases",
+        "1. Purpose",
+        "2. Required References",
+        "2.1 Strict Coverage Contract By Reference File",
+        "3. Non-Negotiable Post-Test Invariants",
+        "4. Evidence Output Contract",
+        "5. Canonical Scenario",
+        "6. Post-Test Cases",
+        "PT-HUM-001: Real Frontend Entry And Auth",
+        "PT-HUM-002: Brief To Structured Model With Strict RAG Evidence",
+        "PT-HUM-003: Canvas Is Human-Visible And Semantically Consistent",
+        "PT-DOC-001: 21-Document Catalog And Current/Future Contract",
+        "PT-DOC-002: Single-Export File-Open Proof",
+        "PT-DOC-003: A6 Building Sections Acceptance",
+        "PT-DOC-004: A7 Roof Plan Acceptance",
+        "PT-DOC-005: C4 Foundation Plan Acceptance",
+        "PT-DOC-006: X3 Site Plan Acceptance",
+        "PT-CAT-001: Catalog Registry And Filename Contract",
+        "PT-LAYOUT-001: Layout Specification And Package Structure",
+        "PT-DB-001: Geometry Source Data Contract",
+        "PT-TEST-001: Handoff Test-Quality Gate",
+        "PT-ZIP-001: Audience ZIP Package Proof",
+        "PT-ISO-001: User A/B Isolation From UI To Download",
+        "PT-NEG-001: Guardrail Negative Controls"
+      ]
+    },
+    {
       "path": "src/docs/testing/RAG_TEST_ARCHITECTURE.md",
       "bytes": 7887,
       "extension": ".md",
@@ -1879,6 +2049,37 @@
         "Fallback Strategy",
         "5. Test Infrastructure Map",
         "6. Future Enhancements"
+      ]
+    },
+    {
+      "path": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+      "bytes": 55307,
+      "extension": ".md",
+      "headings": [
+        "SCAFFOLD — CAD Quality Gate (Phase 24 Ceiling)",
+        "0. Completeness Contract (read first — audited at the end)",
+        "1. Status / Scope / Non-Goals",
+        "1.1 Status",
+        "1.2 In Scope",
+        "1.3 Non-Goals (NOT in this doc)",
+        "2. Definitions",
+        "3. Existing Contract Summary (what prior docs already require)",
+        "4. Gap Closure (the exact list this addendum closes)",
+        "5. CAD Quality Requirements (the bar)",
+        "5.0a source_status Honesty Lock",
+        "5.1 Scale Proof — beyond a text label (G1)",
+        "5.2 Dimension Correctness — source → expected → DXF (G2)",
+        "5.3 Dimension Count — expanded breakdown (G3)",
+        "5.4 Arrowheads / Ticks — terminator style (G4)",
+        "5.5 DIMSTYLE Lock (G5)",
+        "5.6 Lineweight Convention — extends Composition v2 §3.1 (G6)",
+        "5.7 Title Block — fields and layer (G7)",
+        "5.8 Scale Bar — geometry and readback (G8)",
+        "6. One-House Package Requirements (G — already locked, repeated for proof shape)",
+        "7. Document-Specific Requirements",
+        "7.1 FLR-PLAN-DXF (per floor)",
+        "7.2 A6 Sections",
+        "7.3 A7 Roof Plan"
       ]
     },
     {
@@ -2210,13 +2411,13 @@
           "distinct_keywords": 1
         },
         {
-          "path": "src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_AI_COMMAND_GUIDE.md",
-          "score": 40,
-          "keyword_hits": 40,
-          "distinct_keywords": 2
+          "path": "src/docs/testing/manual-test/2026-05-30-brief-mode-FINDINGS-REPORT.md",
+          "score": 54,
+          "keyword_hits": 54,
+          "distinct_keywords": 3
         }
       ],
-      "source_doc_count": 54,
+      "source_doc_count": 60,
       "code_surfaces": [
         "src/ai/nlp/__init__.py",
         "src/ai/nlp/conversation_state.py",
@@ -2320,7 +2521,7 @@
           "distinct_keywords": 6
         }
       ],
-      "source_doc_count": 68,
+      "source_doc_count": 76,
       "code_surfaces": [
         "src/backend/app/api/exports.py",
         "src/backend/app/services/exports.py",
@@ -2329,15 +2530,22 @@
         "src/backend/app/services/generators/autolisp_generator.py",
         "src/backend/app/services/generators/base.py",
         "src/backend/app/services/generators/boq_generator.py",
+        "src/backend/app/services/generators/cad_quality.py",
+        "src/backend/app/services/generators/cross_artifact_verifier.py",
+        "src/backend/app/services/generators/dim_label_map_emit.py",
         "src/backend/app/services/generators/drawing_conventions.py",
         "src/backend/app/services/generators/dxf_generator.py",
+        "src/backend/app/services/generators/elevation_generator.py",
         "src/backend/app/services/generators/floor_plan_pdf_generator.py",
         "src/backend/app/services/generators/foundation_plan_generator.py",
         "src/backend/app/services/generators/geometry_loader.py",
+        "src/backend/app/services/generators/geometry_materializer.py",
+        "src/backend/app/services/generators/lighting_rcp_generator.py",
         "src/backend/app/services/generators/owner_summary_generator.py",
         "src/backend/app/services/generators/pdf_fonts.py",
         "src/backend/app/services/generators/pipe_layout_generator.py",
         "src/backend/app/services/generators/pump_calc_generator.py",
+        "src/backend/app/services/generators/receptacle_plan_generator.py",
         "src/backend/app/services/generators/roof_plan_generator.py",
         "src/backend/app/services/generators/schedule_generator.py",
         "src/backend/app/services/generators/section_generator.py",
@@ -2348,7 +2556,13 @@
       ],
       "test_surfaces": [
         "scratch/test_live_file_open_artifacts.py",
+        "src/backend/tests/generators/test_batch_a_cad_foundation.py",
+        "src/backend/tests/generators/test_batch_b_source_dims.py",
+        "src/backend/tests/generators/test_batch_c_cross_artifact.py",
+        "src/backend/tests/generators/test_batch_d_boq_formulas.py",
         "src/backend/tests/generators/test_drawing_convention.py",
+        "src/backend/tests/generators/test_wave_c_boq_cross_artifact.py",
+        "src/backend/tests/generators/test_wave_d_dim_traceability.py",
         "src/backend/tests/semantic/test_generator_content_depth.py",
         "src/backend/tests/semantic/test_zip_manifest.py",
         "src/backend/tests/semantic/test_zip_packages.py"
@@ -2370,8 +2584,8 @@
       "source_docs": [
         {
           "path": "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md",
-          "score": 464,
-          "keyword_hits": 439,
+          "score": 467,
+          "keyword_hits": 442,
           "distinct_keywords": 8
         },
         {
@@ -2393,10 +2607,22 @@
           "distinct_keywords": 6
         },
         {
+          "path": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+          "score": 292,
+          "keyword_hits": 292,
+          "distinct_keywords": 9
+        },
+        {
           "path": "src/docs/reference/Refactor/02_WAVE2_DATA_CONTRACT.md",
           "score": 237,
           "keyword_hits": 237,
           "distinct_keywords": 1
+        },
+        {
+          "path": "src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md",
+          "score": 184,
+          "keyword_hits": 184,
+          "distinct_keywords": 6
         },
         {
           "path": "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC.md",
@@ -2427,21 +2653,9 @@
           "score": 91,
           "keyword_hits": 91,
           "distinct_keywords": 4
-        },
-        {
-          "path": "src/docs/BIM native Series/07_FAILURE_MODES.md",
-          "score": 79,
-          "keyword_hits": 79,
-          "distinct_keywords": 3
-        },
-        {
-          "path": "src/docs/reference/SCAFFOLD_DOCUMENT_LAYOUT_SPECIFICATION.md",
-          "score": 68,
-          "keyword_hits": 68,
-          "distinct_keywords": 7
         }
       ],
-      "source_doc_count": 61,
+      "source_doc_count": 66,
       "code_surfaces": [
         "src/backend/app/services/exports.py",
         "src/backend/app/services/generators/base.py",
@@ -2498,6 +2712,12 @@
           "distinct_keywords": 4
         },
         {
+          "path": "src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md",
+          "score": 40,
+          "keyword_hits": 40,
+          "distinct_keywords": 3
+        },
+        {
           "path": "src/docs/reference/SCAFFOLD_DOCUMENT_CATALOG_ADDENDUM_v2.md",
           "score": 33,
           "keyword_hits": 33,
@@ -2508,6 +2728,12 @@
           "score": 27,
           "keyword_hits": 27,
           "distinct_keywords": 2
+        },
+        {
+          "path": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+          "score": 26,
+          "keyword_hits": 26,
+          "distinct_keywords": 3
         },
         {
           "path": "src/docs/reference/SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md",
@@ -2528,25 +2754,13 @@
           "distinct_keywords": 2
         },
         {
-          "path": "src/docs/DOCUMENT_GENERATOR_REAL_CODE_HANDOFF.md",
-          "score": 21,
-          "keyword_hits": 21,
+          "path": "src/docs/testing/LOD_AUDIT_MATRIX.md",
+          "score": 23,
+          "keyword_hits": 23,
           "distinct_keywords": 4
-        },
-        {
-          "path": "src/docs/BIM native Series/AI_DOCUMENT_TEST_HANDOFF/2026-05-20_PIPELINE_CODE_VS_BIM_NATIVE_HANDOFF.md",
-          "score": 12,
-          "keyword_hits": 12,
-          "distinct_keywords": 2
-        },
-        {
-          "path": "src/docs/BIM native Series/SCAFFOLD_04_special_standards_handbook.txt",
-          "score": 12,
-          "keyword_hits": 12,
-          "distinct_keywords": 3
         }
       ],
-      "source_doc_count": 36,
+      "source_doc_count": 40,
       "code_surfaces": [
         "src/backend/app/models/bim_core.py",
         "src/backend/app/models/geometry_runtime.py",
@@ -2556,6 +2770,8 @@
       "test_surfaces": [
         "src/backend/tests/geometry/__init__.py",
         "src/backend/tests/geometry/conftest.py",
+        "src/backend/tests/geometry/test_construction_grade_guards.py",
+        "src/backend/tests/geometry/test_db_to_dataclass_mapping.py",
         "src/backend/tests/geometry/test_geometry_models_metadata.py",
         "src/backend/tests/semantic/test_geometry_document_content.py"
       ],
@@ -2581,6 +2797,12 @@
           "distinct_keywords": 8
         },
         {
+          "path": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+          "score": 243,
+          "keyword_hits": 243,
+          "distinct_keywords": 8
+        },
+        {
           "path": "src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md",
           "score": 232,
           "keyword_hits": 232,
@@ -2588,8 +2810,8 @@
         },
         {
           "path": "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md",
-          "score": 212,
-          "keyword_hits": 212,
+          "score": 213,
+          "keyword_hits": 213,
           "distinct_keywords": 7
         },
         {
@@ -2629,40 +2851,41 @@
           "distinct_keywords": 4
         },
         {
+          "path": "src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md",
+          "score": 96,
+          "keyword_hits": 96,
+          "distinct_keywords": 6
+        },
+        {
           "path": "src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC.md",
           "score": 94,
           "keyword_hits": 94,
           "distinct_keywords": 3
-        },
-        {
-          "path": "src/docs/reference/Refactor/06_REVIEW_PACKET_TEMPLATE.md",
-          "score": 91,
-          "keyword_hits": 91,
-          "distinct_keywords": 7
-        },
-        {
-          "path": "src/docs/reference/Refactor/00_MASTER_TEST_PLAN.md",
-          "score": 70,
-          "keyword_hits": 70,
-          "distinct_keywords": 7
         }
       ],
-      "source_doc_count": 56,
+      "source_doc_count": 60,
       "code_surfaces": [
         "src/backend/app/services/generators/__init__.py",
         "src/backend/app/services/generators/audit_pack_generator.py",
         "src/backend/app/services/generators/autolisp_generator.py",
         "src/backend/app/services/generators/base.py",
         "src/backend/app/services/generators/boq_generator.py",
+        "src/backend/app/services/generators/cad_quality.py",
+        "src/backend/app/services/generators/cross_artifact_verifier.py",
+        "src/backend/app/services/generators/dim_label_map_emit.py",
         "src/backend/app/services/generators/drawing_conventions.py",
         "src/backend/app/services/generators/dxf_generator.py",
+        "src/backend/app/services/generators/elevation_generator.py",
         "src/backend/app/services/generators/floor_plan_pdf_generator.py",
         "src/backend/app/services/generators/foundation_plan_generator.py",
         "src/backend/app/services/generators/geometry_loader.py",
+        "src/backend/app/services/generators/geometry_materializer.py",
+        "src/backend/app/services/generators/lighting_rcp_generator.py",
         "src/backend/app/services/generators/owner_summary_generator.py",
         "src/backend/app/services/generators/pdf_fonts.py",
         "src/backend/app/services/generators/pipe_layout_generator.py",
         "src/backend/app/services/generators/pump_calc_generator.py",
+        "src/backend/app/services/generators/receptacle_plan_generator.py",
         "src/backend/app/services/generators/roof_plan_generator.py",
         "src/backend/app/services/generators/schedule_generator.py",
         "src/backend/app/services/generators/section_generator.py",
@@ -2717,6 +2940,12 @@
           "distinct_keywords": 6
         },
         {
+          "path": "src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md",
+          "score": 137,
+          "keyword_hits": 87,
+          "distinct_keywords": 6
+        },
+        {
           "path": "src/docs/testing/SCAFFOLD_VISUAL_LIVE_GATE.md",
           "score": 124,
           "keyword_hits": 124,
@@ -2753,6 +2982,12 @@
           "distinct_keywords": 5
         },
         {
+          "path": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+          "score": 70,
+          "keyword_hits": 70,
+          "distinct_keywords": 5
+        },
+        {
           "path": "src/docs/reference/Refactor/2026-05-20_WAVE2_CROSSCHECK_AND_CIPHER_PROMPT.md",
           "score": 59,
           "keyword_hits": 59,
@@ -2763,21 +2998,9 @@
           "score": 58,
           "keyword_hits": 58,
           "distinct_keywords": 5
-        },
-        {
-          "path": "src/docs/reference/Refactor/05_DATA_POLLUTION_AND_GOVERNANCE.md",
-          "score": 45,
-          "keyword_hits": 45,
-          "distinct_keywords": 5
-        },
-        {
-          "path": "src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md",
-          "score": 43,
-          "keyword_hits": 18,
-          "distinct_keywords": 2
         }
       ],
-      "source_doc_count": 37,
+      "source_doc_count": 45,
       "code_surfaces": [
         ".github/workflows/ci-cd.yml",
         "src/backend/app/api/__init__.py",
@@ -2875,6 +3098,12 @@
           "distinct_keywords": 5
         },
         {
+          "path": "src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md",
+          "score": 45,
+          "keyword_hits": 45,
+          "distinct_keywords": 5
+        },
+        {
           "path": "src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md",
           "score": 41,
           "keyword_hits": 41,
@@ -2897,15 +3126,9 @@
           "score": 34,
           "keyword_hits": 34,
           "distinct_keywords": 4
-        },
-        {
-          "path": "src/docs/testing/SCAFFOLD_TEST_IMPLEMENTATION_PLAN.md",
-          "score": 33,
-          "keyword_hits": 33,
-          "distinct_keywords": 2
         }
       ],
-      "source_doc_count": 51,
+      "source_doc_count": 56,
       "code_surfaces": [
         "src/ai/rag/__init__.py",
         "src/ai/rag/brief_contract.py",
@@ -3011,7 +3234,7 @@
           "distinct_keywords": 3
         }
       ],
-      "source_doc_count": 46,
+      "source_doc_count": 51,
       "code_surfaces": [
         "src/backend/app/api/auth.py",
         "src/backend/app/auth/__init__.py",
@@ -3095,6 +3318,18 @@
           "distinct_keywords": 6
         },
         {
+          "path": "src/docs/testing/manual-test/2026-05-30-brief-mode-bugs.md",
+          "score": 72,
+          "keyword_hits": 72,
+          "distinct_keywords": 6
+        },
+        {
+          "path": "src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md",
+          "score": 71,
+          "keyword_hits": 46,
+          "distinct_keywords": 5
+        },
+        {
           "path": "src/docs/testing/SCAFFOLD_TEST_CANONICAL_AND_COVERAGE.md",
           "score": 67,
           "keyword_hits": 67,
@@ -3111,25 +3346,14 @@
           "score": 61,
           "keyword_hits": 61,
           "distinct_keywords": 5
-        },
-        {
-          "path": "src/docs/BIM native Series/SCAFFOLD_DESIGN.md",
-          "score": 60,
-          "keyword_hits": 60,
-          "distinct_keywords": 6
-        },
-        {
-          "path": "src/docs/reference/Refactor/02_WAVE2_DATA_CONTRACT.md",
-          "score": 55,
-          "keyword_hits": 55,
-          "distinct_keywords": 3
         }
       ],
-      "source_doc_count": 54,
+      "source_doc_count": 61,
       "code_surfaces": [
         "src/frontend/e2e/frontend-smoke.spec.ts",
         "src/frontend/e2e/global-setup.ts",
         "src/frontend/e2e/live-integration.spec.ts",
+        "src/frontend/e2e/live-visual.spec.ts",
         "src/frontend/e2e/smoke/production-smoke.spec.ts",
         "src/frontend/src/App.tsx",
         "src/frontend/src/components/BriefMode/BriefChat.tsx",
@@ -3142,6 +3366,7 @@
         "src/frontend/src/components/BriefMode/PropertyPanel.tsx",
         "src/frontend/src/components/BriefMode/__tests__/BriefChat.test.tsx",
         "src/frontend/src/components/BriefMode/__tests__/BriefDynamicPreview.test.tsx",
+        "src/frontend/src/components/BriefMode/__tests__/sourceStatus.test.tsx",
         "src/frontend/src/components/BriefMode/briefMappingAdapter.ts",
         "src/frontend/src/components/BriefMode/index.ts",
         "src/frontend/src/components/BriefMode/types.ts",
@@ -3158,15 +3383,18 @@
         "src/frontend/src/components/Canvas2D/RoomShape.tsx",
         "src/frontend/src/components/Canvas2D/ScaleBar.tsx",
         "src/frontend/src/components/Canvas2D/types.ts",
+        "src/frontend/src/components/CreateProjectPanel.tsx",
         "src/frontend/src/components/DocumentCard.tsx",
         "src/frontend/src/components/DocumentPreviewModal.tsx",
         "src/frontend/src/components/DocumentRunSummary.tsx",
         "src/frontend/src/components/DocumentsPage.test.tsx",
         "src/frontend/src/components/DocumentsPage.tsx",
+        "src/frontend/src/components/ProjectCodeRedirect.tsx",
         "src/frontend/src/components/ProjectPickerPage.test.tsx",
         "src/frontend/src/components/ProjectPickerPage.tsx",
         "src/frontend/src/components/PropertyField.stories.tsx",
         "src/frontend/src/components/PropertyField.tsx",
+        "src/frontend/src/components/__tests__/PropertyField.test.tsx",
         "src/frontend/src/components/documentsCatalog.ts",
         "src/frontend/src/components/useDocumentsQuery.ts",
         "src/frontend/src/main.tsx",
@@ -3184,12 +3412,15 @@
         "src/frontend/e2e/frontend-smoke.spec.ts",
         "src/frontend/e2e/global-setup.ts",
         "src/frontend/e2e/live-integration.spec.ts",
+        "src/frontend/e2e/live-visual.spec.ts",
         "src/frontend/e2e/smoke/production-smoke.spec.ts",
         "src/frontend/src/components/BriefMode/__tests__/BriefChat.test.tsx",
         "src/frontend/src/components/BriefMode/__tests__/BriefDynamicPreview.test.tsx",
+        "src/frontend/src/components/BriefMode/__tests__/sourceStatus.test.tsx",
         "src/frontend/src/components/Canvas2D/CanvasPage.test.tsx",
         "src/frontend/src/components/DocumentsPage.test.tsx",
-        "src/frontend/src/components/ProjectPickerPage.test.tsx"
+        "src/frontend/src/components/ProjectPickerPage.test.tsx",
+        "src/frontend/src/components/__tests__/PropertyField.test.tsx"
       ],
       "requirement_keywords": [
         "frontend",
@@ -3224,6 +3455,18 @@
           "score": 110,
           "keyword_hits": 110,
           "distinct_keywords": 3
+        },
+        {
+          "path": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md",
+          "score": 91,
+          "keyword_hits": 91,
+          "distinct_keywords": 3
+        },
+        {
+          "path": "src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md",
+          "score": 91,
+          "keyword_hits": 91,
+          "distinct_keywords": 6
         },
         {
           "path": "src/docs/reference/Refactor/03_LIVE_ACCEPTANCE_AND_ISOLATION.md",
@@ -3266,21 +3509,9 @@
           "score": 38,
           "keyword_hits": 38,
           "distinct_keywords": 2
-        },
-        {
-          "path": "src/docs/testing/SCAFFOLD_HUMAN_ACCEPTANCE_TEST_DESIGN.md",
-          "score": 34,
-          "keyword_hits": 34,
-          "distinct_keywords": 4
-        },
-        {
-          "path": "src/docs/SCAFFOLD_GENERATOR_IMPLEMENTATION_GUIDE.md",
-          "score": 33,
-          "keyword_hits": 33,
-          "distinct_keywords": 3
         }
       ],
-      "source_doc_count": 23,
+      "source_doc_count": 29,
       "code_surfaces": [
         ".github/workflows/ci-cd.yml",
         "scratch/governance/build_review_packet.ps1",

@@ -1247,6 +1247,43 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     return field.replace(/\./g, "_").toLowerCase();
   }
 
+  function normalizeBriefList(values: readonly string[] | undefined): Set<string> {
+    return new Set((values ?? []).map((value) => normalizeBriefFieldName(value)));
+  }
+
+  function expectBriefFieldResolved(
+    body: BriefTurnBody,
+    fieldName: string,
+    mappingPath: string,
+  ): void {
+    const unresolved = normalizeBriefList(body.unresolved);
+    expect(
+      unresolved.has(normalizeBriefFieldName(fieldName)),
+      `${fieldName} must not remain unresolved after the user answered it. unresolved=${JSON.stringify(body.unresolved ?? [])}`,
+    ).toBe(false);
+    const value = lookupMappingValue(body.mapping, mappingPath);
+    expect(
+      valueIsMissing(value),
+      `${mappingPath} must be present in accumulated mapping after convergence`,
+    ).toBe(false);
+  }
+
+  function expectFollowUpsDoNotMention(
+    body: BriefTurnBody,
+    forbidden: readonly RegExp[],
+    label: string,
+  ): void {
+    const followUps = body.follow_up_questions ?? [];
+    for (const question of followUps) {
+      for (const pattern of forbidden) {
+        expect(
+          pattern.test(question),
+          `${label}: answered field was asked again in follow_up_questions. question=${question}`,
+        ).toBe(false);
+      }
+    }
+  }
+
   async function sendBriefAndAssert(
     page: Page,
     projectId: string,
@@ -1642,7 +1679,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const projectId = await uiCreateProject(page, ts);
 
     // Turn 1 — land area given (plot dims assumed), no orientation/plot dims yet.
-    const t1 = await sendBriefAndAssert(
+    await sendBriefAndAssert(
       page,
       projectId,
       "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. อยู่ 4 คน จอดรถ 1 คัน งบ 2.5 ล้าน",
@@ -1664,29 +1701,27 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     // Turn 3 — confirm the correction.
     const t3 = await sendBriefAndAssert(page, projectId, "ใช่", testInfo, "mt-turn3");
 
-    const t3Unresolved = (t3.unresolved ?? []).map((f) => f.toLowerCase());
+    const t3Unresolved = normalizeBriefList(t3.unresolved);
 
     // (a) Bug #1A — the explicit plot width the user provided is merged, not lost.
-    expect(
-      Number(lookupMappingValue(t3.mapping, "site.plot_width_m")),
-      "plot_width_m provided in Turn 2 must survive the correction confirm",
-    ).toBe(12);
+    expectNumericMapping(t3.mapping, "site.plot_width_m", 12);
+    expectNumericMapping(t3.mapping, "site.plot_depth_m", 16);
     // (b) Bug #1B — answered fields are not re-asked.
-    expect(t3Unresolved).not.toContain("plot_width");
-    expect(t3Unresolved).not.toContain("plot_depth");
+    expect(t3Unresolved.has("plot_width")).toBe(false);
+    expect(t3Unresolved.has("plot_depth")).toBe(false);
     // (c) Bug #2/#3 — north_direction resolved, engineer confirmation dismissed.
-    expect(t3Unresolved).not.toContain("north_direction");
-    expect(t3Unresolved).not.toContain("engineer_default_confirmation");
+    expectBriefFieldResolved(t3, "north_direction", "site.north_direction");
+    expectBriefFieldResolved(t3, "engineer_default_confirmation", "engineering.engineer_ack");
+    expect(lookupMappingValue(t3.mapping, "engineering.engineer_ack")).toBe(true);
     // (d) follow-up questions do not repeat the already-answered plot questions.
-    for (const q of t3.follow_up_questions ?? []) {
-      expect(q).not.toContain("หน้ากว้าง");
-      expect(q).not.toContain("ที่ดินลึก");
-    }
-    // (e) Real artifact — the brief converged to a generated spec (not a loop).
-    expect(
-      Boolean(t1.spec_generated) || Boolean(t3.spec_generated),
-      "brief must converge to a generated spec across the turns",
-    ).toBe(true);
+    expectFollowUpsDoNotMention(
+      t3,
+      [/หน้ากว้าง/i, /ที่ดินลึก/i, /plot\s*width/i, /plot\s*depth/i],
+      "multi-turn-correction",
+    );
+    // (e) Real artifact — the final turn must converge to a generated spec.
+    expect(t3.spec_generated, "Turn 3 must generate a spec after all fields converge").toBe(true);
+    expect(t3.spec_id, "Turn 3 generated spec must return spec_id").toBeTruthy();
 
     await attachScreenshot(page, testInfo, "mt-converged.png");
     expectNoCriticalConsoleErrors(consoleErrors, page401Account, "multi-turn-correction");
@@ -1724,6 +1759,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     // Discriminator: the extracted parameter is visible BEFORE refresh.
     const bodyBefore = await page.locator("body").innerText();
     expect(bodyBefore, "params must render before refresh").toMatch(/3\s*ห้องนอน/);
+    const snapshotBefore = await page.evaluate((id) => {
+      const raw = window.localStorage.getItem(`scaffold.brief.v1.${id}`);
+      return raw ? JSON.parse(raw) : null;
+    }, projectId) as { conversationId?: string; messages?: unknown[]; properties?: unknown[] } | null;
+    expect(snapshotBefore?.conversationId, "refresh persistence must store conversation id").toBeTruthy();
+    expect(
+      snapshotBefore?.messages?.length ?? 0,
+      "refresh persistence must store the user/assistant conversation, not welcome-only state",
+    ).toBeGreaterThan(1);
+    expect(
+      snapshotBefore?.properties?.length ?? 0,
+      "refresh persistence must store extracted parameters before reload",
+    ).toBeGreaterThan(0);
 
     // ── Refresh (F5) ──
     await page.reload({ waitUntil: "domcontentloaded" });
@@ -1737,6 +1785,17 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       bodyAfter,
       "extracted parameters must survive a page refresh (Bug #0)",
     ).toMatch(/3\s*ห้องนอน/);
+    const snapshotAfter = await page.evaluate((id) => {
+      const raw = window.localStorage.getItem(`scaffold.brief.v1.${id}`);
+      return raw ? JSON.parse(raw) : null;
+    }, projectId) as { conversationId?: string; messages?: unknown[]; properties?: unknown[] } | null;
+    expect(snapshotAfter?.conversationId, "refresh must preserve the same saved conversation id").toBe(
+      snapshotBefore?.conversationId,
+    );
+    expect(
+      snapshotAfter?.properties?.length ?? 0,
+      "refresh must preserve extracted parameter snapshot",
+    ).toBeGreaterThan(0);
 
     await attachScreenshot(page, testInfo, "refresh-after.png");
     expectNoCriticalConsoleErrors(consoleErrors, page401Account, "session-refresh");
