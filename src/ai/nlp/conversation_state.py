@@ -215,8 +215,26 @@ class ConversationState:
         response_lower = user_response.strip().lower()
         positive = {"ใช่", "yes", "ok", "okay", "ยืนยัน", "confirm", "y", "yeah"}
         negative = {"ไม่", "no", "cancel", "n", "nah", "ไม่ใช่", "nope"}
+        tokens = response_lower.split()
+        first_token = tokens[0] if tokens else ""
 
-        if response_lower in positive:
+        # Recognise the UI button phrasings too (Bug A6): the frontend sends
+        # "Confirm <field> = <value>", "Keep <field> = <value>", and
+        # "Confirm all extracted BIM parameters" verbatim. Exact-token matching
+        # alone treats these as ambiguous → the correction never applies and the
+        # conversation loops. A "keep" reply means keep the OLD value (reject).
+        is_positive = (
+            response_lower in positive
+            or first_token in positive
+            or response_lower.startswith("confirm")
+        )
+        is_negative = (
+            response_lower in negative
+            or first_token in negative
+            or response_lower.startswith("keep")
+        )
+
+        if is_positive and not is_negative:
             # Apply the correction
             field_path = self.pending_correction["field"]
             section_name, key = field_path.split(".", 1)
@@ -226,7 +244,7 @@ class ConversationState:
             self._recalculate_after_correction()
             return f"แก้ไข {field_path} เรียบร้อยแล้วค่ะ"
 
-        if response_lower in negative:
+        if is_negative and not is_positive:
             self.pending_correction = None
             return "ยกเลิกการแก้ไขแล้วค่ะ"
 
@@ -242,6 +260,81 @@ class ConversationState:
 
         self.unresolved = _unresolved_fields(self.merged_mapping)
         self.is_ready = self._check_ready()
+
+
+# ===================================================================
+# Turn orchestration (pure — extracted from the brief endpoint so it is
+# unit-testable without a database)
+# ===================================================================
+
+
+@dataclass
+class TurnOutcome:
+    """Result of applying one conversation turn via :func:`advance_turn`.
+
+    Attributes:
+        response_override: Correction prompt / confirmation text to show INSTEAD
+            of the default response, or ``None`` to use the default.
+        correction_applied: ``True`` when a pending correction was *resolved*
+            this turn (confirmed or rejected — i.e. no longer pending).
+        correction_proposed: ``True`` when a NEW correction was proposed this
+            turn and is awaiting confirmation.
+    """
+
+    response_override: str | None
+    correction_applied: bool
+    correction_proposed: bool
+
+
+def advance_turn(
+    state: ConversationState,
+    result: BriefMappingResult,
+    user_text: str,
+) -> TurnOutcome:
+    """Apply one conversation turn to ``state``. Pure; performs no I/O.
+
+    Order of operations:
+      1. If a correction is pending, resolve it. When it is resolved (confirmed
+         or rejected — not left ambiguous) we STILL merge the turn's new fields
+         (**Bug #1A fix**: answers carried on the confirm turn must not be lost).
+      2. Otherwise merge normally and check whether this turn changed a
+         previously-set field (propose a new correction).
+
+    Returns a :class:`TurnOutcome` whose ``response_override`` the caller uses to
+    override the default response text.
+    """
+    # Step 1 — resolve a pending correction first.
+    if state.pending_correction is not None:
+        try:
+            correction_response = state.apply_correction(user_text)
+        except ValueError:
+            correction_response = None
+        if correction_response is not None:
+            resolved = state.pending_correction is None  # confirmed/rejected (not ambiguous)
+            if resolved:
+                # Bug #1A: still merge any NEW fields this turn carried.
+                state.merge_turn(result)
+            return TurnOutcome(
+                response_override=correction_response,
+                correction_applied=resolved,
+                correction_proposed=False,
+            )
+
+    # Step 2 — normal merge.
+    state.merge_turn(result)
+
+    # Step 3 — detect a new correction (a previously-set field changed).
+    correction_prompt = state.propose_correction(result.mapping, user_text)
+    if correction_prompt is not None:
+        return TurnOutcome(
+            response_override=correction_prompt,
+            correction_applied=False,
+            correction_proposed=True,
+        )
+
+    return TurnOutcome(
+        response_override=None, correction_applied=False, correction_proposed=False
+    )
 
 
 # ===================================================================

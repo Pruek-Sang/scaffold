@@ -466,3 +466,66 @@ def test_post_test_uses_document_semantic_expectations() -> None:
         "test_live_file_open_artifacts.py does not import/use validate_document_semantics. "
         "Post-test must run discipline-specific semantic checks using the central map."
     )
+
+
+# ---------------------------------------------------------------------------
+# Guard 12: Phase 25 Brief Mode live E2E must prove convergence, not shape only
+# ---------------------------------------------------------------------------
+
+
+def test_phase25_brief_live_e2e_convergence_is_strict() -> None:
+    """Phase 25 manual-flow E2E must close the exact false-green gap.
+
+    The old risk was accepting `Turn 1 OR Turn 3 generated a spec`, which lets a
+    loop remain green. The live E2E must assert the final confirmation turn:
+    preserves plot dimensions, clears north/engineer unresolved fields, stops
+    repeated follow-ups, and generates a spec on Turn 3.
+    """
+    source = _read_file(LIVE_E2E_FILE)
+    assert "Phase 25: multi-turn correction merges answers and stops re-asking" in source
+
+    forbidden_fragments = [
+        "Boolean(t1.spec_generated) || Boolean(t3.spec_generated)",
+        "t3Unresolved = (t3.unresolved ?? []).map((f) => f.toLowerCase())",
+    ]
+    for fragment in forbidden_fragments:
+        assert fragment not in source, (
+            "Phase 25 live E2E still contains a false-green-prone fragment: "
+            f"{fragment}"
+        )
+
+    required_fragments = [
+        'expectNumericMapping(t3.mapping, "site.plot_width_m", 12)',
+        'expectNumericMapping(t3.mapping, "site.plot_depth_m", 16)',
+        'expectBriefFieldResolved(t3, "north_direction", "site.north_direction")',
+        'expectBriefFieldResolved(t3, "engineer_default_confirmation", "engineering.engineer_ack")',
+        'expect(lookupMappingValue(t3.mapping, "engineering.engineer_ack")).toBe(true)',
+        "expectFollowUpsDoNotMention(",
+        'expect(t3.spec_generated, "Turn 3 must generate a spec after all fields converge").toBe(true)',
+        'expect(t3.spec_id, "Turn 3 generated spec must return spec_id").toBeTruthy()',
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            "Phase 25 live E2E is missing a required convergence assertion: "
+            f"{fragment}"
+        )
+
+
+def test_phase25_refresh_live_e2e_proves_persisted_snapshot() -> None:
+    """Refresh test must prove persistence, not just re-render any text."""
+    source = _read_file(LIVE_E2E_FILE)
+    assert "Phase 25: brief conversation survives a page refresh (Bug #0)" in source
+
+    required_fragments = [
+        "scaffold.brief.v1.${id}",
+        "snapshotBefore?.conversationId",
+        "snapshotBefore?.messages?.length",
+        "snapshotBefore?.properties?.length",
+        "snapshotAfter?.conversationId",
+        "snapshotAfter?.properties?.length",
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            "Phase 25 refresh E2E is missing persisted-snapshot proof: "
+            f"{fragment}"
+        )

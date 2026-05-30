@@ -50,6 +50,7 @@ import {
   useState,
 } from "react";
 import { CreateProjectPanel } from "./components/CreateProjectPanel";
+import ProjectCodeRedirect from "./components/ProjectCodeRedirect";
 import {
   Link,
   Navigate,
@@ -499,6 +500,8 @@ export default function App() {
         <Route path="/" element={<WorkspaceShell />} />
         <Route path="/catalog" element={<WorkspaceShell />} />
         <Route path="/projects/:projectId" element={<WorkspaceShell />} />
+        {/* UX #5: friendly entry URL — /p/:code redirects to the canonical route */}
+        <Route path="/p/:projectCode" element={<ProjectCodeRedirect />} />
         <Route path="/projects/:projectId/brief" element={<WorkspaceShell />} />
         <Route
           path="/projects/:projectId/canvas"

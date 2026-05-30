@@ -515,10 +515,10 @@ def _recalculate_unresolved(
         "parking_count": mapping["program"].get("parking_count") is not None,
         "number_of_users": mapping["program"].get("occupant_count") is not None,
         "budget_range": mapping["program"].get("budget_million_thb") is not None,
-        # north_direction is independent of front_orientation —
-        # knowing the road face does NOT establish true north.
-        # It stays unresolved until the user explicitly provides it.
-        "north_direction": False,
+        # north_direction is independent of front_orientation — knowing the road
+        # face does NOT establish true north. It is resolved only once an explicit
+        # value has been derived/provided (Bug #2); otherwise it stays unresolved.
+        "north_direction": mapping["site"].get("north_direction") is not None,
     }
 
     for field, is_resolved in check_map.items():

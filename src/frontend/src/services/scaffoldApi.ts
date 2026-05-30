@@ -322,6 +322,20 @@ export async function fetchProject(
   return apiRequest<ProjectRead>(`/projects/${projectId}`, { signal });
 }
 
+// UX #5 (Option A): resolve a project by its human-readable `code` so a
+// friendly URL (/p/:code) can redirect to the canonical UUID route. Returns
+// null when no project matches.
+export async function fetchProjectByCode(
+  code: string,
+  signal?: AbortSignal,
+): Promise<ProjectRead | null> {
+  const page = await apiRequest<ApiPage<ProjectRead>>(
+    `/projects?code=${encodeURIComponent(code)}&limit=1`,
+    { signal },
+  );
+  return page.items[0] ?? null;
+}
+
 export async function fetchCatalogEntries(
   signal?: AbortSignal,
 ): Promise<ApiPage<CatalogEntryRead>> {

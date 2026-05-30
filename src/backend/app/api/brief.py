@@ -31,13 +31,14 @@ from app.services.ai_governance import AIGovernanceService
 from app.services.rag import RagClient, RagClientError, RagService
 from src.ai.nlp.conversation_state import (
     ConversationState,
+    advance_turn,
     create_initial_state,
     state_from_mapping_run,
     state_to_mapping_json,
 )
 from src.ai.nlp.pipeline import NlpPipeline
 from src.ai.nlp.spec_compiler import SpecCompiler
-from src.ai.rag.brief_contract import _compute_source_status
+from src.ai.rag.brief_contract import _compute_source_status, _follow_up_questions
 
 router = APIRouter(prefix="/brief", tags=["Brief"])
 
@@ -216,30 +217,13 @@ async def create_brief_turn(
         input_type=payload.input.type,
     )
 
-    # ── Step 3: Check for correction flow ──────────────────────────────
-    # If user confirms or rejects a pending correction, handle that first
-    correction_response: str | None = None
-    if state.pending_correction is not None:
-        try:
-            correction_response = state.apply_correction(payload.input.content)
-        except ValueError:
-            # apply_correction raised ValueError: no pending correction to
-            # apply — continue with normal flow (correction_response stays
-            # None so the merge logic below runs).
-            correction_response = None
-
-    # ── Step 4: Merge turn into conversation state ─────────────────────
-    if correction_response is None:
-        # Normal merge
-        state.merge_turn(result)
-
-        # If there's a previous value being changed, propose correction
-        correction_prompt = state.propose_correction(
-            result.mapping, payload.input.content
-        )
-        if correction_prompt is not None:
-            # Override the normal response text with the correction prompt
-            correction_response = correction_prompt
+    # ── Step 3+4: Correction flow + merge (Bug #1A) ────────────────────
+    # advance_turn() resolves any pending correction first, then merges this
+    # turn's new fields — INCLUDING when a correction was just confirmed, so
+    # answers carried on the confirm turn are never dropped. It also proposes a
+    # new correction when this turn changes a previously-set field.
+    outcome = advance_turn(state, result, payload.input.content)
+    correction_response = outcome.response_override
 
     state.conversation_id = conversation.id
 
@@ -361,7 +345,9 @@ async def create_brief_turn(
         mapping=state.merged_mapping,
         unresolved=state.unresolved,
         confidence=state.confidence,
-        follow_up_questions=result.follow_up_questions,
+        # Bug #1B: derive follow-ups from the ACCUMULATED state, not this turn's
+        # sparse result, so already-answered questions are never re-asked.
+        follow_up_questions=_follow_up_questions(state.unresolved),
         citations=[_citation_from_hit(hit) for hit in rag_result.hits],
         spec_generated=spec_generated,
         spec_id=spec_id,

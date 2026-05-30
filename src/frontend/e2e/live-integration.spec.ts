@@ -1247,6 +1247,43 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     return field.replace(/\./g, "_").toLowerCase();
   }
 
+  function normalizeBriefList(values: readonly string[] | undefined): Set<string> {
+    return new Set((values ?? []).map((value) => normalizeBriefFieldName(value)));
+  }
+
+  function expectBriefFieldResolved(
+    body: BriefTurnBody,
+    fieldName: string,
+    mappingPath: string,
+  ): void {
+    const unresolved = normalizeBriefList(body.unresolved);
+    expect(
+      unresolved.has(normalizeBriefFieldName(fieldName)),
+      `${fieldName} must not remain unresolved after the user answered it. unresolved=${JSON.stringify(body.unresolved ?? [])}`,
+    ).toBe(false);
+    const value = lookupMappingValue(body.mapping, mappingPath);
+    expect(
+      valueIsMissing(value),
+      `${mappingPath} must be present in accumulated mapping after convergence`,
+    ).toBe(false);
+  }
+
+  function expectFollowUpsDoNotMention(
+    body: BriefTurnBody,
+    forbidden: readonly RegExp[],
+    label: string,
+  ): void {
+    const followUps = body.follow_up_questions ?? [];
+    for (const question of followUps) {
+      for (const pattern of forbidden) {
+        expect(
+          pattern.test(question),
+          `${label}: answered field was asked again in follow_up_questions. question=${question}`,
+        ).toBe(false);
+      }
+    }
+  }
+
   async function sendBriefAndAssert(
     page: Page,
     projectId: string,
@@ -1616,6 +1653,152 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     // (either visible or announced by screen reader via aria-describedby/aria-label)
     await attachScreenshot(page, testInfo, "b7-focus-ring.png");
     expectNoCriticalConsoleErrors(consoleErrors, page401Account, "b7-focus");
+  });
+
+  // ── Phase 25 bug fixes — multi-turn correction (Bug #1A/#1B/#2/#3/A6) ──
+  // Acceptance proof for the "asks the same questions forever / answers lost"
+  // loop reported on 2026-05-30. Sends a real Turn 1 → Turn 2 (triggers a
+  // correction) → Turn 3 ("ใช่") and asserts the conversation CONVERGES:
+  // answers persist, answered questions are not re-asked, a spec is generated.
+  // No mocks, no page.route — drives the deployed brief endpoint via the UI.
+  test("Phase 25: multi-turn correction merges answers and stops re-asking", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(300_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+
+    const ts = `MT-${Date.now()}`;
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+
+    const projectId = await uiCreateProject(page, ts);
+
+    // Turn 1 — land area given (plot dims assumed), no orientation/plot dims yet.
+    await sendBriefAndAssert(
+      page,
+      projectId,
+      "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. อยู่ 4 คน จอดรถ 1 คัน งบ 2.5 ล้าน",
+      testInfo,
+      "mt-turn1",
+      { expectedResolved: { "program.floor_count": 2 }, requireFollowUpEvidence: true },
+    );
+
+    // Turn 2 — explicit plot dims (changes lot_dimension_status → triggers a
+    // correction) + orientation + north alignment + engineer deferral.
+    await sendBriefAndAssert(
+      page,
+      projectId,
+      "หน้ากว้าง 12 ม. ลึก 16 ม. ทิศเหนือตรงกับหน้าบ้าน ให้ engineer ยืนยันทีหลัง",
+      testInfo,
+      "mt-turn2",
+    );
+
+    // Turn 3 — confirm the correction.
+    const t3 = await sendBriefAndAssert(page, projectId, "ใช่", testInfo, "mt-turn3");
+
+    const t3Unresolved = normalizeBriefList(t3.unresolved);
+
+    // (a) Bug #1A — the explicit plot width the user provided is merged, not lost.
+    expectNumericMapping(t3.mapping, "site.plot_width_m", 12);
+    expectNumericMapping(t3.mapping, "site.plot_depth_m", 16);
+    // (b) Bug #1B — answered fields are not re-asked.
+    expect(t3Unresolved.has("plot_width")).toBe(false);
+    expect(t3Unresolved.has("plot_depth")).toBe(false);
+    // (c) Bug #2/#3 — north_direction resolved, engineer confirmation dismissed.
+    expectBriefFieldResolved(t3, "north_direction", "site.north_direction");
+    expectBriefFieldResolved(t3, "engineer_default_confirmation", "engineering.engineer_ack");
+    expect(lookupMappingValue(t3.mapping, "engineering.engineer_ack")).toBe(true);
+    // (d) follow-up questions do not repeat the already-answered plot questions.
+    expectFollowUpsDoNotMention(
+      t3,
+      [/หน้ากว้าง/i, /ที่ดินลึก/i, /plot\s*width/i, /plot\s*depth/i],
+      "multi-turn-correction",
+    );
+    // (e) Real artifact — the final turn must converge to a generated spec.
+    expect(t3.spec_generated, "Turn 3 must generate a spec after all fields converge").toBe(true);
+    expect(t3.spec_id, "Turn 3 generated spec must return spec_id").toBeTruthy();
+
+    await attachScreenshot(page, testInfo, "mt-converged.png");
+    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "multi-turn-correction");
+  });
+
+  // ── Phase 25 Bug #0 — conversation survives a page refresh ──
+  // Sends a brief, then reloads (F5). The extracted parameters must still be
+  // present afterward (NOT reset to the welcome-only screen). The discriminator
+  // is the extracted parameter panel content, which is absent on a fresh load.
+  test("Phase 25: brief conversation survives a page refresh (Bug #0)", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+
+    const ts = `REFRESH-${Date.now()}`;
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+
+    const projectId = await uiCreateProject(page, ts);
+
+    await sendBriefAndAssert(
+      page,
+      projectId,
+      "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ อยู่ 4 คน จอดรถ 1 คัน งบ 2.5 ล้าน",
+      testInfo,
+      "refresh-before",
+    );
+
+    // Discriminator: the extracted parameter is visible BEFORE refresh.
+    const bodyBefore = await page.locator("body").innerText();
+    expect(bodyBefore, "params must render before refresh").toMatch(/3\s*ห้องนอน/);
+    const snapshotBefore = await page.evaluate((id) => {
+      const raw = window.localStorage.getItem(`scaffold.brief.v1.${id}`);
+      return raw ? JSON.parse(raw) : null;
+    }, projectId) as { conversationId?: string; messages?: unknown[]; properties?: unknown[] } | null;
+    expect(snapshotBefore?.conversationId, "refresh persistence must store conversation id").toBeTruthy();
+    expect(
+      snapshotBefore?.messages?.length ?? 0,
+      "refresh persistence must store the user/assistant conversation, not welcome-only state",
+    ).toBeGreaterThan(1);
+    expect(
+      snapshotBefore?.properties?.length ?? 0,
+      "refresh persistence must store extracted parameters before reload",
+    ).toBeGreaterThan(0);
+
+    // ── Refresh (F5) ──
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("brief-chat-shell")).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(2_000); // allow hydration from localStorage
+
+    // Bug #0: the extracted parameters must survive the refresh. On the broken
+    // build this resets to the welcome screen and the parameter is gone.
+    const bodyAfter = await page.locator("body").innerText();
+    expect(
+      bodyAfter,
+      "extracted parameters must survive a page refresh (Bug #0)",
+    ).toMatch(/3\s*ห้องนอน/);
+    const snapshotAfter = await page.evaluate((id) => {
+      const raw = window.localStorage.getItem(`scaffold.brief.v1.${id}`);
+      return raw ? JSON.parse(raw) : null;
+    }, projectId) as { conversationId?: string; messages?: unknown[]; properties?: unknown[] } | null;
+    expect(snapshotAfter?.conversationId, "refresh must preserve the same saved conversation id").toBe(
+      snapshotBefore?.conversationId,
+    );
+    expect(
+      snapshotAfter?.properties?.length ?? 0,
+      "refresh must preserve extracted parameter snapshot",
+    ).toBeGreaterThan(0);
+
+    await attachScreenshot(page, testInfo, "refresh-after.png");
+    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "session-refresh");
   });
 
   // 7d. User A/B Isolation Test

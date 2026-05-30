@@ -3,9 +3,9 @@
 > Generated evidence map. This file routes canonical specs to likely code/test surfaces.
 > It is not a semantic proof that implementation is correct.
 
-- Generated at: `2026-05-25T18:49:32.973361+00:00`
-- Source docs: `77`
-- Excluded: `src/docs/50_LLM_WIKI/`, `src/docs/antigravity/`, `.planning/`, phase/RCA/report handoffs, generated outputs, acceptance-run evidence
+- Generated at: `2026-05-30T23:26:30.448660+00:00`
+- Source docs: `85`
+- Excluded: `src/docs/50_LLM_WIKI/`, `src/docs/antigravity/`, `.planning/`, phase/RCA/report handoffs outside testing manual/post-test contracts, generated outputs, acceptance-run evidence
 
 ## Verdict Meaning
 
@@ -20,16 +20,16 @@
 
 | Topic | Verdict | Source Docs | Code Surfaces | Test Surfaces |
 |---|---:|---:|---:|---:|
-| Brief / NLP / Materialization | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 54 | 9 | 3 |
-| Document Catalog / Generator Pipeline | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 68 | 23 | 5 |
-| DXF Composition / One-House CAD | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 61 | 5 | 5 |
-| BIM Geometry Runtime / Source Data | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 36 | 4 | 4 |
-| File-Open Proof / PDF XLSX DXF ZIP | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 56 | 22 | 13 |
-| Live / Post-Deploy Acceptance | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 37 | 26 | 9 |
-| RAG / Encoding / Citations | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 51 | 10 | 3 |
-| Security / Isolation / Governance | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 46 | 14 | 7 |
-| Frontend / Canvas / Visual QA | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 54 | 51 | 10 |
-| Review Packet / Evidence Verdict | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 23 | 10 | 3 |
+| Brief / NLP / Materialization | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 60 | 9 | 3 |
+| Document Catalog / Generator Pipeline | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 76 | 30 | 11 |
+| DXF Composition / One-House CAD | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 66 | 5 | 5 |
+| BIM Geometry Runtime / Source Data | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 40 | 4 | 6 |
+| File-Open Proof / PDF XLSX DXF ZIP | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 60 | 29 | 13 |
+| Live / Post-Deploy Acceptance | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 45 | 26 | 9 |
+| RAG / Encoding / Citations | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 56 | 10 | 3 |
+| Security / Isolation / Governance | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 51 | 14 | 7 |
+| Frontend / Canvas / Visual QA | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 61 | 56 | 13 |
+| Review Packet / Evidence Verdict | `SURFACE_MAPPED_NEEDS_SEMANTIC_REVIEW` | 29 | 10 | 3 |
 
 ## Topic Details
 
@@ -87,19 +87,25 @@ Code surfaces:
 - `src/backend/app/services/generators/autolisp_generator.py`
 - `src/backend/app/services/generators/base.py`
 - `src/backend/app/services/generators/boq_generator.py`
+- `src/backend/app/services/generators/cad_quality.py`
+- `src/backend/app/services/generators/cross_artifact_verifier.py`
+- `src/backend/app/services/generators/dim_label_map_emit.py`
 - `src/backend/app/services/generators/drawing_conventions.py`
 - `src/backend/app/services/generators/dxf_generator.py`
+- `src/backend/app/services/generators/elevation_generator.py`
 - `src/backend/app/services/generators/floor_plan_pdf_generator.py`
 - `src/backend/app/services/generators/foundation_plan_generator.py`
 - `src/backend/app/services/generators/geometry_loader.py`
-- `src/backend/app/services/generators/owner_summary_generator.py`
-- `src/backend/app/services/generators/pdf_fonts.py`
-- `src/backend/app/services/generators/pipe_layout_generator.py`
-- `src/backend/app/services/generators/pump_calc_generator.py`
 
 Test surfaces:
 - `scratch/test_live_file_open_artifacts.py`
+- `src/backend/tests/generators/test_batch_a_cad_foundation.py`
+- `src/backend/tests/generators/test_batch_b_source_dims.py`
+- `src/backend/tests/generators/test_batch_c_cross_artifact.py`
+- `src/backend/tests/generators/test_batch_d_boq_formulas.py`
 - `src/backend/tests/generators/test_drawing_convention.py`
+- `src/backend/tests/generators/test_wave_c_boq_cross_artifact.py`
+- `src/backend/tests/generators/test_wave_d_dim_traceability.py`
 - `src/backend/tests/semantic/test_generator_content_depth.py`
 - `src/backend/tests/semantic/test_zip_manifest.py`
 - `src/backend/tests/semantic/test_zip_packages.py`
@@ -110,14 +116,14 @@ Test surfaces:
 - Requirement keywords: `dxf, cad, one house, one-house, floor, manifest.json, composition, AC1024, $INSUNITS`
 
 Top source docs:
-- `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md` (score `464`)
+- `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md` (score `467`)
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md` (score `450`)
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT.md` (score `335`)
 - `src/docs/reference/Refactor/02_DOCUMENT_SEMANTIC_TESTS.md` (score `310`)
+- `src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md` (score `292`)
 - `src/docs/reference/Refactor/02_WAVE2_DATA_CONTRACT.md` (score `237`)
+- `src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md` (score `184`)
 - `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC.md` (score `157`)
-- `src/docs/reference/SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md` (score `131`)
-- `src/docs/BIM native Series/SCAFFOLD_DOCUMENT_CATALOG.md` (score `111`)
 
 Code surfaces:
 - `src/backend/app/services/exports.py`
@@ -143,10 +149,10 @@ Top source docs:
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md` (score `61`)
 - `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md` (score `42`)
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT.md` (score `42`)
+- `src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md` (score `40`)
 - `src/docs/reference/SCAFFOLD_DOCUMENT_CATALOG_ADDENDUM_v2.md` (score `33`)
 - `src/docs/reference/SCAFFOLD_BIM_CONVENTION_ADDENDUM_v1.1.md` (score `27`)
-- `src/docs/reference/SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md` (score `24`)
-- `src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md` (score `23`)
+- `src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md` (score `26`)
 
 Code surfaces:
 - `src/backend/app/models/bim_core.py`
@@ -157,6 +163,8 @@ Code surfaces:
 Test surfaces:
 - `src/backend/tests/geometry/__init__.py`
 - `src/backend/tests/geometry/conftest.py`
+- `src/backend/tests/geometry/test_construction_grade_guards.py`
+- `src/backend/tests/geometry/test_db_to_dataclass_mapping.py`
 - `src/backend/tests/geometry/test_geometry_models_metadata.py`
 - `src/backend/tests/semantic/test_geometry_document_content.py`
 
@@ -167,13 +175,13 @@ Test surfaces:
 
 Top source docs:
 - `src/docs/reference/Refactor/02_DOCUMENT_SEMANTIC_TESTS.md` (score `662`)
+- `src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md` (score `243`)
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md` (score `232`)
-- `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md` (score `212`)
+- `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md` (score `213`)
 - `src/docs/reference/Refactor/File 55 Wave 4 — Semantic Tests.txt` (score `208`)
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT.md` (score `186`)
 - `src/docs/BIM native Series/SCAFFOLD_DOCUMENT_CATALOG.md` (score `182`)
 - `src/docs/BIM native Series/AI_DOCUMENT_TEST_HANDOFF/2026-05-20_PIPELINE_CODE_VS_BIM_NATIVE_HANDOFF.md` (score `153`)
-- `src/docs/BIM native Series/SCAFFOLD_DOCUMENT_GENERATOR_SPEC.md` (score `124`)
 
 Code surfaces:
 - `src/backend/app/services/generators/__init__.py`
@@ -181,17 +189,17 @@ Code surfaces:
 - `src/backend/app/services/generators/autolisp_generator.py`
 - `src/backend/app/services/generators/base.py`
 - `src/backend/app/services/generators/boq_generator.py`
+- `src/backend/app/services/generators/cad_quality.py`
+- `src/backend/app/services/generators/cross_artifact_verifier.py`
+- `src/backend/app/services/generators/dim_label_map_emit.py`
 - `src/backend/app/services/generators/drawing_conventions.py`
 - `src/backend/app/services/generators/dxf_generator.py`
+- `src/backend/app/services/generators/elevation_generator.py`
 - `src/backend/app/services/generators/floor_plan_pdf_generator.py`
 - `src/backend/app/services/generators/foundation_plan_generator.py`
 - `src/backend/app/services/generators/geometry_loader.py`
-- `src/backend/app/services/generators/owner_summary_generator.py`
-- `src/backend/app/services/generators/pdf_fonts.py`
-- `src/backend/app/services/generators/pipe_layout_generator.py`
-- `src/backend/app/services/generators/pump_calc_generator.py`
-- `src/backend/app/services/generators/roof_plan_generator.py`
-- `src/backend/app/services/generators/schedule_generator.py`
+- `src/backend/app/services/generators/geometry_materializer.py`
+- `src/backend/app/services/generators/lighting_rcp_generator.py`
 
 Test surfaces:
 - `scratch/test_live_file_open_artifacts.py`
@@ -216,12 +224,12 @@ Test surfaces:
 Top source docs:
 - `src/docs/reference/Refactor/03_LIVE_ACCEPTANCE_AND_ISOLATION.md` (score `275`)
 - `src/docs/testing/SCAFFOLD_TEST_IMPLEMENTATION_PLAN.md` (score `164`)
+- `src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md` (score `137`)
 - `src/docs/testing/SCAFFOLD_VISUAL_LIVE_GATE.md` (score `124`)
 - `src/docs/testing/SCAFFOLD_HUMAN_ACCEPTANCE_TEST_DESIGN.md` (score `120`)
 - `src/docs/reference/Refactor/06_REVIEW_PACKET_TEMPLATE.md` (score `102`)
 - `src/docs/reference/Refactor/00_MASTER_TEST_PLAN.md` (score `95`)
 - `src/docs/BIM native Series/AI_DOCUMENT_TEST_HANDOFF/2026-05-20_PIPELINE_CODE_VS_BIM_NATIVE_HANDOFF.md` (score `86`)
-- `src/docs/testing/SCAFFOLD_TEST_STRATEGY_AND_LIVE_TESTING.md` (score `82`)
 
 Code surfaces:
 - `.github/workflows/ci-cd.yml`
@@ -265,7 +273,7 @@ Top source docs:
 - `src/docs/BIM native Series/SCAFFOLD_STORAGE_STRATEGY_SPEC.md` (score `50`)
 - `src/docs/reference/Refactor/06_REVIEW_PACKET_TEMPLATE.md` (score `50`)
 - `src/docs/reference/Refactor/05_DATA_POLLUTION_AND_GOVERNANCE.md` (score `48`)
-- `src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md` (score `41`)
+- `src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md` (score `45`)
 
 Code surfaces:
 - `src/ai/rag/__init__.py`
@@ -337,12 +345,13 @@ Top source docs:
 - `src/docs/testing/SCAFFOLD_VISUAL_LIVE_GATE.md` (score `125`)
 - `src/docs/reference/Refactor/00_REFACTOR_MASTER_PLAN.md` (score `99`)
 - `src/docs/reference/Refactor/03_WAVE3_FRONTEND_REFACTOR.md` (score `73`)
-- `src/docs/testing/SCAFFOLD_TEST_CANONICAL_AND_COVERAGE.md` (score `67`)
+- `src/docs/testing/manual-test/2026-05-30-brief-mode-bugs.md` (score `72`)
 
 Code surfaces:
 - `src/frontend/e2e/frontend-smoke.spec.ts`
 - `src/frontend/e2e/global-setup.ts`
 - `src/frontend/e2e/live-integration.spec.ts`
+- `src/frontend/e2e/live-visual.spec.ts`
 - `src/frontend/e2e/smoke/production-smoke.spec.ts`
 - `src/frontend/src/App.tsx`
 - `src/frontend/src/components/BriefMode/BriefChat.tsx`
@@ -355,19 +364,21 @@ Code surfaces:
 - `src/frontend/src/components/BriefMode/PropertyPanel.tsx`
 - `src/frontend/src/components/BriefMode/__tests__/BriefChat.test.tsx`
 - `src/frontend/src/components/BriefMode/__tests__/BriefDynamicPreview.test.tsx`
-- `src/frontend/src/components/BriefMode/briefMappingAdapter.ts`
 
 Test surfaces:
 - `src/backend/tests/live/test_live_pipeline.py`
 - `src/frontend/e2e/frontend-smoke.spec.ts`
 - `src/frontend/e2e/global-setup.ts`
 - `src/frontend/e2e/live-integration.spec.ts`
+- `src/frontend/e2e/live-visual.spec.ts`
 - `src/frontend/e2e/smoke/production-smoke.spec.ts`
 - `src/frontend/src/components/BriefMode/__tests__/BriefChat.test.tsx`
 - `src/frontend/src/components/BriefMode/__tests__/BriefDynamicPreview.test.tsx`
+- `src/frontend/src/components/BriefMode/__tests__/sourceStatus.test.tsx`
 - `src/frontend/src/components/Canvas2D/CanvasPage.test.tsx`
 - `src/frontend/src/components/DocumentsPage.test.tsx`
 - `src/frontend/src/components/ProjectPickerPage.test.tsx`
+- `src/frontend/src/components/__tests__/PropertyField.test.tsx`
 
 ### Review Packet / Evidence Verdict
 
@@ -378,11 +389,11 @@ Top source docs:
 - `src/docs/reference/Refactor/06_REVIEW_PACKET_TEMPLATE.md` (score `249`)
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md` (score `132`)
 - `src/docs/reference/Refactor/01_LINEAGE_AND_SCENARIO_MATRIX.md` (score `110`)
+- `src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md` (score `91`)
+- `src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md` (score `91`)
 - `src/docs/reference/Refactor/03_LIVE_ACCEPTANCE_AND_ISOLATION.md` (score `67`)
 - `src/docs/reference/Refactor/00_MASTER_TEST_PLAN.md` (score `64`)
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT.md` (score `51`)
-- `src/docs/BIM native Series/AI_DOCUMENT_TEST_HANDOFF/2026-05-20_PIPELINE_CODE_VS_BIM_NATIVE_HANDOFF.md` (score `42`)
-- `src/docs/reference/Refactor/2026-05-20_WAVE2_CROSSCHECK_AND_CIPHER_PROMPT.md` (score `39`)
 
 Code surfaces:
 - `.github/workflows/ci-cd.yml`
@@ -422,7 +433,7 @@ Test surfaces:
 - `src/docs/BIM native Series/SCAFFOLD_DOCUMENT_CATALOG.md` (.md, 93516 bytes)
 - `src/docs/BIM native Series/SCAFFOLD_DOCUMENT_GENERATOR_SPEC.md` (.md, 42130 bytes)
 - `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC.md` (.md, 28049 bytes)
-- `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md` (.md, 60331 bytes)
+- `src/docs/BIM native Series/SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md` (.md, 60379 bytes)
 - `src/docs/BIM native Series/SCAFFOLD_FRONTEND_HANDOFF.md` (.md, 85830 bytes)
 - `src/docs/BIM native Series/SCAFFOLD_OBSERVABILITY_SPEC.md` (.md, 34533 bytes)
 - `src/docs/BIM native Series/SCAFFOLD_REALTIME_SYNC_SPEC.md` (.md, 38120 bytes)
@@ -457,6 +468,7 @@ Test surfaces:
 - `src/docs/reference/sanitary_formulas.md` (.md, 10784 bytes)
 - `src/docs/reference/SCAFFOLD_BIM_CONVENTION_ADDENDUM_v1.1.md` (.md, 18140 bytes)
 - `src/docs/reference/SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md` (.md, 75780 bytes)
+- `src/docs/reference/SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md` (.md, 53003 bytes)
 - `src/docs/reference/SCAFFOLD_DEFINITION_OF_DONE.md` (.md, 35636 bytes)
 - `src/docs/reference/SCAFFOLD_DEFINITION_OF_DONE_v1.1.md` (.md, 17554 bytes)
 - `src/docs/reference/SCAFFOLD_DOCUMENT_CATALOG_ADDENDUM_v2.md` (.md, 33349 bytes)
@@ -470,7 +482,14 @@ Test surfaces:
 - `src/docs/TECH_DEBT_CLOSURE_LEDGER.md` (.md, 7747 bytes)
 - `src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md` (.md, 5906 bytes)
 - `src/docs/testing/LIVE_TESTING_PLAN.md` (.md, 17740 bytes)
+- `src/docs/testing/LOD_AUDIT_MATRIX.md` (.md, 9476 bytes)
+- `src/docs/testing/manual-test/2026-05-30-brief-mode-bugs.md` (.md, 23736 bytes)
+- `src/docs/testing/manual-test/2026-05-30-brief-mode-FINDINGS-REPORT.md` (.md, 26745 bytes)
+- `src/docs/testing/manual-test/2026-05-31-brief-canvas-FOLLOWUPS.md` (.md, 5761 bytes)
+- `src/docs/testing/manual-test/2026-05-31-brief-mode-rca-cipher-handoff.md` (.md, 12114 bytes)
+- `src/docs/testing/post-test/PHASE_23_5_HUMAN_ACCEPTANCE_POST_TEST_CASES.md` (.md, 25628 bytes)
 - `src/docs/testing/RAG_TEST_ARCHITECTURE.md` (.md, 7887 bytes)
+- `src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md` (.md, 55307 bytes)
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT.md` (.md, 32578 bytes)
 - `src/docs/testing/SCAFFOLD_DXF_TEST_AND_VERDICT_CONTRACT_v2.md` (.md, 52023 bytes)
 - `src/docs/testing/SCAFFOLD_HUMAN_ACCEPTANCE_TEST_DESIGN.md` (.md, 58213 bytes)

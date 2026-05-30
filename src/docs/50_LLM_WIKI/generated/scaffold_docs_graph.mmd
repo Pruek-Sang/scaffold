@@ -106,6 +106,7 @@ graph TD
   doc_src_docs_obsidian_opencode_second_brain_md[Obsidian + OpenCode Second Brain — Operational Guide]
   doc_src_docs_parallel_ai_handoff_md[Parallel AI Handoff — Phase 10 + Phase 15]
   doc_src_docs_phase_23_5_tradeoff_report_md[Phase 23.5 — Geometry Convention Trade-off Report]
+  doc_src_docs_phase_24_defect_log_md[Phase 24 — Defect Log (Live Evidence)]
   doc_src_docs_policies_auth_session_policy_md[Auth Session Policy]
   doc_src_docs_policies_cookie_cors_policy_md[Cookie & CORS Policy]
   doc_src_docs_policies_rate_limit_policy_md[Rate Limit Policy]
@@ -150,11 +151,13 @@ graph TD
   doc_src_docs_reference_sanitary_formulas_md[🚿 Sanitary / Plumbing Engineering Formula Reference]
   doc_src_docs_reference_scaffold_bim_convention_addendum_v1_1_md[SCAFFOLD BIM Geometry Convention — Addendum v1.1]
   doc_src_docs_reference_scaffold_bim_geometry_and_drawing_convention_md[SCAFFOLD — BIM Geometry and Drawing Convention]
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md[SCAFFOLD — CAD Quality Gate HARDENING PASS]
   doc_src_docs_reference_scaffold_definition_of_done_md[SCAFFOLD — Definition of Done (North Star)]
   doc_src_docs_reference_scaffold_definition_of_done_v1_1_md[SCAFFOLD — Definition of Done (North Star) — v1.1]
   doc_src_docs_reference_scaffold_document_catalog_addendum_v2_md[SCAFFOLD Document Catalog — Addendum v2.0]
   doc_src_docs_reference_scaffold_document_layout_specification_md[SCAFFOLD — Document Layout Specification (Layer 4)]
   doc_src_docs_reference_scaffold_handoff_md[🏗️ SCAFFOLD — Complete Session Handoff Document (ULTRA-DETAILED)]
+  doc_src_docs_reference_scaffold_phase24_doc_review_md[SCAFFOLD Phase 24 — Documentation Review & Patch Plan]
   doc_src_docs_reference_scaffold_test_handoff_addendum_v1_1_md[Test Handoff Addendum — Semantic Tests for New Documents]
   doc_src_docs_reference_schema_relationship_diagram_md[SCAFFOLD BIM Native — Schema Relationship Diagram (Reconciled...]
   doc_src_docs_repo_txt[Repo]
@@ -185,6 +188,10 @@ graph TD
   doc_src_docs_testing_live_acceptance_test_protocol_md[Live Acceptance Test Protocol]
   doc_src_docs_testing_live_testing_plan_md[SCAFFOLD Live Testing Plan]
   doc_src_docs_testing_lod_audit_matrix_md[LOD Audit Matrix — SCAFFOLD Document Generators]
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md[Manual Test: Brief Mode Bugs — 2026-05-30]
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md[Brief Mode — Manual Test Findings Report (Verification + Stra...]
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md[Phase 25 Brief/Canvas — Follow-up Plan (#4, #5, #7)]
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md[Phase 25 Brief Mode RCA + Cipher Handoff]
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md[Phase 23.5 Human Acceptance Post-Test Cases]
   doc_src_docs_testing_rag_test_architecture_md[RAG Test Architecture — SCAFFOLD]
   doc_src_docs_testing_scaffold_cad_quality_gate_md[SCAFFOLD — CAD Quality Gate (Phase 24 Ceiling)]
@@ -215,6 +222,7 @@ graph TD
   route_validation_rules_evidence{Validation / Rules / Evidence}
   route_live_post_deploy_acceptance{Live / Post-Deploy Acceptance}
   route_frontend_canvas_ux{Frontend / Canvas / UX}
+  route_phase_25_brief_canvas_manual_test_bugs{Phase 25 Brief / Canvas Manual Test Bugs}
   route_track_b_test_acceptance_dod_contract{Track B — Test / Acceptance / DoD Contract}
   route_dxf_composition_bim_geometry_runtime{DXF Composition / BIM Geometry Runtime}
   scaffold_docs -- contains --> group_90_templates
@@ -322,6 +330,7 @@ graph TD
   group_docs_root -- contains --> doc_src_docs_obsidian_opencode_second_brain_md
   group_docs_root -- contains --> doc_src_docs_parallel_ai_handoff_md
   group_docs_root -- contains --> doc_src_docs_phase_23_5_tradeoff_report_md
+  group_docs_root -- contains --> doc_src_docs_phase_24_defect_log_md
   group_policies -- contains --> doc_src_docs_policies_auth_session_policy_md
   group_policies -- contains --> doc_src_docs_policies_cookie_cors_policy_md
   group_policies -- contains --> doc_src_docs_policies_rate_limit_policy_md
@@ -366,11 +375,13 @@ graph TD
   group_reference -- contains --> doc_src_docs_reference_sanitary_formulas_md
   group_reference -- contains --> doc_src_docs_reference_scaffold_bim_convention_addendum_v1_1_md
   group_reference -- contains --> doc_src_docs_reference_scaffold_bim_geometry_and_drawing_convention_md
+  group_reference -- contains --> doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md
   group_reference -- contains --> doc_src_docs_reference_scaffold_definition_of_done_md
   group_reference -- contains --> doc_src_docs_reference_scaffold_definition_of_done_v1_1_md
   group_reference -- contains --> doc_src_docs_reference_scaffold_document_catalog_addendum_v2_md
   group_reference -- contains --> doc_src_docs_reference_scaffold_document_layout_specification_md
   group_reference -- contains --> doc_src_docs_reference_scaffold_handoff_md
+  group_reference -- contains --> doc_src_docs_reference_scaffold_phase24_doc_review_md
   group_reference -- contains --> doc_src_docs_reference_scaffold_test_handoff_addendum_v1_1_md
   group_reference -- contains --> doc_src_docs_reference_schema_relationship_diagram_md
   group_docs_root -- contains --> doc_src_docs_repo_txt
@@ -401,6 +412,10 @@ graph TD
   group_testing -- contains --> doc_src_docs_testing_live_acceptance_test_protocol_md
   group_testing -- contains --> doc_src_docs_testing_live_testing_plan_md
   group_testing -- contains --> doc_src_docs_testing_lod_audit_matrix_md
+  group_testing -- contains --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md
+  group_testing -- contains --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md
+  group_testing -- contains --> doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md
+  group_testing -- contains --> doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md
   group_testing -- contains --> doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md
   group_testing -- contains --> doc_src_docs_testing_rag_test_architecture_md
   group_testing -- contains --> doc_src_docs_testing_scaffold_cad_quality_gate_md
@@ -1474,6 +1489,18 @@ graph TD
   doc_src_docs_phase_23_5_tradeoff_report_md -- mentions --> topic_security
   doc_src_docs_phase_23_5_tradeoff_report_md -- references --> doc_src_docs_reference_scaffold_bim_geometry_and_drawing_convention_md
   doc_src_docs_phase_23_5_tradeoff_report_md -- references --> doc_src_docs_reference_scaffold_definition_of_done_v1_1_md
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_brief
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_geometry
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_documents
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_validation
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_live_test
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_frontend
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_storage
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_realtime
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_failure
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_observability
+  doc_src_docs_phase_24_defect_log_md -- mentions --> topic_security
+  doc_src_docs_phase_24_defect_log_md -- references --> doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md
   doc_src_docs_policies_auth_session_policy_md -- mentions --> topic_geometry
   doc_src_docs_policies_auth_session_policy_md -- mentions --> topic_live_test
   doc_src_docs_policies_auth_session_policy_md -- mentions --> topic_frontend
@@ -1948,6 +1975,20 @@ graph TD
   doc_src_docs_reference_scaffold_bim_geometry_and_drawing_convention_md -- mentions --> topic_failure
   doc_src_docs_reference_scaffold_bim_geometry_and_drawing_convention_md -- mentions --> topic_observability
   doc_src_docs_reference_scaffold_bim_geometry_and_drawing_convention_md -- mentions --> topic_security
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_brief
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_bim_model
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_geometry
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_documents
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_validation
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_live_test
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_frontend
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_storage
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_realtime
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- mentions --> topic_security
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- references --> doc_src_docs_bim_native_series_scaffold_dxf_composition_spec_v2_md
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- references --> doc_src_docs_scaffold_document_detail_specification_md
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- references --> doc_src_docs_testing_scaffold_cad_quality_gate_md
+  doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md -- references --> doc_src_docs_testing_scaffold_dxf_test_and_verdict_contract_v2_md
   doc_src_docs_reference_scaffold_definition_of_done_md -- mentions --> topic_brief
   doc_src_docs_reference_scaffold_definition_of_done_md -- mentions --> topic_bim_model
   doc_src_docs_reference_scaffold_definition_of_done_md -- mentions --> topic_geometry
@@ -2005,6 +2046,19 @@ graph TD
   doc_src_docs_reference_scaffold_handoff_md -- references --> doc_src_docs_reference_ocr_sanitary_plumbing_txt
   doc_src_docs_reference_scaffold_handoff_md -- references --> doc_src_docs_reference_ocr_structural_engineering_txt
   doc_src_docs_reference_scaffold_handoff_md -- references --> doc_src_docs_reference_sanitary_formulas_md
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- mentions --> topic_brief
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- mentions --> topic_bim_model
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- mentions --> topic_geometry
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- mentions --> topic_documents
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- mentions --> topic_validation
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- mentions --> topic_live_test
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- mentions --> topic_frontend
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- mentions --> topic_storage
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- mentions --> topic_security
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- references --> doc_src_docs_governance_review_packet_contract_md
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- references --> doc_src_docs_scaffold_document_detail_specification_part2_md
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- references --> doc_src_docs_testing_live_acceptance_test_protocol_md
+  doc_src_docs_reference_scaffold_phase24_doc_review_md -- references --> doc_src_docs_testing_scaffold_cad_quality_gate_md
   doc_src_docs_reference_scaffold_test_handoff_addendum_v1_1_md -- mentions --> topic_brief
   doc_src_docs_reference_scaffold_test_handoff_addendum_v1_1_md -- mentions --> topic_geometry
   doc_src_docs_reference_scaffold_test_handoff_addendum_v1_1_md -- mentions --> topic_documents
@@ -2373,6 +2427,7 @@ graph TD
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_reference_sanitary_formulas_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_reference_scaffold_bim_convention_addendum_v1_1_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_reference_scaffold_bim_geometry_and_drawing_convention_md
+  doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_reference_scaffold_definition_of_done_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_reference_scaffold_definition_of_done_v1_1_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_reference_scaffold_document_catalog_addendum_v2_md
@@ -2386,7 +2441,14 @@ graph TD
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_tech_debt_closure_ledger_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_live_acceptance_test_protocol_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_live_testing_plan_md
+  doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_lod_audit_matrix_md
+  doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md
+  doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md
+  doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md
+  doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md
+  doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_rag_test_architecture_md
+  doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_scaffold_cad_quality_gate_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_scaffold_dxf_test_and_verdict_contract_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_scaffold_dxf_test_and_verdict_contract_v2_md
   doc_src_docs_spec_code_spec_to_code_coverage_matrix_md -- references --> doc_src_docs_testing_scaffold_human_acceptance_test_design_md
@@ -2452,6 +2514,55 @@ graph TD
   doc_src_docs_testing_lod_audit_matrix_md -- mentions --> topic_live_test
   doc_src_docs_testing_lod_audit_matrix_md -- mentions --> topic_frontend
   doc_src_docs_testing_lod_audit_matrix_md -- mentions --> topic_storage
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- mentions --> topic_brief
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- mentions --> topic_bim_model
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- mentions --> topic_geometry
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- mentions --> topic_documents
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- mentions --> topic_validation
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- mentions --> topic_live_test
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- mentions --> topic_frontend
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- mentions --> topic_storage
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- mentions --> topic_security
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- references --> doc_src_docs_scaffold_bim_native_handoff_v2_md
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- references --> doc_src_docs_bim_native_series_scaffold_frontend_handoff_md
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md -- references --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_brief
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_bim_model
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_geometry
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_documents
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_validation
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_live_test
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_frontend
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_storage
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_realtime
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_failure
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- mentions --> topic_security
+  doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md -- references --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md -- mentions --> topic_brief
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md -- mentions --> topic_bim_model
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md -- mentions --> topic_geometry
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md -- mentions --> topic_documents
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md -- mentions --> topic_validation
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md -- mentions --> topic_live_test
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md -- mentions --> topic_frontend
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md -- mentions --> topic_security
+  doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md -- references --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_brief
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_bim_model
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_geometry
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_documents
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_validation
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_live_test
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_frontend
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_storage
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_realtime
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_failure
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- mentions --> topic_security
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- references --> doc_src_docs_governance_review_packet_contract_md
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- references --> doc_src_docs_testing_live_acceptance_test_protocol_md
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- references --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- references --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md
+  doc_src_docs_testing_manual_test_2026_05_31_brief_mode_rca_cipher_handoff_md -- references --> doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- mentions --> topic_brief
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- mentions --> topic_bim_model
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- mentions --> topic_geometry
@@ -2491,6 +2602,7 @@ graph TD
   doc_src_docs_testing_scaffold_cad_quality_gate_md -- mentions --> topic_observability
   doc_src_docs_testing_scaffold_cad_quality_gate_md -- mentions --> topic_security
   doc_src_docs_testing_scaffold_cad_quality_gate_md -- references --> doc_src_docs_bim_native_series_scaffold_dxf_composition_spec_v2_md
+  doc_src_docs_testing_scaffold_cad_quality_gate_md -- references --> doc_src_docs_reference_scaffold_cad_quality_gate_hardening_md
   doc_src_docs_testing_scaffold_cad_quality_gate_md -- references --> doc_src_docs_scaffold_document_detail_specification_md
   doc_src_docs_testing_scaffold_cad_quality_gate_md -- references --> doc_src_docs_scaffold_generator_implementation_guide_md
   doc_src_docs_testing_scaffold_cad_quality_gate_md -- references --> doc_src_docs_testing_scaffold_dxf_test_and_verdict_contract_v2_md
@@ -2640,6 +2752,10 @@ graph TD
   route_frontend_canvas_ux -- must_read --> doc_src_docs_bim_native_series_scaffold_frontend_handoff_md
   route_frontend_canvas_ux -- must_read --> doc_src_docs_bim_native_series_scaffold_component_library_md
   route_frontend_canvas_ux -- must_read --> doc_src_docs_bim_native_series_scaffold_design_md
+  scaffold_docs -- agent_route --> route_phase_25_brief_canvas_manual_test_bugs
+  route_phase_25_brief_canvas_manual_test_bugs -- must_read --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_bugs_md
+  route_phase_25_brief_canvas_manual_test_bugs -- must_read --> doc_src_docs_testing_manual_test_2026_05_30_brief_mode_findings_report_md
+  route_phase_25_brief_canvas_manual_test_bugs -- must_read --> doc_src_docs_testing_manual_test_2026_05_31_brief_canvas_followups_md
   scaffold_docs -- agent_route --> route_track_b_test_acceptance_dod_contract
   route_track_b_test_acceptance_dod_contract -- must_read --> doc_src_docs_reference_scaffold_definition_of_done_md
   route_track_b_test_acceptance_dod_contract -- must_read --> doc_src_docs_reference_scaffold_definition_of_done_v1_1_md
