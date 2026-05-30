@@ -37,6 +37,24 @@ interface LatestSpec {
   specId: string | null;
 }
 
+// Bug #0: persist the brief conversation per project so a page refresh (F5)
+// does not wipe an in-progress brief. localStorage snapshot is intentionally
+// client-only here; full server-side rehydrate is a tracked follow-up.
+const BRIEF_STORAGE_PREFIX = "scaffold.brief.v1.";
+
+function briefStorageKey(projectId: string): string {
+  return `${BRIEF_STORAGE_PREFIX}${projectId}`;
+}
+
+interface PersistedBrief {
+  conversationId: string | null;
+  messages: ChatMessage[];
+  properties: ExtractedProperty[];
+  unresolvedLabels: string[];
+  spec: LatestSpec;
+  savedAt: number;
+}
+
 export function parseApiResponse(response: BriefTurnResponse): {
   citations: import("./types").BriefCitation[];
   corrections: import("./types").CorrectionProposal[];
@@ -216,6 +234,71 @@ export function useBriefConversation(
     [propertiesById],
   );
   const stats = useMemo(() => buildBriefStats(properties), [properties]);
+
+  // Bug #0: restore the conversation snapshot once on mount (survives F5).
+  const hydratedRef = useRef(false);
+  useEffect(() => {
+    if (hydratedRef.current || !projectId || typeof window === "undefined") {
+      return;
+    }
+    hydratedRef.current = true;
+    try {
+      const raw = window.localStorage.getItem(briefStorageKey(projectId));
+      if (!raw) {
+        return;
+      }
+      const snapshot = JSON.parse(raw) as PersistedBrief;
+      if (snapshot.conversationId) {
+        conversationIdRef.current = snapshot.conversationId;
+      }
+      if (Array.isArray(snapshot.messages) && snapshot.messages.length > 0) {
+        setMessages(
+          snapshot.messages.map((message) => ({
+            ...message,
+            timestamp: new Date(message.timestamp),
+          })),
+        );
+      }
+      if (Array.isArray(snapshot.properties)) {
+        setPropertiesById(
+          new Map(snapshot.properties.map((property) => [property.id, property])),
+        );
+      }
+      if (Array.isArray(snapshot.unresolvedLabels)) {
+        setLatestUnresolvedLabels(snapshot.unresolvedLabels);
+      }
+      if (snapshot.spec) {
+        setLatestSpec(snapshot.spec);
+      }
+    } catch {
+      // Corrupt/unavailable snapshot — fall back to a fresh conversation.
+    }
+  }, [projectId]);
+
+  // Bug #0: persist the snapshot whenever the conversation advances. Guarded by
+  // conversationIdRef so the initial welcome-only state never clobbers a
+  // previously saved conversation before hydration runs.
+  useEffect(() => {
+    if (!projectId || !conversationIdRef.current || typeof window === "undefined") {
+      return;
+    }
+    try {
+      const snapshot: PersistedBrief = {
+        conversationId: conversationIdRef.current,
+        messages,
+        properties,
+        unresolvedLabels: latestUnresolvedLabels,
+        spec: latestSpec,
+        savedAt: Date.now(),
+      };
+      window.localStorage.setItem(
+        briefStorageKey(projectId),
+        JSON.stringify(snapshot),
+      );
+    } catch {
+      // Storage full/disabled — non-fatal; conversation continues in memory.
+    }
+  }, [projectId, messages, properties, latestUnresolvedLabels, latestSpec]);
   const isReadyForCanvas =
     stats.floorCount > 0 &&
     stats.bedroomCount > 0 &&
