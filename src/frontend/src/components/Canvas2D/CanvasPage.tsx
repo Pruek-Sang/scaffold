@@ -120,6 +120,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
             floor={activeFloor}
             selectedRoomId={selectedRoomId}
             onSelectRoom={handleSelectRoom}
+            disciplineFilter={disciplineFilter}
           />
         </div>
       </section>
