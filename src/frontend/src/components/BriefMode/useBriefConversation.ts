@@ -261,7 +261,9 @@ export function useBriefConversation(
       }
       if (Array.isArray(snapshot.properties)) {
         setPropertiesById(
-          new Map(snapshot.properties.map((property) => [property.id, property])),
+          new Map(
+            snapshot.properties.map((property) => [property.id, property]),
+          ),
         );
       }
       if (Array.isArray(snapshot.unresolvedLabels)) {
@@ -279,7 +281,11 @@ export function useBriefConversation(
   // conversationIdRef so the initial welcome-only state never clobbers a
   // previously saved conversation before hydration runs.
   useEffect(() => {
-    if (!projectId || !conversationIdRef.current || typeof window === "undefined") {
+    if (
+      !projectId ||
+      !conversationIdRef.current ||
+      typeof window === "undefined"
+    ) {
       return;
     }
     try {

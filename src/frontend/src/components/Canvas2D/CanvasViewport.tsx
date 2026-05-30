@@ -59,7 +59,10 @@ export default function CanvasViewport({
     const measure = () => {
       const rect = element.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        setSize({ width: Math.round(rect.width), height: Math.round(rect.height) });
+        setSize({
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        });
       }
     };
     measure();
