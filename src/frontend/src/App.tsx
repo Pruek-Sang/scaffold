@@ -449,9 +449,10 @@ const DISCIPLINE_LABELS: Record<string, string> = {
   civil: "Structure / Civil",
 };
 
-function deriveOverallBadge(
-  disciplines: DisciplineReviewStatus[],
-): { tone: GateTone; label: string } {
+function deriveOverallBadge(disciplines: DisciplineReviewStatus[]): {
+  tone: GateTone;
+  label: string;
+} {
   if (disciplines.length === 0) {
     return { tone: "info", label: "No data" };
   }
@@ -1699,23 +1700,24 @@ function EngineerReviewPage() {
             {reviewQuery.data.design_run_id ?? "No design run"}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}
+        >
           <StatusBadge
             tone={overallBadge.tone}
             label={overallBadge.label}
             data-testid="engineer-review-status"
           />
-          <Link
-            className="quick-action"
-            to={`/projects/${projectId}/brief`}
-          >
+          <Link className="quick-action" to={`/projects/${projectId}/brief`}>
             <MessageSquareText aria-hidden="true" size={15} />
             <span>Back to Brief</span>
           </Link>
-          <Link
-            className="quick-action"
-            to={`/projects/${projectId}/canvas`}
-          >
+          <Link className="quick-action" to={`/projects/${projectId}/canvas`}>
             <PenTool aria-hidden="true" size={15} />
             <span>Canvas</span>
           </Link>
@@ -1781,28 +1783,36 @@ function EngineerReviewPage() {
           <h2>Review blockers</h2>
         </div>
         {disciplineStatuses.some(
-          (d) => d.pending_issues.length > 0 || d.missing_export_codes.length > 0,
+          (d) =>
+            d.pending_issues.length > 0 || d.missing_export_codes.length > 0,
         ) ? (
           <div className="engineer-prop-list">
             {disciplineStatuses.map((item) => (
               <div key={item.discipline}>
                 {item.pending_issues.length > 0 ? (
                   <p>
-                    <strong>{DISCIPLINE_LABELS[item.discipline] ?? item.discipline}</strong>:{" "}
-                    {item.pending_issues.length} blocker(s)
+                    <strong>
+                      {DISCIPLINE_LABELS[item.discipline] ?? item.discipline}
+                    </strong>
+                    : {item.pending_issues.length} blocker(s)
                   </p>
                 ) : null}
                 {item.missing_export_codes.length > 0 ? (
                   <p>
-                    <strong>{DISCIPLINE_LABELS[item.discipline] ?? item.discipline}</strong>: Missing
-                    exports: {item.missing_export_codes.join(", ")}
+                    <strong>
+                      {DISCIPLINE_LABELS[item.discipline] ?? item.discipline}
+                    </strong>
+                    : Missing exports: {item.missing_export_codes.join(", ")}
                   </p>
                 ) : null}
               </div>
             ))}
           </div>
         ) : (
-          <DataState label="No review blockers reported by the current API" tone="info" />
+          <DataState
+            label="No review blockers reported by the current API"
+            tone="info"
+          />
         )}
       </section>
 
@@ -1851,14 +1861,21 @@ function EngineerReviewPage() {
             <tbody>
               {reviewQuery.data.signoff_history.map((record, index) => (
                 <tr key={`${String(record.discipline)}-${index}`}>
-                  <td>{DISCIPLINE_LABELS[String(record.discipline)] ?? String(record.discipline)}</td>
+                  <td>
+                    {DISCIPLINE_LABELS[String(record.discipline)] ??
+                      String(record.discipline)}
+                  </td>
                   <td>
                     <StatusBadge
                       tone={record.status === "approved" ? "pass" : "warn"}
                       label={String(record.status)}
                     />
                   </td>
-                  <td>{record.signed_at ? formatDate(String(record.signed_at)) : "—"}</td>
+                  <td>
+                    {record.signed_at
+                      ? formatDate(String(record.signed_at))
+                      : "—"}
+                  </td>
                   <td>{String(record.license_number ?? "—")}</td>
                   <td>{String(record.comment ?? "—")}</td>
                 </tr>
@@ -1873,7 +1890,11 @@ function EngineerReviewPage() {
         <section className="signoff-dialog" role="dialog" aria-modal="true">
           <div className="panel signoff-dialog-panel">
             <div className="panel-heading">
-              <h2>Sign {DISCIPLINE_LABELS[activeStatus.discipline] ?? activeStatus.discipline}</h2>
+              <h2>
+                Sign{" "}
+                {DISCIPLINE_LABELS[activeStatus.discipline] ??
+                  activeStatus.discipline}
+              </h2>
               <StatusBadge
                 tone={activeStatus.can_sign ? "pass" : "block"}
                 label={activeStatus.status}
@@ -1947,7 +1968,10 @@ function DisciplineLockCard({
   const isSigned = item.status === "signed";
   const label = DISCIPLINE_LABELS[item.discipline] ?? item.discipline;
   return (
-    <article className="discipline-lock-card" data-testid="engineer-review-discipline-row">
+    <article
+      className="discipline-lock-card"
+      data-testid="engineer-review-discipline-row"
+    >
       <div>
         <p className="eyebrow">{label}</p>
         <h2>
