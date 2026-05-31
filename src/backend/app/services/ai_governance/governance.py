@@ -16,8 +16,8 @@ from app.repositories.auth import UserRepository
 
 
 AI_ROLE_QUOTAS: dict[str, int] = {
-    "Project Owner": 50,
-    "Owner": 50,
+    "Project Owner": 200,
+    "Owner": 200,
     "Engineer": 200,
     "Design Engineer": 200,
     "Contractor": 0,
