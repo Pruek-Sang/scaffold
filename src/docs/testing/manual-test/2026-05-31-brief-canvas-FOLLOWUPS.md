@@ -106,10 +106,21 @@ Effort: medium (DTO extension + frontend layers), unblocked by existing calc/DXF
 
 ## Status
 
-| Item | This PR | Follow-up |
-|------|---------|-----------|
-| #0/#1/#2/#3/A6 | ✅ fixed + tested | — |
-| #6 canvas viewport | ✅ fixed | — |
-| #7 wire + indicator | ✅ honest | overlays (above) |
-| #5 friendly URL | ✅ `/p/:code` redirect | full display-URL prettify |
-| #4 inline edit | 📋 planned (this doc) | mini-phase (gsd-mvp-phase) |
+> **Updated 2026-05-31 by Cipher** — post CD `26713039714` evidence.
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| #0/#1/#2/#3/A6 | ✅ fixed + deployed | CI `26712753866`, CD `26713039714` ALL 18/18 GREEN |
+| #6 canvas viewport | ✅ fixed + deployed | ResizeObserver verified in CI/CD |
+| #7 wire + indicator | ✅ honest (indicator-only) | Full overlays NOT done — backend loads architecture only |
+| #5 friendly URL | ✅ `/p/:code` redirect | Full display-URL prettify NOT done — `canvasHref` still UUID |
+| #4 inline edit (LOD 200-300) | ✅ implemented + deployed + live E2E proof | Commit `d5429d7` (backend) + `36855db` (wiring) + `bd62536` (tests); post-deploy-live-e2e ran 10 tests (was 9), LOD Adjust test exercises real /revise |
+| A6/A7 source data | ⚠️ NEEDS_EVIDENCE (accepted) | verdict.json = NEEDS_EVIDENCE (fail=0, needs=2); all accepted with metadata |
+| TD-016 (XLSX inlineStr) | ✅ Closed | CD passes; generators use shared strings; regression tests in place |
+| X2 (ValidationReport) | EXISTS (was mislabeled PRODUCT_MISSING) | `validation_report_generator.py` has doc_code "X2" |
+
+### Remaining Follow-ups (honest classification)
+
+1. **#5 full display-URL**: `canvasHref` in `useBriefConversation.ts` line 318 still uses UUID. `/p/:code` is entry redirect only. Not blocking unless product requires no UUID in address bar.
+2. **#7 full discipline overlays**: Backend `canvas.py` line 142 loads `CalcResult.discipline == "architecture"` only. Frontend shows indicator. Real overlays require backend DTO extension + Konva layers. Not blocking current scope.
+3. **A6/A7 source data**: `wall_layers`, `wall_thickness`, `floor_thickness`, `roof_type`, `roof_slope`, `roof_material` remain NEEDS_EVIDENCE. Accepted temporary exception until real wall/roof source data exists in post-test DB.

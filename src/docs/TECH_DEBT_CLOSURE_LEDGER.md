@@ -44,7 +44,7 @@
 | # | Doc Code | Test | Root Cause | Status | Fix |
 |---|---|---|---|---|---|
 | X1 | OWNER-SUMMARY | `test_x1_reflects_brief` | Orientation "north" not in X1 PDF | `DATA_MISSING` | Add site orientation to OWNER-SUMMARY output |
-| X2 | *(missing)* | `test_x2_rule_outcomes` | Document code "X2" doesn't exist in DOCUMENT_GENERATORS | `PRODUCT_MISSING` | Create ValidationReportGenerator with doc code "X2" |
+| X2 | ValidationReportGenerator | `test_x2_rule_outcomes` | Generator exists (`validation_report_generator.py`, doc_code "X2") — previously marked PRODUCT_MISSING in error | `EXISTS` | Verify semantic test coverage; update generator registry |
 | X3 | *(missing)* | `test_x2_standards_cited` | Same — X2 doesn't exist | `PRODUCT_MISSING` | Same as X2 |
 
 ### XLSX Generators — 2 items
@@ -139,7 +139,7 @@
 | A7 | RoofPlanGenerator | pdf | EXISTS |
 | C4 | FoundationPlanGenerator | pdf | EXISTS |
 | X3 | SitePlanGenerator | pdf | EXISTS |
-| **X2** | **ValidationReportGenerator** | **pdf** | **PRODUCT_MISSING** |
+| **X2** | **ValidationReportGenerator** | **pdf** | **EXISTS** (was incorrectly marked PRODUCT_MISSING) |
 
 ---
 

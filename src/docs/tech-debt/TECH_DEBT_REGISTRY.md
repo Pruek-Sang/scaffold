@@ -343,7 +343,7 @@ Phase 7B เดิมใน ROADMAP: "Background Job Infrastructure (2 weeks)" �
 
 | Field | Value |
 |-------|-------|
-| **Status** | 🔴 Open — post-deploy-live-e2e fails; blocked on document generator refactor |
+| **Status** | ✅ Closed — CD run `26709773085` and `26713039714` post-deploy-live-e2e pass; XLSX generators use shared strings (`t="s"`) with explicit guards; regression tests `test_boq_arch_no_inline_str_cells` + `test_schedule_xlsx_no_inline_str_cells` in `test_xlsx_content.py` confirm no inlineStr cells. Closed 2026-05-31. |
 | **Source** | CD run `26331086781` post-deploy-live-e2e failure |
 | **Decision date** | 2026-05-23 |
 | **Affected areas** | XLSX export generators, frontend E2E live integration test, BOQ documents (BOQ-ARCH, BOQ-ELEC, BOQ-SAN, BOQ-CONC, BOQ-DW, schedules) |
