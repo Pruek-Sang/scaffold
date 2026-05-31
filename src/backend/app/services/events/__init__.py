@@ -14,6 +14,7 @@ from app.services.events.event_bus import (
     OBJECT_UPDATED,
     SPEC_CREATED,
     SPEC_FINALIZED,
+    SPEC_REVISED,
     SPEC_UPDATED,
     EventBus,
 )
@@ -23,6 +24,7 @@ __all__ = [
     "SPEC_CREATED",
     "SPEC_UPDATED",
     "SPEC_FINALIZED",
+    "SPEC_REVISED",
     "ASSUMPTION_CHANGED",
     "OBJECT_CREATED",
     "OBJECT_UPDATED",

@@ -42,6 +42,9 @@ SPEC_UPDATED = "spec.updated"
 SPEC_FINALIZED = "spec.finalized"
 """Emitted when a project spec is marked as finalized (immutable)."""
 
+SPEC_REVISED = "spec.revised"
+"""Emitted when a spec is revised via inline LOD 200-300 field edit."""
+
 ASSUMPTION_CHANGED = "assumption.changed"
 """Emitted when an assumption's value or status changes."""
 

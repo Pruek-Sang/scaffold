@@ -5,11 +5,13 @@ Handles:
 - Spec version creation with is_latest management
 - Immutability enforcement (only latest version editable)
 - Engineer-only field checks on spec_json updates
+- Inline spec revision (LOD 200-300) with dotted-path deep-merge
 - Event emission via EventBus
 """
 
 from __future__ import annotations
 
+import copy
 import uuid
 from typing import Any
 
@@ -23,14 +25,48 @@ from app.models.bim_core import Project, ProjectSpec, SignOff
 from app.models.admin import User, UserRole
 from app.repositories.base import BaseRepository
 from app.constants.engineer_fields import is_engineer_only_field
-from app.services.events import EventBus, SPEC_CREATED, SPEC_UPDATED, SPEC_FINALIZED
+from app.services.events import EventBus, SPEC_CREATED, SPEC_REVISED, SPEC_UPDATED, SPEC_FINALIZED
+
+
+# ── Deep merge helper ───────────────────────────────────────────────────
+
+
+def deep_merge(base: dict[str, Any], edits: dict[str, Any]) -> dict[str, Any]:
+    """Apply dotted-path edits to a nested dict.
+
+    Each key in ``edits`` is a dotted path such as ``"site.plot_width_m"``
+    that is expanded into nested dict access.
+
+    Example:
+        ``deep_merge({"site": {}}, {"site.plot_width_m": 14})``
+        → ``{"site": {"plot_width_m": 14}}``
+
+    Args:
+        base: The base dictionary to merge into (will be deep-copied).
+        edits: Flat dict of ``{dotted_path: value}`` to apply.
+
+    Returns:
+        A new deep-copied dict with all edits applied.
+    """
+    result = copy.deepcopy(base)
+    for dotted_key, value in edits.items():
+        parts = dotted_key.split(".")
+        target = result
+        for part in parts[:-1]:
+            target = target.setdefault(part, {})
+        target[parts[-1]] = value
+    return result
+
+
+# ── Service class ───────────────────────────────────────────────────────
 
 
 class SpecService:
     """Service layer for project spec operations.
 
     Encapsulates all business rules around spec versioning,
-    immutability, engineer-only field enforcement, and events.
+    immutability, engineer-only field enforcement, inline revision,
+    and events.
     """
 
     def __init__(self, db: AsyncSession) -> None:
@@ -201,6 +237,81 @@ class SpecService:
         })
 
         return updated
+
+    async def revise_spec(
+        self,
+        project_id: uuid.UUID,
+        spec_id: uuid.UUID,
+        edits: dict[str, Any],
+        current_user: User,
+    ) -> ProjectSpec:
+        """Create a new spec version with inline LOD 200-300 edits.
+
+        1. Validate spec exists and is the latest version.
+        2. Deep-merge dotted-path edits into the existing ``spec_json``.
+        3. Check engineer-only field access on edited roots.
+        4. Check signed discipline locks.
+        5. Create a new ``ProjectSpec`` version via :meth:`create_spec`.
+        6. Emit ``SPEC_REVISED`` event.
+
+        Args:
+            project_id: Target project UUID.
+            spec_id: The spec version UUID to revise from.
+            edits: Flat dict of ``{dotted_path: new_value}``.
+            current_user: The authenticated user.
+
+        Returns:
+            The new (latest) ProjectSpec with the edits applied.
+
+        Raises:
+            HTTPException 404: Spec not found in this project.
+            HTTPException 409: Spec is not the latest version.
+            HTTPException 403: Engineer-only field edited without engineer role.
+            HTTPException 409: Spec has signed discipline locks.
+        """
+        spec = await self._get_spec_or_404(project_id, spec_id)
+
+        # Immutability check — only latest can be revised
+        if not spec.is_latest:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "E409002",
+                    "message": "Cannot revise a previous spec version — only the latest version is mutable",
+                },
+            )
+
+        # Check signed discipline locks before creating new version
+        await self._check_signed_locks(spec.id)
+
+        # Deep-merge edits into existing spec_json
+        new_spec_json = deep_merge(spec.spec_json, edits)
+
+        # Check engineer-only field access on the ROOT of each dotted path
+        edited_roots = {k.split(".", maxsplit=1)[0] for k in edits}
+        await self._check_engineer_fields(
+            dict.fromkeys(edited_roots), current_user,
+        )
+
+        # Create new version via existing create_spec logic (atomic version mgmt)
+        new_spec = await self.create_spec(
+            project_id=project_id,
+            current_user=current_user,
+            spec_json=new_spec_json,
+            source_type="inline_edit",
+        )
+
+        # Emit SPEC_REVISED event
+        await EventBus.emit(SPEC_REVISED, {
+            "spec_id": str(new_spec.id),
+            "previous_spec_id": str(spec_id),
+            "project_id": str(project_id),
+            "version": new_spec.version,
+            "edited_fields": list(edits.keys()),
+            "revised_by": str(current_user.id),
+        })
+
+        return new_spec
 
     # ── Internal helpers ───────────────────────────────────────────────
 

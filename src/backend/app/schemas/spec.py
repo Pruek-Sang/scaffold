@@ -48,3 +48,13 @@ class ProjectSpecUpdate(BaseModel):
     """
     status: Optional[str] = Field(default=None, max_length=20)
     spec_json: Optional[dict[str, Any]] = Field(default=None)
+
+
+class SpecReviseRequest(BaseModel):
+    """Payload for revising a spec with inline LOD 200-300 edits.
+
+    Each key in ``edits`` is a dotted path into ``spec_json``, and the
+    value is the new value to set at that path.
+    Example: ``{"site.plot_width_m": 14, "program.bedroom_count": 4}``
+    """
+    edits: dict[str, Any]

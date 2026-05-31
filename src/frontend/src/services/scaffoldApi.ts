@@ -201,6 +201,19 @@ export type DisciplineReviewStatus = {
   comment: string | null;
 };
 
+export type ProjectSpecRead = {
+  id: string;
+  project_id: string;
+  version: number;
+  status: string;
+  is_latest: boolean;
+  spec_json: Record<string, unknown>;
+  source_type: string | null;
+  source_message_id: string | null;
+  created_by: string | null;
+  created_at: string;
+};
+
 export type EngineerReviewResponse = {
   project_id: string;
   project_name: string;
@@ -406,6 +419,20 @@ export async function submitBriefTurn(
     body: payload,
     method: "POST",
   });
+}
+
+export async function reviseSpec(
+  projectId: string,
+  specId: string,
+  edits: Record<string, unknown>,
+): Promise<ProjectSpecRead> {
+  return apiRequest<ProjectSpecRead>(
+    `/projects/${projectId}/specs/${specId}/revise`,
+    {
+      body: { edits },
+      method: "POST",
+    },
+  );
 }
 
 export async function fetchProjectSchedule(

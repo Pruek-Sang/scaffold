@@ -17,6 +17,9 @@ interface BriefPreviewPanelProps {
   canvasHref: string;
   onConfirmAll: () => void;
   onFocusInput: () => void;
+  onPropertyEdit?: (property: ExtractedProperty, newValue: string) => void;
+  isEditing?: boolean;
+  userRole?: string;
 }
 
 export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
@@ -29,6 +32,9 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
   canvasHref,
   onConfirmAll,
   onFocusInput,
+  onPropertyEdit,
+  isEditing = false,
+  userRole = "",
 }) => {
   return (
     <aside className="brief-preview-column" aria-label="Live BIM preview">
@@ -45,6 +51,9 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
         specId={latestSpec.specId}
         isReady={latestSpec.generated}
         onConfirmAll={onConfirmAll}
+        onPropertyEdit={onPropertyEdit}
+        isEditing={isEditing}
+        userRole={userRole}
       />
       <div className="brief-action-card" aria-label="Brief next actions">
         <a

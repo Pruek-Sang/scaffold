@@ -1,8 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { submitBriefTurn } from "../../services/scaffoldApi";
-import type { BriefTurnResponse } from "../../services/scaffoldApi";
+import { reviseSpec, submitBriefTurn } from "../../services/scaffoldApi";
+import type {
+  BriefTurnResponse,
+  ProjectSpecRead,
+} from "../../services/scaffoldApi";
 import type { ChatMessage, ExtractedProperty, PropertyStatus } from "./types";
 import {
   buildBriefStats,
@@ -138,6 +141,8 @@ export interface UseBriefConversationReturn {
     accepted: boolean,
   ) => void;
   handleConfirmAll: () => void;
+  handlePropertyEdit: (property: ExtractedProperty, newValue: string) => void;
+  isEditingProperty: boolean;
   latestUnresolvedLabels: string[];
   latestSpec: LatestSpec;
 }
@@ -428,6 +433,62 @@ export function useBriefConversation(
     turnMutation.mutate(content);
   }, [projectId, turnMutation]);
 
+  const [isEditingProperty, setIsEditingProperty] = useState(false);
+
+  const reviseMutation = useMutation({
+    mutationFn: ({
+      specId,
+      edits,
+    }: {
+      specId: string;
+      edits: Record<string, unknown>;
+    }) => reviseSpec(projectId, specId, edits),
+    onMutate: () => {
+      setIsEditingProperty(true);
+    },
+    onSuccess: (data: ProjectSpecRead) => {
+      setIsEditingProperty(false);
+      setLatestSpec({
+        generated: true,
+        specId: data.id,
+      });
+      queryClient.invalidateQueries({ queryKey: ["project"] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+    },
+    onError: () => {
+      setIsEditingProperty(false);
+      addErrorMessage(
+        "แก้ไขค่า parameters ไม่สำเร็จ ค่าเดิมยังคงอยู่ ลองใหม่อีกครั้ง",
+      );
+    },
+  });
+
+  const handlePropertyEdit = useCallback(
+    (property: ExtractedProperty, newValue: string) => {
+      if (!projectId || !latestSpec.specId || reviseMutation.isPending) {
+        return;
+      }
+
+      // Build the edits dict — the key is the property's raw dotted path
+      const edits: Record<string, unknown> = {
+        [property.rawPath]: newValue,
+      };
+
+      // Optimistically update the property in local state
+      setPropertiesById((previous) => {
+        const next = new Map(previous);
+        const existing = next.get(property.id);
+        if (existing) {
+          next.set(property.id, { ...existing, value: newValue });
+        }
+        return next;
+      });
+
+      reviseMutation.mutate({ specId: latestSpec.specId, edits });
+    },
+    [projectId, latestSpec.specId, reviseMutation],
+  );
+
   return {
     messages,
     inputValue,
@@ -445,6 +506,8 @@ export function useBriefConversation(
     handleFollowUpClick,
     sendCorrection,
     handleConfirmAll,
+    handlePropertyEdit,
+    isEditingProperty,
     latestUnresolvedLabels,
     latestSpec,
   };

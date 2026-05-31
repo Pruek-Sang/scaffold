@@ -24,7 +24,7 @@ from app.models.admin import User
 from app.models.bim_core import Project, ProjectSpec
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
-from app.schemas.spec import ProjectSpecCreate, ProjectSpecRead, ProjectSpecUpdate
+from app.schemas.spec import ProjectSpecCreate, ProjectSpecRead, ProjectSpecUpdate, SpecReviseRequest
 from app.schemas.filters import SpecFilterParams, SpecSortParams
 from app.auth.dependencies import require_role
 from app.services.spec_service import SpecService
@@ -151,5 +151,32 @@ async def finalize_spec(
     return await service.finalize_spec(
         project_id=project.id,
         spec_id=spec_id,
+        current_user=current_user,
+    )
+
+
+@router.post("/{spec_id}/revise", response_model=ProjectSpecRead)
+async def revise_spec(
+    spec_id: uuid.UUID,
+    payload: SpecReviseRequest,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+) -> ProjectSpec:
+    """Create a new spec version with inline LOD 200-300 edits.
+
+    1. Validate spec exists and is the latest version.
+    2. Deep-merge dotted-path edits into the existing spec_json.
+    3. Check RBAC: if any changed field is engineer_only, require Design Engineer role.
+    4. Check signed discipline locks.
+    5. Create NEW ProjectSpec row (version+1, is_latest=True, source_type="inline_edit").
+    6. Emit SPEC_REVISED event.
+    7. Return new spec.
+    """
+    service = SpecService(db)
+    return await service.revise_spec(
+        project_id=project.id,
+        spec_id=spec_id,
+        edits=payload.edits,
         current_user=current_user,
     )
