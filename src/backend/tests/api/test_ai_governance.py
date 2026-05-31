@@ -61,12 +61,12 @@ async def test_ai_quota_endpoint_returns_owner_limit(
     assert response.status_code == 200
     body = response.json()
     assert body["role_name"] == "Owner"
-    assert body["quota_limit"] == 50
-    assert body["remaining_count"] <= 50
+    assert body["quota_limit"] == 200
+    assert body["remaining_count"] <= 200
 
 
 @skip_no_db
-async def test_owner_51st_ai_request_is_rate_limited(
+async def test_owner_201st_ai_request_is_rate_limited(
     test_session: AsyncSession,
 ) -> None:
     from app.models.ai_governance import AiRequestLog
@@ -75,7 +75,7 @@ async def test_owner_51st_ai_request_is_rate_limited(
     user = await _create_user_with_role(test_session, role_name="Project Owner")
     service = AIGovernanceService(test_session)
 
-    for index in range(50):
+    for index in range(200):
         decision = await service.evaluate_request(
             user,
             request_path="/api/v1/brief/parse",
@@ -94,14 +94,14 @@ async def test_owner_51st_ai_request_is_rate_limited(
 
     assert not blocked.allowed
     assert blocked.status_code == 429
-    assert blocked.quota_used_before == 50
+    assert blocked.quota_used_before == 200
 
     log_count = (
         await test_session.execute(
             select(AiRequestLog).where(AiRequestLog.user_id == user.id)
         )
     ).scalars().all()
-    assert len(log_count) == 51
+    assert len(log_count) == 201
 
 
 @skip_no_db
