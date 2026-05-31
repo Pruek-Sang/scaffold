@@ -21,7 +21,12 @@ import * as path from "node:path";
  * No python3 -c, no cat heredoc, no rm -f, no shell intermediaries.
  */
 function validateDxfOrZip(bytes: Buffer, label: string): Buffer {
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+  if (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    bytes[2] === 0x03 &&
+    bytes[3] === 0x04
+  ) {
     // ZIP-wrapped multi-floor DXF (Mode 1) — validate ALL DXFs + manifest
     const b64 = bytes.toString("base64");
     const tmpDir = process.env.RUNNER_TEMP ?? "/tmp";
@@ -52,11 +57,20 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
         maxBuffer: 50 * 1024 * 1024,
       });
       // execFileSync with no encoding returns Buffer
-      const resultBuf = Buffer.isBuffer(result) ? result : Buffer.from(result as string, "binary");
-      expect(resultBuf.length, `${label}: ZIP must contain at least one DXF > 0 bytes`).toBeGreaterThan(0);
+      const resultBuf = Buffer.isBuffer(result)
+        ? result
+        : Buffer.from(result as string, "binary");
+      expect(
+        resultBuf.length,
+        `${label}: ZIP must contain at least one DXF > 0 bytes`,
+      ).toBeGreaterThan(0);
       return resultBuf;
     } finally {
-      try { if (existsSync(scriptPath)) unlinkSync(scriptPath); } catch { /* ignore cleanup error */ }
+      try {
+        if (existsSync(scriptPath)) unlinkSync(scriptPath);
+      } catch {
+        /* ignore cleanup error */
+      }
     }
   }
   // Raw DXF — validate directly
@@ -107,9 +121,10 @@ function apiPath(url: string): string {
 }
 
 function expectReadableText(text: string, label: string): void {
-  expect(text, `${label} must not contain Unicode replacement characters`).not.toContain(
-    "\uFFFD",
-  );
+  expect(
+    text,
+    `${label} must not contain Unicode replacement characters`,
+  ).not.toContain("\uFFFD");
   expect(text, `${label} must not contain question-mark mojibake`).not.toMatch(
     /\?{4,}/,
   );
@@ -119,7 +134,10 @@ function expectReadableText(text: string, label: string): void {
   // Both were false-positiveing on legitimate content. Remaining checks:
   // \u0e42\u20ac = garbled Thai+Euro pattern, \u0e50\u009f = Thai digit + control char,
   // Thai pattern repetition (actual mojibake repetition).
-  expect(text, `${label} must not contain common UTF-8 mojibake markers`).not.toMatch(
+  expect(
+    text,
+    `${label} must not contain common UTF-8 mojibake markers`,
+  ).not.toMatch(
     /(\u0e42\u20ac|\u0e50\u009f|(?:\u0e40\u0e18|\u0e40\u0e19){4,})/,
   );
 }
@@ -173,7 +191,9 @@ async function expectXlsxParses(
   // 1. Basic read-excel-file validations
   const sheets = await readXlsxFile(filePath, { getSheets: true });
   const sheetNames = sheets.map((s) => s.name);
-  expect(sheetNames, `${label} must contain metadata sheet`).toContain("metadata");
+  expect(sheetNames, `${label} must contain metadata sheet`).toContain(
+    "metadata",
+  );
 
   const metadataRows = await readXlsxFile(filePath, { sheet: "metadata" });
   const keys = metadataRows.map((row) => String(row[0] ?? ""));
@@ -189,51 +209,79 @@ async function expectXlsxParses(
   try {
     // Unpack XLSX (ZIP format) using writeFileSync + execFileSync — no shell escaping
     const tmpDir = process.env.RUNNER_TEMP ?? "/tmp";
-    const xlsxUnpackScript = path.join(tmpDir, `scaffold_xlsx_unpack_${Date.now()}.py`);
-    writeFileSync(xlsxUnpackScript, `\
+    const xlsxUnpackScript = path.join(
+      tmpDir,
+      `scaffold_xlsx_unpack_${Date.now()}.py`,
+    );
+    writeFileSync(
+      xlsxUnpackScript,
+      `\
 import zipfile, sys
 zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
-`, "utf8");
+`,
+      "utf8",
+    );
     try {
       execFileSync("python3", [xlsxUnpackScript, filePath, unpackDir], {
         timeout: 15_000,
         maxBuffer: 10 * 1024 * 1024,
       });
     } finally {
-      try { if (existsSync(xlsxUnpackScript)) unlinkSync(xlsxUnpackScript); } catch { /* ignore */ }
+      try {
+        if (existsSync(xlsxUnpackScript)) unlinkSync(xlsxUnpackScript);
+      } catch {
+        /* ignore */
+      }
     }
 
     // Verify metadata sheet is hidden in xl/workbook.xml
     const workbookXmlPath = path.join(unpackDir, "xl", "workbook.xml");
     const workbookXml = await fs.readFile(workbookXmlPath, "utf-8");
-    const metadataSheetRegex = /<sheet[^>]*name="metadata"[^>]*state="(hidden|veryHidden)"/i;
-    expect(workbookXml, `${label} metadata sheet must be hidden in workbook.xml`).toMatch(metadataSheetRegex);
+    const metadataSheetRegex =
+      /<sheet[^>]*name="metadata"[^>]*state="(hidden|veryHidden)"/i;
+    expect(
+      workbookXml,
+      `${label} metadata sheet must be hidden in workbook.xml`,
+    ).toMatch(metadataSheetRegex);
 
     // Verify presence of formulas in sheets
     const worksheetsDir = path.join(unpackDir, "xl", "worksheets");
     const sheetFiles = await fs.readdir(worksheetsDir);
-    
+
     let hasFormula = false;
     for (const file of sheetFiles) {
       if (file.endsWith(".xml")) {
-        const sheetXml = await fs.readFile(path.join(worksheetsDir, file), "utf-8");
+        const sheetXml = await fs.readFile(
+          path.join(worksheetsDir, file),
+          "utf-8",
+        );
         if (sheetXml.includes("<f>") || sheetXml.includes("<f ")) {
           hasFormula = true;
           // Verify formula syntax
-          const formulaMatches = [...sheetXml.matchAll(/<f[^>]*>([^<]+)<\/f>/g)];
+          const formulaMatches = [
+            ...sheetXml.matchAll(/<f[^>]*>([^<]+)<\/f>/g),
+          ];
           for (const match of formulaMatches) {
             const formulaText = match[1];
             expect(
-              /^[A-Z_]+[A-Z0-9_]*\(.+\)$|^[A-Z0-9_]+[\+\-\*\/][A-Z0-9_]+$/.test(formulaText),
-              `${label} has invalid formula syntax: ${formulaText}`
+              /^[A-Z_]+[A-Z0-9_]*\(.+\)$|^[A-Z0-9_]+[\+\-\*\/][A-Z0-9_]+$/.test(
+                formulaText,
+              ),
+              `${label} has invalid formula syntax: ${formulaText}`,
             ).toBe(true);
           }
         }
       }
     }
 
-    if (label.toLowerCase().includes("boq") || label.toLowerCase().includes("schedule")) {
-      expect(hasFormula, `${label} BOQ/Schedule workbook must contain Excel formulas`).toBe(true);
+    if (
+      label.toLowerCase().includes("boq") ||
+      label.toLowerCase().includes("schedule")
+    ) {
+      expect(
+        hasFormula,
+        `${label} BOQ/Schedule workbook must contain Excel formulas`,
+      ).toBe(true);
     }
   } finally {
     // Cleanup unpacked files
@@ -262,30 +310,45 @@ function expectPdfStructureParses(
   checkFont: string | null = "Sarabun",
 ): void {
   const text = bytes.toString("latin1");
-  expect(text.startsWith("%PDF"), `${label} must start with PDF header`).toBe(true);
-  expect(text.includes("%%EOF"), `${label} must contain PDF EOF marker`).toBe(true);
+  expect(text.startsWith("%PDF"), `${label} must start with PDF header`).toBe(
+    true,
+  );
+  expect(text.includes("%%EOF"), `${label} must contain PDF EOF marker`).toBe(
+    true,
+  );
 
   // Parse MediaBox
-  const mediaBoxes = [...text.matchAll(/\/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
-  expect(mediaBoxes.length, `${label} PDF must contain at least one MediaBox`).toBeGreaterThan(0);
+  const mediaBoxes = [
+    ...text.matchAll(
+      /\/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]/g,
+    ),
+  ];
+  expect(
+    mediaBoxes.length,
+    `${label} PDF must contain at least one MediaBox`,
+  ).toBeGreaterThan(0);
 
   for (const match of mediaBoxes) {
     const width = parseFloat(match[3]) - parseFloat(match[1]);
     const height = parseFloat(match[4]) - parseFloat(match[2]);
 
     if (expectedPaperSize === "A3") {
-      const isLandscapeA3 = Math.abs(width - 1190.55) < 15 && Math.abs(height - 841.89) < 15;
-      const isPortraitA3 = Math.abs(width - 841.89) < 15 && Math.abs(height - 1190.55) < 15;
+      const isLandscapeA3 =
+        Math.abs(width - 1190.55) < 15 && Math.abs(height - 841.89) < 15;
+      const isPortraitA3 =
+        Math.abs(width - 841.89) < 15 && Math.abs(height - 1190.55) < 15;
       expect(
         isLandscapeA3 || isPortraitA3,
-        `${label} page size ${width}x${height} pt does not match A3 paper dimensions (1190.55 x 841.89 pt)`
+        `${label} page size ${width}x${height} pt does not match A3 paper dimensions (1190.55 x 841.89 pt)`,
       ).toBe(true);
     } else if (expectedPaperSize === "A4") {
-      const isPortraitA4 = Math.abs(width - 595.27) < 15 && Math.abs(height - 841.89) < 15;
-      const isLandscapeA4 = Math.abs(width - 841.89) < 15 && Math.abs(height - 595.27) < 15;
+      const isPortraitA4 =
+        Math.abs(width - 595.27) < 15 && Math.abs(height - 841.89) < 15;
+      const isLandscapeA4 =
+        Math.abs(width - 841.89) < 15 && Math.abs(height - 595.27) < 15;
       expect(
         isPortraitA4 || isLandscapeA4,
-        `${label} page size ${width}x${height} pt does not match A4 paper dimensions (595.27 x 841.89 pt)`
+        `${label} page size ${width}x${height} pt does not match A4 paper dimensions (595.27 x 841.89 pt)`,
       ).toBe(true);
     }
   }
@@ -294,8 +357,12 @@ function expectPdfStructureParses(
   if (checkFont) {
     const fontMatches = [...text.matchAll(/\/BaseFont\s*\/([^\s\/>]+)/g)];
     const fontNames = fontMatches.map((m) => m[1]);
-    const hasTargetFont = fontNames.some((name) => name.toLowerCase().includes(checkFont.toLowerCase()));
-    const hasHelvetica = fontNames.some((name) => name.toLowerCase().includes("helvetica"));
+    const hasTargetFont = fontNames.some((name) =>
+      name.toLowerCase().includes(checkFont.toLowerCase()),
+    );
+    const hasHelvetica = fontNames.some((name) =>
+      name.toLowerCase().includes("helvetica"),
+    );
     // If fonts are declared in the PDF, the target font MUST be present.
     // Helvetica fallback is NOT acceptable for Thai content (Sarabun required).
     // If no fonts are declared (fontNames.length === 0), the PDF may be image-only;
@@ -303,7 +370,7 @@ function expectPdfStructureParses(
     if (fontNames.length > 0) {
       expect(
         hasTargetFont,
-        `${label} must embed required font '${checkFont}'. Helvetica fallback is NOT acceptable for Thai PDFs. Fonts found: ${fontNames.join(", ")}`
+        `${label} must embed required font '${checkFont}'. Helvetica fallback is NOT acceptable for Thai PDFs. Fonts found: ${fontNames.join(", ")}`,
       ).toBe(true);
     }
   }
@@ -316,21 +383,28 @@ function expectPdfStructureParses(
   // false-positive as double-encoding when read as latin1.
   // Proven locally: ASCII-only PDF with Sarabun font produces 22 \u00c3 hits.
   // Remaining checks: replacement chars, consecutive ? marks, Thai pattern.
-  expect(text, `${label} PDF must not contain Unicode replacement characters`).not.toContain(
-    "\uFFFD",
-  );
-  expect(text, `${label} PDF must not contain question-mark mojibake`).not.toMatch(
-    /\?{4,}/,
-  );
-  expect(text, `${label} PDF must not contain double-encoded UTF-8 Thai mojibake`).not.toMatch(
-    /(?:\u0e40\u0e18|\u0e40\u0e19){4,}/,
-  );
+  expect(
+    text,
+    `${label} PDF must not contain Unicode replacement characters`,
+  ).not.toContain("\uFFFD");
+  expect(
+    text,
+    `${label} PDF must not contain question-mark mojibake`,
+  ).not.toMatch(/\?{4,}/);
+  expect(
+    text,
+    `${label} PDF must not contain double-encoded UTF-8 Thai mojibake`,
+  ).not.toMatch(/(?:\u0e40\u0e18|\u0e40\u0e19){4,}/);
 }
 
 function expectDxfStructureParses(bytes: Buffer, label: string): void {
   const text = bytes.toString("utf-8");
-  expect(text, `${label} must contain DXF SECTION records`).toMatch(/\bSECTION\b/);
-  expect(text, `${label} must contain DXF ENTITIES or TABLES section`).toMatch(/\b(ENTITIES|TABLES)\b/);
+  expect(text, `${label} must contain DXF SECTION records`).toMatch(
+    /\bSECTION\b/,
+  );
+  expect(text, `${label} must contain DXF ENTITIES or TABLES section`).toMatch(
+    /\b(ENTITIES|TABLES)\b/,
+  );
   expect(text, `${label} must terminate with EOF`).toMatch(/\bEOF\b/);
   expectReadableText(text.slice(0, 4096), `${label} parsed DXF text`);
 
@@ -339,7 +413,7 @@ function expectDxfStructureParses(bytes: Buffer, label: string): void {
   const headerVars: Record<string, string> = {};
   let currentVar = "";
   const entities: { type: string; layer: string }[] = [];
-  
+
   let inHeader = false;
   let inEntities = false;
   let currentEntity: { type: string; layer: string } | null = null;
@@ -362,7 +436,10 @@ function expectDxfStructureParses(bytes: Buffer, label: string): void {
     if (inHeader) {
       if (code === "9") {
         currentVar = val;
-      } else if (currentVar && (code === "70" || code === "1" || code === "90")) {
+      } else if (
+        currentVar &&
+        (code === "70" || code === "1" || code === "90")
+      ) {
         headerVars[currentVar] = val;
         currentVar = "";
       }
@@ -378,7 +455,7 @@ function expectDxfStructureParses(bytes: Buffer, label: string): void {
         currentEntity.layer = val;
       }
     }
-    
+
     i++; // Skip val line
   }
   if (currentEntity) {
@@ -389,10 +466,16 @@ function expectDxfStructureParses(bytes: Buffer, label: string): void {
   expect(insunits, `${label} $INSUNITS must be 4 (millimeters)`).toBe(4);
 
   const acadver = headerVars["$ACADVER"] ?? "";
-  expect(acadver.localeCompare("AC1024") >= 0, `${label} DXF version must be R2010 (AC1024) or later, got ${acadver}`).toBe(true);
+  expect(
+    acadver.localeCompare("AC1024") >= 0,
+    `${label} DXF version must be R2010 (AC1024) or later, got ${acadver}`,
+  ).toBe(true);
 
   for (const ent of entities) {
-    expect(STANDARD_LAYERS.has(ent.layer), `${label} entity ${ent.type} is on unregistered layer '${ent.layer}'`).toBe(true);
+    expect(
+      STANDARD_LAYERS.has(ent.layer),
+      `${label} entity ${ent.type} is on unregistered layer '${ent.layer}'`,
+    ).toBe(true);
   }
 }
 
@@ -413,18 +496,29 @@ async function expectZipStructureParses(
   try {
     // Unpack ZIP using writeFileSync + execFileSync — no shell escaping
     const tmpDir2 = process.env.RUNNER_TEMP ?? "/tmp";
-    const zipUnpackScript = path.join(tmpDir2, `scaffold_zip_unpack_${Date.now()}.py`);
-    writeFileSync(zipUnpackScript, `\
+    const zipUnpackScript = path.join(
+      tmpDir2,
+      `scaffold_zip_unpack_${Date.now()}.py`,
+    );
+    writeFileSync(
+      zipUnpackScript,
+      `\
 import zipfile, sys
 zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
-`, "utf8");
+`,
+      "utf8",
+    );
     try {
       execFileSync("python3", [zipUnpackScript, filePath, unpackDir], {
         timeout: 15_000,
         maxBuffer: 50 * 1024 * 1024,
       });
     } finally {
-      try { if (existsSync(zipUnpackScript)) unlinkSync(zipUnpackScript); } catch { /* ignore */ }
+      try {
+        if (existsSync(zipUnpackScript)) unlinkSync(zipUnpackScript);
+      } catch {
+        /* ignore */
+      }
     }
 
     // Read list of files extracted
@@ -434,13 +528,15 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
         entries.map(async (entry) => {
           const res = path.join(dir, entry.name);
           return entry.isDirectory() ? getFilesRecursive(res) : [res];
-        })
+        }),
       );
       return files.flat();
     }
 
     const absoluteFiles = await getFilesRecursive(unpackDir);
-    const files = absoluteFiles.map((file) => path.relative(unpackDir, file).replace(/\\/g, "/"));
+    const files = absoluteFiles.map((file) =>
+      path.relative(unpackDir, file).replace(/\\/g, "/"),
+    );
 
     // Check required files
     for (const req of requiredFiles) {
@@ -449,7 +545,9 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
 
     // Check forbidden files
     for (const forb of forbiddenFiles) {
-      expect(files, `${label} ZIP must NOT contain ${forb}`).not.toContain(forb);
+      expect(files, `${label} ZIP must NOT contain ${forb}`).not.toContain(
+        forb,
+      );
     }
   } finally {
     try {
@@ -461,7 +559,10 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
 // ── Track 401 responses from known unauthenticated auth-probe endpoints ────
 // Only EXACT paths /api/v1/me and /api/v1/auth/refresh are allowed.
 // Suffix/child paths like /api/v1/me-extra or /api/v1/me/settings are NOT allowed.
-const INTEGRATION_AUTH_PROBE_401_PATHS: readonly string[] = ["/api/v1/me", "/api/v1/auth/refresh"];
+const INTEGRATION_AUTH_PROBE_401_PATHS: readonly string[] = [
+  "/api/v1/me",
+  "/api/v1/auth/refresh",
+];
 
 /**
  * Observed 401 response accounting for a page session.
@@ -512,7 +613,9 @@ function extractIntegrationReferencedAuthPath(msgText: string): string | null {
   // Fall back to boundary-safe regex matching for relative-path references.
   for (const probePath of INTEGRATION_AUTH_PROBE_401_PATHS) {
     const escaped = probePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const boundaryRe = new RegExp(`(?:^|[\\s"'/(])${escaped}(?=$|[\\s"'),}\\]])`);
+    const boundaryRe = new RegExp(
+      `(?:^|[\\s"'/(])${escaped}(?=$|[\\s"'),}\\]])`,
+    );
     if (boundaryRe.test(msgText)) {
       return probePath;
     }
@@ -541,7 +644,8 @@ function isIntegrationAuthProbe401Error(
   msgText: string,
   account: Page401Account,
 ): boolean {
-  const is401Pattern = msgText.includes("status of 401") || msgText.includes("401 ()");
+  const is401Pattern =
+    msgText.includes("status of 401") || msgText.includes("401 ()");
   if (!is401Pattern) {
     return false;
   }
@@ -603,7 +707,10 @@ function unwrapMappingValue(value: unknown): unknown {
   return value;
 }
 
-function lookupMappingValue(mapping: Record<string, unknown>, pathName: string): unknown {
+function lookupMappingValue(
+  mapping: Record<string, unknown>,
+  pathName: string,
+): unknown {
   let current: unknown = mapping;
   for (const part of pathName.split(".")) {
     if (current && typeof current === "object" && part in current) {
@@ -649,6 +756,24 @@ async function attachScreenshot(
   await testInfo.attach(name, {
     body: await page.screenshot({ fullPage: true }),
     contentType: "image/png",
+  });
+}
+
+async function writeLiveE2eEvidence(
+  testInfo: TestInfo,
+  name: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const evidenceDir =
+    process.env.SCAFFOLD_LIVE_E2E_EVIDENCE_DIR ??
+    path.join("test-results", "live-e2e-evidence");
+  await fs.mkdir(evidenceDir, { recursive: true });
+  const filePath = path.join(evidenceDir, name);
+  const body = Buffer.from(`${JSON.stringify(payload, null, 2)}\n`, "utf-8");
+  await fs.writeFile(filePath, body);
+  await testInfo.attach(name, {
+    body,
+    contentType: "application/json",
   });
 }
 
@@ -700,8 +825,12 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const page401Account = observePage401s(page);
 
-    const rootResponse = await page.goto("/", { waitUntil: "domcontentloaded" });
-    expect(rootResponse?.ok(), "deployed frontend root must return 2xx").toBe(true);
+    const rootResponse = await page.goto("/", {
+      waitUntil: "domcontentloaded",
+    });
+    expect(rootResponse?.ok(), "deployed frontend root must return 2xx").toBe(
+      true,
+    );
     expect(
       rootResponse?.headers()["content-type"]?.toLowerCase() ?? "",
       "frontend root must serve HTML, not XML bucket listing",
@@ -717,9 +846,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
 
-    await expect(
-      page.getByText(SEED_LIVE_DISPLAY).first()
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const projectName = `E2E Project ${timestamp}`;
     const projectCode = `E2E-${timestamp}`;
@@ -754,10 +883,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
     const projectBody = (await projectResponse.json()) as { id: string };
     const projectId = projectBody.id;
-    expect(projectId, "UI create project must return a project id").toBeTruthy();
+    expect(
+      projectId,
+      "UI create project must return a project id",
+    ).toBeTruthy();
 
     // After creation, the form navigates to /projects/:id/brief automatically.
-    await expect(page).toHaveURL(/\/projects\/[^/]+\/brief$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/projects\/[^/]+\/brief$/, {
+      timeout: 15_000,
+    });
 
     // Wait for the brief page to load.
     await expect(page.getByTestId("brief-chat-shell")).toBeVisible({
@@ -771,7 +905,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const loginResp = await loginApiContext.post("/api/v1/auth/login", {
         data: { email: authEmail, password: authPassword },
       });
-      expect(loginResp.ok(), `Token fetch login: ${await loginResp.text()}`).toBe(true);
+      expect(
+        loginResp.ok(),
+        `Token fetch login: ${await loginResp.text()}`,
+      ).toBe(true);
       const loginBody = (await loginResp.json()) as { access_token: string };
       accessToken = loginBody.access_token;
       expect(accessToken, "E2E login must return access_token").toBeTruthy();
@@ -781,12 +918,16 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     await page.getByTestId("brief-input").fill(thaiGoldenBrief);
 
-    const briefResponsePromise = page.waitForResponse((response) => {
-      return (
-        apiPath(response.url()) === `/api/v1/brief/projects/${projectId}/turns` &&
-        response.request().method() === "POST"
-      );
-    }, { timeout: 120_000 });
+    const briefResponsePromise = page.waitForResponse(
+      (response) => {
+        return (
+          apiPath(response.url()) ===
+            `/api/v1/brief/projects/${projectId}/turns` &&
+          response.request().method() === "POST"
+        );
+      },
+      { timeout: 120_000 },
+    );
     await page.getByTestId("brief-send-button").click();
     const briefResponse = await briefResponsePromise;
     expect(briefResponse.ok(), await briefResponse.text()).toBe(true);
@@ -798,7 +939,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expectGoldenBriefMapping(briefBody.mapping);
 
     const bodyText = await page.locator("body").innerText();
-    expect(bodyText.toLowerCase(), "UI must show 2 floors/ชั้น").toMatch(/2\s*(ชั้น|floor)/i);
+    expect(bodyText.toLowerCase(), "UI must show 2 floors/ชั้น").toMatch(
+      /2\s*(ชั้น|floor)/i,
+    );
     expect(bodyText, "UI must show 3 bedrooms/ห้องนอน").toMatch(/3\s*ห้องนอน/);
     expect(bodyText, "UI must show 2 bathrooms/ห้องน้ำ").toMatch(/2\s*ห้องน้ำ/);
 
@@ -807,28 +950,43 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       citations.length,
       "Brief response must include at least 1 RAG citation for live acceptance evidence",
     ).toBeGreaterThan(0);
-    const citationPanel = page.locator("[data-testid='citation-list'], [data-testid='citations'], .citation, [class*='citation']");
-    await expect(citationPanel.first(), "Citation panel must be visible when API returns citations").toBeVisible({ timeout: 15_000 });
+    const citationPanel = page.locator(
+      "[data-testid='citation-list'], [data-testid='citations'], .citation, [class*='citation']",
+    );
+    await expect(
+      citationPanel.first(),
+      "Citation panel must be visible when API returns citations",
+    ).toBeVisible({ timeout: 15_000 });
     for (const [index, cit] of citations.entries()) {
       const citText = JSON.stringify(cit);
       expectReadableText(citText, `citation[${index}] data`);
       const citationRecord = cit as Record<string, unknown>;
       const hasSourceMetadata = Boolean(
         citationRecord.chunk_id ??
-          citationRecord.source_path ??
-          citationRecord.source ??
-          citationRecord.title ??
-          citationRecord.document_id,
+        citationRecord.source_path ??
+        citationRecord.source ??
+        citationRecord.title ??
+        citationRecord.document_id,
       );
-      expect(hasSourceMetadata, `citation[${index}] must include source metadata`).toBe(true);
+      expect(
+        hasSourceMetadata,
+        `citation[${index}] must include source metadata`,
+      ).toBe(true);
       const rawScore = citationRecord.score ?? citationRecord.relevance_score;
       if (rawScore !== undefined && rawScore !== null) {
-        expect(Number(rawScore), `citation[${index}] raw score must be non-negative`).toBeGreaterThanOrEqual(0);
+        expect(
+          Number(rawScore),
+          `citation[${index}] raw score must be non-negative`,
+        ).toBeGreaterThanOrEqual(0);
       }
     }
-    console.log(`[brief-citations] ${citations.length} citations returned and UI verified MANDATORY`);
+    console.log(
+      `[brief-citations] ${citations.length} citations returned and UI verified MANDATORY`,
+    );
 
-    await expect(page.getByTestId("brief-assistant-message").last()).toBeVisible({
+    await expect(
+      page.getByTestId("brief-assistant-message").last(),
+    ).toBeVisible({
       timeout: 30_000,
     });
     expectReadableText(await page.locator("body").innerText(), "brief UI");
@@ -916,9 +1074,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
       // BOQ-ARCH (XLSX)
       const boqResult = await createAndDownloadExport("BOQ-ARCH");
-      expect(boqResult.downloadBytes[0], "BOQ-ARCH byte 0 must be 0x50 ('P')").toBe(0x50);
-      expect(boqResult.downloadBytes[1], "BOQ-ARCH byte 1 must be 0x4B ('K')").toBe(0x4b);
-      await expectXlsxParses(boqResult.downloadBytes, "export-BOQ-ARCH", testInfo);
+      expect(
+        boqResult.downloadBytes[0],
+        "BOQ-ARCH byte 0 must be 0x50 ('P')",
+      ).toBe(0x50);
+      expect(
+        boqResult.downloadBytes[1],
+        "BOQ-ARCH byte 1 must be 0x4B ('K')",
+      ).toBe(0x4b);
+      await expectXlsxParses(
+        boqResult.downloadBytes,
+        "export-BOQ-ARCH",
+        testInfo,
+      );
       await testInfo.attach("export-BOQ-ARCH.bin", {
         body: boqResult.downloadBytes.slice(0, 256),
         contentType: "application/octet-stream",
@@ -927,10 +1095,14 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       // FLR-PLAN-DXF (DXF or ZIP-wrapped multi-floor DXF)
       const dxfResult = await createAndDownloadExport("FLR-PLAN-DXF");
       // validateDxfOrZip handles both raw DXF and ZIP — validates ALL DXFs inside
-      const dxfFirstBytes = validateDxfOrZip(dxfResult.downloadBytes, "FLR-PLAN-DXF");
+      const dxfFirstBytes = validateDxfOrZip(
+        dxfResult.downloadBytes,
+        "FLR-PLAN-DXF",
+      );
       const dxfHeaderText = dxfFirstBytes.slice(0, 256).toString("utf-8");
       expect(
-        dxfHeaderText.includes("AC1024") || dxfHeaderText.includes("SECTION") ||
+        dxfHeaderText.includes("AC1024") ||
+          dxfHeaderText.includes("SECTION") ||
           dxfHeaderText.includes("0"),
         "FLR-PLAN-DXF must contain AC1024, SECTION, or group code 0",
       ).toBe(true);
@@ -942,11 +1114,28 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
       // OWNER-SUMMARY (PDF)
       const pdfResult = await createAndDownloadExport("OWNER-SUMMARY");
-      expect(pdfResult.downloadBytes[0], "OWNER-SUMMARY byte 0 must be 0x25 ('%')").toBe(0x25);
-      expect(pdfResult.downloadBytes[1], "OWNER-SUMMARY byte 1 must be 0x50 ('P')").toBe(0x50);
-      expect(pdfResult.downloadBytes[2], "OWNER-SUMMARY byte 2 must be 0x44 ('D')").toBe(0x44);
-      expect(pdfResult.downloadBytes[3], "OWNER-SUMMARY byte 3 must be 0x46 ('F')").toBe(0x46);
-      expectPdfStructureParses(pdfResult.downloadBytes, "OWNER-SUMMARY", "A4", "Sarabun");
+      expect(
+        pdfResult.downloadBytes[0],
+        "OWNER-SUMMARY byte 0 must be 0x25 ('%')",
+      ).toBe(0x25);
+      expect(
+        pdfResult.downloadBytes[1],
+        "OWNER-SUMMARY byte 1 must be 0x50 ('P')",
+      ).toBe(0x50);
+      expect(
+        pdfResult.downloadBytes[2],
+        "OWNER-SUMMARY byte 2 must be 0x44 ('D')",
+      ).toBe(0x44);
+      expect(
+        pdfResult.downloadBytes[3],
+        "OWNER-SUMMARY byte 3 must be 0x46 ('F')",
+      ).toBe(0x46);
+      expectPdfStructureParses(
+        pdfResult.downloadBytes,
+        "OWNER-SUMMARY",
+        "A4",
+        "Sarabun",
+      );
       await testInfo.attach("export-OWNER-SUMMARY.bin", {
         body: pdfResult.downloadBytes.slice(0, 256),
         contentType: "application/octet-stream",
@@ -954,7 +1143,12 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
       // PUMP-CALC (PDF A3)
       const pumpResult = await createAndDownloadExport("PUMP-CALC");
-      expectPdfStructureParses(pumpResult.downloadBytes, "export-PUMP-CALC", "A3", "Sarabun");
+      expectPdfStructureParses(
+        pumpResult.downloadBytes,
+        "export-PUMP-CALC",
+        "A3",
+        "Sarabun",
+      );
       await testInfo.attach("export-PUMP-CALC.bin", {
         body: pumpResult.downloadBytes.slice(0, 256),
         contentType: "application/octet-stream",
@@ -962,7 +1156,11 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
       // LOAD-SCHEDULE (XLSX)
       const loadResult = await createAndDownloadExport("LOAD-SCHEDULE");
-      await expectXlsxParses(loadResult.downloadBytes, "export-LOAD-SCHEDULE", testInfo);
+      await expectXlsxParses(
+        loadResult.downloadBytes,
+        "export-LOAD-SCHEDULE",
+        testInfo,
+      );
       await testInfo.attach("export-LOAD-SCHEDULE.bin", {
         body: loadResult.downloadBytes.slice(0, 256),
         contentType: "application/octet-stream",
@@ -975,7 +1173,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       );
       expect(
         ownerZipResponse.ok() || ownerZipResponse.status() === 409,
-        `Owner package download status must be 200 or 409: ${ownerZipResponse.status()}`
+        `Owner package download status must be 200 or 409: ${ownerZipResponse.status()}`,
       ).toBe(true);
 
       if (ownerZipResponse.ok()) {
@@ -984,7 +1182,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
           Buffer.from(ownerZipBytes),
           "owner-package",
           testInfo,
-          ["manifest.json", "cover.pdf"]
+          ["manifest.json", "cover.pdf"],
         );
       }
     } finally {
@@ -1017,7 +1215,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       run_id: string | null;
     };
     expect(canvasBody.project_id).toBe(projectId);
-    expect(canvasBody.floors.length, "canvas-data must include floors").toBeGreaterThan(0);
+    expect(
+      canvasBody.floors.length,
+      "canvas-data must include floors",
+    ).toBeGreaterThan(0);
     expect(
       canvasBody.floors.flatMap((floor) => floor.rooms).length,
       "canvas-data must include rooms",
@@ -1034,7 +1235,8 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     );
     const exportsResponsePromise = page.waitForResponse(
       (response) =>
-        apiPath(response.url()) === `/api/v1/design-runs/${designRunId}/exports`,
+        apiPath(response.url()) ===
+        `/api/v1/design-runs/${designRunId}/exports`,
       { timeout: 60_000 },
     );
     await page.goto(`/projects/${projectId}/documents`, {
@@ -1057,16 +1259,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     // uses Map(document_code → export) which keeps the last entry, so we must
     // match the last LOAD-SCHEDULE id from the same response the frontend sees.
     const exportsUiBody = (await exportsUiResponse.json()) as ExportBody[];
-    const lastLoadSchedule = [...exportsUiBody]
-      .reverse()
-      .find((entry) =>
-        String(entry.document_code ?? entry.doc_code ?? "")
-          .toUpperCase()
-          .includes("LOAD-SCHEDULE"),
-      );
-    expect(lastLoadSchedule?.id, "LOAD-SCHEDULE export must appear in UI exports list").toBeTruthy();
+    const lastLoadSchedule = [...exportsUiBody].reverse().find((entry) =>
+      String(entry.document_code ?? entry.doc_code ?? "")
+        .toUpperCase()
+        .includes("LOAD-SCHEDULE"),
+    );
+    expect(
+      lastLoadSchedule?.id,
+      "LOAD-SCHEDULE export must appear in UI exports list",
+    ).toBeTruthy();
     const uiExportId = lastLoadSchedule!.id;
-    console.log(`[documents-diagnostics] UI-facing LOAD-SCHEDULE exportId=${uiExportId} test exportId=${exportId} match=${uiExportId === exportId}`);
+    console.log(
+      `[documents-diagnostics] UI-facing LOAD-SCHEDULE exportId=${uiExportId} test exportId=${exportId} match=${uiExportId === exportId}`,
+    );
 
     await expect(page.getByTestId("documents-browser")).toBeVisible({
       timeout: 30_000,
@@ -1077,40 +1282,62 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await expect(loadScheduleCard).toBeVisible({ timeout: 30_000 });
 
     // Diagnostic: log which button is visible on the card
-    const previewButton = loadScheduleCard.getByRole("button", { name: "Preview" });
-    const generateButton = loadScheduleCard.getByRole("button", { name: "Generate" });
+    const previewButton = loadScheduleCard.getByRole("button", {
+      name: "Preview",
+    });
+    const generateButton = loadScheduleCard.getByRole("button", {
+      name: "Generate",
+    });
     const previewCount = await previewButton.count();
     const generateCount = await generateButton.count();
-    console.log(`[documents-diagnostics] Preview buttons=${previewCount} Generate buttons=${generateCount}`);
+    console.log(
+      `[documents-diagnostics] Preview buttons=${previewCount} Generate buttons=${generateCount}`,
+    );
     if (previewCount === 0) {
       // Take screenshot for debugging before failing
       await attachScreenshot(page, testInfo, "documents-no-preview-button.png");
       // If no Preview button, the card may still be loading. Wait a bit more.
       await page.waitForTimeout(5_000);
-      const retryCount = await loadScheduleCard.getByRole("button", { name: "Preview" }).count();
-      console.log(`[documents-diagnostics] After 5s wait: Preview buttons=${retryCount}`);
+      const retryCount = await loadScheduleCard
+        .getByRole("button", { name: "Preview" })
+        .count();
+      console.log(
+        `[documents-diagnostics] After 5s wait: Preview buttons=${retryCount}`,
+      );
     }
 
-    const downloadResponsePromise = page.waitForResponse((response) => {
-      const matched = apiPath(response.url()) === `/api/v1/exports/${uiExportId}/download`;
-      if (matched) {
-        console.log(`[documents-diagnostics] Download response matched: ${response.url()} status=${response.status()}`);
-      }
-      return matched;
-    }, { timeout: 120_000 });
+    const downloadResponsePromise = page.waitForResponse(
+      (response) => {
+        const matched =
+          apiPath(response.url()) === `/api/v1/exports/${uiExportId}/download`;
+        if (matched) {
+          console.log(
+            `[documents-diagnostics] Download response matched: ${response.url()} status=${response.status()}`,
+          );
+        }
+        return matched;
+      },
+      { timeout: 120_000 },
+    );
     await previewButton.click();
     const downloadResponse = await downloadResponsePromise;
     expect(downloadResponse.ok(), await downloadResponse.text()).toBe(true);
     await expect(page.getByRole("dialog")).toBeVisible({ timeout: 30_000 });
     await attachScreenshot(page, testInfo, "documents-live.png");
 
-    expect(apiCalls).toContain(`POST /api/v1/brief/projects/${projectId}/turns`);
+    expect(apiCalls).toContain(
+      `POST /api/v1/brief/projects/${projectId}/turns`,
+    );
     expect(apiCalls).toContain(`GET /api/v1/projects/${projectId}/canvas-data`);
     expect(apiCalls).toContain(`GET /api/v1/projects/${projectId}/schedule`);
-    expect(apiCalls).toContain(`GET /api/v1/design-runs/${designRunId}/exports`);
+    expect(apiCalls).toContain(
+      `GET /api/v1/design-runs/${designRunId}/exports`,
+    );
     expect(apiCalls).toContain(`GET /api/v1/exports/${uiExportId}/download`);
     const duplicatedApiPrefix = "/api/v1/" + "api/v1";
-    expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(false);
+    expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(
+      false,
+    );
 
     // ── Console error gate: fail if any console errors or pageerror accumulated ──
     // Response-based 401 accounting: only suppress 401s when:
@@ -1120,12 +1347,13 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     //    observed auth-probe 401 count.
     // 3) If any non-auth-probe 401 response was observed, NO generic 401 is
     //    suppressed (path-bearing messages are still handled individually).
-    const criticalErrors = consoleErrors.filter((e) =>
-      !e.includes("[warning]") &&
-      !e.includes("Download the React DevTools") &&
-      !e.includes("CORS") &&
-      !e.includes("favicon.ico") &&
-      !isIntegrationAuthProbe401Error(e, page401Account)
+    const criticalErrors = consoleErrors.filter(
+      (e) =>
+        !e.includes("[warning]") &&
+        !e.includes("Download the React DevTools") &&
+        !e.includes("CORS") &&
+        !e.includes("favicon.ico") &&
+        !isIntegrationAuthProbe401Error(e, page401Account),
     );
     expect(
       criticalErrors,
@@ -1180,10 +1408,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
     const projectBody = (await projectResponse.json()) as { id: string };
     const projectId = projectBody.id;
-    expect(projectId, "UI create project must return a project id").toBeTruthy();
+    expect(
+      projectId,
+      "UI create project must return a project id",
+    ).toBeTruthy();
 
     // After creation, the form navigates to /projects/:id/brief automatically.
-    await expect(page).toHaveURL(/\/projects\/[^/]+\/brief$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/projects\/[^/]+\/brief$/, {
+      timeout: 15_000,
+    });
     await expect(page.getByTestId("brief-chat-shell")).toBeVisible({
       timeout: 30_000,
     });
@@ -1247,8 +1480,12 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     return field.replace(/\./g, "_").toLowerCase();
   }
 
-  function normalizeBriefList(values: readonly string[] | undefined): Set<string> {
-    return new Set((values ?? []).map((value) => normalizeBriefFieldName(value)));
+  function normalizeBriefList(
+    values: readonly string[] | undefined,
+  ): Set<string> {
+    return new Set(
+      (values ?? []).map((value) => normalizeBriefFieldName(value)),
+    );
   }
 
   function expectBriefFieldResolved(
@@ -1294,12 +1531,16 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   ): Promise<BriefTurnBody> {
     await page.getByTestId("brief-input").fill(promptText);
 
-    const briefResponsePromise = page.waitForResponse((response) => {
-      return (
-        apiPath(response.url()) === `/api/v1/brief/projects/${projectId}/turns` &&
-        response.request().method() === "POST"
-      );
-    }, { timeout: 120_000 });
+    const briefResponsePromise = page.waitForResponse(
+      (response) => {
+        return (
+          apiPath(response.url()) ===
+            `/api/v1/brief/projects/${projectId}/turns` &&
+          response.request().method() === "POST"
+        );
+      },
+      { timeout: 120_000 },
+    );
 
     await page.getByTestId("brief-send-button").click();
     const briefResponse = await briefResponsePromise;
@@ -1309,24 +1550,42 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     ).toBe(true);
 
     const briefBody = (await briefResponse.json()) as BriefTurnBody;
-    expect(briefBody.project_id, `${scenarioLabel}: project_id must match`).toBe(projectId);
+    expect(
+      briefBody.project_id,
+      `${scenarioLabel}: project_id must match`,
+    ).toBe(projectId);
 
     // Behavior contract: response must be readable
-    expectReadableText(briefBody.response_text, `${scenarioLabel} response_text`);
+    expectReadableText(
+      briefBody.response_text,
+      `${scenarioLabel} response_text`,
+    );
 
-    expect(briefBody.mapping, `${scenarioLabel}: mapping must exist`).toBeTruthy();
+    expect(
+      briefBody.mapping,
+      `${scenarioLabel}: mapping must exist`,
+    ).toBeTruthy();
 
-    for (const [pathName, expectedValue] of Object.entries(expectation.expectedResolved ?? {})) {
-      const actualValue = unwrapMappingValue(lookupMappingValue(briefBody.mapping, pathName));
-      expect(actualValue, `${scenarioLabel}: expected ${pathName} to resolve`).toBe(
-        expectedValue,
+    for (const [pathName, expectedValue] of Object.entries(
+      expectation.expectedResolved ?? {},
+    )) {
+      const actualValue = unwrapMappingValue(
+        lookupMappingValue(briefBody.mapping, pathName),
       );
+      expect(
+        actualValue,
+        `${scenarioLabel}: expected ${pathName} to resolve`,
+      ).toBe(expectedValue);
     }
 
     const unresolved = briefBody.unresolved ?? [];
-    const normalizedUnresolved = new Set(unresolved.map(normalizeBriefFieldName));
+    const normalizedUnresolved = new Set(
+      unresolved.map(normalizeBriefFieldName),
+    );
     for (const pathName of expectation.expectedStillMissing ?? []) {
-      const actualValue = unwrapMappingValue(lookupMappingValue(briefBody.mapping, pathName));
+      const actualValue = unwrapMappingValue(
+        lookupMappingValue(briefBody.mapping, pathName),
+      );
       expect(
         valueIsMissing(actualValue),
         `${scenarioLabel}: ${pathName} must remain missing; do not silently invent critical values. Actual=${String(actualValue)}`,
@@ -1344,11 +1603,13 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const bodyText = await page.locator("body").innerText();
       const followUps = briefBody.follow_up_questions ?? [];
       const hasUnresolved = unresolved.length > 0;
-      const uiShowsUnresolved = /inputs still need confirmation|Missing inputs|Needs check/i.test(
-        bodyText,
-      );
+      const uiShowsUnresolved =
+        /inputs still need confirmation|Missing inputs|Needs check/i.test(
+          bodyText,
+        );
       const hasFollowUpQuestion =
-        followUps.length > 0 || responseLooksLikeFollowUp(briefBody.response_text);
+        followUps.length > 0 ||
+        responseLooksLikeFollowUp(briefBody.response_text);
       expect(
         hasUnresolved || uiShowsUnresolved || hasFollowUpQuestion,
         `${scenarioLabel}: incomplete/partial prompt must expose unresolved/follow-up evidence, not silently pass as complete`,
@@ -1356,17 +1617,24 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     }
 
     // Assistant message renders on UI
-    await expect(page.getByTestId("brief-assistant-message").last()).toBeVisible({
+    await expect(
+      page.getByTestId("brief-assistant-message").last(),
+    ).toBeVisible({
       timeout: 15_000,
     });
-    expectReadableText(await page.locator("body").innerText(), `${scenarioLabel} UI text`);
+    expectReadableText(
+      await page.locator("body").innerText(),
+      `${scenarioLabel} UI text`,
+    );
 
     await attachScreenshot(page, testInfo, `p25-brief-${scenarioLabel}.png`);
     return briefBody;
   }
 
   // Phase 25 — Typo prompt: Thai with typos should not crash
-  test("Phase 25 Wave A: typo prompt handles gracefully", async ({ page }, testInfo) => {
+  test("Phase 25 Wave A: typo prompt handles gracefully", async ({
+    page,
+  }, testInfo) => {
     test.setTimeout(240_000);
     test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
     const { consoleErrors, page401Account } = setupConsoleCapture(page);
@@ -1374,27 +1642,43 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const p25Timestamp = `TYPO-${Date.now()}`;
     // Login via UI
     await page.goto("/login", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
-    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const projectId = await uiCreateProject(page, p25Timestamp);
 
     // Typo: "สร้างบาน" (typo for "สร้างบ้าน"), "2 ช้น" (missing tone mark for "ชั้น"),
     // "ห้อน้ำ" (typo for "ห้องน้ำ")
     const typoPrompt = "สร้างบาน 2 ช้น 3 ห้องนอน 2 ห้อน้ำ";
-    await sendBriefAndAssert(page, projectId, typoPrompt, testInfo, "typo-prompt", {
-      expectedStillMissing: [
-        "program.budget_million_thb",
-        "site.land_area_sqw",
-        "site.plot_width_m",
-        "site.plot_depth_m",
-      ],
-      expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth", "budget_range"],
-      requireFollowUpEvidence: true,
-    });
+    await sendBriefAndAssert(
+      page,
+      projectId,
+      typoPrompt,
+      testInfo,
+      "typo-prompt",
+      {
+        expectedStillMissing: [
+          "program.budget_million_thb",
+          "site.land_area_sqw",
+          "site.plot_width_m",
+          "site.plot_depth_m",
+        ],
+        expectedUnresolvedFields: [
+          "land_area_sqw",
+          "plot_width",
+          "plot_depth",
+          "budget_range",
+        ],
+        requireFollowUpEvidence: true,
+      },
+    );
     expectNoCriticalConsoleErrors(consoleErrors, page401Account, "typo-prompt");
   });
 
@@ -1408,32 +1692,52 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const p25Timestamp = `INC-${Date.now()}`;
     await page.goto("/login", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
-    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const projectId = await uiCreateProject(page, p25Timestamp);
 
     // Incomplete prompt: no rooms, no land, no budget
     const incompletePrompt = "อยากสร้างบ้านสองชั้น";
-    await sendBriefAndAssert(page, projectId, incompletePrompt, testInfo, "incomplete-prompt", {
-      expectedResolved: {
-        "program.floor_count": 2,
+    await sendBriefAndAssert(
+      page,
+      projectId,
+      incompletePrompt,
+      testInfo,
+      "incomplete-prompt",
+      {
+        expectedResolved: {
+          "program.floor_count": 2,
+        },
+        expectedStillMissing: [
+          "program.bedroom_count",
+          "program.bathroom_count",
+          "program.budget_million_thb",
+          "site.land_area_sqw",
+          "site.plot_width_m",
+          "site.plot_depth_m",
+        ],
+        expectedUnresolvedFields: [
+          "land_area_sqw",
+          "plot_width",
+          "plot_depth",
+          "budget_range",
+        ],
+        requireFollowUpEvidence: true,
       },
-      expectedStillMissing: [
-        "program.bedroom_count",
-        "program.bathroom_count",
-        "program.budget_million_thb",
-        "site.land_area_sqw",
-        "site.plot_width_m",
-        "site.plot_depth_m",
-      ],
-      expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth", "budget_range"],
-      requireFollowUpEvidence: true,
-    });
-    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "incomplete-prompt");
+    );
+    expectNoCriticalConsoleErrors(
+      consoleErrors,
+      page401Account,
+      "incomplete-prompt",
+    );
   });
 
   // Phase 25 — Partial forgot: has floors+rooms but missing land/budget
@@ -1446,32 +1750,52 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const p25Timestamp = `PAR-${Date.now()}`;
     await page.goto("/login", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
-    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const projectId = await uiCreateProject(page, p25Timestamp);
 
     // Partial forgot: has floors+rooms but missing land area and budget
     const partialPrompt = "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ";
-    await sendBriefAndAssert(page, projectId, partialPrompt, testInfo, "partial-forgot-prompt", {
-      expectedResolved: {
-        "program.floor_count": 2,
-        "program.bedroom_count": 3,
-        "program.bathroom_count": 2,
+    await sendBriefAndAssert(
+      page,
+      projectId,
+      partialPrompt,
+      testInfo,
+      "partial-forgot-prompt",
+      {
+        expectedResolved: {
+          "program.floor_count": 2,
+          "program.bedroom_count": 3,
+          "program.bathroom_count": 2,
+        },
+        expectedStillMissing: [
+          "program.budget_million_thb",
+          "site.land_area_sqw",
+          "site.plot_width_m",
+          "site.plot_depth_m",
+        ],
+        expectedUnresolvedFields: [
+          "land_area_sqw",
+          "plot_width",
+          "plot_depth",
+          "budget_range",
+        ],
+        requireFollowUpEvidence: true,
       },
-      expectedStillMissing: [
-        "program.budget_million_thb",
-        "site.land_area_sqw",
-        "site.plot_width_m",
-        "site.plot_depth_m",
-      ],
-      expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth", "budget_range"],
-      requireFollowUpEvidence: true,
-    });
-    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "partial-forgot-prompt");
+    );
+    expectNoCriticalConsoleErrors(
+      consoleErrors,
+      page401Account,
+      "partial-forgot-prompt",
+    );
   });
 
   // ── Phase 25 Wave B6 — Source status tooltip visible on unresolved fields ──
@@ -1488,27 +1812,38 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const b6Timestamp = `B6-${Date.now()}`;
     await page.goto("/login", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
-    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const projectId = await uiCreateProject(page, b6Timestamp);
 
     // Send incomplete prompt (same as A-INCOMPLETE)
     const incompletePrompt = "อยากสร้างบ้านสองชั้น";
-    await sendBriefAndAssert(page, projectId, incompletePrompt, testInfo, "b6-tooltip", {
-      expectedResolved: { "program.floor_count": 2 },
-      expectedStillMissing: [
-        "program.bedroom_count",
-        "program.bathroom_count",
-        "program.budget_million_thb",
-        "site.land_area_sqw",
-      ],
-      expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth"],
-      requireFollowUpEvidence: true,
-    });
+    await sendBriefAndAssert(
+      page,
+      projectId,
+      incompletePrompt,
+      testInfo,
+      "b6-tooltip",
+      {
+        expectedResolved: { "program.floor_count": 2 },
+        expectedStillMissing: [
+          "program.bedroom_count",
+          "program.bathroom_count",
+          "program.budget_million_thb",
+          "site.land_area_sqw",
+        ],
+        expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth"],
+        requireFollowUpEvidence: true,
+      },
+    );
 
     // B6 assertion: at least one status icon button exists in the parameter panel.
     // PropertyField renders a <button> with role="button" and aria-label containing
@@ -1523,13 +1858,16 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     // with aria-label set by getStatusDescription().
     const allAriaButtons = page.locator("button[aria-label]");
     let foundStatusTooltip = false;
-    for (let i = 0; i < await allAriaButtons.count(); i++) {
-      const label = await allAriaButtons.nth(i).getAttribute("aria-label") ?? "";
-      if (label.toLowerCase().includes("confidence") ||
-          label.toLowerCase().includes("missing") ||
-          label.toLowerCase().includes("needs") ||
-          label.toLowerCase().includes("inferred") ||
-          label.toLowerCase().includes("preliminary")) {
+    for (let i = 0; i < (await allAriaButtons.count()); i++) {
+      const label =
+        (await allAriaButtons.nth(i).getAttribute("aria-label")) ?? "";
+      if (
+        label.toLowerCase().includes("confidence") ||
+        label.toLowerCase().includes("missing") ||
+        label.toLowerCase().includes("needs") ||
+        label.toLowerCase().includes("inferred") ||
+        label.toLowerCase().includes("preliminary")
+      ) {
         foundStatusTooltip = true;
         break;
       }
@@ -1556,26 +1894,37 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const b7Timestamp = `B7-${Date.now()}`;
     await page.goto("/login", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
-    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const projectId = await uiCreateProject(page, b7Timestamp);
 
     // Send incomplete prompt
     const incompletePrompt = "อยากสร้างบ้านสองชั้น";
-    await sendBriefAndAssert(page, projectId, incompletePrompt, testInfo, "b7-focus", {
-      expectedResolved: { "program.floor_count": 2 },
-      expectedStillMissing: [
-        "program.bedroom_count",
-        "program.budget_million_thb",
-        "site.land_area_sqw",
-      ],
-      expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth"],
-      requireFollowUpEvidence: true,
-    });
+    await sendBriefAndAssert(
+      page,
+      projectId,
+      incompletePrompt,
+      testInfo,
+      "b7-focus",
+      {
+        expectedResolved: { "program.floor_count": 2 },
+        expectedStillMissing: [
+          "program.bedroom_count",
+          "program.budget_million_thb",
+          "site.land_area_sqw",
+        ],
+        expectedUnresolvedFields: ["land_area_sqw", "plot_width", "plot_depth"],
+        requireFollowUpEvidence: true,
+      },
+    );
 
     // Find the first status icon button in the parameter panel.
     // PropertyField renders <button aria-label="..."> inside TooltipPrimitive.Trigger.
@@ -1585,21 +1934,23 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const parameterPanel = page.locator(
       '[data-testid="brief-chat-shell"], .brief-parameter-panel, [class*="property-panel"]',
     );
-    await expect(parameterPanel.first(), "B7: Parameter panel must be visible").toBeVisible({
+    await expect(
+      parameterPanel.first(),
+      "B7: Parameter panel must be visible",
+    ).toBeVisible({
       timeout: 10_000,
     });
 
     // Within the parameter panel, find a button whose aria-label contains
     // status-related keywords. This targets the PropertyField status icon.
-    const statusButton = parameterPanel.first().locator(
-      "button[aria-label]",
-    );
+    const statusButton = parameterPanel.first().locator("button[aria-label]");
     const buttonCount = await statusButton.count();
 
     let targetButton = null;
     let targetLabel = "";
     for (let i = 0; i < buttonCount; i++) {
-      const label = await statusButton.nth(i).getAttribute("aria-label") ?? "";
+      const label =
+        (await statusButton.nth(i).getAttribute("aria-label")) ?? "";
       const lower = label.toLowerCase();
       if (
         lower.includes("confidence") ||
@@ -1647,7 +1998,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     // Click somewhere neutral first, then focus the button directly.
     await page.locator("body").click();
     await targetButton!.focus();
-    await expect(targetButton!, "B7: Status button must be focusable").toBeFocused();
+    await expect(
+      targetButton!,
+      "B7: Status button must be focusable",
+    ).toBeFocused();
 
     // B7 assertion 3: after focusing, the tooltip content should be accessible
     // (either visible or announced by screen reader via aria-describedby/aria-label)
@@ -1670,11 +2024,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const ts = `MT-${Date.now()}`;
     await page.goto("/login", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
-    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const projectId = await uiCreateProject(page, ts);
 
@@ -1685,7 +2043,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. อยู่ 4 คน จอดรถ 1 คัน งบ 2.5 ล้าน",
       testInfo,
       "mt-turn1",
-      { expectedResolved: { "program.floor_count": 2 }, requireFollowUpEvidence: true },
+      {
+        expectedResolved: { "program.floor_count": 2 },
+        requireFollowUpEvidence: true,
+      },
     );
 
     // Turn 2 — explicit plot dims (changes lot_dimension_status → triggers a
@@ -1699,7 +2060,13 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     );
 
     // Turn 3 — confirm the correction.
-    const t3 = await sendBriefAndAssert(page, projectId, "ใช่", testInfo, "mt-turn3");
+    const t3 = await sendBriefAndAssert(
+      page,
+      projectId,
+      "ใช่",
+      testInfo,
+      "mt-turn3",
+    );
 
     const t3Unresolved = normalizeBriefList(t3.unresolved);
 
@@ -1711,8 +2078,14 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(t3Unresolved.has("plot_depth")).toBe(false);
     // (c) Bug #2/#3 — north_direction resolved, engineer confirmation dismissed.
     expectBriefFieldResolved(t3, "north_direction", "site.north_direction");
-    expectBriefFieldResolved(t3, "engineer_default_confirmation", "engineering.engineer_ack");
-    expect(lookupMappingValue(t3.mapping, "engineering.engineer_ack")).toBe(true);
+    expectBriefFieldResolved(
+      t3,
+      "engineer_default_confirmation",
+      "engineering.engineer_ack",
+    );
+    expect(lookupMappingValue(t3.mapping, "engineering.engineer_ack")).toBe(
+      true,
+    );
     // (d) follow-up questions do not repeat the already-answered plot questions.
     expectFollowUpsDoNotMention(
       t3,
@@ -1720,11 +2093,21 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       "multi-turn-correction",
     );
     // (e) Real artifact — the final turn must converge to a generated spec.
-    expect(t3.spec_generated, "Turn 3 must generate a spec after all fields converge").toBe(true);
-    expect(t3.spec_id, "Turn 3 generated spec must return spec_id").toBeTruthy();
+    expect(
+      t3.spec_generated,
+      "Turn 3 must generate a spec after all fields converge",
+    ).toBe(true);
+    expect(
+      t3.spec_id,
+      "Turn 3 generated spec must return spec_id",
+    ).toBeTruthy();
 
     await attachScreenshot(page, testInfo, "mt-converged.png");
-    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "multi-turn-correction");
+    expectNoCriticalConsoleErrors(
+      consoleErrors,
+      page401Account,
+      "multi-turn-correction",
+    );
   });
 
   // Phase 25 claimed LOD 200-300 parameter editing. This must prove the
@@ -1740,11 +2123,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const ts = `ADJUST-${Date.now()}`;
     await page.goto("/login", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
-    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const projectId = await uiCreateProject(page, ts);
     const finalTurn = await sendBriefAndAssert(
@@ -1755,9 +2142,17 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       "adjust-before",
     );
 
-    expect(finalTurn.spec_generated, "Adjust flow requires a generated spec").toBe(true);
-    expect(finalTurn.spec_id, "Adjust flow requires spec_id for revise endpoint").toBeTruthy();
-    await expect(page.getByText("LOD 200-300 Draft")).toBeVisible({ timeout: 15_000 });
+    expect(
+      finalTurn.spec_generated,
+      "Adjust flow requires a generated spec",
+    ).toBe(true);
+    expect(
+      finalTurn.spec_id,
+      "Adjust flow requires spec_id for revise endpoint",
+    ).toBeTruthy();
+    await expect(page.getByText("LOD 200-300 Draft")).toBeVisible({
+      timeout: 15_000,
+    });
 
     const bedroomRow = page
       .getByTestId("brief-property-row")
@@ -1776,19 +2171,24 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     ).toBeVisible({ timeout: 10_000 });
     await editInput.fill("4");
 
-    const reviseResponsePromise = page.waitForResponse((response) => {
-      return (
-        apiPath(response.url()).endsWith(
-          `/projects/${projectId}/specs/${String(finalTurn.spec_id)}/revise`,
-        ) && response.request().method() === "POST"
-      );
-    }, { timeout: 60_000 });
+    const reviseEndpoint = `/projects/${projectId}/specs/${String(finalTurn.spec_id)}/revise`;
+    const reviseResponsePromise = page.waitForResponse(
+      (response) => {
+        return (
+          apiPath(response.url()).endsWith(reviseEndpoint) &&
+          response.request().method() === "POST"
+        );
+      },
+      { timeout: 60_000 },
+    );
 
     await editInput.press("Enter");
     const reviseResponse = await reviseResponsePromise;
+    const reviseStatus = reviseResponse.status();
+    const reviseResponseText = await reviseResponse.text();
     expect(
       reviseResponse.ok(),
-      `Spec revise endpoint must accept the inline parameter edit: ${await reviseResponse.text()}`,
+      `Spec revise endpoint must accept the inline parameter edit: ${reviseStatus} ${reviseResponseText}`,
     ).toBe(true);
 
     await expect(page.getByTestId("brief-property-edit-input")).toHaveCount(0, {
@@ -1799,7 +2199,40 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     });
 
     await attachScreenshot(page, testInfo, "adjust-parameter-revised.png");
-    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "adjust-parameter-revise");
+    let revisedSpecId: unknown = null;
+    try {
+      revisedSpecId =
+        (JSON.parse(reviseResponseText) as { id?: unknown }).id ?? null;
+    } catch {
+      revisedSpecId = null;
+    }
+    const proof = {
+      test_name: "Phase 25: LOD 200-300 parameter Adjust revises the spec",
+      project_id: projectId,
+      source_spec_id: String(finalTurn.spec_id),
+      revised_spec_id: revisedSpecId,
+      revise_endpoint: reviseEndpoint,
+      revise_endpoint_observed: true,
+      revise_method: "POST",
+      revise_status: reviseStatus,
+      edited_field_hint: "program.bedroom_count",
+      edited_value: "4",
+      ui_value_verified: true,
+      screenshot: "adjust-parameter-revised.png",
+      collected_at: new Date().toISOString(),
+    };
+    await writeLiveE2eEvidence(testInfo, "lod-adjust-revise-proof.json", proof);
+    console.log(
+      `[LOD_ADJUST_PROOF] test_name="${proof.test_name}" ` +
+        `revise_endpoint_observed=true endpoint="${reviseEndpoint}" ` +
+        `status=${reviseStatus} screenshot="${proof.screenshot}" ` +
+        `evidence_file="lod-adjust-revise-proof.json"`,
+    );
+    expectNoCriticalConsoleErrors(
+      consoleErrors,
+      page401Account,
+      "adjust-parameter-revise",
+    );
   });
 
   // ── Phase 25 Bug #0 — conversation survives a page refresh ──
@@ -1815,11 +2248,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const ts = `REFRESH-${Date.now()}`;
     await page.goto("/login", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
     await page.locator('input[type="email"]').fill(authEmail);
     await page.locator('input[type="password"]').fill(authPassword);
     await page.locator('button[type="submit"]').click();
-    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const projectId = await uiCreateProject(page, ts);
 
@@ -1833,12 +2270,21 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     // Discriminator: the extracted parameter is visible BEFORE refresh.
     const bodyBefore = await page.locator("body").innerText();
-    expect(bodyBefore, "params must render before refresh").toMatch(/3\s*ห้องนอน/);
-    const snapshotBefore = await page.evaluate((id) => {
+    expect(bodyBefore, "params must render before refresh").toMatch(
+      /3\s*ห้องนอน/,
+    );
+    const snapshotBefore = (await page.evaluate((id) => {
       const raw = window.localStorage.getItem(`scaffold.brief.v1.${id}`);
       return raw ? JSON.parse(raw) : null;
-    }, projectId) as { conversationId?: string; messages?: unknown[]; properties?: unknown[] } | null;
-    expect(snapshotBefore?.conversationId, "refresh persistence must store conversation id").toBeTruthy();
+    }, projectId)) as {
+      conversationId?: string;
+      messages?: unknown[];
+      properties?: unknown[];
+    } | null;
+    expect(
+      snapshotBefore?.conversationId,
+      "refresh persistence must store conversation id",
+    ).toBeTruthy();
     expect(
       snapshotBefore?.messages?.length ?? 0,
       "refresh persistence must store the user/assistant conversation, not welcome-only state",
@@ -1850,7 +2296,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     // ── Refresh (F5) ──
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByTestId("brief-chat-shell")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("brief-chat-shell")).toBeVisible({
+      timeout: 30_000,
+    });
     await page.waitForTimeout(2_000); // allow hydration from localStorage
 
     // Bug #0: the extracted parameters must survive the refresh. On the broken
@@ -1860,20 +2308,29 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       bodyAfter,
       "extracted parameters must survive a page refresh (Bug #0)",
     ).toMatch(/3\s*ห้องนอน/);
-    const snapshotAfter = await page.evaluate((id) => {
+    const snapshotAfter = (await page.evaluate((id) => {
       const raw = window.localStorage.getItem(`scaffold.brief.v1.${id}`);
       return raw ? JSON.parse(raw) : null;
-    }, projectId) as { conversationId?: string; messages?: unknown[]; properties?: unknown[] } | null;
-    expect(snapshotAfter?.conversationId, "refresh must preserve the same saved conversation id").toBe(
-      snapshotBefore?.conversationId,
-    );
+    }, projectId)) as {
+      conversationId?: string;
+      messages?: unknown[];
+      properties?: unknown[];
+    } | null;
+    expect(
+      snapshotAfter?.conversationId,
+      "refresh must preserve the same saved conversation id",
+    ).toBe(snapshotBefore?.conversationId);
     expect(
       snapshotAfter?.properties?.length ?? 0,
       "refresh must preserve extracted parameter snapshot",
     ).toBeGreaterThan(0);
 
     await attachScreenshot(page, testInfo, "refresh-after.png");
-    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "session-refresh");
+    expectNoCriticalConsoleErrors(
+      consoleErrors,
+      page401Account,
+      "session-refresh",
+    );
   });
 
   // 7d. User A/B Isolation Test
@@ -1901,7 +2358,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     {
       // Login through UI as User A — wait for redirect to dashboard (/)
       await page.goto("/login", { waitUntil: "domcontentloaded" });
-      await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('input[type="email"]')).toBeVisible({
+        timeout: 30_000,
+      });
       await page.locator('input[type="email"]').fill(userAEmail);
       await page.locator('input[type="password"]').fill(userAPassword);
       await page.locator('button[type="submit"]').click();
@@ -1913,7 +2372,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const createButton = page.getByTestId("dashboard-create-project-button");
       await expect(createButton).toBeVisible({ timeout: 30_000 });
       await createButton.click();
-      await expect(page.getByTestId("create-project-form")).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId("create-project-form")).toBeVisible({
+        timeout: 10_000,
+      });
       await page.getByTestId("project-name-input").fill(isolationProjectName);
       await page.getByTestId("project-code-input").fill(isolationProjectCode);
 
@@ -1927,10 +2388,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const projectResponse = await projectResponsePromise;
       expect(projectResponse.ok(), await projectResponse.text()).toBe(true);
       userAProjectId = ((await projectResponse.json()) as { id: string }).id;
-      expect(userAProjectId, "UI create project must return a project id").toBeTruthy();
+      expect(
+        userAProjectId,
+        "UI create project must return a project id",
+      ).toBeTruthy();
 
       // After creation, the form navigates to /projects/:id/brief automatically.
-      await expect(page).toHaveURL(/\/projects\/[^/]+\/brief$/, { timeout: 15_000 });
+      await expect(page).toHaveURL(/\/projects\/[^/]+\/brief$/, {
+        timeout: 15_000,
+      });
     }
 
     // ── API-context setup (brief turn, design run, export) — NOT project creation ──
@@ -1951,7 +2417,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         `/api/v1/brief/projects/${userAProjectId}/turns`,
         { data: { input: { content: thaiGoldenBrief } }, headers: headersA },
       );
-      expect(briefResponse.ok(), `Brief for isolation: ${await briefResponse.text()}`).toBe(true);
+      expect(
+        briefResponse.ok(),
+        `Brief for isolation: ${await briefResponse.text()}`,
+      ).toBe(true);
       const briefBody = (await briefResponse.json()) as { spec_id: string };
       userASpecId = briefBody.spec_id;
       expect(userASpecId, "spec_id must exist after brief turn").toBeTruthy();
@@ -1960,7 +2429,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         `/api/v1/projects/${userAProjectId}/design-runs`,
         { data: { spec_id: userASpecId }, headers: headersA },
       );
-      expect(designRunResponse.ok(), `Design run for isolation: ${await designRunResponse.text()}`).toBe(true);
+      expect(
+        designRunResponse.ok(),
+        `Design run for isolation: ${await designRunResponse.text()}`,
+      ).toBe(true);
       const designRunBody = (await designRunResponse.json()) as { id: string };
       userADesignRunId = designRunBody.id;
 
@@ -1968,7 +2440,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         `/api/v1/design-runs/${userADesignRunId}/exports/LOAD-SCHEDULE`,
         { headers: headersA },
       );
-      expect(exportResponse.ok(), `Export for isolation: ${await exportResponse.text()}`).toBe(true);
+      expect(
+        exportResponse.ok(),
+        `Export for isolation: ${await exportResponse.text()}`,
+      ).toBe(true);
       const exportBody = (await exportResponse.json()) as { id: string };
       userAExportId = exportBody.id;
     } finally {
@@ -1992,8 +2467,12 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       if (!registerB.ok()) {
         if (registerB.status() === 429) {
           const retryAfter = registerB.headers()["retry-after"];
-          const delay = retryAfter ? Math.max(65_000, Number(retryAfter) * 1000) : 65_000;
-          console.log(`[E2E Isolation] User B register 429, waiting ${delay / 1000}s...`);
+          const delay = retryAfter
+            ? Math.max(65_000, Number(retryAfter) * 1000)
+            : 65_000;
+          console.log(
+            `[E2E Isolation] User B register 429, waiting ${delay / 1000}s...`,
+          );
           await page.waitForTimeout(delay);
           const retryReg = await apiContextB.post("/api/v1/auth/register", {
             data: {
@@ -2002,9 +2481,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
               display_name: `User B ${userATimestamp}`,
             },
           });
-          expect(retryReg.ok(), `User B registration retry: ${await retryReg.text()}`).toBe(true);
+          expect(
+            retryReg.ok(),
+            `User B registration retry: ${await retryReg.text()}`,
+          ).toBe(true);
         } else {
-          expect(registerB.ok(), `User B registration: ${await registerB.text()}`).toBe(true);
+          expect(
+            registerB.ok(),
+            `User B registration: ${await registerB.text()}`,
+          ).toBe(true);
         }
       }
 
@@ -2031,12 +2516,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const probeHeaders = { Authorization: `Bearer ${userBAccessToken}` };
     const isolationResults: Record<string, unknown>[] = [];
 
-    async function probeEndpoint(method: string, url: string, expected: number): Promise<void> {
+    async function probeEndpoint(
+      method: string,
+      url: string,
+      expected: number,
+    ): Promise<void> {
       let resp: Awaited<ReturnType<typeof probeApiContext.get>>;
       if (method === "GET") {
         resp = await probeApiContext.get(url, { headers: probeHeaders });
       } else if (method === "POST") {
-        resp = await probeApiContext.post(url, { headers: probeHeaders, data: {} });
+        resp = await probeApiContext.post(url, {
+          headers: probeHeaders,
+          data: {},
+        });
       } else {
         resp = await probeApiContext.get(url, { headers: probeHeaders });
       }
@@ -2054,14 +2546,42 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     try {
       await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}`, 404);
-      await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/canvas-data`, 404);
-      await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/schedule`, 404);
-      await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/design-runs`, 404);
-      await probeEndpoint("GET", `/api/v1/design-runs/${userADesignRunId}`, 404);
-      await probeEndpoint("GET", `/api/v1/design-runs/${userADesignRunId}/exports`, 404);
-      await probeEndpoint("GET", `/api/v1/exports/${userAExportId}/download`, 404);
+      await probeEndpoint(
+        "GET",
+        `/api/v1/projects/${userAProjectId}/canvas-data`,
+        404,
+      );
+      await probeEndpoint(
+        "GET",
+        `/api/v1/projects/${userAProjectId}/schedule`,
+        404,
+      );
+      await probeEndpoint(
+        "GET",
+        `/api/v1/projects/${userAProjectId}/design-runs`,
+        404,
+      );
+      await probeEndpoint(
+        "GET",
+        `/api/v1/design-runs/${userADesignRunId}`,
+        404,
+      );
+      await probeEndpoint(
+        "GET",
+        `/api/v1/design-runs/${userADesignRunId}/exports`,
+        404,
+      );
+      await probeEndpoint(
+        "GET",
+        `/api/v1/exports/${userAExportId}/download`,
+        404,
+      );
       // Probe 8: GET ZIP package
-      await probeEndpoint("GET", `/api/v1/projects/${userAProjectId}/packages/owner.zip`, 404);
+      await probeEndpoint(
+        "GET",
+        `/api/v1/projects/${userAProjectId}/packages/owner.zip`,
+        404,
+      );
     } finally {
       await probeApiContext.dispose();
     }

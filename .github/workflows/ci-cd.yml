@@ -1468,11 +1468,35 @@ jobs:
 
       - name: Live E2E test against deployed frontend
         working-directory: src/frontend
-        run: npx playwright test e2e/live-integration.spec.ts --project=chromium --workers=1
+        run: |
+          mkdir -p test-results/live-e2e-evidence
+          npx playwright test e2e/live-integration.spec.ts \
+            --project=chromium \
+            --workers=1 \
+            --reporter=list,junit
         env:
           PLAYWRIGHT_BASE_URL: ${{ needs.deploy.outputs.frontend_url }}
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
           SCAFFOLD_LIVE_E2E: "1"
+          SCAFFOLD_LIVE_E2E_EVIDENCE_DIR: test-results/live-e2e-evidence
+          PLAYWRIGHT_JUNIT_OUTPUT_NAME: test-results/live-e2e-junit.xml
+
+      - name: Verify LOD Adjust live E2E proof
+        if: always()
+        run: |
+          node scratch/governance/assert_live_e2e_lod_adjust_proof.js \
+            src/frontend/test-results/live-e2e-junit.xml \
+            src/frontend/test-results/live-e2e-evidence/lod-adjust-revise-proof.json
+
+      - name: Upload live E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-e2e-evidence-${{ github.run_id }}
+          path: |
+            src/frontend/test-results/
+            src/frontend/playwright-report/
+          retention-days: 30
 
   # ===========================================================================
   # Post-deploy 4: v1.1 Catalog Guard — DoD scope integrity check

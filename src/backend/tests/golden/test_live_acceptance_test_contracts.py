@@ -41,6 +41,7 @@ LIVE_PYTEST_FILES: list[Path] = [
 ]
 
 LIVE_E2E_FILE: Path = REPO_ROOT / "src" / "frontend" / "e2e" / "live-integration.spec.ts"
+CI_CD_FILE: Path = REPO_ROOT / ".github" / "workflows" / "ci-cd.yml"
 BRIEF_CHAT_FILE: Path = (
     REPO_ROOT
     / "src"
@@ -575,6 +576,10 @@ def test_phase25_lod_adjust_live_e2e_proves_spec_revision() -> None:
         "waitForResponse",
         'await editInput.press("Enter")',
         'adjust-parameter-revised.png',
+        "writeLiveE2eEvidence",
+        "lod-adjust-revise-proof.json",
+        "LOD_ADJUST_PROOF",
+        "revise_endpoint_observed=true",
     ]
     for fragment in required_fragments:
         assert fragment in source, (
@@ -590,6 +595,42 @@ def test_phase25_lod_adjust_live_e2e_proves_spec_revision() -> None:
         assert fragment not in source, (
             "Phase 25 LOD Adjust E2E must not treat chat-focus-only behavior as "
             f"revision proof: {fragment}"
+        )
+
+
+def test_phase25_lod_adjust_post_deploy_uploads_machine_readable_proof() -> None:
+    """CD must preserve LOD Adjust proof, not only report a passed test count."""
+    workflow = _read_file(CI_CD_FILE)
+    guard = _read_file(
+        REPO_ROOT / "scratch" / "governance" / "assert_live_e2e_lod_adjust_proof.js"
+    )
+
+    required_workflow_fragments = [
+        "--reporter=list,junit",
+        "PLAYWRIGHT_JUNIT_OUTPUT_NAME: test-results/live-e2e-junit.xml",
+        "SCAFFOLD_LIVE_E2E_EVIDENCE_DIR: test-results/live-e2e-evidence",
+        "assert_live_e2e_lod_adjust_proof.js",
+        "lod-adjust-revise-proof.json",
+        "live-e2e-evidence-${{ github.run_id }}",
+        "src/frontend/test-results/",
+    ]
+    for fragment in required_workflow_fragments:
+        assert fragment in workflow, (
+            "post-deploy-live-e2e must upload machine-readable LOD Adjust proof: "
+            f"{fragment}"
+        )
+
+    required_guard_fragments = [
+        "Phase 25: LOD 200-300 parameter Adjust revises the spec",
+        "revise_endpoint_observed",
+        "revise_endpoint",
+        "ui_value_verified",
+        "adjust-parameter-revised.png",
+    ]
+    for fragment in required_guard_fragments:
+        assert fragment in guard, (
+            "LOD Adjust proof guard is missing required validation fragment: "
+            f"{fragment}"
         )
 
 
