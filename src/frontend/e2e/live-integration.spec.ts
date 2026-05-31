@@ -2642,15 +2642,26 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     plot_depth: "site.plot_depth_m",
     land_area_sqw: "site.land_area_sqw",
     north_direction: "site.north_direction",
+    road_orientation: "site.road_orientation",
     budget_range: "program.budget_million_thb",
   };
 
   // Known field → Thai/EN keyword that a follow-up question would use to ask it.
+  // IMPORTANT: patterns must be specific enough to avoid cross-field false positives.
+  // `road_orientation` template uses "ถนนอยู่ทิศ" — must not match `north_direction`.
+  // `north_direction` template uses "ทิศเหนือจริง" — must not match `road_orientation`.
   const HARDENING_FIELD_KEYWORDS: { field: string; pattern: RegExp }[] = [
     { field: "plot_width", pattern: /หน้ากว้าง|plot\s*width/i },
     { field: "plot_depth", pattern: /ลึก|plot\s*depth/i },
     { field: "land_area_sqw", pattern: /ที่ดิน|ตร\.?\s*ว|land\s*area/i },
-    { field: "north_direction", pattern: /ทิศ|เหนือ|north|orientation/i },
+    {
+      field: "north_direction",
+      pattern: /ทิศเหนือจริง|เหนือจริง|north\s*direction/i,
+    },
+    {
+      field: "road_orientation",
+      pattern: /ถนนอยู่ทิศ|road\s*orientation/i,
+    },
     { field: "budget_range", pattern: /งบ|budget|ล้าน/i },
     { field: "engineer_default_confirmation", pattern: /engineer|วิศวกร/i },
   ];

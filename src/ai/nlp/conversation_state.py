@@ -314,11 +314,18 @@ def advance_turn(
             if resolved:
                 # Bug #1A: still merge any NEW fields this turn carried.
                 state.merge_turn(result)
-            return TurnOutcome(
-                response_override=correction_response,
-                correction_applied=resolved,
-                correction_proposed=False,
-            )
+                return TurnOutcome(
+                    response_override=correction_response,
+                    correction_applied=True,
+                    correction_proposed=False,
+                )
+            # Ambiguous response: user typed something that is neither confirm
+            # nor reject. If this turn extracted new BIM data, the user is likely
+            # answering the brief (not responding to the correction prompt).
+            # Discard the stale correction and fall through to normal merge so
+            # the turn's data is not silently dropped.
+            state.pending_correction = None
+            # Fall through to Step 2 (normal merge) below.
 
     # Step 2 — normal merge.
     state.merge_turn(result)

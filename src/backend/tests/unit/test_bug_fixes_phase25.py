@@ -111,7 +111,14 @@ class TestBug1CorrectionMerge:
         # BUG #1A FIX: the new field carried on the confirm turn is NOT dropped.
         assert state.merged_mapping["program"]["bathroom_count"] == 2
 
-    def test_ambiguous_correction_keeps_pending_and_skips_merge(self) -> None:
+    def test_ambiguous_correction_discards_and_merges(self) -> None:
+        """Ambiguous response to correction prompt discards the correction
+        and merges the turn normally so data is not silently dropped.
+
+        Previously ambiguous kept pending and skipped merge — this caused
+        multi-turn data loss (ordering tests: plot_width, plot_depth, etc.
+        were dropped because every turn after a correction was "ambiguous").
+        """
         state = create_initial_state(uuid.uuid4())
         advance_turn(
             state,
@@ -131,9 +138,9 @@ class TestBug1CorrectionMerge:
             "เอ่อ ไม่แน่ใจ",
         )
         assert out.correction_applied is False
-        assert state.pending_correction is not None  # still waiting for yes/no
+        assert state.pending_correction is None  # discarded — user moved on
         assert state.merged_mapping["program"]["floor_count"] == 2  # not applied
-        assert state.merged_mapping["program"].get("bedroom_count") is None  # ambiguous turn not merged
+        assert state.merged_mapping["program"].get("bedroom_count") == 9  # merged normally
 
     def test_reject_correction_keeps_old_value(self) -> None:
         state = create_initial_state(uuid.uuid4())
