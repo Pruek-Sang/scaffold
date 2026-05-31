@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -143,5 +149,52 @@ describe("BriefChat", () => {
     await vi.waitFor(() => expect(submitMock).toHaveBeenCalledTimes(2));
 
     expect(submitMock.mock.calls[1]?.[1].conversation_id).toBe("conv-001");
+  });
+
+  it("revises the generated spec when a LOD 200-300 parameter is edited", async () => {
+    vi.spyOn(api, "fetchProjects").mockResolvedValue(mockProjectsPage);
+    vi.spyOn(api, "submitBriefTurn").mockResolvedValue(nestedBriefResponse);
+    const reviseMock = vi.spyOn(api, "reviseSpec").mockResolvedValue({
+      created_at: "2026-05-31T00:00:00Z",
+      created_by: "owner-1",
+      id: "spec-002",
+      is_latest: true,
+      project_id: "proj-001",
+      source_message_id: "am-1",
+      source_type: "brief_revision",
+      spec_json: {
+        program: {
+          bedroom_count: 4,
+        },
+      },
+      status: "draft",
+      version: 2,
+    });
+
+    render(<BriefChat projectId="proj-001" />, { wrapper: createWrapper() });
+
+    await userEvent.type(screen.getByTestId("brief-input"), "house brief");
+    await userEvent.click(screen.getByTestId("brief-send-button"));
+    await screen.findByText("LOD 200-300 Draft");
+
+    const parameterRows = screen.getAllByTestId("brief-property-row");
+    const bedroomRow = parameterRows.find((row) =>
+      within(row).queryByText(/Bedrooms|Bedroom Count/i),
+    );
+    expect(
+      bedroomRow,
+      "Generated bedroom parameter row must be visible",
+    ).toBeDefined();
+
+    await userEvent.click(bedroomRow!);
+    const editInput = await screen.findByTestId("brief-property-edit-input");
+    await userEvent.clear(editInput);
+    await userEvent.type(editInput, "4{Enter}");
+
+    await waitFor(() => {
+      expect(reviseMock).toHaveBeenCalledWith("proj-001", "spec-001", {
+        "program.bedroom_count": "4",
+      });
+    });
   });
 });

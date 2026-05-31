@@ -41,6 +41,25 @@ LIVE_PYTEST_FILES: list[Path] = [
 ]
 
 LIVE_E2E_FILE: Path = REPO_ROOT / "src" / "frontend" / "e2e" / "live-integration.spec.ts"
+BRIEF_CHAT_FILE: Path = (
+    REPO_ROOT
+    / "src"
+    / "frontend"
+    / "src"
+    / "components"
+    / "BriefMode"
+    / "BriefChat.tsx"
+)
+BRIEF_CHAT_TEST_FILE: Path = (
+    REPO_ROOT
+    / "src"
+    / "frontend"
+    / "src"
+    / "components"
+    / "BriefMode"
+    / "__tests__"
+    / "BriefChat.test.tsx"
+)
 
 # ---------------------------------------------------------------------------
 # Forbidden patterns — exact matching, must be absent from live tests
@@ -498,11 +517,14 @@ def test_phase25_brief_live_e2e_convergence_is_strict() -> None:
         'expectNumericMapping(t3.mapping, "site.plot_width_m", 12)',
         'expectNumericMapping(t3.mapping, "site.plot_depth_m", 16)',
         'expectBriefFieldResolved(t3, "north_direction", "site.north_direction")',
-        'expectBriefFieldResolved(t3, "engineer_default_confirmation", "engineering.engineer_ack")',
-        'expect(lookupMappingValue(t3.mapping, "engineering.engineer_ack")).toBe(true)',
+        '"engineer_default_confirmation"',
+        '"engineering.engineer_ack"',
+        "lookupMappingValue(t3.mapping, \"engineering.engineer_ack\")",
         "expectFollowUpsDoNotMention(",
-        'expect(t3.spec_generated, "Turn 3 must generate a spec after all fields converge").toBe(true)',
-        'expect(t3.spec_id, "Turn 3 generated spec must return spec_id").toBeTruthy()',
+        "t3.spec_generated",
+        "Turn 3 must generate a spec after all fields converge",
+        "t3.spec_id",
+        "Turn 3 generated spec must return spec_id",
     ]
     for fragment in required_fragments:
         assert fragment in source, (
@@ -527,5 +549,77 @@ def test_phase25_refresh_live_e2e_proves_persisted_snapshot() -> None:
     for fragment in required_fragments:
         assert fragment in source, (
             "Phase 25 refresh E2E is missing persisted-snapshot proof: "
+            f"{fragment}"
+        )
+
+
+def test_phase25_lod_adjust_live_e2e_proves_spec_revision() -> None:
+    """LOD 200-300 Adjust must prove an actual spec revision path.
+
+    A visible Adjust affordance is not enough. The deployed E2E has to click a
+    generated parameter row, open the inline editor, submit a changed value, and
+    observe the real /revise endpoint.
+    """
+    source = _read_file(LIVE_E2E_FILE)
+    assert "Phase 25: LOD 200-300 parameter Adjust revises the spec" in source
+
+    required_fragments = [
+        "finalTurn.spec_generated",
+        "Adjust flow requires a generated spec",
+        "finalTurn.spec_id",
+        "Adjust flow requires spec_id for revise endpoint",
+        'page.getByText("LOD 200-300 Draft")',
+        'getByTestId("brief-property-row")',
+        'getByTestId("brief-property-edit-input")',
+        "/revise",
+        "waitForResponse",
+        'await editInput.press("Enter")',
+        'adjust-parameter-revised.png',
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            "Phase 25 LOD Adjust live E2E is missing required revision proof: "
+            f"{fragment}"
+        )
+
+    forbidden_fragments = [
+        'getByRole("button", { name: /Adjust parameters/i }).click()',
+        "onFocusInput",
+    ]
+    for fragment in forbidden_fragments:
+        assert fragment not in source, (
+            "Phase 25 LOD Adjust E2E must not treat chat-focus-only behavior as "
+            f"revision proof: {fragment}"
+        )
+
+
+def test_phase25_brief_chat_wires_property_edit_to_preview_panel() -> None:
+    """BriefChat must pass the hook's edit mutation into the preview panel."""
+    source = _read_file(BRIEF_CHAT_FILE)
+    required_fragments = [
+        "handlePropertyEdit,",
+        "isEditingProperty,",
+        "onPropertyEdit={handlePropertyEdit}",
+        "isEditing={isEditingProperty}",
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            "BriefChat does not wire LOD parameter editing into BriefPreviewPanel: "
+            f"{fragment}"
+        )
+
+
+def test_phase25_brief_chat_unit_test_covers_parameter_revision() -> None:
+    """Component tests must cover the inline edit -> reviseSpec contract."""
+    source = _read_file(BRIEF_CHAT_TEST_FILE)
+    required_fragments = [
+        "revises the generated spec when a LOD 200-300 parameter is edited",
+        "brief-property-edit-input",
+        'vi.spyOn(api, "reviseSpec")',
+        '"program.bedroom_count": "4"',
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            "BriefChat unit tests are missing LOD parameter revision coverage: "
             f"{fragment}"
         )

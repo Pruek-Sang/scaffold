@@ -1727,6 +1727,81 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expectNoCriticalConsoleErrors(consoleErrors, page401Account, "multi-turn-correction");
   });
 
+  // Phase 25 claimed LOD 200-300 parameter editing. This must prove the
+  // visible parameter-row edit path, not only the "Adjust parameters" button
+  // focusing the chat input. Broken builds show the LOD draft but clicking a
+  // parameter never opens an editor and never calls the spec revise endpoint.
+  test("Phase 25: LOD 200-300 parameter Adjust revises the spec", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(300_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+
+    const ts = `ADJUST-${Date.now()}`;
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 30_000 });
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
+
+    const projectId = await uiCreateProject(page, ts);
+    const finalTurn = await sendBriefAndAssert(
+      page,
+      projectId,
+      thaiGoldenBrief,
+      testInfo,
+      "adjust-before",
+    );
+
+    expect(finalTurn.spec_generated, "Adjust flow requires a generated spec").toBe(true);
+    expect(finalTurn.spec_id, "Adjust flow requires spec_id for revise endpoint").toBeTruthy();
+    await expect(page.getByText("LOD 200-300 Draft")).toBeVisible({ timeout: 15_000 });
+
+    const bedroomRow = page
+      .getByTestId("brief-property-row")
+      .filter({ hasText: /Bedrooms|Bedroom Count|bedroom/i })
+      .first();
+    await expect(
+      bedroomRow,
+      "A generated bedroom parameter row must be visible and clickable for LOD edits",
+    ).toBeVisible({ timeout: 15_000 });
+    await bedroomRow.click();
+
+    const editInput = page.getByTestId("brief-property-edit-input");
+    await expect(
+      editInput,
+      "Clicking a LOD 200-300 parameter row must open the inline editor",
+    ).toBeVisible({ timeout: 10_000 });
+    await editInput.fill("4");
+
+    const reviseResponsePromise = page.waitForResponse((response) => {
+      return (
+        apiPath(response.url()).endsWith(
+          `/projects/${projectId}/specs/${String(finalTurn.spec_id)}/revise`,
+        ) && response.request().method() === "POST"
+      );
+    }, { timeout: 60_000 });
+
+    await editInput.press("Enter");
+    const reviseResponse = await reviseResponsePromise;
+    expect(
+      reviseResponse.ok(),
+      `Spec revise endpoint must accept the inline parameter edit: ${await reviseResponse.text()}`,
+    ).toBe(true);
+
+    await expect(page.getByTestId("brief-property-edit-input")).toHaveCount(0, {
+      timeout: 15_000,
+    });
+    await expect(page.locator(".brief-parameter-panel")).toContainText("4", {
+      timeout: 15_000,
+    });
+
+    await attachScreenshot(page, testInfo, "adjust-parameter-revised.png");
+    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "adjust-parameter-revise");
+  });
+
   // ── Phase 25 Bug #0 — conversation survives a page refresh ──
   // Sends a brief, then reloads (F5). The extracted parameters must still be
   // present afterward (NOT reset to the welcome-only screen). The discriminator
