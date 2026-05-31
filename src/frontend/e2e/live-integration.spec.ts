@@ -2592,4 +2592,490 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     });
     await attachScreenshot(page, testInfo, "isolation-final-state.png");
   });
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Phase 25 — Live Test Hardening (2026-06-01)
+  // See src/docs/testing/manual-test/2026-06-01-live-test-hardening-plan.md
+  //
+  // Five "real tester" cases that target bug *classes*, not single instances:
+  //   A. Pure-UI journey that EXPOSES the design-run wall (Gap G1).
+  //   1. Negative / over-resolve controls.
+  //   2. Dual-engine drift guard (follow-ups ⊆ unresolved).
+  //   3. Answer-ordering permutation matrix.
+  //   4. Loop-bound invariant.
+  // All gated by runLiveIntegration; none use mocks/page.route.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  // ── Shared helpers for the hardening suite ──────────────────────────────
+  async function uiLogin(page: Page): Promise<void> {
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
+  }
+
+  function mappingHasConcreteValue(
+    mapping: Record<string, unknown>,
+    pathName: string,
+  ): boolean {
+    // lookupMappingValue already unwraps {_missing}/{value} wrappers.
+    return !valueIsMissing(lookupMappingValue(mapping, pathName));
+  }
+
+  // Known field → accumulated-mapping path. Used by the drift/over-resolve guards.
+  const HARDENING_FIELD_PATHS: Record<string, string> = {
+    plot_width: "site.plot_width_m",
+    plot_depth: "site.plot_depth_m",
+    land_area_sqw: "site.land_area_sqw",
+    north_direction: "site.north_direction",
+    budget_range: "program.budget_million_thb",
+  };
+
+  // Known field → Thai/EN keyword that a follow-up question would use to ask it.
+  const HARDENING_FIELD_KEYWORDS: { field: string; pattern: RegExp }[] = [
+    { field: "plot_width", pattern: /หน้ากว้าง|plot\s*width/i },
+    { field: "plot_depth", pattern: /ลึก|plot\s*depth/i },
+    { field: "land_area_sqw", pattern: /ที่ดิน|ตร\.?\s*ว|land\s*area/i },
+    { field: "north_direction", pattern: /ทิศ|เหนือ|north|orientation/i },
+    { field: "budget_range", pattern: /งบ|budget|ล้าน/i },
+    { field: "engineer_default_confirmation", pattern: /engineer|วิศวกร/i },
+  ];
+
+  /**
+   * Guards the A1/A2 "two unresolved engines drift" class
+   * (manual-test bugs.md:462-465) with three invariants:
+   *   1. A field listed as unresolved must NOT already hold a concrete value.
+   *   2. Follow-up questions are asked only when something is unresolved.
+   *   3. Any field a follow-up asks about must be present in `unresolved`.
+   */
+  function expectNoEngineDrift(body: BriefTurnBody, label: string): void {
+    const unresolved = normalizeBriefList(body.unresolved);
+
+    for (const [field, pathName] of Object.entries(HARDENING_FIELD_PATHS)) {
+      if (unresolved.has(normalizeBriefFieldName(field))) {
+        expect(
+          mappingHasConcreteValue(body.mapping, pathName),
+          `${label}: drift — '${field}' is unresolved yet mapping.${pathName} already has a value`,
+        ).toBe(false);
+      }
+    }
+
+    const followUps = body.follow_up_questions ?? [];
+    if (followUps.length > 0) {
+      expect(
+        (body.unresolved ?? []).length,
+        `${label}: drift — follow-up questions asked while unresolved is empty`,
+      ).toBeGreaterThan(0);
+    }
+
+    for (const question of followUps) {
+      for (const { field, pattern } of HARDENING_FIELD_KEYWORDS) {
+        if (pattern.test(question)) {
+          expect(
+            unresolved.has(normalizeBriefFieldName(field)),
+            `${label}: drift — follow-up asks '${field}' but it is not in unresolved. q="${question}"`,
+          ).toBe(true);
+        }
+      }
+    }
+  }
+
+  function normalizeFollowUpSignature(
+    questions: string[] | undefined,
+  ): string {
+    return (questions ?? [])
+      .map((q) => q.trim().toLowerCase().replace(/\s+/g, " "))
+      .sort()
+      .join(" | ");
+  }
+
+  // ── Case A — Pure-UI journey EXPOSES the design-run wall (Gap G1) ────────
+  // A real tester driving ONLY the UI (zero API-context bypass) can submit a
+  // brief and reach a LOD draft, but CANNOT produce a BIM model or documents:
+  // nothing in the frontend creates/executes a design run. This test encodes
+  // that gap as the baseline so it cannot silently regress further, and so the
+  // day a "Generate model" trigger is added these assertions flip to green-path.
+  //   Evidence: scaffoldApi.ts has no createDesignRun and no /validate call;
+  //   DocumentsPage.tsx:71 disables generation when !designRunId.
+  test("Phase 25: pure-UI journey exposes the design-run wall (Gap G1)", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(300_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors } = setupConsoleCapture(page);
+
+    await uiLogin(page);
+    const projectId = await uiCreateProject(page, `PUREUI-${Date.now()}`);
+
+    // Full golden brief — driven entirely through the brief input/send control.
+    const brief = await sendBriefAndAssert(
+      page,
+      projectId,
+      thaiGoldenBrief,
+      testInfo,
+      "pureui-brief",
+    );
+    expect(
+      brief.spec_generated,
+      "golden brief must generate a spec via the UI",
+    ).toBe(true);
+    await expect(page.getByText("LOD 200-300 Draft")).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Canvas — navigate via the app, create NO API context.
+    const canvasResponsePromise = page.waitForResponse(
+      (r) => apiPath(r.url()) === `/api/v1/projects/${projectId}/canvas-data`,
+      { timeout: 60_000 },
+    );
+    await page.goto(`/projects/${projectId}/canvas`, {
+      waitUntil: "domcontentloaded",
+    });
+    const canvasResponse = await canvasResponsePromise;
+    expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
+    const canvasBody = (await canvasResponse.json()) as {
+      run_id: string | null;
+    };
+    // GAP G1: no UI affordance creates a design run, so there is no completed
+    // run for the canvas to render real geometry from.
+    expect(
+      canvasBody.run_id,
+      "GAP G1: brief alone leaves canvas with no design run (run_id must be null until a UI trigger exists)",
+    ).toBeNull();
+    await attachScreenshot(page, testInfo, "pureui-canvas-gap.png");
+
+    // Documents — navigate via the app, create NO API context.
+    const scheduleResponsePromise = page.waitForResponse(
+      (r) => apiPath(r.url()) === `/api/v1/projects/${projectId}/schedule`,
+      { timeout: 60_000 },
+    );
+    await page.goto(`/projects/${projectId}/documents`, {
+      waitUntil: "domcontentloaded",
+    });
+    const scheduleResponse = await scheduleResponsePromise;
+    expect(scheduleResponse.ok(), await scheduleResponse.text()).toBe(true);
+    const scheduleBody = (await scheduleResponse.json()) as {
+      design_run_id: string | null;
+    };
+    // GAP G1: schedule has no design run → documents are ungeneratable by a real user.
+    expect(
+      scheduleBody.design_run_id,
+      "GAP G1: schedule.design_run_id must be null because no UI button creates a design run",
+    ).toBeNull();
+
+    await expect(page.getByTestId("documents-browser")).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByText("Waiting for design run"),
+      "GAP G1: documents must show 'Waiting for design run' when no run exists",
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByRole("button", { name: /Generate all/i }),
+      "GAP G1: 'Generate all' must be disabled when no design run exists",
+    ).toBeDisabled();
+    await attachScreenshot(page, testInfo, "pureui-documents-gap.png");
+
+    await writeLiveE2eEvidence(testInfo, "pure-ui-design-run-gap-proof.json", {
+      scenario_id: "pure-ui-design-run-gap",
+      project_id: projectId,
+      spec_generated_via_ui: brief.spec_generated,
+      canvas_run_id: canvasBody.run_id,
+      schedule_design_run_id: scheduleBody.design_run_id,
+      documents_generate_all_disabled: true,
+      console_errors_observed: consoleErrors.length,
+      gap: "No UI affordance creates/executes a design run; canvas + documents are unreachable for a pure-UI user.",
+      verdict: "GAP_CONFIRMED",
+      collected_at: new Date().toISOString(),
+    });
+    // NOTE: zero-console-error is intentionally NOT gated here. Reaching the gap
+    // (no run) legitimately yields empty/secondary states; this test documents
+    // the baseline product gap, not a clean-UX happy path.
+  });
+
+  // ── Case 1 — Negative / over-resolve controls ───────────────────────────
+  // Every existing brief test proves "answered → clears". These prove the
+  // inverse: "not answered / ambiguous → must NOT clear or invent". Guards the
+  // mirror image of Bug #1/#3.
+  test("Phase 25: negative controls — over-resolution is rejected", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(300_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+    await uiLogin(page);
+
+    // Scenario 1: a bare "ใช่" as the FIRST message (no engineer context, no
+    // pending correction) must NOT acknowledge engineer defaults.
+    const p1 = await uiCreateProject(page, `NEG1-${Date.now()}`);
+    const s1 = await sendBriefAndAssert(
+      page,
+      p1,
+      "ใช่",
+      testInfo,
+      "neg-bare-yes",
+    );
+    expect(
+      lookupMappingValue(s1.mapping, "engineering.engineer_ack"),
+      "bare 'ใช่' with no engineer context must NOT acknowledge engineer defaults",
+    ).not.toBe(true);
+
+    // Scenario 2: an ambiguous answer must keep the targeted field unresolved
+    // and must not invent a value.
+    const p2 = await uiCreateProject(page, `NEG2-${Date.now()}`);
+    await sendBriefAndAssert(
+      page,
+      p2,
+      "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ",
+      testInfo,
+      "neg-partial",
+      { expectedUnresolvedFields: ["land_area_sqw"] },
+    );
+    const s2 = await sendBriefAndAssert(
+      page,
+      p2,
+      "เรื่องที่ดิน ยังไม่แน่ใจ ขอคิดดูก่อน",
+      testInfo,
+      "neg-ambiguous",
+    );
+    expect(
+      normalizeBriefList(s2.unresolved).has("land_area_sqw"),
+      "ambiguous answer must NOT resolve land_area_sqw",
+    ).toBe(true);
+    expect(
+      valueIsMissing(lookupMappingValue(s2.mapping, "site.land_area_sqw")),
+      "ambiguous answer must NOT invent a land-area value",
+    ).toBe(true);
+
+    expectNoCriticalConsoleErrors(
+      consoleErrors,
+      page401Account,
+      "negative-controls",
+    );
+  });
+
+  // ── Case 2 — Dual-engine drift guard ────────────────────────────────────
+  // After every turn, follow-up questions and `unresolved` must agree. Guards
+  // root cause A1/A2 as a class with one invariant instead of per-field checks.
+  test("Phase 25: no drift between unresolved engine and follow-up questions", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(300_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+    await uiLogin(page);
+    const projectId = await uiCreateProject(page, `DRIFT-${Date.now()}`);
+
+    const t1 = await sendBriefAndAssert(
+      page,
+      projectId,
+      "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ",
+      testInfo,
+      "drift-t1",
+    );
+    expectNoEngineDrift(t1, "drift-t1");
+
+    const t2 = await sendBriefAndAssert(
+      page,
+      projectId,
+      "ที่ดิน 50 ตร.ว.",
+      testInfo,
+      "drift-t2",
+    );
+    expectNoEngineDrift(t2, "drift-t2");
+
+    const t3 = await sendBriefAndAssert(
+      page,
+      projectId,
+      "หน้ากว้าง 12 ม. ลึก 16 ม. ทิศเหนือตรงกับหน้าบ้าน",
+      testInfo,
+      "drift-t3",
+    );
+    expectNoEngineDrift(t3, "drift-t3");
+
+    expectNoCriticalConsoleErrors(
+      consoleErrors,
+      page401Account,
+      "engine-drift",
+    );
+  });
+
+  // ── Case 3 — Answer-ordering permutation matrix ─────────────────────────
+  // The same 4 answers, delivered in different shapes, must converge to the
+  // same spec. Bug #1 was order-dependent (bugs.md:62-67); convergence must be
+  // order-invariant. Each ordering is its own test() to respect the per-test
+  // timeout budget. Base brief omits land area so explicit plot dims don't
+  // fight an assumed-from-area value — keeps the matrix focused on merge order.
+  const HARDENING_ANSWER_ORDERINGS: { label: string; turns: string[] }[] = [
+    {
+      label: "all-at-once",
+      turns: [
+        "ที่ดิน 50 ตร.ว. หน้ากว้าง 12 ม. ลึก 16 ม. ทิศเหนือตรงกับหน้าบ้าน ให้ engineer ยืนยันทีหลัง",
+      ],
+    },
+    {
+      label: "one-per-turn",
+      turns: [
+        "ที่ดิน 50 ตร.ว.",
+        "หน้ากว้าง 12 ม.",
+        "ลึก 16 ม.",
+        "ทิศเหนือตรงกับหน้าบ้าน ให้ engineer ยืนยันทีหลัง",
+      ],
+    },
+    {
+      label: "two-plus-two",
+      turns: [
+        "ที่ดิน 50 ตร.ว. หน้ากว้าง 12 ม.",
+        "ลึก 16 ม. ทิศเหนือตรงกับหน้าบ้าน ให้ engineer ยืนยันทีหลัง",
+      ],
+    },
+  ];
+
+  for (const ordering of HARDENING_ANSWER_ORDERINGS) {
+    test(`Phase 25: answer-ordering [${ordering.label}] converges to the same spec`, async ({
+      page,
+    }, testInfo) => {
+      test.setTimeout(360_000);
+      test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+      const { consoleErrors, page401Account } = setupConsoleCapture(page);
+      await uiLogin(page);
+      const projectId = await uiCreateProject(
+        page,
+        `ORD-${ordering.label}-${Date.now()}`,
+      );
+
+      const bodies: BriefTurnBody[] = [];
+      bodies.push(
+        await sendBriefAndAssert(
+          page,
+          projectId,
+          "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ อยู่ 4 คน จอดรถ 1 คัน งบ 2.5 ล้าน",
+          testInfo,
+          `ord-${ordering.label}-base`,
+        ),
+      );
+      for (const [i, turn] of ordering.turns.entries()) {
+        bodies.push(
+          await sendBriefAndAssert(
+            page,
+            projectId,
+            turn,
+            testInfo,
+            `ord-${ordering.label}-ans${i}`,
+          ),
+        );
+      }
+      // Defensive confirm — applies any pending correction, no-ops otherwise.
+      const final = await sendBriefAndAssert(
+        page,
+        projectId,
+        "ใช่",
+        testInfo,
+        `ord-${ordering.label}-confirm`,
+      );
+      bodies.push(final);
+
+      expect(
+        bodies.some((b) => b.spec_generated),
+        `ordering [${ordering.label}] must converge to a generated spec`,
+      ).toBe(true);
+      expectNumericMapping(final.mapping, "site.plot_width_m", 12);
+      expectNumericMapping(final.mapping, "site.plot_depth_m", 16);
+      expectNumericMapping(final.mapping, "site.land_area_sqw", 50);
+      expect(normalizeBriefList(final.unresolved).has("plot_width")).toBe(false);
+      expect(normalizeBriefList(final.unresolved).has("plot_depth")).toBe(false);
+      expectFollowUpsDoNotMention(
+        final,
+        [/หน้ากว้าง/i, /plot\s*width/i, /plot\s*depth/i],
+        `ordering-${ordering.label}`,
+      );
+
+      expectNoCriticalConsoleErrors(
+        consoleErrors,
+        page401Account,
+        `ordering-${ordering.label}`,
+      );
+    });
+  }
+
+  // ── Case 4 — Loop-bound invariant ───────────────────────────────────────
+  // Generalizes the hardcoded anti-loop check (:2090) to ANY future loop: track
+  // a normalized signature of each turn's follow-ups; fail if the same set
+  // recurs 3+ times, or if the brief does not converge within MAX_TURNS.
+  test("Phase 25: brief converges without a follow-up loop (loop-bound invariant)", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(360_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+    await uiLogin(page);
+    const projectId = await uiCreateProject(page, `LOOP-${Date.now()}`);
+
+    const MAX_TURNS = 5;
+    // Replays the manual-bug shape: brief → explicit dims (historically looped)
+    // → confirmations. A correct build converges; a regressed build re-asks the
+    // same question set each turn.
+    const drive = [
+      "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. อยู่ 4 คน จอดรถ 1 คัน งบ 2.5 ล้าน",
+      "หน้ากว้าง 12 ม. ลึก 16 ม. ทิศเหนือตรงกับหน้าบ้าน ให้ engineer ยืนยันทีหลัง",
+      "ใช่",
+      "ใช่",
+      "ใช่",
+    ];
+    const signatures: string[] = [];
+    let convergedInTurns = -1;
+    for (let i = 0; i < MAX_TURNS; i++) {
+      const body = await sendBriefAndAssert(
+        page,
+        projectId,
+        drive[i] ?? "ใช่",
+        testInfo,
+        `loop-t${i}`,
+      );
+      const sig = normalizeFollowUpSignature(body.follow_up_questions);
+      if (sig) signatures.push(sig);
+      if (body.spec_generated && convergedInTurns < 0) {
+        convergedInTurns = i + 1;
+        break;
+      }
+    }
+
+    const counts = new Map<string, number>();
+    for (const sig of signatures) counts.set(sig, (counts.get(sig) ?? 0) + 1);
+    let loopDetected = false;
+    let loopSig = "";
+    for (const [sig, n] of counts) {
+      if (n >= 3) {
+        loopDetected = true;
+        loopSig = sig;
+      }
+    }
+
+    await writeLiveE2eEvidence(testInfo, "brief-loop-bound-proof.json", {
+      scenario_id: "manual-2026-05-30-loop-bound",
+      project_id: projectId,
+      converged_in_turns: convergedInTurns,
+      max_turns: MAX_TURNS,
+      follow_up_signatures: signatures,
+      loop_detected: loopDetected,
+      verdict: !loopDetected && convergedInTurns > 0 ? "PASS" : "FAIL",
+      collected_at: new Date().toISOString(),
+    });
+
+    expect(
+      loopDetected,
+      `follow-up loop detected (same question set >=3x): "${loopSig}"`,
+    ).toBe(false);
+    expect(
+      convergedInTurns,
+      `brief must converge to a spec within ${MAX_TURNS} turns`,
+    ).toBeGreaterThan(0);
+    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "loop-bound");
+  });
 });

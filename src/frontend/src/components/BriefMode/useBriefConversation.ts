@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { reviseSpec, submitBriefTurn } from "../../services/scaffoldApi";
 import type {
@@ -128,6 +129,7 @@ export interface UseBriefConversationReturn {
   stats: BriefStats;
   isReadyForCanvas: boolean;
   canvasHref: string;
+  handleEngineerReview: () => void;
   handleSubmit: () => void;
   handleInputChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
   handleKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -151,6 +153,7 @@ export function useBriefConversation(
   projectId: string,
 ): UseBriefConversationReturn {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
   const [inputValue, setInputValue] = useState("");
   const [propertiesById, setPropertiesById] = useState<
@@ -316,6 +319,12 @@ export function useBriefConversation(
     stats.bathroomCount > 0 &&
     stats.landAreaSqw > 0;
   const canvasHref = projectId ? `/projects/${projectId}/canvas` : "/canvas";
+
+  const handleEngineerReview = useCallback(() => {
+    if (projectId) {
+      navigate(`/projects/${projectId}/engineer/review`);
+    }
+  }, [projectId, navigate]);
 
   const handleSubmit = useCallback(() => {
     const trimmed = inputValue.trim();
@@ -500,6 +509,7 @@ export function useBriefConversation(
     stats,
     isReadyForCanvas,
     canvasHref,
+    handleEngineerReview,
     handleSubmit,
     handleInputChange,
     handleKeyDown,

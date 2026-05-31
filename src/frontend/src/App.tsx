@@ -442,6 +442,31 @@ const handoffSections: HandoffSection[] = [
   },
 ];
 
+const DISCIPLINE_LABELS: Record<string, string> = {
+  architecture: "Architecture",
+  electrical: "Electrical",
+  sanitary: "Sanitary / Plumbing",
+  civil: "Structure / Civil",
+};
+
+function deriveOverallBadge(
+  disciplines: DisciplineReviewStatus[],
+): { tone: GateTone; label: string } {
+  if (disciplines.length === 0) {
+    return { tone: "info", label: "No data" };
+  }
+  if (disciplines.every((d) => d.status === "signed")) {
+    return { tone: "pass", label: "Signed" };
+  }
+  if (disciplines.some((d) => d.status === "blocked")) {
+    return { tone: "block", label: "Blocked" };
+  }
+  if (disciplines.some((d) => d.status === "incomplete")) {
+    return { tone: "warn", label: "Incomplete" };
+  }
+  return { tone: "review", label: "For Review" };
+}
+
 const reviewGates: Gate[] = [
   {
     label: "TypeScript build",
@@ -1659,26 +1684,85 @@ function EngineerReviewPage() {
     (item) => item.discipline === activeDiscipline,
   );
 
+  const disciplineStatuses = reviewQuery.data.discipline_status;
+  const overallBadge = deriveOverallBadge(disciplineStatuses);
+
   return (
-    <div className="engineer-review-grid">
+    <div className="engineer-review-grid" data-testid="engineer-review-page">
+      {/* Header / summary */}
       <section className="panel engineer-review-summary">
         <div>
-          <p className="eyebrow">Spec v{reviewQuery.data.spec_version}</p>
+          <p className="eyebrow">Engineer Review</p>
           <h2>{reviewQuery.data.project_name}</h2>
-          <p>Design run: {reviewQuery.data.design_run_id ?? "No design run"}</p>
+          <p>
+            Spec v{reviewQuery.data.spec_version} &middot; Design run:{" "}
+            {reviewQuery.data.design_run_id ?? "No design run"}
+          </p>
         </div>
-        <button
-          className="primary-action"
-          type="button"
-          onClick={() => packageMutation.mutate()}
-          disabled={packageMutation.isPending}
-        >
-          <Archive aria-hidden="true" size={17} />
-          Engineer Pack
-        </button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <StatusBadge
+            tone={overallBadge.tone}
+            label={overallBadge.label}
+            data-testid="engineer-review-status"
+          />
+          <Link
+            className="quick-action"
+            to={`/projects/${projectId}/brief`}
+          >
+            <MessageSquareText aria-hidden="true" size={15} />
+            <span>Back to Brief</span>
+          </Link>
+          <Link
+            className="quick-action"
+            to={`/projects/${projectId}/canvas`}
+          >
+            <PenTool aria-hidden="true" size={15} />
+            <span>Canvas</span>
+          </Link>
+          <Link
+            className="quick-action"
+            to={`/projects/${projectId}/documents`}
+          >
+            <FileText aria-hidden="true" size={15} />
+            <span>Documents</span>
+          </Link>
+          <button
+            className="primary-action"
+            type="button"
+            data-testid="engineer-review-pack-button"
+            onClick={() => packageMutation.mutate()}
+            disabled={packageMutation.isPending}
+          >
+            <Archive aria-hidden="true" size={17} />
+            Engineer Pack
+          </button>
+        </div>
       </section>
+
+      {/* Owner read-only notice */}
+      {!canWrite ? (
+        <section
+          className="panel data-state tone-info"
+          data-testid="engineer-review-owner-readonly-notice"
+          role="status"
+        >
+          <ShieldCheck aria-hidden="true" size={17} />
+          <span>
+            Engineer role required to sign or revoke disciplines. You can view
+            review status and download the engineer pack.
+          </span>
+        </section>
+      ) : null}
+
+      {/* Discipline review panel */}
       <section className="panel discipline-lock-list">
-        {reviewQuery.data.discipline_status.map((item) => (
+        <div className="panel-heading">
+          <h2>Discipline status</h2>
+          <span className="panel-note">
+            {disciplineStatuses.length} disciplines
+          </span>
+        </div>
+        {disciplineStatuses.map((item) => (
           <DisciplineLockCard
             canWrite={canWrite}
             item={item}
@@ -1690,7 +1774,40 @@ function EngineerReviewPage() {
           />
         ))}
       </section>
-      <section className="panel">
+
+      {/* Review blockers panel */}
+      <section className="panel" data-testid="engineer-review-blockers">
+        <div className="panel-heading">
+          <h2>Review blockers</h2>
+        </div>
+        {disciplineStatuses.some(
+          (d) => d.pending_issues.length > 0 || d.missing_export_codes.length > 0,
+        ) ? (
+          <div className="engineer-prop-list">
+            {disciplineStatuses.map((item) => (
+              <div key={item.discipline}>
+                {item.pending_issues.length > 0 ? (
+                  <p>
+                    <strong>{DISCIPLINE_LABELS[item.discipline] ?? item.discipline}</strong>:{" "}
+                    {item.pending_issues.length} blocker(s)
+                  </p>
+                ) : null}
+                {item.missing_export_codes.length > 0 ? (
+                  <p>
+                    <strong>{DISCIPLINE_LABELS[item.discipline] ?? item.discipline}</strong>: Missing
+                    exports: {item.missing_export_codes.join(", ")}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <DataState label="No review blockers reported by the current API" tone="info" />
+        )}
+      </section>
+
+      {/* Engineer-only properties panel */}
+      <section className="panel" data-testid="engineer-only-fields">
         <div className="panel-heading">
           <h2>Engineer-only defaults</h2>
           <span className="panel-note">
@@ -1709,11 +1826,54 @@ function EngineerReviewPage() {
           )}
         </div>
       </section>
+
+      {/* Signoff history panel */}
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Sign-off history</h2>
+          <span className="panel-note">
+            {reviewQuery.data.signoff_history.length} records
+          </span>
+        </div>
+        {reviewQuery.data.signoff_history.length === 0 ? (
+          <DataState label="No sign-off history yet" tone="info" />
+        ) : (
+          <table className="schedule-table">
+            <thead>
+              <tr>
+                <th>Discipline</th>
+                <th>Status</th>
+                <th>Signed at</th>
+                <th>License</th>
+                <th>Comment</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reviewQuery.data.signoff_history.map((record, index) => (
+                <tr key={`${String(record.discipline)}-${index}`}>
+                  <td>{DISCIPLINE_LABELS[String(record.discipline)] ?? String(record.discipline)}</td>
+                  <td>
+                    <StatusBadge
+                      tone={record.status === "approved" ? "pass" : "warn"}
+                      label={String(record.status)}
+                    />
+                  </td>
+                  <td>{record.signed_at ? formatDate(String(record.signed_at)) : "—"}</td>
+                  <td>{String(record.license_number ?? "—")}</td>
+                  <td>{String(record.comment ?? "—")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {/* Signoff dialog */}
       {activeStatus ? (
         <section className="signoff-dialog" role="dialog" aria-modal="true">
           <div className="panel signoff-dialog-panel">
             <div className="panel-heading">
-              <h2>Sign {activeStatus.discipline}</h2>
+              <h2>Sign {DISCIPLINE_LABELS[activeStatus.discipline] ?? activeStatus.discipline}</h2>
               <StatusBadge
                 tone={activeStatus.can_sign ? "pass" : "block"}
                 label={activeStatus.status}
@@ -1722,6 +1882,7 @@ function EngineerReviewPage() {
             <label>
               License number
               <input
+                data-testid="engineer-review-license-input"
                 value={licenseNumber}
                 onChange={(event) => setLicenseNumber(event.target.value)}
               />
@@ -1729,6 +1890,7 @@ function EngineerReviewPage() {
             <label>
               Comment
               <textarea
+                data-testid="engineer-review-comment-input"
                 value={comment}
                 onChange={(event) => setComment(event.target.value)}
               />
@@ -1747,6 +1909,7 @@ function EngineerReviewPage() {
               <button
                 className="primary-action"
                 type="button"
+                data-testid="engineer-review-submit"
                 disabled={
                   !licenseNumber ||
                   !comment ||
@@ -1782,10 +1945,11 @@ function DisciplineLockCard({
   setRevokeComment: (value: string) => void;
 }) {
   const isSigned = item.status === "signed";
+  const label = DISCIPLINE_LABELS[item.discipline] ?? item.discipline;
   return (
-    <article className="discipline-lock-card">
+    <article className="discipline-lock-card" data-testid="engineer-review-discipline-row">
       <div>
-        <p className="eyebrow">{item.discipline}</p>
+        <p className="eyebrow">{label}</p>
         <h2>
           {isSigned ? "Locked" : item.can_sign ? "Ready" : "Needs review"}
         </h2>
@@ -1796,13 +1960,25 @@ function DisciplineLockCard({
             : "none"}
         </p>
         <p>Blockers: {item.pending_issues.length}</p>
+        {isSigned && item.signed_at ? (
+          <p>
+            Signed: {formatDate(item.signed_at)}
+            {item.license_number ? ` · License: ${item.license_number}` : ""}
+            {item.comment ? ` · ${item.comment}` : ""}
+          </p>
+        ) : null}
       </div>
       <StatusBadge
         tone={isSigned ? "pass" : item.can_sign ? "review" : "warn"}
         label={item.status}
       />
       {canWrite && item.can_sign ? (
-        <button className="primary-action" type="button" onClick={onSign}>
+        <button
+          className="primary-action"
+          type="button"
+          data-testid="engineer-review-sign-button"
+          onClick={onSign}
+        >
           <ShieldCheck aria-hidden="true" size={17} />
           Sign
         </button>
@@ -1810,13 +1986,14 @@ function DisciplineLockCard({
       {canWrite && isSigned && item.signoff_id ? (
         <div className="revoke-box">
           <input
-            aria-label={`Revoke reason for ${item.discipline}`}
+            aria-label={`Revoke reason for ${label}`}
             placeholder="Revoke comment"
             value={revokeComment}
             onChange={(event) => setRevokeComment(event.target.value)}
           />
           <button
             type="button"
+            data-testid="engineer-review-revoke-button"
             disabled={!revokeComment}
             onClick={() => onRevoke(item.signoff_id!)}
           >

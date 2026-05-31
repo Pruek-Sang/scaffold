@@ -25,6 +25,7 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
     stats,
     isReadyForCanvas,
     canvasHref,
+    handleEngineerReview,
     handleSubmit,
     handleInputChange,
     handleKeyDown,
@@ -141,6 +142,7 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
         onConfirmAll={handleConfirmAll}
         onFocusInput={() => inputRef.current?.focus()}
         onPropertyEdit={handlePropertyEdit}
+        onEngineerReview={handleEngineerReview}
         isEditing={isEditingProperty}
       />
     </div>

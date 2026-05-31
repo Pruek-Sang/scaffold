@@ -18,6 +18,7 @@ interface BriefPreviewPanelProps {
   onConfirmAll: () => void;
   onFocusInput: () => void;
   onPropertyEdit?: (property: ExtractedProperty, newValue: string) => void;
+  onEngineerReview?: () => void;
   isEditing?: boolean;
   userRole?: string;
 }
@@ -33,6 +34,7 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
   onConfirmAll,
   onFocusInput,
   onPropertyEdit,
+  onEngineerReview,
   isEditing = false,
   userRole = "",
 }) => {
@@ -90,9 +92,20 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
           type="button"
           className="brief-secondary-action"
           disabled={!latestSpec.generated}
+          data-testid="brief-engineer-review-button"
+          title={
+            latestSpec.generated
+              ? "Open the engineer review page for this project"
+              : "Generate a spec before opening engineer review"
+          }
+          onClick={() => {
+            if (latestSpec.generated && onEngineerReview) {
+              onEngineerReview();
+            }
+          }}
         >
           <ShieldCheck aria-hidden="true" size={15} />
-          Send to engineer
+          Open engineer review
         </button>
       </div>
     </aside>
