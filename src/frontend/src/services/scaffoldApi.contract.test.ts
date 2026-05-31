@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   configureAuthTokenProvider,
+  createDesignRun,
   createProject,
   downloadExportFile,
   downloadProjectPackage,
@@ -264,6 +265,32 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     expect(url).toBe("/api/v1/design-runs/run-1/exports");
     expect(url).not.toContain("/api/v1/api/v1");
     expect(init.method).toBe("GET");
+  });
+
+  it("creates a design run through the project-scoped design-run endpoint", async () => {
+    const fetchMock = mockFetch(
+      jsonResponse({
+        created_at: "2026-06-01T00:00:00Z",
+        finished_at: "2026-06-01T00:00:30Z",
+        id: "run-1",
+        input_snapshot: {},
+        project_id: "project-1",
+        result_summary: { rooms: 6 },
+        started_at: "2026-06-01T00:00:00Z",
+        status: "completed",
+      }),
+    );
+
+    const run = await createDesignRun("project-1", "spec-1");
+
+    const { init, url } = firstRequest(fetchMock);
+
+    expect(url).toBe("/api/v1/projects/project-1/design-runs");
+    expect(url).not.toContain("/api/v1/api/v1");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ spec_id: "spec-1" });
+    expect(run.id).toBe("run-1");
+    expect(run.status).toBe("completed");
   });
 
   it("posts brief turns to the project-scoped endpoint with structured input", async () => {

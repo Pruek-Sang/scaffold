@@ -230,6 +230,17 @@ export type EngineerSignOffResponse = {
   revoked?: Record<string, unknown> | null;
 };
 
+export type DesignRunResponse = {
+  id: string;
+  project_id: string;
+  status: string;
+  input_snapshot: Record<string, unknown>;
+  result_summary: Record<string, unknown> | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string | null;
+};
+
 type ApiRequestOptions = {
   body?: unknown;
   method?: "GET" | "POST" | "PATCH" | "DELETE";
@@ -443,6 +454,16 @@ export async function fetchProjectSchedule(
     `/projects/${projectId}/schedule`,
     { signal },
   );
+}
+
+export async function createDesignRun(
+  projectId: string,
+  specId: string,
+): Promise<DesignRunResponse> {
+  return apiRequest<DesignRunResponse>(`/projects/${projectId}/design-runs`, {
+    body: { spec_id: specId },
+    method: "POST",
+  });
 }
 
 export async function fetchDesignRunExports(

@@ -381,39 +381,59 @@ via an **API context** (`setupContext.post(.../design-runs)`) before visiting
 canvas/documents — so the deployed-UI tests pass while a real human is stuck. This is the
 clearest example of *why the pure-UI sim matters*: the API shortcut masked a real wall.
 
-**Status:** encoded as a **baseline gap test** (`Phase 25: pure-UI journey exposes the
-design-run wall (Gap G1)`) that asserts `canvas-data.run_id == null`,
-`schedule.design_run_id == null`, "Waiting for design run" visible, and "Generate all"
-disabled — plus a `pure-ui-design-run-gap-proof.json` evidence file with
-`verdict: GAP_CONFIRMED`. When a "Generate model / Run design" UI trigger is added, flip
-these assertions to the green happy-path.
+**Status (2026-06-01, post-fix):** The missing UI trigger was classified as a **product bug**
+and fixed in the same pass. Now:  
 
-**Owner decision (new):** is the missing "Generate model" UI trigger a **product bug to
-fix** (wire a button to `/design-runs` or `/validate`), or intended (model generation is
-an engineer-only / backend-driven step)? This blocks a true end-to-end pure-UI happy path.
+- A typed `createDesignRun(projectId, specId)` client was added to
+  `src/frontend/src/services/scaffoldApi.ts` calling
+  `POST /api/v1/projects/{projectId}/design-runs`.
+- The Brief mode has a working "Run design model" button
+  (`data-testid="brief-run-design-model-button"`) enabled only after
+  `latestSpec.generated && latestSpec.specId`.
+- Clicking it calls the real API, invalidates `canvas-data`, `project-schedule`, and
+  `engineer-review` queries, then navigates to Canvas on success.
+- The live E2E G1 test (`Phase 25: pure-UI journey runs design model and unlocks
+  documents (G1)`) now drives the **happy path**: UI login → create project → brief →
+  engineer review (navigate back) → click "Run design model" → assert POST `/design-runs`
+  2xx with `id` → assert `canvas-data.run_id` and `schedule.design_run_id` match →
+  assert Documents `Generate all` enabled → click `Generate all` → assert POST `/exports`
+  observed. Writes `pure-ui-design-run-happy-path-proof.json` with `verdict: "PASS"`.
+- The golden test contract (`test_live_acceptance_test_contracts.py`) forbids
+  the old gap-confirmed verdict token and requires the happy-path proof fragments.
+- No gap-confirmed acceptance remains in active tests/docs — the product-code path is
+  implemented. **Final acceptance still requires post-deploy live evidence.**
 
 ---
 
-## 10. Implemented in this pass (2026-06-01) — write-only, NOT run
+## 10. Implemented in this pass (2026-06-01) — locally verified, review pending, NOT live-run
 
 Five "real tester" cases were added to `src/frontend/e2e/live-integration.spec.ts`
-(gated by `runLiveIntegration`; no mocks). **Written only — not executed** (live tests
-run against the deployed stack; see §7 safety notes).
+(gated by `runLiveIntegration`; no mocks). Test code is typed and maintained. **Static and
+local targeted checks pass, but mandatory reviewer gates and deployed live execution are
+still pending** (live tests run against the deployed stack only; see §7 safety notes).
 
-| Test name (in spec) | Targets | Emits evidence |
-|---|---|---|
-| `pure-UI journey exposes the design-run wall (Gap G1)` | Gap G1 baseline | `pure-ui-design-run-gap-proof.json` |
-| `negative controls — over-resolution is rejected` | resolution-gate class (#1) | — |
-| `no drift between unresolved engine and follow-up questions` | A1/A2 drift class (#2) | — |
-| `answer-ordering [all-at-once \| one-per-turn \| two-plus-two] converges to the same spec` | order-invariance (#3) | — |
-| `brief converges without a follow-up loop (loop-bound invariant)` | any future loop (#4) | `brief-loop-bound-proof.json` |
+| Test name (in spec) | Targets | Emits evidence | Status |
+|---|---|---|---|
+| `pure-UI journey runs design model and unlocks documents (G1)` | G1 happy path (was baseline gap) | `pure-ui-design-run-happy-path-proof.json` | **Implemented** — see §9 status update |
+| `negative controls — over-resolution is rejected` | resolution-gate class (#1) | — | Implemented |
+| `no drift between unresolved engine and follow-up questions` | A1/A2 drift class (#2) | — | Implemented |
+| `answer-ordering [all-at-once \| one-per-turn \| two-plus-two] converges to the same spec` | order-invariance (#3) | — | Implemented |
+| `brief converges without a follow-up loop (loop-bound invariant)` | any future loop (#4) | `brief-loop-bound-proof.json` | Implemented |
 
 Shared helpers added (reuse existing infra): `uiLogin`, `expectNoEngineDrift`
 (3 invariants), `normalizeFollowUpSignature`, `mappingHasConcreteValue`, plus
 `HARDENING_FIELD_PATHS` / `HARDENING_FIELD_KEYWORDS` maps.
 
-**Not yet written** (deferred per scope): #5 (re-label `test_live_pipeline.py` + spec
-immutability proof) and #6 (refresh-mid-correction + LOD edge matrix). The loop-bound
-proof JSON is intentionally shaped (`loop_detected`, `converged_in_turns`, `verdict`) to
-let the existing `assert_live_e2e_lod_adjust_proof.js` gate be extended to enforce it —
-the lean reuse from §5, not a new pipeline.
+**Golden test rigour** (`test_live_acceptance_test_contracts.py`) was strengthened with
+two new guards:
+- **Guard 13** (`test_phase25_g1_pure_ui_design_run_proof_is_happy_path`): forbids old
+  gap-confirmed / `pure-ui-design-run-gap-proof.json` patterns and requires happy-path
+  proof fragments (`design_run_endpoint_observed: true`, `canvas_run_id`, etc.).
+- **Guard 14** (`test_phase25_lod_adjust_proof_includes_spec_immutability`): requires
+  `source_spec_id` and `revised_spec_id` in the LOD Adjust proof, and the guard JS now
+  asserts they are present and distinct (ADR-002/005 compliance).
+
+**Not yet written** (deferred per scope): #6 (refresh-mid-correction + LOD edge matrix).
+The loop-bound proof JSON and G1 happy-path proof JSON are shaped compatibly to let the
+existing `assert_live_e2e_lod_adjust_proof.js` gate be extended to enforce them — lean
+reuse, not a new pipeline.

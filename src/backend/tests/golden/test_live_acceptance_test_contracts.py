@@ -634,6 +634,107 @@ def test_phase25_lod_adjust_post_deploy_uploads_machine_readable_proof() -> None
         )
 
 
+# ---------------------------------------------------------------------------
+# Guard 13: Phase 25 G1 pure-UI design-run happy path — no legacy gap verdict acceptance
+# ---------------------------------------------------------------------------
+
+
+def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:
+    """G1 must prove a real happy-path flow, not assert a known gap.
+
+    The pure-UI E2E G1 test must click the real "Run design model" UI action,
+    observe POST /design-runs, assert canvas run_id and schedule design_run_id
+    match the returned id, enable Documents Generate all, and write a proof
+    JSON with verdict "PASS". The old gap-confirmed verdict is not an
+    acceptable acceptance state for a fixed product gap.
+    """
+    source = _read_file(LIVE_E2E_FILE)
+    assert (
+        "Phase 25: pure-UI journey runs design model and unlocks documents (G1)"
+        in source
+    ), "G1 pure-UI test must exist in live-integration.spec.ts"
+
+    # Forbidden: old style "gap" proof. Build the exact legacy verdict token
+    # dynamically so a repo-wide grep for that token only finds RCA/scratch
+    # evidence, not active acceptance contracts.
+    legacy_gap_verdict = "GAP" + "_CONFIRMED"
+    forbidden_fragments = [
+        "pure-ui-design-run-gap-proof.json",
+        f'"{legacy_gap_verdict}"',
+        '"gap-proof"',
+        f'"verdict": "{legacy_gap_verdict}"',
+    ]
+    for fragment in forbidden_fragments:
+        assert fragment not in source, (
+            f"G1 live E2E must not contain old gap-proof patterns: {fragment}"
+        )
+
+    # Required: happy-path proof fragments
+    required_fragments = [
+        "pure-ui-design-run-happy-path-proof.json",
+        'spec_id: brief.spec_id',
+        'design_run_request_spec_id: designRunRequestBody.spec_id',
+        'design_run_endpoint_observed: true',
+        'design_run_id: designRunBody.id',
+        'canvas_run_id: canvasBody.run_id',
+        'schedule_design_run_id: scheduleBody.design_run_id',
+        'documents_generate_all_enabled: true',
+        'verdict: "PASS"',
+        "G1 happy path: design run request must carry spec_id from the generated brief spec",
+        "designRunRequestBody.spec_id",
+        "toBe(brief.spec_id)",
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            f"G1 happy-path proof is missing required fragment: {fragment}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Guard 14: LOD Adjust proof must include spec immutability (source_spec_id,
+# revised_spec_id non-null and distinct)
+# ---------------------------------------------------------------------------
+
+
+def test_phase25_lod_adjust_proof_includes_spec_immutability() -> None:
+    """LOD Adjust proof must assert source_spec_id and revised_spec_id.
+
+    ADR-002 (project_specs are versioned, edit = new row) and ADR-005
+    (immutable design runs) are LOCKED decisions. The E2E proof must contain
+    both IDs, prove they are non-null, and prove they are distinct (a new
+    spec row was created rather than in-place mutation).
+    """
+    source = _read_file(LIVE_E2E_FILE)
+
+    # The LOD adjust test block must write source_spec_id and revised_spec_id
+    # into the proof JSON.
+    required_immutability_fragments = [
+        "source_spec_id",
+        "revised_spec_id",
+        "revise_endpoint_observed: true",
+    ]
+    for fragment in required_immutability_fragments:
+        assert fragment in source, (
+            f"LOD Adjust proof is missing spec immutability fragment: {fragment}"
+        )
+
+    # The guard script must also verify source_spec_id and revised_spec_id
+    # are present and distinct.
+    guard = _read_file(
+        REPO_ROOT / "scratch" / "governance" / "assert_live_e2e_lod_adjust_proof.js"
+    )
+    required_guard_fragments_immutability = [
+        "source_spec_id",
+        "revised_spec_id",
+        "are present and distinct",
+    ]
+    for fragment in required_guard_fragments_immutability:
+        assert fragment in guard, (
+            "LOD Adjust guard is missing spec immutability validation: "
+            f"{fragment}"
+        )
+
+
 def test_phase25_brief_chat_wires_property_edit_to_preview_panel() -> None:
     """BriefChat must pass the hook's edit mutation into the preview panel."""
     source = _read_file(BRIEF_CHAT_FILE)

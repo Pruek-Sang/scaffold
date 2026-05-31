@@ -18,8 +18,11 @@ interface BriefPreviewPanelProps {
   onConfirmAll: () => void;
   onFocusInput: () => void;
   onPropertyEdit?: (property: ExtractedProperty, newValue: string) => void;
+  onRunDesignModel: () => void;
   onEngineerReview?: () => void;
   isEditing?: boolean;
+  isRunningDesignModel?: boolean;
+  designRunError?: string | null;
   userRole?: string;
 }
 
@@ -34,10 +37,16 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
   onConfirmAll,
   onFocusInput,
   onPropertyEdit,
+  onRunDesignModel,
   onEngineerReview,
   isEditing = false,
+  isRunningDesignModel = false,
+  designRunError = null,
   userRole = "",
 }) => {
+  const canRunDesignModel = latestSpec.generated && Boolean(latestSpec.specId);
+  const designModelHintId = "brief-design-model-hint";
+
   return (
     <aside className="brief-preview-column" aria-label="Live BIM preview">
       <LiveStatsPanel
@@ -88,6 +97,33 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
           <SlidersHorizontal aria-hidden="true" size={15} />
           Adjust parameters
         </button>
+        {!canRunDesignModel ? (
+          <p id={designModelHintId} className="brief-action-hint">
+            Generate a spec before running the design model or opening engineer
+            review.
+          </p>
+        ) : null}
+        <button
+          type="button"
+          className="brief-secondary-action"
+          disabled={!canRunDesignModel || isRunningDesignModel}
+          data-testid="brief-run-design-model-button"
+          aria-busy={isRunningDesignModel ? "true" : undefined}
+          aria-describedby={!canRunDesignModel ? designModelHintId : undefined}
+          title={
+            canRunDesignModel
+              ? "Run the current spec through the design model calculators"
+              : "Generate a spec before running the design model"
+          }
+          onClick={() => {
+            if (canRunDesignModel) {
+              onRunDesignModel();
+            }
+          }}
+        >
+          <ShieldCheck aria-hidden="true" size={15} />
+          {isRunningDesignModel ? "Running model…" : "Run design model"}
+        </button>
         <button
           type="button"
           className="brief-secondary-action"
@@ -107,6 +143,11 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
           <ShieldCheck aria-hidden="true" size={15} />
           Open engineer review
         </button>
+        {designRunError ? (
+          <p className="auth-error" role="alert">
+            {designRunError}
+          </p>
+        ) : null}
       </div>
     </aside>
   );

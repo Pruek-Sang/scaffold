@@ -2206,6 +2206,14 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     } catch {
       revisedSpecId = null;
     }
+    expect(
+      revisedSpecId,
+      "LOD Adjust must return a revised spec id for immutable versioning proof",
+    ).toBeTruthy();
+    expect(
+      String(revisedSpecId),
+      "LOD Adjust must create a new ProjectSpec row, not mutate the source spec in place",
+    ).not.toBe(String(finalTurn.spec_id));
     const proof = {
       test_name: "Phase 25: LOD 200-300 parameter Adjust revises the spec",
       project_id: projectId,
@@ -2598,7 +2606,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   // See src/docs/testing/manual-test/2026-06-01-live-test-hardening-plan.md
   //
   // Five "real tester" cases that target bug *classes*, not single instances:
-  //   A. Pure-UI journey that EXPOSES the design-run wall (Gap G1).
+  //   A. Pure-UI journey that proves the design-run happy path (G1 fixed).
   //   1. Negative / over-resolve controls.
   //   2. Dual-engine drift guard (follow-ups ⊆ unresolved).
   //   3. Answer-ordering permutation matrix.
@@ -2695,23 +2703,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       .join(" | ");
   }
 
-  // ── Case A — Pure-UI journey EXPOSES the design-run wall (Gap G1) ────────
-  // A real tester driving ONLY the UI (zero API-context bypass) can submit a
-  // brief and reach a LOD draft, but CANNOT produce a BIM model or documents:
-  // nothing in the frontend creates/executes a design run. This test encodes
-  // that gap as the baseline so it cannot silently regress further, and so the
-  // day a "Generate model" trigger is added these assertions flip to green-path.
-  //   Evidence: scaffoldApi.ts has no createDesignRun and no /validate call;
-  //   DocumentsPage.tsx:71 disables generation when !designRunId.
-  test("Phase 25: pure-UI journey exposes the design-run wall (Gap G1)", async ({
+  // ── Case A — Pure-UI design-run happy path (G1 fixed) ────────────────────
+  // A real tester driving ONLY the UI (zero API-context bypass) must be able to
+  // submit a brief, generate a spec, click the real "Run design model" action,
+  // and reach Canvas/Documents with the same non-null design_run_id.
+  test("Phase 25: pure-UI journey runs design model and unlocks documents (G1)", async ({
     page,
   }, testInfo) => {
     test.setTimeout(300_000);
     test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
-    const { consoleErrors } = setupConsoleCapture(page);
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
 
     await uiLogin(page);
-    const projectId = await uiCreateProject(page, `PUREUI-${Date.now()}`);
+    const projectId = await uiCreateProject(page, `G1RUN-${Date.now()}`);
 
     // Full golden brief — driven entirely through the brief input/send control.
     const brief = await sendBriefAndAssert(
@@ -2729,28 +2733,109 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       timeout: 15_000,
     });
 
-    // Canvas — navigate via the app, create NO API context.
-    const canvasResponsePromise = page.waitForResponse(
-      (r) => apiPath(r.url()) === `/api/v1/projects/${projectId}/canvas-data`,
+    // Engineer Review action — still UI-only. It must navigate and render the
+    // real review payload, not behave as an enabled no-op.
+    const engineerReviewResponsePromise = page.waitForResponse(
+      (r) =>
+        apiPath(r.url()) === `/api/v1/projects/${projectId}/engineer/review` &&
+        r.request().method() === "GET",
       { timeout: 60_000 },
     );
-    await page.goto(`/projects/${projectId}/canvas`, {
+    await page.getByTestId("brief-engineer-review-button").click();
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${projectId}/engineer/review`),
+      { timeout: 30_000 },
+    );
+    const engineerReviewResponse = await engineerReviewResponsePromise;
+    expect(
+      engineerReviewResponse.ok(),
+      await engineerReviewResponse.text(),
+    ).toBe(true);
+    const engineerReviewBody = (await engineerReviewResponse.json()) as {
+      project_id: string;
+      spec_id: string;
+      discipline_status: unknown[];
+      engineer_only_props: unknown[];
+      signoff_history: unknown[];
+    };
+    expect(engineerReviewBody.project_id).toBe(projectId);
+    expect(engineerReviewBody.spec_id).toBe(brief.spec_id);
+    expect(engineerReviewBody.discipline_status.length).toBeGreaterThan(0);
+    await expect(page.getByTestId("engineer-review-page")).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("engineer-review-discipline-row").first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByTestId("engineer-review-owner-readonly-notice"),
+      "owner/non-engineer must see read-only review status, not active signoff controls",
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("engineer-review-submit")).toHaveCount(0);
+    await attachScreenshot(page, testInfo, "engineer-review-owner-readonly.png");
+
+    await page.goto(`/projects/${projectId}/brief`, {
       waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("brief-run-design-model-button")).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // Run the real model action from the Brief UI — no API context bypass.
+    const runButton = page.getByTestId("brief-run-design-model-button");
+    await expect(runButton).toBeVisible({ timeout: 15_000 });
+    await expect(runButton).toBeEnabled();
+
+    const designRunRequestPromise = page.waitForRequest(
+      (r) =>
+        apiPath(r.url()) === `/api/v1/projects/${projectId}/design-runs` &&
+        r.method() === "POST",
+      { timeout: 120_000 },
+    );
+    const designRunResponsePromise = page.waitForResponse(
+      (r) =>
+        apiPath(r.url()) === `/api/v1/projects/${projectId}/design-runs` &&
+        r.request().method() === "POST",
+      { timeout: 120_000 },
+    );
+    const canvasResponsePromise = page.waitForResponse(
+      (r) => apiPath(r.url()) === `/api/v1/projects/${projectId}/canvas-data`,
+      { timeout: 120_000 },
+    );
+    await runButton.click();
+    const designRunRequest = await designRunRequestPromise;
+    const designRunRequestBody = JSON.parse(
+      designRunRequest.postData() ?? "{}",
+    ) as { spec_id: string; [k: string]: unknown };
+    expect(
+      designRunRequestBody.spec_id,
+      "G1 happy path: design run request must carry spec_id from the generated brief spec",
+    ).toBe(brief.spec_id);
+    const designRunResponse = await designRunResponsePromise;
+    expect(designRunResponse.ok(), await designRunResponse.text()).toBe(true);
+    const designRunBody = (await designRunResponse.json()) as {
+      id: string;
+      status: string;
+    };
+    expect(designRunBody.id, "design run response must include id").toBeTruthy();
+    expect(designRunBody.status, "design run must complete successfully").toBe(
+      "completed",
+    );
+    await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/canvas`), {
+      timeout: 120_000,
     });
     const canvasResponse = await canvasResponsePromise;
     expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
     const canvasBody = (await canvasResponse.json()) as {
       run_id: string | null;
     };
-    // GAP G1: no UI affordance creates a design run, so there is no completed
-    // run for the canvas to render real geometry from.
     expect(
       canvasBody.run_id,
-      "GAP G1: brief alone leaves canvas with no design run (run_id must be null until a UI trigger exists)",
-    ).toBeNull();
-    await attachScreenshot(page, testInfo, "pureui-canvas-gap.png");
+      "G1 happy path: canvas-data must use the design run created from the Brief UI",
+    ).toBe(designRunBody.id);
+    await attachScreenshot(page, testInfo, "pureui-canvas-design-run.png");
 
-    // Documents — navigate via the app, create NO API context.
+    // Documents — navigate via the app and prove same run unlocks generation.
     const scheduleResponsePromise = page.waitForResponse(
       (r) => apiPath(r.url()) === `/api/v1/projects/${projectId}/schedule`,
       { timeout: 60_000 },
@@ -2763,40 +2848,55 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const scheduleBody = (await scheduleResponse.json()) as {
       design_run_id: string | null;
     };
-    // GAP G1: schedule has no design run → documents are ungeneratable by a real user.
     expect(
       scheduleBody.design_run_id,
-      "GAP G1: schedule.design_run_id must be null because no UI button creates a design run",
-    ).toBeNull();
+      "G1 happy path: schedule must expose same design_run_id",
+    ).toBe(designRunBody.id);
 
     await expect(page.getByTestId("documents-browser")).toBeVisible({
       timeout: 30_000,
     });
     await expect(
-      page.getByText("Waiting for design run"),
-      "GAP G1: documents must show 'Waiting for design run' when no run exists",
-    ).toBeVisible({ timeout: 15_000 });
-    await expect(
       page.getByRole("button", { name: /Generate all/i }),
-      "GAP G1: 'Generate all' must be disabled when no design run exists",
-    ).toBeDisabled();
-    await attachScreenshot(page, testInfo, "pureui-documents-gap.png");
+      "G1 happy path: documents Generate all must be enabled after UI-created design run",
+    ).toBeEnabled();
 
-    await writeLiveE2eEvidence(testInfo, "pure-ui-design-run-gap-proof.json", {
-      scenario_id: "pure-ui-design-run-gap",
+    const generateAllResponsePromise = page.waitForResponse(
+      (r) =>
+        apiPath(r.url()) === `/api/v1/design-runs/${designRunBody.id}/exports` &&
+        r.request().method() === "POST",
+      { timeout: 120_000 },
+    );
+    await page.getByRole("button", { name: /Generate all/i }).click();
+    const generateAllResponse = await generateAllResponsePromise;
+    expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(true);
+    await attachScreenshot(page, testInfo, "pureui-documents-generate-all.png");
+
+    await writeLiveE2eEvidence(testInfo, "pure-ui-design-run-happy-path-proof.json", {
+      scenario_id: "pure-ui-design-run-happy-path",
       project_id: projectId,
+      spec_id: brief.spec_id,
       spec_generated_via_ui: brief.spec_generated,
+      engineer_review_endpoint_observed: true,
+      engineer_review_endpoint: `/api/v1/projects/${projectId}/engineer/review`,
+      engineer_review_discipline_count:
+        engineerReviewBody.discipline_status.length,
+      engineer_review_owner_readonly_verified: true,
+      design_run_endpoint_observed: true,
+      design_run_endpoint: `/api/v1/projects/${projectId}/design-runs`,
+      design_run_request_spec_id: designRunRequestBody.spec_id,
+      design_run_id: designRunBody.id,
+      design_run_status: designRunBody.status,
       canvas_run_id: canvasBody.run_id,
       schedule_design_run_id: scheduleBody.design_run_id,
-      documents_generate_all_disabled: true,
+      documents_generate_all_enabled: true,
+      documents_generate_all_endpoint_observed: true,
+      documents_generate_all_endpoint: `/api/v1/design-runs/${designRunBody.id}/exports`,
       console_errors_observed: consoleErrors.length,
-      gap: "No UI affordance creates/executes a design run; canvas + documents are unreachable for a pure-UI user.",
-      verdict: "GAP_CONFIRMED",
+      verdict: "PASS",
       collected_at: new Date().toISOString(),
     });
-    // NOTE: zero-console-error is intentionally NOT gated here. Reaching the gap
-    // (no run) legitimately yields empty/secondary states; this test documents
-    // the baseline product gap, not a clean-UX happy path.
+    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "g1-happy-path");
   });
 
   // ── Case 1 — Negative / over-resolve controls ───────────────────────────

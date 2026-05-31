@@ -2,7 +2,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { reviseSpec, submitBriefTurn } from "../../services/scaffoldApi";
+import {
+  createDesignRun,
+  reviseSpec,
+  submitBriefTurn,
+} from "../../services/scaffoldApi";
 import type {
   BriefTurnResponse,
   ProjectSpecRead,
@@ -129,6 +133,8 @@ export interface UseBriefConversationReturn {
   stats: BriefStats;
   isReadyForCanvas: boolean;
   canvasHref: string;
+  designRunError: string | null;
+  handleRunDesignModel: () => void;
   handleEngineerReview: () => void;
   handleSubmit: () => void;
   handleInputChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
@@ -145,6 +151,7 @@ export interface UseBriefConversationReturn {
   handleConfirmAll: () => void;
   handlePropertyEdit: (property: ExtractedProperty, newValue: string) => void;
   isEditingProperty: boolean;
+  isRunningDesignModel: boolean;
   latestUnresolvedLabels: string[];
   latestSpec: LatestSpec;
 }
@@ -166,6 +173,7 @@ export function useBriefConversation(
     generated: false,
     specId: null,
   });
+  const [designRunError, setDesignRunError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef<string | null>(null);
@@ -319,6 +327,42 @@ export function useBriefConversation(
     stats.bathroomCount > 0 &&
     stats.landAreaSqw > 0;
   const canvasHref = projectId ? `/projects/${projectId}/canvas` : "/canvas";
+
+  const designRunMutation = useMutation({
+    mutationFn: (specId: string) => createDesignRun(projectId, specId),
+    onMutate: () => {
+      setDesignRunError(null);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["canvas-data", projectId] }),
+        queryClient.invalidateQueries({
+          queryKey: ["project-schedule", projectId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["engineer-review", projectId],
+        }),
+      ]);
+      navigate(`/projects/${projectId}/canvas`);
+    },
+    onError: (error: unknown) => {
+      const userMessage =
+        "สร้าง design model ไม่สำเร็จค่ะ โปรดตรวจว่ามี spec ล่าสุดและลองอีกครั้ง";
+      setDesignRunError(userMessage);
+      addErrorMessage(userMessage);
+      console.error("Design run creation failed", error);
+    },
+  });
+
+  const handleRunDesignModel = useCallback(() => {
+    if (!projectId || !latestSpec.generated || !latestSpec.specId) {
+      setDesignRunError("กรุณา generate spec ก่อนรัน design model ค่ะ");
+      return;
+    }
+    if (!designRunMutation.isPending) {
+      designRunMutation.mutate(latestSpec.specId);
+    }
+  }, [designRunMutation, latestSpec.generated, latestSpec.specId, projectId]);
 
   const handleEngineerReview = useCallback(() => {
     if (projectId) {
@@ -509,6 +553,8 @@ export function useBriefConversation(
     stats,
     isReadyForCanvas,
     canvasHref,
+    designRunError,
+    handleRunDesignModel,
     handleEngineerReview,
     handleSubmit,
     handleInputChange,
@@ -518,6 +564,7 @@ export function useBriefConversation(
     handleConfirmAll,
     handlePropertyEdit,
     isEditingProperty,
+    isRunningDesignModel: designRunMutation.isPending,
     latestUnresolvedLabels,
     latestSpec,
   };

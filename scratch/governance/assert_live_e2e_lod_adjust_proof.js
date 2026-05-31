@@ -129,6 +129,25 @@ function main() {
     fail("Proof does not show ui_value_verified=true.");
   }
 
+  // Spec immutability: source_spec_id and revised_spec_id must be present and distinct.
+  // ADR-002/005: edit creates a new spec row; in-place mutation would violate
+  // the architecture and is not acceptable.
+  if (!proof.source_spec_id) {
+    fail("Proof is missing source_spec_id (old spec must be referenced).");
+  }
+  if (!proof.revised_spec_id) {
+    fail("Proof is missing revised_spec_id (new spec must be referenced).");
+  }
+  if (proof.source_spec_id === proof.revised_spec_id) {
+    fail(
+      `source_spec_id and revised_spec_id are identical (${proof.source_spec_id}). ` +
+        "Spec immutability requires a new spec row; in-place mutation is forbidden."
+    );
+  }
+  console.log(
+    `[spec-immutability] source_spec_id=${proof.source_spec_id} revised_spec_id=${proof.revised_spec_id} are present and distinct`
+  );
+
   if (process.exitCode) {
     process.exit(process.exitCode);
   }
