@@ -2650,10 +2650,15 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   // IMPORTANT: patterns must be specific enough to avoid cross-field false positives.
   // `road_orientation` template uses "ถนนอยู่ทิศ" — must not match `north_direction`.
   // `north_direction` template uses "ทิศเหนือจริง" — must not match `road_orientation`.
+  // `land_area_sqw` template uses "ตารางวา" — "ที่ดิน" is too broad (shared by plot_width/depth).
+  // `plot_width` template uses "หน้ากว้าง" — distinct from "ลึก" and "ตารางวา".
   const HARDENING_FIELD_KEYWORDS: { field: string; pattern: RegExp }[] = [
     { field: "plot_width", pattern: /หน้ากว้าง|plot\s*width/i },
     { field: "plot_depth", pattern: /ลึก|plot\s*depth/i },
-    { field: "land_area_sqw", pattern: /ที่ดิน|ตร\.?\s*ว|land\s*area/i },
+    {
+      field: "land_area_sqw",
+      pattern: /ตารางวา|ตร\.?\s*ว|land\s*area/i,
+    },
     {
       field: "north_direction",
       pattern: /ทิศเหนือจริง|เหนือจริง|north\s*direction/i,
@@ -2705,9 +2710,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     }
   }
 
-  function normalizeFollowUpSignature(
-    questions: string[] | undefined,
-  ): string {
+  function normalizeFollowUpSignature(questions: string[] | undefined): string {
     return (questions ?? [])
       .map((q) => q.trim().toLowerCase().replace(/\s+/g, " "))
       .sort()
@@ -2775,7 +2778,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await expect(page.getByTestId("engineer-review-page")).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByTestId("engineer-review-discipline-row").first()).toBeVisible({
+    await expect(
+      page.getByTestId("engineer-review-discipline-row").first(),
+    ).toBeVisible({
       timeout: 30_000,
     });
     await expect(
@@ -2783,14 +2788,20 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       "owner/non-engineer must see read-only review status, not active signoff controls",
     ).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("engineer-review-submit")).toHaveCount(0);
-    await attachScreenshot(page, testInfo, "engineer-review-owner-readonly.png");
+    await attachScreenshot(
+      page,
+      testInfo,
+      "engineer-review-owner-readonly.png",
+    );
 
     await page.goto(`/projects/${projectId}/brief`, {
       waitUntil: "domcontentloaded",
     });
-    await expect(page.getByTestId("brief-run-design-model-button")).toBeVisible({
-      timeout: 30_000,
-    });
+    await expect(page.getByTestId("brief-run-design-model-button")).toBeVisible(
+      {
+        timeout: 30_000,
+      },
+    );
 
     // Run the real model action from the Brief UI — no API context bypass.
     const runButton = page.getByTestId("brief-run-design-model-button");
@@ -2828,7 +2839,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       id: string;
       status: string;
     };
-    expect(designRunBody.id, "design run response must include id").toBeTruthy();
+    expect(
+      designRunBody.id,
+      "design run response must include id",
+    ).toBeTruthy();
     expect(designRunBody.status, "design run must complete successfully").toBe(
       "completed",
     );
@@ -2874,40 +2888,51 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
     const generateAllResponsePromise = page.waitForResponse(
       (r) =>
-        apiPath(r.url()) === `/api/v1/design-runs/${designRunBody.id}/exports` &&
+        apiPath(r.url()) ===
+          `/api/v1/design-runs/${designRunBody.id}/exports` &&
         r.request().method() === "POST",
       { timeout: 120_000 },
     );
     await page.getByRole("button", { name: /Generate all/i }).click();
     const generateAllResponse = await generateAllResponsePromise;
-    expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(true);
+    expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(
+      true,
+    );
     await attachScreenshot(page, testInfo, "pureui-documents-generate-all.png");
 
-    await writeLiveE2eEvidence(testInfo, "pure-ui-design-run-happy-path-proof.json", {
-      scenario_id: "pure-ui-design-run-happy-path",
-      project_id: projectId,
-      spec_id: brief.spec_id,
-      spec_generated_via_ui: brief.spec_generated,
-      engineer_review_endpoint_observed: true,
-      engineer_review_endpoint: `/api/v1/projects/${projectId}/engineer/review`,
-      engineer_review_discipline_count:
-        engineerReviewBody.discipline_status.length,
-      engineer_review_owner_readonly_verified: true,
-      design_run_endpoint_observed: true,
-      design_run_endpoint: `/api/v1/projects/${projectId}/design-runs`,
-      design_run_request_spec_id: designRunRequestBody.spec_id,
-      design_run_id: designRunBody.id,
-      design_run_status: designRunBody.status,
-      canvas_run_id: canvasBody.run_id,
-      schedule_design_run_id: scheduleBody.design_run_id,
-      documents_generate_all_enabled: true,
-      documents_generate_all_endpoint_observed: true,
-      documents_generate_all_endpoint: `/api/v1/design-runs/${designRunBody.id}/exports`,
-      console_errors_observed: consoleErrors.length,
-      verdict: "PASS",
-      collected_at: new Date().toISOString(),
-    });
-    expectNoCriticalConsoleErrors(consoleErrors, page401Account, "g1-happy-path");
+    await writeLiveE2eEvidence(
+      testInfo,
+      "pure-ui-design-run-happy-path-proof.json",
+      {
+        scenario_id: "pure-ui-design-run-happy-path",
+        project_id: projectId,
+        spec_id: brief.spec_id,
+        spec_generated_via_ui: brief.spec_generated,
+        engineer_review_endpoint_observed: true,
+        engineer_review_endpoint: `/api/v1/projects/${projectId}/engineer/review`,
+        engineer_review_discipline_count:
+          engineerReviewBody.discipline_status.length,
+        engineer_review_owner_readonly_verified: true,
+        design_run_endpoint_observed: true,
+        design_run_endpoint: `/api/v1/projects/${projectId}/design-runs`,
+        design_run_request_spec_id: designRunRequestBody.spec_id,
+        design_run_id: designRunBody.id,
+        design_run_status: designRunBody.status,
+        canvas_run_id: canvasBody.run_id,
+        schedule_design_run_id: scheduleBody.design_run_id,
+        documents_generate_all_enabled: true,
+        documents_generate_all_endpoint_observed: true,
+        documents_generate_all_endpoint: `/api/v1/design-runs/${designRunBody.id}/exports`,
+        console_errors_observed: consoleErrors.length,
+        verdict: "PASS",
+        collected_at: new Date().toISOString(),
+      },
+    );
+    expectNoCriticalConsoleErrors(
+      consoleErrors,
+      page401Account,
+      "g1-happy-path",
+    );
   });
 
   // ── Case 1 — Negative / over-resolve controls ───────────────────────────
@@ -3099,8 +3124,12 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       expectNumericMapping(final.mapping, "site.plot_width_m", 12);
       expectNumericMapping(final.mapping, "site.plot_depth_m", 16);
       expectNumericMapping(final.mapping, "site.land_area_sqw", 50);
-      expect(normalizeBriefList(final.unresolved).has("plot_width")).toBe(false);
-      expect(normalizeBriefList(final.unresolved).has("plot_depth")).toBe(false);
+      expect(normalizeBriefList(final.unresolved).has("plot_width")).toBe(
+        false,
+      );
+      expect(normalizeBriefList(final.unresolved).has("plot_depth")).toBe(
+        false,
+      );
       expectFollowUpsDoNotMention(
         final,
         [/หน้ากว้าง/i, /plot\s*width/i, /plot\s*depth/i],
