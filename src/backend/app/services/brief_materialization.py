@@ -579,11 +579,13 @@ async def _ensure_foundation_sources(
             ("C-B2", max_x, max_y, ("B", "X"), ("2", "Y")),
         ]
         for label, x_m, y_m, grid_x_key, grid_y_key in column_specs:
+            grid_x = grid_by_key.get(grid_x_key)
+            grid_y = grid_by_key.get(grid_y_key)
             column = StructuralColumn(
                 project_id=project.id,
                 floor_id=first_floor.id,
-                grid_x_id=grid_by_key.get(grid_x_key).id if grid_by_key.get(grid_x_key) else None,
-                grid_y_id=grid_by_key.get(grid_y_key).id if grid_by_key.get(grid_y_key) else None,
+                grid_x_id=grid_x.id if grid_x is not None else None,
+                grid_y_id=grid_y.id if grid_y is not None else None,
                 x_m=Decimal(str(round(x_m, 4))),
                 y_m=Decimal(str(round(y_m, 4))),
                 column_label=label,
