@@ -1481,12 +1481,17 @@ jobs:
           SCAFFOLD_LIVE_E2E_EVIDENCE_DIR: test-results/live-e2e-evidence
           PLAYWRIGHT_JUNIT_OUTPUT_NAME: test-results/live-e2e-junit.xml
 
-      - name: Verify LOD Adjust live E2E proof
+      - name: Verify LOD Adjust live E2E proof (with evidence binding + additional proofs)
         if: always()
         run: |
           node scratch/governance/assert_live_e2e_lod_adjust_proof.js \
             src/frontend/test-results/live-e2e-junit.xml \
-            src/frontend/test-results/live-e2e-evidence/lod-adjust-revise-proof.json
+            src/frontend/test-results/live-e2e-evidence/lod-adjust-revise-proof.json \
+            --proof src/frontend/test-results/live-e2e-evidence/brief-loop-bound-proof.json \
+            --proof src/frontend/test-results/live-e2e-evidence/pure-ui-design-run-happy-path-proof.json \
+            --proof src/frontend/test-results/live-e2e-evidence/data-pollution-level-b-proof.json \
+            --env-base-url "${{ needs.deploy.outputs.frontend_url }}" \
+            --env-api-url "${{ needs.deploy.outputs.gateway_url }}"
 
       - name: Upload live E2E evidence
         if: always()
@@ -1725,6 +1730,22 @@ jobs:
               exit 1
             fi
             echo "Verdict check passed (all NEEDS_EVIDENCE items are accepted with valid metadata, or verdict is PASS)."
+
+          # ── Post-deploy anti-forgery gate (R4) ──────────────────────
+          # Validates downloaded evidence against env bindings, required
+          # file presence, timestamps, and pipeline-performance proof.
+          echo "==========================================="
+          echo "POST-DEPLOY ANTI-FORGERY GATE"
+          echo "==========================================="
+          python3 scratch/governance/assert_live_acceptance_evidence.py \
+            --evidence-dir post-test-evidence \
+            --commit-sha "${{ github.sha }}" \
+            --run-id "${{ github.run_id }}" \
+            --gateway-url "${{ needs.deploy.outputs.gateway_url }}" || {
+              echo "::error::Post-deploy anti-forgery gate FAILED. See above for details."
+              exit 1
+            }
+          echo "Anti-forgery gate passed."
 
           echo "==========================================="
           echo "LIVE ACCEPTANCE GATE — ALL CHECKS PASSED"

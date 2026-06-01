@@ -203,6 +203,23 @@ _lineage_records: list[dict] = []
 _db_contracts: list[dict] = []
 _negative_controls: list[dict] = []
 
+# ── Pipeline timing map (R2) — set by the shared_pipeline fixture ──
+_pipeline_timings: dict[str, str | None] = {
+    "started_at": None,
+    "project_created_at": None,
+    "brief_submitted_at": None,
+    "spec_resolved_at": None,
+    "design_run_completed_at": None,
+}
+
+_cleanup_result: dict[str, object] = {
+    "attempted": False,
+    "succeeded": False,
+    "status_code": None,
+    "error": "cleanup_not_attempted",
+    "timestamp": None,
+}
+
 _REQUIRED_POST_DEPLOY_COVERAGE_ROWS: dict[str, str] = {
     "FLR-PLAN-DXF-CAD-QC": (
         "Phase 24B CAD Quality Gate requires a live/post-deploy CAD oracle "
@@ -486,19 +503,315 @@ def _ensure_required_post_deploy_coverage_rows() -> None:
             )
 
 
+# ── Canonical document codes (must match DOCUMENT_GENERATOR_CODES in package_bundles.py) ──
+CANONICAL_DOCUMENT_CODES: tuple[str, ...] = (
+    "BOQ-ARCH",
+    "BOQ-ELEC",
+    "BOQ-SAN",
+    "BOQ-CONC",
+    "BOQ-DW",
+    "LOAD-SCHEDULE",
+    "FIXTURE-SCHEDULE",
+    "REBAR-SCHEDULE",
+    "OWNER-SUMMARY",
+    "STR-CALC",
+    "PUMP-CALC",
+    "SLD",
+    "FLR-PLAN-PDF",
+    "FLR-PLAN-DXF",
+    "PIPE-LAYOUT",
+    "AUTOLISP",
+)
+
+PIPELINE_PERFORMANCE_LIMIT_MS: int = 300000  # 5 minutes
+
+# Evidence file index — all files that the proof index must reference
+_EVIDENCE_INDEX_ENTRIES: list[str] = [
+    "run-context.json",
+    "coverage-matrix.json",
+    "artifact-index.json",
+    "lineage.json",
+    "db-contract.json",
+    "negative-controls.json",
+    "pipeline-performance-proof.json",
+    "verdict.json",
+    "REVIEW_PACKET.md",
+    "LIVE_ACCEPTANCE_SUMMARY.md",
+    "live-acceptance-proof-index.json",
+]
+
+
+def _resolve_pipeline_setup_ids() -> dict:
+    """Resolve project/spec/design_run IDs from shared_pipeline_setup lineage record."""
+    for rec in _lineage_records:
+        if rec.get("action") == "shared_pipeline_setup":
+            return {
+                "project_id": rec.get("project_id", ""),
+                "spec_id": rec.get("spec_id", ""),
+                "design_run_id": rec.get("design_run_id", ""),
+            }
+    return {"project_id": "", "spec_id": "", "design_run_id": ""}
+
+
+def _verify_level_c_test_boundary(test_file_path: str, contract_fragments: list[str]) -> bool:
+    """Verify the referenced test file exists and contains the expected contract fragments."""
+    filepath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", test_file_path)
+    if not os.path.isfile(filepath):
+        return False
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            content = f.read()
+        return all(frag in content for frag in contract_fragments)
+    except (OSError, IOError):
+        return False
+
+
+def _compute_pipeline_performance_proof() -> dict:
+    """Compute Q5 pipeline-performance-proof from pipeline timing + artifact timestamps.
+
+    elapsed_ms is measured from pipeline started_at to the latest canonical document
+    artifact timestamp (generated from the pipeline). If started_at is not set
+    or cannot be parsed, Q5 fails closed.
+    Requires all CANONICAL_DOCUMENT_CODES to have been generated/opened.
+    Returns a dict suitable for writing as pipeline-performance-proof.json.
+    """
+    generated_codes = {a["doc_code"] for a in _artifact_index}
+    missing_codes = sorted(set(CANONICAL_DOCUMENT_CODES) - generated_codes)
+    limit_ms = PIPELINE_PERFORMANCE_LIMIT_MS
+
+    # Compute elapsed_ms from pipeline started_at to latest canonical doc artifact.
+    # If started_at is missing or unparseable, the Q5 verdict is FAIL — we cannot
+    # honestly claim pipeline timing without knowing when the pipeline started.
+    started_str = _pipeline_timings.get("started_at")
+    started_parse_error: str | None = None
+    started_dt: datetime | None = None
+    if not started_str:
+        started_parse_error = "Pipeline started_at is missing — timing is unauditable"
+    else:
+        try:
+            started_dt = datetime.fromisoformat(str(started_str))
+        except (ValueError, TypeError):
+            started_parse_error = f"Pipeline started_at is unparseable: {started_str!r}"
+
+    elapsed_ms: int = 0
+    artifact_timestamp_errors: list[str] = []
+    if _artifact_index and started_dt is not None:
+        canonical_timestamps: list[datetime] = []
+        timestamped_codes: set[str] = set()
+        for a in _artifact_index:
+            doc_code = str(a.get("doc_code", ""))
+            if doc_code not in CANONICAL_DOCUMENT_CODES:
+                continue
+            ts_str = a.get("timestamp", "")
+            if not ts_str:
+                artifact_timestamp_errors.append(f"{doc_code}: missing artifact timestamp")
+                continue
+            try:
+                canonical_timestamps.append(datetime.fromisoformat(str(ts_str)))
+                timestamped_codes.add(doc_code)
+            except (ValueError, TypeError):
+                artifact_timestamp_errors.append(f"{doc_code}: unparseable artifact timestamp {ts_str!r}")
+        for code in sorted(generated_codes.intersection(CANONICAL_DOCUMENT_CODES)):
+            if code not in timestamped_codes:
+                artifact_timestamp_errors.append(f"{code}: no parseable canonical artifact timestamp")
+        # Use latest canonical doc timestamp as end point
+        if canonical_timestamps:
+            end_dt = max(canonical_timestamps)
+            elapsed_ms = max(0, int((end_dt - started_dt).total_seconds() * 1000))
+
+    # Pipeline stage timestamps for audit trail
+    pipeline_stage_timestamps: dict[str, str | None] = {
+        k: _pipeline_timings.get(k)
+        for k in ("started_at", "project_created_at", "brief_submitted_at",
+                  "spec_resolved_at", "design_run_completed_at")
+    }
+
+    # Build proof
+    setup_ids = _resolve_pipeline_setup_ids()
+    proof: dict = {
+        "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+        "gateway_url": POST_URL,
+        "project_id": setup_ids.get("project_id", ""),
+        "spec_id": setup_ids.get("spec_id", ""),
+        "design_run_id": setup_ids.get("design_run_id", ""),
+        "canonical_document_codes": sorted(CANONICAL_DOCUMENT_CODES),
+        "generated_document_codes": sorted(generated_codes),
+        "missing_document_codes": missing_codes,
+        "artifact_timestamp_errors": artifact_timestamp_errors,
+        "elapsed_ms": elapsed_ms,
+        "limit_ms": limit_ms,
+        "pipeline_stage_timestamps": pipeline_stage_timestamps,
+        "file_open_evidence_refs": {
+            "coverage-matrix.json": os.path.join(EVIDENCE_DIR, "coverage-matrix.json"),
+            "artifact-index.json": os.path.join(EVIDENCE_DIR, "artifact-index.json"),
+            "verdict.json": os.path.join(EVIDENCE_DIR, "verdict.json"),
+        },
+        "proof_generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    # Q5 coverage row — FAIL, not NEEDS_EVIDENCE (this is an acceptance gate)
+    if started_parse_error:
+        coverage_verdict = "FAIL"
+        rationale = started_parse_error
+    elif artifact_timestamp_errors:
+        coverage_verdict = "FAIL"
+        rationale = f"Canonical artifact timestamp proof failed: {artifact_timestamp_errors}"
+    elif missing_codes:
+        coverage_verdict = "FAIL"
+        rationale = f"Missing canonical document codes: {missing_codes}"
+    elif elapsed_ms > limit_ms:
+        coverage_verdict = "FAIL"
+        rationale = f"Pipeline elapsed {elapsed_ms}ms exceeds limit {limit_ms}ms"
+    else:
+        coverage_verdict = "PASS"
+        rationale = (
+            f"All {len(CANONICAL_DOCUMENT_CODES)} canonical documents generated. "
+            f"Elapsed {elapsed_ms}ms within {limit_ms}ms limit."
+        )
+
+    # Record as a coverage row BEFORE verdict.json is computed
+    existing = [r for r in _coverage_rows if r["doc_code"] == "Q5-PIPELINE-PERFORMANCE"]
+    if not existing:
+        _coverage_rows.append({
+            "doc_code": "Q5-PIPELINE-PERFORMANCE",
+            "status": coverage_verdict,
+            "evidence_file": "pipeline-performance-proof.json",
+            "rationale": rationale,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
+
+    proof["verdict"] = coverage_verdict
+    return proof
+
+
+def _upsert_coverage_row(doc_code: str, status: str, rationale: str, evidence_file: str = "") -> None:
+    """Insert or update a coverage row so derived proofs affect verdict.json once."""
+    for row in _coverage_rows:
+        if row.get("doc_code") == doc_code:
+            row["status"] = status
+            row["evidence_file"] = evidence_file
+            row["rationale"] = rationale
+            row["timestamp"] = datetime.now(timezone.utc).isoformat()
+            return
+    _coverage_rows.append({
+        "doc_code": doc_code,
+        "status": status,
+        "evidence_file": evidence_file,
+        "rationale": rationale,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+def _build_data_pollution_level_a_proof() -> dict:
+    """Build Level A run-tagging/cleanup proof from actual cleanup outcome."""
+    setup_ids = _resolve_pipeline_setup_ids()
+    shared_pipeline_row = next((r for r in _coverage_rows if r["doc_code"] == "shared_pipeline"), None)
+    quota_exceeded = shared_pipeline_row is not None and "quota" in shared_pipeline_row.get("rationale", "").lower()
+    has_ids = bool(setup_ids.get("project_id") and setup_ids.get("spec_id") and setup_ids.get("design_run_id"))
+    cleanup_attempted = bool(_cleanup_result.get("attempted"))
+    cleanup_succeeded = bool(_cleanup_result.get("succeeded"))
+
+    if quota_exceeded:
+        verdict = "NEEDS_EVIDENCE"
+        rationale = "AI quota exceeded before complete pipeline IDs could be proven."
+    elif not has_ids:
+        verdict = "NEEDS_EVIDENCE"
+        rationale = "Missing project_id/spec_id/design_run_id for Level A lineage proof."
+    elif not cleanup_attempted:
+        verdict = "FAIL"
+        rationale = "Cleanup was not attempted; live test data pollution cannot be ruled out."
+    elif not cleanup_succeeded:
+        verdict = "FAIL"
+        rationale = f"Cleanup failed: {_cleanup_result.get('error') or _cleanup_result.get('status_code')}"
+    else:
+        verdict = "PASS"
+        rationale = "Run IDs and teardown cleanup were proven for the shared live pipeline."
+
+    _upsert_coverage_row(
+        "T2-DATA-POLLUTION-LEVEL-A",
+        verdict,
+        rationale,
+        "data-pollution-level-a-proof.json",
+    )
+    return {
+        "proof_type": "live_pipeline_level_a",
+        "run_id": f"post-test-{RUN_TIMESTAMP}",
+        "project_id": setup_ids.get("project_id", ""),
+        "spec_id": setup_ids.get("spec_id", ""),
+        "design_run_id": setup_ids.get("design_run_id", ""),
+        "cleanup_contract": "session-scoped shared_pipeline teardown deletes project before final evidence is emitted",
+        "cleanup_result": _cleanup_result,
+        "evidence_dir": EVIDENCE_DIR,
+        "quota_exceeded": quota_exceeded,
+        "verdict": verdict,
+        "rationale": rationale,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _build_data_pollution_level_c_proof() -> dict:
+    """Build Level C static corpus-boundary proof without claiming live-run coverage."""
+    level_c_contract_fragments = [
+        "test_rag_source_paths_do_not_point_to_user_data_locations",
+        "test_rag_source_paths_stay_under_curated_knowledge_root",
+        "test_rag_sources_are_active_curated_document_types",
+    ]
+    level_c_reference_path = "src/backend/tests/rag/test_corpus_boundary.py"
+    level_c_verified = _verify_level_c_test_boundary(level_c_reference_path, level_c_contract_fragments)
+    verdict = "PASS" if level_c_verified else "NEEDS_EVIDENCE"
+    rationale = (
+        "Static CI/RAG boundary coverage verified by existing test. Not a live-run claim."
+        if level_c_verified else
+        f"Reference test file {level_c_reference_path} missing or missing contract fragments."
+    )
+    _upsert_coverage_row(
+        "T2-DATA-POLLUTION-LEVEL-C",
+        verdict,
+        rationale,
+        "data-pollution-level-c-proof.json",
+    )
+    return {
+        "proof_type": "existing_test_reference",
+        "reference_test_file": level_c_reference_path,
+        "contract_fragments": level_c_contract_fragments,
+        "file_exists_and_contains_fragments": level_c_verified,
+        "verdict": verdict,
+        "rationale": rationale,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 def _write_evidence_summary() -> None:
     """Write final evidence summary files. Called by session-scoped fixture."""
     _ensure_dirs()
     _ensure_required_post_deploy_coverage_rows()
 
-    # run-context.json
+    # ── Q5 pipeline performance proof (R2) — compute BEFORE verdict.json ──
+    perf_proof = _compute_pipeline_performance_proof()
+    with open(os.path.join(EVIDENCE_DIR, "pipeline-performance-proof.json"), "w", encoding="utf-8") as f:
+        json.dump(perf_proof, f, indent=2, ensure_ascii=False)
+
+    # ── T2 data-pollution proofs — compute BEFORE coverage/verdict files ──
+    level_a_proof = _build_data_pollution_level_a_proof()
+    with open(os.path.join(EVIDENCE_DIR, "data-pollution-level-a-proof.json"), "w", encoding="utf-8") as f:
+        json.dump(level_a_proof, f, indent=2, ensure_ascii=False)
+
+    level_c_proof = _build_data_pollution_level_c_proof()
+    with open(os.path.join(EVIDENCE_DIR, "data-pollution-level-c-proof.json"), "w", encoding="utf-8") as f:
+        json.dump(level_c_proof, f, indent=2, ensure_ascii=False)
+
+    # run-context.json (with binding fields — R4)
+    run_context = {
+        "run_id": f"post-test-{RUN_TIMESTAMP}",
+        "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+        "gateway_url": POST_URL,
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "seed_email": SEED_EMAIL,
+    }
     with open(os.path.join(EVIDENCE_DIR, "run-context.json"), "w", encoding="utf-8") as f:
-        json.dump({
-            "run_id": f"post-test-{RUN_TIMESTAMP}",
-            "gateway_url": POST_URL,
-            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-            "seed_email": SEED_EMAIL,
-        }, f, indent=2, ensure_ascii=False)
+        json.dump(run_context, f, indent=2, ensure_ascii=False)
 
     # coverage-matrix.json
     with open(os.path.join(EVIDENCE_DIR, "coverage-matrix.json"), "w", encoding="utf-8") as f:
@@ -520,7 +833,7 @@ def _write_evidence_summary() -> None:
     with open(os.path.join(EVIDENCE_DIR, "negative-controls.json"), "w", encoding="utf-8") as f:
         json.dump({"controls": _negative_controls, "total": len(_negative_controls)}, f, indent=2, ensure_ascii=False)
 
-    # verdict.json
+    # verdict.json (with binding fields — R4)
     fails = [r for r in _coverage_rows if r["status"] == "FAIL"]
     needs = [r for r in _coverage_rows if r["status"] == "NEEDS_EVIDENCE"]
     if fails:
@@ -563,27 +876,34 @@ def _write_evidence_summary() -> None:
             invalid_accepted.append(f"{code}: invalid expires_at format '{meta['expires_at']}'")
         metadata_report[code] = meta
 
+    verdict_data = {
+        "verdict": verdict,
+        "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+        "gateway_url": POST_URL,
+        "total_coverage_rows": len(_coverage_rows),
+        "pass_count": len([r for r in _coverage_rows if r["status"] == "PASS"]),
+        "fail_count": len(fails),
+        "needs_evidence_count": len(needs),
+        "needs_evidence_doc_codes": [r["doc_code"] for r in needs],
+        "fail_doc_codes": [r["doc_code"] for r in fails],
+        "accepted_needs_evidence_scope": accepted_scope,
+        "accepted_needs_evidence_metadata": metadata_report,
+        "invalid_accepted_needs_evidence": invalid_accepted,
+        "unaccepted_needs_evidence": sorted(
+            r["doc_code"] for r in needs if r["doc_code"] not in _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
+        ),
+        "total_artifacts": len(_artifact_index),
+        "total_lineage_records": len(_lineage_records),
+        "total_db_contracts": len(_db_contracts),
+        "total_negative_controls": len(_negative_controls),
+        "pipeline_performance_verdict": perf_proof.get("verdict", "UNKNOWN"),
+        "pipeline_performance_elapsed_ms": perf_proof.get("elapsed_ms", 0),
+        "pipeline_performance_limit_ms": perf_proof.get("limit_ms", PIPELINE_PERFORMANCE_LIMIT_MS),
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+    }
     with open(os.path.join(EVIDENCE_DIR, "verdict.json"), "w", encoding="utf-8") as f:
-        json.dump({
-            "verdict": verdict,
-            "total_coverage_rows": len(_coverage_rows),
-            "pass_count": len([r for r in _coverage_rows if r["status"] == "PASS"]),
-            "fail_count": len(fails),
-            "needs_evidence_count": len(needs),
-            "needs_evidence_doc_codes": [r["doc_code"] for r in needs],
-            "fail_doc_codes": [r["doc_code"] for r in fails],
-            "accepted_needs_evidence_scope": accepted_scope,
-            "accepted_needs_evidence_metadata": metadata_report,
-            "invalid_accepted_needs_evidence": invalid_accepted,
-            "unaccepted_needs_evidence": sorted(
-                r["doc_code"] for r in needs if r["doc_code"] not in _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
-            ),
-            "total_artifacts": len(_artifact_index),
-            "total_lineage_records": len(_lineage_records),
-            "total_db_contracts": len(_db_contracts),
-            "total_negative_controls": len(_negative_controls),
-            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        }, f, indent=2, ensure_ascii=False)
+        json.dump(verdict_data, f, indent=2, ensure_ascii=False)
 
     # REVIEW_PACKET.md
     lines = [
@@ -603,9 +923,72 @@ def _write_evidence_summary() -> None:
     lines.extend(["", "## Negative Controls", f"Total: {len(_negative_controls)}", ""])
     for nc in _negative_controls:
         lines.append(f"- {nc['test']}: status={nc['status_code']}, expected={nc['expected']}, passed={nc['passed']}")
+    lines.extend(["", "## Pipeline Performance (Q5)", f"Verdict: {perf_proof.get('verdict', 'UNKNOWN')}"])
+    lines.append(f"Elapsed: {perf_proof.get('elapsed_ms', 0)}ms / Limit: {perf_proof.get('limit_ms', PIPELINE_PERFORMANCE_LIMIT_MS)}ms")
+    if perf_proof.get("missing_document_codes"):
+        lines.append(f"Missing documents: {perf_proof['missing_document_codes']}")
 
     with open(os.path.join(EVIDENCE_DIR, "REVIEW_PACKET.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
+
+    # ── R3: live-acceptance-proof-index.json ────────────────────────────
+    _EVIDENCE_INDEX_ENTRIES_ACTUAL = sorted(set(_EVIDENCE_INDEX_ENTRIES) | {
+        "data-pollution-level-a-proof.json",
+        "data-pollution-level-c-proof.json",
+    })
+    proof_index: dict = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "run_id": f"post-test-{RUN_TIMESTAMP}",
+        "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+        "gateway_url": POST_URL,
+        "files": _EVIDENCE_INDEX_ENTRIES_ACTUAL,
+        "data_pollution_level_b_external_ref": (
+            f"live-e2e-evidence-{os.environ.get('GITHUB_RUN_ID', 'unknown')}/"
+            "data-pollution-level-b-proof.json "
+            "(external artifact from post-deploy-live-e2e job; not in post-test evidence dir)"
+        ),
+        "verdict": verdict,
+        "pipeline_performance_verdict": perf_proof.get("verdict", "UNKNOWN"),
+    }
+    with open(os.path.join(EVIDENCE_DIR, "live-acceptance-proof-index.json"), "w", encoding="utf-8") as f:
+        json.dump(proof_index, f, indent=2, ensure_ascii=False)
+
+    # ── R3: LIVE_ACCEPTANCE_SUMMARY.md ──────────────────────────────────
+    # If verdict.json is NEEDS_EVIDENCE, summary must say NEEDS_EVIDENCE, not PASS.
+    summary_verdict = verdict
+    summary_lines = [
+        f"# Live Acceptance Summary — {RUN_TIMESTAMP}",
+        "",
+        f"**Verdict:** {summary_verdict}",
+        f"**Evidence Dir:** {EVIDENCE_DIR}",
+        f"**Gateway URL:** {POST_URL}",
+        f"**Commit SHA:** {os.environ.get('GITHUB_SHA', 'unknown')}",
+        f"**Run ID:** {os.environ.get('GITHUB_RUN_ID', 'unknown')}",
+        "",
+        "## Coverage Summary",
+        f"- Total rows: {len(_coverage_rows)}",
+        f"- Pass: {verdict_data['pass_count']}",
+        f"- Fail: {verdict_data['fail_count']}",
+        f"- Needs evidence: {verdict_data['needs_evidence_count']}",
+        "",
+        "## Pipeline Performance (Q5)",
+        f"- Verdict: {perf_proof.get('verdict', 'UNKNOWN')}",
+        f"- Elapsed: {perf_proof.get('elapsed_ms', 0)}ms",
+        f"- Limit: {perf_proof.get('limit_ms', PIPELINE_PERFORMANCE_LIMIT_MS)}ms",
+        f"- Generated docs: {len(perf_proof.get('generated_document_codes', []))}/{len(CANONICAL_DOCUMENT_CODES)}",
+        "",
+        "## Evidence Index",
+    ]
+    for entry in _EVIDENCE_INDEX_ENTRIES_ACTUAL:
+        summary_lines.append(f"- {entry}")
+    summary_lines.extend([
+        "",
+        "**Note:** This summary reflects post-deploy evidence. "
+        "Verdict MUST be PASS for acceptance. NEEDS_EVIDENCE is not a pass.",
+    ])
+    with open(os.path.join(EVIDENCE_DIR, "LIVE_ACCEPTANCE_SUMMARY.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(summary_lines))
 
 
 # ── API helpers ──────────────────────────────────────────────────
@@ -784,6 +1167,102 @@ def _run_full_pipeline(headers: dict, pid: str) -> dict:
     return {"spec_id": spec_id, "dr_id": dr_id, "brief_resp": brief_resp}
 
 
+# ── Shared teardown: cleanup, write evidence, enforce verdict ──
+# Extracted into a helper so it is called from BOTH the normal yield path
+# AND the quota-exceeded yield path. Previously the quota-exceeded path
+# returned before _write_evidence_summary(), leaving verdict.json, Q5 proof,
+# proof index, and T2 Level A/C proofs unemitted.
+def _attempt_project_cleanup(headers: dict[str, str], pid: str) -> None:
+    """Attempt live test project cleanup and record the actual outcome."""
+    _cleanup_result.update({
+        "attempted": True,
+        "succeeded": False,
+        "status_code": None,
+        "error": "cleanup_not_completed",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    })
+    try:
+        response = requests.delete(
+            f"{POST_URL}/api/v1/projects/{pid}",
+            headers=headers,
+            timeout=TIMEOUT,
+        )
+        _cleanup_result["status_code"] = response.status_code
+        _cleanup_result["succeeded"] = response.status_code in {200, 202, 204, 404}
+        _cleanup_result["error"] = "" if _cleanup_result["succeeded"] else response.text[:300]
+    except Exception as exc:
+        _cleanup_result["error"] = str(exc)
+
+
+def _finalize_and_cleanup(headers: dict[str, str], pid: str) -> None:
+    """Cleanup project, write evidence summary, then enforce CD gate."""
+    _attempt_project_cleanup(headers, pid)
+    _write_evidence_summary()
+
+    # Enforce CD failure on verdict FAIL or unaccepted NEEDS_EVIDENCE.
+    # NEEDS_EVIDENCE is an honest classification but must NOT silently pass the
+    # CD gate unless explicitly accepted in ACCEPTED_NEEDS_EVIDENCE_SCOPE.
+    # Every accepted item must have valid metadata with non-expired expiry.
+    fails = [r for r in _coverage_rows if r["status"] == "FAIL"]
+    needs = [r for r in _coverage_rows if r["status"] == "NEEDS_EVIDENCE"]
+    accepted_codes = _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
+    unaccepted_needs = [r for r in needs if r["doc_code"] not in accepted_codes]
+
+    # Validate accepted metadata: check all required fields and expiry
+    now_utc = datetime.now(timezone.utc).date()
+    invalid_metadata_codes: list[str] = []
+    for code in accepted_codes:
+        meta = _ACCEPTED_NEEDS_EVIDENCE_METADATA.get(code)
+        if not meta:
+            invalid_metadata_codes.append(f"{code}: missing metadata entry")
+            continue
+        required_fields = {"owner", "accepted_at", "expires_at", "rationale", "unblock"}
+        missing_fields = required_fields - set(meta.keys())
+        if missing_fields:
+            invalid_metadata_codes.append(f"{code}: missing fields {missing_fields}")
+            continue
+        empty_fields = [field for field in required_fields if not meta.get(field, "").strip()]
+        if empty_fields:
+            invalid_metadata_codes.append(f"{code}: empty fields {empty_fields}")
+            continue
+        try:
+            datetime.strptime(meta["accepted_at"], "%Y-%m-%d").date()
+        except ValueError:
+            invalid_metadata_codes.append(f"{code}: invalid accepted_at format '{meta['accepted_at']}'")
+            continue
+        try:
+            expires = datetime.strptime(meta["expires_at"], "%Y-%m-%d").date()
+            if expires < now_utc:
+                invalid_metadata_codes.append(
+                    f"{code}: expired on {meta['expires_at']} (UTC now {now_utc})"
+                )
+        except ValueError:
+            invalid_metadata_codes.append(f"{code}: invalid expires_at format '{meta['expires_at']}'")
+
+    validation_errors: list[str] = []
+    if fails:
+        validation_errors.append(
+            f"Post-deploy validation failed: verdict is FAIL. Failures: {fails}"
+        )
+    if unaccepted_needs:
+        codes = [r["doc_code"] for r in unaccepted_needs]
+        validation_errors.append(
+            f"Post-deploy validation blocked: {len(unaccepted_needs)} unaccepted "
+            f"NEEDS_EVIDENCE row(s): {codes}. Either fix the product to provide "
+            "source data, or add these codes to ACCEPTED_NEEDS_EVIDENCE_SCOPE "
+            "with explicit rationale."
+        )
+    if invalid_metadata_codes:
+        validation_errors.append(
+            f"Post-deploy validation blocked: {len(invalid_metadata_codes)} accepted "
+            "NEEDS_EVIDENCE item(s) have invalid/expired metadata:\n"
+            + "\n".join(invalid_metadata_codes)
+        )
+
+    if validation_errors:
+        raise AssertionError("\n".join(validation_errors))
+
+
 # ══════════════════════════════════════════════════════════════════
 # Guardian: FAILS if env vars missing — no module-level skipif
 # ══════════════════════════════════════════════════════════════════
@@ -889,10 +1368,14 @@ def shared_pipeline(
     If AI quota is exceeded (429), records NEEDS_EVIDENCE and yields
     a marker dict so tests can adapt gracefully.
     """
+    # Record pipeline timestamps (R2 Q5)
+    _pipeline_timings["started_at"] = datetime.now(timezone.utc).isoformat()
     pid = _create_project(post_headers, post_user_id, [])
+    _pipeline_timings["project_created_at"] = datetime.now(timezone.utc).isoformat()
 
     try:
         brief_resp = _submit_brief(post_headers, pid, CANONICAL_BRIEF)
+        _pipeline_timings["brief_submitted_at"] = datetime.now(timezone.utc).isoformat()
     except AssertionError as exc:
         err_msg = str(exc)
         if "429" in err_msg or "quota" in err_msg.lower():
@@ -906,13 +1389,18 @@ def shared_pipeline(
                 "error": err_msg[:500],
                 "project_id": pid,
             })
-            yield {"quota_exceeded": True, "project_id": pid, "headers": post_headers}
+            try:
+                yield {"quota_exceeded": True, "project_id": pid, "headers": post_headers}
+            finally:
+                _finalize_and_cleanup(post_headers, pid)
             return
 
         raise
 
     spec_id = _resolve_spec_id(post_headers, pid, brief_resp)
+    _pipeline_timings["spec_resolved_at"] = datetime.now(timezone.utc).isoformat()
     dr = _create_design_run(post_headers, pid, spec_id)
+    _pipeline_timings["design_run_completed_at"] = datetime.now(timezone.utc).isoformat()
     dr_id = dr.get("id", "")
     assert dr_id, f"Design run missing 'id': {list(dr.keys())}"
     assert dr.get("status", "").lower() == "completed", (
@@ -927,86 +1415,22 @@ def shared_pipeline(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     })
 
-    yield {
-        "quota_exceeded": False,
-        "project_id": pid,
-        "spec_id": spec_id,
-        "dr_id": dr_id,
-        "brief_resp": brief_resp,
-        "headers": post_headers,
-    }
-
-    # Teardown: write evidence, then cleanup project
-    _write_evidence_summary()
-    
-    # Enforce CD failure on verdict FAIL or unaccepted NEEDS_EVIDENCE.
-    # NEEDS_EVIDENCE is an honest classification but must NOT silently pass the
-    # CD gate unless explicitly accepted in ACCEPTED_NEEDS_EVIDENCE_SCOPE.
-    # Every accepted item must have valid metadata with non-expired expiry.
-    fails = [r for r in _coverage_rows if r["status"] == "FAIL"]
-    needs = [r for r in _coverage_rows if r["status"] == "NEEDS_EVIDENCE"]
-    accepted_codes = _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
-    unaccepted_needs = [r for r in needs if r["doc_code"] not in accepted_codes]
-
-    # Validate accepted metadata: check all required fields and expiry
-    now_utc = datetime.now(timezone.utc).date()
-    invalid_metadata_codes: list[str] = []
-    for code in accepted_codes:
-        meta = _ACCEPTED_NEEDS_EVIDENCE_METADATA.get(code)
-        if not meta:
-            invalid_metadata_codes.append(f"{code}: missing metadata entry")
-            continue
-        required_fields = {"owner", "accepted_at", "expires_at", "rationale", "unblock"}
-        missing_fields = required_fields - set(meta.keys())
-        if missing_fields:
-            invalid_metadata_codes.append(f"{code}: missing fields {missing_fields}")
-            continue
-        empty_fields = [field for field in required_fields if not meta.get(field, "").strip()]
-        if empty_fields:
-            invalid_metadata_codes.append(f"{code}: empty fields {empty_fields}")
-            continue
-        try:
-            datetime.strptime(meta["accepted_at"], "%Y-%m-%d").date()
-        except ValueError:
-            invalid_metadata_codes.append(f"{code}: invalid accepted_at format '{meta['accepted_at']}'")
-            continue
-        try:
-            expires = datetime.strptime(meta["expires_at"], "%Y-%m-%d").date()
-            if expires < now_utc:
-                invalid_metadata_codes.append(
-                    f"{code}: expired on {meta['expires_at']} (UTC now {now_utc})"
-                )
-        except ValueError:
-            invalid_metadata_codes.append(f"{code}: invalid expires_at format '{meta['expires_at']}'")
-
-    if fails:
-        raise AssertionError(
-            f"Post-deploy validation failed: verdict is FAIL. "
-            f"Failures: {fails}"
-        )
-    if unaccepted_needs:
-        codes = [r["doc_code"] for r in unaccepted_needs]
-        raise AssertionError(
-            f"Post-deploy validation blocked: {len(unaccepted_needs)} unaccepted "
-            f"NEEDS_EVIDENCE row(s): {codes}. "
-            f"Either fix the product to provide source data, or add these codes "
-            f"to ACCEPTED_NEEDS_EVIDENCE_SCOPE with explicit rationale."
-        )
-    if invalid_metadata_codes:
-        raise AssertionError(
-            f"Post-deploy validation blocked: {len(invalid_metadata_codes)} accepted "
-            f"NEEDS_EVIDENCE item(s) have invalid/expired metadata:\n"
-            + "\n".join(invalid_metadata_codes)
-        )
-        
+    finalize_headers = post_headers  # capture before yield
+    finalize_pid = pid
     try:
-        requests.delete(
-            f"{POST_URL}/api/v1/projects/{pid}",
-            headers=post_headers,
-            timeout=TIMEOUT,
-        )
-    except Exception as exc:
-        _record_coverage("cleanup", "WARN", f"Cleanup /project delete failed: {exc}")
+        yield {
+            "quota_exceeded": False,
+            "project_id": pid,
+            "spec_id": spec_id,
+            "dr_id": dr_id,
+            "brief_resp": brief_resp,
+            "headers": post_headers,
+        }
+    finally:
+        # Always write evidence/summary, enforce verdict, and attempt cleanup —
+        # even if quota was exceeded or an except-yield-return path was taken.
+        _finalize_and_cleanup(finalize_headers, finalize_pid)
+
 
 
 # ══════════════════════════════════════════════════════════════════

@@ -759,6 +759,28 @@ async function attachScreenshot(
   });
 }
 
+// Must match src/backend/app/services/package_bundles.py::DOCUMENT_GENERATOR_CODES.
+// Duplicated because the E2E cannot import backend Python. Update both when
+// the canonical document set changes.
+const CANONICAL_DOCUMENT_CODES: readonly string[] = [
+  "BOQ-ARCH",
+  "BOQ-ELEC",
+  "BOQ-SAN",
+  "BOQ-CONC",
+  "BOQ-DW",
+  "LOAD-SCHEDULE",
+  "FIXTURE-SCHEDULE",
+  "REBAR-SCHEDULE",
+  "OWNER-SUMMARY",
+  "STR-CALC",
+  "PUMP-CALC",
+  "SLD",
+  "FLR-PLAN-PDF",
+  "FLR-PLAN-DXF",
+  "PIPE-LAYOUT",
+  "AUTOLISP",
+];
+
 async function writeLiveE2eEvidence(
   testInfo: TestInfo,
   name: string,
@@ -769,7 +791,38 @@ async function writeLiveE2eEvidence(
     path.join("test-results", "live-e2e-evidence");
   await fs.mkdir(evidenceDir, { recursive: true });
   const filePath = path.join(evidenceDir, name);
-  const body = Buffer.from(`${JSON.stringify(payload, null, 2)}\n`, "utf-8");
+  // Enrich with anti-forgery binding fields that identify the commit, run, and
+  // environment. Keep existing payload fields unchanged so existing guards
+  // (assert_live_e2e_lod_adjust_proof.js) continue working.
+  const commitSha = process.env.GITHUB_SHA ?? "unknown";
+  const githubRunId = process.env.GITHUB_RUN_ID ?? "unknown";
+  const githubRunAttempt = process.env.GITHUB_RUN_ATTEMPT ?? "unknown";
+  const githubWorkflow = process.env.GITHUB_WORKFLOW ?? "unknown";
+  const baseUrl = process.env.PLAYWRIGHT_BASE_URL ?? "unknown";
+  const apiUrl = process.env.LIVE_API_URL ?? "unknown";
+  const proofGeneratedAt = new Date().toISOString();
+  const enriched: Record<string, unknown> = {
+    ...payload,
+    // Top-level aliases for quick scanning without descending into evidence_binding
+    commit_sha: commitSha,
+    github_run_id: githubRunId,
+    github_run_attempt: githubRunAttempt,
+    github_workflow: githubWorkflow,
+    base_url: baseUrl,
+    api_url: apiUrl,
+    evidence_file: name,
+    proof_generated_at: proofGeneratedAt,
+    // Nested binding for structured validation
+    evidence_binding: {
+      commit_sha: commitSha,
+      github_run_id: githubRunId,
+      github_run_attempt: githubRunAttempt,
+      github_workflow: githubWorkflow,
+      base_url: baseUrl,
+      api_url: apiUrl,
+    },
+  };
+  const body = Buffer.from(`${JSON.stringify(enriched, null, 2)}\n`, "utf-8");
   await fs.writeFile(filePath, body);
   await testInfo.attach(name, {
     body,
@@ -2227,6 +2280,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       edited_value: "4",
       ui_value_verified: true,
       screenshot: "adjust-parameter-revised.png",
+      verdict: "PASS",
       collected_at: new Date().toISOString(),
     };
     await writeLiveE2eEvidence(testInfo, "lod-adjust-revise-proof.json", proof);
@@ -2599,6 +2653,27 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       contentType: "application/json",
     });
     await attachScreenshot(page, testInfo, "isolation-final-state.png");
+
+    // T2 Level B: data-pollution proof — user A/B probe results with lineage.
+    await writeLiveE2eEvidence(
+      testInfo,
+      "data-pollution-level-b-proof.json",
+      {
+        proof_type: "live_e2e_level_b",
+        scenario_id: "account-isolation-level-b",
+        project_id: userAProjectId,
+        spec_id: userASpecId,
+        design_run_id: userADesignRunId,
+        export_id: userAExportId,
+        user_a_email: userAEmail,
+        user_b_email: userBEmail,
+        user_b_id: userBId,
+        probe_results: isolationResults,
+        all_blocked: isolationResults.every((r) => r.pass === true),
+        pass: isolationResults.every((r) => r.pass === true),
+        verdict: isolationResults.every((r) => r.pass === true) ? "PASS" : "FAIL",
+      },
+    );
   });
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -2886,6 +2961,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       "G1 happy path: documents Generate all must be enabled after UI-created design run",
     ).toBeEnabled();
 
+    const generateAllStartTime = Date.now();
     const generateAllResponsePromise = page.waitForResponse(
       (r) =>
         apiPath(r.url()) ===
@@ -2895,9 +2971,22 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     );
     await page.getByRole("button", { name: /Generate all/i }).click();
     const generateAllResponse = await generateAllResponsePromise;
+    const generateAllElapsed = Date.now() - generateAllStartTime;
     expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(
       true,
     );
+    // Assert Generate all accepted: document_count equals canonical set length
+    const generateAllBody = (await generateAllResponse.json()) as {
+      document_count?: number;
+    };
+    expect(
+      generateAllBody.document_count,
+      "G1 happy path: Generate all response must include document_count",
+    ).toBeDefined();
+    expect(
+      generateAllBody.document_count,
+      "G1 happy path: Generate all must accept the full canonical document set",
+    ).toBe(CANONICAL_DOCUMENT_CODES.length);
     await attachScreenshot(page, testInfo, "pureui-documents-generate-all.png");
 
     await writeLiveE2eEvidence(
@@ -2923,6 +3012,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         documents_generate_all_enabled: true,
         documents_generate_all_endpoint_observed: true,
         documents_generate_all_endpoint: `/api/v1/design-runs/${designRunBody.id}/exports`,
+        // UI pipeline timing — elapsed from Generate all click to response
+        generate_all_ui_elapsed_ms: generateAllElapsed,
+        generate_all_accepted_document_count: generateAllBody.document_count,
+        canonical_document_set_length: CANONICAL_DOCUMENT_CODES.length,
         console_errors_observed: consoleErrors.length,
         verdict: "PASS",
         collected_at: new Date().toISOString(),

@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Post-deploy anti-forgery gate for live acceptance evidence.
+
+Validates that post-test evidence downloaded from the CD pipeline meets
+anti-forgery constraints: required files exist, binding fields match env,
+timestamps are recent, pipeline-performance proof is PASS, and summary
+verdict matches verdict.json.
+
+Usage:
+    python3 assert_live_acceptance_evidence.py \\
+        --evidence-dir <path> \\
+        [--commit-sha <sha>] \\
+        [--run-id <id>] \\
+        [--gateway-url <url>]
+
+Returns exit code 0 on pass, 1 on failure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+# Required evidence files in the downloaded evidence directory.
+# These mirror the post-test evidence emitted by _write_evidence_summary().
+# The external Level B proof lives in live-e2e-evidence artifact and is not
+# expected here, so it is excluded from REQUIRED_FILES.
+REQUIRED_FILES: list[str] = [
+    "verdict.json",
+    "run-context.json",
+    "coverage-matrix.json",
+    "artifact-index.json",
+    "lineage.json",
+    "db-contract.json",
+    "negative-controls.json",
+    "pipeline-performance-proof.json",
+    "live-acceptance-proof-index.json",
+    "LIVE_ACCEPTANCE_SUMMARY.md",
+    "REVIEW_PACKET.md",
+    "data-pollution-level-a-proof.json",
+    "data-pollution-level-c-proof.json",
+]
+
+# Maximum age for proof timestamps (6 hours)
+MAX_PROOF_AGE_SECONDS: int = 6 * 3600
+
+
+def fail(message: str) -> None:
+    print(f"::error::ANTI-FORGERY FAIL: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def parse_timestamp(ts_str: str) -> datetime | None:
+    """Try to parse an ISO timestamp string."""
+    for fmt in [
+        "%Y-%m-%dT%H:%M:%S.%f",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M:%SZ",
+        "%Y-%m-%dT%H:%M:%S.%fZ",
+        "%Y%m%dT%H%M%SZ",
+    ]:
+        try:
+            return datetime.strptime(ts_str, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(ts_str)
+    except (ValueError, TypeError):
+        return None
+
+
+def read_json(path: Path) -> dict:
+    if not path.exists():
+        fail(f"Required file missing: {path}")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as e:
+        fail(f"Failed to parse JSON in {path}: {e}")
+    if not isinstance(data, dict):
+        fail(f"Expected dict in {path}, got {type(data).__name__}")
+    return data
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Post-deploy anti-forgery gate for live acceptance evidence"
+    )
+    parser.add_argument(
+        "--evidence-dir",
+        required=True,
+        help="Path to downloaded post-test evidence directory",
+    )
+    parser.add_argument(
+        "--commit-sha",
+        default=None,
+        help="Expected commit SHA (from GITHUB_SHA env)",
+    )
+    parser.add_argument(
+        "--run-id",
+        default=None,
+        help="Expected GitHub run ID (from GITHUB_RUN_ID env)",
+    )
+    parser.add_argument(
+        "--gateway-url",
+        default=None,
+        help="Expected gateway URL (from LIVE_API_URL env)",
+    )
+    args = parser.parse_args()
+
+    evidence_dir = Path(args.evidence_dir)
+    if not evidence_dir.is_dir():
+        fail(f"Evidence directory does not exist: {evidence_dir}")
+
+    print(f"=== Anti-Forgery Gate ===")
+    print(f"Evidence dir: {evidence_dir}")
+
+    # 1. Required files exist
+    print("\n[1] Checking required files...")
+    for filename in REQUIRED_FILES:
+        filepath = evidence_dir / filename
+        if not filepath.exists():
+            fail(f"Required file missing: {filename}")
+        print(f"  ✅ {filename}")
+    print("  All required files present.")
+
+    # 2. commit_sha and github_run_id match env — validate ALL bindings
+    print("\n[2] Checking binding fields match environment...")
+    verdict = read_json(evidence_dir / "verdict.json")
+    run_ctx = read_json(evidence_dir / "run-context.json")
+    perf = read_json(evidence_dir / "pipeline-performance-proof.json")
+    pi = read_json(evidence_dir / "live-acceptance-proof-index.json")
+
+    # Validate binding on all files that carry commit/run/gateway fields
+    binding_sources: list[tuple[str, dict]] = [
+        ("verdict.json", verdict),
+        ("run-context.json", run_ctx),
+        ("pipeline-performance-proof.json", perf),
+        ("live-acceptance-proof-index.json", pi),
+    ]
+
+    for source_name, source_dict in binding_sources:
+        for field_key, env_value, field_label in [
+            ("commit_sha", args.commit_sha, "commit_sha"),
+            ("github_run_id", args.run_id, "github_run_id"),
+        ]:
+            if env_value is not None:
+                if field_key not in source_dict:
+                    fail(f"{source_name}: missing required binding field '{field_key}'")
+                proof_value = source_dict.get(field_key, "unknown")
+                if proof_value == "unknown":
+                    fail(f"{source_name}: {field_label} is 'unknown', expected '{env_value}'")
+                if proof_value != env_value:
+                    fail(
+                        f"{source_name}: {field_label} mismatch: "
+                        f"proof='{proof_value}' env='{env_value}'"
+                    )
+    # Check gateway_url in run-context and pipeline proof (where it exists)
+    if args.gateway_url is not None:
+        verdict_gateway = verdict.get("gateway_url", "")
+        if verdict_gateway != args.gateway_url:
+            fail(f"verdict.json gateway_url mismatch: proof='{verdict_gateway}' env='{args.gateway_url}'")
+        ctx_gateway = run_ctx.get("gateway_url", "")
+        if ctx_gateway != args.gateway_url:
+            fail(f"run-context.json gateway_url mismatch: proof='{ctx_gateway}' env='{args.gateway_url}'")
+        perf_gateway = perf.get("gateway_url", "")
+        if perf_gateway and perf_gateway != args.gateway_url:
+            fail(f"pipeline-performance-proof.json gateway_url mismatch: proof='{perf_gateway}' env='{args.gateway_url}'")
+        pi_gateway = pi.get("gateway_url", "")
+        if pi_gateway != args.gateway_url:
+            fail(f"live-acceptance-proof-index.json gateway_url mismatch: proof='{pi_gateway}' env='{args.gateway_url}'")
+    print("  All binding fields match.")
+
+    # 3. Proof timestamps are parseable and not older than MAX_PROOF_AGE_SECONDS
+    print(f"\n[3] Checking proof timestamps (max age: {MAX_PROOF_AGE_SECONDS}s)...")
+    now_utc = datetime.now(timezone.utc)
+    for source_name, source_dict, ts_key in [
+        ("verdict.json", verdict, "timestamp_utc"),
+        ("run-context.json", run_ctx, "timestamp_utc"),
+        ("pipeline-performance-proof.json", perf, "proof_generated_at"),
+        ("live-acceptance-proof-index.json", pi, "generated_at"),
+    ]:
+        ts_str = source_dict.get(ts_key, "")
+        if not ts_str:
+            fail(f"{source_name}: missing timestamp key '{ts_key}'")
+        ts = parse_timestamp(ts_str)
+        if ts is None:
+            fail(f"{source_name}: unable to parse timestamp '{ts_str}'")
+        age = (now_utc - ts).total_seconds()
+        if age < 0:
+            fail(f"{source_name}: timestamp is in the future: {ts_str}")
+        if age > MAX_PROOF_AGE_SECONDS:
+            fail(
+                f"{source_name}: timestamp is too old: {age:.0f}s > {MAX_PROOF_AGE_SECONDS}s"
+            )
+        print(f"  ✅ {source_name}: {ts_str} (age={age:.0f}s)")
+    print("  All timestamps valid.")
+
+    # 4. Pipeline performance proof is PASS, missing_document_codes empty, elapsed_ms <= limit_ms
+    print("\n[4] Checking pipeline-performance-proof.json...")
+    perf_verdict = perf.get("verdict", "UNKNOWN")
+    missing_codes = perf.get("missing_document_codes", [])
+    elapsed_ms = perf.get("elapsed_ms", 0)
+    limit_ms = perf.get("limit_ms", 300000)
+
+    if perf_verdict != "PASS":
+        fail(f"Pipeline performance verdict is {perf_verdict}, expected PASS")
+    if missing_codes:
+        fail(f"Pipeline performance has missing document codes: {missing_codes}")
+    if elapsed_ms > limit_ms:
+        fail(f"Pipeline performance elapsed {elapsed_ms}ms exceeds limit {limit_ms}ms")
+    print(f"  ✅ Verdict: {perf_verdict}, elapsed: {elapsed_ms}ms <= {limit_ms}ms")
+    print("  Pipeline performance proof OK.")
+
+    # 5. Summary verdict matches verdict.json verdict
+    print("\n[5] Checking LIVE_ACCEPTANCE_SUMMARY.md matches verdict.json...")
+    summary_path = evidence_dir / "LIVE_ACCEPTANCE_SUMMARY.md"
+    summary_text = summary_path.read_text(encoding="utf-8")
+    summary_verdict_line = [l for l in summary_text.splitlines() if l.startswith("**Verdict:**")]
+    if not summary_verdict_line:
+        fail("LIVE_ACCEPTANCE_SUMMARY.md missing **Verdict:** line")
+    summary_verdict = summary_verdict_line[0].replace("**Verdict:**", "").strip()
+    verdict_verdict = verdict.get("verdict", "UNKNOWN")
+    if summary_verdict != verdict_verdict:
+        fail(
+            f"Summary verdict '{summary_verdict}' does not match "
+            f"verdict.json verdict '{verdict_verdict}'"
+        )
+    print(f"  ✅ Summary verdict: {summary_verdict} matches verdict.json: {verdict_verdict}")
+
+    # 6. If verdict.json has needs_evidence_count > 0, verdict must be NEEDS_EVIDENCE (not PASS)
+    print("\n[6] Checking needs_evidence_count honesty...")
+    needs_count = verdict.get("needs_evidence_count", 0)
+    verdict_value = verdict.get("verdict", "UNKNOWN")
+    if needs_count > 0 and verdict_value == "PASS":
+        fail(
+            f"verdict.json has needs_evidence_count={needs_count} but verdict='PASS'. "
+            "When needs_evidence_count > 0, verdict must be NEEDS_EVIDENCE (not PASS)."
+        )
+    print(f"  ✅ needs_evidence_count={needs_count}, verdict={verdict_value} (consistent)")
+
+    # Blocking post-deploy acceptance requires a clean PASS. Honest
+    # NEEDS_EVIDENCE can be preserved in verdict.json/summary, but it must not
+    # be accepted by this final gate as release-ready evidence.
+    fail_count = int(verdict.get("fail_count", 0))
+    if verdict_value != "PASS" or fail_count != 0 or needs_count != 0:
+        fail(
+            "Blocking live acceptance requires verdict=PASS, fail_count=0, "
+            f"needs_evidence_count=0. Got verdict={verdict_value}, "
+            f"fail_count={fail_count}, needs_evidence_count={needs_count}."
+        )
+    print("  ✅ Blocking acceptance verdict is clean PASS.")
+
+    # 7. Validate live-acceptance-proof-index.json file list against disk
+    print("\n[7] Checking proof index file references exist on disk...")
+    pi_files = pi.get("files", [])
+    if not pi_files:
+        fail("live-acceptance-proof-index.json has empty or missing 'files' entry")
+    missing_refs = []
+    for ref_file in pi_files:
+        # The external Level B reference is a special note, not a local file
+        if "data-pollution-level-b" in ref_file:
+            continue
+        ref_path = evidence_dir / ref_file
+        if not ref_path.exists():
+            missing_refs.append(ref_file)
+    if missing_refs:
+        fail(
+            f"Proof index references files that do not exist on disk: {missing_refs}"
+        )
+    print(f"  ✅ All {len(pi_files)} proof index file references exist on disk "
+          f"({len(missing_refs)} missing)")
+
+    print("\n✅ All anti-forgery checks passed.")
+
+
+if __name__ == "__main__":
+    main()

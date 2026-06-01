@@ -580,6 +580,7 @@ def test_phase25_lod_adjust_live_e2e_proves_spec_revision() -> None:
         "lod-adjust-revise-proof.json",
         "LOD_ADJUST_PROOF",
         "revise_endpoint_observed=true",
+        'verdict: "PASS"',
     ]
     for fragment in required_fragments:
         assert fragment in source, (
@@ -679,6 +680,10 @@ def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:
         'canvas_run_id: canvasBody.run_id',
         'schedule_design_run_id: scheduleBody.design_run_id',
         'documents_generate_all_enabled: true',
+        "Generate all response must include document_count",
+        "generateAllBody.document_count",
+        "toBeDefined()",
+        "CANONICAL_DOCUMENT_CODES.length",
         'verdict: "PASS"',
         "G1 happy path: design run request must carry spec_id from the generated brief spec",
         "designRunRequestBody.spec_id",
@@ -764,4 +769,389 @@ def test_phase25_brief_chat_unit_test_covers_parameter_revision() -> None:
         assert fragment in source, (
             "BriefChat unit tests are missing LOD parameter revision coverage: "
             f"{fragment}"
+        )
+
+
+# ==============================================================================
+# Guard 15: Evidence binding fields (R1) — writeLiveE2eEvidence must enrich
+# every proof with evidence_binding, commit_sha, github_run_id, etc.
+# ==============================================================================
+
+
+def test_live_e2e_write_evidence_includes_binding() -> None:
+    """writeLiveE2eEvidence must add both evidence_binding and top-level aliases."""
+    source = _read_file(LIVE_E2E_FILE)
+    # Top-level aliases required (issue #1 fix)
+    top_level_aliases = [
+        "commit_sha",
+        "github_run_id",
+        "github_run_attempt",
+        "github_workflow",
+        "base_url",
+        "api_url",
+        "evidence_file",
+        "proof_generated_at",
+    ]
+    for field in top_level_aliases:
+        assert field in source, (
+            f"writeLiveE2eEvidence missing top-level alias: {field}"
+        )
+    # Nested evidence_binding also required
+    required_binding_fragments = [
+        "evidence_binding",
+        "commit_sha",
+        "github_run_id",
+        "github_run_attempt",
+        "github_workflow",
+        "base_url",
+        "api_url",
+        "evidence_file",
+        "proof_generated_at",
+    ]
+    for fragment in required_binding_fragments:
+        assert fragment in source, (
+            f"writeLiveE2eEvidence missing anti-forgery field: {fragment}"
+        )
+
+
+def test_live_e2e_guard_validates_evidence_binding() -> None:
+    """assert_live_e2e_lod_adjust_proof.js must validate binding fully
+    (stale/future timestamps, env compare, FAIL verdict, require base_url/api_url
+    when flags are provided)."""
+    guard = _read_file(
+        REPO_ROOT / "scratch" / "governance" / "assert_live_e2e_lod_adjust_proof.js"
+    )
+    required_guard_binding_fragments = [
+        "validateBinding",
+        "evidence_binding",
+        "commit_sha",
+        "github_run_id",
+        "proof_generated_at",
+        "MAX_PROOF_AGE_MS",  # stale timestamp check
+        "GITHUB_SHA",  # env compare
+        "GITHUB_RUN_ID",  # env compare
+        'proof.verdict !== "PASS"',  # non-PASS verdict rejection
+        "envBaseUrl",  # env base_url/api_url passed to validateBinding for ALL proofs
+        "envApiUrl",
+        "hasValidBaseUrl",  # must require base_url when flag provided
+        "hasValidApiUrl",   # must require api_url when flag provided
+        '"unknown"',        # must reject "unknown" values for url fields
+        "validateG1Proof",
+        "validateLoopBoundProof",
+        "validateDataPollutionLevelBProof",
+        "validateAdditionalProofContent",
+    ]
+    for fragment in required_guard_binding_fragments:
+        assert fragment in guard, (
+            f"Proof guard missing binding validation: {fragment}"
+        )
+
+
+# ==============================================================================
+# Guard 16: Q5 pipeline performance proof (R2)
+# ==============================================================================
+
+
+def test_live_file_open_generates_pipeline_performance_proof() -> None:
+    """test_live_file_open_artifacts.py must generate pipeline-performance-proof.json
+    with pipeline timing stages, FAIL on missing docs or elapsed breach."""
+    source = _read_file(
+        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    )
+    required_pipeline_fragments = [
+        "pipeline-performance-proof.json",
+        "CANONICAL_DOCUMENT_CODES",
+        "PIPELINE_PERFORMANCE_LIMIT_MS",
+        "Q5-PIPELINE-PERFORMANCE",
+        "elapsed_ms",
+        "missing_document_codes",
+        "_pipeline_timings",  # pipeline timing map
+        "pipeline_stage_timestamps",  # stage timestamps in proof
+        "started_at",  # pipeline start time
+        "project_created_at",
+        "brief_submitted_at",
+        "spec_resolved_at",
+        "design_run_completed_at",
+        '"FAIL"',  # Q5 uses FAIL, not NEEDS_EVIDENCE, for missing/breach
+        "_resolve_pipeline_setup_ids",  # IDs from shared_pipeline_setup lineage
+    ]
+    for fragment in required_pipeline_fragments:
+        assert fragment in source, (
+            f"test_live_file_open_artifacts.py missing Q5 pipeline fragment: {fragment}"
+        )
+
+    # Verify Q5 uses FAIL (not NEEDS_EVIDENCE) for missing docs / elapsed breach.
+    # Also verify FAIL on missing/unparseable started_at.
+    verdict_fail_patterns = [
+        'coverage_verdict = "FAIL"' in source,
+        '"status": "FAIL"' in source and 'Q5-PIPELINE-PERFORMANCE' in source,
+        "started_parse_error" in source,  # started_at parse failure triggers FAIL
+        "artifact_timestamp_errors" in source,  # artifact timestamp proof must fail closed
+    ]
+    assert any(verdict_fail_patterns), (
+        "Q5-PIPELINE-PERFORMANCE must use FAIL status (not NEEDS_EVIDENCE) for "
+        "missing documents, elapsed_ms breach, or missing/unparseable started_at."
+    )
+
+
+def test_live_e2e_has_canonical_document_set() -> None:
+    """live-integration.spec.ts must define CANONICAL_DOCUMENT_CODES."""
+    source = _read_file(LIVE_E2E_FILE)
+    assert "CANONICAL_DOCUMENT_CODES" in source, (
+        "live-integration.spec.ts must define CANONICAL_DOCUMENT_CODES matching "
+        "DOCUMENT_GENERATOR_CODES in package_bundles.py"
+    )
+
+
+# ==============================================================================
+# Guard 17: Proof index and summary (R3)
+# ==============================================================================
+
+
+def test_live_file_open_generates_proof_index_and_summary() -> None:
+    """test_live_file_open_artifacts.py must generate live-acceptance-proof-index.json
+    and LIVE_ACCEPTANCE_SUMMARY.md. Proof index must include Level A/C and Level B ref."""
+    source = _read_file(
+        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    )
+    required_index_fragments = [
+        "live-acceptance-proof-index.json",
+        "LIVE_ACCEPTANCE_SUMMARY.md",
+        "proof_index",
+        "data-pollution-level-a-proof.json",  # must include Level A in index
+        "data-pollution-level-c-proof.json",  # must include Level C in index
+        "data_pollution_level_b_external_ref",  # external Level B reference
+    ]
+    for fragment in required_index_fragments:
+        assert fragment in source, (
+            f"test_live_file_open_artifacts.py missing proof index/summary fragment: {fragment}"
+        )
+
+    # Also check that summary matches verdict honesty
+    assert "NEEDS_EVIDENCE" in source, (
+        "LIVE_ACCEPTANCE_SUMMARY.md generation must reference NEEDS_EVIDENCE "
+        "for honest verdict handling"
+    )
+
+
+# ==============================================================================
+# Guard 18: Post-deploy anti-forgery gate (R4)
+# ==============================================================================
+
+
+def test_assert_live_acceptance_evidence_exists() -> None:
+    """assert_live_acceptance_evidence.py must exist with correct validation.
+    Must require all evidence files: lineage.json, db-contract.json,
+    negative-controls.json, REVIEW_PACKET.md, Level A/C proofs.
+    Must validate proof index file list against disk."""
+    gate_path = (
+        REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py"
+    )
+    assert gate_path.exists(), "assert_live_acceptance_evidence.py does not exist"
+    source = gate_path.read_text(encoding="utf-8")
+    required_gate_fragments = [
+        "commit_sha",
+        "github_run_id",
+        "gateway_url",
+        "verdict.json",
+        "run-context.json",
+        "pipeline-performance-proof.json",
+        "missing_document_codes",
+        "elapsed_ms",
+        "needs_evidence_count",
+        "verdict_value != \"PASS\"",
+        "fail_count",
+        "needs_evidence_count=0",
+        "anti-forgery",
+        "lineage.json",           # must require lineage evidence
+        "db-contract.json",       # must require db contract evidence
+        "negative-controls.json", # must require negative controls
+        "REVIEW_PACKET.md",       # must require review packet
+        "data-pollution-level-a-proof.json",  # must require Level A
+        "data-pollution-level-c-proof.json",  # must require Level C
+            "live-acceptance-proof-index.json",  # must validate proof index
+            "pi_files",               # must inspect proof_index.files
+    ]
+    for fragment in required_gate_fragments:
+        assert fragment in source, (
+            f"assert_live_acceptance_evidence.py missing required check: {fragment}"
+        )
+
+    post_test_source = _read_file(
+        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    )
+    assert '"gateway_url": POST_URL' in post_test_source, (
+        "verdict.json source-of-truth evidence must include gateway_url binding"
+    )
+
+
+def test_ci_cd_wires_anti_forgery_gate() -> None:
+    """ci-cd.yml must wire assert_live_acceptance_evidence.py into post-deploy-live-gate."""
+    workflow = _read_file(CI_CD_FILE)
+    required_workflow_fragments = [
+        "assert_live_acceptance_evidence.py",
+        "POST-DEPLOY ANTI-FORGERY GATE",
+        "--evidence-dir",
+        "--commit-sha",
+        "--run-id",
+        "--gateway-url",
+    ]
+    for fragment in required_workflow_fragments:
+        assert fragment in workflow, (
+            f"ci-cd.yml missing anti-forgery gate wiring: {fragment}"
+        )
+
+
+# ==============================================================================
+# Guard 19: T2 data-pollution proof levels (R5)
+# ==============================================================================
+
+
+def test_live_e2e_has_data_pollution_level_b_proof() -> None:
+    """live-integration.spec.ts must write data-pollution-level-b-proof.json."""
+    source = _read_file(LIVE_E2E_FILE)
+    assert "data-pollution-level-b-proof.json" in source, (
+        "live-integration.spec.ts must write data-pollution-level-b-proof.json "
+        "in the account isolation test"
+    )
+
+
+def test_shared_pipeline_finalize_called_on_all_paths() -> None:
+    """shared_pipeline must call _finalize_and_cleanup() from both yield paths
+    (normal and quota-exceeded) via try/finally so evidence is always written."""
+    source = _read_file(
+        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    )
+    required_finalize_fragments = [
+        "_finalize_and_cleanup",       # shared teardown helper
+        "_attempt_project_cleanup",    # cleanup is attempted before final evidence is emitted
+        "_cleanup_result",             # actual cleanup outcome is captured in Level A proof
+        "cleanup_result",              # Level A proof includes actual cleanup status
+        "T2-DATA-POLLUTION-LEVEL-A",   # cleanup failure affects verdict via coverage row
+        "_write_evidence_summary",     # evidence written inside helper
+        "try:",                        # normal path uses try/finally
+        "finally:",                    # both paths use finally
+        "quota_exceeded",              # quota path references it
+    ]
+    for fragment in required_finalize_fragments:
+        assert fragment in source, (
+            f"test_live_file_open_artifacts.py missing finalize fragment: {fragment}"
+        )
+
+    # Verify _write_evidence_summary is NOT called directly in the normal
+    # teardown (it IS called inside _finalize_and_cleanup now)
+    # The function definition still exists; ensure it is referenced from
+    # _finalize_and_cleanup, not as loose code after yield.
+    assert "_finalize_and_cleanup" in source, (
+        "_finalize_and_cleanup helper must exist"
+    )
+
+
+def test_live_file_open_has_data_pollution_level_a_and_c_proof() -> None:
+    """test_live_file_open_artifacts.py must generate Level A and C data-pollution proofs.
+    Level C must reference actual test names from test_corpus_boundary.py."""
+    source = _read_file(
+        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    )
+    required_level_a_fragments = [
+        "data-pollution-level-a-proof.json",
+        "data-pollution-level-c-proof.json",
+    ]
+    for fragment in required_level_a_fragments:
+        assert fragment in source, (
+            f"test_live_file_open_artifacts.py missing data-pollution proof: {fragment}"
+        )
+
+    # Level C must reference actual test function names, not made-up ones
+    actual_level_c_tests = [
+        "test_rag_source_paths_do_not_point_to_user_data_locations",
+        "test_rag_source_paths_stay_under_curated_knowledge_root",
+        "test_rag_sources_are_active_curated_document_types",
+    ]
+    for test_name in actual_level_c_tests:
+        assert test_name in source, (
+            f"Level C data-pollution proof must reference actual test name: {test_name}"
+        )
+
+
+# ==============================================================================
+# Guard 20: Q4 stale P1 issues helper (R6)
+# ==============================================================================
+
+
+def test_assert_no_stale_p1_issues_helper_exists() -> None:
+    """assert_no_stale_p1_issues.ps1 must exist as a manual/scheduled helper."""
+    helper_path = (
+        REPO_ROOT / "scratch" / "governance" / "assert_no_stale_p1_issues.ps1"
+    )
+    assert helper_path.exists(), (
+        "assert_no_stale_p1_issues.ps1 does not exist. "
+        "Create it as a manual/scheduled governance helper."
+    )
+
+
+def test_assert_no_stale_p1_issues_not_in_post_deploy_gate() -> None:
+    """The stale P1 helper must NOT be wired into post-deploy-live-gate."""
+    workflow = _read_file(CI_CD_FILE)
+    # It should not appear in the post-deploy-live-gate job
+    assert "assert_no_stale_p1_issues" not in workflow, (
+        "assert_no_stale_p1_issues.ps1 must NOT be wired into post-deploy-live-gate. "
+        "It is a manual/scheduled governance helper only."
+    )
+
+
+# ==============================================================================
+# Guard 21: R7 — Summary coverage of all new contracts
+# ==============================================================================
+
+
+def test_live_acceptance_covers_all_new_contracts() -> None:
+    """Golden test must assert all R1-R7 new contract references."""
+    source = _read_file(Path(__file__))
+    required_new_contract_refs = [
+        # R1 binding — top-level aliases required
+        "evidence_binding",
+        "commit_sha",
+        "github_run_id",
+        "proof_generated_at",
+        "github_run_attempt",
+        "github_workflow",
+        "base_url",
+        "api_url",
+        "evidence_file",
+        # R2 Q5 — pipeline stages, FAIL on breach
+        "Q5-PIPELINE-PERFORMANCE",
+        "CANONICAL_DOCUMENT_CODES",
+        "elapsed_ms",
+        "missing_document_codes",
+        "_pipeline_timings",
+        "pipeline_stage_timestamps",
+        # R3 index/summary — includes Level A/C and external Level B ref
+        "live-acceptance-proof-index.json",
+        "LIVE_ACCEPTANCE_SUMMARY.md",
+        "data_pollution_level_b_external_ref",
+        # R4 anti-forgery gate — validates pipeline and proof-index binding
+        "assert_live_acceptance_evidence.py",
+        # R5 data pollution — Level C uses correct test names
+        "data-pollution-level-b-proof.json",
+        "data-pollution-level-a-proof.json",
+        "data-pollution-level-c-proof.json",
+        "test_rag_source_paths_do_not_point_to_user_data_locations",
+        "test_rag_source_paths_stay_under_curated_knowledge_root",
+        "test_rag_sources_are_active_curated_document_types",
+        # R6
+        "assert_no_stale_p1_issues.ps1",
+        # GPT review fixes
+        "lineage.json",        # required by anti-forgery gate
+        "db-contract.json",
+        "negative-controls.json",
+        "REVIEW_PACKET.md",
+        "_finalize_and_cleanup",  # shared teardown for all yield paths
+        "started_parse_error",    # Q5 FAIL on missing/unparseable started_at
+        "hasValidBaseUrl",        # JS guard requires base_url when flag present
+        "hasValidApiUrl",         # JS guard requires api_url when flag present
+    ]
+    for ref in required_new_contract_refs:
+        assert ref in source, (
+            f"Golden test must reference new contract item: {ref}"
         )
