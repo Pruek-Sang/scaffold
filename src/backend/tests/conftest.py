@@ -546,7 +546,8 @@ async def auth_user(test_engine: AsyncEngine, seed_roles: list[dict[str, Any]]) 
     import uuid as _uuid
     from app.auth.password import hash_password
     from app.models.admin import Role, User, UserRole
-    from sqlalchemy import select
+    from app.models.bim_core import Project
+    from sqlalchemy import delete, select
 
     email = f"auth-test-{_uuid.uuid4().hex[:8]}@scaffold-test.dev"
     password = _AUTH_USER_PASSWORD
@@ -596,6 +597,9 @@ async def auth_user(test_engine: AsyncEngine, seed_roles: list[dict[str, Any]]) 
     finally:
         if user_id is not None:
             async with factory() as session:
+                # Product DELETE archives projects; test teardown still needs a
+                # hard purge for ephemeral rows before deleting the owning user.
+                await session.execute(delete(Project).where(Project.owner_id == user_id))
                 stmt = select(User).where(User.id == user_id)
                 result = await session.execute(stmt)
                 u = result.scalars().first()

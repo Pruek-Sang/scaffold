@@ -268,7 +268,14 @@ class TestDeleteProject:
                 select(StandardProfile).limit(1)
             )).scalar_one_or_none()
             if sp is None:
-                pytest.skip("No standard_profile seeded — skip cascade test")
+                sp = StandardProfile(
+                    name=f"Archive Retention Test {uuid.uuid4().hex[:8]}",
+                    version="test",
+                    rules_json={},
+                )
+                db.add(sp)
+                await db.commit()
+                await db.refresh(sp)
 
             # Create a spec
             spec = ProjectSpec(
