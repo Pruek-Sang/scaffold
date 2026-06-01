@@ -66,6 +66,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -137,6 +138,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -168,6 +170,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -220,6 +223,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -265,6 +269,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -321,6 +326,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -396,6 +402,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -463,6 +470,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -513,6 +521,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -640,6 +649,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
@@ -710,6 +720,7 @@ jobs:
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/workspace" \
