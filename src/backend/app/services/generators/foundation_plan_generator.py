@@ -32,7 +32,7 @@ MM_PER_M = 1000.0
 
 
 def _font(bold: bool = False) -> str:
-    return get_pdf_font_name(bold=bold)
+    return str(get_pdf_font_name(bold=bold))
 
 
 class FoundationPlanGenerator(BaseGenerator):
@@ -297,6 +297,33 @@ class FoundationPlanGenerator(BaseGenerator):
         schedule_x = draw_left + 5.0 * mm
         schedule_y = draw_bottom + 5.0 * mm
         c.drawString(schedule_x, schedule_y + 35.0 * mm, "Foundation Schedule (ตารางฐานราก)")
+
+        if has_foundation_data:
+            c.setFont(_font(bold=True), 7)
+            c.setFillColorRGB(0.3, 0.3, 0.3)
+            grid_labels = ", ".join(
+                grid.axis_label for grid in geo.structural_grids[:6]
+            ) or "not loaded"
+            first_footing = geo.footings[0]
+            footing_properties = getattr(first_footing, "properties", None) or {}
+            soil = footing_properties.get("soil_type", "engineer review")
+            c.drawString(
+                schedule_x, schedule_y + 25.0 * mm,
+                f"Structural grid: {len(geo.structural_grids)} grid lines ({grid_labels})",
+            )
+            c.drawString(
+                schedule_x, schedule_y + 18.0 * mm,
+                f"Footing: {first_footing.footing_type_code} "
+                f"{first_footing.width_m:.2f}m x {first_footing.length_m:.2f}m",
+            )
+            c.drawString(
+                schedule_x, schedule_y + 11.0 * mm,
+                f"Soil: Bearing capacity {first_footing.bearing_capacity_kpa:.0f} kPa; {soil}",
+            )
+            c.drawString(
+                schedule_x, schedule_y + 4.0 * mm,
+                "Grid reference: footing centers align to structural grid intersections",
+            )
 
         if not has_foundation_data:
             c.setFont(_font(bold=True), 7)

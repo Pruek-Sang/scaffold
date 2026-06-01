@@ -98,6 +98,33 @@ class TestTier1Only:
         assert result.mapping["program"]["budget_million_thb"] == 3
 
     @pytest.mark.asyncio
+    async def test_pipeline_preserves_roof_and_structure_source_data(
+        self, pipeline: NlpPipeline,
+    ) -> None:
+        """Live evidence reads mapping from NlpPipeline, not Tier 1 directly.
+
+        Regression guard for A6/A7 post-deploy proof: Tier 1 derives
+        structure and roof source data, and the pipeline deep-copy step must
+        not drop those sections before the Brief API returns mapping.
+        """
+        text = (
+            "two-story detached house, 3 bedrooms, 2 bathrooms, facing north, "
+            "50 square wah lot, 2.5 million THB budget, solar-ready roof, "
+            "4 occupants, 1 parking space"
+        )
+        result = await pipeline.process(text)
+
+        roof = result.mapping["roof"]
+        structure = result.mapping["structure"]
+
+        assert roof["roof_type"] == "gable_roof"
+        assert roof["roof_slope"] == 25.0
+        assert roof["roof_material"] == "metal_sheet_solar_ready"
+        assert structure["wall_layers"]
+        assert structure["wall_thickness"] == 200.0
+        assert structure["floor_thickness"] == 150.0
+
+    @pytest.mark.asyncio
     async def test_explicit_tier1_pinned(self, pipeline: NlpPipeline) -> None:
         """Explicit tier="tier1" should return Tier 1 result only."""
         text = "บ้าน 2 ชั้น 3 ห้องนอน"

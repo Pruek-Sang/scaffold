@@ -30,6 +30,7 @@ remain unresolved after all tiers.
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from src.ai.rag.brief_contract import (
@@ -291,14 +292,17 @@ def _deep_copy_mapping(mapping: dict[str, Any]) -> dict[str, Any]:
     Returns:
         Independent deep copy.
     """
-    return {
-        "source": dict(mapping.get("source", {})),
-        "program": dict(mapping.get("program", {})),
-        "site": dict(mapping.get("site", {})),
-        "engineering": dict(mapping.get("engineering", {})),
-        "catalog": dict(mapping.get("catalog", {})),
-        "defaults": dict(mapping.get("defaults", {})),
-    }
+    sections = (
+        "source",
+        "program",
+        "site",
+        "engineering",
+        "catalog",
+        "defaults",
+        "roof",
+        "structure",
+    )
+    return {section: copy.deepcopy(mapping.get(section, {})) for section in sections}
 
 
 def _needs_escalation(unresolved: list[str]) -> bool:
