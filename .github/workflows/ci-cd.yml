@@ -1,4 +1,4 @@
-﻿# =============================================================================
+# =============================================================================
 # CD Deploy — SCAFFOLD Delivery Pipeline
 # =============================================================================
 # Runs ONLY when dispatched by CI Required after ci-pass succeeds (no bypass).
@@ -7,11 +7,12 @@
 # Full test gate -> Docker build & push to Google Artifact Registry -> Deploy.
 #
 # Runner routing:
-#   stable-ci = DigitalOcean runner pool only (both same-size VMs)
-#   docker    = runner can run Docker service containers / buildx / job containers
-# WSL must NOT carry stable-ci labels for CD gates. The old scaffold-ci label is
-# intentionally deprecated for required CI/CD routing. Host-level daily cleanup
-# is out-of-band operator setup on each VM, not part of this workflow patch.
+#   Default runner: GitHub-hosted ubuntu-24.04.
+#   DO fallback: set repo variable SCAFFOLD_RUNNER_LABELS to
+#     ["self-hosted","Linux","X64","stable-ci"].
+#   Docker fallback: set SCAFFOLD_DOCKER_RUNNER_LABELS to
+#     ["self-hosted","Linux","X64","stable-ci","docker"].
+# WSL must NOT carry stable-ci fallback labels for CD gates.
 #
 # Push target: asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/
 #
@@ -74,7 +75,7 @@ jobs:
   # ===========================================================================
   ci-gate:
     name: "🛂 ci-gate"
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     steps:
       - name: Verify CI Required passed
@@ -157,7 +158,7 @@ jobs:
     name: "⚙️ setup"
     needs: ci-gate
     if: ${{ needs.ci-gate.result == 'success' }}
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     outputs:
       environment: ${{ steps.target.outputs.environment }}
       branch_tag: ${{ steps.target.outputs.branch_tag }}
@@ -184,7 +185,7 @@ jobs:
   backend-test-gate:
     name: "🧪 backend-test-gate"
     needs: setup
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 25
     services:
       postgres:
@@ -285,7 +286,7 @@ jobs:
   golden-test-gate:
     name: "🏆 golden-test-gate"
     needs: setup
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 10
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -321,7 +322,7 @@ jobs:
   frontend-test-gate:
     name: "🎨 frontend-test-gate"
     needs: setup
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 10
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -362,7 +363,7 @@ jobs:
   ai-test-gate:
     name: "🧠 ai-test-gate"
     needs: setup
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -408,7 +409,7 @@ jobs:
   deploy-safety-guard:
     name: "🛡️ deploy-safety-guard"
     needs: [setup, backend-test-gate, frontend-test-gate, ai-test-gate, golden-test-gate]
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     steps:
       - name: Checkout repository
@@ -463,7 +464,7 @@ jobs:
   build-push-gateway:
     name: "🚪 build-push-gateway"
     needs: [setup, deploy-safety-guard]
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -520,7 +521,7 @@ jobs:
   build-push-rag:
     name: "📚 build-push-rag"
     needs: [setup, deploy-safety-guard]
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -577,7 +578,7 @@ jobs:
   build-push-frontend:
     name: "🖥️ build-push-frontend"
     needs: [setup, deploy-safety-guard]
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -659,7 +660,7 @@ jobs:
   deploy:
     name: "🚀 deploy"
     needs: [setup, build-push-gateway, build-push-rag, build-push-frontend]
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     environment: ${{ needs.setup.outputs.environment }}
     timeout-minutes: 45
     outputs:
@@ -1299,7 +1300,7 @@ jobs:
   post-deploy-smoke:
     name: "💨 post-deploy-smoke"
     needs: deploy
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 25
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -1360,7 +1361,7 @@ jobs:
   post-deploy-live-file-open:
     name: "📂 post-deploy-live-file-open"
     needs: deploy
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 35
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -1413,9 +1414,9 @@ jobs:
   post-deploy-live-e2e:
     name: "🧭 post-deploy-live-e2e"
     needs: deploy
-    # Use the stable DigitalOcean runner. The WSL runner owns the `playwright`
-    # label but has repeatedly hung in actions/setup-node before E2E starts.
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    # Default to GitHub-hosted. If DO fallback labels are configured, keep WSL
+    # out of this job because it repeatedly hung in actions/setup-node.
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     container:
       image: mcr.microsoft.com/playwright:v1.59.1-noble
       options: --ipc=host
@@ -1427,7 +1428,7 @@ jobs:
         run: |
           rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" "${GITHUB_WORKSPACE}/src/frontend/test-results" || true
       - uses: actions/checkout@v4
-      - name: Assert stable runner for live E2E
+      - name: Assert non-WSL runner for live E2E
         run: |
           echo "Runner: ${RUNNER_NAME:-unknown}"
           if [ "${RUNNER_NAME:-}" = "scaffold-wsl2-runner" ]; then
@@ -1514,7 +1515,7 @@ jobs:
   post-deploy-catalog-guard:
     name: "📦 post-deploy-catalog-guard"
     needs: deploy
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -1551,7 +1552,7 @@ jobs:
     name: "👁️ post-deploy-live-visual"
     needs: [deploy]
     if: always() && needs.deploy.result == 'success'
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -1633,7 +1634,7 @@ jobs:
     name: "✅ post-deploy-live-gate"
     needs: [deploy, post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard, post-deploy-live-visual]
     if: always() && needs.deploy.result == 'success'
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -1761,7 +1762,7 @@ jobs:
     name: "💨 trigger-live-smoke-fast"
     needs: [deploy, post-deploy-live-gate]
     if: ${{ always() && needs.post-deploy-live-gate.result == 'success' }}
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     permissions:
       actions: write
