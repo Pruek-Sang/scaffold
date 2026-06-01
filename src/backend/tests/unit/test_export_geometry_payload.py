@@ -130,3 +130,115 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
     assert geo.roof_planes[0].boundary_vertices == [(0.0, 0.0, 6.0)]
     assert geo.site_boundary[0].is_road_frontage is True
     assert geo.setback_rules.front_m == 3.0
+
+
+def test_build_generator_input_maps_c4_structural_source_data() -> None:
+    project_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    grid_x_id = uuid.uuid4()
+    grid_y_id = uuid.uuid4()
+    column_id = uuid.uuid4()
+
+    design_run = SimpleNamespace(
+        id=run_id,
+        project_id=project_id,
+        input_snapshot={"version": 1},
+    )
+    project = SimpleNamespace(id=project_id, name="C4 Source Test", code="C4S")
+    rooms = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            name="Living Room",
+            room_type="living_room",
+            width_m=Decimal("4.0"),
+            length_m=Decimal("5.0"),
+            area_sqm=Decimal("20.0"),
+            floor_id=floor_id,
+            _floor_number=1,
+            _floor_name="Ground Floor",
+        )
+    ]
+    geom_data = {
+        "room_boundary_vertices": [],
+        "wall_segments": [],
+        "openings": [],
+        "electrical_device_placements": [],
+        "plumbing_fixture_placements": [],
+        "pipe_routes": [],
+        "site_boundary_vertices": [],
+        "roof_planes": [],
+        "roof_plane_boundary_vertices": [],
+        "grade_beams": [],
+        "section_lines": [],
+        "stair_shafts": [],
+        "riser_zones": [],
+        "route_vertices": [],
+        "structural_grids": [
+            SimpleNamespace(
+                id=grid_x_id,
+                axis_label="A",
+                axis_direction="X",
+                position_m=Decimal("0.0"),
+                status="preliminary",
+            ),
+            SimpleNamespace(
+                id=grid_y_id,
+                axis_label="1",
+                axis_direction="Y",
+                position_m=Decimal("0.0"),
+                status="preliminary",
+            ),
+        ],
+        "columns": [
+            SimpleNamespace(
+                id=column_id,
+                column_label="C-A1",
+                x_m=Decimal("0.0"),
+                y_m=Decimal("0.0"),
+                section_width_m=Decimal("0.20"),
+                section_depth_m=Decimal("0.20"),
+                status="preliminary",
+            )
+        ],
+        "footings": [
+            SimpleNamespace(
+                id=uuid.uuid4(),
+                column_id=column_id,
+                wall_segment_id=None,
+                footing_type="isolated",
+                footing_type_code="F1",
+                x_m=Decimal("-0.6"),
+                y_m=Decimal("-0.6"),
+                width_m=Decimal("1.20"),
+                length_m=Decimal("1.20"),
+                depth_m=Decimal("0.30"),
+                bearing_capacity_kpa=Decimal("150.00"),
+                properties={"soil_type": "assumed_stiff_clay"},
+                status="preliminary",
+            )
+        ],
+    }
+
+    gen_input = _build_generator_input(
+        design_run,
+        project,
+        rooms,
+        calc_results=[],
+        boq_items=[],
+        geom_data=geom_data,
+    )
+
+    assert gen_input.dxf_composition is not None
+    assert gen_input.dxf_composition.source_status == "preliminary"
+
+    geo = gen_input.geometry_data
+    assert geo is not None
+    assert geo.source_status == "preliminary"
+    assert len(geo.structural_grids) == 2
+    assert len(geo.columns) == 1
+    assert len(geo.footings) == 1
+    assert geo.structural_grids[0].axis_label == "A"
+    assert geo.columns[0].column_label == "C-A1"
+    assert geo.footings[0].footing_type_code == "F1"
+    assert geo.footings[0].bearing_capacity_kpa == 150.0

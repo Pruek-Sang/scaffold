@@ -371,7 +371,10 @@ def _map_dxf_composition(
         len(geom_data.get("openings", [])) > 0 or
         len(geom_data.get("electrical_device_placements", [])) > 0 or
         len(geom_data.get("plumbing_fixture_placements", [])) > 0 or
-        len(geom_data.get("pipe_routes", [])) > 0
+        len(geom_data.get("pipe_routes", [])) > 0 or
+        len(geom_data.get("structural_grids", [])) > 0 or
+        len(geom_data.get("columns", [])) > 0 or
+        len(geom_data.get("footings", [])) > 0
     )
     # Source status: "verified" requires dim_id XDATA + locked DIMSTYLE + dim_source_map.
     # Until Batch D completes full source data population, maximum honest value is
@@ -862,6 +865,8 @@ class ExportService:
             SiteBoundaryVertex,
             RoofPlane,
             RoofPlaneBoundaryVertex,
+            StructuralGrid,
+            StructuralColumn,
             Footing,
             GradeBeamORM,
             SectionLineORM,
@@ -880,6 +885,8 @@ class ExportService:
             "site_boundary_vertices": [],
             "roof_planes": [],
             "roof_plane_boundary_vertices": [],
+            "structural_grids": [],
+            "columns": [],
             "footings": [],
             "grade_beams": [],
             "section_lines": [],
@@ -915,6 +922,12 @@ class ExportService:
 
             res_rpb = await db.execute(select(RoofPlaneBoundaryVertex).where(RoofPlaneBoundaryVertex.project_id == project.id).order_by(RoofPlaneBoundaryVertex.roof_plane_id, RoofPlaneBoundaryVertex.vertex_order))
             geom_data["roof_plane_boundary_vertices"] = list(res_rpb.scalars().all())
+
+            res_sg = await db.execute(select(StructuralGrid).where(StructuralGrid.project_id == project.id))
+            geom_data["structural_grids"] = list(res_sg.scalars().all())
+
+            res_sc = await db.execute(select(StructuralColumn).where(StructuralColumn.project_id == project.id))
+            geom_data["columns"] = list(res_sc.scalars().all())
 
             res_ft = await db.execute(select(Footing).where(Footing.project_id == project.id))
             geom_data["footings"] = list(res_ft.scalars().all())
