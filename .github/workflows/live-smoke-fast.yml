@@ -4,8 +4,9 @@
 # Runs manually or when dispatched by CD Deploy after post-deploy-live-gate
 # succeeds. Failed/cancelled/skipped CD runs do not create Live Smoke runs.
 #
-# Runner: [self-hosted, Linux, X64, stable-ci] — matches CD post-deploy smoke
-# to avoid GitHub-hosted billing/spending-limit allocation failures.
+# Runner default: GitHub-hosted ubuntu-24.04.
+# DO fallback: set SCAFFOLD_RUNNER_LABELS to
+#   ["self-hosted","Linux","X64","stable-ci"].
 # =============================================================================
 
 name: Live Smoke Fast
@@ -36,7 +37,7 @@ permissions:
 jobs:
   live-smoke-fast:
     name: Live smoke against Cloud Run
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 8
     env:
       LIVE_API_URL: ${{ inputs.api_url || vars.SCAFFOLD_GATEWAY_URL || 'https://scaffold-gateway-rc5mtgajza-as.a.run.app' }}

@@ -8,13 +8,13 @@
 # Required check for merge: ci-pass job gates the PR.
 #
 # Runner routing:
-#   stable-ci = DigitalOcean runner pool only (both same-size VMs)
-#   docker    = runner can run Docker service containers / image builds
-# Keep WSL off required CI labels unless it is intentionally moved to a
+#   Default runner: GitHub-hosted ubuntu-24.04.
+#   DO fallback: set repo variable SCAFFOLD_RUNNER_LABELS to
+#     ["self-hosted","Linux","X64","stable-ci"].
+#   Docker fallback: set SCAFFOLD_DOCKER_RUNNER_LABELS to
+#     ["self-hosted","Linux","X64","stable-ci","docker"].
+# Keep WSL off fallback labels unless it is intentionally moved to a
 # non-blocking burst workflow; an offline WSL runner must not block ci-pass.
-# The old scaffold-ci label is intentionally deprecated for required CI/CD
-# routing. Host-level daily cleanup is out-of-band operator setup on each VM,
-# not part of this workflow patch.
 # =============================================================================
 
 name: CI Required
@@ -54,7 +54,7 @@ jobs:
   # DETECT: scope + risk + file count
   # ===========================================================================
   detect:
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
@@ -129,7 +129,7 @@ jobs:
     if: |
       github.event_name == 'push' ||
       needs.detect.outputs.backend == 'true'
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     defaults:
       run:
@@ -163,7 +163,7 @@ jobs:
   lint-frontend:
     needs: detect
     if: needs.detect.outputs.frontend == 'true'
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -215,7 +215,7 @@ jobs:
         run: npx tsc --noEmit
 
   actionlint:
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -243,7 +243,7 @@ jobs:
       github.event_name == 'push' ||
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.database == 'true'
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 10
     services:
       postgres:
@@ -316,7 +316,7 @@ jobs:
   test-frontend:
     needs: [detect]
     if: needs.detect.outputs.frontend == 'true'
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 10
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -374,7 +374,7 @@ jobs:
     if: |
       needs.detect.outputs.risk_paths == 'true' ||
       (needs.detect.outputs.file_count != '' && needs.detect.outputs.file_count >= '5')
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     services:
       postgres:
@@ -444,7 +444,7 @@ jobs:
     if: |
       github.event_name == 'push' ||
       needs.detect.outputs.database == 'true'
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 10
     services:
       postgres:
@@ -508,7 +508,7 @@ jobs:
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.frontend == 'true' ||
       needs.detect.outputs.infra == 'true'
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 20
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
@@ -618,7 +618,7 @@ jobs:
       needs.detect.outputs.ai == 'true' ||
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.database == 'true'
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 10
     services:
       postgres:
@@ -688,7 +688,7 @@ jobs:
       github.event_name == 'push' ||
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.database == 'true'
-    runs-on: [self-hosted, Linux, X64, stable-ci, docker]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     services:
       postgres:
@@ -770,7 +770,7 @@ jobs:
       - live-regression
       - document-semantic-gate
     if: always()
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     steps:
       - name: Gate — all required jobs must be success or skipped
         env:
@@ -799,7 +799,7 @@ jobs:
   trigger-cd:
     needs: ci-pass
     if: ${{ always() && needs.ci-pass.result == 'success' }}
-    runs-on: [self-hosted, Linux, X64, stable-ci]
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     permissions:
       actions: write
