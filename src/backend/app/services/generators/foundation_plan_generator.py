@@ -66,10 +66,27 @@ class FoundationPlanGenerator(BaseGenerator):
 
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         is_prelim = self.is_preliminary(input_data.spec_json)
-        source_status = self._compute_source_status({
+        source_checks = {
             "has_grids_or_columns": len(geo.structural_grids) > 0 or len(geo.columns) > 0,
             "footings": len(geo.footings) > 0,
-        }, geo=geo)
+            "bearing_capacity": any(ft.bearing_capacity_kpa > 0 for ft in geo.footings),
+        }
+        source_status = self._compute_source_status(source_checks, geo=geo)
+        source_data_contract = {
+            "document_code": self.document_code(),
+            "source_status": source_status,
+            "data_present": all(source_checks.values()),
+            "required_sources": {
+                "structural_grids": len(geo.structural_grids),
+                "columns": len(geo.columns),
+                "footings": len(geo.footings),
+                "bearing_capacity": len([
+                    ft for ft in geo.footings if ft.bearing_capacity_kpa > 0
+                ]),
+            },
+            "geometry_source_status": getattr(geo, "source_status", "preliminary"),
+            "db_row_statuses": getattr(geo, "db_row_statuses", {}),
+        }
 
         self._draw_foundation_sheet(
             c=c,
@@ -97,6 +114,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
                 "source_status": source_status,
+                "source_data_contract": source_data_contract,
             },
         )
 

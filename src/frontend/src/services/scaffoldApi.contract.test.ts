@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  archiveProject,
   configureAuthTokenProvider,
   createDesignRun,
   createProject,
@@ -145,6 +146,21 @@ describe("scaffoldApi authentication and request framing", () => {
       name: "Another",
       status: "active",
     });
+  });
+
+  it("archives a project with owner-scoped DELETE and no request body", async () => {
+    const fetchMock = mockFetch(new Response(null, { status: 204 }));
+
+    await archiveProject("project-1");
+
+    const { init, url } = firstRequest(fetchMock);
+    const headers = headersOf(init);
+
+    expect(url).toBe("/api/v1/projects/project-1");
+    expect(init.method).toBe("DELETE");
+    expect(init.body).toBeUndefined();
+    expect(init.credentials).toBe("include");
+    expect(headers.get("Authorization")).toBe("Bearer frontend-contract-token");
   });
 });
 

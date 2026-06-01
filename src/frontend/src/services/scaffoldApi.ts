@@ -346,6 +346,12 @@ export async function fetchProject(
   return apiRequest<ProjectRead>(`/projects/${projectId}`, { signal });
 }
 
+export async function archiveProject(projectId: string): Promise<void> {
+  await apiRequest<void>(`/projects/${projectId}`, {
+    method: "DELETE",
+  });
+}
+
 // UX #5 (Option A): resolve a project by its human-readable `code` so a
 // friendly URL (/p/:code) can redirect to the canonical UUID route. Returns
 // null when no project matches.

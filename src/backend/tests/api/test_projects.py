@@ -18,6 +18,8 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 pytestmark = [
@@ -183,13 +185,47 @@ class TestDeleteProject:
         async_client: AsyncClient,
         auth_headers_fixture: dict[str, str],
         project_factory,
+        test_session: AsyncSession,
     ) -> None:
-        """Delete existing project returns 204, then 404 on GET."""
+        """Owner delete archives a project and hides it from normal GET."""
+        from app.models.bim_core import Project
+
         proj = await project_factory(code=f"PRJ-D-{uuid.uuid4().hex[:4]}", name="To Delete")
         resp = await async_client.delete(f"/api/v1/projects/{proj['id']}", headers=auth_headers_fixture)
         assert resp.status_code in (200, 204)
         get_resp = await async_client.get(f"/api/v1/projects/{proj['id']}", headers=auth_headers_fixture)
         assert get_resp.status_code == 404
+        db_project = (
+            await test_session.execute(
+                select(Project).where(Project.id == uuid.UUID(proj["id"]))
+            )
+        ).scalar_one()
+        assert db_project.status == "archived"
+
+    async def test_archived_project_is_hidden_from_list(
+        self,
+        async_client: AsyncClient,
+        auth_headers_fixture: dict[str, str],
+        project_factory,
+    ) -> None:
+        """Archived projects are retained but removed from active project lists."""
+        proj = await project_factory(
+            code=f"PRJ-ARCH-{uuid.uuid4().hex[:4]}",
+            name="Archived List Hidden",
+        )
+        resp = await async_client.delete(
+            f"/api/v1/projects/{proj['id']}",
+            headers=auth_headers_fixture,
+        )
+        assert resp.status_code in (200, 204)
+
+        list_resp = await async_client.get(
+            "/api/v1/projects?limit=100",
+            headers=auth_headers_fixture,
+        )
+        assert list_resp.status_code == 200
+        ids = {item["id"] for item in list_resp.json()["items"]}
+        assert proj["id"] not in ids
 
     async def test_delete_project_not_found(
         self,
@@ -201,22 +237,18 @@ class TestDeleteProject:
         resp = await async_client.delete(f"/api/v1/projects/{fake_id}", headers=auth_headers_fixture)
         assert resp.status_code == 404
 
-    async def test_delete_project_with_design_run_cascades(
+    async def test_delete_project_archives_and_preserves_design_run_evidence(
         self,
         async_client: AsyncClient,
         auth_headers_fixture: dict[str, str],
         project_factory,
+        test_session: AsyncSession,
     ) -> None:
-        """Deleting a project that has design_runs cascades without 500.
+        """Owner delete archives project while retaining run/spec evidence.
 
-        Regression test: DesignRun.spec_id had ondelete="RESTRICT" which
-        blocked cascade delete when project_specs were deleted before
-        design_runs. Migration 022 changed it to CASCADE.
+        Migration 022 keeps hard purge possible for admin/test cleanup, but the
+        product-facing DELETE endpoint must not erase immutable design evidence.
         """
-        from sqlalchemy import select
-        from sqlalchemy.ext.asyncio import AsyncSession
-
-        from app.core.database import get_db
         from app.models.bim_core import Project, ProjectSpec
         from app.models.catalog import StandardProfile
         from app.models.run_results import DesignRun
@@ -224,12 +256,13 @@ class TestDeleteProject:
         # 1. Create project via API
         proj = await project_factory(
             code=f"PRJ-CD-{uuid.uuid4().hex[:4]}",
-            name="Cascade Delete Test",
+            name="Archive Preserve Evidence Test",
         )
-        proj_id = proj["id"]
+        proj_id = uuid.UUID(proj["id"])
 
         # 2. Create spec and design_run directly in DB for isolation
-        async for db in get_db():
+        db = test_session
+        for _ in range(1):
             # Get an existing standard_profile (seeded)
             sp = (await db.execute(
                 select(StandardProfile).limit(1)
@@ -241,7 +274,7 @@ class TestDeleteProject:
             spec = ProjectSpec(
                 project_id=proj_id,
                 version=1,
-                spec_data={"test": True},
+                spec_json={"test": True},
             )
             db.add(spec)
             await db.commit()
@@ -257,6 +290,8 @@ class TestDeleteProject:
             )
             db.add(run)
             await db.commit()
+            run_id = run.id
+            spec_id = spec.id
             break
 
         # 3. Delete project via API — must succeed (no 500)
@@ -265,13 +300,28 @@ class TestDeleteProject:
             headers=auth_headers_fixture,
         )
         assert resp.status_code in (200, 204), (
-            f"Delete project with design_run should return 204, got {resp.status_code}: "
+            f"Archive project with design_run should return 204, got {resp.status_code}: "
             f"{resp.text[:300]}"
         )
 
-        # 4. Verify project is gone
+        # 4. Verify project is hidden from product access but retained in DB
         get_resp = await async_client.get(
             f"/api/v1/projects/{proj_id}",
             headers=auth_headers_fixture,
         )
         assert get_resp.status_code == 404
+
+        db_project = (
+            await test_session.execute(select(Project).where(Project.id == proj_id))
+        ).scalar_one()
+        db_spec = (
+            await test_session.execute(select(ProjectSpec).where(ProjectSpec.id == spec_id))
+        ).scalar_one()
+        db_run = (
+            await test_session.execute(select(DesignRun).where(DesignRun.id == run_id))
+        ).scalar_one()
+
+        assert db_project.status == "archived"
+        assert db_spec.project_id == proj_id
+        assert db_run.project_id == proj_id
+        assert db_run.spec_id == spec_id

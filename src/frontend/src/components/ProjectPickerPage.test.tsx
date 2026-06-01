@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -101,8 +107,32 @@ describe("ProjectPickerPage", () => {
     expect(firstButton).toBeInTheDocument();
     expect(firstButton).toHaveTextContent("House Test");
 
-    await user.click(firstButton);
+    await user.click(
+      within(firstButton).getByRole("button", {
+        name: /^House Test\s+P001 \/ active$/i,
+      }),
+    );
     expect(mockNavigate).toHaveBeenCalledWith("/projects/proj-001/brief");
+  });
+
+  it("archives a project through the real API contract and keeps audit deletion non-destructive", async () => {
+    vi.spyOn(api, "fetchProjects").mockResolvedValue(mockProjectsPage);
+    const archiveSpy = vi.spyOn(api, "archiveProject").mockResolvedValue();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+
+    render(<ProjectPickerPage target="brief" />, { wrapper: createWrapper() });
+
+    await screen.findByText("House Test");
+    await user.click(screen.getByTestId("project-archive-button-proj-001"));
+
+    await waitFor(() => {
+      expect(archiveSpy).toHaveBeenCalled();
+    });
+    expect(archiveSpy.mock.calls[0]?.[0]).toBe("proj-001");
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.stringContaining("audit evidence is retained"),
+    );
   });
 
   it("shows create button and form when no projects exist", async () => {

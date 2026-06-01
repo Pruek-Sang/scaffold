@@ -19,12 +19,12 @@ CRITICAL RULES:
     skipif that can hide all tests.
   - No bare pass, no except-pass, no weak pass (200/404 accepted as success).
   - No magic-byte-only file checks — must parse with real library.
-  - If a document is unsupported, mark NEEDS_EVIDENCE with owner/rationale
-    in coverage-matrix.json, never PASS.
+  - If a current acceptance document is unsupported or lacks required proof,
+    record FAIL. NEEDS_EVIDENCE is diagnostic only and must not pass release.
   - ZIP packages must contain manifest.json, cover.pdf, audience-specific files.
-  - A6/A7/C4/X3 must show source-data proof or mark NEEDS_EVIDENCE.
+  - A6/A7/C4/X3 must show source-data proof or fail the post-deploy gate.
 
-Cleanup guarantee: every project created is deleted in finally block.
+Cleanup guarantee: every project created is archived/cleaned up in finally block.
 No DB tables are touched. No mocks. Real API calls only.
 """
 
@@ -177,24 +177,13 @@ _ACCEPTED_NEEDS_EVIDENCE_METADATA: dict[str, dict[str, str]] = {
 
 
 def _ACCEPTED_NEEDS_EVIDENCE_SCOPE() -> set[str]:
-    """Return the set of doc_codes that are ALLOWED to be NEEDS_EVIDENCE
-    without blocking the CD gate.
+    """Return release-passable NEEDS_EVIDENCE exceptions.
 
-    Every entry here must have an explicit rationale.  If a code is not
-    listed, NEEDS_EVIDENCE will cause the finalizer to raise AssertionError
-    and fail the CD post-deploy gate.
-
-    Metadata is maintained in _ACCEPTED_NEEDS_EVIDENCE_METADATA; each entry
-    requires owner, accepted_at, expires_at, rationale, and unblock fields.
+    Current policy is intentionally strict: no NEEDS_EVIDENCE item may pass
+    the post-deploy release gate. Historical metadata remains above for RCA
+    and unblock tracking only; it is not an acceptance exception.
     """
-    # Product fixes now claim live proof for these rows. Keep the old metadata
-    # as history, but do not allow the CD gate to accept NEEDS_EVIDENCE for
-    # them anymore; post-deploy must prove PASS from real live artifacts.
-    # A6/A7: content tests PASS but source_data checks (wall_layers, roof_type)
-    # still NEEDS_EVIDENCE — mapping not populated yet. Batch D will provide
-    # source data; unretire until then.
-    retired_exceptions = {"mapping.floor_count", "X3"}
-    return set(_ACCEPTED_NEEDS_EVIDENCE_METADATA.keys()) - retired_exceptions
+    return set()
 
 # ── Coverage tracking globals ────────────────────────────────────
 _coverage_rows: list[dict] = []
@@ -216,6 +205,7 @@ _cleanup_result: dict[str, object] = {
     "attempted": False,
     "succeeded": False,
     "status_code": None,
+    "post_cleanup_get_status_code": None,
     "error": "cleanup_not_attempted",
     "timestamp": None,
 }
@@ -740,7 +730,7 @@ def _build_data_pollution_level_a_proof() -> dict:
         "project_id": setup_ids.get("project_id", ""),
         "spec_id": setup_ids.get("spec_id", ""),
         "design_run_id": setup_ids.get("design_run_id", ""),
-        "cleanup_contract": "session-scoped shared_pipeline teardown deletes project before final evidence is emitted",
+        "cleanup_contract": "session-scoped shared_pipeline teardown archives/cleans project before final evidence is emitted",
         "cleanup_result": _cleanup_result,
         "evidence_dir": EVIDENCE_DIR,
         "quota_exceeded": quota_exceeded,
@@ -1173,11 +1163,12 @@ def _run_full_pipeline(headers: dict, pid: str) -> dict:
 # returned before _write_evidence_summary(), leaving verdict.json, Q5 proof,
 # proof index, and T2 Level A/C proofs unemitted.
 def _attempt_project_cleanup(headers: dict[str, str], pid: str) -> None:
-    """Attempt live test project cleanup and record the actual outcome."""
+    """Attempt cleanup and prove the project is hidden from active access."""
     _cleanup_result.update({
         "attempted": True,
         "succeeded": False,
         "status_code": None,
+        "post_cleanup_get_status_code": None,
         "error": "cleanup_not_completed",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     })
@@ -1188,8 +1179,24 @@ def _attempt_project_cleanup(headers: dict[str, str], pid: str) -> None:
             timeout=TIMEOUT,
         )
         _cleanup_result["status_code"] = response.status_code
-        _cleanup_result["succeeded"] = response.status_code in {200, 202, 204, 404}
-        _cleanup_result["error"] = "" if _cleanup_result["succeeded"] else response.text[:300]
+        delete_ok = response.status_code in {200, 202, 204, 404}
+        get_response = requests.get(
+            f"{POST_URL}/api/v1/projects/{pid}",
+            headers=headers,
+            timeout=TIMEOUT,
+        )
+        _cleanup_result["post_cleanup_get_status_code"] = get_response.status_code
+        hidden_ok = get_response.status_code == 404
+        _cleanup_result["succeeded"] = delete_ok and hidden_ok
+        if _cleanup_result["succeeded"]:
+            _cleanup_result["error"] = ""
+        elif not delete_ok:
+            _cleanup_result["error"] = response.text[:300]
+        else:
+            _cleanup_result["error"] = (
+                "cleanup did not hide project from active GET; "
+                f"GET returned HTTP {get_response.status_code}: {get_response.text[:200]}"
+            )
     except Exception as exc:
         _cleanup_result["error"] = str(exc)
 
@@ -1199,10 +1206,8 @@ def _finalize_and_cleanup(headers: dict[str, str], pid: str) -> None:
     _attempt_project_cleanup(headers, pid)
     _write_evidence_summary()
 
-    # Enforce CD failure on verdict FAIL or unaccepted NEEDS_EVIDENCE.
-    # NEEDS_EVIDENCE is an honest classification but must NOT silently pass the
-    # CD gate unless explicitly accepted in ACCEPTED_NEEDS_EVIDENCE_SCOPE.
-    # Every accepted item must have valid metadata with non-expired expiry.
+    # Enforce CD failure on any FAIL or NEEDS_EVIDENCE.
+    # NEEDS_EVIDENCE is an honest diagnostic state, not release evidence.
     fails = [r for r in _coverage_rows if r["status"] == "FAIL"]
     needs = [r for r in _coverage_rows if r["status"] == "NEEDS_EVIDENCE"]
     accepted_codes = _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
@@ -1247,10 +1252,9 @@ def _finalize_and_cleanup(headers: dict[str, str], pid: str) -> None:
     if unaccepted_needs:
         codes = [r["doc_code"] for r in unaccepted_needs]
         validation_errors.append(
-            f"Post-deploy validation blocked: {len(unaccepted_needs)} unaccepted "
-            f"NEEDS_EVIDENCE row(s): {codes}. Either fix the product to provide "
-            "source data, or add these codes to ACCEPTED_NEEDS_EVIDENCE_SCOPE "
-            "with explicit rationale."
+            f"Post-deploy validation blocked: {len(unaccepted_needs)} "
+            f"NEEDS_EVIDENCE row(s): {codes}. Release requires real proof; "
+            "fix the product/harness until verdict=PASS and needs_evidence_count=0."
         )
     if invalid_metadata_codes:
         validation_errors.append(
@@ -2047,19 +2051,19 @@ class TestAdvancedDocumentProof:
 
         Uses the session-scoped shared_pipeline (no new AI call).
 
-        If the export generation fails (product doesn't support it yet),
-        mark NEEDS_EVIDENCE instead of FAIL — this is a known gap.
+        If the export generation fails or source data is missing, record FAIL.
+        Current acceptance documents cannot be release-green without proof.
         """
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
-                doc_code, "NEEDS_EVIDENCE",
+                doc_code, "FAIL",
                 f"AI quota exceeded — cannot test {doc_code} export.",
             )
             _record_db_contract(doc_code, {})
             _save_evidence_json(f"PT-DOC-003_{doc_code}_quota", {
                 "test": f"_try_export_with_source_data_{doc_code}",
                 "document_code": doc_code,
-                "status": "NEEDS_EVIDENCE",
+                "status": "FAIL",
                 "rationale": "AI quota exceeded",
                 "required_source_keys": required_source_keys,
             })
@@ -2077,9 +2081,9 @@ class TestAdvancedDocumentProof:
         )
 
         if res.status_code == 404:
-            # Export type not registered in product yet — honest gap
+            # Export type not registered in product yet — current doc gap.
             _record_coverage(
-                doc_code, "NEEDS_EVIDENCE",
+                doc_code, "FAIL",
                 f"Export endpoint returned 404 for {doc_code}. "
                 f"Product does not support this document type yet. "
                 f"Owner: backend-team. Unblock: implement {doc_code} generator.",
@@ -2088,7 +2092,7 @@ class TestAdvancedDocumentProof:
             _save_evidence_json(f"PT-DOC-003_{doc_code}_needs_evidence", {
                 "test": f"_try_export_with_source_data_{doc_code}",
                 "document_code": doc_code,
-                "status": "NEEDS_EVIDENCE",
+                "status": "FAIL",
                 "generation_status_code": res.status_code,
                 "rationale": f"Export endpoint 404 — product gap. "
                 f"Required source keys: {required_source_keys}",
@@ -2097,9 +2101,8 @@ class TestAdvancedDocumentProof:
             return
 
         if res.status_code != 200:
-            # Non-404 error — could be a real bug
             _record_coverage(
-                doc_code, "NEEDS_EVIDENCE",
+                doc_code, "FAIL",
                 f"Export generation returned HTTP {res.status_code} for {doc_code}. "
                 f"Response: {res.text[:200]}",
             )
@@ -2107,7 +2110,7 @@ class TestAdvancedDocumentProof:
             _save_evidence_json(f"PT-DOC-003_{doc_code}_error", {
                 "test": f"_try_export_with_source_data_{doc_code}",
                 "document_code": doc_code,
-                "status": "NEEDS_EVIDENCE",
+                "status": "FAIL",
                 "generation_status_code": res.status_code,
                 "response_text": res.text[:300],
             })
@@ -2115,6 +2118,12 @@ class TestAdvancedDocumentProof:
 
         # Export generated — download it
         gen = res.json()
+        export_metadata = gen.get("metadata", {}) if isinstance(gen, dict) else {}
+        source_contract = (
+            export_metadata.get("source_data_contract", {})
+            if isinstance(export_metadata, dict)
+            else {}
+        )
         export_id = gen.get("id", "")
         if not export_id:
             _record_coverage(doc_code, "FAIL", "Export generated but missing 'id'")
@@ -2180,13 +2189,11 @@ class TestAdvancedDocumentProof:
                 "roof_material": roof.get("material") or roof.get("roof_material"),
             }
         elif doc_code.startswith("C4"):
-            foundation = mapping.get("foundation", {})
-            grids = mapping.get("grids", {})
+            contract_sources = source_contract.get("required_sources", {})
             source_data = {
-                "footing_type": foundation.get("footing_type") or foundation.get("type"),
-                "footing_depth": foundation.get("footing_depth") or foundation.get("depth"),
-                "grid_data": bool(grids),
-                "soil_type": foundation.get("soil_type"),
+                "footings": contract_sources.get("footings"),
+                "structural_grids": contract_sources.get("structural_grids"),
+                "bearing_capacity": contract_sources.get("bearing_capacity"),
             }
         elif doc_code.startswith("X3"):
             site = mapping.get("site", {})
@@ -2202,10 +2209,37 @@ class TestAdvancedDocumentProof:
                 "validation_status": "completed",
             }
 
-        has_required = any(
-            v is not None and v != "" and v != {}
-            for v in source_data.values()
-        )
+        missing_source_keys = [
+            key
+            for key in required_source_keys
+            if source_data.get(key) in (None, "", {}, [], 0, False)
+        ]
+        has_required = not missing_source_keys
+
+        contract_required = doc_code.startswith(("A6", "A7", "C4"))
+        missing_contract_sources: list[str] = []
+        if contract_required:
+            contract_sources = source_contract.get("required_sources", {})
+            contract_status = source_contract.get("source_status")
+            contract_data_present = source_contract.get("data_present")
+            if not isinstance(contract_sources, dict) or not contract_sources:
+                missing_contract_sources.append("source_data_contract.required_sources")
+            if contract_status == "needs_data" or contract_data_present is not True:
+                missing_contract_sources.append("source_data_contract.data_present")
+
+            contract_key_map = {
+                "A6": ["section_lines", "floors", "exterior_walls", "openings", "roof_planes"],
+                "A7": ["roof_planes", "roof_plane_boundary_vertices"],
+                "C4": ["structural_grids", "footings", "bearing_capacity"],
+            }
+            for prefix, keys in contract_key_map.items():
+                if doc_code.startswith(prefix):
+                    for key in keys:
+                        if contract_sources.get(key) in (None, "", {}, [], 0, False):
+                            missing_contract_sources.append(key)
+                    break
+
+        has_required = has_required and not missing_contract_sources
 
         if has_required:
             _record_coverage(
@@ -2216,10 +2250,12 @@ class TestAdvancedDocumentProof:
             _record_artifact(doc_code, "PDF", len(body), sha, lineage, "PASS")
         else:
             _record_coverage(
-                doc_code, "NEEDS_EVIDENCE",
+                doc_code, "FAIL",
                 f"Export generated but no source data found for {doc_code}. "
+                f"Missing mapping keys: {missing_source_keys}. "
+                f"Missing source contract groups: {missing_contract_sources}. "
                 f"Mapping keys checked: {sorted(source_data.keys())}. "
-                f"All values were None/empty. Owner: backend-team. "
+                f"Owner: backend-team. "
                 f"Unblock: populate source data in mapping for {doc_code}.",
             )
             _record_db_contract(doc_code, source_data)
@@ -2232,6 +2268,9 @@ class TestAdvancedDocumentProof:
             "byte_size": len(body),
             "sha256": sha,
             "source_data": source_data,
+            "source_data_contract": source_contract,
+            "missing_source_keys": missing_source_keys,
+            "missing_contract_sources": missing_contract_sources,
             "has_required_source_data": has_required,
             "lineage": lineage,
         })
@@ -2239,7 +2278,7 @@ class TestAdvancedDocumentProof:
     def test_a6_section_has_source_data(
         self, shared_pipeline: dict,
     ) -> None:
-        """PT-DOC-003: A6-SECTION must have wall/section source data or NEEDS_EVIDENCE."""
+        """PT-DOC-003: A6-SECTION must have wall/section source data."""
         self._try_export_with_source_data(
             shared_pipeline, "A6",
             ["wall_layers", "wall_thickness", "floor_thickness"],
@@ -2248,7 +2287,7 @@ class TestAdvancedDocumentProof:
     def test_a7_roof_plan_has_source_data(
         self, shared_pipeline: dict,
     ) -> None:
-        """PT-DOC-004: A7-ROOF-PLAN must have roof source data or NEEDS_EVIDENCE."""
+        """PT-DOC-004: A7-ROOF-PLAN must have roof source data."""
         self._try_export_with_source_data(
             shared_pipeline, "A7",
             ["roof_type", "roof_slope", "roof_material"],
@@ -2257,16 +2296,16 @@ class TestAdvancedDocumentProof:
     def test_c4_foundation_has_source_data(
         self, shared_pipeline: dict,
     ) -> None:
-        """PT-DOC-005: C4-FOUNDATION must have footing/grid/soil source data or NEEDS_EVIDENCE."""
+        """PT-DOC-005: C4-FOUNDATION must have footing/grid/soil source data."""
         self._try_export_with_source_data(
             shared_pipeline, "C4",
-            ["footing_type", "footing_depth", "grid_data", "soil_type"],
+            ["footings", "structural_grids", "bearing_capacity"],
         )
 
     def test_x3_site_plan_has_source_data(
         self, shared_pipeline: dict,
     ) -> None:
-        """PT-DOC-006: X3-SITE-PLAN must have lot/setback source data or NEEDS_EVIDENCE."""
+        """PT-DOC-006: X3-SITE-PLAN must have lot/setback source data."""
         self._try_export_with_source_data(
             shared_pipeline, "X3",
             ["lot_area_sqwah", "lot_width", "lot_depth", "setback_front", "setback_side"],
@@ -2275,7 +2314,7 @@ class TestAdvancedDocumentProof:
     def test_x2_validation_report_has_source_data(
         self, shared_pipeline: dict,
     ) -> None:
-        """PT-DOC-007: X2-VALIDATION-REPORT must have validation source data or NEEDS_EVIDENCE."""
+        """PT-DOC-007: X2-VALIDATION-REPORT must have validation source data."""
         self._try_export_with_source_data(
             shared_pipeline, "X2",
             ["validation_status"],

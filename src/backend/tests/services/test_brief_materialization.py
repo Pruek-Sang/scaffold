@@ -19,10 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
 from app.models.geometry_runtime import (
+    Footing,
     RoofPlane,
     RoofPlaneBoundaryVertex,
     SectionLineORM,
     SiteBoundaryVertex,
+    StructuralColumn,
+    StructuralGrid,
 )
 from app.models.admin import User
 from app.services.brief_materialization import materialize_brief_to_rooms
@@ -258,6 +261,28 @@ class TestBriefMaterialization:
         assert site_vertices[0].properties["is_road_frontage"] is True
         assert all(vertex.status == "preliminary" for vertex in site_vertices)
 
+        grid_result = await test_session.execute(
+            select(StructuralGrid).where(StructuralGrid.project_id == test_project.id)
+        )
+        grids = grid_result.scalars().all()
+        assert len(grids) == 4
+        assert {grid.axis_direction for grid in grids} == {"X", "Y"}
+
+        column_result = await test_session.execute(
+            select(StructuralColumn).where(StructuralColumn.project_id == test_project.id)
+        )
+        columns = column_result.scalars().all()
+        assert len(columns) == 4
+        assert all(column.status == "preliminary" for column in columns)
+
+        footing_result = await test_session.execute(
+            select(Footing).where(Footing.project_id == test_project.id)
+        )
+        footings = footing_result.scalars().all()
+        assert len(footings) == 4
+        assert {footing.footing_type for footing in footings} == {"isolated"}
+        assert all(float(footing.bearing_capacity_kpa or 0) > 0 for footing in footings)
+
     async def test_idempotent(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
         """Re-running materialization should not create duplicates."""
         # First run
@@ -288,6 +313,12 @@ class TestBriefMaterialization:
         )
         result = await test_session.execute(stmt)
         assert len(result.scalars().all()) == first.floors_created
+
+        for model in (StructuralGrid, StructuralColumn, Footing):
+            row_result = await test_session.execute(
+                select(model).where(model.project_id == test_project.id)
+            )
+            assert len(row_result.scalars().all()) == 4
 
     async def test_does_not_overwrite_confirmed_rooms(
         self,

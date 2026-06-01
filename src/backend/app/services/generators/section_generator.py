@@ -70,11 +70,30 @@ class SectionGenerator(BaseGenerator):
 
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         is_prelim = self.is_preliminary(input_data.spec_json)
-        source_status = self._compute_source_status({
+        exterior_wall_count = len([w for w in geo.walls if w.is_exterior])
+        source_checks = {
             "section_lines": len(geo.section_lines) > 0,
             "floors": len(geo.floors) > 0,
-            "exterior_walls": len([w for w in geo.walls if w.is_exterior]) > 0,
-        }, geo=geo)
+            "exterior_walls": exterior_wall_count > 0,
+            "openings": len(geo.openings) > 0,
+            "roof_planes": len(geo.roof_planes) > 0,
+        }
+        source_status = self._compute_source_status(source_checks, geo=geo)
+        source_data_contract = {
+            "document_code": self.document_code(),
+            "source_status": source_status,
+            "data_present": all(source_checks.values()),
+            "required_sources": {
+                "section_lines": len(geo.section_lines),
+                "floors": len(geo.floors),
+                "exterior_walls": exterior_wall_count,
+                "wall_segments": len(geo.walls),
+                "openings": len(geo.openings),
+                "roof_planes": len(geo.roof_planes),
+            },
+            "geometry_source_status": getattr(geo, "source_status", "preliminary"),
+            "db_row_statuses": getattr(geo, "db_row_statuses", {}),
+        }
 
         sections = geo.section_lines
         if not sections:
@@ -112,6 +131,7 @@ class SectionGenerator(BaseGenerator):
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
                 "source_status": source_status,
+                "source_data_contract": source_data_contract,
             },
         )
 

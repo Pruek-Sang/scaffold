@@ -71,7 +71,9 @@ async def list_projects(
 ) -> PaginatedResponse[ProjectRead]:
     """List projects accessible to the current user.
 
-    Returns projects where the user is the owner OR a ProjectMember.
+    Returns active projects where the user is the owner OR a ProjectMember.
+    Archived projects are hidden from normal product flows; hard purge is a
+    separate admin/test-maintenance concern.
     """
     # Build an owner-or-member WHERE clause
     filter_dict = filters.model_dump(exclude_none=True)
@@ -87,7 +89,9 @@ async def list_projects(
     )
 
     # Build the select query manually for safe scoping
-    stmt = select(Project).where(owner_member_filter)
+    active_project_filter = Project.status != "archived"
+
+    stmt = select(Project).where(owner_member_filter, active_project_filter)
 
     if filter_dict:
         for key, value in filter_dict.items():
@@ -103,7 +107,7 @@ async def list_projects(
         stmt = stmt.order_by(sort_column.asc())
 
     # Pagination — count
-    count_stmt = select(Project.id).where(owner_member_filter)
+    count_stmt = select(Project.id).where(owner_member_filter, active_project_filter)
     if filter_dict:
         for key, value in filter_dict.items():
             column = getattr(Project, key, None)
@@ -146,9 +150,14 @@ async def delete_project(
     project: Project = Depends(require_project_access(AccessPolicy.OWNER_ONLY)),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Delete a project. Only the project owner can delete."""
-    repo = BaseRepository(Project, db)
-    await repo.delete(project)
+    """Archive a project. Only the project owner can archive.
+
+    Owner-facing delete is intentionally non-destructive: the project becomes
+    invisible to normal product access while design runs/specs/exports remain
+    retained for audit and future restore/purge policy.
+    """
+    project.status = "archived"
+    await db.commit()
 
 
 @router.post("/{project_id}/members", response_model=ProjectMemberRead, status_code=201)

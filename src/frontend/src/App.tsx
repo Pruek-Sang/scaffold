@@ -99,6 +99,7 @@ class CanvasErrorBoundary extends Component<
   }
 }
 import {
+  archiveProject,
   fetchAiQuota,
   fetchCatalogEntries,
   fetchCommandSurfaceSnapshot,
@@ -1139,6 +1140,7 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
 
 function DashboardPage() {
   const user = useAuthStore((state) => state.user);
+  const queryClient = useQueryClient();
   const projectsQuery = useQuery({
     queryFn: ({ signal }) => fetchProjects(signal),
     queryKey: ["projects"],
@@ -1148,6 +1150,28 @@ function DashboardPage() {
     queryKey: ["ai", "quota"],
   });
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+
+  const archiveMutation = useMutation({
+    mutationFn: archiveProject,
+    onError: (error: Error) => {
+      setArchiveError(error.message || "Archive failed");
+    },
+    onSuccess: async () => {
+      setArchiveError(null);
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
+
+  const handleArchiveProject = (project: { id: string; name: string }) => {
+    const ok = window.confirm(
+      `Archive project "${project.name}"? It will disappear from active project lists, but audit evidence is retained.`,
+    );
+    if (!ok) {
+      return;
+    }
+    archiveMutation.mutate(project.id);
+  };
 
   const projects = projectsQuery.data?.items ?? [];
   const quota = quotaQuery.data;
@@ -1189,24 +1213,45 @@ function DashboardPage() {
             ) : (
               <div className="project-card-list">
                 {projects.map((project) => (
-                  <Link
-                    className="project-card"
+                  <article
+                    className="project-card project-card-with-actions"
                     key={project.id}
-                    to={`/projects/${project.id}`}
+                    data-testid={`dashboard-project-card-${project.id}`}
                   >
-                    <FolderOpen aria-hidden="true" size={18} />
-                    <span>
-                      <strong>{project.name}</strong>
-                      <small>
-                        {project.code} / {project.status} /{" "}
-                        {formatDate(project.updated_at)}
-                      </small>
-                    </span>
-                    <ChevronRight aria-hidden="true" size={16} />
-                  </Link>
+                    <Link
+                      className="project-card-main"
+                      to={`/projects/${project.id}`}
+                    >
+                      <FolderOpen aria-hidden="true" size={18} />
+                      <span>
+                        <strong>{project.name}</strong>
+                        <small>
+                          {project.code} / {project.status} /{" "}
+                          {formatDate(project.updated_at)}
+                        </small>
+                      </span>
+                      <ChevronRight aria-hidden="true" size={16} />
+                    </Link>
+                    <button
+                      className="project-archive-button"
+                      type="button"
+                      data-testid={`dashboard-archive-project-${project.id}`}
+                      aria-label={`Archive project ${project.name}`}
+                      disabled={archiveMutation.isPending}
+                      onClick={() => handleArchiveProject(project)}
+                    >
+                      <Archive aria-hidden="true" size={15} />
+                      <span>Archive</span>
+                    </button>
+                  </article>
                 ))}
               </div>
             )}
+            {archiveError ? (
+              <p className="field-error" role="alert">
+                {archiveError}
+              </p>
+            ) : null}
             <button
               className="primary-action"
               type="button"

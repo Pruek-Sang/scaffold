@@ -1052,6 +1052,7 @@ class ExportService:
                 "document_name": gen_result.document_name,
                 "file_format": gen_result.file_format,
                 "file_size_bytes": gen_result.file_size_bytes,
+                "metadata": export.export_metadata,
                 "status": "ok",
             })
 
@@ -1138,6 +1139,7 @@ class ExportService:
             "file_format": gen_result.file_format,
             "file_size_bytes": gen_result.file_size_bytes,
             "exported_at": export.exported_at.isoformat() if export.exported_at else "",
+            "metadata": export.export_metadata,
             "status": "ok",
         }
 

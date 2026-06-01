@@ -1,9 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
-import { FolderOpen, Loader2, Plus } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Archive, FolderOpen, Loader2, Plus } from "lucide-react";
 import { type FC, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { fetchProjects, type ProjectRead } from "../services/scaffoldApi";
+import {
+  archiveProject,
+  fetchProjects,
+  type ProjectRead,
+} from "../services/scaffoldApi";
 import { CreateProjectPanel } from "./CreateProjectPanel";
 
 interface ProjectPickerPageProps {
@@ -18,7 +22,9 @@ const TARGET_LABELS: Record<ProjectPickerPageProps["target"], string> = {
 
 export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const projectsQuery = useQuery({
     queryFn: ({ signal }) => fetchProjects(signal),
@@ -27,6 +33,27 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
 
   const handleProjectClick = (project: ProjectRead) => {
     navigate(`/projects/${project.id}/${target}`);
+  };
+
+  const archiveMutation = useMutation({
+    mutationFn: archiveProject,
+    onError: (error: Error) => {
+      setArchiveError(error.message || "Archive failed");
+    },
+    onSuccess: async () => {
+      setArchiveError(null);
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
+
+  const handleArchiveProject = (project: ProjectRead) => {
+    const ok = window.confirm(
+      `Archive project "${project.name}"? It will disappear from active project lists, but audit evidence is retained.`,
+    );
+    if (!ok) {
+      return;
+    }
+    archiveMutation.mutate(project.id);
   };
 
   if (projectsQuery.isPending) {
@@ -118,23 +145,43 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
         <Plus aria-hidden="true" size={17} />
         สร้างโปรเจกต์ใหม่
       </button>
+      {archiveError ? (
+        <p className="field-error" role="alert">
+          {archiveError}
+        </p>
+      ) : null}
       <div className="project-card-list">
         {projects.map((project) => (
-          <button
-            type="button"
-            className="project-card"
+          <article
+            className="project-card project-card-with-actions"
             key={project.id}
-            onClick={() => handleProjectClick(project)}
             data-testid={`project-picker-item-${project.id}`}
           >
-            <FolderOpen aria-hidden="true" size={18} />
-            <span>
-              <strong>{project.name}</strong>
-              <small>
-                {project.code} / {project.status}
-              </small>
-            </span>
-          </button>
+            <button
+              type="button"
+              className="project-card-main"
+              onClick={() => handleProjectClick(project)}
+            >
+              <FolderOpen aria-hidden="true" size={18} />
+              <span>
+                <strong>{project.name}</strong>
+                <small>
+                  {project.code} / {project.status}
+                </small>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="project-archive-button"
+              data-testid={`project-archive-button-${project.id}`}
+              aria-label={`Archive project ${project.name}`}
+              disabled={archiveMutation.isPending}
+              onClick={() => handleArchiveProject(project)}
+            >
+              <Archive aria-hidden="true" size={15} />
+              <span>Archive</span>
+            </button>
+          </article>
         ))}
       </div>
     </section>

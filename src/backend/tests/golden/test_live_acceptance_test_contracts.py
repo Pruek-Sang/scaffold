@@ -921,6 +921,7 @@ def test_live_file_open_generates_proof_index_and_summary() -> None:
         "data-pollution-level-a-proof.json",  # must include Level A in index
         "data-pollution-level-c-proof.json",  # must include Level C in index
         "data_pollution_level_b_external_ref",  # external Level B reference
+        "post_cleanup_get_status_code",  # cleanup must prove active access is hidden
     ]
     for fragment in required_index_fragments:
         assert fragment in source, (
@@ -932,6 +933,27 @@ def test_live_file_open_generates_proof_index_and_summary() -> None:
         "LIVE_ACCEPTANCE_SUMMARY.md generation must reference NEEDS_EVIDENCE "
         "for honest verdict handling"
     )
+
+
+def test_live_file_open_requires_advanced_document_source_contracts() -> None:
+    """A6/A7/C4 live proof must validate generator source_data_contract metadata."""
+    source = _read_file(
+        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    )
+    required_fragments = [
+        "source_data_contract",
+        "missing_contract_sources",
+        '"A6": ["section_lines", "floors", "exterior_walls", "openings", "roof_planes"]',
+        '"A7": ["roof_planes", "roof_plane_boundary_vertices"]',
+        '"C4": ["structural_grids", "footings", "bearing_capacity"]',
+        "contract_data_present is not True",
+        "contract_status == \"needs_data\"",
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            "post-deploy advanced document proof must fail closed on missing "
+            f"source contract fragment: {fragment}"
+        )
 
 
 # ==============================================================================
@@ -983,6 +1005,18 @@ def test_assert_live_acceptance_evidence_exists() -> None:
     assert '"gateway_url": POST_URL' in post_test_source, (
         "verdict.json source-of-truth evidence must include gateway_url binding"
     )
+    assert "return set()" in post_test_source, (
+        "post-deploy post-test must not keep active accepted NEEDS_EVIDENCE "
+        "exceptions; release requires clean PASS evidence"
+    )
+    forbidden_exception_fragments = [
+        "add these codes to ACCEPTED_NEEDS_EVIDENCE_SCOPE",
+        "accepted with valid metadata, or verdict is PASS",
+    ]
+    for fragment in forbidden_exception_fragments:
+        assert fragment not in post_test_source, (
+            f"post-test still contains release-passable NEEDS_EVIDENCE exception text: {fragment}"
+        )
 
 
 def test_ci_cd_wires_anti_forgery_gate() -> None:
@@ -995,11 +1029,17 @@ def test_ci_cd_wires_anti_forgery_gate() -> None:
         "--commit-sha",
         "--run-id",
         "--gateway-url",
+        '"$VERDICT" != "PASS"',
+        '"$NEEDS_COUNT" != "0"',
+        "No accepted NEEDS_EVIDENCE exceptions are release-passable",
     ]
     for fragment in required_workflow_fragments:
         assert fragment in workflow, (
             f"ci-cd.yml missing anti-forgery gate wiring: {fragment}"
         )
+    assert "_ACCEPTED_NEEDS_EVIDENCE_SCOPE" not in workflow, (
+        "ci-cd.yml must not suggest adding release-passable accepted NEEDS_EVIDENCE exceptions"
+    )
 
 
 # ==============================================================================

@@ -1706,30 +1706,23 @@ jobs:
             VERDICT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('verdict','UNKNOWN'))")
             FAIL_COUNT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('fail_count',0))")
             NEEDS_COUNT=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(d.get('needs_evidence_count',0))")
-            UNACCEPTED=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(','.join(d.get('unaccepted_needs_evidence',[])))")
-            MISSING_ACCEPTED_METADATA=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); needs=d.get('needs_evidence_doc_codes',[]); accepted=set(d.get('accepted_needs_evidence_scope',[])); meta=d.get('accepted_needs_evidence_metadata',{}); print(','.join(c for c in needs if c in accepted and c not in meta))")
-            INVALID_ACCEPTED=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(';'.join(d.get('invalid_accepted_needs_evidence',[])))")
-            echo "Verdict: $VERDICT (fail=$FAIL_COUNT, needs=$NEEDS_COUNT, unaccepted_needs=$UNACCEPTED, missing_accepted_metadata=$MISSING_ACCEPTED_METADATA, invalid_accepted=$INVALID_ACCEPTED)"
-            if [ "$VERDICT" = "FAIL" ]; then
-              echo "::error::verdict.json is FAIL -- $FAIL_COUNT failure(s). Post-deploy gate blocked."
+            NEEDS_CODES=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(','.join(d.get('needs_evidence_doc_codes',[])))")
+            FAIL_CODES=$(python3 -c "import json; d=json.load(open('$VERDICT_FILE')); print(','.join(d.get('fail_doc_codes',[])))")
+            echo "Verdict: $VERDICT (fail=$FAIL_COUNT, needs=$NEEDS_COUNT, fail_codes=$FAIL_CODES, needs_codes=$NEEDS_CODES)"
+            if [ "$VERDICT" != "PASS" ]; then
+              echo "::error::verdict.json is not PASS. Post-deploy release gate requires clean PASS."
               exit 1
             fi
-            if [ -n "$UNACCEPTED" ]; then
-              echo "::error::verdict.json has unaccepted NEEDS_EVIDENCE items: $UNACCEPTED"
-              echo "Fix the product to provide source data, or add codes to _ACCEPTED_NEEDS_EVIDENCE_SCOPE."
+            if [ "$FAIL_COUNT" != "0" ]; then
+              echo "::error::verdict.json has $FAIL_COUNT failure(s): $FAIL_CODES"
               exit 1
             fi
-            if [ -n "$MISSING_ACCEPTED_METADATA" ]; then
-              echo "::error::verdict.json has accepted NEEDS_EVIDENCE items missing metadata: $MISSING_ACCEPTED_METADATA"
-              echo "accepted_needs_evidence_metadata is required whenever accepted NEEDS_EVIDENCE is present."
+            if [ "$NEEDS_COUNT" != "0" ]; then
+              echo "::error::verdict.json has $NEEDS_COUNT NEEDS_EVIDENCE item(s): $NEEDS_CODES"
+              echo "No accepted NEEDS_EVIDENCE exceptions are release-passable. Fix the product or evidence harness."
               exit 1
             fi
-            if [ -n "$INVALID_ACCEPTED" ]; then
-              echo "::error::verdict.json has accepted NEEDS_EVIDENCE items with invalid/expired metadata: $INVALID_ACCEPTED"
-              echo "Each accepted exception must include owner, accepted_at, expires_at, rationale, and unblock metadata."
-              exit 1
-            fi
-            echo "Verdict check passed (all NEEDS_EVIDENCE items are accepted with valid metadata, or verdict is PASS)."
+            echo "Verdict check passed: clean PASS with fail_count=0 and needs_evidence_count=0."
 
           # ── Post-deploy anti-forgery gate (R4) ──────────────────────
           # Validates downloaded evidence against env bindings, required

@@ -138,7 +138,7 @@ def require_project_access(
         # Eagerly load members to avoid N+1 on the membership check
         stmt = (
             select(Project)
-            .where(Project.id == project_id)
+            .where(Project.id == project_id, Project.status != "archived")
             .options(joinedload(Project.members))
         )
         result = await db.execute(stmt)
@@ -206,7 +206,7 @@ def require_design_run_access(
         # the identity map from the join, so this is a no-op DB round-trip).
         proj_stmt = (
             select(Project)
-            .where(Project.id == run.project_id)
+            .where(Project.id == run.project_id, Project.status != "archived")
             .options(joinedload(Project.members))
         )
         proj_result = await db.execute(proj_stmt)
@@ -261,7 +261,7 @@ def require_export_access(
             select(Export)
             .join(DesignRun, DesignRun.id == Export.design_run_id)
             .join(Project, Project.id == DesignRun.project_id)
-            .where(Export.id == export_id)
+            .where(Export.id == export_id, Project.status != "archived")
             .options(joinedload(Export.design_run))
         )
         result = await db.execute(stmt)
@@ -273,7 +273,10 @@ def require_export_access(
         # Re-fetch project to pass to _check_project_access
         proj_stmt = (
             select(Project)
-            .where(Project.id == export.design_run.project_id)
+            .where(
+                Project.id == export.design_run.project_id,
+                Project.status != "archived",
+            )
             .options(joinedload(Project.members))
         )
         proj_result = await db.execute(proj_stmt)

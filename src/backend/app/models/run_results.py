@@ -48,8 +48,8 @@ class DesignRun(UUIDMixin, SQLAlchemyBase):
     of results after completion.
 
     FK relationships:
-      - project_id: project this run belongs to (CASCADE on delete)
-      - spec_id: project_spec version used (RESTRICT — preserve audit trail)
+      - project_id: project this run belongs to (CASCADE only on hard purge)
+      - spec_id: project_spec version used (CASCADE only on hard purge)
       - standard_profile_id: standard profile applied (RESTRICT)
       - price_book_id: price book used for pricing (SET NULL)
       - created_by: admin user who initiated the run (SET NULL)

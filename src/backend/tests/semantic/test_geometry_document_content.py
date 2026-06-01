@@ -95,6 +95,14 @@ def _generate_pdf_bytes(generator_class: Any, gen_input: GeneratorInput) -> byte
     return result.content
 
 
+def _generate_result(generator_class: Any, gen_input: GeneratorInput) -> Any:
+    """Run a generator synchronously and return the full GeneratorResult."""
+    import asyncio
+
+    gen = generator_class()
+    return asyncio.run(gen.generate(gen_input))
+
+
 # ── Test: A6 Building Sections PDF ───────────────────────────────────────────
 
 
@@ -159,6 +167,18 @@ class TestA6SectionPDF:
                 f"Expected A3 landscape height ~841.89, got {h}"
             )
 
+    def test_a6_source_data_contract_requires_real_geometry(self) -> None:
+        """A6 cannot claim source proof from labels alone."""
+        result = _generate_result(SectionGenerator, self._make_input())
+        contract = result.metadata.get("source_data_contract", {})
+
+        assert contract["document_code"] == "A6"
+        assert contract["data_present"] is True
+        assert contract["source_status"] != "needs_data"
+        required = contract["required_sources"]
+        for key in ("section_lines", "floors", "exterior_walls", "openings", "roof_planes"):
+            assert required[key] > 0, f"A6 missing required source group: {key}"
+
 
 # ── Test: A7 Roof Plan PDF ───────────────────────────────────────────────────
 
@@ -222,6 +242,18 @@ class TestA7RoofPlanPDF:
             h = float(page.mediabox.height)
             assert abs(w - 1190.55) < 1.0
             assert abs(h - 841.89) < 1.0
+
+    def test_a7_source_data_contract_requires_roof_boundaries(self) -> None:
+        """A7 cannot pass on roof labels without roof plane vertices."""
+        result = _generate_result(RoofPlanGenerator, self._make_input())
+        contract = result.metadata.get("source_data_contract", {})
+
+        assert contract["document_code"] == "A7"
+        assert contract["data_present"] is True
+        assert contract["source_status"] != "needs_data"
+        required = contract["required_sources"]
+        assert required["roof_planes"] > 0
+        assert required["roof_plane_boundary_vertices"] > 0
 
 
 # ── Test: C4 Foundation Plan PDF ──────────────────────────────────────────────
@@ -291,6 +323,19 @@ class TestC4FoundationPlanPDF:
             h = float(page.mediabox.height)
             assert abs(w - 1190.55) < 1.0
             assert abs(h - 841.89) < 1.0
+
+    def test_c4_source_data_contract_requires_structural_sources(self) -> None:
+        """C4 cannot pass on schedule labels without grid and footing data."""
+        result = _generate_result(FoundationPlanGenerator, self._make_input())
+        contract = result.metadata.get("source_data_contract", {})
+
+        assert contract["document_code"] == "C4"
+        assert contract["data_present"] is True
+        assert contract["source_status"] != "needs_data"
+        required = contract["required_sources"]
+        assert required["structural_grids"] > 0
+        assert required["footings"] > 0
+        assert required["bearing_capacity"] > 0
 
 
 # ── Test: X3 Site Plan PDF ────────────────────────────────────────────────────

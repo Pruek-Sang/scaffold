@@ -1826,6 +1826,47 @@ p {
   padding: 12px;
 }
 
+.project-card-with-actions {
+  align-items: stretch;
+}
+
+.project-card-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  text-align: left;
+}
+
+.project-card-main:hover,
+.project-card-main:focus-visible {
+  color: var(--gold);
+}
+
+.project-archive-button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--red) 55%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--red);
+  font-size: 11px;
+  font-weight: 900;
+  padding: 0 10px;
+}
+
+.project-archive-button:disabled {
+  cursor: wait;
+  opacity: 0.62;
+}
+
 .project-card span,
 .quick-action span {
   display: grid;

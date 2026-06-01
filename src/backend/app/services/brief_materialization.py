@@ -36,12 +36,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import Floor, Project, ProjectSpec, Room, Assumption, MissingInput
 from app.models.geometry_runtime import (
+    Footing,
     Opening,
     RoofPlane,
     RoofPlaneBoundaryVertex,
     RoomBoundaryVertex,
     SectionLineORM,
     SiteBoundaryVertex,
+    StructuralColumn,
+    StructuralGrid,
     WallSegment,
 )
 
@@ -504,6 +507,133 @@ async def _ensure_roof_plane(
         ))
 
 
+async def _ensure_foundation_sources(
+    db: AsyncSession,
+    project: Project,
+    project_spec: ProjectSpec,
+    source_mapping_run_id: uuid.UUID | None,
+) -> None:
+    """Create preliminary C4 source rows from the same runtime extent.
+
+    This is still preliminary source data, not construction-grade signoff.
+    It prevents C4 from passing on labels alone by giving the generator real
+    structural grid, column, and footing rows to consume.
+    """
+    floor_result = await db.execute(
+        select(Floor)
+        .where(Floor.project_id == project.id)
+        .order_by(Floor.floor_number)
+    )
+    first_floor = floor_result.scalars().first()
+    if first_floor is None:
+        return
+
+    extent = await _project_wall_extent(db, project.id) or _fallback_building_extent(
+        project_spec.spec_json or {}
+    )
+    min_x, min_y, max_x, max_y = extent
+    grid_specs = [
+        ("A", "X", min_x),
+        ("B", "X", max_x),
+        ("1", "Y", min_y),
+        ("2", "Y", max_y),
+    ]
+
+    grid_by_key: dict[tuple[str, str], StructuralGrid] = {}
+    existing_grid_result = await db.execute(
+        select(StructuralGrid).where(StructuralGrid.project_id == project.id)
+    )
+    for grid in existing_grid_result.scalars().all():
+        grid_by_key[(grid.axis_label, grid.axis_direction)] = grid
+
+    for label, direction, position in grid_specs:
+        key = (label, direction)
+        if key in grid_by_key:
+            continue
+        grid = StructuralGrid(
+            project_id=project.id,
+            axis_label=label,
+            axis_direction=direction,
+            position_m=Decimal(str(round(position, 4))),
+            properties={
+                "source_rule": "brief_materialization.foundation_grid_from_extent",
+            },
+            source_spec_id=project_spec.id,
+            design_run_id=source_mapping_run_id,
+            status="preliminary",
+            source="ai",
+        )
+        db.add(grid)
+        await db.flush()
+        grid_by_key[key] = grid
+
+    existing_column_result = await db.execute(
+        select(StructuralColumn).where(StructuralColumn.project_id == project.id)
+    )
+    columns = list(existing_column_result.scalars().all())
+    if not columns:
+        column_specs = [
+            ("C-A1", min_x, min_y, ("A", "X"), ("1", "Y")),
+            ("C-A2", min_x, max_y, ("A", "X"), ("2", "Y")),
+            ("C-B1", max_x, min_y, ("B", "X"), ("1", "Y")),
+            ("C-B2", max_x, max_y, ("B", "X"), ("2", "Y")),
+        ]
+        for label, x_m, y_m, grid_x_key, grid_y_key in column_specs:
+            column = StructuralColumn(
+                project_id=project.id,
+                floor_id=first_floor.id,
+                grid_x_id=grid_by_key.get(grid_x_key).id if grid_by_key.get(grid_x_key) else None,
+                grid_y_id=grid_by_key.get(grid_y_key).id if grid_by_key.get(grid_y_key) else None,
+                x_m=Decimal(str(round(x_m, 4))),
+                y_m=Decimal(str(round(y_m, 4))),
+                column_label=label,
+                section_width_m=Decimal("0.200"),
+                section_depth_m=Decimal("0.200"),
+                section_type="rectangular",
+                height_m=Decimal("2.80"),
+                material="reinforced_concrete",
+                properties={
+                    "source_rule": "brief_materialization.foundation_column_from_grid",
+                },
+                source_spec_id=project_spec.id,
+                design_run_id=source_mapping_run_id,
+                status="preliminary",
+                source="ai",
+            )
+            db.add(column)
+            await db.flush()
+            columns.append(column)
+
+    existing_footing_result = await db.execute(
+        select(Footing).where(Footing.project_id == project.id)
+    )
+    if existing_footing_result.scalars().first() is not None:
+        return
+
+    for idx, column in enumerate(columns, start=1):
+        db.add(Footing(
+            project_id=project.id,
+            column_id=column.id,
+            footing_type="isolated",
+            footing_type_code=f"F{idx}",
+            x_m=Decimal(str(round(float(column.x_m) - 0.6, 4))),
+            y_m=Decimal(str(round(float(column.y_m) - 0.6, 4))),
+            depth_m=Decimal("0.300"),
+            width_m=Decimal("1.200"),
+            length_m=Decimal("1.200"),
+            bearing_capacity_kpa=Decimal("150.00"),
+            material="reinforced_concrete",
+            properties={
+                "soil_type": "assumed_stiff_clay",
+                "source_rule": "brief_materialization.foundation_footing_from_column",
+            },
+            source_spec_id=project_spec.id,
+            design_run_id=source_mapping_run_id,
+            status="preliminary",
+            source="ai",
+        ))
+
+
 async def _materialize_brief_geometry(
     db: AsyncSession,
     project: Project,
@@ -514,6 +644,7 @@ async def _materialize_brief_geometry(
     await _ensure_site_boundary(db, project, project_spec, source_mapping_run_id)
     await _ensure_section_lines(db, project, project_spec, source_mapping_run_id)
     await _ensure_roof_plane(db, project, project_spec, floor_count, source_mapping_run_id)
+    await _ensure_foundation_sources(db, project, project_spec, source_mapping_run_id)
 
 
 async def materialize_brief_to_rooms(

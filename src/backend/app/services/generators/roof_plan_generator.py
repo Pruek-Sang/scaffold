@@ -66,9 +66,23 @@ class RoofPlanGenerator(BaseGenerator):
 
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         is_prelim = self.is_preliminary(input_data.spec_json)
-        source_status = self._compute_source_status({
+        roof_boundary_count = sum(len(rp.boundary_vertices) for rp in geo.roof_planes)
+        source_checks = {
             "roof_planes": len(geo.roof_planes) > 0,
-        }, geo=geo)
+            "roof_plane_boundary_vertices": roof_boundary_count > 0,
+        }
+        source_status = self._compute_source_status(source_checks, geo=geo)
+        source_data_contract = {
+            "document_code": self.document_code(),
+            "source_status": source_status,
+            "data_present": all(source_checks.values()),
+            "required_sources": {
+                "roof_planes": len(geo.roof_planes),
+                "roof_plane_boundary_vertices": roof_boundary_count,
+            },
+            "geometry_source_status": getattr(geo, "source_status", "preliminary"),
+            "db_row_statuses": getattr(geo, "db_row_statuses", {}),
+        }
 
         self._draw_roof_sheet(
             c=c,
@@ -95,6 +109,7 @@ class RoofPlanGenerator(BaseGenerator):
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
                 "source_status": source_status,
+                "source_data_contract": source_data_contract,
             },
         )
 

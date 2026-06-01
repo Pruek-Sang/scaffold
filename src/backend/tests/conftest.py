@@ -632,6 +632,7 @@ async def project_factory(
     async_client: AsyncClient,
     auth_headers_fixture: dict[str, str],
     auth_user: dict[str, Any],
+    test_engine: AsyncEngine,
 ) -> AsyncIterator[Any]:
     """Create projects via API. Track IDs and delete on teardown.
 
@@ -639,8 +640,10 @@ async def project_factory(
         proj = await project_factory(name="My Project", code="PRJ-001")
         proj_id = proj["id"]
 
-    The created project is automatically deleted during fixture teardown
-    (before auth_user teardown, preventing FK violations).
+    The created project is archived through the public API and then hard-purged
+    directly from the test DB during fixture teardown (before auth_user
+    teardown, preventing FK violations). Product DELETE remains non-destructive;
+    this purge path is test infrastructure only.
     """
     import uuid as _uuid
 
@@ -666,6 +669,7 @@ async def project_factory(
     yield _create
 
     # Teardown: delete in reverse order
+    factory = _make_session_factory(test_engine)
     for pid in reversed(created_ids):
         try:
             await async_client.delete(
@@ -674,6 +678,18 @@ async def project_factory(
             )
         except Exception:
             pass  # Best-effort on ephemeral CI DB
+        try:
+            from sqlalchemy import delete
+
+            from app.models.bim_core import Project
+
+            async with factory() as session:
+                await session.execute(
+                    delete(Project).where(Project.id == uuid.UUID(pid))
+                )
+                await session.commit()
+        except Exception:
+            pass  # Best-effort hard purge for test-owned rows only
 
 
 async def get_auth_client(
