@@ -200,3 +200,78 @@ class TestDeleteProject:
         fake_id = uuid.uuid4()
         resp = await async_client.delete(f"/api/v1/projects/{fake_id}", headers=auth_headers_fixture)
         assert resp.status_code == 404
+
+    async def test_delete_project_with_design_run_cascades(
+        self,
+        async_client: AsyncClient,
+        auth_headers_fixture: dict[str, str],
+        project_factory,
+    ) -> None:
+        """Deleting a project that has design_runs cascades without 500.
+
+        Regression test: DesignRun.spec_id had ondelete="RESTRICT" which
+        blocked cascade delete when project_specs were deleted before
+        design_runs. Migration 022 changed it to CASCADE.
+        """
+        from sqlalchemy import select
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        from app.core.database import get_db
+        from app.models.bim_core import Project, ProjectSpec
+        from app.models.catalog import StandardProfile
+        from app.models.run_results import DesignRun
+
+        # 1. Create project via API
+        proj = await project_factory(
+            code=f"PRJ-CD-{uuid.uuid4().hex[:4]}",
+            name="Cascade Delete Test",
+        )
+        proj_id = proj["id"]
+
+        # 2. Create spec and design_run directly in DB for isolation
+        async for db in get_db():
+            # Get an existing standard_profile (seeded)
+            sp = (await db.execute(
+                select(StandardProfile).limit(1)
+            )).scalar_one_or_none()
+            if sp is None:
+                pytest.skip("No standard_profile seeded — skip cascade test")
+
+            # Create a spec
+            spec = ProjectSpec(
+                project_id=proj_id,
+                version=1,
+                spec_data={"test": True},
+            )
+            db.add(spec)
+            await db.commit()
+            await db.refresh(spec)
+
+            # Create a design_run pointing to the spec
+            run = DesignRun(
+                project_id=proj_id,
+                spec_id=spec.id,
+                standard_profile_id=sp.id,
+                status="completed",
+                input_snapshot={"test": True},
+            )
+            db.add(run)
+            await db.commit()
+            break
+
+        # 3. Delete project via API — must succeed (no 500)
+        resp = await async_client.delete(
+            f"/api/v1/projects/{proj_id}",
+            headers=auth_headers_fixture,
+        )
+        assert resp.status_code in (200, 204), (
+            f"Delete project with design_run should return 204, got {resp.status_code}: "
+            f"{resp.text[:300]}"
+        )
+
+        # 4. Verify project is gone
+        get_resp = await async_client.get(
+            f"/api/v1/projects/{proj_id}",
+            headers=auth_headers_fixture,
+        )
+        assert get_resp.status_code == 404

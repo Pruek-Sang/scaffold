@@ -65,7 +65,7 @@ class DesignRun(UUIDMixin, SQLAlchemyBase):
     )
     spec_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("bim.project_specs.id", ondelete="RESTRICT"),
+        ForeignKey("bim.project_specs.id", ondelete="CASCADE"),
         nullable=False,
     )
     standard_profile_id: Mapped[uuid.UUID] = mapped_column(

@@ -121,7 +121,7 @@ class TestMigrationSchemaContent:
         src = load_migration_source()
         # project_id → CASCADE
         assert "ondelete=\"CASCADE\"" in src or "ondelete='CASCADE'" in src
-        # spec_id → RESTRICT
+        # spec_id → RESTRICT (original migration 005; changed to CASCADE by migration 022)
         assert "ondelete=\"RESTRICT\"" in src or "ondelete='RESTRICT'" in src
         # standard_profile_id → RESTRICT
         # price_book_id → SET NULL
