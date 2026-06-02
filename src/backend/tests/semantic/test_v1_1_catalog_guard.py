@@ -85,12 +85,7 @@ JUSTIFIED_GAPS: dict[str, dict[str, str]] = {
     # E3 — IMPLEMENTED (Phase 23.6): LightingRCPGenerator generates real PDF
     # E4 — IMPLEMENTED (Phase 23.6): ReceptaclePlanGenerator generates real PDF
     # Civil (C) gaps
-    "C3": {
-        "owner": "M3.5",
-        "milestone": "New Document Generators (DoD §10.1 M3.5)",
-        "target_date": "2026-09-30",
-        "reason": "Load combinations PDF — part of structural calculation output, planned for M3.5",
-    },
+    # C3 — IMPLEMENTED (Phase 23.6): LoadCombinationGenerator generates real PDF
     # C4 — IMPLEMENTED (Phase 23.5/23.6): FoundationPlanGenerator generates real PDF
     # X2 — IMPLEMENTED (Phase 23.6): ValidationReportGenerator generates real PDF
     # X3 — IMPLEMENTED (Phase 23.5/23.6): SitePlanGenerator generates real PDF
