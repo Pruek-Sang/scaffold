@@ -1453,7 +1453,7 @@ def test_post_deploy_has_x2_consistency_oracle() -> None:
 
 
 def test_post_deploy_oracle_evidence_files_required() -> None:
-    """Oracle evidence JSON files must be listed in _EVIDENCE_INDEX_ENTRIES."""
+    """Oracle evidence JSON files must be listed and written canonically."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     required_oracle_files = [
         "sld-topology-oracle.json",
@@ -1463,16 +1463,34 @@ def test_post_deploy_oracle_evidence_files_required() -> None:
         "thai-render-proof.json",
         "x2-full-consistency-oracle.json",
     ]
+    required_writer_fragments = [
+        "def _save_canonical_evidence_json",
+        "def _save_oracle_evidence",
+        "_save_canonical_evidence_json(filename, evidence)",
+    ]
+    for fragment in required_writer_fragments:
+        assert fragment in source, (
+            f"Canonical oracle evidence writer missing fragment: {fragment}. "
+            "Required oracle files must be written under the exact filenames "
+            "checked by post-deploy-live-gate."
+        )
     for filename in required_oracle_files:
         assert filename in source, (
             f"Oracle evidence file '{filename}' must be in _EVIDENCE_INDEX_ENTRIES. "
             "Missing oracle evidence files make verdict.json unreliable."
+        )
+        assert f'_save_oracle_evidence(\n            "{filename}"' in source, (
+            f"Oracle evidence file '{filename}' must be saved canonically. "
+            "A timestamped debug JSON alone is not enough for anti-forgery gate."
         )
 
 
 def test_post_deploy_oracle_verdicts_integrated_into_final_verdict() -> None:
     """Oracle FAIL verdicts must escalate to final verdict.json FAIL."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    gate_source = _read_file(
+        REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py"
+    )
     required_fragments = [
         "_oracle_verdicts",
         "oracle_fails",
@@ -1482,6 +1500,18 @@ def test_post_deploy_oracle_verdicts_integrated_into_final_verdict() -> None:
         assert frag in source, (
             f"Oracle verdict integration missing fragment: {frag}. "
             "Oracle FAIL must escalate final verdict to FAIL."
+        )
+    required_gate_fragments = [
+        "ORACLE_REQUIRED_FILES",
+        "oracle_evidence",
+        "oracle_verdict != \"PASS\"",
+        "failed_assertions",
+        "missing artifact hash/size bindings",
+    ]
+    for frag in required_gate_fragments:
+        assert frag in gate_source, (
+            f"Anti-forgery gate missing oracle validation fragment: {frag}. "
+            "The final live gate must validate oracle JSON content, not just file presence."
         )
 
 

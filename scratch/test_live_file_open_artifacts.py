@@ -62,9 +62,10 @@ from tests.helpers.document_semantic_expectations import (  # noqa: E402
 )
 
 # ── Post-deploy domain/cross-document oracles ──────────────────────
-_ORACLES_DIR = os.path.join(os.path.dirname(__file__), "post_test_oracles")
-if _ORACLES_DIR not in sys.path:
-    sys.path.insert(0, _ORACLES_DIR)
+_SCRATCH_DIR = os.path.dirname(__file__)
+_ORACLES_DIR = os.path.join(_SCRATCH_DIR, "post_test_oracles")
+if _SCRATCH_DIR not in sys.path:
+    sys.path.insert(0, _SCRATCH_DIR)
 
 from post_test_oracles import (  # noqa: E402
     run_sld_topology_oracle,
@@ -450,6 +451,22 @@ def _save_evidence_json(test_name: str, evidence: dict) -> None:
     path = os.path.join(EVIDENCE_DIR, f"{test_name}_{ts}.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(evidence, fh, indent=2, ensure_ascii=False)
+
+
+def _save_canonical_evidence_json(filename: str, evidence: dict) -> None:
+    """Write a required evidence file using the exact anti-forgery filename."""
+    assert filename.endswith(".json"), f"Canonical evidence filename must be JSON: {filename}"
+    assert os.path.basename(filename) == filename, f"Nested evidence paths are not allowed: {filename}"
+    _ensure_dirs()
+    path = os.path.join(EVIDENCE_DIR, filename)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(evidence, fh, indent=2, ensure_ascii=False)
+
+
+def _save_oracle_evidence(filename: str, test_name: str, evidence: dict) -> None:
+    """Save both the stable gate artifact and a timestamped debug copy."""
+    _save_canonical_evidence_json(filename, evidence)
+    _save_evidence_json(test_name, evidence)
 
 
 def _sha256(data: bytes) -> str:
@@ -3210,7 +3227,11 @@ class TestDomainCrossDocOracles:
             load_sha=load_sha,
         )
 
-        _save_evidence_json("PT-DOMAIN-001_sld_topology_oracle", evidence)
+        _save_oracle_evidence(
+            "sld-topology-oracle.json",
+            "PT-DOMAIN-001_sld_topology_oracle",
+            evidence,
+        )
         _oracle_verdicts["SLD-TOPOLOGY-ORACLE"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":
@@ -3259,7 +3280,11 @@ class TestDomainCrossDocOracles:
             pump_sha=pump_sha,
         )
 
-        _save_evidence_json("PT-DOMAIN-002_pipe_route_oracle", evidence)
+        _save_oracle_evidence(
+            "pipe-route-oracle.json",
+            "PT-DOMAIN-002_pipe_route_oracle",
+            evidence,
+        )
         _oracle_verdicts["PIPE-ROUTE-ORACLE"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":
@@ -3329,7 +3354,11 @@ class TestDomainCrossDocOracles:
             artifacts=artifacts,
         )
 
-        _save_evidence_json("PT-DOMAIN-003_structural_cross_doc_oracle", evidence)
+        _save_oracle_evidence(
+            "structural-cross-doc-oracle.json",
+            "PT-DOMAIN-003_structural_cross_doc_oracle",
+            evidence,
+        )
         _oracle_verdicts["STRUCTURAL-CROSS-DOC-ORACLE"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":
@@ -3366,6 +3395,8 @@ class TestDomainCrossDocOracles:
 
         all_failures: list[str] = []
         per_doc_results: dict[str, str] = {}
+        export_ids: dict[str, str] = {}
+        artifacts: dict[str, dict] = {}
 
         for doc_code in drawing_doc_codes:
             try:
@@ -3374,6 +3405,8 @@ class TestDomainCrossDocOracles:
                 per_doc_results[doc_code] = "DOWNLOAD_FAILED"
                 all_failures.append(f"{doc_code}: download failed (404 or error)")
                 continue
+            export_ids[doc_code] = export_id
+            artifacts[doc_code] = {"sha256": pdf_sha, "byte_size": len(pdf_body)}
 
             evidence = run_pdf_sheet_contract_oracle(
                 doc_code=doc_code,
@@ -3393,12 +3426,35 @@ class TestDomainCrossDocOracles:
         overall = "PASS" if not all_failures else "FAIL"
         _oracle_verdicts["PDF-SHEET-CONTRACT-ORACLE"] = overall
 
-        _save_evidence_json("PT-DOMAIN-004_pdf_sheet_contract_oracle_summary", {
+        summary_assertions = [
+            {
+                "name": f"{doc_code}_sheet_contract",
+                "passed": verdict == "PASS",
+                "message": f"{doc_code} sheet contract verdict: {verdict}",
+            }
+            for doc_code, verdict in per_doc_results.items()
+        ]
+        summary_evidence = {
+            "schema": "post-test-oracle.v1",
             "oracle": "pdf-sheet-contract-oracle",
+            "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+            "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+            "project_id": pid,
+            "spec_id": spec_id,
+            "design_run_id": dr_id,
+            "export_ids": export_ids,
+            "artifacts": artifacts,
             "verdict": overall,
+            "assertions": summary_assertions,
             "per_doc_results": per_doc_results,
             "failure_reasons": all_failures[:10],
-        })
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        _save_oracle_evidence(
+            "pdf-sheet-contract-oracle.json",
+            "PT-DOMAIN-004_pdf_sheet_contract_oracle_summary",
+            summary_evidence,
+        )
 
         if overall == "PASS":
             _record_coverage("PDF-SHEET-CONTRACT-ORACLE", "PASS", f"All {len(drawing_doc_codes)} drawing PDFs passed sheet contract")
@@ -3411,11 +3467,12 @@ class TestDomainCrossDocOracles:
 
     # ── Oracle 5: Thai render proof ───────────────────────────────
     def test_thai_render_proof(self, shared_pipeline: dict) -> None:
-        """PT-DOMAIN-005: Thai render proof — Sarabun + no Helvetica + no mojibake.
+        """PT-DOMAIN-005: Thai font/text proof — Sarabun + extractable text + no mojibake.
 
-        Checks key documents have Sarabun font embedded, no Helvetica fallback,
-        extractable text, and no mojibake. Full render-to-PNG + tofu detection
-        is marked as explicit TODO until pdf2image/poppler is in CI.
+        Checks key documents have Sarabun font embedded, extractable text, and
+        no mojibake. Helvetica resources are recorded as audit data because a
+        PDF can retain base font resources even when visible Thai text uses
+        embedded Sarabun.
         """
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage("THAI-RENDER-PROOF", "FAIL", "AI quota exceeded")
@@ -3433,14 +3490,48 @@ class TestDomainCrossDocOracles:
         export_ids: dict[str, str] = {}
         artifacts: dict[str, dict] = {}
 
+        missing_doc_codes: list[str] = []
+        missing_reasons: list[str] = []
         for doc_code in thai_doc_codes:
             try:
                 body, eid, sha = self._download_artifact(headers, dr_id, doc_code)
                 doc_bodies[doc_code] = body
                 export_ids[doc_code] = eid
                 artifacts[doc_code] = {"sha256": sha, "byte_size": len(body)}
-            except AssertionError:
-                pass  # skip docs that fail to download
+            except AssertionError as exc:
+                missing_doc_codes.append(doc_code)
+                missing_reasons.append(f"{doc_code}: {exc}")
+
+        if missing_doc_codes:
+            evidence = {
+                "schema": "post-test-oracle.v1",
+                "oracle": "thai-render-proof",
+                "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+                "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+                "project_id": pid,
+                "spec_id": spec_id,
+                "design_run_id": dr_id,
+                "export_ids": export_ids,
+                "artifacts": artifacts,
+                "verdict": "FAIL",
+                "assertions": [
+                    {
+                        "name": "required_thai_docs_downloadable",
+                        "passed": False,
+                        "message": "Missing required docs: " + ", ".join(missing_doc_codes),
+                    }
+                ],
+                "failure_reasons": missing_reasons,
+                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            }
+            _save_oracle_evidence(
+                "thai-render-proof.json",
+                "PT-DOMAIN-005_thai_render_proof",
+                evidence,
+            )
+            _oracle_verdicts["THAI-RENDER-PROOF"] = "FAIL"
+            _record_coverage("THAI-RENDER-PROOF", "FAIL", "; ".join(missing_reasons[:5]))
+            pytest.fail(f"Thai render proof missing required docs: {', '.join(missing_doc_codes)}")
 
         assert doc_bodies, "No Thai render docs could be downloaded"
 
@@ -3453,11 +3544,15 @@ class TestDomainCrossDocOracles:
             artifacts=artifacts,
         )
 
-        _save_evidence_json("PT-DOMAIN-005_thai_render_proof", evidence)
+        _save_oracle_evidence(
+            "thai-render-proof.json",
+            "PT-DOMAIN-005_thai_render_proof",
+            evidence,
+        )
         _oracle_verdicts["THAI-RENDER-PROOF"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":
-            _record_coverage("THAI-RENDER-PROOF", "PASS", "Thai render proof passed (Sarabun, no mojibake, no Helvetica fallback)")
+            _record_coverage("THAI-RENDER-PROOF", "PASS", "Thai font/text proof passed (Sarabun, extractable text, no mojibake)")
         else:
             _record_coverage("THAI-RENDER-PROOF", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
 
@@ -3497,7 +3592,11 @@ class TestDomainCrossDocOracles:
             x2_sha=x2_sha,
         )
 
-        _save_evidence_json("PT-DOMAIN-006_x2_full_consistency_oracle", evidence)
+        _save_oracle_evidence(
+            "x2-full-consistency-oracle.json",
+            "PT-DOMAIN-006_x2_full_consistency_oracle",
+            evidence,
+        )
         _oracle_verdicts["X2-FULL-CONSISTENCY-ORACLE"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":

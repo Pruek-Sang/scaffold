@@ -29,6 +29,15 @@ from pathlib import Path
 # These mirror the post-test evidence emitted by _write_evidence_summary().
 # The external Level B proof lives in live-e2e-evidence artifact and is not
 # expected here, so it is excluded from REQUIRED_FILES.
+ORACLE_REQUIRED_FILES: list[str] = [
+    "sld-topology-oracle.json",
+    "pipe-route-oracle.json",
+    "structural-cross-doc-oracle.json",
+    "pdf-sheet-contract-oracle.json",
+    "thai-render-proof.json",
+    "x2-full-consistency-oracle.json",
+]
+
 REQUIRED_FILES: list[str] = [
     "verdict.json",
     "run-context.json",
@@ -44,12 +53,7 @@ REQUIRED_FILES: list[str] = [
     "data-pollution-level-a-proof.json",
     "data-pollution-level-c-proof.json",
     # Domain/cross-document oracle evidence files
-    "sld-topology-oracle.json",
-    "pipe-route-oracle.json",
-    "structural-cross-doc-oracle.json",
-    "pdf-sheet-contract-oracle.json",
-    "thai-render-proof.json",
-    "x2-full-consistency-oracle.json",
+    *ORACLE_REQUIRED_FILES,
 ]
 
 # Maximum age for proof timestamps (6 hours)
@@ -84,7 +88,7 @@ def read_json(path: Path) -> dict:
     if not path.exists():
         fail(f"Required file missing: {path}")
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8-sig") as f:
             data = json.load(f)
     except json.JSONDecodeError as e:
         fail(f"Failed to parse JSON in {path}: {e}")
@@ -132,7 +136,7 @@ def main() -> None:
         filepath = evidence_dir / filename
         if not filepath.exists():
             fail(f"Required file missing: {filename}")
-        print(f"  ✅ {filename}")
+        print(f"  [OK] {filename}")
     print("  All required files present.")
 
     # 2. commit_sha and github_run_id match env — validate ALL bindings
@@ -141,6 +145,10 @@ def main() -> None:
     run_ctx = read_json(evidence_dir / "run-context.json")
     perf = read_json(evidence_dir / "pipeline-performance-proof.json")
     pi = read_json(evidence_dir / "live-acceptance-proof-index.json")
+    oracle_evidence = {
+        filename: read_json(evidence_dir / filename)
+        for filename in ORACLE_REQUIRED_FILES
+    }
 
     # Validate binding on all files that carry commit/run/gateway fields
     binding_sources: list[tuple[str, dict]] = [
@@ -149,6 +157,7 @@ def main() -> None:
         ("pipeline-performance-proof.json", perf),
         ("live-acceptance-proof-index.json", pi),
     ]
+    binding_sources.extend(oracle_evidence.items())
 
     for source_name, source_dict in binding_sources:
         for field_key, env_value, field_label in [
@@ -185,12 +194,17 @@ def main() -> None:
     # 3. Proof timestamps are parseable and not older than MAX_PROOF_AGE_SECONDS
     print(f"\n[3] Checking proof timestamps (max age: {MAX_PROOF_AGE_SECONDS}s)...")
     now_utc = datetime.now(timezone.utc)
-    for source_name, source_dict, ts_key in [
+    timestamp_sources: list[tuple[str, dict, str]] = [
         ("verdict.json", verdict, "timestamp_utc"),
         ("run-context.json", run_ctx, "timestamp_utc"),
         ("pipeline-performance-proof.json", perf, "proof_generated_at"),
         ("live-acceptance-proof-index.json", pi, "generated_at"),
-    ]:
+    ]
+    timestamp_sources.extend(
+        (filename, data, "timestamp_utc")
+        for filename, data in oracle_evidence.items()
+    )
+    for source_name, source_dict, ts_key in timestamp_sources:
         ts_str = source_dict.get(ts_key, "")
         if not ts_str:
             fail(f"{source_name}: missing timestamp key '{ts_key}'")
@@ -204,7 +218,7 @@ def main() -> None:
             fail(
                 f"{source_name}: timestamp is too old: {age:.0f}s > {MAX_PROOF_AGE_SECONDS}s"
             )
-        print(f"  ✅ {source_name}: {ts_str} (age={age:.0f}s)")
+        print(f"  [OK] {source_name}: {ts_str} (age={age:.0f}s)")
     print("  All timestamps valid.")
 
     # 4. Pipeline performance proof is PASS, missing_document_codes empty, elapsed_ms <= limit_ms
@@ -220,13 +234,13 @@ def main() -> None:
         fail(f"Pipeline performance has missing document codes: {missing_codes}")
     if elapsed_ms > limit_ms:
         fail(f"Pipeline performance elapsed {elapsed_ms}ms exceeds limit {limit_ms}ms")
-    print(f"  ✅ Verdict: {perf_verdict}, elapsed: {elapsed_ms}ms <= {limit_ms}ms")
+    print(f"  [OK] Verdict: {perf_verdict}, elapsed: {elapsed_ms}ms <= {limit_ms}ms")
     print("  Pipeline performance proof OK.")
 
     # 5. Summary verdict matches verdict.json verdict
     print("\n[5] Checking LIVE_ACCEPTANCE_SUMMARY.md matches verdict.json...")
     summary_path = evidence_dir / "LIVE_ACCEPTANCE_SUMMARY.md"
-    summary_text = summary_path.read_text(encoding="utf-8")
+    summary_text = summary_path.read_text(encoding="utf-8-sig")
     summary_verdict_line = [l for l in summary_text.splitlines() if l.startswith("**Verdict:**")]
     if not summary_verdict_line:
         fail("LIVE_ACCEPTANCE_SUMMARY.md missing **Verdict:** line")
@@ -237,7 +251,7 @@ def main() -> None:
             f"Summary verdict '{summary_verdict}' does not match "
             f"verdict.json verdict '{verdict_verdict}'"
         )
-    print(f"  ✅ Summary verdict: {summary_verdict} matches verdict.json: {verdict_verdict}")
+    print(f"  [OK] Summary verdict: {summary_verdict} matches verdict.json: {verdict_verdict}")
 
     # 6. If verdict.json has needs_evidence_count > 0, verdict must be NEEDS_EVIDENCE (not PASS)
     print("\n[6] Checking needs_evidence_count honesty...")
@@ -248,7 +262,7 @@ def main() -> None:
             f"verdict.json has needs_evidence_count={needs_count} but verdict='PASS'. "
             "When needs_evidence_count > 0, verdict must be NEEDS_EVIDENCE (not PASS)."
         )
-    print(f"  ✅ needs_evidence_count={needs_count}, verdict={verdict_value} (consistent)")
+    print(f"  [OK] needs_evidence_count={needs_count}, verdict={verdict_value} (consistent)")
 
     # Blocking post-deploy acceptance requires a clean PASS. Honest
     # NEEDS_EVIDENCE can be preserved in verdict.json/summary, but it must not
@@ -260,10 +274,42 @@ def main() -> None:
             f"needs_evidence_count=0. Got verdict={verdict_value}, "
             f"fail_count={fail_count}, needs_evidence_count={needs_count}."
         )
-    print("  ✅ Blocking acceptance verdict is clean PASS.")
+    print("  [OK] Blocking acceptance verdict is clean PASS.")
 
-    # 7. Validate live-acceptance-proof-index.json file list against disk
-    print("\n[7] Checking proof index file references exist on disk...")
+    # 7. Oracle files must be independently PASS, not just present.
+    print("\n[7] Checking domain/cross-document oracle evidence verdicts...")
+    for filename, data in oracle_evidence.items():
+        expected_oracle_name = filename.removesuffix(".json")
+        oracle_name = data.get("oracle", "")
+        if oracle_name != expected_oracle_name:
+            fail(
+                f"{filename}: oracle name mismatch: "
+                f"proof='{oracle_name}' expected='{expected_oracle_name}'"
+            )
+        oracle_verdict = data.get("verdict", "UNKNOWN")
+        if oracle_verdict != "PASS":
+            fail(f"{filename}: oracle verdict is {oracle_verdict}, expected PASS")
+        assertions = data.get("assertions", [])
+        if not isinstance(assertions, list) or not assertions:
+            fail(f"{filename}: missing non-empty assertions list")
+        failed_assertions = [
+            item.get("name", "<unnamed>")
+            for item in assertions
+            if item.get("passed") is not True
+        ]
+        if failed_assertions:
+            fail(f"{filename}: failed oracle assertions: {failed_assertions}")
+        failure_reasons = data.get("failure_reasons", [])
+        if failure_reasons:
+            fail(f"{filename}: PASS oracle still carries failure_reasons={failure_reasons}")
+        artifacts = data.get("artifacts", {})
+        if not isinstance(artifacts, dict) or not artifacts:
+            fail(f"{filename}: missing artifact hash/size bindings")
+        print(f"  [OK] {filename}: PASS with {len(assertions)} assertion(s)")
+    print("  All oracle evidence files are PASS and bound to artifacts.")
+
+    # 8. Validate live-acceptance-proof-index.json file list against disk
+    print("\n[8] Checking proof index file references exist on disk...")
     pi_files = pi.get("files", [])
     if not pi_files:
         fail("live-acceptance-proof-index.json has empty or missing 'files' entry")
@@ -279,10 +325,10 @@ def main() -> None:
         fail(
             f"Proof index references files that do not exist on disk: {missing_refs}"
         )
-    print(f"  ✅ All {len(pi_files)} proof index file references exist on disk "
+    print(f"  [OK] All {len(pi_files)} proof index file references exist on disk "
           f"({len(missing_refs)} missing)")
 
-    print("\n✅ All anti-forgery checks passed.")
+    print("\n[OK] All anti-forgery checks passed.")
 
 
 if __name__ == "__main__":
