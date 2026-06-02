@@ -1583,9 +1583,30 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: src/frontend/package-lock.json
 
       - name: Install frontend dependencies
-        run: cd src/frontend && npm ci
+        working-directory: src/frontend
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "npm ci attempt ${attempt}/3"
+            if npm ci \
+              --prefer-offline \
+              --no-audit \
+              --fetch-retries=5 \
+              --fetch-retry-factor=2 \
+              --fetch-retry-mintimeout=10000 \
+              --fetch-retry-maxtimeout=60000; then
+              exit 0
+            fi
+            if [ "$attempt" = "3" ]; then
+              echo "::error::npm ci failed after 3 attempts"
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
 
       - name: Install Playwright browsers
         run: cd src/frontend && npx playwright install chromium
