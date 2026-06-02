@@ -1794,7 +1794,7 @@ jobs:
           set -euo pipefail
 
           echo "Dispatching Live Smoke Fast after successful post-deploy-live-gate..."
-          gh workflow run live-smoke-fast.yml --ref main \
+          gh workflow run live-smoke-fast.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f api_url="$API_URL" \
             -f frontend_url="$FRONTEND_URL" \
             -f rag_url="$RAG_URL"
