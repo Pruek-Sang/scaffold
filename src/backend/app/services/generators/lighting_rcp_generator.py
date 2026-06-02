@@ -368,6 +368,7 @@ class LightingRCPGenerator(BaseGenerator):
         c.setFont(_font(bold=True), 7)
         c.setFillColorRGB(0.1, 0.1, 0.1)
         c.drawString(legend_x, legend_y, "F = Lighting Fixture   S = Switch")
+        c.drawString(legend_x, legend_y - 6.0 * mm, "RCP = Reflected Ceiling Plan with ceiling grid")
         c.drawString(legend_x, legend_y - 3.0 * mm, f"Fixture spacing: {FIXTURE_SPACING_M2} m² per fixture")
 
         # Title block

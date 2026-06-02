@@ -119,7 +119,9 @@ class PipeLayoutGenerator(BaseGenerator):
         c.drawString(30, y_pos - 84, "Vent Pipe: DN50 (2\")")
         c.drawString(30, y_pos - 98, "Drain Pipe (Storm): DN150 (6\")")
         c.drawString(30, y_pos - 112, "Fixture Supply: 1/2\" (DN15)")
-        y_pos -= 124
+        c.drawString(30, y_pos - 126, "Riser: DN100 soil/waste riser + DN50 vent riser")
+        c.drawString(30, y_pos - 140, "Slope: drainage 1:100 minimum toward septic tank")
+        y_pos -= 152
 
         # ── Simplified Layout Diagram ──────────────────────────────────
         c.setFillColorRGB(0.85, 0.63, 0.23)
@@ -172,6 +174,7 @@ class PipeLayoutGenerator(BaseGenerator):
         c.line(30, 45, 80, 45)
         c.setFillColorRGB(0.55, 0.58, 0.64)
         c.drawString(90, 42, "Soil Pipe / Waste / Vent")
+        c.drawString(90, 30, "Riser + slope annotations shown in pipe sizing table")
 
         # PRELIMINARY watermark when LOD < 300
         if is_prelim:

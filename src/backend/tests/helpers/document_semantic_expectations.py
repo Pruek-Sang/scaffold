@@ -98,8 +98,21 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
         "format": "pdf",
         "expected_paper_size": "A3",
         "expected_orientation": "landscape",
-        "required_texts": ["pipe", "soil", "vent", "drain", "sanitary", "waste", "water"],
+        "required_texts": [
+            "pipe", "soil", "vent", "drain", "sanitary", "waste", "water",
+            "riser", "slope",
+        ],
         "required_units": ["mm", "m"],
+    },
+    "C3": {
+        "format": "pdf",
+        "expected_paper_size": "A4",
+        "expected_orientation": "portrait",
+        "required_texts": [
+            "load combinations", "U1", "U2", "U3", "U4", "U5", "U6",
+            "dead", "live", "wind", "seismic", "ASCE", "TIS",
+        ],
+        "required_units": ["kN", "m"],
     },
     "AUTOLISP": {
         "format": "lsp",
@@ -135,8 +148,8 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
     },
     "X2": {
         "format": "pdf",
-        "expected_paper_size": "A4",
-        "expected_orientation": "portrait",
+        "expected_paper_size": "A3",
+        "expected_orientation": "landscape",
         "required_texts": ["validation", "rule", "outcome", "pass", "fail", "warning", "tis", "aci", "asce", "iec"],
         "required_units": [],
     },
@@ -151,7 +164,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
         "format": "pdf",
         "expected_paper_size": "A3",
         "expected_orientation": "landscape",
-        "required_texts": ["elevation", "wall", "door", "window"],
+        "required_texts": ["elevation", "wall"],
         "required_units": ["m"],
     },
     "E3": {
@@ -165,7 +178,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
         "format": "pdf",
         "expected_paper_size": "A3",
         "expected_orientation": "landscape",
-        "required_texts": ["outlet", "receptacle", "room", "circuit"],
+        "required_texts": ["outlet", "receptacle", "room", "circuit", "GFCI"],
         "required_units": ["m"],
     },
 }

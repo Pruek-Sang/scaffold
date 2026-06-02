@@ -1642,12 +1642,11 @@ class TestPDFExport:
             err_msg = str(exc)
             if "404" in err_msg:
                 _record_coverage(
-                    doc_code, "NEEDS_EVIDENCE",
+                    doc_code, "FAIL",
                     f"Export endpoint returned 404 for {doc_code}. "
-                    f"Product does not support this document type yet. "
-                    f"Owner: backend-team. Unblock: implement {doc_code} generator.",
+                    "Required current post-deploy documents must not pass on 404.",
                 )
-                return
+                pytest.fail(f"{doc_code} required post-deploy export returned 404")
             raise
 
         export_id = gen.get("id", "")
@@ -1687,6 +1686,14 @@ class TestPDFExport:
             expected_units = ["m", "1:"]
         elif doc_code == "PIPE-LAYOUT":
             expected_units = ["mm", "m"]
+        elif doc_code == "A2":
+            expected_units = ["m", "mm"]
+        elif doc_code == "E3":
+            expected_units = ["m", "mm"]
+        elif doc_code == "E4":
+            expected_units = ["m", "mm"]
+        elif doc_code == "C3":
+            expected_units = ["kN", "m"]
 
         if expected_units:
             assert_required_unit_labels(full_text, expected_units, label=f"{doc_code} PDF")
@@ -1725,6 +1732,21 @@ class TestPDFExport:
     def test_pipe_layout_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
         self._validate_pdf_export(shared_pipeline, "PIPE-LAYOUT", "A3", "landscape")
 
+    def test_a2_elevations_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+        self._validate_pdf_export(shared_pipeline, "A2", "A3", "landscape")
+
+    def test_e3_lighting_rcp_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+        self._validate_pdf_export(shared_pipeline, "E3", "A3", "landscape")
+
+    def test_e4_receptacle_plan_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+        self._validate_pdf_export(shared_pipeline, "E4", "A3", "landscape")
+
+    def test_c3_load_combinations_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+        self._validate_pdf_export(shared_pipeline, "C3", "A4", "portrait")
+
+    def test_x2_validation_report_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+        self._validate_pdf_export(shared_pipeline, "X2", "A3", "landscape")
+
 
 # ══════════════════════════════════════════════════════════════════
 # PT-DOC-002: XLSX file-open proof (BOQ-ARCH, BOQ-ELEC, BOQ-SAN, etc.)
@@ -1759,12 +1781,11 @@ class TestXLSXExport:
             err_msg = str(exc)
             if "404" in err_msg:
                 _record_coverage(
-                    doc_code, "NEEDS_EVIDENCE",
+                    doc_code, "FAIL",
                     f"Export endpoint returned 404 for {doc_code}. "
-                    f"Product does not support this document type yet. "
-                    f"Owner: backend-team. Unblock: implement {doc_code} generator.",
+                    "Required current post-deploy XLSX documents must not pass on 404.",
                 )
-                return
+                pytest.fail(f"{doc_code} required post-deploy export returned 404")
             raise
 
         export_id = gen.get("id", "")

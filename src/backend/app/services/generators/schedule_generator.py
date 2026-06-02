@@ -332,10 +332,15 @@ class ScheduleGenerator(BaseGenerator):
         if isinstance(sanitary_data, dict):
             wsfu_val = sanitary_data.get("wsfu", {})
             if isinstance(wsfu_val, dict):
+                metric_keys = {
+                    "total_wsfu", "fixture_count", "peak_flow_lpm",
+                    "dfu_total", "daily_demand_l",
+                }
                 for fixture, qty in wsfu_val.items():
-                    if fixture != "total_wsfu":
+                    fixture_key = str(fixture).lower()
+                    if fixture_key not in metric_keys:
                         fixture_list.append({
-                            "fixture": fixture,
+                            "fixture": fixture_key,
                             "quantity": qty if isinstance(qty, (int, float)) else 1,
                             "wsfu": 1.0,
                             "dfu": 1.0,
@@ -396,14 +401,14 @@ class ScheduleGenerator(BaseGenerator):
         footing_count = max(1, int(footing_area / 1.5)) if footing_area > 0 else 4
 
         rebar_items: list[tuple[int, str, int, float, int, float, str, str]] = [
-            (1, "Footing Main (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "bottom"),
-            (2, "Footing Distribution (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "top"),
-            (3, "Column Main (DB12)", 12, 3.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "vertical"),
-            (4, "Column Tie (RB9)", 9, 1.0, footing_count * 12, footing_count * 12 * 0.5, "SD40", "stirrup"),
-            (5, "Beam Main (DB12)", 12, 4.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "longitudinal"),
-            (6, "Beam Stirrup (RB9)", 9, 1.5, footing_count * 15, footing_count * 15 * 0.5, "SD40", "stirrup"),
-            (7, "Slab Main (RB9)", 9, 6.0, int(footing_area * 3), int(footing_area * 3 * 0.5), "SD40", "bottom"),
-            (8, "Slab Distribution (RB6)", 6, 6.0, int(footing_area * 2), int(footing_area * 2 * 0.222), "SD40", "top"),
+            (1, "F1 Footing Main (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "bottom"),
+            (2, "F2 Footing Distribution (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "top"),
+            (3, "C1 Column Main (DB12)", 12, 3.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "vertical"),
+            (4, "C2 Column Tie (RB9)", 9, 1.0, footing_count * 12, footing_count * 12 * 0.5, "SD40", "stirrup"),
+            (5, "B1 Beam Main (DB12)", 12, 4.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "longitudinal"),
+            (6, "B2 Beam Stirrup (RB9)", 9, 1.5, footing_count * 15, footing_count * 15 * 0.5, "SD40", "stirrup"),
+            (7, "S1 Slab Main (RB9)", 9, 6.0, int(footing_area * 3), int(footing_area * 3 * 0.5), "SD40", "bottom"),
+            (8, "S2 Slab Distribution (RB6)", 6, 6.0, int(footing_area * 2), int(footing_area * 2 * 0.222), "SD40", "top"),
         ]
 
         for (

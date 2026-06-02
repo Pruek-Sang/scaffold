@@ -131,6 +131,10 @@ class TestA3DoorSchedule:
         door_tag_pattern = re.compile(r'D\d+')
         matches = door_tag_pattern.findall(all_text)
         unique_tags = set(matches)
+        assert len(unique_tags) >= 3, (
+            f"BOQ-DW must contain >= 3 unique door tags for A3. "
+            f"Found {len(unique_tags)}: {sorted(unique_tags)}; text:\n{all_text[:1000]}"
+        )
 
         if len(unique_tags) >= 3:
             # At least 3 unique door tags found — pass
@@ -146,7 +150,7 @@ class TestA3DoorSchedule:
         data_rows = list(ws.iter_rows(min_row=2, values_only=True))
         non_empty = [r for r in data_rows if any(c is not None for c in r)]
         if len(non_empty) == 0:
-            pytest.skip(
+            pytest.fail(
                 f"BOQ-DW has no data rows — door schedule not generated "
                 f"for this test brief. Found {len(unique_tags)} door tags: {unique_tags}"
             )
@@ -172,6 +176,12 @@ class TestA3DoorSchedule:
         # Dimension pattern: 3-4 digits, separator (x or ×), 3-4 digits
         dim_pattern = re.compile(r'\b\d{3,4}\s*[x×]\s*\d{3,4}\b')
         matches = dim_pattern.findall(all_text)
+        if not matches:
+            matches = re.compile(r'\b\d{3,4}\s*X\s*\d{3,4}\b').findall(all_text)
+        assert matches, (
+            f"BOQ-DW must contain door/window dimension patterns like 800x2000. "
+            f"Text:\n{all_text[:1000]}"
+        )
 
         if matches:
             return  # Found at least one dimension pattern
@@ -182,7 +192,7 @@ class TestA3DoorSchedule:
         data_rows = list(ws.iter_rows(min_row=2, values_only=True))
         non_empty = [r for r in data_rows if any(c is not None for c in r)]
         if len(non_empty) == 0:
-            pytest.skip(
+            pytest.fail(
                 "BOQ-DW has no data rows — door dimensions not generated "
                 "for this test brief."
             )
@@ -200,7 +210,7 @@ class TestA4WindowSchedule:
     ) -> dict[str, str]:
         return await _auth_headers(test_engine, test_user)
 
-    async def test_a4_window_tags_if_present(
+    async def test_a4_window_schedule_has_required_tags(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -222,6 +232,10 @@ class TestA4WindowSchedule:
         window_tag_pattern = re.compile(r'W\d+')
         matches = window_tag_pattern.findall(all_text)
         unique_tags = set(matches)
+        assert len(unique_tags) >= 3, (
+            f"BOQ-DW must contain >= 3 unique window tags for A4. "
+            f"Found {len(unique_tags)}: {sorted(unique_tags)}; text:\n{all_text[:1000]}"
+        )
 
         if len(unique_tags) >= 3:
             return  # At least 3 unique window tags found
@@ -232,7 +246,7 @@ class TestA4WindowSchedule:
         data_rows = list(ws.iter_rows(min_row=2, values_only=True))
         non_empty = [r for r in data_rows if any(c is not None for c in r)]
         if len(non_empty) == 0:
-            pytest.skip(
+            pytest.fail(
                 f"BOQ-DW has no data rows — window schedule not generated "
                 f"for this test brief. Found {len(unique_tags)} window tags: {unique_tags}"
             )
@@ -250,7 +264,7 @@ class TestS2FixtureSchedule:
     ) -> dict[str, str]:
         return await _auth_headers(test_engine, test_user)
 
-    async def test_s2_fixture_list_if_present(
+    async def test_s2_fixture_schedule_has_required_fixture_rows(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -268,8 +282,14 @@ class TestS2FixtureSchedule:
         wb = _load_xlsx(content)
         all_text = _collect_all_text(wb)
 
-        fixture_keywords = ["TOILET", "WC", "LAVATORY", "SINK", "SHOWER", "BASIN"]
+        fixture_keywords = [
+            "TOILET", "WC", "WATER_CLOSET", "LAVATORY", "SINK", "SHOWER", "BASIN"
+        ]
         found = [kw for kw in fixture_keywords if kw in all_text]
+        assert len(found) >= 2, (
+            f"FIXTURE-SCHEDULE must contain >= 2 fixture types. "
+            f"Found {found}; text:\n{all_text[:1000]}"
+        )
 
         if len(found) >= 2:
             return  # At least 2 fixture types found
@@ -280,12 +300,12 @@ class TestS2FixtureSchedule:
         data_rows = list(ws.iter_rows(min_row=2, values_only=True))
         non_empty = [r for r in data_rows if any(c is not None for c in r)]
         if len(non_empty) == 0:
-            pytest.skip(
+            pytest.fail(
                 f"FIXTURE-SCHEDULE has no data rows — fixtures not generated "
                 f"for this test brief. Found fixtures: {found}"
             )
 
-    async def test_s2_wsfu_dfu_if_present(
+    async def test_s2_fixture_schedule_has_wsfu_and_dfu_units(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -305,6 +325,10 @@ class TestS2FixtureSchedule:
 
         has_wsfu = "WSFU" in all_text
         has_fixture_unit = "FIXTURE UNIT" in all_text or "DFU" in all_text
+        assert has_wsfu and has_fixture_unit, (
+            f"FIXTURE-SCHEDULE must contain both WSFU and DFU/FIXTURE UNIT evidence. "
+            f"Text:\n{all_text[:1000]}"
+        )
 
         if has_wsfu or has_fixture_unit:
             return  # Found WSFU/DFU reference
@@ -315,7 +339,7 @@ class TestS2FixtureSchedule:
         data_rows = list(ws.iter_rows(min_row=2, values_only=True))
         non_empty = [r for r in data_rows if any(c is not None for c in r)]
         if len(non_empty) == 0:
-            pytest.skip(
+            pytest.fail(
                 "FIXTURE-SCHEDULE has no data rows — WSFU/DFU not applicable."
             )
 
@@ -332,7 +356,7 @@ class TestC2RebarSchedule:
     ) -> dict[str, str]:
         return await _auth_headers(test_engine, test_user)
 
-    async def test_c2_member_tags_if_present(
+    async def test_c2_rebar_schedule_has_required_member_tags(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -354,6 +378,10 @@ class TestC2RebarSchedule:
         member_pattern = re.compile(r'\b[BFC]\d+\b')
         matches = member_pattern.findall(all_text)
         unique_members = set(matches)
+        assert len(unique_members) >= 3, (
+            f"REBAR-SCHEDULE must contain >= 3 member tags. "
+            f"Found {sorted(unique_members)}; text:\n{all_text[:1000]}"
+        )
 
         if len(unique_members) >= 3:
             return  # At least 3 unique member tags found
@@ -364,12 +392,12 @@ class TestC2RebarSchedule:
         data_rows = list(ws.iter_rows(min_row=2, values_only=True))
         non_empty = [r for r in data_rows if any(c is not None for c in r)]
         if len(non_empty) == 0:
-            pytest.skip(
+            pytest.fail(
                 f"REBAR-SCHEDULE has no data rows — member tags not generated "
                 f"for this test brief. Found members: {unique_members}"
             )
 
-    async def test_c2_rebar_sizes_if_present(
+    async def test_c2_rebar_schedule_has_required_bar_sizes(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -389,8 +417,12 @@ class TestC2RebarSchedule:
         all_text = _collect_all_text(wb)
 
         # Common rebar designations: DB (deformed bar), RB (round bar)
-        rebar_pattern = re.compile(r'\b(DB|RB)\d+\b')
+        rebar_pattern = re.compile(r'\b(?:DB|RB)\d+\b')
         matches = rebar_pattern.findall(all_text)
+        assert len(matches) >= 2, (
+            f"REBAR-SCHEDULE must contain >= 2 DB/RB rebar size references. "
+            f"Found {matches}; text:\n{all_text[:1000]}"
+        )
 
         if len(matches) >= 2:
             return  # At least 2 rebar size references found
@@ -401,7 +433,7 @@ class TestC2RebarSchedule:
         data_rows = list(ws.iter_rows(min_row=2, values_only=True))
         non_empty = [r for r in data_rows if any(c is not None for c in r)]
         if len(non_empty) == 0:
-            pytest.skip(
+            pytest.fail(
                 f"REBAR-SCHEDULE has no data rows — rebar sizes not applicable "
                 f"for this test brief. Found rebar matches: {matches}"
             )

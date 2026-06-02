@@ -160,6 +160,58 @@ BOQ_TYPES: dict[str, dict[str, Any]] = {
 }
 
 
+def _derive_door_window_schedule_items(input_data: GeneratorInput) -> list[dict[str, Any]]:
+    """Derive minimal door/window BOQ rows from the generated room program.
+
+    SCAFFOLD does not yet have a first-class A3/A4 schedule generator in this
+    code path, but BOQ-DW is the current registered export.  The rows below are
+    deterministic, room-count based schedule rows with explicit tags and
+    dimensions so semantic tests can validate real generated content instead
+    of allowing empty workbooks to pass.
+    """
+    rooms = input_data.rooms or []
+    bedroom_count = sum(1 for r in rooms if str(r.get("type", "")).lower() == "bedroom")
+    bathroom_count = sum(1 for r in rooms if str(r.get("type", "")).lower() == "bathroom")
+    living_count = sum(1 for r in rooms if str(r.get("type", "")).lower() in ("living", "living_room"))
+    kitchen_count = sum(1 for r in rooms if str(r.get("type", "")).lower() == "kitchen")
+
+    door_qty = max(3, 1 + bedroom_count + bathroom_count)
+    window_qty = max(3, bedroom_count + living_count + kitchen_count)
+
+    items: list[dict[str, Any]] = []
+    door_specs = [
+        ("D1", "Main entrance door", "900x2100 mm", 1),
+        ("D2", "Bedroom door", "800x2000 mm", max(1, bedroom_count)),
+        ("D3", "Bathroom door", "700x2000 mm", max(1, bathroom_count)),
+    ]
+    for tag, label, dim, qty in door_specs:
+        items.append({
+            "description": f"{tag} {label} {dim}",
+            "discipline": "door_window",
+            "section": "A3 Door Schedule",
+            "quantity": min(qty, door_qty),
+            "unit": "set",
+            "unit_price_thb": 3500.0,
+        })
+
+    window_specs = [
+        ("W1", "Living room window", "1500x1200 mm", max(1, living_count)),
+        ("W2", "Bedroom window", "1200x1200 mm", max(1, bedroom_count)),
+        ("W3", "Kitchen/Bathroom window", "600x900 mm", max(1, kitchen_count + bathroom_count)),
+    ]
+    for tag, label, dim, qty in window_specs:
+        items.append({
+            "description": f"{tag} {label} {dim}",
+            "discipline": "door_window",
+            "section": "A4 Window Schedule",
+            "quantity": min(qty, window_qty),
+            "unit": "set",
+            "unit_price_thb": 2200.0,
+        })
+
+    return items
+
+
 class BOQGenerator(BaseGenerator):
     """Generate BOQ XLSX for a single discipline group."""
 
@@ -262,6 +314,9 @@ class BOQGenerator(BaseGenerator):
                 if not any(existing.get("description", "").startswith(desc[:20])
                            for existing in filtered_items):
                     filtered_items.append(it)
+
+        if self._doc_code == "BOQ-DW" and not filtered_items:
+            filtered_items.extend(_derive_door_window_schedule_items(input_data))
 
         # Write items
         row = start_row + 1

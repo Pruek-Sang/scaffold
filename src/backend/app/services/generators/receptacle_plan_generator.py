@@ -302,9 +302,10 @@ class ReceptaclePlanGenerator(BaseGenerator):
 
         # Process each room
         for rm in input_data.rooms:
-            room_type = rm.get("type", rm.get("room_type", "living"))
+            room_type = str(rm.get("type", rm.get("room_type", "living"))).lower()
             room_name = rm.get("name", "Room")
             room_area = safe_float(rm.get("area_m2", 24.0), 24.0)
+            is_wet_room = room_type in ("bathroom", "toilet", "restroom", "kitchen")
 
             # Find walls that belong to this room (approximate: walls near room center)
             # Use wall segments that have matching room_id
@@ -337,6 +338,9 @@ class ReceptaclePlanGenerator(BaseGenerator):
                         c.setFont(_font(), 5)
                         c.setFillColorRGB(0.1, 0.1, 0.1)
                         c.drawCentredString(opx, opy - 1.5 * mm, f"R{outlet_counter}")
+                        if is_wet_room:
+                            c.setFont(_font(bold=True), 4)
+                            c.drawCentredString(opx, opy - 4.5 * mm, "GFCI")
 
                         # Draw homerun line from outlet to panel
                         c.setStrokeColorRGB(0.6, 0.3, 0.1)
@@ -363,6 +367,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
         c.setFillColorRGB(0.1, 0.1, 0.1)
         c.drawString(legend_x, legend_y, "R = Receptacle (Outlet)   --- = Circuit Homerun")
         c.drawString(legend_x, legend_y - 3.0 * mm, "Panel = Electrical Distribution Panel")
+        c.drawString(legend_x, legend_y - 6.0 * mm, "GFCI = Wet-area protected receptacle")
 
         # Title block
         self._draw_title_block(

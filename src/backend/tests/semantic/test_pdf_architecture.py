@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.helpers.lineage import AUDIT_TAG_SEARCH_PATTERN
 from tests.helpers.format_validators import validate_pdf_format
+from tests.helpers.document_semantic_expectations import validate_document_semantics
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.current]
 
@@ -212,7 +213,7 @@ class TestA1FloorPlansPDF:
 
 
 class TestA2ElevationsPDF:
-    """Validate A2 Elevations PDF if generator exists."""
+    """Validate A2 Elevations PDF as a required current document."""
 
     @pytest_asyncio.fixture
     async def auth_headers(
@@ -226,7 +227,7 @@ class TestA2ElevationsPDF:
         )
         return {"Authorization": f"Bearer {token}"}
 
-    async def test_a2_parses_if_present(
+    async def test_a2_elevation_pdf_has_source_backed_content(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -234,14 +235,14 @@ class TestA2ElevationsPDF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """A2 Elevations PDF must parse if generator is registered."""
+        """A2 must contain elevation views, levels, openings, units, and audit metadata."""
         resp = await async_client.post(
             f"/api/v1/design-runs/{design_run['design_run_id']}/exports/A2",
             headers=auth_headers,
         )
 
         if resp.status_code == 400:
-            pytest.skip(
+            pytest.fail(
                 "A2 Elevations generator not yet implemented "
                 "(justified gap — milestone M3, target 2026-09-15)"
             )
@@ -265,8 +266,32 @@ class TestA2ElevationsPDF:
         assert content[:5] == b"%PDF-", (
             f"A2 PDF does not start with PDF header: {content[:20]!r}"
         )
+        validate_pdf_format(content, expected_paper_size="A3")
+        validate_document_semantics(content, "A2")
 
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, (
             f"Expected >= 1 page in A2 PDF, got {len(reader.pages)}"
+        )
+        text = _extract_pdf_text(content)
+        text_upper = text.upper()
+        assert "NO ELEVATION DATA AVAILABLE" not in text_upper, (
+            f"A2 generated a no-data sheet instead of elevation proof:\n{text[:1000]}"
+        )
+        found_directions = [
+            term for term in ["NORTH", "SOUTH", "EAST", "WEST", "ELEVATION"]
+            if term in text_upper
+        ]
+        assert len(found_directions) >= 2, (
+            "A2 must identify elevation directions/views. "
+            f"Found {found_directions}; text:\n{text[:1200]}"
+        )
+        assert "FFL" in text_upper or "LEVEL" in text_upper, (
+            f"A2 must include FFL/level markers. Text:\n{text[:1200]}"
+        )
+        assert any(term in text_upper for term in ["DOOR", "WINDOW", "OPENING", " D", " W"]), (
+            f"A2 must show door/window/opening evidence. Text:\n{text[:1200]}"
+        )
+        assert "MM" in text_upper or " M" in text_upper or "SCALE" in text_upper, (
+            f"A2 must include units or scale annotation. Text:\n{text[:1200]}"
         )

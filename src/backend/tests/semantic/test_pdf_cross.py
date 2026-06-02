@@ -26,6 +26,9 @@ from httpx import AsyncClient
 from pypdf import PdfReader
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.helpers.format_validators import validate_pdf_format
+from tests.helpers.document_semantic_expectations import validate_document_semantics
+
 pytestmark = [pytest.mark.asyncio, pytest.mark.current]
 
 # Review status keywords (expect >= 1)
@@ -193,7 +196,7 @@ class TestX1ProjectSummaryPDF:
 
 
 class TestX2ValidationReportPDF:
-    """Validate X2 Validation Report PDF if generator exists."""
+    """Validate X2 Validation Report PDF as a required current document."""
 
     @pytest_asyncio.fixture
     async def auth_headers(
@@ -207,7 +210,7 @@ class TestX2ValidationReportPDF:
         )
         return {"Authorization": f"Bearer {token}"}
 
-    async def test_x2_parses_if_present(
+    async def test_x2_validation_report_parses_with_semantic_contract(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -215,14 +218,14 @@ class TestX2ValidationReportPDF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """X2 Validation Report PDF must parse if generator is registered."""
+        """X2 must parse and satisfy validation-report semantic expectations."""
         resp = await async_client.post(
             f"/api/v1/design-runs/{design_run['design_run_id']}/exports/X2",
             headers=auth_headers,
         )
 
         if resp.status_code == 400:
-            pytest.skip(
+            pytest.fail(
                 "X2 Validation Report generator not yet implemented "
                 "(justified gap — milestone M5, target 2026-11-01)"
             )
@@ -245,6 +248,12 @@ class TestX2ValidationReportPDF:
         content = download_resp.content
         assert content[:5] == b"%PDF-", (
             f"X2 PDF does not start with PDF header: {content[:20]!r}"
+        )
+        validate_pdf_format(content, expected_paper_size="A3")
+        validate_document_semantics(content, "X2")
+        reader = PdfReader(BytesIO(content))
+        assert len(reader.pages) >= 1, (
+            f"Expected >= 1 page in X2 PDF, got {len(reader.pages)}"
         )
 
     async def test_x2_rule_outcomes(
@@ -269,11 +278,15 @@ class TestX2ValidationReportPDF:
         found_outcomes = [
             kw for kw in RULE_OUTCOME_KEYWORDS if kw in text_upper
         ]
-        assert len(found_outcomes) >= 2, (
-            f"Expected >= 2 of rule outcome keywords "
+        assert len(found_outcomes) >= 3, (
+            f"Expected >= 3 of rule outcome keywords "
             f"{RULE_OUTCOME_KEYWORDS} in X2 PDF, "
             f"found only {found_outcomes} in:\n{text[:1000]}"
         )
+        for term in ["VALIDATION", "RULE", "SUMMARY", "DISCIPLINE"]:
+            assert term in text_upper, (
+                f"X2 missing validation report term {term!r}:\n{text[:1200]}"
+            )
 
     async def test_x2_standards_cited(
         self,
@@ -297,8 +310,8 @@ class TestX2ValidationReportPDF:
         found_standards = [
             kw for kw in STANDARDS_KEYWORDS if kw in text_upper
         ]
-        assert len(found_standards) >= 1, (
-            f"Expected >= 1 of standards keywords "
+        assert len(found_standards) >= 2, (
+            f"Expected >= 2 of standards keywords "
             f"{STANDARDS_KEYWORDS} in X2 PDF, "
-            f"found none in:\n{text[:1000]}"
+            f"found {found_standards} in:\n{text[:1000]}"
         )
