@@ -1389,7 +1389,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install deps (httpx + file parsers)
-        run: pip install httpx pytest pytest-asyncio openpyxl ezdxf pypdf redis
+        run: pip install httpx requests pytest pytest-asyncio openpyxl ezdxf pypdf redis
       - name: Reset rate limit via Redis (test acceleration)
         run: |
           echo "Resetting rate limit buckets via Redis for test acceleration..."
