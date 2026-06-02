@@ -60,6 +60,12 @@ class PipeLayoutGenerator(BaseGenerator):
         c.setFont(get_pdf_font_name(), 10)
         c.drawCentredString(w / 2, h - 45,
                             f"Project: {input_data.project_name}")
+        c.setFont(get_pdf_font_name(), 8)
+        c.drawCentredString(
+            w / 2,
+            h - 58,
+            f"Document Code: {self.document_code()} | Sheet: S-01 | Scale: 1:100",
+        )
 
         # ── North Arrow (LOD 300 universal requirement) ──────────────────
         self._draw_north_arrow(c, w - 50, h - 70, 20)

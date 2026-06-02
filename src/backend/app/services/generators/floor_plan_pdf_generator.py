@@ -380,7 +380,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
             (TITLE_BLOCK_TITLE, _pdf_font_name(bold=True), 11),
             (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _pdf_font_name(), 8),
             (floor_name, _pdf_font_name(), 7),
-            (f"SHEET {TITLE_BLOCK_SHEET_NO} ({sheet_index}/{sheet_count})", _pdf_font_name(), 7),
+            (
+                f"SHEET {TITLE_BLOCK_SHEET_NO} ({sheet_index}/{sheet_count}) / DOC {self.document_code()}",
+                _pdf_font_name(),
+                7,
+            ),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _pdf_font_name(), 7),
             (audit_tag, _pdf_font_name(), 5),
         ]

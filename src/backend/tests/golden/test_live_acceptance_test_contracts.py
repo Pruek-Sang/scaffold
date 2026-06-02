@@ -1395,7 +1395,7 @@ def test_post_deploy_has_pdf_sheet_contract_oracle() -> None:
 
 
 def test_post_deploy_has_thai_render_proof() -> None:
-    """test_live_file_open_artifacts.py must contain Thai render proof (Sarabun + no Helvetica)."""
+    """test_live_file_open_artifacts.py must contain Thai font/text proof."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
     test_file_fragments = [
@@ -1408,19 +1408,19 @@ def test_post_deploy_has_thai_render_proof() -> None:
             f"Thai render proof missing test-file fragment: {frag}."
         )
     oracle_fragments = [
-        "sarabun_no_helvetica_fallback",
+        "sarabun_embedded",
         "no_mojibake",
         "has_extractable_text",
+        "helvetica_fonts_seen",
     ]
     for frag in oracle_fragments:
         assert frag in oracle_source, (
             f"Thai render proof oracle module missing assertion: {frag}. "
-            "Must check Sarabun embedded, no Helvetica fallback, no mojibake."
+            "Must check Sarabun embedded, Helvetica audit data, no mojibake."
         )
-    # Must NOT overclaim full Thai render proof
-    assert "tofu_detection_status" in oracle_source, (
-        "Thai render proof must include honest tofu detection status marker. "
-        "Do not overclaim full render proof until pdf2image/poppler is available."
+    assert "font_gate_scope" in oracle_source, (
+        "Thai proof must state the deterministic gate scope. "
+        "Do not overclaim raster tofu detection from font-resource checks."
     )
 
 

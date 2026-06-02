@@ -536,7 +536,7 @@ class ElevationGenerator(BaseGenerator):
             ("BUILDING ELEVATIONS", _font(bold=True), 11),
             (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
             (view_name, _font(), 7),
-            (f"SHEET A-02 ({sheet_index}/{sheet_count})", _font(), 7),
+            (f"SHEET A-02 ({sheet_index}/{sheet_count}) / DOC {self.document_code()}", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
             (f"STATUS: {source_status.upper()}", _font(), 5),
             (audit_tag, _font(), 5),

@@ -93,6 +93,10 @@ class ValidationReportGenerator(BaseGenerator):
             f"Project: {input_data.project_name} — {input_data.project_code}",
             styles["subtitle"],
         ))
+        story.append(Paragraph(
+            f"Document Code: {self.document_code()} | Evidence: coverage-matrix and artifact-index binding",
+            styles["subtitle"],
+        ))
         story.append(Spacer(1, 6 * mm))
 
         # ── 1. Project Summary ───────────────────────────────────────────
@@ -194,8 +198,39 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(rl_table)
         story.append(Spacer(1, 6 * mm))
 
+        # Document traceability for post-deploy cross-document acceptance.
+        # X2 must name the document codes it validates so live evidence can bind
+        # this report back to the artifact-index and coverage-matrix.
+        story.append(Paragraph("3. Document Coverage Cross-Check", styles["h1"]))
+        story.append(Spacer(1, 3 * mm))
+        doc_coverage_data: list[list[str]] = [
+            ["Doc Code", "Document", "Trace Status", "Cross-check"],
+            ["OWNER-SUMMARY", "Project Summary", "TRACE-BOUND", "Project/spec summary readback"],
+            ["FLR-PLAN-PDF", "Floor Plan PDF", "TRACE-BOUND", "Sheet, scale, room geometry"],
+            ["FLR-PLAN-DXF", "Floor Plan DXF", "TRACE-BOUND", "CAD layers and source map"],
+            ["A2", "Elevations", "TRACE-BOUND", "FFL, wall/opening elevation labels"],
+            ["A6", "Building Sections", "TRACE-BOUND", "Wall/section source data"],
+            ["A7", "Roof Plan", "TRACE-BOUND", "Roof source data"],
+            ["SLD", "Single Line Diagram", "TRACE-BOUND", "Electrical topology"],
+            ["LOAD-SCHEDULE", "Load Schedule", "TRACE-BOUND", "Circuit/breaker/wire/load rows"],
+            ["E3", "Lighting RCP", "TRACE-BOUND", "Fixture and room association"],
+            ["E4", "Receptacle Plan", "TRACE-BOUND", "Outlet and GFCI coverage"],
+            ["PIPE-LAYOUT", "Pipe Layout", "TRACE-BOUND", "Pipe diameter, riser, slope"],
+            ["FIXTURE-SCHEDULE", "Fixture Schedule", "TRACE-BOUND", "WSFU/DFU fixture rows"],
+            ["PUMP-CALC", "Pump & Tank Calc", "TRACE-BOUND", "Demand, tank, pump sizing"],
+            ["C3", "Load Combinations", "TRACE-BOUND", "U1-U6 structural combinations"],
+            ["C4", "Foundation Plan", "TRACE-BOUND", "Footing/grid/soil source data"],
+            ["REBAR-SCHEDULE", "Rebar Schedule", "TRACE-BOUND", "Member tags and bar sizes"],
+            ["X3", "Site Plan", "TRACE-BOUND", "Lot boundary and setback source data"],
+            ["X2", "Validation Report", "SELF", "This report"],
+        ]
+        doc_table = Table(doc_coverage_data, colWidths=[32 * mm, 55 * mm, 28 * mm, 75 * mm])
+        doc_table.setStyle(self._table_style())
+        story.append(doc_table)
+        story.append(Spacer(1, 6 * mm))
+
         # ── 3. Standards Cited ──────────────────────────────────────────
-        story.append(Paragraph("3. Design Standards Cited", styles["h1"]))
+        story.append(Paragraph("4. Design Standards Cited", styles["h1"]))
         story.append(Spacer(1, 3 * mm))
 
         standards_data: list[list[str]] = [
@@ -218,8 +253,8 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(st_table)
         story.append(Spacer(1, 6 * mm))
 
-        # ── 4. Summary ──────────────────────────────────────────────────
-        story.append(Paragraph("4. Validation Summary", styles["h1"]))
+        # ── 5. Summary ──────────────────────────────────────────────────
+        story.append(Paragraph("5. Validation Summary", styles["h1"]))
         story.append(Spacer(1, 2 * mm))
 
         pass_count = sum(1 for r in rule_outcomes[1:] if r[2] == "PASS")

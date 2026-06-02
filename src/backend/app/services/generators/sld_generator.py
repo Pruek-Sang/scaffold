@@ -90,6 +90,10 @@ class SLDGenerator(BaseGenerator):
             f"Project: {input_data.project_name} — {input_data.project_code}",
             styles["subtitle"],
         ))
+        story.append(Paragraph(
+            f"Document Code: {self.document_code()} | Sheet: E-SLD | Scale: schematic",
+            styles["subtitle"],
+        ))
         story.append(Spacer(1, 6 * mm))
 
         elec_data = input_data.calc_results.get("electrical", {})
