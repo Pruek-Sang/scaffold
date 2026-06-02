@@ -40,6 +40,7 @@ from app.services.generators.validation_report_generator import ValidationReport
 from app.services.generators.elevation_generator import ElevationGenerator
 from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
 from app.services.generators.receptacle_plan_generator import ReceptaclePlanGenerator
+from app.services.generators.load_combination_generator import LoadCombinationGenerator
 
 __all__ = [
     "BaseGenerator",
@@ -74,4 +75,5 @@ __all__ = [
     "ElevationGenerator",
     "LightingRCPGenerator",
     "ReceptaclePlanGenerator",
+    "LoadCombinationGenerator",
 ]

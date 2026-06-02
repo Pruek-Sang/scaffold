@@ -62,6 +62,15 @@ BRIEF_CHAT_TEST_FILE: Path = (
     / "BriefChat.test.tsx"
 )
 
+CURRENT_DOCUMENT_SEMANTIC_FILES: list[Path] = [
+    REPO_ROOT / "src" / "backend" / "tests" / "semantic" / "test_pdf_architecture.py",
+    REPO_ROOT / "src" / "backend" / "tests" / "semantic" / "test_pdf_electrical.py",
+    REPO_ROOT / "src" / "backend" / "tests" / "semantic" / "test_pdf_sanitary.py",
+    REPO_ROOT / "src" / "backend" / "tests" / "semantic" / "test_pdf_civil.py",
+    REPO_ROOT / "src" / "backend" / "tests" / "semantic" / "test_pdf_cross.py",
+    REPO_ROOT / "src" / "backend" / "tests" / "semantic" / "test_xlsx_schedules.py",
+]
+
 # ---------------------------------------------------------------------------
 # Forbidden patterns — exact matching, must be absent from live tests
 # ---------------------------------------------------------------------------
@@ -218,6 +227,73 @@ def test_live_pytest_files_have_no_broad_skips() -> None:
                     f"{skip_reason!r}. Add milestone reference (e.g., 'M3 (2026-09-15)') "
                     "or environment gate reason."
                 )
+
+
+def test_current_document_semantic_tests_have_no_if_present_or_skip() -> None:
+    """Current document semantic tests must fail closed, not pass via if-present/skip."""
+    for filepath in CURRENT_DOCUMENT_SEMANTIC_FILES:
+        source = _read_file(filepath)
+        forbidden_fragments = [
+            "_if_present",
+            "if_present",
+            "pytest.skip(",
+        ]
+        for fragment in forbidden_fragments:
+            assert fragment not in source, (
+                f"{filepath.name} still contains {fragment!r}. Current document "
+                "semantic tests must be required PASS/FAIL or explicitly moved "
+                "out of current gate as @future."
+            )
+
+
+def test_current_document_semantic_oracles_cover_track_b_docs() -> None:
+    """Track B current docs need domain oracles, not open-file-only tests."""
+    source = _read_file(
+        REPO_ROOT / "src" / "backend" / "tests" / "helpers" / "document_semantic_expectations.py"
+    )
+    required_fragments = [
+        '"A2"',
+        '"E3"',
+        '"E4"',
+        '"C3"',
+        '"X2"',
+        '"PIPE-LAYOUT"',
+        '"FIXTURE-SCHEDULE"',
+        '"REBAR-SCHEDULE"',
+        '"GFCI"',
+        '"riser"',
+        '"slope"',
+        '"U1"',
+        '"U6"',
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            f"document_semantic_expectations.py missing Track B oracle fragment {fragment}"
+        )
+
+
+def test_post_deploy_file_open_requires_current_document_exports() -> None:
+    """Live file-open proof must include required current docs and fail on 404."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    required_tests = [
+        "test_a2_elevations_pdf_opens_and_has_content",
+        "test_e3_lighting_rcp_pdf_opens_and_has_content",
+        "test_e4_receptacle_plan_pdf_opens_and_has_content",
+        "test_c3_load_combinations_pdf_opens_and_has_content",
+        "test_x2_validation_report_pdf_opens_and_has_content",
+        "test_boq_dw_xlsx_opens_and_has_content",
+        "test_fixture_schedule_xlsx_opens_and_has_content",
+        "test_rebar_schedule_xlsx_opens_and_has_content",
+    ]
+    for test_name in required_tests:
+        assert test_name in source, f"post-deploy file-open proof missing {test_name}"
+
+    assert "required post-deploy export returned 404" in source, (
+        "PDF post-deploy required exports must fail on 404, not record NEEDS_EVIDENCE"
+    )
+    assert "Required current post-deploy XLSX documents must not pass on 404" in source, (
+        "XLSX post-deploy required exports must fail on 404, not record NEEDS_EVIDENCE"
+    )
 
 
 # ---------------------------------------------------------------------------

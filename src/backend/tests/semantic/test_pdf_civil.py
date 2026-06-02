@@ -25,6 +25,9 @@ from httpx import AsyncClient
 from pypdf import PdfReader
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.helpers.format_validators import validate_pdf_format
+from tests.helpers.document_semantic_expectations import validate_document_semantics
+
 pytestmark = [pytest.mark.asyncio, pytest.mark.current]
 
 # Load type keywords (expect >= 3)
@@ -210,7 +213,7 @@ class TestC1StructuralCalcPDF:
 
 
 class TestC3LoadCombinationsPDF:
-    """Validate C3 Load Combinations PDF if generator exists."""
+    """Validate C3 Load Combinations PDF as a required current document."""
 
     @pytest_asyncio.fixture
     async def auth_headers(
@@ -224,7 +227,7 @@ class TestC3LoadCombinationsPDF:
         )
         return {"Authorization": f"Bearer {token}"}
 
-    async def test_c3_load_combos_if_present(
+    async def test_c3_load_combinations_pdf_has_u1_to_u6(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -232,14 +235,14 @@ class TestC3LoadCombinationsPDF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """C3 PDF must contain >= 3 load combination formulas if registered."""
+        """C3 PDF must contain all required U1-U6 load combinations."""
         resp = await async_client.post(
             f"/api/v1/design-runs/{design_run['design_run_id']}/exports/C3",
             headers=auth_headers,
         )
 
         if resp.status_code == 400:
-            pytest.skip(
+            pytest.fail(
                 "C3 Load Combinations generator not yet implemented "
                 "(justified gap — milestone M3.5, target 2026-09-30)"
             )
@@ -263,11 +266,20 @@ class TestC3LoadCombinationsPDF:
         assert content[:5] == b"%PDF-", (
             f"C3 PDF does not start with PDF header: {content[:20]!r}"
         )
+        validate_pdf_format(content, expected_paper_size="A4")
+        validate_document_semantics(content, "C3")
 
         text = _extract_pdf_text(content)
+        text_upper = text.upper()
         matches = LOAD_COMBO_PATTERN.findall(text)
 
-        assert len(matches) >= 3, (
-            f"Expected >= 3 load combination formulas in C3 PDF, "
+        assert len(matches) >= 6, (
+            f"Expected >= 6 load combination formulas in C3 PDF, "
             f"found {len(matches)}. Text:\n{text[:1000]}"
         )
+        for combo_id in ["U1", "U2", "U3", "U4", "U5", "U6"]:
+            assert combo_id in text_upper, (
+                f"C3 missing required load combination {combo_id}. Text:\n{text[:1200]}"
+            )
+        for term in ["DEAD", "LIVE", "WIND", "SEISMIC", "ASCE", "TIS"]:
+            assert term in text_upper, f"C3 missing required term {term!r}:\n{text[:1200]}"

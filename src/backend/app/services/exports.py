@@ -58,6 +58,7 @@ from app.services.generators import (
     ElevationGenerator,
     LightingRCPGenerator,
     ReceptaclePlanGenerator,
+    LoadCombinationGenerator,
 )
 from app.services.design_runs import get_calc_results_for_run
 
@@ -122,6 +123,7 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "C4": lambda: FoundationPlanGenerator(),
     "X3": lambda: SitePlanGenerator(),
     "A2": lambda: ElevationGenerator(),
+    "C3": lambda: LoadCombinationGenerator(),
     # Electrical document generators (Phase 23.6)
     "E3": lambda: LightingRCPGenerator(),
     "E4": lambda: ReceptaclePlanGenerator(),

@@ -26,6 +26,9 @@ from httpx import AsyncClient
 from pypdf import PdfReader
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.helpers.format_validators import validate_pdf_format
+from tests.helpers.document_semantic_expectations import validate_document_semantics
+
 pytestmark = [pytest.mark.asyncio, pytest.mark.current]
 
 # Panel schedule column keywords (at least 2 of 3 must appear)
@@ -207,7 +210,7 @@ class TestE1SLDPDF:
 
 
 class TestE3LightingPDF:
-    """Validate E3 Lighting RCP PDF if generator exists."""
+    """Validate E3 Lighting RCP PDF as a required current document."""
 
     @pytest_asyncio.fixture
     async def auth_headers(
@@ -221,7 +224,7 @@ class TestE3LightingPDF:
         )
         return {"Authorization": f"Bearer {token}"}
 
-    async def test_e3_parses_if_present(
+    async def test_e3_lighting_rcp_has_fixture_and_room_content(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -229,14 +232,14 @@ class TestE3LightingPDF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """E3 Lighting RCP PDF must parse if generator is registered."""
+        """E3 must contain real lighting RCP content, not just an openable PDF."""
         resp = await async_client.post(
             f"/api/v1/design-runs/{design_run['design_run_id']}/exports/E3",
             headers=auth_headers,
         )
 
         if resp.status_code == 400:
-            pytest.skip(
+            pytest.fail(
                 "E3 Lighting RCP generator not yet implemented "
                 "(justified gap — milestone M3.5, target 2026-09-30)"
             )
@@ -260,14 +263,29 @@ class TestE3LightingPDF:
         assert content[:5] == b"%PDF-", (
             f"E3 PDF does not start with PDF header: {content[:20]!r}"
         )
+        validate_pdf_format(content, expected_paper_size="A3")
+        validate_document_semantics(content, "E3")
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, (
             f"Expected >= 1 page in E3 PDF, got {len(reader.pages)}"
         )
+        text = _extract_pdf_text(content)
+        text_upper = text.upper()
+        assert "NO RCP DATA AVAILABLE" not in text_upper, (
+            f"E3 generated a no-data sheet instead of lighting proof:\n{text[:1000]}"
+        )
+        for term in ["LIGHTING", "FIXTURE", "ROOM"]:
+            assert term in text_upper, f"E3 missing required term {term!r}:\n{text[:1200]}"
+        assert "SWITCH" in text_upper or " S " in text_upper, (
+            f"E3 must include switch evidence. Text:\n{text[:1200]}"
+        )
+        assert "CEILING" in text_upper or "RCP" in text_upper, (
+            f"E3 must identify reflected ceiling plan context. Text:\n{text[:1200]}"
+        )
 
 
 class TestE4ReceptaclePDF:
-    """Validate E4 Receptacle Plan PDF if generator exists."""
+    """Validate E4 Receptacle Plan PDF as a required current document."""
 
     @pytest_asyncio.fixture
     async def auth_headers(
@@ -281,7 +299,7 @@ class TestE4ReceptaclePDF:
         )
         return {"Authorization": f"Bearer {token}"}
 
-    async def test_e4_parses_if_present(
+    async def test_e4_receptacle_plan_has_outlet_circuit_and_gfci_content(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -289,14 +307,14 @@ class TestE4ReceptaclePDF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """E4 Receptacle Plan PDF must parse if generator is registered."""
+        """E4 must contain outlet, circuit, panel, room, and wet-area GFCI evidence."""
         resp = await async_client.post(
             f"/api/v1/design-runs/{design_run['design_run_id']}/exports/E4",
             headers=auth_headers,
         )
 
         if resp.status_code == 400:
-            pytest.skip(
+            pytest.fail(
                 "E4 Receptacle Plan generator not yet implemented "
                 "(justified gap — milestone M3.5, target 2026-09-30)"
             )
@@ -320,7 +338,20 @@ class TestE4ReceptaclePDF:
         assert content[:5] == b"%PDF-", (
             f"E4 PDF does not start with PDF header: {content[:20]!r}"
         )
+        validate_pdf_format(content, expected_paper_size="A3")
+        validate_document_semantics(content, "E4")
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, (
             f"Expected >= 1 page in E4 PDF, got {len(reader.pages)}"
+        )
+        text = _extract_pdf_text(content)
+        text_upper = text.upper()
+        assert "NO RECEPTACLE PLAN DATA AVAILABLE" not in text_upper, (
+            f"E4 generated a no-data sheet instead of receptacle proof:\n{text[:1000]}"
+        )
+        for term in ["RECEPTACLE", "OUTLET", "CIRCUIT", "PANEL", "ROOM"]:
+            assert term in text_upper, f"E4 missing required term {term!r}:\n{text[:1200]}"
+        assert "GFCI" in text_upper, (
+            "E4 wet-area outlet rule requires GFCI evidence. "
+            f"Text:\n{text[:1200]}"
         )

@@ -25,6 +25,9 @@ from httpx import AsyncClient
 from pypdf import PdfReader
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.helpers.format_validators import validate_pdf_format
+from tests.helpers.document_semantic_expectations import validate_document_semantics
+
 pytestmark = [pytest.mark.asyncio, pytest.mark.current]
 
 # Pipe diameter patterns (Thai construction uses imperial pipe sizes)
@@ -98,7 +101,7 @@ class TestS1PipeLayoutPDF:
         )
         return {"Authorization": f"Bearer {token}"}
 
-    async def test_s1_parses_if_present(
+    async def test_s1_pipe_layout_pdf_has_required_systems(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -106,14 +109,14 @@ class TestS1PipeLayoutPDF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """S1 (PIPE-LAYOUT) must parse as a valid PDF if registered."""
+        """S1 must contain supply, drainage, vent, riser, slope, diameter, and units."""
         resp = await async_client.post(
             f"/api/v1/design-runs/{design_run['design_run_id']}/exports/PIPE-LAYOUT",
             headers=auth_headers,
         )
 
         if resp.status_code == 400:
-            pytest.skip(
+            pytest.fail(
                 "S1 Pipe Layout generator not yet implemented "
                 "(justified gap — check DOCUMENT_GENERATORS)"
             )
@@ -137,9 +140,18 @@ class TestS1PipeLayoutPDF:
         assert content[:5] == b"%PDF-", (
             f"S1 PDF does not start with PDF header: {content[:20]!r}"
         )
+        validate_pdf_format(content, expected_paper_size="A3")
+        validate_document_semantics(content, "PIPE-LAYOUT")
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, (
             f"Expected >= 1 page in S1 PDF, got {len(reader.pages)}"
+        )
+        text = _extract_pdf_text(content)
+        text_upper = text.upper()
+        for term in ["SUPPLY", "DRAIN", "VENT", "RISER", "SLOPE"]:
+            assert term in text_upper, f"S1 missing required term {term!r}:\n{text[:1200]}"
+        assert PIPE_DIAMETER_PATTERN.search(text), (
+            f"S1 must include pipe diameter labels. Text:\n{text[:1200]}"
         )
 
     async def test_s1_water_and_drainage(
@@ -219,7 +231,7 @@ class TestS3PumpTankPDF:
         )
         return {"Authorization": f"Bearer {token}"}
 
-    async def test_s3_parses_if_present(
+    async def test_s3_pump_calc_pdf_has_demand_tank_pump_sections(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
@@ -227,14 +239,14 @@ class TestS3PumpTankPDF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """S3 (PUMP-CALC) must parse as a valid PDF if registered."""
+        """S3 must contain water demand, tank sizing, pump head/power, and units."""
         resp = await async_client.post(
             f"/api/v1/design-runs/{design_run['design_run_id']}/exports/PUMP-CALC",
             headers=auth_headers,
         )
 
         if resp.status_code == 400:
-            pytest.skip(
+            pytest.fail(
                 "S3 Pump Calc generator not yet implemented "
                 "(justified gap — check DOCUMENT_GENERATORS)"
             )
@@ -258,10 +270,18 @@ class TestS3PumpTankPDF:
         assert content[:5] == b"%PDF-", (
             f"S3 PDF does not start with PDF header: {content[:20]!r}"
         )
+        validate_pdf_format(content, expected_paper_size="A3")
+        validate_document_semantics(content, "PUMP-CALC")
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, (
             f"Expected >= 1 page in S3 PDF, got {len(reader.pages)}"
         )
+        text = _extract_pdf_text(content)
+        text_upper = text.upper()
+        for term in ["DEMAND", "TANK", "PUMP", "HEAD", "POWER"]:
+            assert term in text_upper, f"S3 missing required term {term!r}:\n{text[:1200]}"
+        for unit in ["L/DAY", "L", "M", "W"]:
+            assert unit in text_upper, f"S3 missing required unit {unit!r}:\n{text[:1200]}"
 
     async def test_s3_calculation_terms(
         self,
