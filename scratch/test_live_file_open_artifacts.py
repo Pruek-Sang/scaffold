@@ -61,6 +61,20 @@ from tests.helpers.document_semantic_expectations import (  # noqa: E402
     validate_document_semantics,
 )
 
+# ── Post-deploy domain/cross-document oracles ──────────────────────
+_ORACLES_DIR = os.path.join(os.path.dirname(__file__), "post_test_oracles")
+if _ORACLES_DIR not in sys.path:
+    sys.path.insert(0, _ORACLES_DIR)
+
+from post_test_oracles import (  # noqa: E402
+    run_sld_topology_oracle,
+    run_pipe_route_oracle,
+    run_structural_cross_doc_oracle,
+    run_pdf_sheet_contract_oracle,
+    run_thai_render_proof,
+    run_x2_consistency_oracle,
+)
+
 
 def _load_cad_quality_oracle():
     """Load the CAD quality oracle without importing generator package side effects."""
@@ -545,7 +559,17 @@ _EVIDENCE_INDEX_ENTRIES: list[str] = [
     "REVIEW_PACKET.md",
     "LIVE_ACCEPTANCE_SUMMARY.md",
     "live-acceptance-proof-index.json",
+    # Domain/cross-document oracle evidence files
+    "sld-topology-oracle.json",
+    "pipe-route-oracle.json",
+    "structural-cross-doc-oracle.json",
+    "pdf-sheet-contract-oracle.json",
+    "thai-render-proof.json",
+    "x2-full-consistency-oracle.json",
 ]
+
+# Oracle verdict accumulator — if any oracle FAILs, final verdict must FAIL
+_oracle_verdicts: dict[str, str] = {}
 
 
 def _resolve_pipeline_setup_ids() -> dict:
@@ -843,7 +867,12 @@ def _write_evidence_summary() -> None:
     # verdict.json (with binding fields — R4)
     fails = [r for r in _coverage_rows if r["status"] == "FAIL"]
     needs = [r for r in _coverage_rows if r["status"] == "NEEDS_EVIDENCE"]
-    if fails:
+
+    # Oracle verdicts: if any oracle is FAIL, escalate final verdict to FAIL
+    oracle_fails = [k for k, v in _oracle_verdicts.items() if v == "FAIL"]
+    if oracle_fails:
+        verdict = "FAIL"
+    elif fails:
         verdict = "FAIL"
     elif needs:
         verdict = "NEEDS_EVIDENCE"
@@ -907,6 +936,8 @@ def _write_evidence_summary() -> None:
         "pipeline_performance_verdict": perf_proof.get("verdict", "UNKNOWN"),
         "pipeline_performance_elapsed_ms": perf_proof.get("elapsed_ms", 0),
         "pipeline_performance_limit_ms": perf_proof.get("limit_ms", PIPELINE_PERFORMANCE_LIMIT_MS),
+        "oracle_verdicts": dict(_oracle_verdicts),
+        "oracle_fail_list": oracle_fails,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
     with open(os.path.join(EVIDENCE_DIR, "verdict.json"), "w", encoding="utf-8") as f:
@@ -3098,3 +3129,385 @@ class TestCADQualityLive:
             f"{len(report['errors'])} error(s): "
             + "; ".join(report["errors"][:10])
         )
+
+
+# ══════════════════════════════════════════════════════════════════
+# PT-DOMAIN-001~006: Post-deploy domain/cross-document oracle proofs
+# ══════════════════════════════════════════════════════════════════
+
+class TestDomainCrossDocOracles:
+    """Post-deploy domain/cross-document oracle proofs.
+
+    These oracles go beyond format/semantic term checks. They extract real
+    engineering data from deployed artifacts and perform structured cross-document
+    comparisons to prove the product generates internally consistent, spec-compliant
+    engineering documents.
+
+    References:
+      - SCAFFOLD_BIM_CONVENTION_ADDENDUM_v1.1 §14.10 Cross-Document Consistency
+      - SCAFFOLD_DOCUMENT_LAYOUT_SPECIFICATION §7 drawing contracts
+      - SCAFFOLD_DEFINITION_OF_DONE_v1.1 §4 document acceptance
+
+    Oracle layers (per owner directive):
+      Format proof   — parser opens file, page/sheet/layer correct, no mojibake
+      Semantic proof — required terms/units/headers/row counts per spec
+      Domain oracle  — topology/route/formula/logic from engineering rules
+      Cross-doc      — extract values from multiple docs and compare
+      Live proof     — everything above runs against deployed API post-CD
+
+    LLM reviewer may help catch edge cases but MUST NOT be the sole PASS source.
+    """
+
+    pytestmark = _live_skipif()
+
+    # ── Shared oracle download helper ──────────────────────────────
+    def _download_artifact(
+        self, headers: dict, dr_id: str, doc_code: str,
+    ) -> tuple[bytes, str, str]:
+        """Generate + download an export. Returns (body, export_id, sha256).
+
+        FAILs on 404 — current required docs must not pass on missing endpoints.
+        """
+        gen = _generate_export(headers, dr_id, doc_code)
+        export_id = gen.get("id", "")
+        assert export_id, f"Export generation missing 'id' for {doc_code}"
+        dl = _download_export(headers, export_id)
+        assert dl.status_code == 200, f"{doc_code} download: HTTP {dl.status_code}"
+        body = dl.content
+        assert len(body) > 100, f"{doc_code} body too small: {len(body)} bytes"
+        return body, export_id, _sha256(body)
+
+    # ── Oracle 1: SLD topology ────────────────────────────────────
+    def test_sld_topology_oracle(self, shared_pipeline: dict) -> None:
+        """PT-DOMAIN-001: SLD topology cross-checks with LOAD-SCHEDULE.
+
+        Proves the SLD describes a real electrical graph (meter→main→panel→circuits)
+        and that circuit/breaker/load values overlap with LOAD-SCHEDULE.
+        """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("SLD-TOPOLOGY-ORACLE", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["SLD-TOPOLOGY-ORACLE"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+            return
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline.get("spec_id", "")
+
+        sld_body, sld_eid, sld_sha = self._download_artifact(headers, dr_id, "SLD")
+        load_body, load_eid, load_sha = self._download_artifact(headers, dr_id, "LOAD-SCHEDULE")
+
+        evidence = run_sld_topology_oracle(
+            sld_body=sld_body,
+            load_schedule_body=load_body,
+            project_id=pid,
+            spec_id=spec_id,
+            design_run_id=dr_id,
+            sld_export_id=sld_eid,
+            load_export_id=load_eid,
+            sld_sha=sld_sha,
+            load_sha=load_sha,
+        )
+
+        _save_evidence_json("PT-DOMAIN-001_sld_topology_oracle", evidence)
+        _oracle_verdicts["SLD-TOPOLOGY-ORACLE"] = evidence["verdict"]
+
+        if evidence["verdict"] == "PASS":
+            _record_coverage("SLD-TOPOLOGY-ORACLE", "PASS", evidence["failure_reasons"] or "All SLD topology assertions passed")
+        else:
+            _record_coverage("SLD-TOPOLOGY-ORACLE", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+
+        assert evidence["verdict"] == "PASS", (
+            f"SLD topology oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
+        )
+
+    # ── Oracle 2: Pipe route ──────────────────────────────────────
+    def test_pipe_route_oracle(self, shared_pipeline: dict) -> None:
+        """PT-DOMAIN-002: Pipe route cross-checks with FIXTURE-SCHEDULE + PUMP-CALC.
+
+        Proves PIPE-LAYOUT has supply/drain/vent/riser/slope/diameter labels,
+        fixture names overlap, and pipe diameters overlap with PUMP-CALC.
+        """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("PIPE-ROUTE-ORACLE", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["PIPE-ROUTE-ORACLE"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+            return
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline.get("spec_id", "")
+
+        pipe_body, pipe_eid, pipe_sha = self._download_artifact(headers, dr_id, "PIPE-LAYOUT")
+        fixture_body, fixture_eid, fixture_sha = self._download_artifact(headers, dr_id, "FIXTURE-SCHEDULE")
+        pump_body, pump_eid, pump_sha = self._download_artifact(headers, dr_id, "PUMP-CALC")
+
+        evidence = run_pipe_route_oracle(
+            pipe_body=pipe_body,
+            fixture_body=fixture_body,
+            pump_body=pump_body,
+            project_id=pid,
+            spec_id=spec_id,
+            design_run_id=dr_id,
+            pipe_export_id=pipe_eid,
+            fixture_export_id=fixture_eid,
+            pump_export_id=pump_eid,
+            pipe_sha=pipe_sha,
+            fixture_sha=fixture_sha,
+            pump_sha=pump_sha,
+        )
+
+        _save_evidence_json("PT-DOMAIN-002_pipe_route_oracle", evidence)
+        _oracle_verdicts["PIPE-ROUTE-ORACLE"] = evidence["verdict"]
+
+        if evidence["verdict"] == "PASS":
+            _record_coverage("PIPE-ROUTE-ORACLE", "PASS", "All pipe route oracle assertions passed")
+        else:
+            _record_coverage("PIPE-ROUTE-ORACLE", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+
+        assert evidence["verdict"] == "PASS", (
+            f"Pipe route oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
+        )
+
+    # ── Oracle 3: Structural cross-doc ────────────────────────────
+    def test_structural_cross_doc_oracle(self, shared_pipeline: dict) -> None:
+        """PT-DOMAIN-003: Structural cross-doc C3↔STR-CALC↔C4↔REBAR-SCHEDULE.
+
+        Proves load combinations in C3 propagate to STR-CALC, C4 has foundation
+        labels, REBAR-SCHEDULE has member tags and sizes, and tags overlap.
+        """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("STRUCTURAL-CROSS-DOC-ORACLE", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["STRUCTURAL-CROSS-DOC-ORACLE"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+            return
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline.get("spec_id", "")
+
+        c3_body, c3_eid, c3_sha = self._download_artifact(headers, dr_id, "C3")
+        str_body, str_eid, str_sha = self._download_artifact(headers, dr_id, "STR-CALC")
+        rebar_body, rebar_eid, rebar_sha = self._download_artifact(headers, dr_id, "REBAR-SCHEDULE")
+
+        # C4 may not be generated yet — handle gracefully
+        c4_body: bytes | None = None
+        c4_eid = ""
+        c4_sha = ""
+        try:
+            c4_body, c4_eid, c4_sha = self._download_artifact(headers, dr_id, "C4")
+        except AssertionError:
+            pass  # C4 not available — oracle will record FAIL for this
+
+        export_ids = {
+            "C3": c3_eid, "STR-CALC": str_eid,
+            "REBAR-SCHEDULE": rebar_eid,
+        }
+        if c4_eid:
+            export_ids["C4"] = c4_eid
+
+        artifacts = {
+            "C3": {"sha256": c3_sha, "byte_size": len(c3_body)},
+            "STR-CALC": {"sha256": str_sha, "byte_size": len(str_body)},
+            "REBAR-SCHEDULE": {"sha256": rebar_sha, "byte_size": len(rebar_body)},
+        }
+        if c4_body is not None:
+            artifacts["C4"] = {"sha256": c4_sha, "byte_size": len(c4_body)}
+
+        evidence = run_structural_cross_doc_oracle(
+            c3_body=c3_body,
+            str_calc_body=str_body,
+            c4_body=c4_body,
+            rebar_body=rebar_body,
+            project_id=pid,
+            spec_id=spec_id,
+            design_run_id=dr_id,
+            export_ids=export_ids,
+            artifacts=artifacts,
+        )
+
+        _save_evidence_json("PT-DOMAIN-003_structural_cross_doc_oracle", evidence)
+        _oracle_verdicts["STRUCTURAL-CROSS-DOC-ORACLE"] = evidence["verdict"]
+
+        if evidence["verdict"] == "PASS":
+            _record_coverage("STRUCTURAL-CROSS-DOC-ORACLE", "PASS", "All structural cross-doc assertions passed")
+        else:
+            _record_coverage("STRUCTURAL-CROSS-DOC-ORACLE", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+
+        assert evidence["verdict"] == "PASS", (
+            f"Structural cross-doc oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
+        )
+
+    # ── Oracle 4: PDF sheet contract ──────────────────────────────
+    def test_pdf_sheet_contract_oracle(self, shared_pipeline: dict) -> None:
+        """PT-DOMAIN-004: PDF sheet contract oracle for all drawing-type PDFs.
+
+        Proves each drawing PDF has correct page size, doc code, scale label,
+        title block, north arrow (where required), no mojibake, and Sarabun embedded.
+        """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("PDF-SHEET-CONTRACT-ORACLE", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["PDF-SHEET-CONTRACT-ORACLE"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+            return
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline.get("spec_id", "")
+
+        drawing_doc_codes = [
+            "FLR-PLAN-PDF", "A2", "E3", "E4", "C3",
+            "PIPE-LAYOUT", "SLD",
+        ]
+
+        all_failures: list[str] = []
+        per_doc_results: dict[str, str] = {}
+
+        for doc_code in drawing_doc_codes:
+            try:
+                pdf_body, export_id, pdf_sha = self._download_artifact(headers, dr_id, doc_code)
+            except AssertionError:
+                per_doc_results[doc_code] = "DOWNLOAD_FAILED"
+                all_failures.append(f"{doc_code}: download failed (404 or error)")
+                continue
+
+            evidence = run_pdf_sheet_contract_oracle(
+                doc_code=doc_code,
+                pdf_body=pdf_body,
+                project_id=pid,
+                spec_id=spec_id,
+                design_run_id=dr_id,
+                export_id=export_id,
+                pdf_sha=pdf_sha,
+            )
+            _save_evidence_json(f"PT-DOMAIN-004_pdf_sheet_{doc_code.lower().replace('-', '_')}", evidence)
+            per_doc_results[doc_code] = evidence["verdict"]
+            if evidence["verdict"] == "FAIL":
+                all_failures.extend(evidence["failure_reasons"][:3])
+
+        # Combined verdict
+        overall = "PASS" if not all_failures else "FAIL"
+        _oracle_verdicts["PDF-SHEET-CONTRACT-ORACLE"] = overall
+
+        _save_evidence_json("PT-DOMAIN-004_pdf_sheet_contract_oracle_summary", {
+            "oracle": "pdf-sheet-contract-oracle",
+            "verdict": overall,
+            "per_doc_results": per_doc_results,
+            "failure_reasons": all_failures[:10],
+        })
+
+        if overall == "PASS":
+            _record_coverage("PDF-SHEET-CONTRACT-ORACLE", "PASS", f"All {len(drawing_doc_codes)} drawing PDFs passed sheet contract")
+        else:
+            _record_coverage("PDF-SHEET-CONTRACT-ORACLE", "FAIL", "; ".join(all_failures[:5]))
+
+        assert overall == "PASS", (
+            f"PDF sheet contract oracle FAIL: {'; '.join(all_failures[:5])}"
+        )
+
+    # ── Oracle 5: Thai render proof ───────────────────────────────
+    def test_thai_render_proof(self, shared_pipeline: dict) -> None:
+        """PT-DOMAIN-005: Thai render proof — Sarabun + no Helvetica + no mojibake.
+
+        Checks key documents have Sarabun font embedded, no Helvetica fallback,
+        extractable text, and no mojibake. Full render-to-PNG + tofu detection
+        is marked as explicit TODO until pdf2image/poppler is in CI.
+        """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("THAI-RENDER-PROOF", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["THAI-RENDER-PROOF"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+            return
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline.get("spec_id", "")
+
+        thai_doc_codes = ["OWNER-SUMMARY", "FLR-PLAN-PDF", "SLD", "PIPE-LAYOUT", "X2"]
+        doc_bodies: dict[str, bytes] = {}
+        export_ids: dict[str, str] = {}
+        artifacts: dict[str, dict] = {}
+
+        for doc_code in thai_doc_codes:
+            try:
+                body, eid, sha = self._download_artifact(headers, dr_id, doc_code)
+                doc_bodies[doc_code] = body
+                export_ids[doc_code] = eid
+                artifacts[doc_code] = {"sha256": sha, "byte_size": len(body)}
+            except AssertionError:
+                pass  # skip docs that fail to download
+
+        assert doc_bodies, "No Thai render docs could be downloaded"
+
+        evidence = run_thai_render_proof(
+            doc_bodies=doc_bodies,
+            project_id=pid,
+            spec_id=spec_id,
+            design_run_id=dr_id,
+            export_ids=export_ids,
+            artifacts=artifacts,
+        )
+
+        _save_evidence_json("PT-DOMAIN-005_thai_render_proof", evidence)
+        _oracle_verdicts["THAI-RENDER-PROOF"] = evidence["verdict"]
+
+        if evidence["verdict"] == "PASS":
+            _record_coverage("THAI-RENDER-PROOF", "PASS", "Thai render proof passed (Sarabun, no mojibake, no Helvetica fallback)")
+        else:
+            _record_coverage("THAI-RENDER-PROOF", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+
+        assert evidence["verdict"] == "PASS", (
+            f"Thai render proof FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
+        )
+
+    # ── Oracle 6: X2 full consistency ─────────────────────────────
+    def test_x2_full_consistency_oracle(self, shared_pipeline: dict) -> None:
+        """PT-DOMAIN-006: X2 full consistency oracle.
+
+        Proves X2 validation report references actual document codes,
+        has outcome labels, cites standards, and is consistent with live run data.
+        """
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("X2-FULL-CONSISTENCY-ORACLE", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["X2-FULL-CONSISTENCY-ORACLE"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+            return
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline.get("spec_id", "")
+
+        x2_body, x2_eid, x2_sha = self._download_artifact(headers, dr_id, "X2")
+
+        evidence = run_x2_consistency_oracle(
+            x2_body=x2_body,
+            coverage_rows=_coverage_rows,
+            artifact_index=_artifact_index,
+            db_contracts=_db_contracts,
+            project_id=pid,
+            spec_id=spec_id,
+            design_run_id=dr_id,
+            x2_export_id=x2_eid,
+            x2_sha=x2_sha,
+        )
+
+        _save_evidence_json("PT-DOMAIN-006_x2_full_consistency_oracle", evidence)
+        _oracle_verdicts["X2-FULL-CONSISTENCY-ORACLE"] = evidence["verdict"]
+
+        if evidence["verdict"] == "PASS":
+            _record_coverage("X2-FULL-CONSISTENCY-ORACLE", "PASS", "X2 consistency oracle passed")
+        else:
+            _record_coverage("X2-FULL-CONSISTENCY-ORACLE", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+
+        assert evidence["verdict"] == "PASS", (
+            f"X2 consistency oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
+        )
+
+
+# End of file

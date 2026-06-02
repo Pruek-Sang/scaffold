@@ -43,6 +43,13 @@ REQUIRED_FILES: list[str] = [
     "REVIEW_PACKET.md",
     "data-pollution-level-a-proof.json",
     "data-pollution-level-c-proof.json",
+    # Domain/cross-document oracle evidence files
+    "sld-topology-oracle.json",
+    "pipe-route-oracle.json",
+    "structural-cross-doc-oracle.json",
+    "pdf-sheet-contract-oracle.json",
+    "thai-render-proof.json",
+    "x2-full-consistency-oracle.json",
 ]
 
 # Maximum age for proof timestamps (6 hours)

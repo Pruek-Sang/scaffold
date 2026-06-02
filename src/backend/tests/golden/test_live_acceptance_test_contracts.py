@@ -1271,3 +1271,236 @@ def test_live_acceptance_covers_all_new_contracts() -> None:
         assert ref in source, (
             f"Golden test must reference new contract item: {ref}"
         )
+
+
+# ==============================================================================
+# Guard 22: Domain/cross-document oracle presence and depth guards
+# ==============================================================================
+
+
+def test_post_deploy_has_sld_topology_oracle() -> None:
+    """test_live_file_open_artifacts.py must contain SLD topology oracle that cross-checks LOAD-SCHEDULE."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    # Test file must have the test and import
+    test_file_fragments = [
+        "test_sld_topology_oracle",
+        "run_sld_topology_oracle",
+        "LOAD-SCHEDULE",
+        "SLD-TOPOLOGY-ORACLE",
+    ]
+    for frag in test_file_fragments:
+        assert frag in source, (
+            f"SLD topology oracle missing test-file fragment: {frag}. "
+            "SLD oracle must cross-check LOAD-SCHEDULE."
+        )
+    # Oracle module must have deep cross-check assertions
+    oracle_fragments = [
+        "topology_labels",
+        "grounding_exists",
+        "circuit_count_cross_check",
+        "numeric_value_overlap",
+    ]
+    for frag in oracle_fragments:
+        assert frag in oracle_source, (
+            f"SLD topology oracle module missing assertion: {frag}. "
+            "SLD oracle must have deep topology/schedule cross-checks."
+        )
+
+
+def test_post_deploy_has_pipe_route_oracle() -> None:
+    """test_live_file_open_artifacts.py must contain pipe route oracle that cross-checks FIXTURE-SCHEDULE + PUMP-CALC."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    test_file_fragments = [
+        "test_pipe_route_oracle",
+        "run_pipe_route_oracle",
+        "FIXTURE-SCHEDULE",
+        "PUMP-CALC",
+        "PIPE-ROUTE-ORACLE",
+    ]
+    for frag in test_file_fragments:
+        assert frag in source, (
+            f"Pipe route oracle missing test-file fragment: {frag}. "
+            "PIPE oracle must cross-check FIXTURE-SCHEDULE and PUMP-CALC."
+        )
+    oracle_fragments = [
+        "fixture_name_overlap",
+        "pipe_diameter_pump_overlap",
+        "slope_value_exists",
+    ]
+    for frag in oracle_fragments:
+        assert frag in oracle_source, (
+            f"Pipe route oracle module missing assertion: {frag}. "
+            "PIPE oracle must have fixture/pump cross-checks."
+        )
+
+
+def test_post_deploy_has_structural_cross_doc_oracle() -> None:
+    """test_live_file_open_artifacts.py must contain structural cross-doc oracle comparing C3/C1/C4/C2."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    test_file_fragments = [
+        "test_structural_cross_doc_oracle",
+        "run_structural_cross_doc_oracle",
+        "C3",
+        "STR-CALC",
+        "REBAR-SCHEDULE",
+        "STRUCTURAL-CROSS-DOC-ORACLE",
+    ]
+    for frag in test_file_fragments:
+        assert frag in source, (
+            f"Structural cross-doc oracle missing test-file fragment: {frag}. "
+            "Structural oracle must compare C3/C1/C4/C2."
+        )
+    oracle_fragments = [
+        "c3_has_load_combinations",
+        "rebar_member_tags_and_sizes",
+        "structural_tag_overlap",
+    ]
+    for frag in oracle_fragments:
+        assert frag in oracle_source, (
+            f"Structural cross-doc oracle module missing assertion: {frag}. "
+            "Structural oracle must have C3↔C1↔C4↔C2 cross-checks."
+        )
+
+
+def test_post_deploy_has_pdf_sheet_contract_oracle() -> None:
+    """test_live_file_open_artifacts.py must enumerate required drawing docs for sheet contract."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    test_file_fragments = [
+        "test_pdf_sheet_contract_oracle",
+        "run_pdf_sheet_contract_oracle",
+        "FLR-PLAN-PDF",
+        "PIPE-LAYOUT",
+        "SLD",
+        "PDF-SHEET-CONTRACT-ORACLE",
+    ]
+    for frag in test_file_fragments:
+        assert frag in source, (
+            f"PDF sheet contract oracle missing test-file fragment: {frag}. "
+            "Sheet contract must enumerate drawing docs."
+        )
+    oracle_fragments = [
+        "requires_scale",
+        "requires_north",
+        "sarabun_font_embedded",
+    ]
+    for frag in oracle_fragments:
+        assert frag in oracle_source, (
+            f"PDF sheet contract oracle module missing assertion: {frag}. "
+            "Sheet contract must check per-doc drawing fields."
+        )
+
+
+def test_post_deploy_has_thai_render_proof() -> None:
+    """test_live_file_open_artifacts.py must contain Thai render proof (Sarabun + no Helvetica)."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    test_file_fragments = [
+        "test_thai_render_proof",
+        "run_thai_render_proof",
+        "THAI-RENDER-PROOF",
+    ]
+    for frag in test_file_fragments:
+        assert frag in source, (
+            f"Thai render proof missing test-file fragment: {frag}."
+        )
+    oracle_fragments = [
+        "sarabun_no_helvetica_fallback",
+        "no_mojibake",
+        "has_extractable_text",
+    ]
+    for frag in oracle_fragments:
+        assert frag in oracle_source, (
+            f"Thai render proof oracle module missing assertion: {frag}. "
+            "Must check Sarabun embedded, no Helvetica fallback, no mojibake."
+        )
+    # Must NOT overclaim full Thai render proof
+    assert "tofu_detection_status" in oracle_source, (
+        "Thai render proof must include honest tofu detection status marker. "
+        "Do not overclaim full render proof until pdf2image/poppler is available."
+    )
+
+
+def test_post_deploy_has_x2_consistency_oracle() -> None:
+    """test_live_file_open_artifacts.py must contain X2 consistency oracle binding to live run data."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    test_file_fragments = [
+        "test_x2_full_consistency_oracle",
+        "run_x2_consistency_oracle",
+        "coverage_rows",
+        "artifact_index",
+        "X2-FULL-CONSISTENCY-ORACLE",
+    ]
+    for frag in test_file_fragments:
+        assert frag in source, (
+            f"X2 consistency oracle missing test-file fragment: {frag}. "
+            "X2 oracle must bind to artifact-index/coverage-matrix."
+        )
+    oracle_fragments = [
+        "x2_contains_document_codes",
+        "x2_has_standards_references",
+        "x2_consistent_with_run_verdict",
+    ]
+    for frag in oracle_fragments:
+        assert frag in oracle_source, (
+            f"X2 consistency oracle module missing assertion: {frag}. "
+            "X2 oracle must bind to live run data, not just check words."
+        )
+
+
+def test_post_deploy_oracle_evidence_files_required() -> None:
+    """Oracle evidence JSON files must be listed in _EVIDENCE_INDEX_ENTRIES."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    required_oracle_files = [
+        "sld-topology-oracle.json",
+        "pipe-route-oracle.json",
+        "structural-cross-doc-oracle.json",
+        "pdf-sheet-contract-oracle.json",
+        "thai-render-proof.json",
+        "x2-full-consistency-oracle.json",
+    ]
+    for filename in required_oracle_files:
+        assert filename in source, (
+            f"Oracle evidence file '{filename}' must be in _EVIDENCE_INDEX_ENTRIES. "
+            "Missing oracle evidence files make verdict.json unreliable."
+        )
+
+
+def test_post_deploy_oracle_verdicts_integrated_into_final_verdict() -> None:
+    """Oracle FAIL verdicts must escalate to final verdict.json FAIL."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    required_fragments = [
+        "_oracle_verdicts",
+        "oracle_fails",
+        "oracle_verdicts",
+    ]
+    for frag in required_fragments:
+        assert frag in source, (
+            f"Oracle verdict integration missing fragment: {frag}. "
+            "Oracle FAIL must escalate final verdict to FAIL."
+        )
+
+
+def test_oracle_helpers_importable() -> None:
+    """post_test_oracles/ package must exist with all 6 oracle functions."""
+    oracle_init = REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    assert oracle_init.exists(), (
+        "scratch/post_test_oracles/__init__.py must exist as oracle helper module"
+    )
+    source = oracle_init.read_text(encoding="utf-8")
+    required_functions = [
+        "run_sld_topology_oracle",
+        "run_pipe_route_oracle",
+        "run_structural_cross_doc_oracle",
+        "run_pdf_sheet_contract_oracle",
+        "run_thai_render_proof",
+        "run_x2_consistency_oracle",
+    ]
+    for func in required_functions:
+        assert func in source, (
+            f"post_test_oracles/__init__.py missing oracle function: {func}"
+        )
