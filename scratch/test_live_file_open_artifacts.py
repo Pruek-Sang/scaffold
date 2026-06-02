@@ -31,6 +31,7 @@ No DB tables are touched. No mocks. Real API calls only.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import secrets
@@ -59,6 +60,22 @@ from tests.helpers.format_validators import (  # noqa: E402
 from tests.helpers.document_semantic_expectations import (  # noqa: E402
     validate_document_semantics,
 )
+
+
+def _load_cad_quality_oracle():
+    """Load the CAD quality oracle without importing generator package side effects."""
+    module_path = os.path.join(
+        _BACKEND_DIR,
+        "app",
+        "services",
+        "generators",
+        "cad_quality.py",
+    )
+    spec = importlib.util.spec_from_file_location("scaffold_cad_quality_oracle", module_path)
+    assert spec and spec.loader, f"Cannot load CAD quality oracle from {module_path}"
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.verify_dxf_zip_quality
 
 # ── External parsers (installed on CI runner) ─────────────────────
 try:
@@ -2957,7 +2974,7 @@ class TestCADQualityLive:
             pytest.fail(message)
 
         # ── ZIP mode: run full CAD quality oracle ──────────────────
-        from app.services.generators.cad_quality import verify_dxf_zip_quality
+        verify_dxf_zip_quality = _load_cad_quality_oracle()
 
         zf = zipfile.ZipFile(io.BytesIO(body))
         names = zf.namelist()
