@@ -368,6 +368,16 @@ class ReceptaclePlanGenerator(BaseGenerator):
         c.drawString(legend_x, legend_y, "R = Receptacle (Outlet)   --- = Circuit Homerun")
         c.drawString(legend_x, legend_y - 3.0 * mm, "Panel = Electrical Distribution Panel")
         c.drawString(legend_x, legend_y - 6.0 * mm, "GFCI = Wet-area protected receptacle")
+        c.drawString(
+            legend_x,
+            legend_y - 9.0 * mm,
+            "Units: room dimensions in m; receptacle mounting heights and conduit sizes in mm",
+        )
+        c.drawString(
+            legend_x,
+            legend_y - 12.0 * mm,
+            "Typical mounting: dry area 300 mm AFFL; wet-area GFCI 1200 mm AFFL; conduit 20 mm PVC",
+        )
 
         # Title block
         self._draw_title_block(
