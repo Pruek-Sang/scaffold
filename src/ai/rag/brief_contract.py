@@ -10,6 +10,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from src.ai.contracts.brief_state_contract import (
+    apply_engineer_confirmation_decision,
+    classify_short_answer,
+    engineer_confirmation_is_resolved,
+    text_has_engineer_confirmation_context,
+)
+
 _SourceStatus = Literal["verified", "inferred", "needs_data", "preliminary"]
 
 
@@ -80,8 +87,9 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
     north_dir = _parse_north_direction(text, mapping["site"])
     if north_dir is not None:
         mapping["site"]["north_direction"] = north_dir
-    if _parse_engineer_ack(text):
-        mapping.setdefault("engineering", {})["engineer_ack"] = True
+    engineer_decision = _parse_engineer_decision(text)
+    if engineer_decision is not None:
+        apply_engineer_confirmation_decision(mapping, engineer_decision)
     unresolved = _unresolved_fields(mapping)
     confidence = _confidence(mapping, unresolved)
     questions = _follow_up_questions(unresolved)
@@ -457,7 +465,7 @@ def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
     # engineer_default_confirmation is dismissible once acknowledged (Bug #3):
     # was previously hard-coded into every response with no way to clear it.
     engineering = mapping.get("engineering", {})
-    if not engineering.get("engineer_ack"):
+    if not engineer_confirmation_is_resolved(engineering):
         unresolved.append("engineer_default_confirmation")
     return list(dict.fromkeys(unresolved))
 
@@ -577,7 +585,7 @@ def _compute_source_status(
         "parking_count": "program.parking_count",
         "budget_range": "program.budget_million_thb",
         "number_of_users": "program.occupant_count",
-        "engineer_default_confirmation": "defaults.engineer_default_confirmation",
+        "engineer_default_confirmation": "engineering.engineer_confirmation_status",
     }
     for unresolved_field in unresolved:
         if unresolved_field in unresolved_to_path:
@@ -750,7 +758,21 @@ def _parse_engineer_ack(text: str) -> bool:
     Requires explicit engineer context ("engineer"/"วิศวกร") so a bare "ยืนยัน"
     or "confirm" used to confirm a *correction* does not silently dismiss it.
     """
+    return _parse_engineer_decision(text) == "accepted"
+
+
+def _parse_engineer_decision(text: str) -> Literal["accepted", "declined"] | None:
+    """Return the explicit engineer-default decision from text, if present."""
+
     lower = text.lower()
     has_engineer = any(tok in lower for tok in _ENGINEER_TOKENS)
     has_confirm = any(tok in lower for tok in _ENGINEER_CONFIRM_TOKENS)
-    return has_engineer and has_confirm
+    if not has_engineer and not text_has_engineer_confirmation_context(text):
+        return None
+
+    decision = classify_short_answer(text)
+    if decision is not None:
+        return decision
+    if has_engineer and has_confirm:
+        return "accepted"
+    return None

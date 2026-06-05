@@ -16,6 +16,15 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.ai.contracts.brief_state_contract import (
+    CORRECTION_CANDIDATE_FIELDS,
+    apply_engineer_confirmation_decision,
+    can_resolve_engineer_followup,
+    classify_short_answer,
+    is_ambiguous_engineer_short_answer,
+    is_correction_candidate,
+    normalize_engineer_confirmation,
+)
 from src.ai.rag.brief_contract import BriefMappingResult
 
 
@@ -33,7 +42,6 @@ _CRITICAL_READY_FIELDS: list[tuple[str, str]] = [
 # data and must be preserved in the merged mapping so live tests (A6, A7) can read
 # wall_layers, wall_thickness, floor_thickness, roof_type, roof_slope, roof_material.
 _MERGE_SECTIONS: list[str] = ["program", "site", "catalog", "engineering", "roof", "structure"]
-
 
 # ===================================================================
 # ConversationState dataclass
@@ -102,6 +110,8 @@ class ConversationState:
                 if merged_section.get(key) is None and value is not None:
                     merged_section[key] = value
 
+        normalize_engineer_confirmation(self.merged_mapping)
+
         # Recalculate unresolved from the accumulated merged_mapping.
         # Using result.unresolved directly would reflect only the latest turn
         # and could allow previously resolved fields to reappear.
@@ -168,10 +178,12 @@ class ConversationState:
             A confirmation prompt string (e.g. ``"ตรวจพบการแก้ไข: ..."``)
             if a correction was detected, or ``None`` if no correction needed.
         """
-        for section in _MERGE_SECTIONS:
+        for section, candidate_keys in CORRECTION_CANDIDATE_FIELDS.items():
             new_section = new_mapping.get(section, {})
             merged_section = self.merged_mapping.get(section, {})
             for key, new_value in new_section.items():
+                if key not in candidate_keys or not is_correction_candidate(section, key):
+                    continue
                 old_value = merged_section.get(key)
                 if old_value is not None and new_value is not None and new_value != old_value:
                     self.pending_correction = {
@@ -258,8 +270,26 @@ class ConversationState:
         """Recalculate unresolved fields and is_ready after applying a correction."""
         from src.ai.rag.brief_contract import _unresolved_fields
 
+        normalize_engineer_confirmation(self.merged_mapping)
         self.unresolved = _unresolved_fields(self.merged_mapping)
         self.is_ready = self._check_ready()
+
+    def resolve_contextual_acknowledgement(self, user_text: str) -> bool:
+        """Resolve a yes/no answer against the active engineer follow-up.
+
+        A bare ``ใช่`` / ``ไม่`` is unsafe as a global parser rule because it may
+        target several different questions. It is accepted only when the state
+        proves that the engineer confirmation is the active target.
+        """
+        decision = classify_short_answer(user_text)
+        if decision is None:
+            return False
+        if not can_resolve_engineer_followup(self.unresolved, user_text):
+            return False
+
+        apply_engineer_confirmation_decision(self.merged_mapping, decision)
+        self._recalculate_after_correction()
+        return True
 
 
 # ===================================================================
@@ -284,6 +314,10 @@ class TurnOutcome:
     response_override: str | None
     correction_applied: bool
     correction_proposed: bool
+    turn_intent: str = "brief_data"
+    unresolved_before: list[str] = field(default_factory=list)
+    unresolved_after: list[str] = field(default_factory=list)
+    correction_field: str | None = None
 
 
 def advance_turn(
@@ -303,8 +337,11 @@ def advance_turn(
     Returns a :class:`TurnOutcome` whose ``response_override`` the caller uses to
     override the default response text.
     """
+    unresolved_before = list(state.unresolved)
+
     # Step 1 — resolve a pending correction first.
     if state.pending_correction is not None:
+        correction_field = str(state.pending_correction.get("field", ""))
         try:
             correction_response = state.apply_correction(user_text)
         except ValueError:
@@ -318,6 +355,10 @@ def advance_turn(
                     response_override=correction_response,
                     correction_applied=True,
                     correction_proposed=False,
+                    turn_intent="correction_resolved",
+                    unresolved_before=unresolved_before,
+                    unresolved_after=list(state.unresolved),
+                    correction_field=correction_field or None,
                 )
             # Ambiguous response: user typed something that is neither confirm
             # nor reject. If this turn extracted new BIM data, the user is likely
@@ -329,6 +370,28 @@ def advance_turn(
 
     # Step 2 — normal merge.
     state.merge_turn(result)
+    if state.resolve_contextual_acknowledgement(user_text):
+        return TurnOutcome(
+            response_override=None,
+            correction_applied=False,
+            correction_proposed=False,
+            turn_intent="engineer_confirmation_resolved",
+            unresolved_before=unresolved_before,
+            unresolved_after=list(state.unresolved),
+        )
+
+    if is_ambiguous_engineer_short_answer(state.unresolved, user_text):
+        return TurnOutcome(
+            response_override=(
+                "ยังมีหลายข้อมูลที่ต้องยืนยันค่ะ กรุณาตอบพร้อมระบุหัวข้อ เช่น "
+                "'ให้ engineer ยืนยันทีหลัง' หรือระบุค่าที่ระบบถามค่ะ"
+            ),
+            correction_applied=False,
+            correction_proposed=False,
+            turn_intent="ambiguous_followup_short_answer",
+            unresolved_before=unresolved_before,
+            unresolved_after=list(state.unresolved),
+        )
 
     # Step 3 — detect a new correction (a previously-set field changed).
     correction_prompt = state.propose_correction(result.mapping, user_text)
@@ -337,10 +400,20 @@ def advance_turn(
             response_override=correction_prompt,
             correction_applied=False,
             correction_proposed=True,
+            turn_intent="correction_proposed",
+            unresolved_before=unresolved_before,
+            unresolved_after=list(state.unresolved),
+            correction_field=str(state.pending_correction.get("field"))
+            if state.pending_correction is not None
+            else None,
         )
 
     return TurnOutcome(
-        response_override=None, correction_applied=False, correction_proposed=False
+        response_override=None,
+        correction_applied=False,
+        correction_proposed=False,
+        unresolved_before=unresolved_before,
+        unresolved_after=list(state.unresolved),
     )
 
 
@@ -383,13 +456,14 @@ def _empty_mapping() -> dict[str, Any]:
             "septic_l": None,
             "pump_head_m": None,
             "soil_bearing_kpa": None,
+            "engineer_ack": None,
+            "engineer_confirmation_status": None,
         },
         # Roof and structure are derived by brief_contract and must be
         # preserved for A6/A7 source_data live tests.
         "roof": {},
         "structure": {},
     }
-
 
 def create_initial_state(project_id: uuid.UUID) -> ConversationState:
     """Create a fresh ``ConversationState`` for a new conversation.
@@ -443,9 +517,8 @@ def state_from_mapping_run(run: object) -> ConversationState:
         for key, value in stored.items():
             base[key] = value
 
-    unresolved = state_data.get("unresolved", [])
-    if not unresolved:
-        unresolved = _unresolved_fields(merged_mapping)
+    normalize_engineer_confirmation(merged_mapping)
+    unresolved = _unresolved_fields(merged_mapping)
 
     confidence: dict[str, float] = state_data.get("confidence", {})
     turn_count: int = state_data.get("turn_count", 1)

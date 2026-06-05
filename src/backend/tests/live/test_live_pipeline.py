@@ -170,6 +170,17 @@ def _scenario_a_brief() -> str:
     return scenario.brief_en
 
 
+def _complete_state_contract_brief() -> str:
+    """Return a complete Scenario-A-style brief for no-skip live pipeline checks."""
+
+    return (
+        "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 12 m "
+        "depth 16 m facing north north aligns with front budget 2.5 million "
+        "4 people parking 1 car architecture electrical sanitary structural "
+        "BOQ engineer confirm later"
+    )
+
+
 def _submit_brief(token: str, project_id: str, brief_text: str) -> dict[str, Any]:
     """Submit a brief turn and return the response body.
 
@@ -347,19 +358,23 @@ class TestLiveBrief:
         """Submit Scenario A brief and verify spec is generated."""
         token: str = fresh_user["access_token"]
         project = _create_project(token)
-        brief_text = _scenario_a_brief()
+        brief_text = _complete_state_contract_brief()
 
         result = _submit_brief(token, project["id"], brief_text)
 
-        # A complete brief should trigger spec generation
-        # Note: if the brief is incomplete or the pipeline needs more turns,
-        # spec_generated may be False. We assert the structure is correct.
-        assert "spec_id" in result or "mapping_run_id" in result, (
-            f"Brief response missing expected IDs: {result}"
+        assert result.get("mapping_run_id"), f"Brief response missing mapping_run_id: {result}"
+        assert result.get("spec_generated") is True, result
+        assert result.get("spec_id"), result
+        assert result.get("unresolved") == [], result
+        mapping = result.get("mapping", {})
+        assert mapping.get("site", {}).get("plot_width_m") == 12.0
+        assert mapping.get("site", {}).get("plot_depth_m") == 16.0
+        assert mapping.get("site", {}).get("lot_dimension_status") == "user_provided"
+        assert mapping.get("engineering", {}).get("engineer_ack") is True
+        assert (
+            mapping.get("engineering", {}).get("engineer_confirmation_status")
+            == "accepted"
         )
-        # If spec was generated, capture the spec_id for downstream use
-        if result.get("spec_generated"):
-            assert result["spec_id"] is not None
 
 
 class TestLiveDesignRun:
@@ -371,12 +386,10 @@ class TestLiveDesignRun:
         """Create a brief, generate spec, then execute a design run."""
         token: str = fresh_user["access_token"]
         project = _create_project(token)
-        brief_text = _scenario_a_brief()
+        brief_text = _complete_state_contract_brief()
         brief_result = _submit_brief(token, project["id"], brief_text)
 
-        # If spec was auto-generated, use it; otherwise skip
-        if not brief_result.get("spec_generated"):
-            pytest.skip("Brief did not auto-generate a spec — design run not possible")
+        assert brief_result.get("spec_generated") is True, brief_result
 
         spec_id: str = brief_result["spec_id"]
         run = _trigger_design_run(token, project["id"], spec_id)
@@ -398,10 +411,13 @@ class TestLiveExport:
         """Class-scoped fixture: creates project, brief, design run for exports."""
         token: str = fresh_user["access_token"]
         project = _create_project(token)
-        brief_result = _submit_brief(token, project["id"], _scenario_a_brief())
+        brief_result = _submit_brief(
+            token,
+            project["id"],
+            _complete_state_contract_brief(),
+        )
 
-        if not brief_result.get("spec_generated"):
-            pytest.skip("Brief did not auto-generate spec — export pipeline skipped")
+        assert brief_result.get("spec_generated") is True, brief_result
 
         spec_id: str = brief_result["spec_id"]
         design_run = _trigger_design_run(token, project["id"], spec_id)

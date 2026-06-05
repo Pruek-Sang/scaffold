@@ -2163,6 +2163,165 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     );
   });
 
+  test("Phase 25: complete brief bare engineer confirmation keeps lot dimensions", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(300_000);
+    test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
+    const { consoleErrors, page401Account } = setupConsoleCapture(page);
+
+    const ts = `ENG-ACK-${Date.now()}`;
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.locator('input[type="email"]').fill(authEmail);
+    await page.locator('input[type="password"]').fill(authPassword);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const projectId = await uiCreateProject(page, ts);
+    const completeBrief =
+      "บ้านพักอาศัย 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หน้ากว้าง 12 ม. ลึก 16 ม. หันหน้าทิศเหนือ ทิศเหนือตรงกับหน้าบ้าน งบประมาณ 2.5 ล้านบาท อยู่ 4 คน จอดรถ 1 คัน ต้องการแบบสถาปัตย์ ไฟฟ้า ประปา โครงสร้าง และเอกสาร BOQ";
+
+    const t1 = await sendBriefAndAssert(
+      page,
+      projectId,
+      completeBrief,
+      testInfo,
+      "complete-brief-turn1",
+      {
+        expectedResolved: {
+          "program.floor_count": 2,
+          "program.bedroom_count": 3,
+          "program.bathroom_count": 2,
+          "site.front_orientation": "north",
+        },
+        expectedUnresolvedFields: ["engineer_default_confirmation"],
+        requireFollowUpEvidence: true,
+      },
+    );
+    expectNumericMapping(t1.mapping, "site.plot_width_m", 12);
+    expectNumericMapping(t1.mapping, "site.plot_depth_m", 16);
+    expect(
+      unwrapMappingValue(
+        lookupMappingValue(t1.mapping, "site.lot_dimension_status"),
+      ),
+      "Turn 1 must preserve user-provided lot dimension status",
+    ).toBe("user_provided");
+
+    const t2 = await sendBriefAndAssert(
+      page,
+      projectId,
+      "ใช่",
+      testInfo,
+      "complete-brief-bare-engineer-ack",
+    );
+    expect(
+      t2.response_text,
+      "Bare engineer acknowledgement must not trigger a fake lot_dimension_status correction",
+    ).not.toMatch(/lot dimension status|needs_data|ตรวจพบการแก้ไข/i);
+    expectNumericMapping(t2.mapping, "site.plot_width_m", 12);
+    expectNumericMapping(t2.mapping, "site.plot_depth_m", 16);
+    expect(
+      unwrapMappingValue(
+        lookupMappingValue(t2.mapping, "site.lot_dimension_status"),
+      ),
+      "Bare acknowledgement must not downgrade user-provided lot dimensions",
+    ).toBe("user_provided");
+    expect(lookupMappingValue(t2.mapping, "engineering.engineer_ack")).toBe(
+      true,
+    );
+    expect(
+      lookupMappingValue(
+        t2.mapping,
+        "engineering.engineer_confirmation_status",
+      ),
+    ).toBe("accepted");
+
+    const t2Unresolved = normalizeBriefList(t2.unresolved);
+    expect(t2Unresolved.has("engineer_default_confirmation")).toBe(false);
+    expect(t2Unresolved.has("plot_width")).toBe(false);
+    expect(t2Unresolved.has("plot_depth")).toBe(false);
+    expectFollowUpsDoNotMention(
+      t2,
+      [/lot dimension status/i, /needs_data/i, /หน้ากว้าง/i, /ที่ดินลึก/i],
+      "complete-brief-bare-engineer-ack",
+    );
+    expect(
+      t2.spec_generated,
+      "Bare engineer acknowledgement must converge to a generated spec",
+    ).toBe(true);
+    expect(
+      t2.spec_id,
+      "Bare engineer acknowledgement must return spec_id",
+    ).toBeTruthy();
+
+    const noProjectId = await uiCreateProject(page, `${ts}-NO`);
+    const noTurn1 = await sendBriefAndAssert(
+      page,
+      noProjectId,
+      completeBrief,
+      testInfo,
+      "complete-brief-turn1-no",
+      {
+        expectedUnresolvedFields: ["engineer_default_confirmation"],
+        requireFollowUpEvidence: true,
+      },
+    );
+    expectNumericMapping(noTurn1.mapping, "site.plot_width_m", 12);
+    expectNumericMapping(noTurn1.mapping, "site.plot_depth_m", 16);
+
+    const noTurn2 = await sendBriefAndAssert(
+      page,
+      noProjectId,
+      "\u0e44\u0e21\u0e48",
+      testInfo,
+      "complete-brief-bare-engineer-decline",
+    );
+    expect(
+      noTurn2.response_text,
+      "Bare engineer decline must not trigger a fake lot_dimension_status correction",
+    ).not.toMatch(/lot dimension status|needs_data|ตรวจพบการแก้ไข/i);
+    expectNumericMapping(noTurn2.mapping, "site.plot_width_m", 12);
+    expectNumericMapping(noTurn2.mapping, "site.plot_depth_m", 16);
+    expect(
+      lookupMappingValue(noTurn2.mapping, "engineering.engineer_ack"),
+    ).toBe(false);
+    expect(
+      lookupMappingValue(
+        noTurn2.mapping,
+        "engineering.engineer_confirmation_status",
+      ),
+    ).toBe("declined");
+    expect(
+      normalizeBriefList(noTurn2.unresolved).has(
+        "engineer_default_confirmation",
+      ),
+    ).toBe(false);
+    expect(
+      noTurn2.spec_generated,
+      "Bare engineer decline must converge to a generated spec",
+    ).toBe(true);
+    expect(
+      noTurn2.spec_id,
+      "Bare engineer decline must return spec_id",
+    ).toBeTruthy();
+
+    await attachScreenshot(
+      page,
+      testInfo,
+      "complete-brief-bare-engineer-ack.png",
+    );
+    expectNoCriticalConsoleErrors(
+      consoleErrors,
+      page401Account,
+      "complete-brief-bare-engineer-ack",
+    );
+  });
+
   // Phase 25 claimed LOD 200-300 parameter editing. This must prove the
   // visible parameter-row edit path, not only the "Adjust parameters" button
   // focusing the chat input. Broken builds show the LOD draft but clicking a
@@ -2655,25 +2814,21 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await attachScreenshot(page, testInfo, "isolation-final-state.png");
 
     // T2 Level B: data-pollution proof — user A/B probe results with lineage.
-    await writeLiveE2eEvidence(
-      testInfo,
-      "data-pollution-level-b-proof.json",
-      {
-        proof_type: "live_e2e_level_b",
-        scenario_id: "account-isolation-level-b",
-        project_id: userAProjectId,
-        spec_id: userASpecId,
-        design_run_id: userADesignRunId,
-        export_id: userAExportId,
-        user_a_email: userAEmail,
-        user_b_email: userBEmail,
-        user_b_id: userBId,
-        probe_results: isolationResults,
-        all_blocked: isolationResults.every((r) => r.pass === true),
-        pass: isolationResults.every((r) => r.pass === true),
-        verdict: isolationResults.every((r) => r.pass === true) ? "PASS" : "FAIL",
-      },
-    );
+    await writeLiveE2eEvidence(testInfo, "data-pollution-level-b-proof.json", {
+      proof_type: "live_e2e_level_b",
+      scenario_id: "account-isolation-level-b",
+      project_id: userAProjectId,
+      spec_id: userASpecId,
+      design_run_id: userADesignRunId,
+      export_id: userAExportId,
+      user_a_email: userAEmail,
+      user_b_email: userBEmail,
+      user_b_id: userBId,
+      probe_results: isolationResults,
+      all_blocked: isolationResults.every((r) => r.pass === true),
+      pass: isolationResults.every((r) => r.pass === true),
+      verdict: isolationResults.every((r) => r.pass === true) ? "PASS" : "FAIL",
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -3054,6 +3209,54 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       lookupMappingValue(s1.mapping, "engineering.engineer_ack"),
       "bare 'ใช่' with no engineer context must NOT acknowledge engineer defaults",
     ).not.toBe(true);
+
+    // Scenario 1B: a bare "ใช่" after a partial brief with multiple open
+    // questions must not guess that the user meant engineer confirmation.
+    const p1b = await uiCreateProject(page, `NEG1B-${Date.now()}`);
+    await sendBriefAndAssert(
+      page,
+      p1b,
+      "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah",
+      testInfo,
+      "neg-partial-before-bare-yes",
+      {
+        expectedUnresolvedFields: [
+          "plot_width",
+          "plot_depth",
+          "engineer_default_confirmation",
+        ],
+        requireFollowUpEvidence: true,
+      },
+    );
+    const s1b = await sendBriefAndAssert(
+      page,
+      p1b,
+      "\u0e43\u0e0a\u0e48",
+      testInfo,
+      "neg-partial-bare-yes",
+      {
+        expectedUnresolvedFields: [
+          "plot_width",
+          "plot_depth",
+          "engineer_default_confirmation",
+        ],
+        requireFollowUpEvidence: true,
+      },
+    );
+    expect(
+      lookupMappingValue(s1b.mapping, "engineering.engineer_ack"),
+      "bare yes with multiple unresolved fields must not acknowledge engineer defaults",
+    ).not.toBe(true);
+    expect(
+      lookupMappingValue(
+        s1b.mapping,
+        "engineering.engineer_confirmation_status",
+      ),
+      "bare yes with multiple unresolved fields must not set an engineer decision",
+    ).toBeNull();
+    expect(s1b.response_text).toContain(
+      "\u0e2b\u0e25\u0e32\u0e22\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25",
+    );
 
     // Scenario 2: an ambiguous answer must keep the targeted field unresolved
     // and must not invent a value.

@@ -610,6 +610,144 @@ def test_phase25_brief_live_e2e_convergence_is_strict() -> None:
         )
 
 
+def test_phase25_live_e2e_covers_bare_engineer_ack_after_complete_brief() -> None:
+    """Live E2E must cover the exact 2026-06-05 owner-reported loop.
+
+    The previous E2E covered a different path where engineer acknowledgement was
+    included in the same turn as plot dimensions. That stayed green while a real
+    user flow looped on a fake lot_dimension_status correction after a bare
+    "ใช่" answer.
+    """
+    source = _read_file(LIVE_E2E_FILE)
+    assert (
+        "Phase 25: complete brief bare engineer confirmation keeps lot dimensions"
+        in source
+    )
+
+    required_fragments = [
+        "บ้านพักอาศัย 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ",
+        "หน้ากว้าง 12 ม. ลึก 16 ม.",
+        "complete-brief-bare-engineer-ack",
+        'expectedUnresolvedFields: ["engineer_default_confirmation"]',
+        'expectNumericMapping(t2.mapping, "site.plot_width_m", 12)',
+        'expectNumericMapping(t2.mapping, "site.plot_depth_m", 16)',
+        '"site.lot_dimension_status"',
+        '"user_provided"',
+        'lookupMappingValue(t2.mapping, "engineering.engineer_ack")',
+        '"engineering.engineer_confirmation_status"',
+        '"accepted"',
+        "complete-brief-bare-engineer-decline",
+        '"declined"',
+        "lot dimension status|needs_data|ตรวจพบการแก้ไข",
+        "Bare engineer acknowledgement must converge to a generated spec",
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            "Phase 25 live E2E is missing the complete-brief bare-ack guard: "
+            f"{fragment}"
+        )
+
+
+def test_phase25_brief_state_contract_is_enforced_across_code_and_tests() -> None:
+    """Brief Mode must enforce the RCA contract at unit/API/live/post-deploy layers."""
+    state_contract = _read_file(
+        REPO_ROOT / "src" / "ai" / "contracts" / "brief_state_contract.py"
+    )
+    conversation = _read_file(
+        REPO_ROOT / "src" / "ai" / "nlp" / "conversation_state.py"
+    )
+    brief_contract = _read_file(
+        REPO_ROOT / "src" / "ai" / "rag" / "brief_contract.py"
+    )
+    unit_tests = _read_file(
+        REPO_ROOT / "src" / "backend" / "tests" / "unit" / "test_bug_fixes_phase25.py"
+    )
+    api_tests = _read_file(
+        REPO_ROOT / "src" / "backend" / "tests" / "api" / "test_brief_state_contract.py"
+    )
+    post_deploy = _read_file(REPO_ROOT / "scratch" / "test_post_deploy_brief.py")
+    live_e2e = _read_file(LIVE_E2E_FILE)
+
+    for fragment in [
+        "USER_EDITABLE_FIELDS",
+        "DERIVED_ALIAS_FIELDS",
+        "STATUS_SYSTEM_FIELDS",
+        "GENERATED_DEFAULT_FIELDS",
+        "REVIEW_DECISION_FIELDS",
+        "CORRECTION_CANDIDATE_FIELDS = USER_EDITABLE_FIELDS",
+        "can_resolve_engineer_followup",
+        "is_ambiguous_engineer_short_answer",
+        "engineer_confirmation_is_resolved",
+    ]:
+        assert fragment in state_contract, f"brief_state_contract missing {fragment}"
+
+    for fragment in [
+        "is_correction_candidate(section, key)",
+        "turn_intent=\"ambiguous_followup_short_answer\"",
+        "turn_intent=\"engineer_confirmation_resolved\"",
+        "engineer_confirmation_status",
+        "unresolved_before",
+        "unresolved_after",
+        "correction_field",
+    ]:
+        assert fragment in conversation, f"conversation_state missing {fragment}"
+
+    for fragment in [
+        "_parse_engineer_decision",
+        "apply_engineer_confirmation_decision",
+        "engineer_confirmation_is_resolved(engineering)",
+        '"engineering.engineer_confirmation_status"',
+    ]:
+        assert fragment in brief_contract, f"brief_contract missing {fragment}"
+
+    for fragment in [
+        "test_bare_no_resolves_active_engineer_followup_as_declined_without_lot_downgrade",
+        "test_bare_yes_with_multiple_unresolved_does_not_guess_engineer_target",
+        "test_explicit_engineer_yes_can_resolve_even_when_other_fields_remain",
+        "COMPLETE_OWNER_BRIEF",
+        "PARTIAL_OWNER_BRIEF",
+    ]:
+        assert fragment in unit_tests, f"unit tests missing state contract guard {fragment}"
+
+    for fragment in [
+        "test_complete_brief_then_bare_yes_converges_without_fake_lot_correction",
+        "test_complete_brief_then_bare_no_declines_engineer_confirmation_without_loop",
+        "test_bare_yes_with_multiple_unresolved_fields_does_not_guess_target",
+        "_assert_not_fake_lot_correction",
+        "turn2[\"spec_generated\"] is True",
+        "turn2[\"spec_generated\"] is False",
+    ]:
+        assert fragment in api_tests, f"API tests missing state contract guard {fragment}"
+
+    for fragment in [
+        "test_brief_endpoint_converges_on_bare_engineer_yes_without_fake_correction",
+        "test_brief_endpoint_does_not_overresolve_bare_yes_with_many_unresolved",
+        "_assert_no_fake_lot_correction",
+        "body.get(\"spec_generated\") is True",
+        "turn2.get(\"spec_generated\") is False",
+    ]:
+        assert fragment in post_deploy, f"post-deploy smoke missing state contract {fragment}"
+
+    forbidden_post_deploy_fragments = [
+        "spec_generated must be a bool",
+        "Assert spec_generated is bool",
+    ]
+    for fragment in forbidden_post_deploy_fragments:
+        assert fragment not in post_deploy, (
+            "post-deploy brief smoke still accepts shape-only spec proof: "
+            f"{fragment}"
+        )
+
+    for fragment in [
+        "neg-partial-before-bare-yes",
+        "neg-partial-bare-yes",
+        "complete-brief-bare-engineer-decline",
+        "engineering.engineer_confirmation_status",
+        "\\u0e2b\\u0e25\\u0e32\\u0e22\\u0e02\\u0e49\\u0e2d\\u0e21\\u0e39\\u0e25",
+    ]:
+        assert fragment in live_e2e, f"live E2E missing state contract guard {fragment}"
+
+
 def test_phase25_refresh_live_e2e_proves_persisted_snapshot() -> None:
     """Refresh test must prove persistence, not just re-render any text."""
     source = _read_file(LIVE_E2E_FILE)

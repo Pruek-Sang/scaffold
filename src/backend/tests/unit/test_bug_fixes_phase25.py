@@ -43,6 +43,22 @@ from src.ai.rag.brief_contract import (
     map_brief_text,
 )
 
+YES_TH = "\u0e43\u0e0a\u0e48"
+NO_TH = "\u0e44\u0e21\u0e48"
+EXPLICIT_ENGINEER_YES_TH = (
+    "\u0e43\u0e2b\u0e49 engineer "
+    "\u0e22\u0e37\u0e19\u0e22\u0e31\u0e19"
+    "\u0e17\u0e35\u0e2b\u0e25\u0e31\u0e07 "
+    f"{YES_TH}"
+)
+
+COMPLETE_OWNER_BRIEF = (
+    "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 12 m "
+    "depth 16 m facing north north aligns with front budget 2.5 million "
+    "4 people parking 1 car architecture electrical sanitary structural BOQ"
+)
+PARTIAL_OWNER_BRIEF = "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah"
+
 
 @pytest.fixture(autouse=True)
 def seed_roles() -> None:
@@ -233,7 +249,25 @@ class TestBug3EngineerAck:
         assert "engineer_default_confirmation" in _unresolved_fields(mapping)
 
     def test_resolved_when_acked(self) -> None:
-        mapping = {"site": {}, "program": {}, "engineering": {"engineer_ack": True}}
+        mapping = {
+            "site": {},
+            "program": {},
+            "engineering": {
+                "engineer_ack": True,
+                "engineer_confirmation_status": "accepted",
+            },
+        }
+        assert "engineer_default_confirmation" not in _unresolved_fields(mapping)
+
+    def test_resolved_when_declined(self) -> None:
+        mapping = {
+            "site": {},
+            "program": {},
+            "engineering": {
+                "engineer_ack": False,
+                "engineer_confirmation_status": "declined",
+            },
+        }
         assert "engineer_default_confirmation" not in _unresolved_fields(mapping)
 
     def test_map_brief_text_detects_engineer_ack(self) -> None:
@@ -246,6 +280,136 @@ class TestBug3EngineerAck:
     def test_bare_confirm_does_not_trigger_engineer_ack(self) -> None:
         result = map_brief_text("ยืนยัน")
         assert result.mapping.get("engineering", {}).get("engineer_ack") is not True
+
+    def test_bare_yes_resolves_active_engineer_followup_without_lot_downgrade(self) -> None:
+        """Regression for the live 2026-06-05 loop.
+
+        The first turn already contains plot dimensions, so a later bare
+        acknowledgement must resolve the active engineer follow-up. It must not
+        propose a fake correction from user_provided -> needs_data for the
+        derived lot_dimension_status alias.
+        """
+        state = create_initial_state(uuid.uuid4())
+        prompt = (
+            "บ้านพักอาศัย 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. "
+            "หน้ากว้าง 12 ม. ลึก 16 ม. หันหน้าทิศเหนือ "
+            "ทิศเหนือตรงกับหน้าบ้าน งบประมาณ 2.5 ล้านบาท อยู่ 4 คน "
+            "จอดรถ 1 คัน ต้องการแบบสถาปัตย์ ไฟฟ้า ประปา โครงสร้าง "
+            "และเอกสาร BOQ"
+        )
+        advance_turn(state, map_brief_text(prompt), prompt)
+        assert state.merged_mapping["site"]["plot_width_m"] == 12.0
+        assert state.merged_mapping["site"]["plot_depth_m"] == 16.0
+        assert state.merged_mapping["site"]["lot_dimension_status"] == "user_provided"
+        assert "engineer_default_confirmation" in state.unresolved
+
+        outcome = advance_turn(state, map_brief_text("ใช่"), "ใช่")
+
+        assert outcome.response_override is None
+        assert outcome.correction_proposed is False
+        assert state.pending_correction is None
+        assert state.merged_mapping["engineering"]["engineer_ack"] is True
+        assert (
+            state.merged_mapping["engineering"]["engineer_confirmation_status"]
+            == "accepted"
+        )
+        assert state.merged_mapping["site"]["lot_dimension_status"] == "user_provided"
+        assert state.merged_mapping["site"]["plot_width_m"] == 12.0
+        assert state.merged_mapping["site"]["plot_depth_m"] == 16.0
+        assert "engineer_default_confirmation" not in state.unresolved
+
+    def test_bare_no_resolves_active_engineer_followup_as_declined_without_lot_downgrade(self) -> None:
+        state = create_initial_state(uuid.uuid4())
+        advance_turn(state, map_brief_text(COMPLETE_OWNER_BRIEF), COMPLETE_OWNER_BRIEF)
+        assert state.merged_mapping["site"]["lot_dimension_status"] == "user_provided"
+        assert state.unresolved == ["engineer_default_confirmation"]
+
+        outcome = advance_turn(state, map_brief_text(NO_TH), NO_TH)
+
+        assert outcome.turn_intent == "engineer_confirmation_resolved"
+        assert outcome.correction_proposed is False
+        assert state.pending_correction is None
+        assert state.merged_mapping["engineering"]["engineer_ack"] is False
+        assert (
+            state.merged_mapping["engineering"]["engineer_confirmation_status"]
+            == "declined"
+        )
+        assert state.merged_mapping["site"]["lot_dimension_status"] == "user_provided"
+        assert state.merged_mapping["site"]["plot_width_m"] == 12.0
+        assert state.merged_mapping["site"]["plot_depth_m"] == 16.0
+        assert state.unresolved == []
+
+    def test_bare_yes_with_multiple_unresolved_does_not_guess_engineer_target(self) -> None:
+        state = create_initial_state(uuid.uuid4())
+        advance_turn(state, map_brief_text(PARTIAL_OWNER_BRIEF), PARTIAL_OWNER_BRIEF)
+        assert "plot_width" in state.unresolved
+        assert "engineer_default_confirmation" in state.unresolved
+
+        outcome = advance_turn(state, map_brief_text(YES_TH), YES_TH)
+
+        assert outcome.turn_intent == "ambiguous_followup_short_answer"
+        assert outcome.response_override is not None
+        assert outcome.correction_proposed is False
+        assert state.pending_correction is None
+        assert state.merged_mapping["engineering"]["engineer_ack"] is not True
+        assert state.merged_mapping["engineering"]["engineer_confirmation_status"] is None
+        assert "engineer_default_confirmation" in state.unresolved
+        assert "plot_width" in state.unresolved
+
+    def test_explicit_engineer_yes_can_resolve_even_when_other_fields_remain(self) -> None:
+        state = create_initial_state(uuid.uuid4())
+        advance_turn(state, map_brief_text(PARTIAL_OWNER_BRIEF), PARTIAL_OWNER_BRIEF)
+        assert "plot_width" in state.unresolved
+        assert "engineer_default_confirmation" in state.unresolved
+
+        outcome = advance_turn(
+            state,
+            map_brief_text(EXPLICIT_ENGINEER_YES_TH),
+            EXPLICIT_ENGINEER_YES_TH,
+        )
+
+        assert outcome.correction_proposed is False
+        assert state.merged_mapping["engineering"]["engineer_ack"] is True
+        assert (
+            state.merged_mapping["engineering"]["engineer_confirmation_status"]
+            == "accepted"
+        )
+        assert "engineer_default_confirmation" not in state.unresolved
+        assert "plot_width" in state.unresolved
+
+    def test_sparse_turn_does_not_offer_correction_for_derived_site_status(self) -> None:
+        state = create_initial_state(uuid.uuid4())
+        advance_turn(
+            state,
+            _make_result(
+                {
+                    "program": {},
+                    "site": {
+                        "plot_width_m": 12.0,
+                        "plot_depth_m": 16.0,
+                        "lot_dimension_status": "user_provided",
+                    },
+                    "catalog": {},
+                }
+            ),
+            "plot dimensions",
+        )
+
+        outcome = advance_turn(
+            state,
+            _make_result(
+                {
+                    "program": {},
+                    "site": {"lot_dimension_status": "needs_data"},
+                    "catalog": {},
+                }
+            ),
+            YES_TH,
+        )
+
+        assert outcome.correction_proposed is False
+        assert state.pending_correction is None
+        assert state.merged_mapping["site"]["lot_dimension_status"] == "user_provided"
 
 
 # ===================================================================
@@ -324,7 +488,10 @@ class TestUnresolvedClassGuard:
                 "budget_million_thb": 2.5,
                 "occupant_count": 4,
             },
-            "engineering": {"engineer_ack": True},
+            "engineering": {
+                "engineer_ack": True,
+                "engineer_confirmation_status": "accepted",
+            },
         }
         assert _unresolved_fields(complete) == []
 

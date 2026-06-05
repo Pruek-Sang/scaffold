@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -41,6 +42,7 @@ from src.ai.nlp.spec_compiler import SpecCompiler
 from src.ai.rag.brief_contract import _compute_source_status, _follow_up_questions
 
 router = APIRouter(prefix="/brief", tags=["Brief"])
+_logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Lazy initialised pipeline and compiler (no Gemini key by default —
@@ -308,6 +310,20 @@ async def create_brief_turn(
                 project_spec=spec,
                 source_mapping_run_id=mapping_run.id,
             )
+
+    _logger.info(
+        "brief_turn_state project_id=%s conversation_id=%s turn_intent=%s "
+        "unresolved_before=%s unresolved_after=%s correction_field=%s "
+        "spec_generated=%s mapping_run_id=%s",
+        project_id,
+        conversation.id,
+        outcome.turn_intent,
+        outcome.unresolved_before,
+        outcome.unresolved_after,
+        outcome.correction_field,
+        spec_generated,
+        mapping_run.id,
+    )
 
     # ── Step 8: Save assistant message ─────────────────────────────────
     assistant_message = Message(
