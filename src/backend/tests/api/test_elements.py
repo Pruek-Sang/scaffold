@@ -13,6 +13,8 @@ Uses project_factory (conftest). Floors and rooms created inline via API.
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
+from itertools import count
 from typing import Any
 
 import pytest
@@ -24,6 +26,8 @@ pytestmark = [
     pytest.mark.asyncio,
 ]
 
+_FLOOR_NUMBER_SEQUENCE_BY_PROJECT = defaultdict(lambda: count(1))
+
 
 async def _create_room(
     async_client: AsyncClient,
@@ -32,9 +36,9 @@ async def _create_room(
     **overrides: Any,
 ) -> dict:
     """Create floor + room under a project. Returns room dict."""
-    import random
-    # Create floor with unique floor_number to avoid unique constraint
-    floor_num = overrides.pop("floor_number", random.randint(1, 500))
+    floor_num = overrides.pop("floor_number", None)
+    if floor_num is None:
+        floor_num = next(_FLOOR_NUMBER_SEQUENCE_BY_PROJECT[str(project_id)])
     floor_resp = await async_client.post(
         f"/api/v1/projects/{project_id}/floors",
         json={"floor_number": floor_num, "name": f"fl-{uuid.uuid4().hex[:6]}"},
