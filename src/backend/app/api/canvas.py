@@ -141,8 +141,6 @@ async def get_canvas_data(
 
     if target_run is not None:
         # Determine spec_version from the run's spec
-        from app.models.bim_core import ProjectSpec
-
         spec_stmt = select(ProjectSpec).where(
             ProjectSpec.id == target_run.spec_id
         )

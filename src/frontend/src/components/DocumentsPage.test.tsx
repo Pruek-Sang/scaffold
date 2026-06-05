@@ -112,6 +112,7 @@ describe("DocumentsPage", () => {
     });
 
     expect(await screen.findByText("Owner Summary")).toBeInTheDocument();
+    expect(await screen.findByText(/Design run run-001/i)).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Preview" }),
     ).not.toBeInTheDocument();
