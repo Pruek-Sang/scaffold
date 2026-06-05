@@ -78,7 +78,12 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
             <button
               key={audience}
               type="button"
-              disabled={packageMutation.isPending}
+              disabled={!designRunId || packageMutation.isPending}
+              title={
+                designRunId
+                  ? undefined
+                  : "Run the design model before package download"
+              }
               onClick={() => {
                 packageMutation.mutate(audience);
               }}
@@ -110,6 +115,11 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
               isGenerating={
                 generateOneMutation.isPending &&
                 generateOneMutation.variables === document.code
+              }
+              disabledReason={
+                designRunId
+                  ? undefined
+                  : "Run the design model before generating documents"
               }
               onGenerate={() => generateOneMutation.mutate(document.code)}
               onPreview={() => setPreview({ document, state: "loading" })}

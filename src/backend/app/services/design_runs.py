@@ -52,6 +52,42 @@ _DISCIPLINE_MAP: dict[str, str] = {
 }
 
 
+def _scalar_value(value: Any) -> Any:
+    if isinstance(value, dict) and "value" in value:
+        return value["value"]
+    return value
+
+
+def _float_value(value: Any) -> float | None:
+    value = _scalar_value(value)
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _spec_slab_thickness_m(spec_json: dict[str, Any]) -> float | None:
+    civil = spec_json.get("civil")
+    if isinstance(civil, dict):
+        civil_value = _float_value(civil.get("slab_thickness_m"))
+        if civil_value is not None:
+            return civil_value if civil_value <= 1.0 else civil_value / 1000.0
+
+    structure = spec_json.get("structure")
+    if isinstance(structure, dict):
+        for key in ("floor_thickness", "slab_thickness_mm"):
+            raw_value = _float_value(structure.get(key))
+            if raw_value is not None:
+                return raw_value if raw_value <= 1.0 else raw_value / 1000.0
+    return None
+
+
 async def create_design_run(
     db: AsyncSession,
     project_id: uuid.UUID,
@@ -574,6 +610,10 @@ def _build_house_spec(
             for nk, nv in nd.items():
                 if nk not in house_spec[key]:
                     house_spec[key][nk] = nv
+
+    slab_thickness_m = _spec_slab_thickness_m(spec_json)
+    if slab_thickness_m is not None and isinstance(house_spec.get("civil"), dict):
+        house_spec["civil"]["slab_thickness_m"] = slab_thickness_m
 
     return house_spec
 

@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.admin import User
-from app.models.bim_core import Floor, Project, Room
+from app.models.bim_core import Floor, Project, ProjectSpec, Room
 from app.models.run_results import CalcResult, DesignRun
 from app.security.project_access import (
     AccessPolicy,
@@ -109,7 +109,19 @@ async def get_canvas_data(
                 detail=f"DesignRun {run_id} not found",
             )
     else:
-        # Get latest completed design run
+        # Get latest completed design run for the current latest spec.  A spec
+        # revision must not leave Canvas showing a stale completed run.
+        latest_spec_stmt = (
+            select(ProjectSpec)
+            .where(ProjectSpec.project_id == project_id)
+            .where(ProjectSpec.is_latest.is_(True))
+            .order_by(ProjectSpec.version.desc())
+            .limit(1)
+        )
+        latest_spec_result = await db.execute(latest_spec_stmt)
+        latest_spec = latest_spec_result.scalars().first()
+        if latest_spec is not None:
+            spec_version = latest_spec.version
         latest_stmt = (
             select(DesignRun)
             .where(DesignRun.project_id == project_id)
@@ -117,8 +129,11 @@ async def get_canvas_data(
             .order_by(desc(DesignRun.created_at))
             .limit(1)
         )
-        latest_result = await db.execute(latest_stmt)
-        target_run = latest_result.scalars().first()
+        if latest_spec is not None:
+            latest_result = await db.execute(
+                latest_stmt.where(DesignRun.spec_id == latest_spec.id)
+            )
+            target_run = latest_result.scalars().first()
 
     # ── 5. Load calc results (architecture discipline) for area data ─────
     calc_area_map: dict[str, float] = {}  # room name → area_m2

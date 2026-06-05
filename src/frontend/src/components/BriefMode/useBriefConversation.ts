@@ -45,6 +45,12 @@ interface LatestSpec {
   specId: string | null;
 }
 
+interface DesignRunMutationInput {
+  specId: string;
+  navigateToCanvas: boolean;
+  reason: "manual" | "spec-revision";
+}
+
 // Bug #0: persist the brief conversation per project so a page refresh (F5)
 // does not wipe an in-progress brief. localStorage snapshot is intentionally
 // client-only here; full server-side rehydrate is a tracked follow-up.
@@ -218,7 +224,23 @@ export function useBriefConversation(
         timestamp: new Date(),
       };
 
-      setMessages((previous) => [...previous, assistantMessage]);
+      setMessages((previous) => {
+        const next = [...previous, assistantMessage];
+        if (
+          data.spec_generated === true &&
+          parsed.followUpQuestions.length === 0 &&
+          parsed.unresolvedLabels.length === 0
+        ) {
+          next.push({
+            id: nextMessageId(),
+            role: "assistant",
+            content:
+              "Next step: click Run design model to create the canvas source data and unlock document generation.",
+            timestamp: new Date(),
+          });
+        }
+        return next;
+      });
       setPropertiesById((previous) => {
         const next = new Map(previous);
         for (const property of parsed.properties) {
@@ -329,21 +351,38 @@ export function useBriefConversation(
   const canvasHref = projectId ? `/projects/${projectId}/canvas` : "/canvas";
 
   const designRunMutation = useMutation({
-    mutationFn: (specId: string) => createDesignRun(projectId, specId),
+    mutationFn: ({ specId }: DesignRunMutationInput) =>
+      createDesignRun(projectId, specId),
     onMutate: () => {
       setDesignRunError(null);
     },
-    onSuccess: async () => {
+    onSuccess: async (data, variables) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["canvas-data", projectId] }),
         queryClient.invalidateQueries({
           queryKey: ["project-schedule", projectId],
         }),
         queryClient.invalidateQueries({
+          queryKey: ["design-run-exports", data.id],
+        }),
+        queryClient.invalidateQueries({
           queryKey: ["engineer-review", projectId],
         }),
       ]);
-      navigate(`/projects/${projectId}/canvas`);
+      if (variables.navigateToCanvas) {
+        navigate(`/projects/${projectId}/canvas`);
+        return;
+      }
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: nextMessageId(),
+          role: "assistant",
+          content:
+            "Updated the design model from the revised spec. Canvas and documents now reference the latest spec version.",
+          timestamp: new Date(),
+        },
+      ]);
     },
     onError: (error: unknown) => {
       const userMessage =
@@ -360,7 +399,11 @@ export function useBriefConversation(
       return;
     }
     if (!designRunMutation.isPending) {
-      designRunMutation.mutate(latestSpec.specId);
+      designRunMutation.mutate({
+        specId: latestSpec.specId,
+        navigateToCanvas: true,
+        reason: "manual",
+      });
     }
   }, [designRunMutation, latestSpec.generated, latestSpec.specId, projectId]);
 
@@ -499,14 +542,30 @@ export function useBriefConversation(
     onMutate: () => {
       setIsEditingProperty(true);
     },
-    onSuccess: (data: ProjectSpecRead) => {
+    onSuccess: async (data: ProjectSpecRead) => {
       setIsEditingProperty(false);
       setLatestSpec({
         generated: true,
         specId: data.id,
       });
-      queryClient.invalidateQueries({ queryKey: ["project"] });
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["project"] }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
+        queryClient.invalidateQueries({ queryKey: ["canvas-data", projectId] }),
+        queryClient.invalidateQueries({
+          queryKey: ["project-schedule", projectId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["engineer-review", projectId],
+        }),
+      ]);
+      if (!designRunMutation.isPending) {
+        designRunMutation.mutate({
+          specId: data.id,
+          navigateToCanvas: false,
+          reason: "spec-revision",
+        });
+      }
     },
     onError: () => {
       setIsEditingProperty(false);

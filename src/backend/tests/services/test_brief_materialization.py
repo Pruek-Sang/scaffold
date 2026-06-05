@@ -320,6 +320,83 @@ class TestBriefMaterialization:
             )
             assert len(row_result.scalars().all()) == 4
 
+    async def test_revised_spec_updates_preliminary_floor_source_data(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_2floor: ProjectSpec,
+    ) -> None:
+        """Inline LOD edits must rematerialize source data, not only the spec row."""
+
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_2floor,
+            source_mapping_run_id=None,
+        )
+
+        floor_result = await test_session.execute(
+            select(Floor)
+            .where(Floor.project_id == test_project.id)
+            .order_by(Floor.floor_number)
+        )
+        floors_v1 = floor_result.scalars().all()
+        room_result = await test_session.execute(
+            select(Room).where(Room.project_id == test_project.id)
+        )
+        rooms_v1 = room_result.scalars().all()
+        assert floors_v1
+        assert rooms_v1
+        assert float(floors_v1[0].slab_thickness_m) == pytest.approx(0.15)
+
+        spec_v2 = ProjectSpec(
+            id=uuid.uuid4(),
+            project_id=test_project.id,
+            version=2,
+            status="draft",
+            lod_level=100,
+            spec_json={
+                **test_spec_2floor.spec_json,
+                "structure": {
+                    "slab_thickness_mm": {
+                        "value": 125,
+                        "source": "owner_inline_edit",
+                        "confidence": 1.0,
+                    },
+                },
+            },
+            source_type="inline_edit",
+            created_by=test_project.owner_id,
+            is_latest=True,
+        )
+        test_session.add(spec_v2)
+        await test_session.flush()
+
+        summary = await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=spec_v2,
+            source_mapping_run_id=None,
+        )
+
+        assert summary.floors_created == 0
+        assert summary.floors_updated == 2
+        assert summary.rooms_created == 0
+        assert summary.rooms_updated == len(rooms_v1)
+
+        floor_result = await test_session.execute(
+            select(Floor)
+            .where(Floor.project_id == test_project.id)
+            .order_by(Floor.floor_number)
+        )
+        floors_v2 = floor_result.scalars().all()
+        assert len(floors_v2) == len(floors_v1)
+        assert all(floor.source_spec_id == spec_v2.id for floor in floors_v2)
+        assert all(
+            float(floor.slab_thickness_m) == pytest.approx(0.125)
+            for floor in floors_v2
+        )
+
     async def test_does_not_overwrite_confirmed_rooms(
         self,
         test_session: AsyncSession,

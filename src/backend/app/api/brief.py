@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 import logging
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -314,7 +315,7 @@ async def create_brief_turn(
     _logger.info(
         "brief_turn_state project_id=%s conversation_id=%s turn_intent=%s "
         "unresolved_before=%s unresolved_after=%s correction_field=%s "
-        "spec_generated=%s mapping_run_id=%s",
+        "spec_generated=%s spec_id=%s citation_count=%s mapping_run_id=%s",
         project_id,
         conversation.id,
         outcome.turn_intent,
@@ -322,7 +323,29 @@ async def create_brief_turn(
         outcome.unresolved_after,
         outcome.correction_field,
         spec_generated,
+        spec_id,
+        len(rag_result.hits),
         mapping_run.id,
+    )
+    print(
+        json.dumps(
+            {
+                "event": "brief_turn_state",
+                "project_id": str(project_id),
+                "conversation_id": str(conversation.id),
+                "turn_intent": str(outcome.turn_intent),
+                "unresolved_before": outcome.unresolved_before,
+                "unresolved_after": outcome.unresolved_after,
+                "correction_field": outcome.correction_field,
+                "spec_generated": spec_generated,
+                "spec_id": str(spec_id) if spec_id else None,
+                "citation_count": len(rag_result.hits),
+                "mapping_run_id": str(mapping_run.id),
+            },
+            ensure_ascii=True,
+            sort_keys=True,
+        ),
+        flush=True,
     )
 
     # ── Step 8: Save assistant message ─────────────────────────────────

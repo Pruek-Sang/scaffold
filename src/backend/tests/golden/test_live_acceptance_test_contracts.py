@@ -41,6 +41,7 @@ LIVE_PYTEST_FILES: list[Path] = [
 ]
 
 LIVE_E2E_FILE: Path = REPO_ROOT / "src" / "frontend" / "e2e" / "live-integration.spec.ts"
+LIVE_VISUAL_FILE: Path = REPO_ROOT / "src" / "frontend" / "e2e" / "live-visual.spec.ts"
 CI_CD_FILE: Path = REPO_ROOT / ".github" / "workflows" / "ci-cd.yml"
 BRIEF_CHAT_FILE: Path = (
     REPO_ROOT
@@ -794,6 +795,14 @@ def test_phase25_lod_adjust_live_e2e_proves_spec_revision() -> None:
         "lod-adjust-revise-proof.json",
         "LOD_ADJUST_PROOF",
         "revise_endpoint_observed=true",
+        "rerun_endpoint_observed=true",
+        "rerun_design_run_id",
+        "schedule_design_run_id",
+        "canvas_run_id",
+        "downstream_canvas_and_documents_verified: true",
+        "LOD Adjust design-run request must use the revised spec id",
+        "Documents schedule must point to the rerun created from the revised spec",
+        "Canvas must point to the rerun created from the revised spec",
         'verdict: "PASS"',
     ]
     for fragment in required_fragments:
@@ -840,6 +849,11 @@ def test_phase25_lod_adjust_post_deploy_uploads_machine_readable_proof() -> None
         "revise_endpoint_observed",
         "revise_endpoint",
         "ui_value_verified",
+        "rerun_endpoint_observed",
+        "rerun_design_run_id",
+        "schedule_design_run_id",
+        "canvas_run_id",
+        "downstream_canvas_and_documents_verified",
         "adjust-parameter-revised.png",
     ]
     for fragment in required_guard_fragments:
@@ -852,6 +866,40 @@ def test_phase25_lod_adjust_post_deploy_uploads_machine_readable_proof() -> None
 # ---------------------------------------------------------------------------
 # Guard 13: Phase 25 G1 pure-UI design-run happy path — no legacy gap verdict acceptance
 # ---------------------------------------------------------------------------
+
+
+def test_live_visual_gate_drives_generated_model_flow() -> None:
+    """Visual gate must render generated product state, not an empty project."""
+
+    source = _read_file(LIVE_VISUAL_FILE)
+    required_fragments = [
+        "VISUAL_GATE_BRIEF",
+        "/brief/projects/${projectId}/turns",
+        "Visual full-flow gate must generate a spec from the deployed brief UI",
+        "brief-run-design-model-button",
+        "/design-runs",
+        "Visual gate canvas-data must use the UI-created design run",
+        "data-fit-ratio",
+        "tiny top-left drawings are a visual regression",
+        "Documents page must use the UI-created design run",
+        "Generate all",
+        "/exports",
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            "live visual gate must prove full generated model flow: "
+            f"{fragment}"
+        )
+
+    forbidden_fragments = [
+        "project may or may not have a design run",
+        "canvasDataCaught",
+    ]
+    for fragment in forbidden_fragments:
+        assert fragment not in source, (
+            "live visual gate must not accept empty/new-project state as full-flow proof: "
+            f"{fragment}"
+        )
 
 
 def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:

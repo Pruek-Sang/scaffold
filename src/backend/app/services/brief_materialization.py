@@ -59,7 +59,9 @@ class MaterializationSummary(BaseModel):
     """
 
     floors_created: int = Field(default=0, ge=0)
+    floors_updated: int = Field(default=0, ge=0)
     rooms_created: int = Field(default=0, ge=0)
+    rooms_updated: int = Field(default=0, ge=0)
     rooms_preserved: int = Field(default=0, ge=0)
 
 
@@ -285,6 +287,18 @@ def _coerce_float_value(value: Any, default: float | None = None) -> float | Non
 
 def _extract_float(spec_json: dict[str, Any], *path: str, default: float | None = None) -> float | None:
     return _coerce_float_value(_extract_scalar(spec_json, *path, default=None), default=default)
+
+
+def _extract_slab_thickness_m(spec_json: dict[str, Any]) -> float:
+    """Return structural slab thickness in meters from the current spec."""
+
+    raw_value = (
+        _extract_float(spec_json, "civil", "slab_thickness_m", default=None)
+        or _extract_float(spec_json, "structure", "floor_thickness", default=None)
+        or _extract_float(spec_json, "structure", "slab_thickness_mm", default=None)
+        or 150.0
+    )
+    return raw_value if raw_value <= 1.0 else raw_value / 1000.0
 
 
 def _derive_lot_dimensions(spec_json: dict[str, Any]) -> tuple[float | None, float | None, str]:
@@ -679,8 +693,7 @@ async def materialize_brief_to_rooms(
     floor_count, floor_assumptions, floor_missing = _coerce_int_field(spec_json, ["program", "floor_count"], default_val=1)
     bedroom_count, bed_assumptions, bed_missing = _coerce_int_field(spec_json, ["program", "bedroom_count"], default_val=3)
     floor_to_floor_m = _extract_float(spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
-    slab_thickness_raw = _extract_float(spec_json, "structure", "floor_thickness", default=150.0) or 150.0
-    slab_thickness_m = slab_thickness_raw if slab_thickness_raw <= 1.0 else slab_thickness_raw / 1000.0
+    slab_thickness_m = _extract_slab_thickness_m(spec_json)
 
     # Persist assumptions and missing inputs if any
     for item in (floor_assumptions + bed_assumptions):
@@ -726,7 +739,9 @@ async def materialize_brief_to_rooms(
         floor_count = 1
 
     floors_created = 0
+    floors_updated = 0
     rooms_created = 0
+    rooms_updated = 0
     rooms_preserved = 0
 
     # ── 3. Create/ensure Floor rows ───────────────────────────────────────
@@ -756,12 +771,31 @@ async def materialize_brief_to_rooms(
             floors_created += 1
         else:
             floor = existing_floor
-            if floor.level_z_m is None:
-                floor.level_z_m = Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3)))
-            if floor.z_top_m is None:
-                floor.z_top_m = Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3)))
-            if floor.slab_thickness_m is None:
-                floor.slab_thickness_m = Decimal(str(round(slab_thickness_m, 3)))
+            next_level = Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3)))
+            next_slab = Decimal(str(round(slab_thickness_m, 3)))
+            if floor.status != "confirmed":
+                changed = False
+                if floor.level_z_m != next_level:
+                    floor.level_z_m = next_level
+                    changed = True
+                if floor.z_top_m != next_level:
+                    floor.z_top_m = next_level
+                    changed = True
+                if floor.slab_thickness_m != next_slab:
+                    floor.slab_thickness_m = next_slab
+                    changed = True
+                if floor.source_spec_id != project_spec.id:
+                    floor.source_spec_id = project_spec.id
+                    changed = True
+                if changed:
+                    floors_updated += 1
+            else:
+                if floor.level_z_m is None:
+                    floor.level_z_m = next_level
+                if floor.z_top_m is None:
+                    floor.z_top_m = next_level
+                if floor.slab_thickness_m is None:
+                    floor.slab_thickness_m = next_slab
 
         # ── 4. Create/ensure Room rows for this floor ─────────────────────
         room_defs = per_floor_rooms[floor_num - 1] if floor_num - 1 < len(per_floor_rooms) else []
@@ -781,8 +815,15 @@ async def materialize_brief_to_rooms(
                 if existing_room.status == "confirmed":
                     rooms_preserved += 1
                     continue
-                # If not confirmed, skip — don't overwrite preliminary either
-                # (idempotent re-run safety)
+                changed = False
+                if existing_room.source_spec_id != project_spec.id:
+                    existing_room.source_spec_id = project_spec.id
+                    changed = True
+                if existing_room.source_mapping_run_id != source_mapping_run_id:
+                    existing_room.source_mapping_run_id = source_mapping_run_id
+                    changed = True
+                if changed:
+                    rooms_updated += 1
                 continue
 
             width, length = ROOM_TYPE_DIMENSIONS.get(room_def["room_type"], (4.0, 4.0))
@@ -917,6 +958,8 @@ async def materialize_brief_to_rooms(
     await db.flush()
     return MaterializationSummary(
         floors_created=floors_created,
+        floors_updated=floors_updated,
         rooms_created=rooms_created,
+        rooms_updated=rooms_updated,
         rooms_preserved=rooms_preserved,
     )

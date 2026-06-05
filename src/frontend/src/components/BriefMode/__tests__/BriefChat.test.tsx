@@ -157,6 +157,18 @@ describe("BriefChat", () => {
   it("revises the generated spec when a LOD 200-300 parameter is edited", async () => {
     vi.spyOn(api, "fetchProjects").mockResolvedValue(mockProjectsPage);
     vi.spyOn(api, "submitBriefTurn").mockResolvedValue(nestedBriefResponse);
+    const createDesignRunMock = vi
+      .spyOn(api, "createDesignRun")
+      .mockResolvedValue({
+        created_at: "2026-05-31T00:00:01Z",
+        finished_at: "2026-05-31T00:00:02Z",
+        id: "run-002",
+        input_snapshot: {},
+        project_id: "proj-001",
+        result_summary: {},
+        started_at: "2026-05-31T00:00:01Z",
+        status: "completed",
+      });
     const reviseMock = vi.spyOn(api, "reviseSpec").mockResolvedValue({
       created_at: "2026-05-31T00:00:00Z",
       created_by: "owner-1",
@@ -198,6 +210,9 @@ describe("BriefChat", () => {
       expect(reviseMock).toHaveBeenCalledWith("proj-001", "spec-001", {
         "program.bedroom_count": "4",
       });
+    });
+    await waitFor(() => {
+      expect(createDesignRunMock).toHaveBeenCalledWith("proj-001", "spec-002");
     });
   });
 });

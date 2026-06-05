@@ -26,7 +26,7 @@ export const DocumentRunSummary: FC<DocumentRunSummaryProps> = ({
         <p>
           {designRunId
             ? `Design run ${designRunId}. ${liveCount}/${documents.length} files are available.`
-            : "No design run is ready yet. Finish the brief and generation flow first."}
+            : "No design run is ready yet. Return to Brief Mode, finish the brief, then click Run design model before generating documents."}
         </p>
       </div>
       <span className="status-badge tone-info">

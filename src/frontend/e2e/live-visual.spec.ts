@@ -23,6 +23,15 @@ const liveApiUrl = process.env.LIVE_API_URL ?? "";
 const SEED_LIVE_EMAIL = "e2e-live@scaffold-ci.example.com";
 const SEED_LIVE_PASSWORD = "E2eLive!2026";
 const SEED_LIVE_DISPLAY = "E2E Live Test";
+const VISUAL_GATE_BRIEF =
+  "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 12 m " +
+  "depth 16 m facing north north aligns with front budget 2.5 million " +
+  "4 people parking 1 car architecture electrical sanitary structural " +
+  "BOQ engineer confirm later";
+
+function apiPath(url: string): string {
+  return new URL(url).pathname;
+}
 
 // ── Verdict file path ──────────────────────────────────────────────────────
 const VERDICT_DIR = path.resolve(import.meta.dirname, "evidence", "live-visual");
@@ -242,7 +251,10 @@ async function assertCanvasState(page: Page): Promise<{ state: "empty_state" | "
     await page.locator(".canvas-empty-state[aria-label]").first().isVisible().catch(() => false) ||
     await page.locator("section.canvas-empty-state").first().isVisible().catch(() => false);
   if (emptyStateVisible) {
-    return { state: "empty_state", description: "New project — empty state placeholder visible (expected)" };
+    throw new Error(
+      "Canvas visual gate reached an empty-state placeholder. " +
+      "The full visual flow must create a design run before accepting Canvas.",
+    );
   }
 
   // Check for canvas workbench (design run exists and is loaded)
@@ -413,16 +425,69 @@ test.describe("SCAFFOLD visual live gate", () => {
       screenshotPath: briefScreenshot,
     });
 
+    const briefResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/brief/projects/${projectId}/turns` &&
+        response.request().method() === "POST",
+      { timeout: 120_000 },
+    );
+    await page.getByTestId("brief-input").fill(VISUAL_GATE_BRIEF);
+    await page.getByTestId("brief-send-button").click();
+    const briefResponse = await briefResponsePromise;
+    const briefResponseText = await briefResponse.text();
+    expect(briefResponse.ok(), briefResponseText).toBe(true);
+    const briefBody = JSON.parse(briefResponseText) as {
+      spec_generated?: boolean;
+      spec_id?: string | null;
+      unresolved?: string[];
+    };
+    expect(
+      briefBody.spec_generated,
+      "Visual full-flow gate must generate a spec from the deployed brief UI",
+    ).toBe(true);
+    expect(briefBody.spec_id, "Visual full-flow gate requires spec_id").toBeTruthy();
+    expect(
+      briefBody.unresolved ?? [],
+      "Visual full-flow brief must be complete before canvas/documents are accepted",
+    ).toEqual([]);
+
+    const designRunResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/projects/${projectId}/design-runs` &&
+        response.request().method() === "POST",
+      { timeout: 120_000 },
+    );
+    await expect(page.getByTestId("brief-run-design-model-button")).toBeEnabled({
+      timeout: 30_000,
+    });
+    await page.getByTestId("brief-run-design-model-button").click();
+    const designRunResponse = await designRunResponsePromise;
+    const designRunResponseText = await designRunResponse.text();
+    expect(designRunResponse.ok(), designRunResponseText).toBe(true);
+    const designRunBody = JSON.parse(designRunResponseText) as {
+      id: string;
+      status: string;
+    };
+    expect(designRunBody.status).toBe("completed");
+
     // ── 2. Canvas page ─────────────────────────────────────────────────
     await page.goto(`${liveFrontendUrl}/projects/${projectId}/canvas`, {
       waitUntil: "domcontentloaded",
     });
-    // Wait for canvas-data API response (project may or may not have a design run)
-    const canvasDataCaught = await page.waitForResponse(
+    const canvasResponse = await page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `/api/v1/projects/${projectId}/canvas-data`,
       { timeout: 60_000 },
-    ).then(() => true).catch(() => false);
+    );
+    const canvasResponseText = await canvasResponse.text();
+    expect(canvasResponse.ok(), canvasResponseText).toBe(true);
+    const canvasBody = JSON.parse(canvasResponseText) as {
+      run_id?: string | null;
+    };
+    expect(
+      canvasBody.run_id,
+      "Visual gate canvas-data must use the UI-created design run",
+    ).toBe(designRunBody.id);
     await page.waitForTimeout(5_000);
     await assertNoHorizontalOverflow(page);
 
@@ -432,6 +497,13 @@ test.describe("SCAFFOLD visual live gate", () => {
     // - Workbench visible, canvas blank → HARD FAIL
     // - No empty state, no rendered content → HARD FAIL
     const canvasState = await assertCanvasState(page);
+    const viewportFitRatio = Number(
+      await page.getByTestId("canvas-viewport-fill").getAttribute("data-fit-ratio"),
+    );
+    expect(
+      viewportFitRatio,
+      "Generated canvas must fit the viewport; tiny top-left drawings are a visual regression",
+    ).toBeGreaterThanOrEqual(0.4);
     // eslint-disable-next-line no-console
     console.log(`[visual-gate] Canvas state: ${canvasState.state} — ${canvasState.description}`);
 
@@ -447,9 +519,35 @@ test.describe("SCAFFOLD visual live gate", () => {
     });
 
     // ── 3. Documents page ──────────────────────────────────────────────
+    const scheduleResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/projects/${projectId}/schedule`,
+      { timeout: 60_000 },
+    );
     await page.goto(`${liveFrontendUrl}/projects/${projectId}/documents`, {
       waitUntil: "domcontentloaded",
     });
+    const scheduleResponse = await scheduleResponsePromise;
+    const scheduleResponseText = await scheduleResponse.text();
+    expect(scheduleResponse.ok(), scheduleResponseText).toBe(true);
+    const scheduleBody = JSON.parse(scheduleResponseText) as {
+      design_run_id?: string | null;
+    };
+    expect(
+      scheduleBody.design_run_id,
+      "Documents page must use the UI-created design run",
+    ).toBe(designRunBody.id);
+    const generateAllButton = page.getByRole("button", { name: /Generate all/i });
+    await expect(generateAllButton).toBeEnabled({ timeout: 30_000 });
+    const generateAllResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/design-runs/${designRunBody.id}/exports` &&
+        response.request().method() === "POST",
+      { timeout: 120_000 },
+    );
+    await generateAllButton.click();
+    const generateAllResponse = await generateAllResponsePromise;
+    expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(true);
     await page.waitForTimeout(5_000);
     await assertNoHorizontalOverflow(page);
 

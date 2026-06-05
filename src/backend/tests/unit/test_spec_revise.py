@@ -35,12 +35,42 @@ def seed_roles() -> None:
 
 @pytest.fixture
 def mock_db() -> MagicMock:
-    return MagicMock()
+    db = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+    return db
 
 
 @pytest.fixture
 def service(mock_db: MagicMock) -> SpecService:
     return SpecService(mock_db)
+
+
+@pytest.fixture(autouse=True)
+def patch_revise_side_effects(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """Keep revise_spec unit tests focused while proving side effects exist."""
+
+    project = MagicMock()
+    project.id = "00000000-0000-0000-0000-000000000001"
+    monkeypatch.setattr(
+        SpecService,
+        "_verify_project_exists",
+        AsyncMock(return_value=project),
+    )
+    summary = MagicMock()
+    summary.model_dump.return_value = {
+        "floors_created": 0,
+        "floors_updated": 0,
+        "rooms_created": 0,
+        "rooms_updated": 0,
+        "rooms_preserved": 0,
+    }
+    materialize_mock = AsyncMock(return_value=summary)
+    monkeypatch.setattr(
+        "app.services.spec_service.materialize_brief_to_rooms",
+        materialize_mock,
+    )
+    return materialize_mock
 
 
 @pytest.fixture
@@ -155,6 +185,7 @@ class TestReviseSpec:
         project_id: Any,
         spec_id: Any,
         current_user: MagicMock,
+        patch_revise_side_effects: AsyncMock,
     ) -> None:
         """revise_spec should create a new version via create_spec."""
         existing = make_mock_spec(id=spec_id, is_latest=True)
@@ -180,6 +211,8 @@ class TestReviseSpec:
         mock_create_spec.assert_called_once()
         assert mock_create_spec.call_args[1]["source_type"] == "inline_edit"
         assert mock_create_spec.call_args[1]["spec_json"]["site"]["plot_width_m"] == 14
+        patch_revise_side_effects.assert_awaited_once()
+        assert patch_revise_side_effects.call_args.kwargs["project_spec"] == new_spec
         assert result == new_spec
         mock_emit.assert_called_once()
 

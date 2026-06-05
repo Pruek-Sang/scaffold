@@ -37,6 +37,8 @@ const DISCIPLINE_LABELS: Record<Exclude<DisciplineFilter, "all">, string> = {
  * - Scale bar and north arrow
  * - Pan & zoom via mouse wheel
  */
+const VIEWPORT_PADDING_PX = 32;
+
 export default function CanvasViewport({
   floor,
   selectedRoomId,
@@ -70,6 +72,67 @@ export default function CanvasViewport({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  const floorBounds = useMemo(() => {
+    if (!floor) {
+      return null;
+    }
+    const fallbackWidth = Math.max(floor.total_width * METERS_TO_PX, 400);
+    const fallbackHeight = Math.max(floor.total_length * METERS_TO_PX, 400);
+    if (floor.rooms.length === 0) {
+      return {
+        height: fallbackHeight,
+        minX: 0,
+        minY: 0,
+        width: fallbackWidth,
+      };
+    }
+    const xs = floor.rooms.flatMap((room) => [
+      room.x * METERS_TO_PX,
+      (room.x + room.width) * METERS_TO_PX,
+    ]);
+    const ys = floor.rooms.flatMap((room) => [
+      room.y * METERS_TO_PX,
+      (room.y + room.length) * METERS_TO_PX,
+    ]);
+    const minX = Math.min(0, ...xs);
+    const minY = Math.min(0, ...ys);
+    const maxX = Math.max(fallbackWidth, ...xs);
+    const maxY = Math.max(fallbackHeight, ...ys);
+    return {
+      height: Math.max(maxY - minY, 1),
+      minX,
+      minY,
+      width: Math.max(maxX - minX, 1),
+    };
+  }, [floor]);
+
+  useEffect(() => {
+    if (!floor || !floorBounds || size.width <= 0 || size.height <= 0) {
+      return;
+    }
+    const usableWidth = Math.max(size.width - VIEWPORT_PADDING_PX * 2, 1);
+    const usableHeight = Math.max(size.height - VIEWPORT_PADDING_PX * 2, 1);
+    const fitScale = Math.max(
+      0.2,
+      Math.min(
+        Math.min(
+          usableWidth / floorBounds.width,
+          usableHeight / floorBounds.height,
+        ),
+        3,
+      ),
+    );
+    setStageScale(fitScale);
+    setStagePosition({
+      x:
+        (size.width - floorBounds.width * fitScale) / 2 -
+        floorBounds.minX * fitScale,
+      y:
+        (size.height - floorBounds.height * fitScale) / 2 -
+        floorBounds.minY * fitScale,
+    });
+  }, [floor, floorBounds, size.height, size.width]);
 
   const handleWheel = useCallback(
     (event: Konva.KonvaEventObject<WheelEvent>) => {
@@ -123,9 +186,23 @@ export default function CanvasViewport({
 
   const totalW = floor ? Math.max(floor.total_width * METERS_TO_PX, 400) : 0;
   const totalL = floor ? Math.max(floor.total_length * METERS_TO_PX, 400) : 0;
+  const fitRatio = floorBounds
+    ? Math.min(
+        1,
+        Math.max(
+          (floorBounds.width * stageScale) / Math.max(size.width, 1),
+          (floorBounds.height * stageScale) / Math.max(size.height, 1),
+        ),
+      )
+    : 0;
 
   return (
-    <div ref={containerRef} className="canvas-viewport-fill">
+    <div
+      ref={containerRef}
+      className="canvas-viewport-fill"
+      data-testid="canvas-viewport-fill"
+      data-fit-ratio={fitRatio.toFixed(2)}
+    >
       <Stage
         width={size.width}
         height={size.height}

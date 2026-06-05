@@ -416,6 +416,24 @@ function main() {
         "Spec immutability requires a new spec row; in-place mutation is forbidden."
     );
   }
+  if (proof.rerun_endpoint_observed !== true) {
+    fail("Proof does not show rerun_endpoint_observed=true.");
+  }
+  for (const key of ["rerun_design_run_id", "schedule_design_run_id", "canvas_run_id"]) {
+    requireString(proof, key, "LOD-adjust");
+  }
+  if (proof.rerun_status !== "completed") {
+    fail(`Proof rerun_status must be completed, got ${proof.rerun_status}`);
+  }
+  if (proof.rerun_design_run_id !== proof.schedule_design_run_id) {
+    fail("LOD Adjust rerun_design_run_id must match schedule_design_run_id.");
+  }
+  if (proof.rerun_design_run_id !== proof.canvas_run_id) {
+    fail("LOD Adjust rerun_design_run_id must match canvas_run_id.");
+  }
+  if (proof.downstream_canvas_and_documents_verified !== true) {
+    fail("Proof must show downstream_canvas_and_documents_verified=true.");
+  }
   console.log(
     `[spec-immutability] source_spec_id=${proof.source_spec_id} revised_spec_id=${proof.revised_spec_id} are present and distinct`
   );

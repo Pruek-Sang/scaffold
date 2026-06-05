@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.bim_core import Floor, Project, Room
+from app.models.bim_core import Floor, Project, ProjectSpec, Room
 from app.models.drawing_export import Export
 from app.models.run_results import DesignRun
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff
@@ -438,9 +438,22 @@ async def _get_latest_design_run_or_none(
     db: AsyncSession,
     project_id: uuid.UUID,
 ) -> DesignRun | None:
+    spec_result = await db.execute(
+        select(ProjectSpec)
+        .where(ProjectSpec.project_id == project_id)
+        .where(ProjectSpec.is_latest.is_(True))
+        .order_by(ProjectSpec.version.desc())
+        .limit(1)
+    )
+    latest_spec = spec_result.scalars().first()
+    if latest_spec is None:
+        return None
+
     result = await db.execute(
         select(DesignRun)
         .where(DesignRun.project_id == project_id)
+        .where(DesignRun.spec_id == latest_spec.id)
+        .where(DesignRun.status == "completed")
         .order_by(DesignRun.created_at.desc())
         .limit(1)
     )

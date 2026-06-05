@@ -9,6 +9,7 @@ import {
 
 interface DocumentCardProps {
   document: DocumentViewModel;
+  disabledReason?: string;
   isGenerating: boolean;
   onGenerate: () => void;
   onPreview: () => void;
@@ -16,12 +17,14 @@ interface DocumentCardProps {
 
 export const DocumentCard: FC<DocumentCardProps> = ({
   document,
+  disabledReason,
   isGenerating,
   onGenerate,
   onPreview,
 }) => {
   const Icon = iconForFormat(document.format);
   const canPreview = document.status === "live" && document.export !== null;
+  const generateDisabled = isGenerating || Boolean(disabledReason);
 
   return (
     <article
@@ -48,9 +51,14 @@ export const DocumentCard: FC<DocumentCardProps> = ({
             Preview
           </button>
         ) : (
-          <button type="button" disabled={isGenerating} onClick={onGenerate}>
+          <button
+            type="button"
+            disabled={generateDisabled}
+            onClick={onGenerate}
+            title={disabledReason}
+          >
             {isGenerating ? <Loader2 aria-hidden="true" size={13} /> : null}
-            Generate
+            {disabledReason ? "Run model first" : "Generate"}
           </button>
         )}
       </div>

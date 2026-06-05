@@ -26,6 +26,7 @@ from app.models.admin import User, UserRole
 from app.repositories.base import BaseRepository
 from app.constants.engineer_fields import is_engineer_only_field
 from app.services.events import EventBus, SPEC_CREATED, SPEC_REVISED, SPEC_UPDATED, SPEC_FINALIZED
+from app.services.brief_materialization import materialize_brief_to_rooms
 
 
 # ── Deep merge helper ───────────────────────────────────────────────────
@@ -270,6 +271,7 @@ class SpecService:
             HTTPException 409: Spec has signed discipline locks.
         """
         spec = await self._get_spec_or_404(project_id, spec_id)
+        project = await self._verify_project_exists(project_id)
 
         # Immutability check — only latest can be revised
         if not spec.is_latest:
@@ -300,6 +302,14 @@ class SpecService:
             spec_json=new_spec_json,
             source_type="inline_edit",
         )
+        materialization_summary = await materialize_brief_to_rooms(
+            db=self.db,
+            project=project,
+            project_spec=new_spec,
+            source_mapping_run_id=None,
+        )
+        await self.db.commit()
+        await self.db.refresh(new_spec)
 
         # Emit SPEC_REVISED event
         await EventBus.emit(SPEC_REVISED, {
@@ -308,6 +318,7 @@ class SpecService:
             "project_id": str(project_id),
             "version": new_spec.version,
             "edited_fields": list(edits.keys()),
+            "materialization_summary": materialization_summary.model_dump(),
             "revised_by": str(current_user.id),
         })
 

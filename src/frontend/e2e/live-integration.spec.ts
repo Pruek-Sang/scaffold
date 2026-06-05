@@ -2393,6 +2393,12 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       },
       { timeout: 60_000 },
     );
+    const rerunResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/projects/${projectId}/design-runs` &&
+        response.request().method() === "POST",
+      { timeout: 120_000 },
+    );
 
     await editInput.press("Enter");
     const reviseResponse = await reviseResponsePromise;
@@ -2426,18 +2432,96 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       String(revisedSpecId),
       "LOD Adjust must create a new ProjectSpec row, not mutate the source spec in place",
     ).not.toBe(String(finalTurn.spec_id));
+
+    const rerunResponse = await rerunResponsePromise;
+    const rerunResponseText = await rerunResponse.text();
+    expect(
+      rerunResponse.ok(),
+      `LOD Adjust must regenerate a design run after spec revision: ${rerunResponse.status()} ${rerunResponseText}`,
+    ).toBe(true);
+    const rerunBody = JSON.parse(rerunResponseText) as DesignRunBody;
+    const rerunRequest = rerunResponse.request().postDataJSON() as {
+      spec_id?: string;
+    };
+    expect(
+      rerunRequest.spec_id,
+      "LOD Adjust design-run request must use the revised spec id",
+    ).toBe(String(revisedSpecId));
+    expect(
+      rerunBody.id,
+      "LOD Adjust rerun must return a design run id",
+    ).toBeTruthy();
+    expect(
+      rerunBody.status,
+      "LOD Adjust rerun must finish successfully before documents/canvas can be trusted",
+    ).toBe("completed");
+
+    const scheduleResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/projects/${projectId}/schedule`,
+      { timeout: 60_000 },
+    );
+    await page.goto(`/projects/${projectId}/documents`, {
+      waitUntil: "domcontentloaded",
+    });
+    const scheduleResponse = await scheduleResponsePromise;
+    const scheduleResponseText = await scheduleResponse.text();
+    expect(scheduleResponse.ok(), scheduleResponseText).toBe(true);
+    const scheduleBody = JSON.parse(scheduleResponseText) as {
+      design_run_id?: string | null;
+    };
+    expect(
+      scheduleBody.design_run_id,
+      "Documents schedule must point to the rerun created from the revised spec",
+    ).toBe(rerunBody.id);
+    await expect(
+      page.getByRole("button", { name: /Generate all/i }),
+      "Generate all must be enabled after the revised spec has a completed design run",
+    ).toBeEnabled({ timeout: 30_000 });
+
+    const canvasResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) === `/api/v1/projects/${projectId}/canvas-data`,
+      { timeout: 60_000 },
+    );
+    await page.goto(`/projects/${projectId}/canvas`, {
+      waitUntil: "domcontentloaded",
+    });
+    const canvasResponse = await canvasResponsePromise;
+    const canvasResponseText = await canvasResponse.text();
+    expect(canvasResponse.ok(), canvasResponseText).toBe(true);
+    const canvasBody = JSON.parse(canvasResponseText) as {
+      run_id?: string | null;
+    };
+    expect(
+      canvasBody.run_id,
+      "Canvas must point to the rerun created from the revised spec",
+    ).toBe(rerunBody.id);
+    await expect(
+      page.getByTestId("canvas-viewport-fill"),
+      "Canvas viewport must render the revised model in a fitted viewport",
+    ).toHaveAttribute("data-fit-ratio", /^(0\.[4-9]|1\.00)/, {
+      timeout: 30_000,
+    });
+
     const proof = {
       test_name: "Phase 25: LOD 200-300 parameter Adjust revises the spec",
       project_id: projectId,
       source_spec_id: String(finalTurn.spec_id),
       revised_spec_id: revisedSpecId,
+      rerun_design_run_id: rerunBody.id,
+      rerun_status: rerunBody.status,
+      schedule_design_run_id: scheduleBody.design_run_id,
+      canvas_run_id: canvasBody.run_id,
       revise_endpoint: reviseEndpoint,
       revise_endpoint_observed: true,
+      rerun_endpoint_observed: true,
       revise_method: "POST",
       revise_status: reviseStatus,
       edited_field_hint: "program.bedroom_count",
       edited_value: "4",
       ui_value_verified: true,
+      downstream_canvas_and_documents_verified: true,
       screenshot: "adjust-parameter-revised.png",
       verdict: "PASS",
       collected_at: new Date().toISOString(),
@@ -2446,6 +2530,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     console.log(
       `[LOD_ADJUST_PROOF] test_name="${proof.test_name}" ` +
         `revise_endpoint_observed=true endpoint="${reviseEndpoint}" ` +
+        `rerun_endpoint_observed=true rerun_design_run_id="${rerunBody.id}" ` +
         `status=${reviseStatus} screenshot="${proof.screenshot}" ` +
         `evidence_file="lod-adjust-revise-proof.json"`,
     );
