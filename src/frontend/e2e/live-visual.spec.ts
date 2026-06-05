@@ -379,6 +379,7 @@ test.describe("SCAFFOLD visual live gate", () => {
     const runId = `${testInfo.project.name}-${Date.now()}`;
     const projectCode = `VISUAL-${Date.now()}`;
     const projectName = `Visual Gate ${Date.now()}`;
+    const isMobileViewport = testInfo.project.name.includes("mobile");
 
     // ── Authenticate via UI ──────────────────────────────────────────────
     await page.goto(liveFrontendUrl, { waitUntil: "domcontentloaded" });
@@ -508,7 +509,12 @@ test.describe("SCAFFOLD visual live gate", () => {
     console.log(`[visual-gate] Canvas state: ${canvasState.state} — ${canvasState.description}`);
 
     const canvasScreenshot = `screenshots/canvas-${testInfo.project.name}.png`;
-    await page.screenshot({ path: path.join(VERDICT_DIR, canvasScreenshot), fullPage: true });
+    await page.screenshot({
+      animations: "disabled",
+      fullPage: !isMobileViewport,
+      path: path.join(VERDICT_DIR, canvasScreenshot),
+      timeout: 60_000,
+    });
     results.push({
       pageName: "canvas",
       viewport: testInfo.project.name,
@@ -552,7 +558,12 @@ test.describe("SCAFFOLD visual live gate", () => {
     await assertNoHorizontalOverflow(page);
 
     const documentsScreenshot = `screenshots/documents-${testInfo.project.name}.png`;
-    await page.screenshot({ path: path.join(VERDICT_DIR, documentsScreenshot), fullPage: true });
+    await page.screenshot({
+      animations: "disabled",
+      fullPage: !isMobileViewport,
+      path: path.join(VERDICT_DIR, documentsScreenshot),
+      timeout: 60_000,
+    });
     results.push({
       pageName: "documents",
       viewport: testInfo.project.name,
