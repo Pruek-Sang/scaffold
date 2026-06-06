@@ -1099,6 +1099,7 @@ class ExportService:
                     "error": integrity_error,
                 })
                 continue
+            assert content_bytes is not None
 
             export = Export(
                 id=gr.export_id,
@@ -1193,6 +1194,7 @@ class ExportService:
         )
         if integrity_error:
             raise ValueError(integrity_error)
+        assert content_bytes is not None
 
         # Create export record with content in BYTEA
         export = Export(
