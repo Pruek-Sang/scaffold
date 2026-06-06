@@ -64,6 +64,57 @@ from app.services.design_runs import get_calc_results_for_run
 
 logger = logging.getLogger("scaffold.services.exports")
 
+MIN_EXPORT_CONTENT_BYTES = 100
+
+
+def _export_content_bytes(content: bytes | bytearray | memoryview | None) -> bytes | None:
+    if content is None:
+        return None
+    return bytes(content)
+
+
+def _export_content_integrity_error(
+    *,
+    content: bytes | bytearray | memoryview | None,
+    doc_code: str,
+    export_id: uuid.UUID | None = None,
+    file_size_bytes: int | None = None,
+) -> str | None:
+    content_bytes = _export_content_bytes(content)
+    export_label = f"export {export_id}" if export_id else f"document {doc_code}"
+    if content_bytes is None:
+        return f"{export_label} content not available"
+    actual_size = len(content_bytes)
+    if actual_size <= MIN_EXPORT_CONTENT_BYTES:
+        return (
+            f"{export_label} content is too small "
+            f"({actual_size} bytes <= {MIN_EXPORT_CONTENT_BYTES})"
+        )
+    if file_size_bytes is not None and file_size_bytes != actual_size:
+        return (
+            f"{export_label} file_size_bytes mismatch "
+            f"(metadata={file_size_bytes}, actual={actual_size})"
+        )
+    return None
+
+
+def _valid_export_content(
+    export: Export,
+    *,
+    doc_code: str | None = None,
+) -> bytes | None:
+    code = doc_code or str(export.export_metadata.get("document_code", export.format))
+    error = _export_content_integrity_error(
+        content=export.content,
+        doc_code=code,
+        export_id=export.id,
+        file_size_bytes=export.file_size_bytes,
+    )
+    if error:
+        logger.warning("Ignoring invalid export content: %s", error)
+        return None
+    return _export_content_bytes(export.content)
+
 # ── Document registry: all available generators ────────────────────────────
 
 
@@ -1034,6 +1085,20 @@ class ExportService:
 
             doc_code = gr.doc_code
             result = gr.result
+            content_bytes = _export_content_bytes(getattr(result, "content", None))
+            integrity_error = _export_content_integrity_error(
+                content=content_bytes,
+                doc_code=doc_code,
+                file_size_bytes=getattr(result, "file_size_bytes", None),
+            )
+            if integrity_error:
+                logger.error("Failed to generate %s: %s", doc_code, integrity_error)
+                error_records.append({
+                    "document_code": doc_code,
+                    "status": "error",
+                    "error": integrity_error,
+                })
+                continue
 
             export = Export(
                 id=gr.export_id,
@@ -1043,8 +1108,8 @@ class ExportService:
                 file_path=(
                     f"exports/{design_run_id}/{doc_code}.{result.file_format}"
                 ),
-                file_size_bytes=result.file_size_bytes,
-                content=result.content,
+                file_size_bytes=len(content_bytes),
+                content=content_bytes,
                 export_metadata={
                     "document_code": doc_code,
                     "document_name": result.document_name,
@@ -1066,7 +1131,7 @@ class ExportService:
                 "document_code": doc_code,
                 "document_name": gen_result.document_name,
                 "file_format": gen_result.file_format,
-                "file_size_bytes": gen_result.file_size_bytes,
+                "file_size_bytes": export.file_size_bytes,
                 "metadata": export.export_metadata,
                 "status": "ok",
             })
@@ -1120,6 +1185,14 @@ class ExportService:
         export_id = uuid.uuid4()
         generator_input = replace(generator_input, export_id=export_id)
         gen_result = await gen.generate(generator_input)
+        content_bytes = _export_content_bytes(getattr(gen_result, "content", None))
+        integrity_error = _export_content_integrity_error(
+            content=content_bytes,
+            doc_code=doc_code,
+            file_size_bytes=getattr(gen_result, "file_size_bytes", None),
+        )
+        if integrity_error:
+            raise ValueError(integrity_error)
 
         # Create export record with content in BYTEA
         export = Export(
@@ -1130,8 +1203,8 @@ class ExportService:
             file_path=(
                 f"exports/{design_run_id}/{doc_code}.{gen_result.file_format}"
             ),
-            file_size_bytes=gen_result.file_size_bytes,
-            content=gen_result.content,
+            file_size_bytes=len(content_bytes),
+            content=content_bytes,
             export_metadata={
                 "document_code": doc_code,
                 "document_name": gen_result.document_name,
@@ -1144,7 +1217,7 @@ class ExportService:
 
         logger.info(
             "Generated %s for run %s: %d bytes",
-            doc_code, design_run_id, gen_result.file_size_bytes,
+            doc_code, design_run_id, export.file_size_bytes,
         )
 
         return {
@@ -1152,7 +1225,7 @@ class ExportService:
             "document_code": doc_code,
             "document_name": gen_result.document_name,
             "file_format": gen_result.file_format,
-            "file_size_bytes": gen_result.file_size_bytes,
+            "file_size_bytes": export.file_size_bytes,
             "exported_at": export.exported_at.isoformat() if export.exported_at else "",
             "metadata": export.export_metadata,
             "status": "ok",
@@ -1172,17 +1245,21 @@ class ExportService:
         result = await db.execute(stmt)
         exports = result.scalars().all()
 
-        return [
-            {
+        rows: list[dict[str, Any]] = []
+        for e in exports:
+            doc_code = str(e.export_metadata.get("document_code", e.format))
+            content_bytes = _valid_export_content(e, doc_code=doc_code)
+            if content_bytes is None:
+                continue
+            rows.append({
                 "id": str(e.id),
-                "document_code": e.export_metadata.get("document_code", e.format),
+                "document_code": doc_code,
                 "document_name": e.export_metadata.get("document_name", ""),
                 "file_format": e.format,
-                "file_size_bytes": e.file_size_bytes,
+                "file_size_bytes": len(content_bytes),
                 "exported_at": e.exported_at.isoformat() if e.exported_at else "",
-            }
-            for e in exports
-        ]
+            })
+        return rows
 
     async def download(
         self,
@@ -1204,11 +1281,10 @@ class ExportService:
         if export is None:
             raise ExportNotFoundError(f"Export {export_id} not found")
 
-        content = export.content
+        content = _valid_export_content(export)
         if content is None:
             raise ExportNotFoundError(
-                f"Export {export_id} content not available "
-                f"(was created before Phase 7B-lite or was cleaned up?)"
+                f"Export {export_id} content not available, empty, or corrupt"
             )
 
         mime_map: dict[str, str] = {

@@ -21,6 +21,8 @@ export interface DocumentViewModel extends DocumentDefinition {
   status: DocumentStatus;
 }
 
+export const MIN_DOWNLOADABLE_EXPORT_BYTES = 100;
+
 export const DOCUMENTS: DocumentDefinition[] = [
   {
     audience: "owner",
@@ -207,11 +209,23 @@ export function downloadBlob(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
+export function hasDownloadableExport(exportRow: ExportRead | null): boolean {
+  return (
+    exportRow !== null &&
+    Number.isFinite(exportRow.file_size_bytes) &&
+    exportRow.file_size_bytes > MIN_DOWNLOADABLE_EXPORT_BYTES
+  );
+}
+
 export function buildDocuments(
   exports: ExportRead[],
   schedule: ProjectScheduleResponse | undefined,
 ): DocumentViewModel[] {
-  const exportMap = new Map(exports.map((item) => [item.document_code, item]));
+  const exportMap = new Map(
+    exports
+      .filter((item) => hasDownloadableExport(item))
+      .map((item) => [item.document_code, item]),
+  );
   const readyCodes = new Set(
     schedule?.rows.flatMap((row) => row.export_codes) ?? [],
   );

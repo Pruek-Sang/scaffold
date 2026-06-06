@@ -176,7 +176,7 @@ async def test_generate_one_saves_to_db(test_session: AsyncSession) -> None:
 
     assert export is not None
     assert export.content is not None, "Export.content BYTEA should contain file bytes"
-    assert len(export.content) > 0, "Export.content should not be empty"
+    assert len(export.content) > 100, "Export.content should not be trivial"
     assert export.file_size_bytes == len(export.content)
     assert export.format == "xlsx"
 
@@ -209,6 +209,9 @@ async def test_generate_all_parallel(test_session: AsyncSession) -> None:
         assert export is not None
         assert export.content is not None, (
             f"Export {r['document_code']} should have BYTEA content"
+        )
+        assert len(export.content) > 100, (
+            f"Export {r['document_code']} should not have trivial content"
         )
         assert export.file_size_bytes == len(export.content)
 
@@ -267,7 +270,7 @@ async def test_download_reads_from_db(test_session: AsyncSession) -> None:
     content, filename, mime_type = await SERVICE.download(test_session, export_id)
 
     assert isinstance(content, bytes)
-    assert len(content) > 0
+    assert len(content) > 100
     assert filename.endswith(".xlsx")
     assert mime_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -303,3 +306,87 @@ async def test_download_missing_content(test_session: AsyncSession) -> None:
         await SERVICE.download(test_session, export_id)
 
     assert "content not available" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_download_rejects_empty_content_even_when_metadata_has_size(
+    test_session: AsyncSession,
+) -> None:
+    """download() must not return 200 for stale rows with empty BYTEA content."""
+    from app.models.run_results import DesignRun
+
+    run_id = await _provision_design_run(test_session)
+    design_run = await test_session.get(DesignRun, run_id)
+    assert design_run is not None
+
+    export = Export(
+        id=uuid.uuid4(),
+        project_id=design_run.project_id,
+        design_run_id=run_id,
+        format="xlsx",
+        file_path=f"exports/{run_id}/BOQ-ARCH.xlsx",
+        file_size_bytes=7877,
+        content=b"",
+        export_metadata={
+            "document_code": "BOQ-ARCH",
+            "document_name": "Architecture BOQ",
+        },
+    )
+    test_session.add(export)
+    await test_session.commit()
+
+    with pytest.raises(ExportNotFoundError) as exc_info:
+        await SERVICE.download(test_session, export.id)
+
+    assert "empty, or corrupt" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_list_exports_hides_empty_or_size_mismatched_content(
+    test_session: AsyncSession,
+) -> None:
+    """list_exports() should expose only exports that can be downloaded safely."""
+    from app.models.run_results import DesignRun
+
+    run_id = await _provision_design_run(test_session)
+    await test_session.commit()
+
+    valid = await SERVICE.generate_one(test_session, run_id, "BOQ-ARCH")
+    design_run = await test_session.get(DesignRun, run_id)
+    assert design_run is not None
+
+    corrupt = Export(
+        id=uuid.uuid4(),
+        project_id=design_run.project_id,
+        design_run_id=run_id,
+        format="xlsx",
+        file_path=f"exports/{run_id}/BOQ-EMPTY.xlsx",
+        file_size_bytes=2048,
+        content=b"",
+        export_metadata={
+            "document_code": "BOQ-EMPTY",
+            "document_name": "Empty BOQ",
+        },
+    )
+    mismatched = Export(
+        id=uuid.uuid4(),
+        project_id=design_run.project_id,
+        design_run_id=run_id,
+        format="xlsx",
+        file_path=f"exports/{run_id}/BOQ-MISMATCH.xlsx",
+        file_size_bytes=9999,
+        content=b"x" * 256,
+        export_metadata={
+            "document_code": "BOQ-MISMATCH",
+            "document_name": "Mismatched BOQ",
+        },
+    )
+    test_session.add_all([corrupt, mismatched])
+    await test_session.commit()
+
+    listed = await SERVICE.list_exports(test_session, run_id)
+    listed_ids = {row["id"] for row in listed}
+
+    assert valid["id"] in listed_ids
+    assert str(corrupt.id) not in listed_ids
+    assert str(mismatched.id) not in listed_ids

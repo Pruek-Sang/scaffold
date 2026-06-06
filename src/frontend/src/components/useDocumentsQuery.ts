@@ -9,7 +9,12 @@ import {
   generateDesignRunExport,
   type ExportRead,
 } from "../services/scaffoldApi";
-import { buildDocuments, DOCUMENTS, downloadBlob } from "./documentsCatalog";
+import {
+  buildDocuments,
+  DOCUMENTS,
+  downloadBlob,
+  hasDownloadableExport,
+} from "./documentsCatalog";
 
 const GENERATE_ALL_POLL_INTERVAL_MS = 2_000;
 const GENERATE_ALL_POLL_ATTEMPTS = 45;
@@ -70,7 +75,9 @@ export function useDocumentsQuery(projectId: string) {
             designRunId,
           ]) ?? [];
         const exportedCodes = new Set(
-          exports.map((item) => item.document_code),
+          exports
+            .filter((item) => hasDownloadableExport(item))
+            .map((item) => item.document_code),
         );
         const allGenerated = [...requiredCodes].every((code) =>
           exportedCodes.has(code),

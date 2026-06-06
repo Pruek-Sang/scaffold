@@ -115,6 +115,7 @@ type ExportBody = {
   id: string;
   document_code?: string;
   doc_code?: string;
+  file_size_bytes?: number;
 };
 
 function apiPath(url: string): string {
@@ -620,6 +621,13 @@ function exportCode(entry: ExportBody): string {
   return String(entry.document_code ?? entry.doc_code ?? "").toUpperCase();
 }
 
+function hasNontrivialExportBody(entry: ExportBody): boolean {
+  return (
+    Number.isFinite(entry.file_size_bytes) &&
+    Number(entry.file_size_bytes) > 100
+  );
+}
+
 function isCanonicalDocumentCode(code: string): code is CanonicalDocumentCode {
   return (CANONICAL_DOCUMENT_CODES as readonly string[]).includes(code);
 }
@@ -650,11 +658,12 @@ async function waitForCanonicalExportsViaDocumentsPage(
     const responseText = await response.text();
     expect(response.ok(), responseText).toBe(true);
     const exportsBody = JSON.parse(responseText) as ExportBody[];
-    const codes = new Set(exportsBody.map(exportCode));
+    const downloadableExports = exportsBody.filter(hasNontrivialExportBody);
+    const codes = new Set(downloadableExports.map(exportCode));
     lastCodes = [...codes].sort();
 
     if (CANONICAL_DOCUMENT_CODES.every((code) => codes.has(code))) {
-      return exportsBody;
+      return downloadableExports;
     }
 
     await page.waitForTimeout(2_000);

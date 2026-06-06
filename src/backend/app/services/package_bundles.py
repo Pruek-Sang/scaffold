@@ -20,6 +20,8 @@ from app.services.generators.pdf_fonts import get_pdf_font_name
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas as pdf_canvas
 
+MIN_PACKAGE_EXPORT_CONTENT_BYTES = 100
+
 
 DOCUMENT_GENERATOR_CODES: tuple[str, ...] = (
     "BOQ-ARCH",
@@ -260,7 +262,7 @@ async def build_project_package(
     missing_codes = [
         code
         for code in required_codes
-        if code not in export_map or export_map[code].content is None
+        if code not in export_map or _valid_export_content(export_map[code]) is None
     ]
     if missing_codes:
         raise PackageBundleError(
@@ -285,9 +287,17 @@ async def build_project_package(
         document_manifest_entries: list[dict[str, object]] = []
         for index, doc_code in enumerate(required_codes, start=1):
             export = export_map[doc_code]
-            if doc_code == "FLR-PLAN-DXF" and export.content and export.content.startswith(b"PK\x03\x04"):
+            export_content = _valid_export_content(export)
+            if export_content is None:
+                raise PackageBundleError(
+                    409,
+                    "package_incomplete",
+                    f"{normalized_audience} package has an invalid export",
+                    missing_codes=[doc_code],
+                )
+            if doc_code == "FLR-PLAN-DXF" and export_content.startswith(b"PK\x03\x04"):
                 dxf_filenames: list[str] = []
-                with ZipFile(io.BytesIO(export.content)) as sub_zip:
+                with ZipFile(io.BytesIO(export_content)) as sub_zip:
                     for sub_name in sub_zip.namelist():
                         sub_data = sub_zip.read(sub_name)
                         if sub_name == "manifest.json":
@@ -334,7 +344,7 @@ async def build_project_package(
                     f"{normalized_audience}/"
                     f"{index:02d}_{doc_code}.{extension}"
                 )
-                zip_file.writestr(entry_name, export.content or b"")
+                zip_file.writestr(entry_name, export_content)
                 document_manifest_entries.append({
                     "index": index,
                     "doc_code": doc_code,
@@ -426,6 +436,18 @@ def get_export_document_code(export: Export) -> str:
     return (export.file_path.rsplit("/", 1)[-1].split(".", 1)[0]).upper()
 
 
+def _valid_export_content(export: Export) -> bytes | None:
+    content = export.content
+    if content is None:
+        return None
+    content_bytes = bytes(content)
+    if len(content_bytes) <= MIN_PACKAGE_EXPORT_CONTENT_BYTES:
+        return None
+    if export.file_size_bytes is not None and export.file_size_bytes != len(content_bytes):
+        return None
+    return content_bytes
+
+
 async def _get_project_or_error(db: AsyncSession, project_id: uuid.UUID) -> Project:
     result = await db.execute(select(Project).where(Project.id == project_id))
     project = result.scalars().first()
@@ -486,6 +508,8 @@ async def _load_export_map(
     )
     export_map: dict[str, Export] = {}
     for export in result.scalars().all():
+        if _valid_export_content(export) is None:
+            continue
         doc_code = get_export_document_code(export)
         export_map.setdefault(doc_code, export)
     return export_map
