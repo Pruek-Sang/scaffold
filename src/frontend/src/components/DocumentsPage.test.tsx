@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../services/scaffoldApi";
+import { DOCUMENTS } from "./documentsCatalog";
 import { DocumentsPage } from "./DocumentsPage";
 
 function createWrapper() {
@@ -61,6 +62,27 @@ describe("DocumentsPage", () => {
     cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("keeps the UI catalog aligned with the backend canonical document set", () => {
+    expect(DOCUMENTS.map((document) => document.code)).toEqual([
+      "OWNER-SUMMARY",
+      "FLR-PLAN-PDF",
+      "FLR-PLAN-DXF",
+      "SLD",
+      "LOAD-SCHEDULE",
+      "PIPE-LAYOUT",
+      "FIXTURE-SCHEDULE",
+      "REBAR-SCHEDULE",
+      "STR-CALC",
+      "PUMP-CALC",
+      "AUTOLISP",
+      "BOQ-ARCH",
+      "BOQ-ELEC",
+      "BOQ-SAN",
+      "BOQ-CONC",
+      "BOQ-DW",
+    ]);
   });
 
   it("renders documents from export API and opens a real preview modal", async () => {

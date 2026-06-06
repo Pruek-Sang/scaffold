@@ -7,8 +7,16 @@ import {
   fetchProjectSchedule,
   generateAllDesignRunExports,
   generateDesignRunExport,
+  type ExportRead,
 } from "../services/scaffoldApi";
-import { buildDocuments, downloadBlob } from "./documentsCatalog";
+import { buildDocuments, DOCUMENTS, downloadBlob } from "./documentsCatalog";
+
+const GENERATE_ALL_POLL_INTERVAL_MS = 2_000;
+const GENERATE_ALL_POLL_ATTEMPTS = 45;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
 
 export function useDocumentsQuery(projectId: string) {
   const queryClient = useQueryClient();
@@ -46,9 +54,43 @@ export function useDocumentsQuery(projectId: string) {
   const generateAllMutation = useMutation({
     mutationFn: () => generateAllDesignRunExports(designRunId!),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["design-run-exports", designRunId],
-      });
+      const requiredCodes = new Set(DOCUMENTS.map((document) => document.code));
+
+      for (
+        let attempt = 0;
+        attempt < GENERATE_ALL_POLL_ATTEMPTS;
+        attempt += 1
+      ) {
+        await queryClient.invalidateQueries({
+          queryKey: ["design-run-exports", designRunId],
+        });
+        const exports =
+          queryClient.getQueryData<ExportRead[]>([
+            "design-run-exports",
+            designRunId,
+          ]) ?? [];
+        const exportedCodes = new Set(
+          exports.map((item) => item.document_code),
+        );
+        const allGenerated = [...requiredCodes].every((code) =>
+          exportedCodes.has(code),
+        );
+
+        if (allGenerated) {
+          break;
+        }
+
+        await wait(GENERATE_ALL_POLL_INTERVAL_MS);
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["design-run-exports", designRunId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["project-schedule", activeProjectId],
+        }),
+      ]);
     },
   });
 

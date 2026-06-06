@@ -6,6 +6,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { writeFileSync, unlinkSync, existsSync } from "node:fs";
 import readXlsxFile from "read-excel-file/node";
@@ -556,6 +557,115 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
   }
 }
 
+function sha256Hex(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function expectLspStructureParses(bytes: Buffer, label: string): void {
+  const text = bytes.toString("utf-8");
+  expect(text.length, `${label} LSP must not be empty`).toBeGreaterThan(100);
+  expect(text, `${label} LSP must contain opening parenthesis`).toContain("(");
+  expect(text, `${label} LSP must contain closing parenthesis`).toContain(")");
+  expect(
+    /defun|SCAFFOLD/i.test(text),
+    `${label} LSP must contain AutoLISP function or SCAFFOLD marker`,
+  ).toBe(true);
+  expectReadableText(text.slice(0, 4096), `${label} LSP text`);
+}
+
+async function expectCanonicalArtifactParses(
+  code: CanonicalDocumentCode,
+  bytes: Buffer,
+  testInfo: TestInfo,
+): Promise<{
+  byte_size: number;
+  document_code: CanonicalDocumentCode;
+  file_format: CanonicalDocumentExpectation["format"];
+  sha256: string;
+}> {
+  const expectation = CANONICAL_DOCUMENT_EXPECTATIONS[code];
+  expect(
+    bytes.length,
+    `${code} downloaded artifact must contain non-trivial bytes`,
+  ).toBeGreaterThan(100);
+
+  if (expectation.format === "PDF") {
+    expectPdfStructureParses(
+      bytes,
+      code,
+      expectation.expectedPaperSize ?? "A3",
+      "Sarabun",
+    );
+  } else if (expectation.format === "XLSX") {
+    await expectXlsxParses(bytes, code, testInfo);
+  } else if (expectation.format === "DXF") {
+    const dxfBytes = validateDxfOrZip(bytes, code);
+    expect(
+      dxfBytes.length,
+      `${code} must expose at least one parseable DXF payload`,
+    ).toBeGreaterThan(100);
+  } else {
+    expectLspStructureParses(bytes, code);
+  }
+
+  return {
+    byte_size: bytes.length,
+    document_code: code,
+    file_format: expectation.format,
+    sha256: sha256Hex(bytes),
+  };
+}
+
+function exportCode(entry: ExportBody): string {
+  return String(entry.document_code ?? entry.doc_code ?? "").toUpperCase();
+}
+
+function isCanonicalDocumentCode(code: string): code is CanonicalDocumentCode {
+  return (CANONICAL_DOCUMENT_CODES as readonly string[]).includes(code);
+}
+
+async function waitForCanonicalExportsViaDocumentsPage(
+  page: Page,
+  projectId: string,
+  designRunId: string,
+): Promise<ExportBody[]> {
+  let lastCodes: string[] = [];
+
+  for (let attempt = 0; attempt < 45; attempt += 1) {
+    const exportsResponsePromise = page.waitForResponse(
+      (response) =>
+        apiPath(response.url()) ===
+          `/api/v1/design-runs/${designRunId}/exports` &&
+        response.request().method() === "GET",
+      { timeout: 60_000 },
+    );
+    await page.goto(`/projects/${projectId}/documents`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("documents-browser")).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const response = await exportsResponsePromise;
+    const responseText = await response.text();
+    expect(response.ok(), responseText).toBe(true);
+    const exportsBody = JSON.parse(responseText) as ExportBody[];
+    const codes = new Set(exportsBody.map(exportCode));
+    lastCodes = [...codes].sort();
+
+    if (CANONICAL_DOCUMENT_CODES.every((code) => codes.has(code))) {
+      return exportsBody;
+    }
+
+    await page.waitForTimeout(2_000);
+  }
+
+  throw new Error(
+    `Documents page did not expose all canonical exports for design run ${designRunId}. ` +
+      `Expected=${CANONICAL_DOCUMENT_CODES.join(", ")} Actual=${lastCodes.join(", ")}`,
+  );
+}
+
 // ── Track 401 responses from known unauthenticated auth-probe endpoints ────
 // Only EXACT paths /api/v1/me and /api/v1/auth/refresh are allowed.
 // Suffix/child paths like /api/v1/me-extra or /api/v1/me/settings are NOT allowed.
@@ -762,7 +872,7 @@ async function attachScreenshot(
 // Must match src/backend/app/services/package_bundles.py::DOCUMENT_GENERATOR_CODES.
 // Duplicated because the E2E cannot import backend Python. Update both when
 // the canonical document set changes.
-const CANONICAL_DOCUMENT_CODES: readonly string[] = [
+const CANONICAL_DOCUMENT_CODES = [
   "BOQ-ARCH",
   "BOQ-ELEC",
   "BOQ-SAN",
@@ -779,7 +889,36 @@ const CANONICAL_DOCUMENT_CODES: readonly string[] = [
   "FLR-PLAN-DXF",
   "PIPE-LAYOUT",
   "AUTOLISP",
-];
+] as const;
+
+type CanonicalDocumentCode = (typeof CANONICAL_DOCUMENT_CODES)[number];
+
+type CanonicalDocumentExpectation = {
+  readonly format: "PDF" | "XLSX" | "DXF" | "LSP";
+  readonly expectedPaperSize?: "A3" | "A4";
+};
+
+const CANONICAL_DOCUMENT_EXPECTATIONS: Record<
+  CanonicalDocumentCode,
+  CanonicalDocumentExpectation
+> = {
+  "BOQ-ARCH": { format: "XLSX" },
+  "BOQ-ELEC": { format: "XLSX" },
+  "BOQ-SAN": { format: "XLSX" },
+  "BOQ-CONC": { format: "XLSX" },
+  "BOQ-DW": { format: "XLSX" },
+  "LOAD-SCHEDULE": { format: "XLSX" },
+  "FIXTURE-SCHEDULE": { format: "XLSX" },
+  "REBAR-SCHEDULE": { format: "XLSX" },
+  "OWNER-SUMMARY": { format: "PDF", expectedPaperSize: "A4" },
+  "STR-CALC": { format: "PDF", expectedPaperSize: "A4" },
+  "PUMP-CALC": { format: "PDF", expectedPaperSize: "A3" },
+  SLD: { format: "PDF", expectedPaperSize: "A3" },
+  "FLR-PLAN-PDF": { format: "PDF", expectedPaperSize: "A3" },
+  "FLR-PLAN-DXF": { format: "DXF" },
+  "PIPE-LAYOUT": { format: "PDF", expectedPaperSize: "A3" },
+  AUTOLISP: { format: "LSP" },
+};
 
 async function writeLiveE2eEvidence(
   testInfo: TestInfo,
@@ -841,6 +980,75 @@ async function createApiContext(): Promise<APIRequestContext> {
     baseURL: liveApiUrl!,
     extraHTTPHeaders: { Accept: "application/json" },
   });
+}
+
+async function fetchLiveAccessToken(): Promise<string> {
+  const context = await createApiContext();
+  try {
+    const loginResp = await context.post("/api/v1/auth/login", {
+      data: { email: authEmail, password: authPassword },
+    });
+    expect(
+      loginResp.ok(),
+      `Cleanup token login must succeed: ${await loginResp.text()}`,
+    ).toBe(true);
+    const loginBody = (await loginResp.json()) as { access_token: string };
+    expect(
+      loginBody.access_token,
+      "cleanup token must be returned",
+    ).toBeTruthy();
+    return loginBody.access_token;
+  } finally {
+    await context.dispose();
+  }
+}
+
+async function archiveLiveTestProject(
+  projectId: string,
+  testInfo: TestInfo,
+  label: string,
+): Promise<void> {
+  if (!projectId) {
+    return;
+  }
+
+  const token = await fetchLiveAccessToken();
+  const context = await createApiContext();
+  try {
+    const headers = { Authorization: `Bearer ${token}` };
+    const deleteResp = await context.delete(`/api/v1/projects/${projectId}`, {
+      headers,
+    });
+    const getResp = await context.get(`/api/v1/projects/${projectId}`, {
+      headers,
+    });
+    const proof = {
+      scenario_id: label,
+      project_id: projectId,
+      delete_status: deleteResp.status(),
+      post_cleanup_get_status: getResp.status(),
+      cleanup_contract:
+        "archive only the project created by this live E2E test; product data outside this project is untouched",
+      verdict:
+        (deleteResp.status() === 204 || deleteResp.status() === 404) &&
+        getResp.status() === 404
+          ? "PASS"
+          : "FAIL",
+      collected_at: new Date().toISOString(),
+    };
+    await writeLiveE2eEvidence(testInfo, `${label}-cleanup-proof.json`, proof);
+
+    expect(
+      [204, 404],
+      `${label}: cleanup DELETE should archive only the test project`,
+    ).toContain(deleteResp.status());
+    expect(
+      getResp.status(),
+      `${label}: archived test project should be hidden from active product access`,
+    ).toBe(404);
+  } finally {
+    await context.dispose();
+  }
 }
 
 test.beforeAll(() => {
@@ -2395,7 +2603,8 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     );
     const rerunResponsePromise = page.waitForResponse(
       (response) =>
-        apiPath(response.url()) === `/api/v1/projects/${projectId}/design-runs` &&
+        apiPath(response.url()) ===
+          `/api/v1/projects/${projectId}/design-runs` &&
         response.request().method() === "POST",
       { timeout: 120_000 },
     );
@@ -3039,233 +3248,333 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   test("Phase 25: pure-UI journey runs design model and unlocks documents (G1)", async ({
     page,
   }, testInfo) => {
-    test.setTimeout(300_000);
+    test.setTimeout(600_000);
     test.skip(!runLiveIntegration, "Set SCAFFOLD_LIVE_E2E=1 to run.");
     const { consoleErrors, page401Account } = setupConsoleCapture(page);
+    let projectId = "";
 
-    await uiLogin(page);
-    const projectId = await uiCreateProject(page, `G1RUN-${Date.now()}`);
+    try {
+      await uiLogin(page);
+      projectId = await uiCreateProject(page, `G1RUN-${Date.now()}`);
 
-    // Full golden brief — driven entirely through the brief input/send control.
-    const brief = await sendBriefAndAssert(
-      page,
-      projectId,
-      thaiGoldenBrief,
-      testInfo,
-      "pureui-brief",
-    );
-    expect(
-      brief.spec_generated,
-      "golden brief must generate a spec via the UI",
-    ).toBe(true);
-    await expect(page.getByText("LOD 200-300 Draft")).toBeVisible({
-      timeout: 15_000,
-    });
+      // Full golden brief — driven entirely through the brief input/send control.
+      const brief = await sendBriefAndAssert(
+        page,
+        projectId,
+        thaiGoldenBrief,
+        testInfo,
+        "pureui-brief",
+      );
+      expect(
+        brief.spec_generated,
+        "golden brief must generate a spec via the UI",
+      ).toBe(true);
+      await expect(page.getByText("LOD 200-300 Draft")).toBeVisible({
+        timeout: 15_000,
+      });
 
-    // Engineer Review action — still UI-only. It must navigate and render the
-    // real review payload, not behave as an enabled no-op.
-    const engineerReviewResponsePromise = page.waitForResponse(
-      (r) =>
-        apiPath(r.url()) === `/api/v1/projects/${projectId}/engineer/review` &&
-        r.request().method() === "GET",
-      { timeout: 60_000 },
-    );
-    await page.getByTestId("brief-engineer-review-button").click();
-    await expect(page).toHaveURL(
-      new RegExp(`/projects/${projectId}/engineer/review`),
-      { timeout: 30_000 },
-    );
-    const engineerReviewResponse = await engineerReviewResponsePromise;
-    expect(
-      engineerReviewResponse.ok(),
-      await engineerReviewResponse.text(),
-    ).toBe(true);
-    const engineerReviewBody = (await engineerReviewResponse.json()) as {
-      project_id: string;
-      spec_id: string;
-      discipline_status: unknown[];
-      engineer_only_props: unknown[];
-      signoff_history: unknown[];
-    };
-    expect(engineerReviewBody.project_id).toBe(projectId);
-    expect(engineerReviewBody.spec_id).toBe(brief.spec_id);
-    expect(engineerReviewBody.discipline_status.length).toBeGreaterThan(0);
-    await expect(page.getByTestId("engineer-review-page")).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(
-      page.getByTestId("engineer-review-discipline-row").first(),
-    ).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(
-      page.getByTestId("engineer-review-owner-readonly-notice"),
-      "owner/non-engineer must see read-only review status, not active signoff controls",
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("engineer-review-submit")).toHaveCount(0);
-    await attachScreenshot(
-      page,
-      testInfo,
-      "engineer-review-owner-readonly.png",
-    );
-
-    await page.goto(`/projects/${projectId}/brief`, {
-      waitUntil: "domcontentloaded",
-    });
-    await expect(page.getByTestId("brief-run-design-model-button")).toBeVisible(
-      {
+      // Engineer Review action — still UI-only. It must navigate and render the
+      // real review payload, not behave as an enabled no-op.
+      const engineerReviewResponsePromise = page.waitForResponse(
+        (r) =>
+          apiPath(r.url()) ===
+            `/api/v1/projects/${projectId}/engineer/review` &&
+          r.request().method() === "GET",
+        { timeout: 60_000 },
+      );
+      await page.getByTestId("brief-engineer-review-button").click();
+      await expect(page).toHaveURL(
+        new RegExp(`/projects/${projectId}/engineer/review`),
+        { timeout: 30_000 },
+      );
+      const engineerReviewResponse = await engineerReviewResponsePromise;
+      expect(
+        engineerReviewResponse.ok(),
+        await engineerReviewResponse.text(),
+      ).toBe(true);
+      const engineerReviewBody = (await engineerReviewResponse.json()) as {
+        project_id: string;
+        spec_id: string;
+        discipline_status: unknown[];
+        engineer_only_props: unknown[];
+        signoff_history: unknown[];
+      };
+      expect(engineerReviewBody.project_id).toBe(projectId);
+      expect(engineerReviewBody.spec_id).toBe(brief.spec_id);
+      expect(engineerReviewBody.discipline_status.length).toBeGreaterThan(0);
+      await expect(page.getByTestId("engineer-review-page")).toBeVisible({
         timeout: 30_000,
-      },
-    );
+      });
+      await expect(
+        page.getByTestId("engineer-review-discipline-row").first(),
+      ).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(
+        page.getByTestId("engineer-review-owner-readonly-notice"),
+        "owner/non-engineer must see read-only review status, not active signoff controls",
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("engineer-review-submit")).toHaveCount(0);
+      await attachScreenshot(
+        page,
+        testInfo,
+        "engineer-review-owner-readonly.png",
+      );
 
-    // Run the real model action from the Brief UI — no API context bypass.
-    const runButton = page.getByTestId("brief-run-design-model-button");
-    await expect(runButton).toBeVisible({ timeout: 15_000 });
-    await expect(runButton).toBeEnabled();
+      await page.goto(`/projects/${projectId}/brief`, {
+        waitUntil: "domcontentloaded",
+      });
+      await expect(
+        page.getByTestId("brief-run-design-model-button"),
+      ).toBeVisible({
+        timeout: 30_000,
+      });
 
-    const designRunRequestPromise = page.waitForRequest(
-      (r) =>
-        apiPath(r.url()) === `/api/v1/projects/${projectId}/design-runs` &&
-        r.method() === "POST",
-      { timeout: 120_000 },
-    );
-    const designRunResponsePromise = page.waitForResponse(
-      (r) =>
-        apiPath(r.url()) === `/api/v1/projects/${projectId}/design-runs` &&
-        r.request().method() === "POST",
-      { timeout: 120_000 },
-    );
-    const canvasResponsePromise = page.waitForResponse(
-      (r) => apiPath(r.url()) === `/api/v1/projects/${projectId}/canvas-data`,
-      { timeout: 120_000 },
-    );
-    await runButton.click();
-    const designRunRequest = await designRunRequestPromise;
-    const designRunRequestBody = JSON.parse(
-      designRunRequest.postData() ?? "{}",
-    ) as { spec_id: string; [k: string]: unknown };
-    expect(
-      designRunRequestBody.spec_id,
-      "G1 happy path: design run request must carry spec_id from the generated brief spec",
-    ).toBe(brief.spec_id);
-    const designRunResponse = await designRunResponsePromise;
-    expect(designRunResponse.ok(), await designRunResponse.text()).toBe(true);
-    const designRunBody = (await designRunResponse.json()) as {
-      id: string;
-      status: string;
-    };
-    expect(
-      designRunBody.id,
-      "design run response must include id",
-    ).toBeTruthy();
-    expect(designRunBody.status, "design run must complete successfully").toBe(
-      "completed",
-    );
-    await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/canvas`), {
-      timeout: 120_000,
-    });
-    const canvasResponse = await canvasResponsePromise;
-    expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
-    const canvasBody = (await canvasResponse.json()) as {
-      run_id: string | null;
-    };
-    expect(
-      canvasBody.run_id,
-      "G1 happy path: canvas-data must use the design run created from the Brief UI",
-    ).toBe(designRunBody.id);
-    await attachScreenshot(page, testInfo, "pureui-canvas-design-run.png");
+      // Run the real model action from the Brief UI — no API context bypass.
+      const runButton = page.getByTestId("brief-run-design-model-button");
+      await expect(runButton).toBeVisible({ timeout: 15_000 });
+      await expect(runButton).toBeEnabled();
 
-    // Documents — navigate via the app and prove same run unlocks generation.
-    const scheduleResponsePromise = page.waitForResponse(
-      (r) => apiPath(r.url()) === `/api/v1/projects/${projectId}/schedule`,
-      { timeout: 60_000 },
-    );
-    await page.goto(`/projects/${projectId}/documents`, {
-      waitUntil: "domcontentloaded",
-    });
-    const scheduleResponse = await scheduleResponsePromise;
-    expect(scheduleResponse.ok(), await scheduleResponse.text()).toBe(true);
-    const scheduleBody = (await scheduleResponse.json()) as {
-      design_run_id: string | null;
-    };
-    expect(
-      scheduleBody.design_run_id,
-      "G1 happy path: schedule must expose same design_run_id",
-    ).toBe(designRunBody.id);
+      const designRunRequestPromise = page.waitForRequest(
+        (r) =>
+          apiPath(r.url()) === `/api/v1/projects/${projectId}/design-runs` &&
+          r.method() === "POST",
+        { timeout: 120_000 },
+      );
+      const designRunResponsePromise = page.waitForResponse(
+        (r) =>
+          apiPath(r.url()) === `/api/v1/projects/${projectId}/design-runs` &&
+          r.request().method() === "POST",
+        { timeout: 120_000 },
+      );
+      const canvasResponsePromise = page.waitForResponse(
+        (r) => apiPath(r.url()) === `/api/v1/projects/${projectId}/canvas-data`,
+        { timeout: 120_000 },
+      );
+      await runButton.click();
+      const designRunRequest = await designRunRequestPromise;
+      const designRunRequestBody = JSON.parse(
+        designRunRequest.postData() ?? "{}",
+      ) as { spec_id: string; [k: string]: unknown };
+      expect(
+        designRunRequestBody.spec_id,
+        "G1 happy path: design run request must carry spec_id from the generated brief spec",
+      ).toBe(brief.spec_id);
+      const designRunResponse = await designRunResponsePromise;
+      expect(designRunResponse.ok(), await designRunResponse.text()).toBe(true);
+      const designRunBody = (await designRunResponse.json()) as {
+        id: string;
+        status: string;
+      };
+      expect(
+        designRunBody.id,
+        "design run response must include id",
+      ).toBeTruthy();
+      expect(
+        designRunBody.status,
+        "design run must complete successfully",
+      ).toBe("completed");
+      await expect(page).toHaveURL(
+        new RegExp(`/projects/${projectId}/canvas`),
+        {
+          timeout: 120_000,
+        },
+      );
+      const canvasResponse = await canvasResponsePromise;
+      expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
+      const canvasBody = (await canvasResponse.json()) as {
+        run_id: string | null;
+      };
+      expect(
+        canvasBody.run_id,
+        "G1 happy path: canvas-data must use the design run created from the Brief UI",
+      ).toBe(designRunBody.id);
+      await attachScreenshot(page, testInfo, "pureui-canvas-design-run.png");
 
-    await expect(page.getByTestId("documents-browser")).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(
-      page.getByRole("button", { name: /Generate all/i }),
-      "G1 happy path: documents Generate all must be enabled after UI-created design run",
-    ).toBeEnabled();
+      // Documents — navigate via the app and prove same run unlocks generation.
+      const scheduleResponsePromise = page.waitForResponse(
+        (r) => apiPath(r.url()) === `/api/v1/projects/${projectId}/schedule`,
+        { timeout: 60_000 },
+      );
+      await page.goto(`/projects/${projectId}/documents`, {
+        waitUntil: "domcontentloaded",
+      });
+      const scheduleResponse = await scheduleResponsePromise;
+      expect(scheduleResponse.ok(), await scheduleResponse.text()).toBe(true);
+      const scheduleBody = (await scheduleResponse.json()) as {
+        design_run_id: string | null;
+      };
+      expect(
+        scheduleBody.design_run_id,
+        "G1 happy path: schedule must expose same design_run_id",
+      ).toBe(designRunBody.id);
 
-    const generateAllStartTime = Date.now();
-    const generateAllResponsePromise = page.waitForResponse(
-      (r) =>
-        apiPath(r.url()) ===
-          `/api/v1/design-runs/${designRunBody.id}/exports` &&
-        r.request().method() === "POST",
-      { timeout: 120_000 },
-    );
-    await page.getByRole("button", { name: /Generate all/i }).click();
-    const generateAllResponse = await generateAllResponsePromise;
-    const generateAllElapsed = Date.now() - generateAllStartTime;
-    expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(
-      true,
-    );
-    // Assert Generate all accepted: document_count equals canonical set length
-    const generateAllBody = (await generateAllResponse.json()) as {
-      document_count?: number;
-    };
-    expect(
-      generateAllBody.document_count,
-      "G1 happy path: Generate all response must include document_count",
-    ).toBeDefined();
-    expect(
-      generateAllBody.document_count,
-      "G1 happy path: Generate all must accept the full canonical document set",
-    ).toBe(CANONICAL_DOCUMENT_CODES.length);
-    await attachScreenshot(page, testInfo, "pureui-documents-generate-all.png");
+      await expect(page.getByTestId("documents-browser")).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(
+        page.getByRole("button", { name: /Generate all/i }),
+        "G1 happy path: documents Generate all must be enabled after UI-created design run",
+      ).toBeEnabled();
 
-    await writeLiveE2eEvidence(
-      testInfo,
-      "pure-ui-design-run-happy-path-proof.json",
-      {
-        scenario_id: "pure-ui-design-run-happy-path",
-        project_id: projectId,
-        spec_id: brief.spec_id,
-        spec_generated_via_ui: brief.spec_generated,
-        engineer_review_endpoint_observed: true,
-        engineer_review_endpoint: `/api/v1/projects/${projectId}/engineer/review`,
-        engineer_review_discipline_count:
-          engineerReviewBody.discipline_status.length,
-        engineer_review_owner_readonly_verified: true,
-        design_run_endpoint_observed: true,
-        design_run_endpoint: `/api/v1/projects/${projectId}/design-runs`,
-        design_run_request_spec_id: designRunRequestBody.spec_id,
-        design_run_id: designRunBody.id,
-        design_run_status: designRunBody.status,
-        canvas_run_id: canvasBody.run_id,
-        schedule_design_run_id: scheduleBody.design_run_id,
-        documents_generate_all_enabled: true,
-        documents_generate_all_endpoint_observed: true,
-        documents_generate_all_endpoint: `/api/v1/design-runs/${designRunBody.id}/exports`,
-        // UI pipeline timing — elapsed from Generate all click to response
-        generate_all_ui_elapsed_ms: generateAllElapsed,
-        generate_all_accepted_document_count: generateAllBody.document_count,
-        canonical_document_set_length: CANONICAL_DOCUMENT_CODES.length,
-        console_errors_observed: consoleErrors.length,
-        verdict: "PASS",
-        collected_at: new Date().toISOString(),
-      },
-    );
-    expectNoCriticalConsoleErrors(
-      consoleErrors,
-      page401Account,
-      "g1-happy-path",
-    );
+      const generateAllStartTime = Date.now();
+      const generateAllResponsePromise = page.waitForResponse(
+        (r) =>
+          apiPath(r.url()) ===
+            `/api/v1/design-runs/${designRunBody.id}/exports` &&
+          r.request().method() === "POST",
+        { timeout: 120_000 },
+      );
+      await page.getByRole("button", { name: /Generate all/i }).click();
+      const generateAllResponse = await generateAllResponsePromise;
+      const generateAllElapsed = Date.now() - generateAllStartTime;
+      expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(
+        true,
+      );
+      // Assert Generate all accepted: document_count equals canonical set length
+      const generateAllBody = (await generateAllResponse.json()) as {
+        document_count?: number;
+      };
+      expect(
+        generateAllBody.document_count,
+        "G1 happy path: Generate all response must include document_count",
+      ).toBeDefined();
+      expect(
+        generateAllBody.document_count,
+        "G1 happy path: Generate all must accept the full canonical document set",
+      ).toBe(CANONICAL_DOCUMENT_CODES.length);
+
+      const uiExports = await waitForCanonicalExportsViaDocumentsPage(
+        page,
+        projectId,
+        designRunBody.id,
+      );
+      const exportByCode = new Map<CanonicalDocumentCode, ExportBody>();
+      for (const entry of uiExports) {
+        const code = exportCode(entry);
+        if (isCanonicalDocumentCode(code)) {
+          exportByCode.set(code, entry);
+        }
+      }
+      expect(
+        exportByCode.size,
+        "Documents page must expose one UI-facing export for every canonical document",
+      ).toBe(CANONICAL_DOCUMENT_CODES.length);
+
+      const artifactProofs: Awaited<
+        ReturnType<typeof expectCanonicalArtifactParses>
+      >[] = [];
+      for (const code of CANONICAL_DOCUMENT_CODES) {
+        const entry = exportByCode.get(code);
+        expect(
+          entry?.id,
+          `${code} must have a UI-facing export id`,
+        ).toBeTruthy();
+
+        const card = page
+          .getByTestId("document-card")
+          .filter({ hasText: code });
+        await expect(
+          card,
+          `${code} card must render in Documents UI`,
+        ).toBeVisible({ timeout: 30_000 });
+        await expect(
+          card.locator(".status-badge"),
+          `${code} card must be live after Generate all`,
+        ).toContainText("live", { timeout: 30_000 });
+
+        const previewButton = card.getByRole("button", { name: "Preview" });
+        await expect(
+          previewButton,
+          `${code} must expose Preview after Generate all`,
+        ).toBeVisible({ timeout: 30_000 });
+
+        const downloadResponsePromise = page.waitForResponse(
+          (response) =>
+            apiPath(response.url()) === `/api/v1/exports/${entry!.id}/download`,
+          { timeout: 120_000 },
+        );
+        await previewButton.scrollIntoViewIfNeeded();
+        await previewButton.click();
+        const downloadResponse = await downloadResponsePromise;
+        const downloadResponseText = downloadResponse.ok()
+          ? ""
+          : await downloadResponse.text();
+        expect(
+          downloadResponse.ok(),
+          `${code} UI Preview download must succeed: ${downloadResponseText}`,
+        ).toBe(true);
+        const downloadBytes = Buffer.from(await downloadResponse.body());
+        artifactProofs.push(
+          await expectCanonicalArtifactParses(code, downloadBytes, testInfo),
+        );
+
+        await expect(page.getByRole("dialog")).toBeVisible({ timeout: 30_000 });
+        await expect(
+          page.getByText("This file could not be opened"),
+          `${code} preview modal must not show stale/missing-file error`,
+        ).toHaveCount(0);
+        await page.getByRole("button", { name: "Close" }).click();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      }
+
+      await attachScreenshot(
+        page,
+        testInfo,
+        "pureui-documents-generate-all.png",
+      );
+
+      await writeLiveE2eEvidence(
+        testInfo,
+        "pure-ui-design-run-happy-path-proof.json",
+        {
+          scenario_id: "pure-ui-design-run-happy-path",
+          project_id: projectId,
+          spec_id: brief.spec_id,
+          spec_generated_via_ui: brief.spec_generated,
+          engineer_review_endpoint_observed: true,
+          engineer_review_endpoint: `/api/v1/projects/${projectId}/engineer/review`,
+          engineer_review_discipline_count:
+            engineerReviewBody.discipline_status.length,
+          engineer_review_owner_readonly_verified: true,
+          design_run_endpoint_observed: true,
+          design_run_endpoint: `/api/v1/projects/${projectId}/design-runs`,
+          design_run_request_spec_id: designRunRequestBody.spec_id,
+          design_run_id: designRunBody.id,
+          design_run_status: designRunBody.status,
+          canvas_run_id: canvasBody.run_id,
+          schedule_design_run_id: scheduleBody.design_run_id,
+          documents_generate_all_enabled: true,
+          documents_generate_all_endpoint_observed: true,
+          documents_generate_all_endpoint: `/api/v1/design-runs/${designRunBody.id}/exports`,
+          // UI pipeline timing — elapsed from Generate all click to response
+          generate_all_ui_elapsed_ms: generateAllElapsed,
+          generate_all_accepted_document_count: generateAllBody.document_count,
+          canonical_document_set_length: CANONICAL_DOCUMENT_CODES.length,
+          canonical_documents_all_live: true,
+          ui_downloads_parsed: true,
+          ui_downloaded_document_count: artifactProofs.length,
+          ui_downloaded_document_codes: artifactProofs.map(
+            (proof) => proof.document_code,
+          ),
+          artifact_proofs: artifactProofs,
+          console_errors_observed: consoleErrors.length,
+          verdict: "PASS",
+          collected_at: new Date().toISOString(),
+        },
+      );
+      expectNoCriticalConsoleErrors(
+        consoleErrors,
+        page401Account,
+        "g1-happy-path",
+      );
+    } finally {
+      await archiveLiveTestProject(
+        projectId,
+        testInfo,
+        "pure-ui-full-documents-journey",
+      );
+    }
   });
 
   // ── Case 1 — Negative / over-resolve controls ───────────────────────────

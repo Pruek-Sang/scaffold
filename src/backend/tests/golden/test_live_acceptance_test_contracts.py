@@ -946,6 +946,15 @@ def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:
         "generateAllBody.document_count",
         "toBeDefined()",
         "CANONICAL_DOCUMENT_CODES.length",
+        "waitForCanonicalExportsViaDocumentsPage",
+        "expectCanonicalArtifactParses",
+        "canonical_documents_all_live",
+        "ui_downloads_parsed",
+        "ui_downloaded_document_count",
+        "artifact_proofs",
+        "This file could not be opened",
+        "archiveLiveTestProject",
+        "pure-ui-full-documents-journey",
         'verdict: "PASS"',
         "G1 happy path: design run request must carry spec_id from the generated brief spec",
         "designRunRequestBody.spec_id",
@@ -954,6 +963,41 @@ def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:
     for fragment in required_fragments:
         assert fragment in source, (
             f"G1 happy-path proof is missing required fragment: {fragment}"
+        )
+
+
+def test_frontend_documents_catalog_matches_canonical_backend_documents() -> None:
+    """Documents UI must expose every canonical backend document code."""
+    frontend_catalog = _read_file(
+        REPO_ROOT / "src" / "frontend" / "src" / "components" / "documentsCatalog.ts"
+    )
+    backend_catalog = _read_file(
+        REPO_ROOT / "src" / "backend" / "app" / "services" / "package_bundles.py"
+    )
+    required_codes = [
+        "BOQ-ARCH",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "BOQ-CONC",
+        "BOQ-DW",
+        "LOAD-SCHEDULE",
+        "FIXTURE-SCHEDULE",
+        "REBAR-SCHEDULE",
+        "OWNER-SUMMARY",
+        "STR-CALC",
+        "PUMP-CALC",
+        "SLD",
+        "FLR-PLAN-PDF",
+        "FLR-PLAN-DXF",
+        "PIPE-LAYOUT",
+        "AUTOLISP",
+    ]
+    assert "DOCUMENT_GENERATOR_CODES" in backend_catalog
+    for code in required_codes:
+        assert code in backend_catalog, f"Backend canonical set missing {code}"
+        assert code in frontend_catalog, (
+            "Documents page catalog must expose every backend canonical document "
+            f"code; missing {code}"
         )
 
 

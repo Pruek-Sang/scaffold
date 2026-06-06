@@ -83,10 +83,28 @@ export const DOCUMENTS: DocumentDefinition[] = [
   {
     audience: "engineer",
     category: "Civil",
+    code: "REBAR-SCHEDULE",
+    description:
+      "Rebar sizes, quantities, lengths, and structural takeoff tags.",
+    format: "XLSX",
+    title: "Rebar Schedule",
+  },
+  {
+    audience: "engineer",
+    category: "Civil",
     code: "STR-CALC",
     description: "Structural calculation appendix and assumptions.",
     format: "PDF",
     title: "Structural Calculation",
+  },
+  {
+    audience: "engineer",
+    category: "Sanitary",
+    code: "PUMP-CALC",
+    description:
+      "Pump head, demand assumptions, and sanitary equipment sizing.",
+    format: "PDF",
+    title: "Pump Calculation",
   },
   {
     audience: "contractor",
@@ -103,6 +121,41 @@ export const DOCUMENTS: DocumentDefinition[] = [
     description: "Architecture quantity takeoff generated from model objects.",
     format: "XLSX",
     title: "Architecture BOQ",
+  },
+  {
+    audience: "engineer",
+    category: "BOQ",
+    code: "BOQ-ELEC",
+    description: "Electrical quantity takeoff generated from circuit objects.",
+    format: "XLSX",
+    title: "Electrical BOQ",
+  },
+  {
+    audience: "engineer",
+    category: "BOQ",
+    code: "BOQ-SAN",
+    description:
+      "Sanitary quantity takeoff generated from fixture and pipe objects.",
+    format: "XLSX",
+    title: "Sanitary BOQ",
+  },
+  {
+    audience: "engineer",
+    category: "BOQ",
+    code: "BOQ-CONC",
+    description:
+      "Concrete and structural quantity takeoff generated from model objects.",
+    format: "XLSX",
+    title: "Concrete BOQ",
+  },
+  {
+    audience: "contractor",
+    category: "BOQ",
+    code: "BOQ-DW",
+    description:
+      "Door and window quantity takeoff generated from opening objects.",
+    format: "XLSX",
+    title: "Door/Window BOQ",
   },
 ];
 
