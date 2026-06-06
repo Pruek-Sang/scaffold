@@ -1012,6 +1012,34 @@ async function fetchLiveAccessToken(): Promise<string> {
   }
 }
 
+async function fetchExportBytesFromGateway(
+  context: APIRequestContext,
+  token: string,
+  exportId: string,
+  code: string,
+): Promise<Buffer> {
+  const response = await context.get(`/api/v1/exports/${exportId}/download`, {
+    headers: { Authorization: `Bearer ${token}` },
+    timeout: 120_000,
+  });
+  const errorBody = response.ok() ? "" : await response.text();
+  expect(
+    response.ok(),
+    `${code} API artifact download must succeed for the UI export id: ${errorBody}`,
+  ).toBe(true);
+  const contentLength = Number(response.headers()["content-length"] ?? "0");
+  expect(
+    contentLength,
+    `${code} API artifact download must advertise non-trivial content length`,
+  ).toBeGreaterThan(100);
+  const body = Buffer.from(await response.body());
+  expect(
+    body.length,
+    `${code} API artifact download body must contain non-trivial bytes`,
+  ).toBeGreaterThan(100);
+  return body;
+}
+
 async function archiveLiveTestProject(
   projectId: string,
   testInfo: TestInfo,
@@ -3470,61 +3498,88 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         "Documents page must expose one UI-facing export for every canonical document",
       ).toBe(CANONICAL_DOCUMENT_CODES.length);
 
-      const artifactProofs: Awaited<
+      const artifactProofs: (Awaited<
         ReturnType<typeof expectCanonicalArtifactParses>
-      >[] = [];
-      for (const code of CANONICAL_DOCUMENT_CODES) {
-        const entry = exportByCode.get(code);
-        expect(
-          entry?.id,
-          `${code} must have a UI-facing export id`,
-        ).toBeTruthy();
+      > & { ui_preview_content_length: number })[] = [];
+      const artifactApiToken = await fetchLiveAccessToken();
+      const artifactApiContext = await createApiContext();
+      try {
+        for (const code of CANONICAL_DOCUMENT_CODES) {
+          const entry = exportByCode.get(code);
+          expect(
+            entry?.id,
+            `${code} must have a UI-facing export id`,
+          ).toBeTruthy();
 
-        const card = page
-          .getByTestId("document-card")
-          .filter({ hasText: code });
-        await expect(
-          card,
-          `${code} card must render in Documents UI`,
-        ).toBeVisible({ timeout: 30_000 });
-        await expect(
-          card.locator(".status-badge"),
-          `${code} card must be live after Generate all`,
-        ).toContainText("live", { timeout: 30_000 });
+          const card = page
+            .getByTestId("document-card")
+            .filter({ hasText: code });
+          await expect(
+            card,
+            `${code} card must render in Documents UI`,
+          ).toBeVisible({ timeout: 30_000 });
+          await expect(
+            card.locator(".status-badge"),
+            `${code} card must be live after Generate all`,
+          ).toContainText("live", { timeout: 30_000 });
 
-        const previewButton = card.getByRole("button", { name: "Preview" });
-        await expect(
-          previewButton,
-          `${code} must expose Preview after Generate all`,
-        ).toBeVisible({ timeout: 30_000 });
+          const previewButton = card.getByRole("button", { name: "Preview" });
+          await expect(
+            previewButton,
+            `${code} must expose Preview after Generate all`,
+          ).toBeVisible({ timeout: 30_000 });
 
-        const downloadResponsePromise = page.waitForResponse(
-          (response) =>
-            apiPath(response.url()) === `/api/v1/exports/${entry!.id}/download`,
-          { timeout: 120_000 },
-        );
-        await previewButton.scrollIntoViewIfNeeded();
-        await previewButton.click();
-        const downloadResponse = await downloadResponsePromise;
-        const downloadResponseText = downloadResponse.ok()
-          ? ""
-          : await downloadResponse.text();
-        expect(
-          downloadResponse.ok(),
-          `${code} UI Preview download must succeed: ${downloadResponseText}`,
-        ).toBe(true);
-        const downloadBytes = Buffer.from(await downloadResponse.body());
-        artifactProofs.push(
-          await expectCanonicalArtifactParses(code, downloadBytes, testInfo),
-        );
+          const downloadResponsePromise = page.waitForResponse(
+            (response) =>
+              apiPath(response.url()) ===
+              `/api/v1/exports/${entry!.id}/download`,
+            { timeout: 120_000 },
+          );
+          await previewButton.scrollIntoViewIfNeeded();
+          await previewButton.click();
+          const downloadResponse = await downloadResponsePromise;
+          const downloadResponseText = downloadResponse.ok()
+            ? ""
+            : await downloadResponse.text();
+          expect(
+            downloadResponse.ok(),
+            `${code} UI Preview download must succeed: ${downloadResponseText}`,
+          ).toBe(true);
+          const uiPreviewContentLength = Number(
+            downloadResponse.headers()["content-length"] ?? "0",
+          );
+          expect(
+            uiPreviewContentLength,
+            `${code} UI Preview response must advertise non-trivial content`,
+          ).toBeGreaterThan(100);
+          const downloadBytes = await fetchExportBytesFromGateway(
+            artifactApiContext,
+            artifactApiToken,
+            entry!.id,
+            code,
+          );
+          const proof = await expectCanonicalArtifactParses(
+            code,
+            downloadBytes,
+            testInfo,
+          );
+          artifactProofs.push({
+            ...proof,
+            ui_preview_content_length: uiPreviewContentLength,
+          });
 
-        await expect(page.getByRole("dialog")).toBeVisible({ timeout: 30_000 });
-        await expect(
-          page.getByText("This file could not be opened"),
-          `${code} preview modal must not show stale/missing-file error`,
-        ).toHaveCount(0);
-        await page.getByRole("button", { name: "Close" }).click();
-        await expect(page.getByRole("dialog")).toHaveCount(0);
+          await expect(page.getByRole("dialog")).toBeVisible({
+            timeout: 30_000,
+          });
+          await expect(
+            page.getByText("This file could not be opened"),
+            `${code} preview modal must not show stale/missing-file error`,
+          ).toHaveCount(0);
+          await page.getByRole("button", { name: "Close" }).click();
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+        }
+      } finally {
+        await artifactApiContext.dispose();
       }
 
       await attachScreenshot(
