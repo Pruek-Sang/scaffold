@@ -16,16 +16,18 @@ import uuid
 from typing import Any
 
 import pytest
-
-# Override global seed_roles fixture — generator tests are pure Python (no DB)
-@pytest.fixture(autouse=True)
-def seed_roles():
-    """No-op override: generator tests do not use DB."""
-    return None
+from pypdf import PdfReader
+from reportlab.lib import colors
+from reportlab.lib.units import mm
 
 from app.services.generators.base import GeneratorInput, GeneratorResult
+from app.services.generators import owner_summary_generator as owner_summary_pdf
+from app.services.generators import floor_plan_pdf_generator as floor_plan_pdf
+from app.services.generators import pump_calc_generator as pump_calc_pdf
+from app.services.generators import sld_generator as sld_pdf
+from app.services.generators import structural_calc_generator as structural_calc_pdf
+from app.services.generators import validation_report_generator as validation_report_pdf
 from app.services.generators.boq_generator import (
-    BOQGenerator,
     generate_arch_boq,
     generate_elec_boq,
     generate_san_boq,
@@ -41,6 +43,37 @@ from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerat
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.autolisp_generator import AutoLISPGenerator
+
+
+# Override global seed_roles fixture — generator tests are pure Python (no DB)
+@pytest.fixture(autouse=True)
+def seed_roles():
+    """No-op override: generator tests do not use DB."""
+    return None
+
+
+PRINT_FRIENDLY_PDF_MODULES = [
+    owner_summary_pdf,
+    structural_calc_pdf,
+    sld_pdf,
+    pump_calc_pdf,
+    validation_report_pdf,
+]
+
+
+def _pdf_content_stream_text(content: bytes) -> str:
+    reader = PdfReader(io.BytesIO(content))
+    chunks: list[str] = []
+    for page in reader.pages:
+        page_contents = page.get_contents()
+        if page_contents is not None:
+            chunks.append(page_contents.get_data().decode("latin-1", errors="replace"))
+    return "\n".join(chunks)
+
+
+def _pdf_text(content: bytes) -> str:
+    reader = PdfReader(io.BytesIO(content))
+    return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
 # ── Fixtures ───────────────────────────────────────────────────────────────
@@ -237,6 +270,42 @@ class TestOwnerSummaryGenerator:
         # PDF header: %PDF
         assert result.content[:4] == b"%PDF"
 
+    @pytest.mark.asyncio
+    async def test_owner_summary_uses_executive_summary_contract(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        """Owner summary must use the executive-summary form layout."""
+        result = await OwnerSummaryGenerator().generate(sample_input)
+        text = _pdf_text(result.content)
+        text_lower = text.lower()
+        required_sections = [
+            "executive summary",
+            "project status overview",
+            "budget updates",
+            "project issues",
+            "project risks",
+            "project change orders",
+            "project summary notes",
+        ]
+        for section in required_sections:
+            assert section in text_lower, f"Missing owner-summary section: {section}"
+        assert "project name" in text_lower
+        assert "prepared by" in text_lower
+        assert "project lead" in text_lower
+        assert "date" in text_lower
+        assert "gfa_m2" not in text
+        assert "floor_count:" not in text
+
+    @pytest.mark.parametrize("module", PRINT_FRIENDLY_PDF_MODULES)
+    def test_report_pdf_palette_is_white_sheet_black_text(self, module: Any) -> None:
+        """Report PDFs must stay readable on white paper and browser preview."""
+        assert module.PANEL_BG2 == colors.white
+        assert module.TEXT_COLOR == colors.HexColor("#111827")
+        assert module.TEXT_SOFT == colors.HexColor("#374151")
+        assert module.LINE_COLOR == colors.HexColor("#D1D5DB")
+        assert module.HEADER_BG == colors.HexColor("#F3F4F6")
+
 
 # ── Test: Structural Calc Generator ───────────────────────────────────────
 
@@ -308,6 +377,29 @@ class TestFloorPlanPDFGenerator:
         assert result.document_code == "FLR-PLAN-PDF"
         assert result.content[:4] == b"%PDF"
 
+    @pytest.mark.asyncio
+    async def test_floor_plan_pdf_readability_contract(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        """Floor-plan PDF labels and title-block rows must stay readable."""
+        result = await FloorPlanPDFGenerator().generate(sample_input)
+        assert result.metadata["room_name_font_size_pt"] >= 9
+        assert result.metadata["room_area_font_size_pt"] >= 7
+        assert result.metadata["title_block_row_count"] == 6
+
+        tb_y = floor_plan_pdf.SHEET_MARGIN_MM * mm
+        tb_h = floor_plan_pdf.TITLE_BLOCK_HEIGHT_MM * mm
+        baselines = FloorPlanPDFGenerator._title_block_row_baselines(tb_y, tb_h, 6)
+        assert len(baselines) == 6
+        assert all(tb_y < baseline < tb_y + tb_h for baseline in baselines)
+        assert baselines == sorted(baselines, reverse=True)
+
+        text = _pdf_text(result.content).lower()
+        assert "floor plan" in text
+        assert "sheet a-01" in text
+        assert "scale 1:50" in text
+
 
 # ── Test: DXF Generator ──────────────────────────────────────────────────
 
@@ -344,6 +436,19 @@ class TestPipeLayoutGenerator:
         assert result.file_format == "pdf"
         assert result.document_code == "PIPE-LAYOUT"
         assert result.content[:4] == b"%PDF"
+
+    @pytest.mark.asyncio
+    async def test_uses_white_sheet_background_with_dark_labels(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """Preview/download PDFs must render as black text on white paper."""
+        result = await PipeLayoutGenerator().generate(sample_input)
+        stream_text = _pdf_content_stream_text(result.content)
+
+        assert "1 1 1 rg" in stream_text
+        assert ".05 .05 .05 rg" in stream_text
+        assert "0.03 0.04 0.05 rg" not in stream_text
+        assert ".03 .04 .05 rg" not in stream_text
 
 
 # ── Test: AutoLISP Generator ──────────────────────────────────────────────

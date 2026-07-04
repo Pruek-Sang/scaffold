@@ -62,6 +62,11 @@ ROOM_COLORS: dict[str, tuple[float, float, float]] = {
     "hallway": (0.90, 0.90, 0.93),
 }
 DEFAULT_ROOM_COLOR = (0.90, 0.90, 0.93)
+ROOM_NAME_FONT_SIZE_PT = 9
+ROOM_AREA_FONT_SIZE_PT = 7.5
+SCALE_BAR_FONT_SIZE_PT = 7
+TITLE_BLOCK_ROW_COUNT = 6
+TITLE_BLOCK_FONT_SIZES_PT = (12, 9, 8, 8, 8, 6)
 
 
 class FloorPlanPDFGenerator(BaseGenerator):
@@ -133,6 +138,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 "sheet_size_mm": A3_LANDSCAPE_MM,
                 "scale": f"1:{DEFAULT_DRAWING_SCALE}",
                 "orientation": orientation,
+                "room_name_font_size_pt": ROOM_NAME_FONT_SIZE_PT,
+                "room_area_font_size_pt": ROOM_AREA_FONT_SIZE_PT,
+                "title_block_row_count": TITLE_BLOCK_ROW_COUNT,
             },
         )
 
@@ -327,11 +335,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setLineWidth(0.75)
         c.rect(rx, ry, rw, rh, fill=1, stroke=1)
 
-        c.setFont(_pdf_font_name(bold=True), 7)
+        c.setFont(_pdf_font_name(bold=True), ROOM_NAME_FONT_SIZE_PT)
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 + 4.0, room.name)
-        c.setFont(_pdf_font_name(), 6)
-        c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 - 5.0, f"{room.area_m2:.1f} m\u00b2")
+        c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 + 5.0, room.name)
+        c.setFont(_pdf_font_name(), ROOM_AREA_FONT_SIZE_PT)
+        c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 - 6.0, f"{room.area_m2:.1f} m\u00b2")
 
     def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, orientation: str) -> None:
         rotation = north_arrow_rotation_deg(orientation)
@@ -372,26 +380,42 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(0.6)
         c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
-        for offset_mm in (18.0, 32.0, 46.0, 60.0):
-            y = tb_y + offset_mm * mm
+        row_h = tb_h / TITLE_BLOCK_ROW_COUNT
+        for row_index in range(1, TITLE_BLOCK_ROW_COUNT):
+            y = tb_y + row_index * row_h
             c.line(tb_x, y, tb_x + tb_w, y)
 
         fields = [
-            (TITLE_BLOCK_TITLE, _pdf_font_name(bold=True), 11),
-            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _pdf_font_name(), 8),
-            (floor_name, _pdf_font_name(), 7),
+            (TITLE_BLOCK_TITLE, _pdf_font_name(bold=True), TITLE_BLOCK_FONT_SIZES_PT[0]),
+            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[1]),
+            (floor_name, _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[2]),
             (
                 f"SHEET {TITLE_BLOCK_SHEET_NO} ({sheet_index}/{sheet_count}) / DOC {self.document_code()}",
                 _pdf_font_name(),
-                7,
+                TITLE_BLOCK_FONT_SIZES_PT[3],
             ),
-            (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _pdf_font_name(), 7),
-            (audit_tag, _pdf_font_name(), 5),
+            (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[4]),
+            (audit_tag, _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[5]),
         ]
+        baselines = self._title_block_row_baselines(tb_y, tb_h, len(fields))
         for index, (text, font, size) in enumerate(fields):
             c.setFont(font, size)
             c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (10.0 + index * 10.5) * mm, str(text))
+            c.drawString(tb_x + 4.0 * mm, baselines[index], str(text))
+
+    @staticmethod
+    def _title_block_row_baselines(tb_y: float, tb_h: float, row_count: int) -> list[float]:
+        """Return text baselines that stay inside the title-block rows."""
+        if row_count <= 0:
+            return []
+        row_h = tb_h / row_count
+        # ReportLab draws from the text baseline, so keep a modest bottom inset
+        # while centering the text visually inside each row.
+        baseline_inset = min(5.0 * mm, row_h * 0.42)
+        return [
+            tb_y + tb_h - (index + 1) * row_h + baseline_inset
+            for index in range(row_count)
+        ]
 
     def _draw_scale_bar(self, c: pdf_canvas.Canvas, page_size: tuple[float, float]) -> None:
         page_w, _page_h = page_size
@@ -410,7 +434,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
             c.rect(x + index * segment_w, y, segment_w, bar_h, fill=1, stroke=1)
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(_pdf_font_name(), 6)
+        c.setFont(_pdf_font_name(), SCALE_BAR_FONT_SIZE_PT)
         c.drawString(
             x,
             y - 4.0 * mm,
