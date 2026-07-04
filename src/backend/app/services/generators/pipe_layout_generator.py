@@ -47,16 +47,16 @@ class PipeLayoutGenerator(BaseGenerator):
         is_prelim = self.is_preliminary(input_data.spec_json)
         c = pdf_canvas.Canvas(buf, pagesize=landscape(A3))
 
-        # Dark background
-        c.setFillColorRGB(0.03, 0.04, 0.05)
+        # White drawing sheet for browser preview and printed review.
+        c.setFillColorRGB(1, 1, 1)
         c.rect(0, 0, w, h, fill=1)
 
         # Title
-        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(get_pdf_font_name(bold=True), 18)
         c.drawCentredString(w / 2, h - 30, "Pipe Layout — Sanitary/Plumbing")
 
-        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.setFillColorRGB(0.22, 0.25, 0.31)
         c.setFont(get_pdf_font_name(), 10)
         c.drawCentredString(w / 2, h - 45,
                             f"Project: {input_data.project_name}")
@@ -80,7 +80,7 @@ class PipeLayoutGenerator(BaseGenerator):
             design_run_id=input_data.design_run_id,
             spec_version=input_data.spec_version,
         )
-        c.setFillColorRGB(0.35, 0.38, 0.42)
+        c.setFillColorRGB(0.22, 0.25, 0.31)
         c.setFont(get_pdf_font_name(), 6)
         c.drawString(w - 250, h - 55, f"Audit: {header['audit_tag']}")
 
@@ -93,7 +93,7 @@ class PipeLayoutGenerator(BaseGenerator):
             daily_demand = sanitary_data.get("daily_demand_l", 0)
 
         # ── Summary Table ──────────────────────────────────────────────
-        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(get_pdf_font_name(bold=True), 12)
         c.drawString(30, h - 80, "System Summary")
 
@@ -105,18 +105,18 @@ class PipeLayoutGenerator(BaseGenerator):
 
         y_pos = h - 100
         for label, value in summary_items:
-            c.setFillColorRGB(0.93, 0.95, 0.97)
+            c.setFillColorRGB(0.05, 0.05, 0.05)
             c.setFont(get_pdf_font_name(), 9)
             c.drawString(30, y_pos, label)
-            c.setFillColorRGB(0.55, 0.58, 0.64)
+            c.setFillColorRGB(0.22, 0.25, 0.31)
             c.drawString(200, y_pos, value)
             y_pos -= 16
 
         # ── Pipe Diameter Table (P4) ───────────────────────────────────
-        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(get_pdf_font_name(bold=True), 11)
         c.drawString(30, y_pos - 10, "Pipe Sizing")
-        c.setFillColorRGB(0.93, 0.95, 0.97)
+        c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(get_pdf_font_name(), 8)
         c.drawString(30, y_pos - 28, "Main Water Supply: DN50 (50mm)")
         c.drawString(30, y_pos - 42, "Branch Supply: DN25 (25mm)")
@@ -130,7 +130,7 @@ class PipeLayoutGenerator(BaseGenerator):
         y_pos -= 152
 
         # ── Simplified Layout Diagram ──────────────────────────────────
-        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(get_pdf_font_name(bold=True), 12)
         c.drawString(30, h - 180, "Schematic Pipe Routing")
 
@@ -148,7 +148,7 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setStrokeColorRGB(0.93, 0.95, 0.97)
             c.setLineWidth(1)
             c.rect(zx, zy, zw, zh, fill=1, stroke=1)
-            c.setFillColorRGB(0.93, 0.95, 0.97)
+            c.setFillColorRGB(0.05, 0.05, 0.05)
             c.setFont(get_pdf_font_name(), 8)
             c.drawCentredString(zx + zw / 2, zy + zh / 2 - 3, zone_name)
 
@@ -167,18 +167,18 @@ class PipeLayoutGenerator(BaseGenerator):
         c.line(440, h - 380, 440, h - 460)
 
         # Legend
-        c.setFillColorRGB(0.85, 0.63, 0.23)
+        c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(get_pdf_font_name(bold=True), 10)
         c.drawString(30, 80, "Legend")
         c.setStrokeColorRGB(0.22, 0.74, 0.72)
         c.setLineWidth(2)
         c.line(30, 65, 80, 65)
-        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.setFillColorRGB(0.22, 0.25, 0.31)
         c.setFont(get_pdf_font_name(), 8)
         c.drawString(90, 62, "Cold Water Supply")
         c.setStrokeColorRGB(0.95, 0.44, 0.33)
         c.line(30, 45, 80, 45)
-        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.setFillColorRGB(0.22, 0.25, 0.31)
         c.drawString(90, 42, "Soil Pipe / Waste / Vent")
         c.drawString(90, 30, "Riser + slope annotations shown in pipe sizing table")
 
@@ -193,7 +193,7 @@ class PipeLayoutGenerator(BaseGenerator):
             c.restoreState()
 
         # Disclaimer
-        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.setFillColorRGB(0.22, 0.25, 0.31)
         c.setFont(get_pdf_font_name(), 6)
         c.drawString(30, 20, self.get_disclaimer())
 
@@ -218,7 +218,7 @@ class PipeLayoutGenerator(BaseGenerator):
         # Triangle pointing up
         c.saveState()
         c.setStrokeColorRGB(0.93, 0.95, 0.97)
-        c.setFillColorRGB(0.93, 0.95, 0.97)
+        c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(1)
         p = c.beginPath()
         p.moveTo(cx, cy + size)          # top
@@ -242,9 +242,9 @@ class PipeLayoutGenerator(BaseGenerator):
         c.setLineWidth(1)
         for i in range(5):
             fill = 1 if i % 2 == 0 else 0
-            c.setFillColorRGB(0.93, 0.95, 0.97) if fill else c.setFillColorRGB(0.03, 0.04, 0.05)
+            c.setFillColorRGB(0.93, 0.95, 0.97) if fill else c.setFillColorRGB(0.05, 0.05, 0.05)
             c.rect(x + i * segment_w, y, segment_w, 6, fill=fill, stroke=1)
-        c.setFillColorRGB(0.55, 0.58, 0.64)
+        c.setFillColorRGB(0.22, 0.25, 0.31)
         c.setFont(get_pdf_font_name(), 6)
         c.drawString(x, y - 8, "0")
         c.drawString(x + 5 * segment_w, y - 8, "5m")

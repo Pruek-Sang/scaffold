@@ -1,0 +1,306 @@
+"""Phase 27 Wave 0 contract, ledger, and manifest guards."""
+
+from __future__ import annotations
+
+import uuid
+from hashlib import sha256
+from types import SimpleNamespace
+
+from app.services.document_quality_contracts import (
+    PHASE27_CURRENT_DOCUMENT_CODES,
+    contract_payload_for_document,
+    current_house_document_codes,
+    document_quality_contract_payloads,
+    get_document_quality_contract,
+    source_ledgers_by_document,
+    validate_runtime_generator_registry,
+)
+from app.services.exports import DOCUMENT_GENERATORS, _build_generator_input, _phase27_quality_metadata
+from app.services.generators import GeneratorInput
+from app.services.house_source_ledger import (
+    MANIFEST_SCHEMA,
+    build_house_manifest,
+    build_house_source_ledger,
+    summarize_house_source_ledger,
+)
+
+
+def test_phase27_current_house_document_set_is_locked_to_16_docs() -> None:
+    """Wave 0 keeps the current one-house deliverable set explicit."""
+    assert current_house_document_codes() == PHASE27_CURRENT_DOCUMENT_CODES
+    assert len(current_house_document_codes()) == 16
+    assert set(current_house_document_codes()).issubset(DOCUMENT_GENERATORS)
+
+
+def test_every_runtime_generator_has_quality_contract() -> None:
+    """Runtime generators must not exist without an explicit quality contract."""
+    validate_runtime_generator_registry(set(DOCUMENT_GENERATORS))
+    payloads = document_quality_contract_payloads()
+    assert set(DOCUMENT_GENERATORS).issubset(payloads)
+    for code in PHASE27_CURRENT_DOCUMENT_CODES:
+        payload = payloads[code]
+        assert payload["status"] == "current_house_deliverable"
+        assert payload["source_ledgers"], f"{code} must name source ledgers"
+        assert payload["oracle"], f"{code} must name a required oracle"
+        assert payload["live_proof_required"] is True
+
+
+def test_contracts_define_cross_document_related_sources() -> None:
+    """Cross-doc oracles need deterministic related-doc and ledger maps."""
+    sld = get_document_quality_contract("SLD")
+    load = get_document_quality_contract("LOAD-SCHEDULE")
+    boq_elec = get_document_quality_contract("BOQ-ELEC")
+    assert "LOAD-SCHEDULE" in sld.related_documents
+    assert "BOQ-ELEC" in sld.related_documents
+    assert "electrical" in load.source_ledgers
+    assert "electrical" in boq_elec.source_ledgers
+
+    ledger_map = source_ledgers_by_document()
+    assert ledger_map["PIPE-LAYOUT"] == ("sanitary", "manifest")
+    assert "structural" in ledger_map["REBAR-SCHEDULE"]
+
+
+def test_generator_input_from_dict_accepts_wave0_extensions() -> None:
+    """Existing payload deserialization remains backward-compatible."""
+    data = {
+        "project_id": str(uuid.uuid4()),
+        "project_name": "Phase 27",
+        "project_code": "P27",
+        "design_run_id": str(uuid.uuid4()),
+        "spec_version": 2,
+        "document_contract": contract_payload_for_document("OWNER-SUMMARY"),
+        "document_contracts": document_quality_contract_payloads(),
+        "house_ledger": {"schema": "scaffold.house_source_ledger/1"},
+        "house_manifest": {"schema": MANIFEST_SCHEMA},
+    }
+    parsed = GeneratorInput.from_dict(data)
+    assert parsed.document_contract is not None
+    assert parsed.document_contract["code"] == "OWNER-SUMMARY"
+    assert "SLD" in parsed.document_contracts
+    assert parsed.house_ledger["schema"] == "scaffold.house_source_ledger/1"
+    assert parsed.house_manifest["schema"] == MANIFEST_SCHEMA
+
+
+def test_house_source_ledger_builds_discipline_summaries_from_existing_data() -> None:
+    """Wave 0 ledger uses supplied model/calc/BOQ data without DB migration."""
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    rooms = [
+        {
+            "id": uuid.uuid4(),
+            "name": "Living Room",
+            "room_type": "living",
+            "width_m": 5,
+            "length_m": 4,
+            "area_m2": 20,
+            "floor_id": uuid.uuid4(),
+            "floor_number": 1,
+            "floor_name": "Ground Floor",
+        }
+    ]
+    calc_results = {
+        "electrical": {
+            "service_type": "1P-230V",
+            "panel_id": "LP-1",
+            "circuits": [
+                {
+                    "circuit_id": "C-01",
+                    "description": "Lighting",
+                    "load_va": 600,
+                    "phase": "L1",
+                    "breaker": "MCB 10A",
+                    "wire": "2x2.5 sq.mm",
+                    "conduit": "PVC 1/2in",
+                }
+            ],
+        },
+        "sanitary": {
+            "fixtures": [{"fixture_id": "WC-01", "fixture_type": "WC", "room_name": "Bath"}],
+            "pipe_routes": [{"route_id": "DR-01", "diameter_mm": 100, "slope_percent": 1}],
+            "pump_basis": {"demand_lpm": 40},
+        },
+        "structural": {
+            "members": [{"member_id": "B-01", "member_type": "beam"}],
+            "rebar": [{"bar_mark": "T12-01", "dia_mm": 12, "total_qty": 8}],
+            "load_assumptions": {"live_load_kn_m2": 2.0},
+        },
+    }
+    boq_items = [
+        {
+            "discipline": "electrical",
+            "section": "Wiring",
+            "description": "IEC01 THW cable",
+            "quantity": 12,
+            "unit": "m",
+            "unit_price_thb": 10,
+            "total_price_thb": 120,
+            "quantity_trace": {"C-01": 12},
+        }
+    ]
+
+    ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="House",
+        project_code="H-001",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=rooms,
+        calc_results=calc_results,
+        boq_items=boq_items,
+        spec_json={"version": 1},
+    )
+    summary = summarize_house_source_ledger(ledger)
+    assert ledger["source_status_summary"]["architecture"] == "verified"
+    assert ledger["source_status_summary"]["electrical"] == "verified"
+    assert summary["counts"]["rooms"] == 1
+    assert summary["counts"]["electrical_circuits"] == 1
+    assert summary["counts"]["sanitary_fixtures"] == 1
+    assert summary["counts"]["structural_members"] == 1
+    assert summary["counts"]["boq_items"] == 1
+    assert ledger["boq"]["items"][0]["price_source_status"] == "verified"
+
+
+def test_house_manifest_maps_every_current_doc_to_same_run_and_ledger() -> None:
+    """The one-house manifest skeleton must answer which files form the house."""
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="House",
+        project_code="H-002",
+        design_run_id=design_run_id,
+        spec_version=3,
+        rooms=[],
+        calc_results={},
+        boq_items=[],
+        spec_json={"version": 3},
+    )
+    manifest = build_house_manifest(
+        project_id=project_id,
+        project_name="House",
+        project_code="H-002",
+        design_run_id=design_run_id,
+        spec_version=3,
+        house_ledger=ledger,
+    )
+    assert manifest["schema"] == MANIFEST_SCHEMA
+    assert manifest["design_run_id"] == str(design_run_id)
+    assert manifest["ledger_hash"] == ledger["ledger_hash"]
+    assert manifest["current_house_document_codes"] == list(PHASE27_CURRENT_DOCUMENT_CODES)
+    assert {doc["doc_code"] for doc in manifest["documents"]} == set(PHASE27_CURRENT_DOCUMENT_CODES)
+    assert all(doc["status"] == "pending_export" for doc in manifest["documents"])
+
+
+def test_build_generator_input_attaches_contract_ledger_and_manifest() -> None:
+    """ExportService input builder wires Wave 0 data into generator inputs."""
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    room_id = uuid.uuid4()
+    design_run = SimpleNamespace(
+        id=design_run_id,
+        project_id=project_id,
+        input_snapshot={"version": 7, "has_solar": False, "has_ev": False},
+    )
+    project = SimpleNamespace(id=project_id, name="Phase 27 House", code="P27-HOUSE")
+    room = SimpleNamespace(
+        id=room_id,
+        name="Living Room",
+        room_type="living",
+        width_m=5,
+        length_m=4,
+        area_sqm=20,
+        floor_id=floor_id,
+        _floor_name="Ground Floor",
+        _floor_number=1,
+    )
+    calc_result = SimpleNamespace(
+        discipline="electrical",
+        output_data={
+            "service_type": "1P-230V",
+            "circuits": [{"circuit_id": "C-01", "description": "Lighting", "load_va": 600}],
+        },
+    )
+    boq_item = SimpleNamespace(
+        discipline="electrical",
+        section="Wiring",
+        description="IEC01 THW cable",
+        quantity=12,
+        unit="m",
+        unit_price_thb=10,
+        total_price_thb=120,
+        quantity_traces=[],
+    )
+
+    generator_input = _build_generator_input(
+        design_run,
+        project,
+        [room],
+        [calc_result],
+        [boq_item],
+        geom_data={},
+    )
+
+    assert generator_input.spec_version == 7
+    assert "OWNER-SUMMARY" in generator_input.document_contracts
+    assert generator_input.document_contract is None
+    assert generator_input.house_ledger["architecture"]["rooms"][0]["room_id"] == str(room_id)
+    assert generator_input.house_ledger["electrical"]["circuits"][0]["circuit_id"] == "C-01"
+    assert generator_input.house_manifest["schema"] == MANIFEST_SCHEMA
+    assert generator_input.house_manifest["ledger_hash"] == generator_input.house_ledger["ledger_hash"]
+
+
+def test_phase27_export_quality_metadata_binds_manifest_export_and_hash() -> None:
+    """Export metadata must prove the generated bytes for the same doc/export id."""
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    export_id = uuid.uuid4()
+    ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="House",
+        project_code="H-003",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=[],
+        calc_results={},
+        boq_items=[],
+        spec_json={"version": 1},
+    )
+    manifest = build_house_manifest(
+        project_id=project_id,
+        project_name="House",
+        project_code="H-003",
+        design_run_id=design_run_id,
+        spec_version=1,
+        house_ledger=ledger,
+    )
+    generator_input = GeneratorInput(
+        project_id=project_id,
+        project_name="House",
+        project_code="H-003",
+        design_run_id=design_run_id,
+        spec_version=1,
+        house_ledger=ledger,
+        house_manifest=manifest,
+        document_contracts=document_quality_contract_payloads(),
+    )
+    content = b"%PDF-1.4\nphase27 proof bytes"
+
+    metadata = _phase27_quality_metadata(
+        generator_input=generator_input,
+        doc_code="OWNER-SUMMARY",
+        export_id=export_id,
+        file_format="pdf",
+        content=content,
+    )
+
+    assert metadata["document_quality_contract"]["code"] == "OWNER-SUMMARY"
+    assert metadata["house_ledger_summary"]["ledger_hash"] == ledger["ledger_hash"]
+    bound_docs = {
+        document["doc_code"]: document
+        for document in metadata["house_manifest"]["documents"]
+    }
+    owner_summary = bound_docs["OWNER-SUMMARY"]
+    assert owner_summary["status"] == "generated"
+    assert owner_summary["export_id"] == str(export_id)
+    assert owner_summary["file_hash_sha256"] == sha256(content).hexdigest()

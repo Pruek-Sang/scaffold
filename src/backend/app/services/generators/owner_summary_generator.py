@@ -21,7 +21,7 @@ import logging
 from typing import Any
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
@@ -46,14 +46,15 @@ from app.services.generators.base import (
 logger = logging.getLogger("scaffold.generators.owner_summary")
 
 # ── Colour palette ─────────────────────────────────────────────────────────
-GOLD = colors.HexColor("#D8A23A")
-GOLD_SOFT = colors.HexColor("#F8D58A")
-DARK_BG = colors.HexColor("#0A0D14")
-PANEL_BG = colors.HexColor("#101318")
-PANEL_BG2 = colors.HexColor("#151922")
-TEXT_COLOR = colors.HexColor("#EEF2F7")
-TEXT_SOFT = colors.HexColor("#8B95A3")
-LINE_COLOR = colors.HexColor("#2B313C")
+GOLD = colors.HexColor("#111827")
+GOLD_SOFT = colors.HexColor("#E5E7EB")
+DARK_BG = colors.white
+PANEL_BG = colors.white
+PANEL_BG2 = colors.white
+TEXT_COLOR = colors.HexColor("#111827")
+TEXT_SOFT = colors.HexColor("#374151")
+LINE_COLOR = colors.HexColor("#D1D5DB")
+HEADER_BG = colors.HexColor("#F3F4F6")
 GREEN = colors.HexColor("#4ADE80")
 RED = colors.HexColor("#FB7185")
 ORANGE = colors.HexColor("#FB923C")
@@ -111,37 +112,6 @@ class OwnerSummaryGenerator(BaseGenerator):
         doc.author = "SCAFFOLD"
         doc.subject = f"run-{input_data.design_run_id}"
 
-        styles = self._build_styles()
-        story: list[Any] = []
-
-        # ── Title page ───────────────────────────────────────────────────
-        story.append(Spacer(1, 60 * mm))
-        story.append(Paragraph("SCAFFOLD", styles["title"]))
-        story.append(Paragraph("Owner Summary Report", styles["subtitle"]))
-        story.append(Spacer(1, 10 * mm))
-        story.append(Paragraph(
-            f"Project: {input_data.project_name}",
-            styles["h2"],
-        ))
-        story.append(Paragraph(
-            f"Code: {input_data.project_code}",
-            styles["body"],
-        ))
-        story.append(Spacer(1, 20 * mm))
-        story.append(Paragraph(
-            f"Generated: {self.get_common_header(input_data.project_name, input_data.project_code, input_data.design_run_id, input_data.spec_version)['generated_at']}",
-            styles["small"],
-        ))
-        story.append(Paragraph(
-            f"Spec Version: v{input_data.spec_version}",
-            styles["small"],
-        ))
-
-        # ── Key Metrics ──────────────────────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("Key Metrics", styles["h1"]))
-        story.append(Spacer(1, 5 * mm))
-
         arch_data = input_data.calc_results.get("architecture", {})
         rooms_list = arch_data.get("rooms", []) if isinstance(arch_data, dict) else []
         gfa = arch_data.get("gfa_m2", 0) if isinstance(arch_data, dict) else 0
@@ -165,6 +135,34 @@ class OwnerSummaryGenerator(BaseGenerator):
             except (TypeError, ValueError):
                 budget = None
 
+        header = self.get_common_header(
+            input_data.project_name,
+            input_data.project_code,
+            input_data.design_run_id,
+            input_data.spec_version,
+        )
+
+        styles = self._build_styles()
+        story: list[Any] = []
+        self._append_executive_summary(
+            story=story,
+            styles=styles,
+            input_data=input_data,
+            header=header,
+            gfa=gfa,
+            room_count=len(rooms_list),
+            floor_count=floor_count,
+            budget=budget,
+            total_cost=total_cost,
+            orientation=orientation,
+        )
+
+        # ── Key Metrics ──────────────────────────────────────────────────
+        story.append(PageBreak())
+        story.append(Paragraph("Owner Summary Report", styles["title"]))
+        story.append(Paragraph("Key Metrics", styles["h1"]))
+        story.append(Spacer(1, 5 * mm))
+
         metrics_data: list[list[str]] = [
             ["Metric", "Value"],
             ["Gross Floor Area (GFA)", f"{gfa:.2f} m²"],
@@ -179,7 +177,7 @@ class OwnerSummaryGenerator(BaseGenerator):
 
         metrics_table = Table(metrics_data, colWidths=[80 * mm, 80 * mm])
         metrics_table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), GOLD),
+            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
             ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
             ("FONTSIZE", (0, 0), (-1, 0), 10),
@@ -200,27 +198,18 @@ class OwnerSummaryGenerator(BaseGenerator):
         story.append(Spacer(1, 5 * mm))
 
         for disc_name, disc_label in [
-            ("architecture", "Architecture (สถาปัตยกรรม)"),
-            ("electrical", "Electrical (ไฟฟ้า)"),
-            ("sanitary", "Sanitary (สุขาภิบาล)"),
-            ("civil", "Civil/Structural (โครงสร้าง)"),
+            ("architecture", "Architecture"),
+            ("electrical", "Electrical"),
+            ("sanitary", "Sanitary"),
+            ("civil", "Civil/Structural"),
         ]:
             disc_data = input_data.calc_results.get(disc_name, {})
             if not isinstance(disc_data, dict) or not disc_data:
                 continue
 
             story.append(Paragraph(disc_label, styles["h2"]))
-            disc_items = [
-                (k, v) for k, v in disc_data.items()
-                if not isinstance(v, list) and k != "warnings"
-            ][:6]  # Top 6 non-list metrics
-
-            for key, val in disc_items:
-                formatted = self._format_value(val)
-                story.append(Paragraph(
-                    f"<b>{key}:</b> {formatted}",
-                    styles["body"],
-                ))
+            for label, value in self._discipline_summary_rows(disc_name, disc_data):
+                story.append(Paragraph(f"<b>{label}:</b> {value}", styles["body"]))
             story.append(Spacer(1, 3 * mm))
 
         # ── Cost Breakdown ───────────────────────────────────────────────
@@ -242,14 +231,14 @@ class OwnerSummaryGenerator(BaseGenerator):
 
             cost_table = Table(cost_data, colWidths=[80 * mm, 80 * mm])
             cost_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), GOLD),
+                ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
                 ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
                 ("FONTSIZE", (0, 0), (-1, 0), 10),
                 ("BACKGROUND", (0, 1), (-1, -2), PANEL_BG2),
                 ("TEXTCOLOR", (0, 1), (-1, -2), TEXT_COLOR),
                 ("FONTNAME", (0, 1), (-1, -2), get_pdf_font_name(bold=False)),
-                ("BACKGROUND", (0, -1), (-1, -1), GOLD),
+                ("BACKGROUND", (0, -1), (-1, -1), HEADER_BG),
                 ("TEXTCOLOR", (0, -1), (-1, -1), colors.HexColor("#0A0D14")),
                 ("FONTNAME", (0, -1), (-1, -1), get_pdf_font_name(bold=True)),
                 ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
@@ -275,7 +264,7 @@ class OwnerSummaryGenerator(BaseGenerator):
 
             room_table = Table(room_data, colWidths=[55 * mm, 55 * mm, 50 * mm])
             room_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), GOLD),
+                ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
                 ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
                 ("FONTSIZE", (0, 0), (-1, 0), 10),
@@ -325,7 +314,7 @@ class OwnerSummaryGenerator(BaseGenerator):
                 ]
                 solar_table = Table(solar_metrics, colWidths=[80 * mm, 80 * mm])
                 solar_table.setStyle(TableStyle([
-                    ("BACKGROUND", (0, 0), (-1, 0), GOLD),
+                    ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
                     ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
                     ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
@@ -369,6 +358,14 @@ class OwnerSummaryGenerator(BaseGenerator):
             "estimated_cost_thb": total_cost,
             "has_solar": input_data.has_solar,
             "has_ev": input_data.has_ev,
+            "executive_summary_sections": [
+                "PROJECT STATUS OVERVIEW",
+                "BUDGET UPDATES",
+                "PROJECT ISSUES",
+                "PROJECT RISKS",
+                "PROJECT CHANGE ORDERS",
+                "PROJECT SUMMARY NOTES",
+            ],
         }
 
         return GeneratorResult(
@@ -380,9 +377,190 @@ class OwnerSummaryGenerator(BaseGenerator):
             metadata=metadata,
         )
 
+    def _append_executive_summary(
+        self,
+        *,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        input_data: GeneratorInput,
+        header: dict[str, Any],
+        gfa: float,
+        room_count: int,
+        floor_count: int,
+        budget: float | None,
+        total_cost: float,
+        orientation: str,
+    ) -> None:
+        """Append the owner-facing executive summary form page."""
+        generated_date = str(header.get("generated_at", "")).split("T")[0] or "-"
+        budget_text = f"{budget:,.2f} THB" if budget else "Not provided"
+        estimate_text = f"{total_cost:,.2f} THB" if total_cost else "Pending BOQ pricing"
+        variance_text = (
+            f"{(budget - total_cost):,.2f} THB"
+            if budget is not None and total_cost
+            else "Pending estimate"
+        )
+
+        story.append(Paragraph("EXECUTIVE SUMMARY", styles["executive_title"]))
+        story.append(Paragraph("Owner Summary Report", styles["subtitle"]))
+        story.append(Spacer(1, 4 * mm))
+        story.append(self._summary_table(
+            [
+                ["PROJECT NAME", input_data.project_name or "-", "DATE", generated_date],
+                ["PREPARED BY", "SCAFFOLD", "PROJECT LEAD", "Engineer Review Pending"],
+                ["COMPANY CONTACT INFO", "SCAFFOLD", "ON-SITE CONTACT INFO", "Owner confirmation required"],
+            ],
+            [38 * mm, 62 * mm, 36 * mm, 34 * mm],
+            styles,
+        ))
+
+        self._append_section_table(
+            story,
+            styles,
+            "PROJECT STATUS OVERVIEW",
+            [["MILESTONE", "STATUS", "START DATE", "COMPLETION DATE"],
+             ["LOD 200-300 Draft", "Preliminary", generated_date, "Engineer sign-off pending"]],
+            [56 * mm, 46 * mm, 34 * mm, 34 * mm],
+        )
+        self._append_section_table(
+            story,
+            styles,
+            "BUDGET UPDATES",
+            [["ENHANCEMENTS", "ESTIMATES", "VARIANCE", "TIME AND MATERIALS UPDATE"],
+             ["Model-derived scope", estimate_text, variance_text, budget_text]],
+            [43 * mm, 43 * mm, 42 * mm, 42 * mm],
+        )
+        self._append_section_table(
+            story,
+            styles,
+            "PROJECT ISSUES",
+            [["ISSUE SUMMARY", "PLAN"],
+             ["Construction-grade verification pending", "Engineer review and source-ledger validation before release"]],
+            [55 * mm, 115 * mm],
+        )
+        self._append_section_table(
+            story,
+            styles,
+            "PROJECT RISKS",
+            [["RISK", "PLAN", "PROBABILITY", "IMPACT"],
+             ["Preliminary data may change", "Lock dimensions, BOQ, and engineering assumptions before construction use", "Medium", "Cost / schedule"]],
+            [45 * mm, 75 * mm, 25 * mm, 25 * mm],
+        )
+        self._append_section_table(
+            story,
+            styles,
+            "PROJECT CHANGE ORDERS",
+            [["DETAILS", "STATUS"],
+             ["No owner-approved change order recorded in this design run", "None"]],
+            [120 * mm, 50 * mm],
+        )
+        self._append_section_table(
+            story,
+            styles,
+            "PROJECT SUMMARY NOTES",
+            [["NOTES"],
+             [
+                 (
+                     f"{floor_count} floor(s), {room_count} room(s), GFA {gfa:.2f} m2, "
+                     f"orientation {orientation.capitalize()}, budget {budget_text}."
+                 )
+             ]],
+            [170 * mm],
+        )
+
+    def _append_section_table(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        title: str,
+        rows: list[list[str]],
+        widths: list[float],
+    ) -> None:
+        story.append(Spacer(1, 4 * mm))
+        story.append(Paragraph(title, styles["section_label"]))
+        story.append(self._summary_table(rows, widths, styles))
+
+    def _summary_table(
+        self,
+        rows: list[list[str]],
+        widths: list[float],
+        styles: dict[str, ParagraphStyle],
+    ) -> Table:
+        table_rows = [
+            [Paragraph(str(cell), styles["table_cell"]) for cell in row]
+            for row in rows
+        ]
+        table = Table(table_rows, colWidths=widths, hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
+            ("TEXTCOLOR", (0, 0), (-1, 0), TEXT_COLOR),
+            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
+            ("FONTSIZE", (0, 0), (-1, 0), 8),
+            ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#F7F9FC")),
+            ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
+            ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name(bold=False)),
+            ("FONTSIZE", (0, 1), (-1, -1), 8),
+            ("GRID", (0, 0), (-1, -1), 0.45, LINE_COLOR),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        return table
+
+    def _discipline_summary_rows(self, discipline: str, data: dict[str, Any]) -> list[tuple[str, str]]:
+        """Return labelled summary rows without exposing raw internal keys."""
+        if discipline == "architecture":
+            rooms = data.get("rooms", [])
+            return [
+                ("Gross Floor Area", f"{self._safe_number(data.get('gfa_m2')):.2f} m2"),
+                ("Floors", str(data.get("floor_count", "-"))),
+                ("Rooms", str(len(rooms) if isinstance(rooms, list) else "-")),
+            ]
+        if discipline == "electrical":
+            circuits = data.get("circuits", [])
+            return [
+                ("Circuits", str(len(circuits) if isinstance(circuits, list) else "-")),
+                ("Main Breaker", f"{self._safe_number(data.get('main_breaker_a')):.0f} A"),
+                ("Total Demand", f"{self._safe_number(data.get('total_demand_w')):.0f} W"),
+            ]
+        if discipline == "sanitary":
+            return [
+                ("Fixture Count", str(data.get("fixture_count", "-"))),
+                ("Daily Demand", f"{self._safe_number(data.get('daily_demand_l')):.0f} L/day"),
+                ("Pump Power", f"{self._safe_number(data.get('pump_power_w')):.0f} W"),
+            ]
+        if discipline == "civil":
+            return [
+                ("Slab Dead Load", f"{self._safe_number(data.get('slab_dead_load_kn_m2')):.2f} kN/m2"),
+                ("Total Dead Load", f"{self._safe_number(data.get('total_dead_load_kn')):.2f} kN"),
+                ("Total Live Load", f"{self._safe_number(data.get('total_live_load_kn')):.2f} kN"),
+            ]
+        return []
+
+    @staticmethod
+    def _safe_number(value: Any) -> float:
+        try:
+            return float(value or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
     def _build_styles(self) -> dict[str, ParagraphStyle]:
         """Build ReportLab paragraph styles matching dark theme."""
         return {
+            "executive_title": ParagraphStyle(
+                "ExecutiveTitle", fontName=get_pdf_font_name(bold=True), fontSize=22,
+                textColor=TEXT_COLOR, alignment=TA_CENTER, spaceAfter=2 * mm,
+            ),
+            "section_label": ParagraphStyle(
+                "SectionLabel", fontName=get_pdf_font_name(bold=True), fontSize=10,
+                textColor=TEXT_COLOR, alignment=TA_LEFT, spaceBefore=2 * mm, spaceAfter=1 * mm,
+            ),
+            "table_cell": ParagraphStyle(
+                "TableCell", fontName=get_pdf_font_name(bold=False), fontSize=8,
+                textColor=TEXT_COLOR, leading=10,
+            ),
             "title": ParagraphStyle(
                 "Title", fontName=get_pdf_font_name(bold=True), fontSize=28,
                 textColor=GOLD, alignment=TA_CENTER, spaceAfter=4 * mm,
