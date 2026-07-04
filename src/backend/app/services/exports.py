@@ -61,6 +61,17 @@ from app.services.generators import (
     LoadCombinationGenerator,
 )
 from app.services.design_runs import get_calc_results_for_run
+from app.services.document_quality_contracts import (
+    contract_payload_for_document,
+    document_quality_contract_payloads,
+)
+from app.services.house_source_ledger import (
+    bind_export_to_house_manifest,
+    build_house_manifest,
+    build_house_source_ledger,
+    export_file_hash,
+    summarize_house_source_ledger,
+)
 
 logger = logging.getLogger("scaffold.services.exports")
 
@@ -822,12 +833,36 @@ def _build_generator_input(
             geo = _load_geom(geometry_payload)
             geo.source_status = _loaded_geometry_source_status(geom_data)
 
-    return GeneratorInput(
-        project_id=project.id if hasattr(project, "id") else design_run.project_id,
-        project_name=project.name if hasattr(project, "name") else "",
-        project_code=project.code if hasattr(project, "code") else "",
+    project_id = project.id if hasattr(project, "id") else design_run.project_id
+    project_name = project.name if hasattr(project, "name") else ""
+    project_code = project.code if hasattr(project, "code") else ""
+    spec_version = int(spec_json.get("version", 1))
+    house_ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name=project_name,
+        project_code=project_code,
         design_run_id=design_run.id,
-        spec_version=spec_json.get("version", 1),
+        spec_version=spec_version,
+        rooms=rooms_list,
+        calc_results=calc_results_dict,
+        boq_items=boq_items_list,
+        spec_json=spec_json,
+    )
+    house_manifest = build_house_manifest(
+        project_id=project_id,
+        project_name=project_name,
+        project_code=project_code,
+        design_run_id=design_run.id,
+        spec_version=spec_version,
+        house_ledger=house_ledger,
+    )
+
+    return GeneratorInput(
+        project_id=project_id,
+        project_name=project_name,
+        project_code=project_code,
+        design_run_id=design_run.id,
+        spec_version=spec_version,
         rooms=rooms_list,
         calc_results=calc_results_dict,
         boq_items=boq_items_list,
@@ -836,7 +871,33 @@ def _build_generator_input(
         spec_json=spec_json,
         dxf_composition=dxf_comp,
         geometry_data=geo,
+        document_contracts=document_quality_contract_payloads(),
+        house_ledger=house_ledger,
+        house_manifest=house_manifest,
     )
+
+
+def _phase27_quality_metadata(
+    *,
+    generator_input: GeneratorInput,
+    doc_code: str,
+    export_id: uuid.UUID,
+    file_format: str,
+    content: bytes | bytearray | memoryview | None,
+) -> dict[str, Any]:
+    """Build non-certifying Phase 27 quality metadata for one export."""
+    content_hash = export_file_hash(content)
+    return {
+        "document_quality_contract": contract_payload_for_document(doc_code),
+        "house_ledger_summary": summarize_house_source_ledger(generator_input.house_ledger),
+        "house_manifest": bind_export_to_house_manifest(
+            generator_input.house_manifest,
+            doc_code=doc_code,
+            export_id=export_id,
+            file_format=file_format,
+            file_hash_sha256=content_hash,
+        ),
+    }
 
 
 class ExportService:
@@ -1057,7 +1118,16 @@ class ExportService:
             export_id = uuid.uuid4()
             try:
                 gen = factory()
-                doc_input = replace(generator_input, export_id=export_id)
+                doc_input = replace(
+                    generator_input,
+                    export_id=export_id,
+                    document_contract=contract_payload_for_document(doc_code),
+                    house_manifest=bind_export_to_house_manifest(
+                        generator_input.house_manifest,
+                        doc_code=doc_code,
+                        export_id=export_id,
+                    ),
+                )
                 gen_result = await gen.generate(doc_input)
                 return _DocGenResult(doc_code=doc_code, export_id=export_id, result=gen_result)
             except Exception as exc:
@@ -1100,6 +1170,13 @@ class ExportService:
                 })
                 continue
             assert content_bytes is not None
+            quality_metadata = _phase27_quality_metadata(
+                generator_input=generator_input,
+                doc_code=doc_code,
+                export_id=gr.export_id,
+                file_format=result.file_format,
+                content=content_bytes,
+            )
 
             export = Export(
                 id=gr.export_id,
@@ -1115,6 +1192,7 @@ class ExportService:
                     "document_code": doc_code,
                     "document_name": result.document_name,
                     **result.metadata,
+                    **quality_metadata,
                 },
             )
             db.add(export)
@@ -1184,7 +1262,16 @@ class ExportService:
 
         # Generate
         export_id = uuid.uuid4()
-        generator_input = replace(generator_input, export_id=export_id)
+        generator_input = replace(
+            generator_input,
+            export_id=export_id,
+            document_contract=contract_payload_for_document(doc_code),
+            house_manifest=bind_export_to_house_manifest(
+                generator_input.house_manifest,
+                doc_code=doc_code,
+                export_id=export_id,
+            ),
+        )
         gen_result = await gen.generate(generator_input)
         content_bytes = _export_content_bytes(getattr(gen_result, "content", None))
         integrity_error = _export_content_integrity_error(
@@ -1195,6 +1282,13 @@ class ExportService:
         if integrity_error:
             raise ValueError(integrity_error)
         assert content_bytes is not None
+        quality_metadata = _phase27_quality_metadata(
+            generator_input=generator_input,
+            doc_code=doc_code,
+            export_id=export_id,
+            file_format=gen_result.file_format,
+            content=content_bytes,
+        )
 
         # Create export record with content in BYTEA
         export = Export(
@@ -1211,6 +1305,7 @@ class ExportService:
                 "document_code": doc_code,
                 "document_name": gen_result.document_name,
                 **gen_result.metadata,
+                **quality_metadata,
             },
         )
         db.add(export)

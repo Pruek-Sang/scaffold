@@ -185,6 +185,10 @@ class GeneratorInput:
     spec_json: dict[str, Any] = field(default_factory=dict)
     dxf_composition: DXFCompositionInput | None = None
     geometry_data: Any | None = None  # GeometryData from DB loader (construction-grade)
+    document_contracts: dict[str, Any] = field(default_factory=dict)
+    document_contract: dict[str, Any] | None = None
+    house_ledger: dict[str, Any] = field(default_factory=dict)
+    house_manifest: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GeneratorInput:
@@ -215,6 +219,14 @@ class GeneratorInput:
             spec_json=dict(data.get("spec_json", {})),
             dxf_composition=dxf_comp,
             geometry_data=data.get("geometry_data"),
+            document_contracts=dict(data.get("document_contracts") or {}),
+            document_contract=(
+                dict(data["document_contract"])
+                if isinstance(data.get("document_contract"), dict)
+                else None
+            ),
+            house_ledger=dict(data.get("house_ledger") or {}),
+            house_manifest=dict(data.get("house_manifest") or {}),
         )
 
 
