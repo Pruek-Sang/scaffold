@@ -22,8 +22,8 @@ BACKEND_ROOT = BACKEND_MAIN_PATH.parent
 REPO_ROOT = BACKEND_ROOT.parents[1]
 
 
-def _load_cold_gateway_routes() -> set[str]:
-    """Return gateway routes from a fresh interpreter.
+def _load_cold_gateway_route_diagnostics() -> dict[str, object]:
+    """Return gateway route diagnostics from a fresh interpreter.
 
     This smoke test runs late in the full backend suite, where module cache or
     monkeypatch state from unrelated tests can pollute in-process app imports.
@@ -32,12 +32,26 @@ def _load_cold_gateway_routes() -> set[str]:
     """
     script = """
 import json
-from pathlib import Path
-from main import create_application
+import os
+import sys
 
-app = create_application()
-routes = sorted(getattr(route, "path", "") for route in app.routes)
-print(json.dumps(routes))
+import main
+from app.api import router as api_router
+from app.api.health import router as health_router
+
+app = main.create_application()
+payload = {
+    "cwd": os.getcwd(),
+    "main_file": getattr(main, "__file__", None),
+    "sys_path_head": sys.path[:6],
+    "api_route_count": len(api_router.routes),
+    "api_routes_head": [getattr(route, "path", "") for route in api_router.routes[:12]],
+    "health_route_count": len(health_router.routes),
+    "health_routes": [getattr(route, "path", "") for route in health_router.routes],
+    "app_route_count": len(app.routes),
+    "app_routes": sorted(getattr(route, "path", "") for route in app.routes),
+}
+print(json.dumps(payload, ensure_ascii=False))
 """.strip()
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join(
@@ -56,7 +70,7 @@ print(json.dumps(routes))
         text=True,
         timeout=30,
     )
-    return set(json.loads(result.stdout))
+    return json.loads(result.stdout.strip().splitlines()[-1])
 
 
 def test_pdpa_checklist_exists_with_required_sections() -> None:
@@ -74,8 +88,13 @@ def test_pdpa_checklist_exists_with_required_sections() -> None:
 
 
 def test_authenticated_me_endpoint_exists_in_route_table() -> None:
-    routes = _load_cold_gateway_routes()
-    assert "/api/v1/me" in routes
+    diagnostics = _load_cold_gateway_route_diagnostics()
+    routes = set(diagnostics["app_routes"])
+    assert "/api/v1/me" in routes, json.dumps(
+        diagnostics,
+        ensure_ascii=False,
+        sort_keys=True,
+    )
 
 
 @pytest.mark.future(reason="GitHub #46: PDPA data export endpoint is Level 3 work.")
