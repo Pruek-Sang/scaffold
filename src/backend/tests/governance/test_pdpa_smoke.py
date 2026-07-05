@@ -6,38 +6,57 @@ current safe endpoints, and future endpoint contracts.
 
 from __future__ import annotations
 
-import importlib.util
-from collections.abc import Callable
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
-from fastapi import FastAPI
 
 pytestmark = [pytest.mark.current, pytest.mark.governance]
 
 CHECKLIST_PATH = Path(__file__).with_name("PDPA_CHECKLIST.md")
 BACKEND_MAIN_PATH = Path(__file__).resolve().parents[2] / "main.py"
+BACKEND_ROOT = BACKEND_MAIN_PATH.parent
+REPO_ROOT = BACKEND_ROOT.parents[1]
 
 
-def _load_gateway_create_application() -> Callable[[], FastAPI]:
-    """Load the gateway app factory from src/backend/main.py explicitly.
+def _load_cold_gateway_routes() -> set[str]:
+    """Return gateway routes from a fresh interpreter.
 
-    The repository also has src/ai/main.py. Importing the broad module name
-    `main` makes this governance smoke test vulnerable to sys.path pollution
-    in full-suite runs, so pin the gateway module by file path.
+    This smoke test runs late in the full backend suite, where module cache or
+    monkeypatch state from unrelated tests can pollute in-process app imports.
+    A subprocess verifies the real gateway cold-start route table without
+    weakening the endpoint requirement.
     """
-    spec = importlib.util.spec_from_file_location(
-        "scaffold_gateway_main_for_pdpa_smoke",
-        BACKEND_MAIN_PATH,
+    script = """
+import json
+from pathlib import Path
+from main import create_application
+
+app = create_application()
+routes = sorted(getattr(route, "path", "") for route in app.routes)
+print(json.dumps(routes))
+""".strip()
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(BACKEND_ROOT),
+            str(REPO_ROOT),
+            env.get("PYTHONPATH", ""),
+        ]
     )
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    create_application = getattr(module, "create_application", None)
-    assert callable(create_application)
-    assert Path(module.__file__).resolve() == BACKEND_MAIN_PATH
-    return create_application
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=BACKEND_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return set(json.loads(result.stdout))
 
 
 def test_pdpa_checklist_exists_with_required_sections() -> None:
@@ -55,10 +74,7 @@ def test_pdpa_checklist_exists_with_required_sections() -> None:
 
 
 def test_authenticated_me_endpoint_exists_in_route_table() -> None:
-    create_application = _load_gateway_create_application()
-    app = create_application()
-    routes = {getattr(route, "path", "") for route in app.routes}
-
+    routes = _load_cold_gateway_routes()
     assert "/api/v1/me" in routes
 
 
