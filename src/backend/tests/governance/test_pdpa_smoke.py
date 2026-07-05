@@ -23,18 +23,22 @@ REPO_ROOT = BACKEND_ROOT.parents[1]
 
 
 def _load_cold_gateway_route_diagnostics() -> dict[str, object]:
-    """Return gateway route diagnostics from a fresh interpreter.
+    """Return gateway route and endpoint diagnostics from a fresh interpreter.
 
     This smoke test runs late in the full backend suite, where module cache or
     monkeypatch state from unrelated tests can pollute in-process app imports.
-    A subprocess verifies the real gateway cold-start route table without
-    weakening the endpoint requirement.
+    A subprocess verifies the real gateway cold-start app behavior without
+    weakening the endpoint requirement. The behavioral request is intentional:
+    route-table internals differ across FastAPI/Starlette versions, but a real
+    ASGI request to /api/v1/me must never return 404.
     """
     script = """
+import asyncio
 import json
 import os
 import sys
 
+import httpx
 import main
 from app.api import router as api_router
 from app.api.health import router as health_router
@@ -51,6 +55,20 @@ def route_paths(routes):
 
 
 app = main.create_application()
+
+
+async def probe_me_endpoint():
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        response = await client.get("/api/v1/me")
+    return {
+        "status_code": response.status_code,
+        "body_prefix": response.text[:300],
+    }
+
+
 payload = {
     "cwd": os.getcwd(),
     "main_file": getattr(main, "__file__", None),
@@ -61,6 +79,7 @@ payload = {
     "health_routes": route_paths(health_router.routes),
     "app_route_count": len(app.routes),
     "app_routes": sorted(route_paths(app.routes)),
+    "me_probe": asyncio.run(probe_me_endpoint()),
 }
 print(json.dumps(payload, ensure_ascii=False))
 """.strip()
@@ -98,10 +117,16 @@ def test_pdpa_checklist_exists_with_required_sections() -> None:
         assert section in text
 
 
-def test_authenticated_me_endpoint_exists_in_route_table() -> None:
+def test_authenticated_me_endpoint_exists_in_gateway_app() -> None:
     diagnostics = _load_cold_gateway_route_diagnostics()
-    routes = set(diagnostics["app_routes"])
-    assert "/api/v1/me" in routes, json.dumps(
+    probe = diagnostics["me_probe"]
+    assert isinstance(probe, dict)
+    assert probe["status_code"] != 404, json.dumps(
+        diagnostics,
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    assert probe["status_code"] in (401, 403), json.dumps(
         diagnostics,
         ensure_ascii=False,
         sort_keys=True,
