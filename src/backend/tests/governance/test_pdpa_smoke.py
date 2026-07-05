@@ -39,17 +39,28 @@ import main
 from app.api import router as api_router
 from app.api.health import router as health_router
 
+
+def route_paths(routes):
+    paths = []
+    for route in routes:
+        for attr in ("path", "path_format"):
+            value = getattr(route, attr, "")
+            if value and value not in paths:
+                paths.append(value)
+    return paths
+
+
 app = main.create_application()
 payload = {
     "cwd": os.getcwd(),
     "main_file": getattr(main, "__file__", None),
     "sys_path_head": sys.path[:6],
     "api_route_count": len(api_router.routes),
-    "api_routes_head": [getattr(route, "path", "") for route in api_router.routes[:12]],
+    "api_routes_head": route_paths(api_router.routes[:12]),
     "health_route_count": len(health_router.routes),
-    "health_routes": [getattr(route, "path", "") for route in health_router.routes],
+    "health_routes": route_paths(health_router.routes),
     "app_route_count": len(app.routes),
-    "app_routes": sorted(getattr(route, "path", "") for route in app.routes),
+    "app_routes": sorted(route_paths(app.routes)),
 }
 print(json.dumps(payload, ensure_ascii=False))
 """.strip()
