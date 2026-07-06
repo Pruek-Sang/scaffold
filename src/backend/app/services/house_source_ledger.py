@@ -239,12 +239,26 @@ def _build_electrical_ledger(calc_results: dict[str, Any], spec_json: dict[str, 
             {
                 "circuit_id": circuit_id,
                 "description": _stringify(circuit.get("description") or circuit.get("load_description") or circuit.get("name")),
-                "load_va": _to_float(circuit.get("load_va") or circuit.get("connected_load_va") or circuit.get("va")),
+                "load_va": _to_float(
+                    circuit.get("load_va")
+                    or circuit.get("connected_load_va")
+                    or circuit.get("va")
+                    or circuit.get("power_w")
+                    or circuit.get("total_demand_w")
+                ),
                 "current_a": _to_float(circuit.get("current_a") or circuit.get("current")),
                 "phase": _stringify(circuit.get("phase") or circuit.get("line") or ""),
-                "breaker": circuit.get("breaker") or circuit.get("breaker_rating") or circuit.get("breaker_a"),
-                "wire": circuit.get("wire") or circuit.get("wire_size") or circuit.get("cable_size"),
+                "breaker": (
+                    circuit.get("breaker")
+                    or circuit.get("breaker_rating")
+                    or circuit.get("breaker_a")
+                    or circuit.get("mcb_a")
+                ),
+                "wire": circuit.get("wire") or circuit.get("wire_size") or circuit.get("cable_size") or circuit.get("wire_mm2"),
                 "conduit": circuit.get("conduit") or circuit.get("conduit_size"),
+                "load_type": _stringify(circuit.get("type") or circuit.get("load_type") or ""),
+                "utilization_pct": _to_float(circuit.get("utilization_pct")),
+                "ic_ka": _to_float(circuit.get("ic_ka") or circuit.get("interrupting_capacity_ka")),
                 "source_ref": LedgerSourceRef("bim.calc_results", circuit_id, "electrical.circuits", "verified").to_payload(),
             }
         )

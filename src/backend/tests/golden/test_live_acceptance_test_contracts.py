@@ -1527,7 +1527,11 @@ def test_post_deploy_has_sld_topology_oracle() -> None:
     # Oracle module must have deep cross-check assertions
     oracle_fragments = [
         "topology_labels",
+        "source_topology_chain_labels",
+        "sld_vector_line_density",
         "grounding_exists",
+        "load_schedule_has_formulas",
+        "load_schedule_has_model_hash",
         "circuit_count_cross_check",
         "numeric_value_overlap",
     ]
@@ -1558,6 +1562,7 @@ def test_post_deploy_has_pipe_route_oracle() -> None:
         "fixture_name_overlap",
         "pipe_diameter_pump_overlap",
         "slope_value_exists",
+        "pipe_vector_line_density",
     ]
     for frag in oracle_fragments:
         assert frag in oracle_source, (

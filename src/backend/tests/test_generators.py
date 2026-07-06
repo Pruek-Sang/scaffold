@@ -15,6 +15,7 @@ import io
 import uuid
 from typing import Any
 
+import openpyxl
 import pytest
 from pypdf import PdfReader
 from reportlab.lib import colors
@@ -251,6 +252,79 @@ class TestScheduleGenerator:
         assert len(result.content) > 0
         assert result.content[:4] == b"PK\x03\x04"
 
+    @pytest.mark.asyncio
+    async def test_load_schedule_uses_panel_board_contract_and_source_numbers(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """LOAD-SCHEDULE must be a panel schedule fed by calculated circuit values."""
+        result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
+        ws = wb.active
+        meta = wb["metadata"]
+
+        all_values = [cell.value for row in ws.iter_rows() for cell in row if cell.value is not None]
+        all_text = " ".join(str(value) for value in all_values)
+
+        assert "PANEL BOARD SCHEDULE" in all_text
+        assert "Circuit" in all_text
+        assert "CONNECTED LOAD IN VA" in all_text
+        assert "Lighting" in all_text
+        assert "Living Power" in all_text
+        assert 2000 in all_values
+        assert 500 in all_values
+        assert 19090 not in all_values
+        assert result.metadata["connected_load_va"] == 2500
+        assert result.metadata["demand_load_va"] == 5500
+        assert meta.sheet_state == "hidden"
+        assert meta["A4"].value == "panel_schedule_model_hash"
+        assert meta["B7"].value and "C-01" in str(meta["B7"].value)
+
+    @pytest.mark.asyncio
+    async def test_load_schedule_numbers_change_with_brief_calculation(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """Changing calculated circuit loads must change workbook totals."""
+        electrical = sample_input.calc_results["electrical"]
+        electrical["circuits"][0]["power_w"] = 4200
+        electrical["circuits"][0]["current_a"] = 19.1
+        electrical["circuits"][0]["mcb_a"] = 25
+
+        result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
+        ws = wb.active
+        all_values = [cell.value for row in ws.iter_rows() for cell in row if cell.value is not None]
+
+        assert 4200 in all_values
+        assert 25 in all_values
+        assert result.metadata["connected_load_va"] == 4700
+
+    @pytest.mark.asyncio
+    async def test_load_schedule_three_phase_has_abc_columns(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """3-phase service must render A/B/C panel columns."""
+        sample_input.calc_results["electrical"] = {
+            "service_type": "3ph-400/230v",
+            "panel_id": "MDB-1",
+            "main_breaker_a": 100,
+            "main_current_a": 46.0,
+            "total_demand_w": 9600,
+            "demand_factor": 0.8,
+            "circuits": [
+                {"name": "AC living", "type": "air_conditioner", "phase": "3ph", "power_w": 9000, "wire_mm2": 4, "mcb_a": 20},
+                {"name": "Lighting", "type": "lighting", "phase": "A", "power_w": 600, "wire_mm2": 1.5, "mcb_a": 10},
+            ],
+        }
+        result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
+        ws = wb.active
+        all_text = " ".join(str(cell.value or "") for row in ws.iter_rows() for cell in row)
+
+        assert result.metadata["phase_count"] == 3
+        assert "PANELBOARD" in all_text
+        assert "A" in all_text and "B" in all_text and "C" in all_text
+        assert "MDB-1" in all_text
+
 
 # ── Test: Owner Summary Generator ─────────────────────────────────────────
 
@@ -359,6 +433,45 @@ class TestSLDGenerator:
         assert result.document_code == "SLD"
         assert result.content[:4] == b"%PDF"
         assert result.metadata.get("circuit_count", 0) > 0
+
+    @pytest.mark.asyncio
+    async def test_sld_renders_topology_vector_diagram_not_prose_only(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """SLD must draw source-driven topology lines and circuit labels."""
+        result = await SLDGenerator().generate(sample_input)
+        text = _pdf_text(result.content)
+        stream_text = _pdf_content_stream_text(result.content)
+        line_ops = stream_text.count(" l") + stream_text.count(" re")
+
+        assert result.metadata["topology_model_hash"]
+        assert result.metadata["circuit_ids"] == ["C-01", "C-02"]
+        assert result.metadata["connected_load_va"] == 2500
+        assert "From Electrical Public" in text
+        assert "Meter" in text
+        assert "Main" in text
+        assert "Panel" in text
+        assert "Ground" in text
+        assert "C-01" in text and "C-02" in text
+        assert "Living Power" in text and "Lighting" in text
+        assert "System Overview" not in text
+        assert line_ops >= 45
+
+    @pytest.mark.asyncio
+    async def test_sld_numbers_change_with_calculation_input(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """SLD metadata and labels must follow calculation data, not reference constants."""
+        sample_input.calc_results["electrical"]["circuits"][0]["power_w"] = 4200
+        sample_input.calc_results["electrical"]["circuits"][0]["mcb_a"] = 25
+
+        result = await SLDGenerator().generate(sample_input)
+        text = _pdf_text(result.content)
+
+        assert result.metadata["connected_load_va"] == 4700
+        assert "4200" in text
+        assert "25A" in text
+        assert "19090" not in text
 
 
 # ── Test: Floor Plan PDF Generator ────────────────────────────────────────

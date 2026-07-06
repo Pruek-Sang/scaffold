@@ -1,0 +1,79 @@
+"""Phase 27F electrical source-model tests."""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from app.services.generators.base import GeneratorInput
+from app.services.generators.electrical_models import (
+    ElectricalModelError,
+    build_electrical_models,
+)
+
+
+def _input_with_electrical(circuits: list[dict], service_type: str = "1ph-220v") -> GeneratorInput:
+    return GeneratorInput(
+        project_id=uuid.uuid4(),
+        project_name="Phase 27 Electrical House",
+        project_code="P27-ELEC",
+        design_run_id=uuid.uuid4(),
+        spec_version=1,
+        calc_results={
+            "electrical": {
+                "service_type": service_type,
+                "panel_id": "LP-1",
+                "main_breaker_a": 63,
+                "main_current_a": 32.4,
+                "total_demand_w": sum(float(c["power_w"]) for c in circuits) * 0.8,
+                "demand_factor": 0.8,
+                "circuits": circuits,
+            }
+        },
+        spec_json={"lod_level": 200},
+    )
+
+
+def test_builds_shared_topology_and_panel_schedule_from_calculated_circuits() -> None:
+    gen_input = _input_with_electrical([
+        {"name": "Lighting", "type": "lighting", "power_w": 600, "current_a": 2.73, "wire_mm2": 1.5, "mcb_a": 10},
+        {"name": "Kitchen outlets", "type": "outlet", "power_w": 2400, "current_a": 10.91, "wire_mm2": 2.5, "mcb_a": 16},
+    ])
+
+    topology, schedule = build_electrical_models(gen_input)
+
+    assert topology.circuits[0].circuit_id == "C-01"
+    assert topology.circuits[1].description == "Kitchen outlets"
+    assert schedule.circuits == topology.circuits
+    assert schedule.connected_load_va == 3000
+    assert schedule.demand_load_va == 2400
+    assert schedule.load_classification["Lighting"] == 600
+    assert schedule.load_classification["Receptacle"] == 2400
+
+
+def test_three_phase_model_has_abc_phase_columns() -> None:
+    gen_input = _input_with_electrical(
+        [
+            {"name": "Main AC", "type": "air_conditioner", "phase": "3ph", "power_w": 9000, "wire_mm2": 4, "mcb_a": 20},
+            {"name": "Lighting", "type": "lighting", "power_w": 900, "wire_mm2": 1.5, "mcb_a": 10},
+            {"name": "Receptacle", "type": "outlet", "power_w": 1800, "wire_mm2": 2.5, "mcb_a": 16},
+        ],
+        service_type="3ph-400/230v",
+    )
+
+    topology, schedule = build_electrical_models(gen_input)
+
+    assert topology.phase_count == 3
+    assert schedule.phase_totals_va["A"] > 0
+    assert schedule.phase_totals_va["B"] > 0
+    assert schedule.phase_totals_va["C"] > 0
+    assert topology.circuits[0].phase == "ABC"
+    assert topology.circuits[0].phase_columns == {"A": 3000.0, "B": 3000.0, "C": 3000.0}
+
+
+def test_refuses_sld_and_load_schedule_without_circuit_source() -> None:
+    gen_input = _input_with_electrical([])
+
+    with pytest.raises(ElectricalModelError, match="require electrical circuits"):
+        build_electrical_models(gen_input)

@@ -1,292 +1,75 @@
-"""
-SLD (Single Line Diagram) PDF Generator
-=========================================
-Generates a simplified single-line diagram PDF with:
-  - Main DB → MCB → Branch circuits
-  - Solar inverter tie-in (if has_solar)
-  - EV charger circuit (if has_ev)
-  - Equipment schedule table
+"""SLD (Single Line Diagram) PDF generator.
 
-อ้างอิง: วสท. 2001-56, DEDE มาตรฐานการติดตั้งไฟฟ้า
+The SLD is rendered from an ElectricalTopologyModel so the drawing, labels,
+and numbers are the same source values used by LOAD-SCHEDULE.
 """
 
 from __future__ import annotations
 
 import io
 import logging
-from typing import Any
+import math
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A3, landscape
-from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import (
-    PageBreak,
-    Paragraph,
-    SimpleDocTemplate,
-    Spacer,
-    Table,
-    TableStyle,
-)
+from reportlab.pdfgen import canvas as pdf_canvas
 
-from app.services.generators.base import (
-    BaseGenerator,
-    GeneratorInput,
-    GeneratorResult,
+from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
+from app.services.generators.electrical_models import (
+    ElectricalCircuitModel,
+    ElectricalTopologyModel,
+    build_electrical_models,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
 logger = logging.getLogger("scaffold.generators.sld")
 
-GOLD = colors.HexColor("#D8A23A")
-PANEL_BG2 = colors.HexColor("#151922")
-TEXT_COLOR = colors.HexColor("#EEF2F7")
-TEXT_SOFT = colors.HexColor("#8B95A3")
-LINE_COLOR = colors.HexColor("#2B313C")
+GOLD = colors.HexColor("#111827")
+PANEL_BG2 = colors.white
+TEXT_COLOR = colors.HexColor("#111827")
+TEXT_SOFT = colors.HexColor("#374151")
+LINE_COLOR = colors.HexColor("#D1D5DB")
+HEADER_BG = colors.HexColor("#F3F4F6")
 
 
 class SLDGenerator(BaseGenerator):
-    """Generate simplified single-line diagram PDF."""
+    """Generate a source-driven single-line diagram PDF."""
 
     def document_code(self) -> str:
         return "SLD"
 
     def document_name(self) -> str:
-        return "Single Line Diagram (แผนภาพบรรทัดเดียว)"
+        return "Single Line Diagram"
 
     def file_format(self) -> str:
         return "pdf"
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
-        """Generate SLD PDF."""
+        """Generate an A3 landscape SLD from the electrical topology model."""
+        topology, _schedule = build_electrical_models(input_data)
+        payload = topology.to_payload()
+
         buf = io.BytesIO()
-
+        w, h = landscape(A3)
         is_prelim = self.is_preliminary(input_data.spec_json)
+        c = pdf_canvas.Canvas(buf, pagesize=landscape(A3))
+        c.setTitle(f"Single Line Diagram - {input_data.project_code}")
+        c.setAuthor("SCAFFOLD")
+        c.setCreator("SCAFFOLD")
 
-        def _prelim_watermark(canvas: Any, _doc: Any) -> None:
-            if is_prelim:
-                canvas.saveState()
-                canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
-                canvas.setFont(get_pdf_font_name(bold=True), 72)
-                pw, ph = landscape(A3)
-                canvas.translate(pw / 2, ph / 2)
-                canvas.rotate(45)
-                canvas.drawCentredString(0, 0, "PRELIMINARY")
-                canvas.restoreState()
+        self._draw_sheet(c, w, h, input_data, topology)
+        if is_prelim:
+            self._draw_preliminary(c, w, h)
+        c.showPage()
 
-        doc = SimpleDocTemplate(
-            buf, pagesize=landscape(A3),
-            topMargin=15 * mm, bottomMargin=15 * mm,
-            leftMargin=15 * mm, rightMargin=15 * mm,
-        )
+        self._draw_schedule_page(c, w, h, input_data, topology)
+        if is_prelim:
+            self._draw_preliminary(c, w, h)
+        c.save()
 
-        styles = self._build_styles()
-        story: list[Any] = []
-
-        # ── Title ────────────────────────────────────────────────────────
-        story.append(Paragraph("SCAFFOLD — Single Line Diagram", styles["title"]))
-        story.append(Paragraph(
-            f"Project: {input_data.project_name} — {input_data.project_code}",
-            styles["subtitle"],
-        ))
-        story.append(Paragraph(
-            f"Document Code: {self.document_code()} | Sheet: E-SLD | Scale: schematic",
-            styles["subtitle"],
-        ))
-        story.append(Spacer(1, 6 * mm))
-
-        elec_data = input_data.calc_results.get("electrical", {})
-
-        circuits: list[dict[str, Any]] = []
-        main_breaker = 0
-        total_demand = 0
-        spare_pct = 0
-
-        if isinstance(elec_data, dict):
-            circuits = elec_data.get("circuits", [])
-            main_breaker = elec_data.get("main_breaker_a", 0)
-            total_demand = elec_data.get("total_demand_w", 0)
-            spare_pct = elec_data.get("spare_capacity_pct", 0)
-
-        # ── Simplified SLD as Text Diagram ──────────────────────────────
-        story.append(Paragraph("System Overview (ภาพรวมระบบ)", styles["h1"]))
-        story.append(Spacer(1, 3 * mm))
-
-        sld_lines: list[str] = []
-        sld_lines.append("Meter → Main DB (MCCB Incomer) → ...")
-        total_va = total_demand * 1.0  # Assume PF≈1.0 for residential; VA = W
-        sld_lines.append(f"  Main MCCB: {main_breaker}A / {total_demand:.0f}W ({total_va:.0f} VA) connected")
-        sld_lines.append(f"  Spare Capacity: {spare_pct:.1f}%")
-        sld_lines.append("")
-
-        for idx, circ in enumerate(circuits, 1):
-            cname = circ.get("name", f"C{idx}")
-            ctype = circ.get("type", "")
-            cmcb = circ.get("mcb_a", 0)
-            cwire = circ.get("wire_mm2", "")
-            breaker_label = "MCCB" if (cmcb > 63 or "mccb" in ctype.lower() or "main" in ctype.lower()) else "MCB"
-            sld_lines.append(
-                f"  Circuit {idx:02d}: {breaker_label} {cmcb}A / {cwire}mm² — {cname} ({ctype})"
-            )
-
-        # Solar tie-in
-        if input_data.has_solar:
-            sld_lines.append("")
-            sld_lines.append("  Solar Inverter Tie-in → AC DB (Grid-Tie)")
-            solar_data = input_data.calc_results.get("solar", {})
-            if isinstance(solar_data, dict):
-                pv_kw = solar_data.get("pv_kw", 0)
-                sld_lines.append(f"    PV Array: {pv_kw:.2f} kWp")
-
-        # EV charger
-        if input_data.has_ev:
-            sld_lines.append("")
-            ev_data = input_data.spec_json.get("ev", {})
-            ev_kw = ev_data.get("charger_power_kw", 7.0)
-            sld_lines.append(f"  EV Charger Circuit: {ev_kw} kW (Dedicated MCB)")
-
-        for line in sld_lines:
-            story.append(Paragraph(line, styles["sld_line"]))
-
-        # ── Grounding System (P3) ───────────────────────────────────────
-        story.append(Spacer(1, 4 * mm))
-        story.append(Paragraph("Grounding System (ระบบสายดิน)", styles["h1"]))
-        story.append(Spacer(1, 2 * mm))
-        grounding_lines = [
-            "Grounding System: TN-C-S (ระบบกราวด์แบบ TN-C-S)",
-            "Main Earth Bar: 50×6 mm Copper at Main DB",
-            "Earth Electrode: Copper-clad rod Ø16 mm × 2.4 m (2 rods, 5 m spacing)",
-            "Earth Resistance Target: ≤ 5 Ω (วสท. 2001-56 §4.8)",
-            "Bonding: All metallic enclosures, conduits, and water/gas pipes",
-        ]
-        for gline in grounding_lines:
-            story.append(Paragraph(gline, styles["sld_line"]))
-        story.append(Spacer(1, 3 * mm))
-
-        # ── Equipment Schedule ──────────────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("Equipment Schedule (ตารางอุปกรณ์)", styles["h1"]))
-        story.append(Spacer(1, 3 * mm))
-        story.append(Paragraph(
-            "อ้างอิง: วสท. 2001-56 §4.3, DEDE มาตรฐานอุปกรณ์ไฟฟ้า",
-            styles["ref"],
-        ))
-
-        eq_data: list[list[str]] = [
-            ["No.", "Equipment", "Rating", "Qty", "Remark"],
-        ]
-        eq_idx = 1
-
-        # Main DB
-        eq_data.append([
-            str(eq_idx), "Main Distribution Panel (MDB)", f"{main_breaker}A / 1Ph",
-            "1", "Indoor, IP43"
-        ])
-        eq_idx += 1
-
-        # MCBs
-        mcb_types: dict[str, int] = {}
-        mccb_types: dict[str, int] = {}
-        for circ in circuits:
-            mcb = circ.get("mcb_a", 0)
-            ctype = circ.get("type", "")
-            # Large breakers (>63A) are MCCB
-            if mcb > 63 or "mccb" in ctype.lower() or "main" in ctype.lower():
-                mcb_label = f"MCCB {mcb}A"
-                mccb_types[mcb_label] = mccb_types.get(mcb_label, 0) + 1
-            else:
-                mcb_label = f"MCB {mcb}A"
-                mcb_types[mcb_label] = mcb_types.get(mcb_label, 0) + 1
-
-        for mcb_label, count in sorted(mcb_types.items()):
-            eq_data.append([
-                str(eq_idx), mcb_label, f"{mcb_label.split()[1]}A", str(count), "IEC 60898"
-            ])
-            eq_idx += 1
-
-        # MCCB entries
-        for mccb_label, count in sorted(mccb_types.items()):
-            eq_data.append([
-                str(eq_idx), mccb_label, f"{mccb_label.split()[1]}A", str(count), "IEC 60947-2"
-            ])
-            eq_idx += 1
-
-        # Add main MCCB if not already in circuits
-        if main_breaker > 63 or not mccb_types:
-            eq_data.append([
-                str(eq_idx), f"MCCB {main_breaker}A (Main)", f"{main_breaker}A",
-                "1", "IEC 60947-2 — Main Protection"
-            ])
-            eq_idx += 1
-
-        # RCD/RCBO
-        eq_data.append([
-            str(eq_idx), "RCD/RCBO (30mA)", "40A, 30mA", "1", "วสท. 2001-56 §4.5"
-        ])
-        eq_idx += 1
-
-        # Energy meter
-        eq_data.append([
-            str(eq_idx), "Energy Meter", "15(60)A", "1", "MEA/PEA standard"
-        ])
-        eq_idx += 1
-
-        # Solar inverter
-        if input_data.has_solar:
-            solar_data = input_data.calc_results.get("solar", {})
-            pv_kw = solar_data.get("pv_kw", 5.0) if isinstance(solar_data, dict) else 5.0
-            eq_data.append([
-                str(eq_idx), "Solar Inverter (Grid-Tie)", f"{pv_kw:.1f} kW",
-                "1", "IP65, TH-M.4.8"
-            ])
-            eq_idx += 1
-
-        # EV charger
-        if input_data.has_ev:
-            ev_data = input_data.spec_json.get("ev", {})
-            ev_kw = ev_data.get("charger_power_kw", 7.0)
-            eq_data.append([
-                str(eq_idx), "EV Charger", f"{ev_kw} kW",
-                "1", "Mode 3, Type 2"
-            ])
-            eq_idx += 1
-
-        eq_table = Table(eq_data, colWidths=[12 * mm, 55 * mm, 35 * mm, 12 * mm, 45 * mm])
-        eq_table.setStyle(self._table_style())
-        story.append(eq_table)
-
-        # ── Load Summary ────────────────────────────────────────────────
-        story.append(Spacer(1, 10 * mm))
-        story.append(Paragraph("Load Summary (สรุปโหลด)", styles["h1"]))
-
-        load_data: list[list[str]] = [
-            ["Parameter", "Value", "Unit"],
-            ["Total Connected Load", f"{sum(circ.get('power_w', 0) for circ in circuits):.0f}", "W"],
-            ["Total Demand Load", f"{total_demand:.0f}", "W"],
-            ["Main Breaker", f"{main_breaker}", "A"],
-            ["Voltage", "220/380", "V"],
-            ["Phases", "1", "Ph"],
-            ["Spare Capacity", f"{spare_pct:.1f}", "%"],
-            ["Main Wire Size", f"{max((float(circ.get('wire_mm2', 0) if not isinstance(circ.get('wire_mm2', 0), dict) else 0) for circ in circuits), default=0)}", "mm²"],
-        ]
-
-        load_table = Table(load_data, colWidths=[55 * mm, 45 * mm, 30 * mm])
-        load_table.setStyle(self._table_style())
-        story.append(load_table)
-
-        # ── Disclaimer ──────────────────────────────────────────────────
-        story.append(Spacer(1, 15 * mm))
-        story.append(Paragraph(self.get_disclaimer(), styles["small"]))
-        story.append(Paragraph(
-            "แผนภาพบรรทัดเดียวเบื้องต้น — ต้องตรวจสอบโดยวิศวกรไฟฟ้าที่มีใบอนุญาต",
-            styles["small"],
-        ))
-
-        doc.build(story, onFirstPage=_prelim_watermark, onLaterPages=_prelim_watermark)
         buf.seek(0)
         content = buf.getvalue()
-
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
@@ -294,55 +77,349 @@ class SLDGenerator(BaseGenerator):
             content=content,
             file_size_bytes=len(content),
             metadata={
-                "circuit_count": len(circuits),
-                "main_breaker_a": main_breaker,
-                "total_demand_w": total_demand,
-                "has_solar": input_data.has_solar,
-                "has_ev": input_data.has_ev,
+                "circuit_count": len(topology.circuits),
+                "branch_count": len(topology.circuits),
+                "main_breaker_a": topology.main_breaker_a,
+                "total_demand_va": topology.demand_load_va,
+                "connected_load_va": topology.connected_load_va,
+                "service_type": topology.service_type,
+                "panel_id": topology.panel_id,
+                "topology_model_hash": payload["model_hash"],
+                "source_status": topology.source_status,
+                "circuit_ids": [circuit.circuit_id for circuit in topology.circuits],
             },
         )
 
-    def _build_styles(self) -> dict[str, ParagraphStyle]:
-        return {
-            "title": ParagraphStyle(
-                "Title", fontName=get_pdf_font_name(bold=True), fontSize=22,
-                textColor=GOLD, alignment=TA_CENTER, spaceAfter=3 * mm,
-            ),
-            "subtitle": ParagraphStyle(
-                "Subtitle", fontName=get_pdf_font_name(), fontSize=10,
-                textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=5 * mm,
-            ),
-            "h1": ParagraphStyle(
-                "H1", fontName=get_pdf_font_name(bold=True), fontSize=14,
-                textColor=GOLD, spaceBefore=5 * mm, spaceAfter=2 * mm,
-            ),
-                "sld_line": ParagraphStyle(
-                "SLD", fontName=get_pdf_font_name(), fontSize=7,
-                textColor=TEXT_COLOR, spaceAfter=1 * mm, leading=10,
-            ),
-            "ref": ParagraphStyle(
-                "Ref", fontName=get_pdf_font_name(), fontSize=8,
-                textColor=TEXT_SOFT, spaceAfter=2 * mm,
-            ),
-            "small": ParagraphStyle(
-                "Small", fontName=get_pdf_font_name(), fontSize=8,
-                textColor=TEXT_SOFT, spaceAfter=1 * mm, leading=11,
-            ),
-        }
+    def _draw_sheet(
+        self,
+        c: pdf_canvas.Canvas,
+        w: float,
+        h: float,
+        input_data: GeneratorInput,
+        topology: ElectricalTopologyModel,
+    ) -> None:
+        c.setFillColor(colors.white)
+        c.rect(0, 0, w, h, fill=1, stroke=0)
+        margin = 16 * mm
+        c.setStrokeColor(colors.black)
+        c.setLineWidth(1.2)
+        c.rect(margin, margin, w - 2 * margin, h - 2 * margin, fill=0)
 
-    def _table_style(self) -> TableStyle:
-        return TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), GOLD),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
-            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
-            ("FONTSIZE", (0, 0), (-1, 0), 8),
-            ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
-            ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-            ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name()),
-            ("FONTSIZE", (0, 1), (-1, -1), 8),
-            ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-            ("ALIGN", (0, 0), (-1, 0), "CENTER"),
-            ("ALIGN", (1, 1), (-1, -1), "LEFT"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ])
+        c.setFillColor(TEXT_COLOR)
+        c.setFont(get_pdf_font_name(bold=True), 20)
+        c.drawCentredString(w / 2, h - 26 * mm, "SCAFFOLD - SINGLE LINE DIAGRAM")
+        c.setFont(get_pdf_font_name(), 8)
+        c.drawCentredString(
+            w / 2,
+            h - 32 * mm,
+            f"Project: {input_data.project_name} | Code: {input_data.project_code} | "
+            f"Document: SLD | Sheet: E-SLD | Scale: schematic",
+        )
+
+        graph_box = (margin + 12 * mm, margin + 46 * mm, w * 0.64, h - 96 * mm)
+        legend_box = (w - margin - 78 * mm, h - 142 * mm, 68 * mm, 88 * mm)
+        notes_box = (w - margin - 78 * mm, margin + 46 * mm, 68 * mm, 70 * mm)
+        self._draw_topology_graph(c, topology, graph_box)
+        self._draw_symbol_legend(c, legend_box)
+        self._draw_grounding_notes(c, topology, notes_box)
+        self._draw_title_block(c, w, h, input_data, topology)
+
+    def _draw_topology_graph(
+        self,
+        c: pdf_canvas.Canvas,
+        topology: ElectricalTopologyModel,
+        box: tuple[float, float, float, float],
+    ) -> None:
+        x, y, bw, bh = box
+        c.setStrokeColor(colors.HexColor("#111827"))
+        c.setFillColor(colors.white)
+        c.setLineWidth(0.8)
+        c.rect(x, y, bw, bh, fill=0)
+
+        top = y + bh - 24 * mm
+        center_x = x + bw * 0.34
+        bus_x = x + bw * 0.46
+        branch_x = x + bw * 0.82
+        node_gap = 27 * mm
+        main_nodes = [
+            ("UTILITY", "From Electrical Public"),
+            ("METER", topology.meter_label),
+            ("MAIN", f"Main {topology.main_breaker_a:g}A {topology.voltage_label}"),
+            ("PANEL", f"{topology.panel_id} Panel / {topology.service_type}"),
+        ]
+
+        c.setFont(get_pdf_font_name(), 8)
+        node_points: dict[str, tuple[float, float]] = {}
+        for idx, (node_id, label) in enumerate(main_nodes):
+            ny = top - idx * node_gap
+            node_points[node_id] = (center_x, ny)
+            self._draw_node_box(c, center_x, ny, 42 * mm, 10 * mm, label)
+            if idx > 0:
+                prev_y = top - (idx - 1) * node_gap - 5 * mm
+                c.setStrokeColor(colors.black)
+                c.line(center_x, prev_y, center_x, ny + 5 * mm)
+                self._draw_arrow(c, center_x, ny + 9 * mm, center_x, ny + 5 * mm)
+
+        panel_y = node_points["PANEL"][1]
+        c.setStrokeColor(colors.black)
+        c.setLineWidth(2.0)
+        c.line(bus_x, panel_y + 18 * mm, bus_x, y + 32 * mm)
+        c.setLineWidth(0.8)
+        c.line(center_x + 21 * mm, panel_y, bus_x, panel_y)
+        c.setFont(get_pdf_font_name(bold=True), 7)
+        c.drawCentredString(bus_x, panel_y + 20 * mm, "Branch bus")
+
+        branch_spacing = min(15 * mm, max(7 * mm, (bh - 72 * mm) / max(len(topology.circuits), 1)))
+        branch_top = panel_y + 7 * mm
+        for index, circuit in enumerate(topology.circuits):
+            by = branch_top - index * branch_spacing
+            if by < y + 30 * mm:
+                by = y + 30 * mm + (index % 3) * 5 * mm
+            self._draw_branch(c, bus_x, branch_x, by, circuit)
+
+        self._draw_ground_symbol(c, center_x, y + 28 * mm, topology)
+        self._draw_solar_ev_optional(c, x, y, topology)
+
+    def _draw_branch(
+        self,
+        c: pdf_canvas.Canvas,
+        bus_x: float,
+        branch_x: float,
+        y: float,
+        circuit: ElectricalCircuitModel,
+    ) -> None:
+        c.setStrokeColor(colors.black)
+        c.setFillColor(colors.black)
+        c.setLineWidth(0.75)
+        c.line(bus_x, y, branch_x - 34 * mm, y)
+        breaker_x = branch_x - 28 * mm
+        c.rect(breaker_x, y - 3 * mm, 8 * mm, 6 * mm, fill=0)
+        c.line(breaker_x + 8 * mm, y, branch_x, y)
+        self._draw_arrow(c, branch_x - 4 * mm, y, branch_x, y)
+        c.setFont(get_pdf_font_name(), 5.7)
+        c.drawString(
+            branch_x + 2 * mm,
+            y + 1.5 * mm,
+            f"{circuit.circuit_id} {circuit.description[:24]}",
+        )
+        c.drawString(
+            branch_x + 2 * mm,
+            y - 4.0 * mm,
+            f"{circuit.breaker_type} {circuit.breaker_a:g}A | {circuit.wire_label} | "
+            f"{circuit.load_va:g}VA | {circuit.phase}",
+        )
+
+    def _draw_node_box(
+        self,
+        c: pdf_canvas.Canvas,
+        cx: float,
+        cy: float,
+        width: float,
+        height: float,
+        label: str,
+    ) -> None:
+        c.setStrokeColor(colors.black)
+        c.setFillColor(colors.white)
+        c.roundRect(cx - width / 2, cy - height / 2, width, height, 2 * mm, fill=0)
+        c.setFillColor(TEXT_COLOR)
+        c.setFont(get_pdf_font_name(bold=True), 6.5)
+        c.drawCentredString(cx, cy - 2, label[:42])
+
+    def _draw_ground_symbol(
+        self,
+        c: pdf_canvas.Canvas,
+        x: float,
+        y: float,
+        topology: ElectricalTopologyModel,
+    ) -> None:
+        c.setStrokeColor(colors.black)
+        c.setLineWidth(0.8)
+        c.line(x, y + 16 * mm, x, y + 6 * mm)
+        c.line(x - 6 * mm, y + 6 * mm, x + 6 * mm, y + 6 * mm)
+        c.line(x - 4 * mm, y + 3.5 * mm, x + 4 * mm, y + 3.5 * mm)
+        c.line(x - 2 * mm, y + 1.5 * mm, x + 2 * mm, y + 1.5 * mm)
+        c.setFillColor(TEXT_COLOR)
+        c.setFont(get_pdf_font_name(), 6)
+        c.drawCentredString(x, y - 3 * mm, f"Ground / Earth <= {topology.grounding['earth_resistance_ohm']:g} ohm")
+
+    def _draw_solar_ev_optional(
+        self,
+        c: pdf_canvas.Canvas,
+        x: float,
+        y: float,
+        topology: ElectricalTopologyModel,
+    ) -> None:
+        labels = []
+        if any("solar" in circuit.load_type.lower() or "pv" in circuit.description.lower() for circuit in topology.circuits):
+            labels.append("PV inverter tie-in")
+        if any("ev" in circuit.load_type.lower() or "ev" in circuit.description.lower() for circuit in topology.circuits):
+            labels.append("EV charger dedicated circuit")
+        if not labels:
+            return
+        c.setFont(get_pdf_font_name(), 6)
+        for idx, label in enumerate(labels):
+            c.drawString(x + 6 * mm, y + 20 * mm - idx * 5 * mm, label)
+
+    def _draw_symbol_legend(self, c: pdf_canvas.Canvas, box: tuple[float, float, float, float]) -> None:
+        x, y, w, h = box
+        c.setStrokeColor(colors.black)
+        c.setFillColor(colors.white)
+        c.rect(x, y, w, h, fill=0)
+        c.setFillColor(HEADER_BG)
+        c.rect(x, y + h - 9 * mm, w, 9 * mm, fill=1, stroke=0)
+        c.setFillColor(TEXT_COLOR)
+        c.setFont(get_pdf_font_name(bold=True), 7)
+        c.drawCentredString(x + w / 2, y + h - 6 * mm, "Electrical System Symbols")
+        rows = [
+            ("Utility", "Incoming public supply"),
+            ("Meter", "MEA/PEA energy meter"),
+            ("MCCB", "Main breaker"),
+            ("MCB", "Branch circuit breaker"),
+            ("MDB/LP", "Distribution panel"),
+            ("Ground", "Grounding / earthing"),
+            ("Load", "Branch circuit load"),
+        ]
+        row_y = y + h - 16 * mm
+        c.setFont(get_pdf_font_name(), 6)
+        for symbol, desc in rows:
+            c.line(x + 5 * mm, row_y + 1.5 * mm, x + 18 * mm, row_y + 1.5 * mm)
+            c.rect(x + 10 * mm, row_y - 1.5 * mm, 4 * mm, 5 * mm, fill=0)
+            c.drawString(x + 21 * mm, row_y, symbol)
+            c.drawString(x + 39 * mm, row_y, desc[:27])
+            row_y -= 8 * mm
+
+    def _draw_grounding_notes(
+        self,
+        c: pdf_canvas.Canvas,
+        topology: ElectricalTopologyModel,
+        box: tuple[float, float, float, float],
+    ) -> None:
+        x, y, w, h = box
+        c.setStrokeColor(colors.black)
+        c.setFillColor(colors.white)
+        c.rect(x, y, w, h, fill=0)
+        c.setFillColor(TEXT_COLOR)
+        c.setFont(get_pdf_font_name(bold=True), 7)
+        c.drawString(x + 4 * mm, y + h - 8 * mm, "Grounding / Protection")
+        c.setFont(get_pdf_font_name(), 6)
+        lines = [
+            f"System: {topology.grounding['system']}",
+            f"Earth bar: {topology.grounding['earth_bar']}",
+            f"Electrode: {topology.grounding['earth_electrode']}",
+            f"Target: <= {topology.grounding['earth_resistance_ohm']:g} ohm",
+            topology.grounding["elcb_rcd"],
+            f"Demand: {topology.demand_load_va:g} VA",
+            f"Connected: {topology.connected_load_va:g} VA",
+        ]
+        yy = y + h - 17 * mm
+        for line in lines:
+            c.drawString(x + 4 * mm, yy, line[:62])
+            yy -= 6 * mm
+
+    def _draw_title_block(
+        self,
+        c: pdf_canvas.Canvas,
+        w: float,
+        h: float,
+        input_data: GeneratorInput,
+        topology: ElectricalTopologyModel,
+    ) -> None:
+        x = 16 * mm
+        y = 16 * mm
+        tw = w - 32 * mm
+        th = 28 * mm
+        c.setStrokeColor(colors.black)
+        c.rect(x, y, tw, th, fill=0)
+        cols = [0, 0.18, 0.36, 0.55, 0.74, 0.88, 1.0]
+        for col in cols[1:-1]:
+            c.line(x + tw * col, y, x + tw * col, y + th)
+        c.line(x, y + th * 0.52, x + tw, y + th * 0.52)
+        c.setFont(get_pdf_font_name(bold=True), 6)
+        c.drawString(x + 4 * mm, y + th - 8 * mm, "PROJECT")
+        c.drawString(x + tw * 0.18 + 4 * mm, y + th - 8 * mm, "PANEL")
+        c.drawString(x + tw * 0.36 + 4 * mm, y + th - 8 * mm, "SERVICE")
+        c.drawString(x + tw * 0.55 + 4 * mm, y + th - 8 * mm, "LOAD")
+        c.drawString(x + tw * 0.74 + 4 * mm, y + th - 8 * mm, "REV")
+        c.drawString(x + tw * 0.88 + 4 * mm, y + th - 8 * mm, "SHEET")
+        c.setFont(get_pdf_font_name(), 6)
+        c.drawString(x + 4 * mm, y + 5 * mm, input_data.project_name[:28])
+        c.drawString(x + tw * 0.18 + 4 * mm, y + 5 * mm, topology.panel_id)
+        c.drawString(x + tw * 0.36 + 4 * mm, y + 5 * mm, topology.service_type)
+        c.drawString(x + tw * 0.55 + 4 * mm, y + 5 * mm, f"{topology.demand_load_va:g} VA")
+        c.drawString(x + tw * 0.74 + 4 * mm, y + 5 * mm, f"v{input_data.spec_version}")
+        c.drawString(x + tw * 0.88 + 4 * mm, y + 5 * mm, "E-SLD")
+
+    def _draw_schedule_page(
+        self,
+        c: pdf_canvas.Canvas,
+        w: float,
+        h: float,
+        input_data: GeneratorInput,
+        topology: ElectricalTopologyModel,
+    ) -> None:
+        c.setFillColor(colors.white)
+        c.rect(0, 0, w, h, fill=1, stroke=0)
+        c.setFillColor(TEXT_COLOR)
+        c.setFont(get_pdf_font_name(bold=True), 16)
+        c.drawCentredString(w / 2, h - 22 * mm, "SLD Circuit Detail Schedule")
+        c.setFont(get_pdf_font_name(), 8)
+        c.drawCentredString(w / 2, h - 28 * mm, f"{input_data.project_name} | {topology.panel_id}")
+
+        headers = ["Ckt", "Description", "Phase", "Load VA", "Breaker", "Wire", "Conduit"]
+        widths = [16 * mm, 82 * mm, 20 * mm, 25 * mm, 25 * mm, 34 * mm, 35 * mm]
+        x = 22 * mm
+        y = h - 46 * mm
+        self._draw_row(c, x, y, headers, widths, header=True)
+        y -= 8 * mm
+        for circuit in topology.circuits[:28]:
+            values = [
+                circuit.circuit_id,
+                circuit.description[:38],
+                circuit.phase,
+                f"{circuit.load_va:g}",
+                f"{circuit.breaker_type} {circuit.breaker_a:g}A",
+                circuit.wire_label,
+                circuit.conduit_label,
+            ]
+            self._draw_row(c, x, y, values, widths)
+            y -= 8 * mm
+
+    def _draw_row(
+        self,
+        c: pdf_canvas.Canvas,
+        x: float,
+        y: float,
+        values: list[str],
+        widths: list[float],
+        *,
+        header: bool = False,
+    ) -> None:
+        row_h = 8 * mm
+        xx = x
+        c.setStrokeColor(LINE_COLOR)
+        c.setFillColor(HEADER_BG if header else colors.white)
+        c.rect(x, y, sum(widths), row_h, fill=1, stroke=0)
+        c.setFont(get_pdf_font_name(bold=header), 6)
+        c.setFillColor(TEXT_COLOR)
+        for value, width in zip(values, widths, strict=False):
+            c.rect(xx, y, width, row_h, fill=0)
+            c.drawString(xx + 1.5 * mm, y + 2.5 * mm, str(value)[:45])
+            xx += width
+
+    def _draw_arrow(self, c: pdf_canvas.Canvas, x1: float, y1: float, x2: float, y2: float) -> None:
+        c.line(x1, y1, x2, y2)
+        angle = math.atan2(y2 - y1, x2 - x1)
+        size = 3.0
+        left = angle + math.pi * 0.82
+        right = angle - math.pi * 0.82
+        c.line(x2, y2, x2 + size * math.cos(left), y2 + size * math.sin(left))
+        c.line(x2, y2, x2 + size * math.cos(right), y2 + size * math.sin(right))
+
+    def _draw_preliminary(self, c: pdf_canvas.Canvas, w: float, h: float) -> None:
+        c.saveState()
+        c.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.13)
+        c.setFont(get_pdf_font_name(bold=True), 72)
+        c.translate(w / 2, h / 2)
+        c.rotate(35)
+        c.drawCentredString(0, 0, "PRELIMINARY")
+        c.restoreState()

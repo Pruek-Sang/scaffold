@@ -14,11 +14,13 @@ Each is an XLSX workbook with formatted tables.
 from __future__ import annotations
 
 import io
+import json
 import logging
 from typing import Any
 
 from openpyxl import Workbook
 from openpyxl.cell import Cell
+from openpyxl.utils import get_column_letter
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.services.generators.base import (
@@ -26,21 +28,26 @@ from app.services.generators.base import (
     GeneratorInput,
     GeneratorResult,
 )
+from app.services.generators.electrical_models import (
+    PanelScheduleModel,
+    build_electrical_models,
+)
 
 logger = logging.getLogger("scaffold.generators.schedule")
 
 # ── Shared styles ──────────────────────────────────────────────────────────
-HEADER_FILL = PatternFill(start_color="1A1A2E", end_color="1A1A2E", fill_type="solid")
-HEADER_FONT = Font(name="Sarabun", bold=True, color="F8D58A", size=10)
-BODY_FONT = Font(name="Sarabun", size=10, color="EEF2F7")
-BODY_FONT_MUTED = Font(name="Sarabun", size=9, color="8B95A3")
-TOTAL_FONT = Font(name="Sarabun", bold=True, size=10, color="F8D58A")
-SECTION_FILL = PatternFill(start_color="16213E", end_color="16213E", fill_type="solid")
+HEADER_FILL = PatternFill(start_color="D9E1E8", end_color="D9E1E8", fill_type="solid")
+SUBHEADER_FILL = PatternFill(start_color="F2F5F8", end_color="F2F5F8", fill_type="solid")
+HEADER_FONT = Font(name="Sarabun", bold=True, color="111827", size=10)
+BODY_FONT = Font(name="Sarabun", size=10, color="111827")
+BODY_FONT_MUTED = Font(name="Sarabun", size=9, color="374151")
+TOTAL_FONT = Font(name="Sarabun", bold=True, size=10, color="111827")
+SECTION_FILL = PatternFill(start_color="E5E7EB", end_color="E5E7EB", fill_type="solid")
 THIN_BORDER = Border(
-    left=Side(style="thin", color="2B313C"),
-    right=Side(style="thin", color="2B313C"),
-    top=Side(style="thin", color="2B313C"),
-    bottom=Side(style="thin", color="2B313C"),
+    left=Side(style="thin", color="111827"),
+    right=Side(style="thin", color="111827"),
+    top=Side(style="thin", color="111827"),
+    bottom=Side(style="thin", color="111827"),
 )
 
 
@@ -143,7 +150,7 @@ class ScheduleGenerator(BaseGenerator):
         wb = Workbook()
         ws = wb.active
         ws.title = self._type
-        ws.sheet_properties.tabColor = "1A1A2E"
+        ws.sheet_properties.tabColor = "D9E1E8"
 
         # ── Hidden metadata sheet (DoD §4.2) ─────────────────────────────
         header = self.get_common_header(
@@ -161,13 +168,49 @@ class ScheduleGenerator(BaseGenerator):
         _write_text_cell(ws_meta, 3, 1, "generated_at")
         _write_text_cell(ws_meta, 3, 2, header["generated_at"])
 
+        if self._type == "LOAD-SCHEDULE":
+            _topology, panel_model = build_electrical_models(input_data)
+            panel_payload = panel_model.to_payload()
+            _write_text_cell(ws_meta, 4, 1, "panel_schedule_model_hash")
+            _write_text_cell(ws_meta, 4, 2, str(panel_payload["model_hash"]))
+            _write_text_cell(ws_meta, 5, 1, "service_type")
+            _write_text_cell(ws_meta, 5, 2, panel_model.service_type)
+            _write_text_cell(ws_meta, 6, 1, "source_status")
+            _write_text_cell(ws_meta, 6, 2, panel_model.source_status)
+            _write_text_cell(ws_meta, 7, 1, "circuit_ids")
+            _write_text_cell(ws_meta, 7, 2, json.dumps([c.circuit_id for c in panel_model.circuits]))
+            self._write_load_schedule_model(ws, panel_model, header, input_data)
+
+            buf = io.BytesIO()
+            wb.save(buf)
+            buf.seek(0)
+            content = buf.getvalue()
+            return GeneratorResult(
+                document_code=self._type,
+                document_name=self.document_name(),
+                file_format="xlsx",
+                content=content,
+                file_size_bytes=len(content),
+                metadata={
+                    "schedule_type": self._type,
+                    "panel_schedule_model_hash": panel_payload["model_hash"],
+                    "source_status": panel_model.source_status,
+                    "service_type": panel_model.service_type,
+                    "circuit_count": len(panel_model.circuits),
+                    "connected_load_va": panel_model.connected_load_va,
+                    "demand_load_va": panel_model.demand_load_va,
+                    "phase_count": panel_model.phase_count,
+                    "circuit_ids": [c.circuit_id for c in panel_model.circuits],
+                },
+            )
+
         # Header
 
         _write_text_cell(ws, 1, 1, "SCAFFOLD — Engineering Schedule",
-                         font=Font(name="Sarabun", bold=True, size=14, color="F8D58A"),
+                         font=Font(name="Sarabun", bold=True, size=14, color="111827"),
                          fill=HEADER_FILL)
         _write_text_cell(ws, 2, 1, self.document_name(),
-                         font=Font(name="Sarabun", size=11, color="94A3B8"))
+                         font=Font(name="Sarabun", size=11, color="374151"))
         _write_text_cell(ws, 3, 1, f"Project: {header['project_name']}", font=BODY_FONT)
         _write_text_cell(ws, 4, 1, f"Audit: {header['audit_tag']}", font=BODY_FONT_MUTED)
 
@@ -312,6 +355,332 @@ class ScheduleGenerator(BaseGenerator):
         for i, w in enumerate(widths, 1):
             ws.column_dimensions[chr(64 + i)].width = w
 
+    def _write_load_schedule_model(
+        self,
+        ws: Any,
+        model: PanelScheduleModel,
+        header: dict[str, Any],
+        input_data: GeneratorInput,
+    ) -> None:
+        """Write a source-driven panel schedule from PanelScheduleModel."""
+        ws.title = "LOAD-SCHEDULE"
+        ws.freeze_panes = "A8"
+        ws.sheet_view.showGridLines = False
+        if model.phase_count == 3:
+            self._write_three_phase_panel_schedule(ws, model, header, input_data)
+        else:
+            self._write_single_phase_panel_schedule(ws, model, header, input_data)
+        self._write_load_schedule_metadata_sheet_note(ws, model)
+
+    def _write_single_phase_panel_schedule(
+        self,
+        ws: Any,
+        model: PanelScheduleModel,
+        header: dict[str, Any],
+        input_data: GeneratorInput,
+    ) -> None:
+        ws.merge_cells("A1:K1")
+        _write_text_cell(
+            ws,
+            1,
+            1,
+            f"{model.voltage_label} PANEL BOARD SCHEDULE FOR",
+            font=Font(name="Sarabun", bold=True, size=14, color="111827"),
+            alignment=Alignment(horizontal="center"),
+        )
+        ws.merge_cells("A2:K2")
+        _write_text_cell(
+            ws,
+            2,
+            1,
+            f"Project: {header['project_name']} | Document: LOAD-SCHEDULE | Panel: {model.panel_id} | Service: {model.service_type}",
+            font=BODY_FONT,
+            alignment=Alignment(horizontal="center"),
+        )
+        self._write_panel_header_block(ws, model, input_data, end_col=11)
+
+        header_row = 7
+        headers = [
+            "Circuit",
+            "DESCRIPTION",
+            "NO POLE",
+            "AT",
+            "CB TYPE",
+            "IC >=",
+            "WIRE SIZE",
+            "WIRE TYPE",
+            "CONDUIT SIZE",
+            "CONDUIT TYPE",
+            "CONNECTED LOAD IN VA",
+        ]
+        self._write_header_row(ws, header_row, headers)
+        row = header_row + 1
+        for circuit in model.circuits:
+            values: list[Any] = [
+                circuit.circuit_no,
+                circuit.description,
+                circuit.poles,
+                circuit.breaker_a,
+                circuit.breaker_type,
+                circuit.ic_ka,
+                circuit.wire_label,
+                "IEC01 (THW)",
+                _conduit_size(circuit.conduit_label),
+                _conduit_type(circuit.conduit_label),
+                circuit.load_va,
+            ]
+            self._write_schedule_row(ws, row, values)
+            row += 1
+
+        totals_row = row + 1
+        ws.merge_cells(start_row=totals_row, start_column=1, end_row=totals_row + 4, end_column=5)
+        _write_text_cell(
+            ws,
+            totals_row,
+            1,
+            f"FEEDER CABLE: {model.main_breaker_a:g} A MAIN | ELCB/RCD 30 mA | Source: electrical ledger",
+            font=TOTAL_FONT,
+            alignment=Alignment(horizontal="center", vertical="center", wrap_text=True),
+            border=THIN_BORDER,
+        )
+        for r in range(totals_row, totals_row + 5):
+            for c in range(1, 6):
+                ws.cell(row=r, column=c).border = THIN_BORDER
+
+        class_row = totals_row
+        for label, value in sorted(model.load_classification.items()):
+            _write_text_cell(ws, class_row, 6, label.upper(), font=TOTAL_FONT, border=THIN_BORDER)
+            ws.cell(row=class_row, column=7).value = "="
+            ws.cell(row=class_row, column=7).font = TOTAL_FONT
+            _write_numeric_cell(ws, class_row, 8, value, "#,##0", font=TOTAL_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, class_row, 9, "VA", font=TOTAL_FONT, border=THIN_BORDER)
+            class_row += 1
+        summary_row = totals_row
+        _write_text_cell(ws, summary_row, 10, "CONNECTED LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
+        connected_cell = ws.cell(row=summary_row, column=11)
+        connected_cell.value = f"=SUM(K{header_row + 1}:K{row - 1})"
+        connected_cell.number_format = "#,##0"
+        connected_cell.font = TOTAL_FONT
+        connected_cell.border = THIN_BORDER
+        _write_text_cell(ws, summary_row + 1, 10, f"DEMAND LOAD ({model.demand_factor:.0%}):", font=TOTAL_FONT, border=THIN_BORDER)
+        demand_cell = ws.cell(row=summary_row + 1, column=11)
+        demand_cell.value = f"=K{summary_row}*{model.demand_factor}"
+        demand_cell.number_format = "#,##0.00"
+        demand_cell.font = TOTAL_FONT
+        demand_cell.border = THIN_BORDER
+        _write_text_cell(ws, summary_row + 3, 10, "MODEL DEMAND VA:", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_numeric_cell(ws, summary_row + 3, 11, model.demand_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
+
+        note_row = totals_row + 6
+        ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=11)
+        _write_text_cell(
+            ws,
+            note_row,
+            1,
+            "NOTE: Values are generated from the electrical calculation ledger, not from the reference image.",
+            font=BODY_FONT_MUTED,
+            border=THIN_BORDER,
+        )
+        self._format_load_schedule_columns(ws, [8, 31, 10, 8, 12, 8, 16, 16, 14, 14, 20])
+
+    def _write_three_phase_panel_schedule(
+        self,
+        ws: Any,
+        model: PanelScheduleModel,
+        header: dict[str, Any],
+        input_data: GeneratorInput,
+    ) -> None:
+        ws.merge_cells("A1:M1")
+        _write_text_cell(
+            ws,
+            1,
+            1,
+            f"PANELBOARD: {model.panel_id}",
+            font=Font(name="Sarabun", bold=True, size=16, color="111827"),
+            alignment=Alignment(horizontal="center"),
+        )
+        ws.merge_cells("A2:M2")
+        _write_text_cell(
+            ws,
+            2,
+            1,
+            f"Project: {header['project_name']} | Voltage: {model.voltage_label} | Service: {model.service_type}",
+            font=BODY_FONT,
+            alignment=Alignment(horizontal="center"),
+        )
+        self._write_panel_header_block(ws, model, input_data, end_col=13)
+
+        header_row = 7
+        headers = [
+            "Circuit",
+            "LOAD DESCRIPTION",
+            "BKR",
+            "P",
+            "A",
+            "B",
+            "C",
+            "CKT",
+            "P",
+            "BKR",
+            "LOAD DESCRIPTION",
+            "WIRE",
+            "CONDUIT",
+        ]
+        self._write_header_row(ws, header_row, headers)
+        row = header_row + 1
+        for circuit in model.circuits:
+            values = [
+                circuit.circuit_no,
+                circuit.description,
+                circuit.breaker_a,
+                circuit.poles,
+                circuit.phase_columns.get("A", 0.0),
+                circuit.phase_columns.get("B", 0.0),
+                circuit.phase_columns.get("C", 0.0),
+                circuit.circuit_no,
+                circuit.poles,
+                circuit.breaker_a,
+                circuit.description,
+                circuit.wire_label,
+                circuit.conduit_label,
+            ]
+            self._write_schedule_row(ws, row, values)
+            row += 1
+
+        total_row = row + 1
+        _write_text_cell(ws, total_row, 4, "TOTAL LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
+        for col, phase in zip((5, 6, 7), ("A", "B", "C"), strict=True):
+            cell = ws.cell(row=total_row, column=col)
+            cell.value = f"=SUM({get_column_letter(col)}{header_row + 1}:{get_column_letter(col)}{row - 1})"
+            cell.number_format = "#,##0"
+            cell.font = TOTAL_FONT
+            cell.border = THIN_BORDER
+            ws.cell(row=total_row + 1, column=col).value = f"={get_column_letter(col)}{total_row}/230"
+            ws.cell(row=total_row + 1, column=col).number_format = "#,##0.00"
+            ws.cell(row=total_row + 1, column=col).font = TOTAL_FONT
+            ws.cell(row=total_row + 1, column=col).border = THIN_BORDER
+            _write_text_cell(ws, total_row + 2, col, f"{phase} demand", font=BODY_FONT_MUTED, border=THIN_BORDER)
+        _write_text_cell(ws, total_row + 1, 4, "TOTAL AMPS:", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_text_cell(ws, total_row + 3, 4, "DEMAND LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
+        for col in (5, 6, 7):
+            cell = ws.cell(row=total_row + 3, column=col)
+            cell.value = f"={get_column_letter(col)}{total_row}*{model.demand_factor}"
+            cell.number_format = "#,##0.00"
+            cell.font = TOTAL_FONT
+            cell.border = THIN_BORDER
+
+        class_start = total_row + 5
+        _write_text_cell(ws, class_start, 1, "LOAD CLASSIFICATION", font=HEADER_FONT, fill=HEADER_FILL, border=THIN_BORDER)
+        _write_text_cell(ws, class_start, 4, "CONNECTED", font=HEADER_FONT, fill=HEADER_FILL, border=THIN_BORDER)
+        _write_text_cell(ws, class_start, 6, "DEMAND", font=HEADER_FONT, fill=HEADER_FILL, border=THIN_BORDER)
+        _write_text_cell(ws, class_start, 9, "PANEL TOTALS", font=HEADER_FONT, fill=HEADER_FILL, border=THIN_BORDER)
+        class_row = class_start + 1
+        for label, value in sorted(model.load_classification.items()):
+            _write_text_cell(ws, class_row, 1, label, font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, class_row, 4, value, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, class_row, 6, value * model.demand_factor, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            class_row += 1
+        _write_text_cell(ws, class_start + 1, 9, "CONNECTED LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_numeric_cell(ws, class_start + 1, 11, model.connected_load_va, "#,##0", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_text_cell(ws, class_start + 2, 9, "ESTIMATED DEMAND:", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_numeric_cell(ws, class_start + 2, 11, model.demand_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_text_cell(ws, class_start + 3, 9, "MAIN BREAKER:", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_numeric_cell(ws, class_start + 3, 11, model.main_breaker_a, "#,##0", font=TOTAL_FONT, border=THIN_BORDER)
+        self._format_load_schedule_columns(ws, [28, 8, 6, 8, 12, 12, 12, 8, 6, 8, 28, 16, 16])
+
+    def _write_panel_header_block(
+        self,
+        ws: Any,
+        model: PanelScheduleModel,
+        input_data: GeneratorInput,
+        *,
+        end_col: int,
+    ) -> None:
+        labels = [
+            ("PANEL NO.", model.panel_id),
+            ("CAPACITY", f"{model.main_breaker_a:g} A"),
+            ("PROJECT", input_data.project_name),
+            ("UP STREAM PANEL", "MDB"),
+            ("MAIN BUSBAR", f"{model.main_breaker_a:g} A"),
+            ("LOCATION", "INDOOR"),
+            ("MAIN CIRCUIT BREAKER", f"MCCB {model.main_breaker_a:g}A"),
+            ("IC >=", "10 kA"),
+            ("MOUNTING", "WALL MOUNTED"),
+        ]
+        row = 3
+        col = 1
+        for label, value in labels:
+            _write_text_cell(ws, row, col, label, font=HEADER_FONT, fill=SUBHEADER_FILL, border=THIN_BORDER)
+            _write_text_cell(ws, row, col + 1, f": {value}", font=BODY_FONT, border=THIN_BORDER)
+            col += 2
+            if col >= end_col:
+                row += 1
+                col = 1
+        for r in range(3, 6):
+            for c in range(1, end_col + 1):
+                ws.cell(row=r, column=c).border = THIN_BORDER
+
+    def _write_header_row(self, ws: Any, row: int, headers: list[str]) -> None:
+        for col_idx, header in enumerate(headers, 1):
+            _write_text_cell(
+                ws,
+                row,
+                col_idx,
+                header,
+                font=HEADER_FONT,
+                fill=HEADER_FILL,
+                alignment=Alignment(horizontal="center", vertical="center", wrap_text=True),
+                border=THIN_BORDER,
+            )
+
+    def _write_schedule_row(self, ws: Any, row: int, values: list[Any]) -> None:
+        for col_idx, value in enumerate(values, 1):
+            if isinstance(value, (int, float)):
+                _write_numeric_cell(
+                    ws,
+                    row,
+                    col_idx,
+                    float(value),
+                    "#,##0.00" if not float(value).is_integer() else "#,##0",
+                    font=BODY_FONT,
+                    border=THIN_BORDER,
+                    alignment=Alignment(horizontal="center", vertical="center"),
+                )
+            else:
+                _write_text_cell(
+                    ws,
+                    row,
+                    col_idx,
+                    str(value),
+                    font=BODY_FONT,
+                    border=THIN_BORDER,
+                    alignment=Alignment(vertical="center", wrap_text=True),
+                )
+
+    def _write_load_schedule_metadata_sheet_note(self, ws: Any, model: PanelScheduleModel) -> None:
+        note_row = ws.max_row + 2
+        end_col = 13 if model.phase_count == 3 else 11
+        ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=end_col)
+        _write_text_cell(
+            ws,
+            note_row,
+            1,
+            f"Model source status: {model.source_status}. Preview/download must match this export id and metadata hash.",
+            font=BODY_FONT_MUTED,
+            border=THIN_BORDER,
+        )
+
+    def _format_load_schedule_columns(self, ws: Any, widths: list[int]) -> None:
+        for index, width in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(index)].width = width
+        for row in ws.iter_rows():
+            for cell in row:
+                cell.alignment = Alignment(
+                    horizontal=cell.alignment.horizontal,
+                    vertical="center",
+                    wrap_text=True,
+                )
+
     def _write_fixture_schedule(
         self, ws: Any, start_row: int, input_data: GeneratorInput
     ) -> None:
@@ -430,6 +799,16 @@ class ScheduleGenerator(BaseGenerator):
         # Column widths
         for i, w in enumerate([6, 26, 10, 10, 8, 12, 8, 12], 1):
             ws.column_dimensions[chr(64 + i)].width = w
+
+
+def _conduit_size(label: str) -> str:
+    parts = label.split()
+    return parts[0] if parts else label
+
+
+def _conduit_type(label: str) -> str:
+    parts = label.split(maxsplit=1)
+    return parts[1] if len(parts) > 1 else "PVC"
 
 
 def _normalize_service_type(raw: str) -> str:
