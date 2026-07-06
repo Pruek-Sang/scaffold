@@ -450,6 +450,22 @@ class TestPipeLayoutGenerator:
         assert "0.03 0.04 0.05 rg" not in stream_text
         assert ".03 .04 .05 rg" not in stream_text
 
+    @pytest.mark.asyncio
+    async def test_renders_source_driven_route_model_not_static_zones(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """PIPE-LAYOUT must draw fixture/route semantics, not hardcoded zone boxes."""
+        result = await PipeLayoutGenerator().generate(sample_input)
+        text = _pdf_text(result.content)
+
+        assert result.metadata["route_model_hash"]
+        assert result.metadata["fixture_count"] >= 4
+        assert result.metadata["route_segment_count"] > result.metadata["fixture_count"]
+        assert {"supply", "drain", "soil", "vent"}.issubset(set(result.metadata["system_classes"]))
+        for expected in ["Main Stack", "Cleanout", "Vent to roof", "DN100", "1:100"]:
+            assert expected in text
+        assert "2F Bathroom" not in text
+
 
 # ── Test: AutoLISP Generator ──────────────────────────────────────────────
 

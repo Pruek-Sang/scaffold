@@ -60,6 +60,7 @@ class ElectricalLedger:
 class SanitaryLedger:
     fixtures: list[dict[str, Any]] = field(default_factory=list)
     pipe_routes: list[dict[str, Any]] = field(default_factory=list)
+    riser_zones: list[dict[str, Any]] = field(default_factory=list)
     pump_basis: dict[str, Any] = field(default_factory=dict)
     source_status: str = "needs_data"
 
@@ -140,6 +141,45 @@ def _calc_section(calc_results: dict[str, Any], *names: str) -> dict[str, Any]:
         if isinstance(section, dict):
             return section
     return {}
+
+
+def _row_get(row: Any, key: str, default: Any = None) -> Any:
+    if isinstance(row, dict):
+        return row.get(key, default)
+    return getattr(row, key, default)
+
+
+def _row_id(row: Any, fallback: str = "") -> str:
+    return _stringify(_row_get(row, "id", fallback))
+
+
+def _geom_list(geom_data: dict[str, Any] | None, key: str) -> list[Any]:
+    if not isinstance(geom_data, dict):
+        return []
+    value = geom_data.get(key)
+    return list(value) if isinstance(value, list) else []
+
+
+def _geom_source_ref(
+    *,
+    table: str,
+    row: Any,
+    field: str,
+) -> dict[str, str]:
+    status = _stringify(_row_get(row, "status", "")) or _stringify(_row_get(row, "source", "")) or "verified"
+    return LedgerSourceRef(table, _row_id(row), field, status).to_payload()
+
+
+def _route_vertices_by_route(geom_data: dict[str, Any] | None) -> dict[str, list[Any]]:
+    grouped: dict[str, list[Any]] = {}
+    for vertex in _geom_list(geom_data, "route_vertices"):
+        route_id = _stringify(_row_get(vertex, "pipe_route_id", ""))
+        if not route_id:
+            continue
+        grouped.setdefault(route_id, []).append(vertex)
+    for vertices in grouped.values():
+        vertices.sort(key=lambda item: int(_row_get(item, "vertex_order", 0) or 0))
+    return grouped
 
 
 def _build_architecture_ledger(
@@ -224,7 +264,11 @@ def _build_electrical_ledger(calc_results: dict[str, Any], spec_json: dict[str, 
     )
 
 
-def _build_sanitary_ledger(calc_results: dict[str, Any], spec_json: dict[str, Any]) -> SanitaryLedger:
+def _build_sanitary_ledger(
+    calc_results: dict[str, Any],
+    spec_json: dict[str, Any],
+    geom_data: dict[str, Any] | None = None,
+) -> SanitaryLedger:
     sanitary = _calc_section(calc_results, "sanitary", "plumbing")
     fixtures = _extract_list(sanitary, "fixtures", "fixture_schedule")
     routes = _extract_list(sanitary, "pipe_routes", "routes", "segments")
@@ -233,6 +277,30 @@ def _build_sanitary_ledger(calc_results: dict[str, Any], spec_json: dict[str, An
         fixtures = spec_fixtures
 
     normalized_fixtures: list[dict[str, Any]] = []
+    for fixture in _geom_list(geom_data, "plumbing_fixture_placements"):
+        fixture_id = _row_id(fixture)
+        fixture_type = _stringify(_row_get(fixture, "fixture_type", ""))
+        normalized_fixtures.append(
+            {
+                "fixture_id": fixture_id,
+                "fixture_type": fixture_type,
+                "room_id": _stringify(_row_get(fixture, "room_id", "")),
+                "room_name": "",
+                "floor_id": _stringify(_row_get(fixture, "floor_id", "")),
+                "x_m": _to_float(_row_get(fixture, "x_m")),
+                "y_m": _to_float(_row_get(fixture, "y_m")),
+                "rotation_deg": _to_float(_row_get(fixture, "rotation_deg")),
+                "supply_type": _stringify(_row_get(fixture, "supply_type", "")),
+                "drain_diameter_mm": _to_float(_row_get(fixture, "drain_size_mm")),
+                "properties": dict(_row_get(fixture, "properties", {}) or {}),
+                "source_ref": _geom_source_ref(
+                    table="bim.plumbing_fixture_placements",
+                    row=fixture,
+                    field="fixture_type/x_m/y_m",
+                ),
+            }
+        )
+
     for index, fixture in enumerate(fixtures, start=1):
         fixture_id = _stringify(fixture.get("fixture_id") or fixture.get("id") or f"FX-{index:02d}")
         normalized_fixtures.append(
@@ -242,17 +310,93 @@ def _build_sanitary_ledger(calc_results: dict[str, Any], spec_json: dict[str, An
                 "room_id": _stringify(fixture.get("room_id") or ""),
                 "room_name": _stringify(fixture.get("room_name") or fixture.get("room") or ""),
                 "floor_number": fixture.get("floor_number"),
+                "x_m": _to_float(fixture.get("x_m") or fixture.get("x")),
+                "y_m": _to_float(fixture.get("y_m") or fixture.get("y")),
+                "drain_diameter_mm": _to_float(fixture.get("drain_diameter_mm") or fixture.get("drain_size_mm")),
                 "wsfu": _to_float(fixture.get("wsfu")),
                 "dfu": _to_float(fixture.get("dfu")),
                 "source_ref": LedgerSourceRef("bim.calc_results", fixture_id, "sanitary.fixtures", "verified").to_payload(),
             }
         )
 
+    vertices_by_route = _route_vertices_by_route(geom_data)
+    normalized_routes: list[dict[str, Any]] = []
+    for index, route in enumerate(_geom_list(geom_data, "pipe_routes"), start=1):
+        route_id = _row_id(route, f"PR-{index:02d}")
+        points: list[dict[str, float | str]] = []
+        for vertex in vertices_by_route.get(route_id, []):
+            points.append(
+                {
+                    "x_m": _to_float(_row_get(vertex, "x_m")) or 0.0,
+                    "y_m": _to_float(_row_get(vertex, "y_m")) or 0.0,
+                    "z_m": _to_float(_row_get(vertex, "z_m")) or 0.0,
+                    "role": _stringify(_row_get(vertex, "role", "")),
+                }
+            )
+        if not points:
+            points = [
+                {
+                    "x_m": _to_float(_row_get(route, "start_x_m")) or 0.0,
+                    "y_m": _to_float(_row_get(route, "start_y_m")) or 0.0,
+                    "z_m": _to_float(_row_get(route, "start_z_m")) or 0.0,
+                    "role": "start",
+                },
+                {
+                    "x_m": _to_float(_row_get(route, "end_x_m")) or 0.0,
+                    "y_m": _to_float(_row_get(route, "end_y_m")) or 0.0,
+                    "z_m": _to_float(_row_get(route, "end_z_m")) or 0.0,
+                    "role": "end",
+                },
+            ]
+        normalized_routes.append(
+            {
+                "route_id": route_id,
+                "route_type": _stringify(_row_get(route, "route_type", "")),
+                "room_id": _stringify(_row_get(route, "room_id", "")),
+                "floor_id": _stringify(_row_get(route, "floor_id", "")),
+                "points": points,
+                "diameter_mm": _to_float(_row_get(route, "diameter_mm")),
+                "material": _stringify(_row_get(route, "material", "")),
+                "slope_percent": _to_float(_row_get(route, "slope_percent")),
+                "properties": dict(_row_get(route, "properties", {}) or {}),
+                "source_ref": _geom_source_ref(
+                    table="bim.pipe_routes",
+                    row=route,
+                    field="route_type/points/diameter/slope",
+                ),
+            }
+        )
+    normalized_routes.extend(routes)
+
+    riser_zones: list[dict[str, Any]] = []
+    for index, zone in enumerate(_geom_list(geom_data, "riser_zones"), start=1):
+        if _stringify(_row_get(zone, "discipline", "")).lower() != "sanitary":
+            continue
+        riser_zones.append(
+            {
+                "zone_id": _row_id(zone, f"RZ-{index:02d}"),
+                "zone_label": _stringify(_row_get(zone, "zone_label", "Sanitary riser")),
+                "discipline": _stringify(_row_get(zone, "discipline", "")),
+                "floor_id": _stringify(_row_get(zone, "floor_id", "")),
+                "x_m": _to_float(_row_get(zone, "x_m")),
+                "y_m": _to_float(_row_get(zone, "y_m")),
+                "width_m": _to_float(_row_get(zone, "width_m")),
+                "depth_m": _to_float(_row_get(zone, "depth_m")),
+                "properties": dict(_row_get(zone, "properties", {}) or {}),
+                "source_ref": _geom_source_ref(
+                    table="bim.riser_zones",
+                    row=zone,
+                    field="discipline/x_m/y_m",
+                ),
+            }
+        )
+
     return SanitaryLedger(
         fixtures=normalized_fixtures,
-        pipe_routes=routes,
+        pipe_routes=normalized_routes,
+        riser_zones=riser_zones,
         pump_basis=dict(sanitary.get("pump_basis", sanitary.get("pump", {}))) if isinstance(sanitary.get("pump_basis", sanitary.get("pump", {})), dict) else {},
-        source_status=_source_status(has_primary_source=bool(normalized_fixtures or routes), has_derived_source=bool(sanitary)),
+        source_status=_source_status(has_primary_source=bool(normalized_fixtures or normalized_routes), has_derived_source=bool(sanitary)),
     )
 
 
@@ -324,11 +468,12 @@ def build_house_source_ledger(
     calc_results: dict[str, Any],
     boq_items: list[dict[str, Any]],
     spec_json: dict[str, Any],
+    geom_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a JSON-serializable service-layer ledger from existing data."""
     architecture = _build_architecture_ledger(rooms, spec_json)
     electrical = _build_electrical_ledger(calc_results, spec_json)
-    sanitary = _build_sanitary_ledger(calc_results, spec_json)
+    sanitary = _build_sanitary_ledger(calc_results, spec_json, geom_data)
     structural = _build_structural_ledger(calc_results)
     boq = _build_boq_ledger(boq_items)
     summary = {

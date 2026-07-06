@@ -119,6 +119,318 @@ ledger extension through the integration owner.
 - If two lanes need the same source field, the field belongs in the shared
   ledger contract rather than duplicated generator logic.
 
+## Focus Slice 27F - Source-Driven Pipe Layout, SLD, And Load Schedule
+
+This focus slice is part of Phase 27, not a new Phase 28. Start a Phase 28 only
+after this slice is live-proven and the remaining broad document-quality work
+needs its own product scope.
+
+Canonical pipeline:
+
+```text
+Brief
+  -> Calc / HouseSourceLedger
+  -> DiagramModel or ScheduleModel
+  -> Renderer
+  -> Preview / Download
+  -> Parser + Vector/Image Oracle + Cross-Doc Oracle
+  -> Live post-deploy proof
+```
+
+The separate "Sanitary Generation Plan" is not a second plan. It is the
+`PIPE-LAYOUT` lane inside this focus slice.
+
+### 27F Preflight - Before Any Runtime Code
+
+Goal: remove ambiguity before implementation.
+
+Required preflight actions:
+
+- Re-read this phase plan set: `27-SPEC.md`, `27-CONTEXT.md`,
+  `27-REFERENCE-MATRIX.md`, `27-DOCUMENT-OUTPUT-CONTRACT.md`, `27-PLAN.md`,
+  and `27-HANDOFF.md`.
+- Re-read the Obsidian snapshot and manual evidence:
+  `scratch/obsidian_report_snapshot/OBS_REPORT_CONTEXT.md`,
+  `scratch/obsidian_report_snapshot/Report  ความถูกต้อง.md`, and
+  `scratch/obsidian_report_snapshot/contact_sheet.png`.
+- Query local references only as references, not product data:
+  `google_drive_mcp_standalone/chunked_context_output.json`,
+  `google_drive_mcp_standalone/electrical_chunked_output.json`, and
+  `google_drive_mcp_standalone/new_downloaded_files`.
+- Use CodeGraph before edits for `HouseSourceLedger`, `GeneratorInput`,
+  `SLDGenerator`, `PipeLayoutGenerator`, `ScheduleGenerator`, export metadata,
+  and live file-open tests.
+- Produce a context receipt for the worker and review packet.
+
+Acceptance:
+
+- The worker can name the current code path that will change.
+- The worker can name the source ledger fields each output needs.
+- The worker can name which manual evidence rows/images drive each output.
+- No runtime code is changed before the model/oracle contract is explicit.
+
+### 27F-0 - Contract Patch And Baseline Audit
+
+Goal: make the source-driven slice testable before touching renderers.
+
+Deliverables:
+
+- Add explicit `DiagramModel` and `ScheduleModel` requirements to the document
+  output contract.
+- Add explicit no-pass rules for text-only SLD, decorative-line-only SLD or pipe
+  layout, pipe layout with zone boxes but no route semantics, generic
+  one-row load schedule, and preview/download mismatch.
+- Record baseline status for the current implementation:
+  - `SLD`: simplified/text-like; expected FAIL until topology exists.
+  - `PIPE-LAYOUT`: simplified schematic; expected FAIL until route model exists.
+  - `LOAD-SCHEDULE`: generic schedule workbook; expected FAIL until panel
+    schedule model exists.
+
+Acceptance:
+
+- Golden guard detects if current-doc tests are weakened, skipped, or
+  downgraded to parser-only checks.
+- Current failures are allowed only as honest baseline evidence, never as PASS.
+
+### 27F-1 - Source / Ledger Normalization
+
+Goal: make the expected objects explicit before drawing anything.
+
+Electrical required fields:
+
+- service type: `1_phase`, `3_phase`, or explicit unresolved status
+- meter id/rating where available
+- main breaker rating/poles/type
+- panel id
+- circuit id and circuit number
+- load description
+- VA/W and current
+- phase assignment
+- breaker, wire, conduit
+- grounding, ELCB, and voltage drop where supported
+- source refs and source status
+
+Sanitary required fields:
+
+- fixture id/type/room/floor
+- fixture points or derivation basis
+- drain/soil/supply/vent route or derivation basis
+- pipe diameter
+- slope and direction
+- main stack / riser
+- vent-to-roof
+- cleanout
+- WSFU/DFU
+- pump/tank basis
+- source refs and source status
+
+Rules:
+
+- If real route/source data exists, use it.
+- If only room/fixture source exists, deterministic preliminary synthesis is
+  allowed only when marked `derived_preliminary`.
+- If fixture/circuit source is absent, fail the current document instead of
+  drawing a placeholder.
+- External chunks/images guide layout and method only. Product values must come
+  from SCAFFOLD brief/spec/design_run/calc/ledger data.
+
+Acceptance:
+
+- Two brief scenarios produce different ledger summaries:
+  - baseline 2-floor / 2-bath house
+  - variant with different bathroom count and/or electrical service type
+- The ledger summary includes expected circuit ids and fixture ids.
+- Missing source facts are classified as `NEEDS_DATA` or `DB_GAP_CANDIDATE`,
+  not hidden inside renderer defaults.
+
+### 27F-2 - SanitaryRouteModel
+
+Goal: generate a flexible standard plumbing route model before PDF rendering.
+
+Model entities:
+
+- fixtures: toilet, lavatory, shower, kitchen sink, floor drain, pump/tank/septic
+  when present
+- nodes: fixture point, trap point, branch junction, main stack, vent-to-roof,
+  cleanout, tank/pump/septic
+- segments: `supply`, `drain`, `soil`, `vent`
+- annotations: diameter, slope arrow, fixture label, stack/riser label,
+  cleanout label, source status
+
+Deterministic preliminary synthesis:
+
+- Identify wet rooms from bathroom/toilet/lavatory/shower/kitchen sink source.
+- Select main stack at service-side wall or shared wet-core wall.
+- Route soil/drain from fixture trap to branch drain, stack, then tank/septic.
+- Route vent from fixture group or stack to vent-to-roof.
+- Route supply from tank/pump/main to fixture group.
+- Attach `source_status=derived_preliminary` and an audit note.
+
+Acceptance:
+
+- 1 bathroom + kitchen sink yields toilet/lav/shower/sink/floor drain nodes.
+- 2 bathrooms yields increased fixture and route count; output must not be the
+  same shape as the 1-bath case.
+- Every wet fixture connects to drain/soil and supply.
+- Every wet fixture group has vent/stack coverage.
+- No fixtures means fail-fast, not placeholder PDF.
+
+### 27F-3 - PipeLayoutRenderer
+
+Goal: render the model in a readable PDF without business logic in the renderer.
+
+Renderer rules:
+
+- White sheet, dark readable text.
+- Wall/room outline in black/gray.
+- Drain/soil red, supply blue/cyan, vent green/purple.
+- Fixture symbols must be readable.
+- Labels must include examples such as `DN100 1:100 -> stack` and
+  `DN50 vent to roof` when data supports them.
+- Include legend, title block, scale, north arrow, audit tag, and source status.
+- Renderer must not invent fixtures or routes absent from `SanitaryRouteModel`.
+
+Acceptance:
+
+- PDF vector oracle finds route strokes greater than fixture count.
+- At least three system classes are visible: supply, drain/soil, vent.
+- Diameter labels >= 3, slope labels >= 1, stack/riser labels >= 1,
+  cleanout labels >= 1 for standard baseline house.
+- Rendered image oracle shows non-blank drawing, readable contrast, and drawing
+  bbox covering at least 35% of the drawing area.
+
+### 27F-4 - ElectricalTopologyModel For SLD
+
+Goal: build the electrical graph before rendering SLD.
+
+Model entities:
+
+- nodes: utility, meter, main breaker, panel/MDB, branch circuit, ground
+- edges: utility -> meter -> main breaker -> panel -> branch circuit fan-out
+- labels: circuit id, breaker, wire, load VA, phase, source refs
+- optional branches: solar/EV only when source data says they exist
+
+Acceptance:
+
+- SLD model for 1-phase and 3-phase scenarios has ordered topology.
+- Every branch circuit in the topology maps to a ledger circuit id.
+- Solar branch appears only when `has_solar` or ledger source supports it.
+- Missing circuit source fails the SLD contract instead of producing prose.
+
+### 27F-5 - SLDRenderer
+
+Goal: produce a real single-line diagram sheet at an acceptable first quality bar.
+
+Renderer rules:
+
+- Page 1 must be a diagram, not paragraph/report text.
+- Include utility/meter/main breaker/panel/branch fan-out.
+- Include legend/symbol table and title block.
+- Include breaker/wire/load labels from `ElectricalTopologyModel`.
+- Page 2 may contain schedule/detail if needed.
+
+Acceptance:
+
+- PDF vector oracle finds line/path/rect strokes >= 25.
+- Branch visual groups cover at least `max(4, ceil(circuit_count * 0.6))`.
+- Text extraction finds breaker/wire/panel/phase labels.
+- Rendered image oracle proves drawing is not left-column prose and uses a
+  meaningful page area.
+
+### 27F-6 - PanelScheduleModel And LoadScheduleRenderer
+
+Goal: make `LOAD-SCHEDULE` a real panel schedule workbook.
+
+Model fields:
+
+- panel id, service type, voltage, bus/main breaker
+- circuit rows with CKT, description, pole, breaker AT/type/IC, wire, conduit,
+  connected load VA
+- phase assignment for A/B/C when three-phase
+- totals: connected load, demand load, phase totals, amps, demand amps
+- load classification rows
+- metadata/source sheet
+
+Renderer rules:
+
+- One-phase layout follows the 1-phase reference: metadata block, CKT rows,
+  breaker/wire/conduit/load columns, totals.
+- Three-phase layout follows the 3-phase reference: A/B/C columns, odd/even
+  circuit split where applicable, total load/amps/demand amps.
+- Numeric cells remain numeric. Formula or calculated total cells must be
+  inspectable.
+- Workbook is print-safe: white background, black readable text.
+
+Acceptance:
+
+- Workbook oracle verifies required columns for 1-phase and 3-phase variants.
+- Connected total equals sum of circuit VA.
+- Demand total equals connected total times demand factor or documented method.
+- Phase totals equal the sum of assigned circuit loads.
+- Changing input loads changes workbook totals.
+- No hardcoded example numbers can pass.
+
+### 27F-7 - Cross-Document And Regression Oracles
+
+Goal: prevent green tests that only prove files open.
+
+Required oracles:
+
+- Source/ledger oracle: expected circuits, fixtures, routes, and source status.
+- PDF vector oracle: path/line/rect counts and diagram density for SLD/Pipe.
+- Rendered image oracle: bbox, non-white pixels, color buckets, and contrast.
+- XLSX formula/layout oracle: required sheets, columns, formulas/totals,
+  numeric cells.
+- Cross-doc oracle:
+  - `SLD.circuit_ids == LOAD-SCHEDULE.circuit_ids`
+  - SLD breaker/wire/load values match Load Schedule rows
+  - `LOAD-SCHEDULE` material basis matches `BOQ-ELEC` where BOQ data exists
+  - `PIPE-LAYOUT.fixture_ids == FIXTURE-SCHEDULE.fixture_ids`
+  - pipe diameters/slope/pump basis reconcile with `PUMP-CALC` and `BOQ-SAN`
+
+Acceptance:
+
+- Any parser-only, file-size-only, HTTP-200-only, or text-keyword-only test
+  cannot mark the affected document PASS.
+- Tests include at least two input variants to prove dynamic behavior.
+- Golden guard fails if current-doc coverage is downgraded to `if_present`,
+  broad `skip`, `xfail`, or placeholder acceptance.
+
+### 27F-8 - Live UI Journey Proof
+
+Goal: prove deployed product behavior through the same surface a user uses.
+
+Flow:
+
+1. Login through UI.
+2. Create project through UI.
+3. Open Brief.
+4. Submit canonical Thai brief.
+5. Answer follow-up until state is complete.
+6. Run design model through UI.
+7. Generate `PIPE-LAYOUT`, `SLD`, and `LOAD-SCHEDULE` from Documents UI.
+8. Preview each document in UI.
+9. Download from the same `export_id` used by preview.
+10. Parse/render every downloaded artifact.
+11. Run source, vector/image, formula, and cross-doc oracles.
+12. Clean up only data created by the test.
+
+Acceptance:
+
+- No mock, no `page.route`, no frontend fixture state, no API bypass for a UI
+  journey claim.
+- Preview must be readable and not blank/generic.
+- Download must parse and match preview/export id.
+- Evidence files are attached:
+  - `pipe-route-model-oracle.json`
+  - `pipe-vector-oracle.json`
+  - `pipe-render-oracle.json/png`
+  - `sld-topology-model-oracle.json`
+  - `sld-vector-oracle.json`
+  - `sld-render-oracle.json/png`
+  - `load-schedule-oracle.json`
+  - cross-doc oracle JSON
+
 ## Guardrails
 
 - Do not weaken existing tests.

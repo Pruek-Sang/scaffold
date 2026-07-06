@@ -847,6 +847,7 @@ def _build_generator_input(
         calc_results=calc_results_dict,
         boq_items=boq_items_list,
         spec_json=spec_json,
+        geom_data=geom_data,
     )
     house_manifest = build_house_manifest(
         project_id=project_id,
