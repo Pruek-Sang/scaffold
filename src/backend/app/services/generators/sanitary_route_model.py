@@ -172,7 +172,8 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         )
 
     nodes = _build_fixture_nodes(fixtures)
-    riser_zones = sanitary.get("riser_zones") if isinstance(sanitary.get("riser_zones"), list) else []
+    raw_riser_zones = sanitary.get("riser_zones")
+    riser_zones: list[Any] = raw_riser_zones if isinstance(raw_riser_zones, list) else []
     stack_node = _build_stack_node(fixtures, rooms, riser_zones)
     vent_node = SanitaryNode(
         node_id="VENT-ROOF-01",
@@ -280,10 +281,11 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
         if room is None:
             continue
         point = _fixture_point_for_index(room, fixture_type, len(fixtures))
-        x_m = _float(fixture.get("x_m") or fixture.get("x"), point[0])
-        y_m = _float(fixture.get("y_m") or fixture.get("y"), point[1])
+        x_m = _float(fixture.get("x_m") or fixture.get("x"), point[0]) or point[0]
+        y_m = _float(fixture.get("y_m") or fixture.get("y"), point[1]) or point[1]
         fixture_id = _string(fixture.get("fixture_id") or fixture.get("id") or f"FX-{index + 1:02d}")
-        source_ref = fixture.get("source_ref") if isinstance(fixture.get("source_ref"), dict) else {}
+        raw_source_ref = fixture.get("source_ref")
+        source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
         source_status = _source_status_from_ref(source_ref, default="verified")
         fixtures.append(
             SanitaryFixture(
@@ -418,12 +420,13 @@ def _normalise_route_segments(
         points = _route_points(route)
         if len(points) < 2:
             continue
-        fixture_id = _string(route.get("fixture_id") or route.get("plumbing_fixture_id") or "")
+        fixture_id: str | None = _string(route.get("fixture_id") or route.get("plumbing_fixture_id") or "")
         if fixture_id and fixture_id not in fixture_by_id:
             fixture_id = None
         diameter = _int(route.get("diameter_mm"), 50)
         slope = _float(route.get("slope_percent"), None)
-        source_ref = route.get("source_ref") if isinstance(route.get("source_ref"), dict) else {}
+        raw_source_ref = route.get("source_ref")
+        source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
         segments.append(
             SanitarySegment(
                 segment_id=_string(route.get("route_id") or route.get("segment_id") or route.get("id") or f"PR-{index + 1:02d}"),
@@ -580,8 +583,8 @@ def _route_points(route: dict[str, Any]) -> list[Point]:
     start_y = _float(route.get("start_y_m"), None)
     end_x = _float(route.get("end_x_m"), None)
     end_y = _float(route.get("end_y_m"), None)
-    if None not in (start_x, start_y, end_x, end_y):
-        return [(float(start_x), float(start_y)), (float(end_x), float(end_y))]
+    if start_x is not None and start_y is not None and end_x is not None and end_y is not None:
+        return [(start_x, start_y), (end_x, end_y)]
     return []
 
 
