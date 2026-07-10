@@ -431,6 +431,13 @@ class ScheduleGenerator(BaseGenerator):
             ]
             self._write_schedule_row(ws, row, values)
             row += 1
+        for spare_no in range(len(model.circuits) + 1, _panel_capacity_slots(model) + 1):
+            self._write_schedule_row(
+                ws,
+                row,
+                [spare_no, "SPARE", 1, 0, "MCB", model.circuits[0].ic_ka if model.circuits else 6, "", "", "", "", 0],
+            )
+            row += 1
 
         totals_row = row + 1
         ws.merge_cells(start_row=totals_row, start_column=1, end_row=totals_row + 4, end_column=5)
@@ -546,6 +553,13 @@ class ScheduleGenerator(BaseGenerator):
             ]
             self._write_schedule_row(ws, row, values)
             row += 1
+        for spare_no in range(len(model.circuits) + 1, _panel_capacity_slots(model) + 1):
+            self._write_schedule_row(
+                ws,
+                row,
+                [spare_no, "SPARE", 0, 1, 0, 0, 0, spare_no, 1, 0, "SPARE", "", ""],
+            )
+            row += 1
 
         total_row = row + 1
         _write_text_cell(ws, total_row, 4, "TOTAL LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
@@ -598,7 +612,7 @@ class ScheduleGenerator(BaseGenerator):
     ) -> None:
         labels = [
             ("PANEL NO.", model.panel_id),
-            ("CAPACITY", f"{model.main_breaker_a:g} A"),
+            ("CAPACITY", f"{_panel_capacity_slots(model)} CKT / {model.main_breaker_a:g} A"),
             ("PROJECT", input_data.project_name),
             ("UP STREAM PANEL", "MDB"),
             ("MAIN BUSBAR", f"{model.main_breaker_a:g} A"),
@@ -799,6 +813,12 @@ class ScheduleGenerator(BaseGenerator):
         # Column widths
         for i, w in enumerate([6, 26, 10, 10, 8, 12, 8, 12], 1):
             ws.column_dimensions[chr(64 + i)].width = w
+
+
+def _panel_capacity_slots(model: PanelScheduleModel) -> int:
+    """Minimum displayed breaker slots; spare rows are zero-load capacity, not fake circuits."""
+    minimum_slots = 12 if model.phase_count == 3 else 10
+    return max(minimum_slots, len(model.circuits))
 
 
 def _conduit_size(label: str) -> str:

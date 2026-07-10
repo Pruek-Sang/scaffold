@@ -12,6 +12,7 @@ Tests verify that:
 from __future__ import annotations
 
 import io
+import re
 import uuid
 from typing import Any
 
@@ -75,6 +76,14 @@ def _pdf_content_stream_text(content: bytes) -> str:
 def _pdf_text(content: bytes) -> str:
     reader = PdfReader(io.BytesIO(content))
     return "\n".join(page.extract_text() or "" for page in reader.pages)
+
+
+def _pdf_vector_operator_count(content: bytes) -> int:
+    stream_text = _pdf_content_stream_text(content)
+    return sum(
+        len(re.findall(rf"(?:^|\s){re.escape(operator)}(?:\s|$)", stream_text))
+        for operator in ["m", "l", "re", "S", "c"]
+    )
 
 
 # ── Fixtures ───────────────────────────────────────────────────────────────
@@ -267,7 +276,10 @@ class TestScheduleGenerator:
 
         assert "PANEL BOARD SCHEDULE" in all_text
         assert "Circuit" in all_text
+        assert "CAPACITY" in all_text
+        assert "10 CKT" in all_text
         assert "CONNECTED LOAD IN VA" in all_text
+        assert "SPARE" in all_text
         assert "Lighting" in all_text
         assert "Living Power" in all_text
         assert 2000 in all_values
@@ -275,6 +287,12 @@ class TestScheduleGenerator:
         assert 19090 not in all_values
         assert result.metadata["connected_load_va"] == 2500
         assert result.metadata["demand_load_va"] == 5500
+        connected_formula = next(
+            ws.cell(row=row, column=11).value
+            for row in range(1, ws.max_row + 1)
+            if ws.cell(row=row, column=10).value == "CONNECTED LOAD:"
+        )
+        assert connected_formula == "=SUM(K8:K17)"
         assert meta.sheet_state == "hidden"
         assert meta["A4"].value == "panel_schedule_model_hash"
         assert meta["B7"].value and "C-01" in str(meta["B7"].value)
@@ -569,13 +587,21 @@ class TestPipeLayoutGenerator:
     ) -> None:
         """PIPE-LAYOUT must draw fixture/route semantics, not hardcoded zone boxes."""
         result = await PipeLayoutGenerator().generate(sample_input)
+        reader = PdfReader(io.BytesIO(result.content))
         text = _pdf_text(result.content)
 
         assert result.metadata["route_model_hash"]
+        assert result.metadata["route_model_status"] == "derived_preliminary"
         assert result.metadata["fixture_count"] >= 4
         assert result.metadata["route_segment_count"] > result.metadata["fixture_count"]
         assert {"supply", "drain", "soil", "vent"}.issubset(set(result.metadata["system_classes"]))
+        assert result.metadata["sheet_count"] == len(reader.pages)
+        assert result.metadata["sheet_count"] >= 2
+        assert result.metadata["detail_sheet_count"] >= 1
+        assert _pdf_vector_operator_count(result.content) >= 80
         for expected in ["Main Stack", "Cleanout", "Vent to roof", "DN100", "1:100"]:
+            assert expected in text
+        for expected in ["Wet-Room Details", "Route schedule", "Fixtures", "SUPPLY DN", "VENT DN"]:
             assert expected in text
         assert "2F Bathroom" not in text
 

@@ -69,7 +69,6 @@ def cair(cair_dict: dict[str, Any]) -> CanonicalArtifactIR:
 @pytest.fixture(scope="module")
 def generator_input(cair: CanonicalArtifactIR) -> Any:
     """GeneratorInput produced by the CAIR translator."""
-    from app.services.generators.base import GeneratorInput
     return cair_to_generator_input(cair)
 
 
@@ -253,6 +252,7 @@ class TestCairToGeneratorInput:
         circuits = generator_input.calc_results["electrical"]["circuits"]
         assert len(circuits) > 0
         for ckt in circuits:
+            assert ckt["circuit_id"] == f"C-{int(ckt['circuit_number']):02d}"
             assert "name" in ckt, f"Missing 'name' in circuit {ckt.get('circuit_number')}"
             assert "type" in ckt, f"Missing 'type' in circuit {ckt.get('circuit_number')}"
             assert "power_w" in ckt, f"Missing 'power_w' in circuit {ckt.get('circuit_number')}"
@@ -262,7 +262,10 @@ class TestCairToGeneratorInput:
             assert "utilization_pct" in ckt, f"Missing 'utilization_pct' in circuit {ckt.get('circuit_number')}"
             assert ckt["type"] == ckt["circuit_type"]
             assert ckt["power_w"] == ckt["total_demand_w"]
-            # current_a may be 0 if total_demand_w is 0; wire_mm2 and mcb_a have fallbacks
+            assert ckt["connected_load_va"] > 0
+            assert ckt["load_va"] > 0
+            assert ckt["total_demand_w"] > 0
+            assert ckt["current_a"] > 0
             assert ckt["wire_mm2"] >= 2.5
             assert ckt["mcb_a"] >= 10
             # Verify utilization_pct is non-negative
@@ -274,6 +277,40 @@ class TestCairToGeneratorInput:
                     f"Circuit {ckt['circuit_number']}: utilization_pct={ckt['utilization_pct']} "
                     f"!= current_a/mcb_a*100={expected_pct}"
                 )
+
+    def test_electrical_circuit_loads_are_derived_from_cair_load_ids(
+        self, cair: CanonicalArtifactIR, generator_input: Any
+    ) -> None:
+        """Circuit loads must come from CAIR load source rows, not placeholders."""
+        source_loads = {
+            load.load_id: {
+                "connected": load.nominal_w * load.quantity,
+                "demand": load.nominal_w * load.quantity * load.demand_factor,
+            }
+            for load in cair.load_ir.loads
+        }
+        circuits = generator_input.calc_results["electrical"]["circuits"]
+        assert len(circuits) == len(cair.load_ir.circuits)
+        for source_circuit, generated in zip(cair.load_ir.circuits, circuits, strict=True):
+            expected_connected = sum(
+                source_loads[load_id]["connected"]
+                for load_id in source_circuit.connected_load_ids
+            )
+            expected_demand = (
+                source_circuit.total_demand_w
+                if source_circuit.total_demand_w > 0
+                else sum(
+                    source_loads[load_id]["demand"]
+                    for load_id in source_circuit.connected_load_ids
+                )
+            )
+            assert generated["connected_load_va"] == pytest.approx(expected_connected)
+            assert generated["load_va"] == pytest.approx(expected_connected)
+            assert generated["total_demand_w"] == pytest.approx(expected_demand)
+            assert generated["circuit_id"] == f"C-{int(source_circuit.circuit_number):02d}"
+            assert generated["source_ref"]["cair_circuit_id"] == source_circuit.circuit_id
+            assert generated["source_ref"]["load_ids"] == list(source_circuit.connected_load_ids)
+            assert generated["source_ref"]["source_status"] == "verified"
 
     def test_electrical_top_level_fields(self, generator_input: Any) -> None:
         """Electrical top-level has main_breaker_a, main_current_a, total_demand_w."""
@@ -390,7 +427,8 @@ class TestArtifactOrchestrator:
         assert len(bundle.dxf_bytes) > 100
         # Multi-floor Mode 1 returns ZIP (starts with PK), single-floor returns raw DXF
         if bundle.dxf_bytes[:4] == b"PK\x03\x04":
-            import zipfile, io
+            import io
+            import zipfile
             with zipfile.ZipFile(io.BytesIO(bundle.dxf_bytes)) as zf:
                 dxf_names = [n for n in zf.namelist() if n.endswith(".dxf")]
                 assert len(dxf_names) >= 1, "ZIP contains no DXF files"
