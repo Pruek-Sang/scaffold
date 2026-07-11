@@ -45,6 +45,7 @@ from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerat
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.autolisp_generator import AutoLISPGenerator
+from tests.helpers.format_validators import validate_xlsx_format
 
 
 # Override global seed_roles fixture — generator tests are pure Python (no DB)
@@ -267,6 +268,7 @@ class TestScheduleGenerator:
     ) -> None:
         """LOAD-SCHEDULE must be a panel schedule fed by calculated circuit values."""
         result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        validate_xlsx_format(result.content)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
         ws = wb.active
         meta = wb["metadata"]
@@ -275,6 +277,7 @@ class TestScheduleGenerator:
         all_text = " ".join(str(value) for value in all_values)
 
         assert "PANEL BOARD SCHEDULE" in all_text
+        assert ws["A1"].fill.fill_type == "solid"
         assert "Circuit" in all_text
         assert "CAPACITY" in all_text
         assert "10 CKT" in all_text
@@ -293,6 +296,18 @@ class TestScheduleGenerator:
             if ws.cell(row=row, column=10).value == "CONNECTED LOAD:"
         )
         assert connected_formula == "=SUM(K8:K17)"
+        demand_formula = next(
+            ws.cell(row=row, column=11).value
+            for row in range(1, ws.max_row + 1)
+            if str(ws.cell(row=row, column=10).value or "").startswith("DEMAND LOAD")
+        )
+        demand_factor_row = next(
+            row
+            for row in range(1, ws.max_row + 1)
+            if ws.cell(row=row, column=10).value == "DEMAND FACTOR:"
+        )
+        assert demand_formula == f"=K{demand_factor_row - 2}*K{demand_factor_row}"
+        assert ws.cell(row=demand_factor_row, column=11).value == pytest.approx(2.2)
         assert meta.sheet_state == "hidden"
         assert meta["A4"].value == "panel_schedule_model_hash"
         assert meta["B7"].value and "C-01" in str(meta["B7"].value)
@@ -308,6 +323,7 @@ class TestScheduleGenerator:
         electrical["circuits"][0]["mcb_a"] = 25
 
         result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        validate_xlsx_format(result.content)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
         ws = wb.active
         all_values = [cell.value for row in ws.iter_rows() for cell in row if cell.value is not None]
@@ -334,6 +350,7 @@ class TestScheduleGenerator:
             ],
         }
         result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        validate_xlsx_format(result.content)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
         ws = wb.active
         all_text = " ".join(str(cell.value or "") for row in ws.iter_rows() for cell in row)
@@ -457,6 +474,8 @@ class TestSLDGenerator:
         self, sample_input: GeneratorInput
     ) -> None:
         """SLD must draw source-driven topology lines and circuit labels."""
+        sample_input.calc_results["electrical"]["total_connected_w"] = 2500
+        sample_input.calc_results["electrical"]["total_demand_w"] = 1800
         result = await SLDGenerator().generate(sample_input)
         text = _pdf_text(result.content)
         stream_text = _pdf_content_stream_text(result.content)
@@ -465,6 +484,8 @@ class TestSLDGenerator:
         assert result.metadata["topology_model_hash"]
         assert result.metadata["circuit_ids"] == ["C-01", "C-02"]
         assert result.metadata["connected_load_va"] == 2500
+        assert result.metadata["connected_power_kw"] == pytest.approx(2.5)
+        assert result.metadata["demand_power_kw"] == pytest.approx(1.8)
         assert "From Electrical Public" in text
         assert "Meter" in text
         assert "Main" in text
@@ -472,6 +493,8 @@ class TestSLDGenerator:
         assert "Ground" in text
         assert "C-01" in text and "C-02" in text
         assert "Living Power" in text and "Lighting" in text
+        assert "2.5 kW" in text
+        assert "1.8 kW" in text
         assert "System Overview" not in text
         assert line_ops >= 45
 

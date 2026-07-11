@@ -386,6 +386,7 @@ class ScheduleGenerator(BaseGenerator):
             1,
             f"{model.voltage_label} PANEL BOARD SCHEDULE FOR",
             font=Font(name="Sarabun", bold=True, size=14, color="111827"),
+            fill=HEADER_FILL,
             alignment=Alignment(horizontal="center"),
         )
         ws.merge_cells("A2:K2")
@@ -457,7 +458,7 @@ class ScheduleGenerator(BaseGenerator):
         class_row = totals_row
         for label, value in sorted(model.load_classification.items()):
             _write_text_cell(ws, class_row, 6, label.upper(), font=TOTAL_FONT, border=THIN_BORDER)
-            ws.cell(row=class_row, column=7).value = "="
+            ws.cell(row=class_row, column=7).value = ":"
             ws.cell(row=class_row, column=7).font = TOTAL_FONT
             _write_numeric_cell(ws, class_row, 8, value, "#,##0", font=TOTAL_FONT, border=THIN_BORDER)
             _write_text_cell(ws, class_row, 9, "VA", font=TOTAL_FONT, border=THIN_BORDER)
@@ -470,8 +471,14 @@ class ScheduleGenerator(BaseGenerator):
         connected_cell.font = TOTAL_FONT
         connected_cell.border = THIN_BORDER
         _write_text_cell(ws, summary_row + 1, 10, f"DEMAND LOAD ({model.demand_factor:.0%}):", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_text_cell(ws, summary_row + 2, 10, "DEMAND FACTOR:", font=TOTAL_FONT, border=THIN_BORDER)
+        demand_factor_cell = ws.cell(row=summary_row + 2, column=11)
+        demand_factor_cell.value = model.demand_factor
+        demand_factor_cell.number_format = "0%"
+        demand_factor_cell.font = TOTAL_FONT
+        demand_factor_cell.border = THIN_BORDER
         demand_cell = ws.cell(row=summary_row + 1, column=11)
-        demand_cell.value = f"=K{summary_row}*{model.demand_factor}"
+        demand_cell.value = f"=K{summary_row}*K{summary_row + 2}"
         demand_cell.number_format = "#,##0.00"
         demand_cell.font = TOTAL_FONT
         demand_cell.border = THIN_BORDER
@@ -504,6 +511,7 @@ class ScheduleGenerator(BaseGenerator):
             1,
             f"PANELBOARD: {model.panel_id}",
             font=Font(name="Sarabun", bold=True, size=16, color="111827"),
+            fill=HEADER_FILL,
             alignment=Alignment(horizontal="center"),
         )
         ws.merge_cells("A2:M2")
@@ -576,9 +584,15 @@ class ScheduleGenerator(BaseGenerator):
             _write_text_cell(ws, total_row + 2, col, f"{phase} demand", font=BODY_FONT_MUTED, border=THIN_BORDER)
         _write_text_cell(ws, total_row + 1, 4, "TOTAL AMPS:", font=TOTAL_FONT, border=THIN_BORDER)
         _write_text_cell(ws, total_row + 3, 4, "DEMAND LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_text_cell(ws, total_row + 3, 12, "DEMAND FACTOR:", font=TOTAL_FONT, border=THIN_BORDER)
+        demand_factor_cell = ws.cell(row=total_row + 3, column=13)
+        demand_factor_cell.value = model.demand_factor
+        demand_factor_cell.number_format = "0%"
+        demand_factor_cell.font = TOTAL_FONT
+        demand_factor_cell.border = THIN_BORDER
         for col in (5, 6, 7):
             cell = ws.cell(row=total_row + 3, column=col)
-            cell.value = f"={get_column_letter(col)}{total_row}*{model.demand_factor}"
+            cell.value = f"={get_column_letter(col)}{total_row}*M{total_row + 3}"
             cell.number_format = "#,##0.00"
             cell.font = TOTAL_FONT
             cell.border = THIN_BORDER

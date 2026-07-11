@@ -82,6 +82,8 @@ class SLDGenerator(BaseGenerator):
                 "main_breaker_a": topology.main_breaker_a,
                 "total_demand_va": topology.demand_load_va,
                 "connected_load_va": topology.connected_load_va,
+                "demand_power_kw": topology.demand_power_kw,
+                "connected_power_kw": topology.connected_power_kw,
                 "service_type": topology.service_type,
                 "panel_id": topology.panel_id,
                 "topology_model_hash": payload["model_hash"],
@@ -311,6 +313,10 @@ class SLDGenerator(BaseGenerator):
             f"Demand: {topology.demand_load_va:g} VA",
             f"Connected: {topology.connected_load_va:g} VA",
         ]
+        if topology.demand_power_kw is not None:
+            lines.append(f"Demand real power: {topology.demand_power_kw:g} kW")
+        if topology.connected_power_kw is not None:
+            lines.append(f"Connected real power: {topology.connected_power_kw:g} kW")
         yy = y + h - 17 * mm
         for line in lines:
             c.drawString(x + 4 * mm, yy, line[:62])
