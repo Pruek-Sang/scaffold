@@ -282,6 +282,8 @@ class TestScheduleGenerator:
         assert "CAPACITY" in all_text
         assert "10 CKT" in all_text
         assert "CONNECTED LOAD IN VA" in all_text
+        assert "CURRENT (A)" in all_text
+        assert "mm²" in all_text
         assert "SPARE" in all_text
         assert "Lighting" in all_text
         assert "Living Power" in all_text
@@ -291,13 +293,13 @@ class TestScheduleGenerator:
         assert result.metadata["connected_load_va"] == 2500
         assert result.metadata["demand_load_va"] == 5500
         connected_formula = next(
-            ws.cell(row=row, column=11).value
+            ws.cell(row=row, column=12).value
             for row in range(1, ws.max_row + 1)
             if ws.cell(row=row, column=10).value == "CONNECTED LOAD:"
         )
-        assert connected_formula == "=SUM(K8:K17)"
+        assert connected_formula == "=SUM(L8:L17)"
         demand_formula = next(
-            ws.cell(row=row, column=11).value
+            ws.cell(row=row, column=12).value
             for row in range(1, ws.max_row + 1)
             if str(ws.cell(row=row, column=10).value or "").startswith("DEMAND LOAD")
         )
@@ -306,8 +308,8 @@ class TestScheduleGenerator:
             for row in range(1, ws.max_row + 1)
             if ws.cell(row=row, column=10).value == "DEMAND FACTOR:"
         )
-        assert demand_formula == f"=K{demand_factor_row - 2}*K{demand_factor_row}"
-        assert ws.cell(row=demand_factor_row, column=11).value == pytest.approx(2.2)
+        assert demand_formula == f"=L{demand_factor_row - 2}*L{demand_factor_row}"
+        assert ws.cell(row=demand_factor_row, column=12).value == pytest.approx(2.2)
         assert meta.sheet_state == "hidden"
         assert meta["A4"].value == "panel_schedule_model_hash"
         assert meta["B7"].value and "C-01" in str(meta["B7"].value)
@@ -358,6 +360,7 @@ class TestScheduleGenerator:
         assert result.metadata["phase_count"] == 3
         assert "PANELBOARD" in all_text
         assert "A" in all_text and "B" in all_text and "C" in all_text
+        assert "TOTAL CURRENT (A)" in all_text
         assert "MDB-1" in all_text
 
 

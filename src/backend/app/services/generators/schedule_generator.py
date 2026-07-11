@@ -379,7 +379,7 @@ class ScheduleGenerator(BaseGenerator):
         header: dict[str, Any],
         input_data: GeneratorInput,
     ) -> None:
-        ws.merge_cells("A1:K1")
+        ws.merge_cells("A1:L1")
         _write_text_cell(
             ws,
             1,
@@ -389,7 +389,7 @@ class ScheduleGenerator(BaseGenerator):
             fill=HEADER_FILL,
             alignment=Alignment(horizontal="center"),
         )
-        ws.merge_cells("A2:K2")
+        ws.merge_cells("A2:L2")
         _write_text_cell(
             ws,
             2,
@@ -398,13 +398,14 @@ class ScheduleGenerator(BaseGenerator):
             font=BODY_FONT,
             alignment=Alignment(horizontal="center"),
         )
-        self._write_panel_header_block(ws, model, input_data, end_col=11)
+        self._write_panel_header_block(ws, model, input_data, end_col=12)
 
         header_row = 7
         headers = [
             "Circuit",
             "DESCRIPTION",
             "NO POLE",
+            "CURRENT (A)",
             "AT",
             "CB TYPE",
             "IC >=",
@@ -421,6 +422,7 @@ class ScheduleGenerator(BaseGenerator):
                 circuit.circuit_no,
                 circuit.description,
                 circuit.poles,
+                circuit.current_a,
                 circuit.breaker_a,
                 circuit.breaker_type,
                 circuit.ic_ka,
@@ -436,7 +438,7 @@ class ScheduleGenerator(BaseGenerator):
             self._write_schedule_row(
                 ws,
                 row,
-                [spare_no, "SPARE", 1, 0, "MCB", model.circuits[0].ic_ka if model.circuits else 6, "", "", "", "", 0],
+                [spare_no, "SPARE", 1, 0, 0, "MCB", model.circuits[0].ic_ka if model.circuits else 6, "", "", "", "", 0],
             )
             row += 1
 
@@ -465,28 +467,28 @@ class ScheduleGenerator(BaseGenerator):
             class_row += 1
         summary_row = totals_row
         _write_text_cell(ws, summary_row, 10, "CONNECTED LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
-        connected_cell = ws.cell(row=summary_row, column=11)
-        connected_cell.value = f"=SUM(K{header_row + 1}:K{row - 1})"
+        connected_cell = ws.cell(row=summary_row, column=12)
+        connected_cell.value = f"=SUM(L{header_row + 1}:L{row - 1})"
         connected_cell.number_format = "#,##0"
         connected_cell.font = TOTAL_FONT
         connected_cell.border = THIN_BORDER
         _write_text_cell(ws, summary_row + 1, 10, f"DEMAND LOAD ({model.demand_factor:.0%}):", font=TOTAL_FONT, border=THIN_BORDER)
         _write_text_cell(ws, summary_row + 2, 10, "DEMAND FACTOR:", font=TOTAL_FONT, border=THIN_BORDER)
-        demand_factor_cell = ws.cell(row=summary_row + 2, column=11)
+        demand_factor_cell = ws.cell(row=summary_row + 2, column=12)
         demand_factor_cell.value = model.demand_factor
         demand_factor_cell.number_format = "0%"
         demand_factor_cell.font = TOTAL_FONT
         demand_factor_cell.border = THIN_BORDER
-        demand_cell = ws.cell(row=summary_row + 1, column=11)
-        demand_cell.value = f"=K{summary_row}*K{summary_row + 2}"
+        demand_cell = ws.cell(row=summary_row + 1, column=12)
+        demand_cell.value = f"=L{summary_row}*L{summary_row + 2}"
         demand_cell.number_format = "#,##0.00"
         demand_cell.font = TOTAL_FONT
         demand_cell.border = THIN_BORDER
         _write_text_cell(ws, summary_row + 3, 10, "MODEL DEMAND VA:", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_numeric_cell(ws, summary_row + 3, 11, model.demand_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_numeric_cell(ws, summary_row + 3, 12, model.demand_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
 
         note_row = totals_row + 6
-        ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=11)
+        ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=12)
         _write_text_cell(
             ws,
             note_row,
@@ -495,7 +497,7 @@ class ScheduleGenerator(BaseGenerator):
             font=BODY_FONT_MUTED,
             border=THIN_BORDER,
         )
-        self._format_load_schedule_columns(ws, [8, 31, 10, 8, 12, 8, 16, 16, 14, 14, 20])
+        self._format_load_schedule_columns(ws, [8, 31, 10, 12, 8, 12, 8, 16, 16, 14, 14, 20])
 
     def _write_three_phase_panel_schedule(
         self,
@@ -582,7 +584,7 @@ class ScheduleGenerator(BaseGenerator):
             ws.cell(row=total_row + 1, column=col).font = TOTAL_FONT
             ws.cell(row=total_row + 1, column=col).border = THIN_BORDER
             _write_text_cell(ws, total_row + 2, col, f"{phase} demand", font=BODY_FONT_MUTED, border=THIN_BORDER)
-        _write_text_cell(ws, total_row + 1, 4, "TOTAL AMPS:", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_text_cell(ws, total_row + 1, 4, "TOTAL CURRENT (A):", font=TOTAL_FONT, border=THIN_BORDER)
         _write_text_cell(ws, total_row + 3, 4, "DEMAND LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
         _write_text_cell(ws, total_row + 3, 12, "DEMAND FACTOR:", font=TOTAL_FONT, border=THIN_BORDER)
         demand_factor_cell = ws.cell(row=total_row + 3, column=13)
