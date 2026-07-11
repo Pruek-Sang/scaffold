@@ -58,6 +58,7 @@ from tests.helpers.format_validators import (  # noqa: E402
     STANDARD_LAYERS,
 )
 from tests.helpers.document_semantic_expectations import (  # noqa: E402
+    DOCUMENT_SEMANTIC_EXPECTATIONS,
     validate_document_semantics,
 )
 
@@ -1864,8 +1865,9 @@ class TestXLSXExport:
             required_headers = ["description" if doc_code == "BOQ-ARCH" else "item", "unit", "price" if doc_code == "BOQ-ARCH" else "amount"]
             required_units = ["THB" if doc_code == "BOQ-ARCH" else "Baht"]
         elif doc_code == "LOAD-SCHEDULE":
-            required_headers = ["load" if doc_code == "BOQ-ARCH" else "circuit", "VA" if doc_code == "BOQ-ARCH" else "rating"]
-            required_units = ["VA"]
+            expectations = DOCUMENT_SEMANTIC_EXPECTATIONS[doc_code]
+            required_headers = list(expectations.get("required_headers", []))
+            required_units = list(expectations.get("required_units", []))
         elif doc_code == "FIXTURE-SCHEDULE":
             required_headers = ["fixture" if doc_code == "BOQ-ARCH" else "type", "location"]
         elif doc_code == "REBAR-SCHEDULE":

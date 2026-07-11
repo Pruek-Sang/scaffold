@@ -7,7 +7,6 @@ to validate that downloaded artifacts contain discipline-specific content.
 from __future__ import annotations
 
 import io
-import re
 import zipfile
 from typing import Any
 
@@ -42,7 +41,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
     },
     "LOAD-SCHEDULE": {
         "format": "xlsx",
-        "required_headers": ["circuit", "load", "current", "wire", "breaker"],
+        "required_headers": ["circuit", "load", "current", "wire", "breaker", "rating"],
         "required_units": ["VA", "mm²"],
     },
     "BOQ-ARCH": {
@@ -290,7 +289,7 @@ def _validate_single_dxf(dxf_bytes: bytes, doc_code: str, expectations: dict[str
                 found_text.append(txt_val)
 
     # Check required layers
-    missing_layers = [l for l in expectations.get("required_layers", []) if l not in found_layers]
+    missing_layers = [layer for layer in expectations.get("required_layers", []) if layer not in found_layers]
     assert not missing_layers, (
         f"{doc_code} DXF missing required layers: {missing_layers}"
     )
