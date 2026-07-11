@@ -303,7 +303,7 @@ def _normalise_circuit(
         breaker_a=round(float(breaker), 2),
         breaker_type="MCCB" if float(breaker) > 63 else "MCB",
         wire_size_mm2=round(float(wire), 3),
-        wire_label=f"2x{_format_number(float(wire))} mm^2 + G 2.5 mm^2",
+        wire_label=f"2x{_format_number(float(wire))} mm² + G 2.5 mm²",
         conduit_label=conduit,
         ic_ka=round(_to_float(raw.get("ic_ka") or raw.get("interrupting_capacity_ka"), DEFAULT_IC_KA) or DEFAULT_IC_KA, 2),
         utilization_pct=round(float(utilization or 0.0), 1),
