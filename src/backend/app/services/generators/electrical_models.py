@@ -56,6 +56,8 @@ class ElectricalTopologyModel:
     main_current_a: float
     connected_load_va: float
     demand_load_va: float
+    connected_power_kw: float | None
+    demand_power_kw: float | None
     spare_capacity_pct: float
     circuits: list[ElectricalCircuitModel]
     grounding: dict[str, Any]
@@ -145,6 +147,8 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         circuits.append(circuit)
 
     connected = round(sum(c.load_va for c in circuits), 2)
+    connected_power_w = _to_float(electrical.get("total_connected_w"), None)
+    demand_power_w = _to_float(electrical.get("total_demand_w"), None)
     demand_factor = _to_float(electrical.get("demand_factor") or electrical.get("overall_factor"), None)
     demand = _to_float(electrical.get("total_demand_va") or electrical.get("total_demand_w"), None)
     if demand is None:
@@ -189,6 +193,8 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         main_current_a=round(main_current, 2),
         connected_load_va=connected,
         demand_load_va=round(demand, 2),
+        connected_power_kw=(round(connected_power_w / 1000.0, 3) if connected_power_w is not None else None),
+        demand_power_kw=(round(demand_power_w / 1000.0, 3) if demand_power_w is not None else None),
         spare_capacity_pct=round(spare_pct, 1),
         circuits=circuits,
         grounding=GROUNDING_BASIS,
