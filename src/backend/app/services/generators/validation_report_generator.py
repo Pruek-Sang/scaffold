@@ -37,12 +37,13 @@ from app.services.generators.pdf_fonts import get_pdf_font_name
 
 logger = logging.getLogger("scaffold.generators.validation_report")
 
-GOLD = colors.HexColor("#D8A23A")
-PANEL_BG = colors.HexColor("#101318")
-PANEL_BG2 = colors.HexColor("#151922")
-TEXT_COLOR = colors.HexColor("#EEF2F7")
-TEXT_SOFT = colors.HexColor("#8B95A3")
-LINE_COLOR = colors.HexColor("#2B313C")
+GOLD = colors.HexColor("#111827")
+PANEL_BG = colors.white
+PANEL_BG2 = colors.white
+TEXT_COLOR = colors.HexColor("#111827")
+TEXT_SOFT = colors.HexColor("#374151")
+LINE_COLOR = colors.HexColor("#D1D5DB")
+HEADER_BG = colors.HexColor("#F3F4F6")
 GREEN = colors.HexColor("#4ADE80")
 RED = colors.HexColor("#FB7185")
 ORANGE = colors.HexColor("#FB923C")
@@ -330,8 +331,8 @@ class ValidationReportGenerator(BaseGenerator):
 
     def _table_style(self) -> TableStyle:
         return TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), GOLD),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
+            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
+            ("TEXTCOLOR", (0, 0), (-1, 0), TEXT_COLOR),
             ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
             ("FONTSIZE", (0, 0), (-1, 0), 9),
             ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),

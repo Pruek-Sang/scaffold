@@ -203,4 +203,3 @@ Phase 27 rule:
 - Expanding beyond Thai residential buildings up to 3 floors.
 - Replacing the whole backend architecture.
 - Large visual redesign unrelated to document correctness.
-

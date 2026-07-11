@@ -390,7 +390,7 @@ class PipeLayoutGenerator(BaseGenerator):
         segments = [
             segment
             for segment in model.segments
-            if segment.floor_number == floor_number
+            if segment.fixture_id in fixture_ids or segment.fixture_id is None
         ]
         annotations = [
             annotation
@@ -530,7 +530,17 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
             c.setLineWidth(1)
             c.circle(x, y, 6, fill=1, stroke=1)
-            self._draw_label_callout(c, x, y, node.label[:24], dx=9, dy=8)
+            self._draw_label_callout(c, x, y, self._display_label(node.label)[:24], dx=9, dy=8)
+
+    @staticmethod
+    def _display_label(label: str) -> str:
+        labels = {
+            "main stack": "Main Stack",
+            "vent riser": "Vent riser",
+            "cleanout": "Cleanout",
+            "main water supply": "Main water supply",
+        }
+        return labels.get(label.strip().lower(), label)
 
     @staticmethod
     def _fixture_label_offset(fixture_type: str) -> float:
