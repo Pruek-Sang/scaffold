@@ -62,6 +62,62 @@ Before coding, run a focused audit:
    - `NO_PRICE_SOURCE`
 7. Then implement Wave 0 and Wave 1 first.
 
+## Current Focus Slice - 27F Source-Driven Pipe / SLD / Load Schedule
+
+The current execution focus is still Phase 27. Do not create Phase 28 for this
+work unless the user explicitly splits the broader remaining document-quality
+scope after this slice is live-proven.
+
+Canonical plan:
+
+```text
+Brief
+  -> Calc / HouseSourceLedger
+  -> DiagramModel or ScheduleModel
+  -> Renderer
+  -> Preview / Download
+  -> Parser + Vector/Image Oracle + Cross-Doc Oracle
+  -> Live post-deploy proof
+```
+
+The "Phase 27 Sanitary Generation Plan" is a subplan of the `PIPE-LAYOUT` lane.
+It must be folded into the focus slice instead of treated as a second plan.
+
+Current priority order:
+
+1. `27F Preflight`: read phase docs, Obsidian snapshot, local chunks, and
+   CodeGraph context before runtime edits.
+2. `27F-0`: contract patch and baseline audit for `PIPE-LAYOUT`, `SLD`, and
+   `LOAD-SCHEDULE`.
+3. `27F-1`: source / ledger normalization for electrical and sanitary facts.
+4. `27F-2` and `27F-3`: `SanitaryRouteModel` then `PipeLayoutRenderer`.
+5. `27F-4` and `27F-5`: `ElectricalTopologyModel` then `SLDRenderer`.
+6. `27F-6`: `PanelScheduleModel` and `LoadScheduleRenderer`.
+7. `27F-7`: source, vector/image, formula, and cross-document oracles.
+8. `27F-8`: deployed UI journey proof.
+
+No-go points:
+
+- Do not start by drawing PDF lines directly.
+- Do not let SLD pass as text/prose/table-only.
+- Do not let pipe layout pass as colored boxes without route semantics.
+- Do not let load schedule pass as a generic schedule workbook.
+- Do not use Google Drive chunks or reference images as product data.
+- Do not mark local-only parser proof as PASS.
+- Do not create a DB migration unless `DB_GAP_CONFIRMED` is documented.
+
+Required evidence before delivery claim:
+
+- source/ledger oracle JSON
+- diagram/schedule model summary and model hash
+- PDF vector oracle for `SLD` and `PIPE-LAYOUT`
+- rendered image oracle for preview readability
+- XLSX formula/layout oracle for `LOAD-SCHEDULE`
+- cross-doc oracle JSON
+- live UI preview screenshot
+- same `export_id` for preview and downloaded artifact
+- parser evidence from the downloaded artifact
+
 ## Parallel Start Policy
 
 The project may use parallel workers, but only after Wave 0 is locked.

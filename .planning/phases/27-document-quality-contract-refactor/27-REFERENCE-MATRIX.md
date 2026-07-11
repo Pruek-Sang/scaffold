@@ -58,3 +58,28 @@ oracles only.
 - If an image is used as a visual reference, the output contract must translate
   it into deterministic checks: sections, columns, labels, source ids, preview
   readability, and cross-document oracle.
+
+## Focus Slice 27F Reference Lock
+
+Use these manual references for the source-driven pipe / SLD / load schedule
+slice. They guide layout and detail level only. They are not numeric product
+data.
+
+| Focus output | Manual reference grouping | What to copy as contract | What must come from SCAFFOLD source |
+|---|---|---|---|
+| `PIPE-LAYOUT` | First sanitary image pair from the user and Obsidian report row 5 | whole-house + wet-room detail idea, fixture symbols, colored pipe classes, stack/riser, vent, cleanout, diameter/slope labels, readable white-sheet composition | fixture count/type/room/floor, pipe route or derivation basis, DN/diameter, slope, WSFU/DFU, pump/tank/septic basis |
+| `SLD` | Middle SLD reference image from the user and Obsidian report row 3 | single-line topology sheet, utility/meter/main breaker/panel/branch fan-out, symbol/legend area, title block, readable diagram area | service type, meter, breaker, panel, circuit ids, load VA/current, wire/conduit, phase, grounding/ELCB/VD where available |
+| `LOAD-SCHEDULE` one-phase | User-provided one-phase panel schedule image and electrical chunks | metadata block, CKT rows, breaker, wire, conduit, connected load, totals, print-safe table | circuit rows, load VA, breaker, pole, wire/conduit, connected/demand totals |
+| `LOAD-SCHEDULE` three-phase | User-provided three-phase panelboard image and electrical chunks | A/B/C phase columns, odd/even circuit split where applicable, phase totals, demand amps, load classification | service type, phase assignment, circuit loads, demand factor, totals and classification |
+
+Focus-specific reference boundaries:
+
+- `PIPE-LAYOUT` may synthesize preliminary routes only from real room/fixture
+  source and must mark them `derived_preliminary`.
+- `SLD` must not add solar, EV, or special branches unless the ledger/source
+  says they exist.
+- `LOAD-SCHEDULE` must render different structures for one-phase and
+  three-phase service. A single generic schedule cannot satisfy both.
+- If a local chunk includes a calculation method but SCAFFOLD has no source
+  value for the current house, the output must report `NEEDS_DATA` or
+  `DB_GAP_CANDIDATE`; it must not copy example values.

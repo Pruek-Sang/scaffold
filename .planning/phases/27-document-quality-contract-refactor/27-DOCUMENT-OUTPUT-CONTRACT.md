@@ -105,6 +105,120 @@ LSP:
 - audit header, command/function definitions, canonical layer setup, source ids
 - never claim AutoLISP is the one-house CAD deliverable
 
+## Diagram And Schedule Model Contract
+
+`SLD`, `PIPE-LAYOUT`, and `LOAD-SCHEDULE` are not allowed to render directly
+from raw `calc_results` or ad hoc renderer logic.
+
+Required pipeline:
+
+```text
+Brief/spec/design_run data
+  -> HouseSourceLedger
+  -> DiagramModel or ScheduleModel
+  -> Renderer
+  -> Preview/Download evidence
+  -> Parser + vector/image/formula + cross-doc oracles
+```
+
+### Shared Model Rules
+
+- Renderers must only display model data. They must not perform business
+  calculations or invent missing objects.
+- If a source fact exists in the ledger, the model must use it.
+- If only enough source exists for deterministic preliminary derivation, the
+  model may derive the missing route/layout fact only when the output is marked
+  `derived_preliminary`.
+- If the minimum source fact is absent, the document must fail or report
+  `NEEDS_DATA` / `NEEDS_IMPLEMENTATION`; it must not render a placeholder.
+- Every model summary must be exportable in metadata or manifest evidence:
+  source ledger hash, model hash, object counts, ids, and source statuses.
+
+### `SanitaryRouteModel`
+
+Must include:
+
+- fixtures: toilet, lavatory, shower, kitchen sink, floor drain, pump/tank/septic
+  when present
+- nodes: fixture point, trap point, branch junction, main stack, vent-to-roof,
+  cleanout, tank/pump/septic
+- segments: `supply`, `drain`, `soil`, `vent`
+- annotations: diameter, slope/direction, fixture label, stack/riser label,
+  cleanout label, source status
+
+Minimum accepted behavior:
+
+- one bathroom plus kitchen sink changes fixture nodes and routes
+- two bathrooms produce more fixture/route evidence than one bathroom
+- every wet fixture connects to drain/soil; fixtures that consume water connect
+  to supply
+- every wet fixture group has vent/stack coverage
+
+### `ElectricalTopologyModel`
+
+Must include:
+
+- nodes: utility, meter, main breaker, panel/MDB, branch circuit, ground
+- edges: utility -> meter -> main breaker -> panel -> branch circuit fan-out
+- labels: circuit id, breaker, wire, load VA, phase, source refs
+- optional branches such as solar/EV only when source data supports them
+
+Minimum accepted behavior:
+
+- every SLD branch circuit maps to a ledger circuit id
+- SLD circuit ids must match `LOAD-SCHEDULE`
+- missing circuit source fails the SLD contract instead of producing prose
+
+### `PanelScheduleModel`
+
+Must include:
+
+- panel id, service type, voltage, bus/main breaker
+- circuit rows with CKT, description, pole, breaker AT/type/IC, wire, conduit,
+  connected load VA
+- phase assignment for A/B/C when service is three-phase
+- totals: connected load, demand load, phase totals, amps, demand amps
+- load classifications and metadata/source sheet
+
+Minimum accepted behavior:
+
+- one-phase output has proper breaker/wire/conduit/load/totals columns
+- three-phase output has A/B/C columns and phase totals
+- totals reconcile with circuit rows
+- changed input loads produce changed workbook totals
+
+### Visual / Vector / Formula Oracle Rules
+
+For line-heavy documents, parser text is not enough.
+
+`SLD` must prove:
+
+- PDF vector line/path/rect count is high enough for a diagram
+- branch visual groups cover at least `max(4, ceil(circuit_count * 0.6))`
+- rendered image is not blank, not left-column prose, and uses meaningful page
+  area
+- labels include panel/breaker/wire/phase/load evidence
+
+`PIPE-LAYOUT` must prove:
+
+- route strokes exceed fixture count
+- at least three pipe-system classes are visible: supply, drain/soil, vent
+- diameter labels >= 3, slope label >= 1, stack/riser label >= 1,
+  cleanout label >= 1 for the standard baseline house
+- rendered image has readable contrast, non-white drawing pixels, route color
+  buckets, and drawing bbox covering at least 35% of the drawing area
+
+`LOAD-SCHEDULE` must prove:
+
+- workbook structure matches one-phase or three-phase service type
+- numeric cells remain numeric
+- formulas or calculated totals are inspectable
+- connected, demand, phase, and classification totals reconcile
+
+The review packet must include source/ledger oracle JSON, vector/image/formula
+oracle JSON, preview screenshot evidence, download parser evidence, and
+cross-document oracle evidence before any PASS claim for this focus slice.
+
 ## Per-Document Output Contract
 
 | Doc code | Must contain | Source ledger | Cross-doc oracle | Fail if |

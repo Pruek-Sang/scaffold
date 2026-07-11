@@ -121,6 +121,9 @@ def _extract_numbers_from_text(text: str) -> list[float]:
 
 def _extract_circuit_count(text: str) -> int | None:
     """Extract the number of branch circuits / breakers from SLD text."""
+    circuit_tags = set(re.findall(r"\bC-\d{2,3}\b", text, re.IGNORECASE))
+    if circuit_tags:
+        return len(circuit_tags)
     m = _CIRCUIT_COUNT_RE.search(text)
     if m:
         return int(m.group(1))
@@ -161,6 +164,9 @@ def _extract_load_schedule_circuits(body: bytes) -> dict[str, list[dict]]:
             circuit_no = row[0] if row else None
             if not isinstance(circuit_no, (int, float)):
                 continue
+            row_text = " ".join(str(val or "").strip().upper() for val in row)
+            if "SPARE" in row_text:
+                continue
             row_dict = {}
             for idx, val in enumerate(row):
                 if idx < len(headers) and val is not None:
@@ -185,7 +191,10 @@ def _extract_fixture_names(body: bytes) -> list[str]:
         headers: list[str] = []
         for idx, row in enumerate(rows):
             row_headers = [str(c or "").lower().strip() for c in row]
-            if any("fixture" in h for h in row_headers):
+            joined_headers = " ".join(row_headers)
+            if any("fixture" in h for h in row_headers) and any(
+                marker in joined_headers for marker in ("quantity", "unit", "location", "dfu", "wsfu")
+            ):
                 header_index = idx
                 headers = row_headers
                 break
@@ -201,14 +210,81 @@ def _extract_fixture_names(body: bytes) -> list[str]:
         for row in rows[header_index + 1:]:
             val = row[fixture_col] if fixture_col < len(row) else None
             if val and str(val).strip():
-                names.append(str(val).strip())
+                candidate = str(val).strip()
+                if candidate.lower() not in {"total items:", "project", "audit"}:
+                    names.append(candidate)
     return names
+
+
+def _fixture_aliases(name: str) -> set[str]:
+    """Aliases used by drawings versus schedule rows."""
+    normalised = name.lower().replace("_", " ").strip()
+    aliases = {normalised}
+    if normalised in {"water closet", "wc", "toilet"}:
+        aliases.update({"wc", "water closet", "toilet"})
+    elif normalised in {"lavatory", "lav", "sink"}:
+        aliases.update({"lav", "lavatory", "sink"})
+    elif normalised in {"floor drain", "fd"}:
+        aliases.update({"fd", "floor drain"})
+    elif normalised in {"kitchen sink"}:
+        aliases.update({"kitchen sink", "sink"})
+    return aliases
 
 
 def _extract_pdf_text(body: bytes) -> str:
     """Extract full text from PDF bytes via pypdf."""
     reader = pypdf.PdfReader(io.BytesIO(body))
     return "\n".join(page.extract_text() or "" for page in reader.pages)
+
+
+def _count_pdf_vector_ops(body: bytes) -> int:
+    """Count PDF content stream vector operators used by line diagrams."""
+    reader = pypdf.PdfReader(io.BytesIO(body))
+    op_count = 0
+    for page in reader.pages:
+        contents = page.get_contents()
+        if contents is None:
+            continue
+        stream = contents.get_data().decode("latin-1", errors="ignore")
+        op_count += stream.count(" l") + stream.count(" m") + stream.count(" re")
+    return op_count
+
+
+def _count_workbook_formula_cells(body: bytes) -> int:
+    """Count formula cells in a workbook without relying on cached values."""
+    wb = openpyxl.load_workbook(io.BytesIO(body), data_only=False)
+    count = 0
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and cell.value.startswith("="):
+                    count += 1
+    return count
+
+
+def _workbook_metadata_value(body: bytes, key: str) -> str | None:
+    """Return a key/value from the hidden metadata sheet if present."""
+    wb = openpyxl.load_workbook(io.BytesIO(body), data_only=True)
+    if "metadata" not in wb.sheetnames:
+        return None
+    ws = wb["metadata"]
+    for row in ws.iter_rows(values_only=True):
+        if len(row) >= 2 and str(row[0] or "") == key:
+            return str(row[1] or "")
+    return None
+
+
+def _count_load_schedule_spare_rows(body: bytes) -> int:
+    """Count displayed SPARE rows separately from real source circuit rows."""
+    wb = openpyxl.load_workbook(io.BytesIO(body), data_only=True)
+    count = 0
+    for ws in wb.worksheets:
+        if ws.sheet_state in ("hidden", "veryHidden"):
+            continue
+        for row in ws.iter_rows(values_only=True):
+            if any(str(value or "").strip().upper() == "SPARE" for value in row):
+                count += 1
+    return count
 
 
 # ---------------------------------------------------------------------------
@@ -250,7 +326,9 @@ def run_sld_topology_oracle(
 
     sld_text = _extract_pdf_text(sld_body)
     sld_lower = sld_text.lower()
+    sld_vector_ops = _count_pdf_vector_ops(sld_body)
     evidence["extracted_values"]["sld_text_sample"] = sld_text[:2000]
+    evidence["extracted_values"]["sld_vector_ops"] = sld_vector_ops
 
     # A1: Topology labels
     topology_labels = ["meter", "main", "mccb", "panel", "mdb", "circuit"]
@@ -259,6 +337,22 @@ def run_sld_topology_oracle(
         evidence, "topology_labels",
         len(found_topo) >= 3,
         f"Found topology labels: {found_topo}. Need >= 3 of {topology_labels}.",
+    )
+
+    source_topology_labels = ["from electrical public", "meter", "main", "panel"]
+    found_source_topo = [t for t in source_topology_labels if t in sld_lower]
+    _add_assertion(
+        evidence,
+        "source_topology_chain_labels",
+        len(found_source_topo) >= 3,
+        f"Found source topology chain labels: {found_source_topo}. Need >= 3 of {source_topology_labels}.",
+    )
+
+    _add_assertion(
+        evidence,
+        "sld_vector_line_density",
+        sld_vector_ops >= 45,
+        f"SLD vector/path operator count={sld_vector_ops}. Expected >=45 so it is not prose/table-only.",
     )
 
     # A2: Grounding/earth
@@ -272,11 +366,27 @@ def run_sld_topology_oracle(
 
     # Parse LOAD-SCHEDULE
     schedule_data = _extract_load_schedule_circuits(load_schedule_body)
+    schedule_formula_count = _count_workbook_formula_cells(load_schedule_body)
+    schedule_model_hash = _workbook_metadata_value(load_schedule_body, "panel_schedule_model_hash")
+    schedule_circuit_ids_raw = _workbook_metadata_value(load_schedule_body, "circuit_ids")
+    schedule_circuit_ids: list[str] = []
+    if schedule_circuit_ids_raw:
+        try:
+            parsed_ids = json.loads(schedule_circuit_ids_raw)
+            if isinstance(parsed_ids, list):
+                schedule_circuit_ids = [str(item) for item in parsed_ids]
+        except json.JSONDecodeError:
+            schedule_circuit_ids = []
+    schedule_spare_count = _count_load_schedule_spare_rows(load_schedule_body)
     schedule_rows_flat: list[dict] = []
     for rows in schedule_data.values():
         schedule_rows_flat.extend(rows)
     evidence["extracted_values"]["load_schedule_row_count"] = len(schedule_rows_flat)
     evidence["extracted_values"]["load_schedule_sheets"] = list(schedule_data.keys())
+    evidence["extracted_values"]["load_schedule_formula_count"] = schedule_formula_count
+    evidence["extracted_values"]["panel_schedule_model_hash"] = schedule_model_hash
+    evidence["extracted_values"]["load_schedule_circuit_ids"] = schedule_circuit_ids
+    evidence["extracted_values"]["load_schedule_spare_rows"] = schedule_spare_count
 
     # A3: LOAD-SCHEDULE has meaningful data
     has_schedule_data = len(schedule_rows_flat) > 0
@@ -285,6 +395,36 @@ def run_sld_topology_oracle(
         has_schedule_data,
         f"LOAD-SCHEDULE has {len(schedule_rows_flat)} data rows. Expected > 0.",
     )
+
+    _add_assertion(
+        evidence,
+        "load_schedule_has_formulas",
+        schedule_formula_count >= 2,
+        f"LOAD-SCHEDULE formula cells={schedule_formula_count}. Expected >=2 for totals/demand proof.",
+    )
+
+    _add_assertion(
+        evidence,
+        "load_schedule_has_model_hash",
+        bool(schedule_model_hash),
+        "LOAD-SCHEDULE metadata sheet must include panel_schedule_model_hash.",
+    )
+
+    _add_assertion(
+        evidence,
+        "load_schedule_circuit_ids_present",
+        bool(schedule_circuit_ids),
+        "LOAD-SCHEDULE metadata sheet must include actual circuit_ids separate from SPARE rows.",
+    )
+
+    if schedule_circuit_ids and len(schedule_circuit_ids) < 10:
+        _add_assertion(
+            evidence,
+            "load_schedule_spare_capacity_rows",
+            schedule_spare_count >= 10 - len(schedule_circuit_ids),
+            f"Actual circuits={len(schedule_circuit_ids)}, spare rows={schedule_spare_count}. "
+            "Panel schedule should display zero-load spare capacity rows instead of looking truncated.",
+        )
 
     # A4: Circuit count cross-check
     sld_circuit_count = _extract_circuit_count(sld_text)
@@ -310,6 +450,17 @@ def run_sld_topology_oracle(
             f"Cannot extract exact circuit count from SLD (found={sld_circuit_count}). "
             f"Fallback: SLD has 'circuit' label={has_circuit_label}, "
             f"LOAD-SCHEDULE has {schedule_circuit_count} rows.",
+        )
+
+    if schedule_circuit_ids:
+        ids_in_sld = [circuit_id for circuit_id in schedule_circuit_ids if circuit_id in sld_text]
+        evidence["extracted_values"]["sld_schedule_id_overlap"] = ids_in_sld
+        _add_assertion(
+            evidence,
+            "sld_contains_schedule_circuit_ids",
+            len(ids_in_sld) >= min(len(schedule_circuit_ids), 3),
+            f"SLD contains {len(ids_in_sld)}/{len(schedule_circuit_ids)} LOAD-SCHEDULE circuit ids. "
+            "Expected real circuit tag overlap, not numeric coincidence.",
         )
 
     # A5: Numeric overlap (breaker amps, wire sizes, load values)
@@ -385,10 +536,12 @@ def run_pipe_route_oracle(
 
     pipe_text = _extract_pdf_text(pipe_body)
     pipe_lower = pipe_text.lower()
+    pipe_vector_ops = _count_pdf_vector_ops(pipe_body)
     pump_text = _extract_pdf_text(pump_body)
     pump_lower = pump_text.lower()
     evidence["extracted_values"]["pipe_text_sample"] = pipe_text[:2000]
     evidence["extracted_values"]["pump_text_sample"] = pump_text[:1000]
+    evidence["extracted_values"]["pipe_vector_ops"] = pipe_vector_ops
 
     # A1: Required pipe system labels
     pipe_labels = ["supply", "drain", "vent", "riser", "slope", "pipe"]
@@ -397,6 +550,13 @@ def run_pipe_route_oracle(
         evidence, "pipe_system_labels",
         len(found_pipe_labels) >= 4,
         f"Found pipe labels: {found_pipe_labels}. Need >= 4 of {pipe_labels}.",
+    )
+
+    _add_assertion(
+        evidence,
+        "pipe_vector_line_density",
+        pipe_vector_ops >= 45,
+        f"PIPE-LAYOUT vector/path operator count={pipe_vector_ops}. Expected >=45 so it is not text-only.",
     )
 
     # A1b: Pipe diameter labels
@@ -432,7 +592,11 @@ def run_pipe_route_oracle(
     evidence["extracted_values"]["fixture_names"] = fixture_names[:20]
     evidence["extracted_values"]["fixture_count"] = len(fixture_names)
     pipe_plus_pump_lower = f"{pipe_lower} {pump_lower}"
-    fixture_overlap = [f for f in fixture_names if f.lower() in pipe_plus_pump_lower]
+    fixture_overlap = [
+        f
+        for f in fixture_names
+        if any(alias in pipe_plus_pump_lower for alias in _fixture_aliases(f))
+    ]
     evidence["extracted_values"]["fixture_overlap"] = fixture_overlap[:10]
     _add_assertion(
         evidence, "fixture_name_overlap",

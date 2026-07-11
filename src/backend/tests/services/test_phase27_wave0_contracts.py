@@ -160,6 +160,119 @@ def test_house_source_ledger_builds_discipline_summaries_from_existing_data() ->
     assert ledger["boq"]["items"][0]["price_source_status"] == "verified"
 
 
+def test_house_source_ledger_maps_existing_sanitary_geometry_rows_without_migration() -> None:
+    """Sanitary ledger must consume current DB geometry rows before asking for migration."""
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    room_id = uuid.uuid4()
+    fixture_id = uuid.uuid4()
+    route_id = uuid.uuid4()
+    geom_data = {
+        "plumbing_fixture_placements": [
+            SimpleNamespace(
+                id=fixture_id,
+                fixture_type="water_closet",
+                room_id=room_id,
+                floor_id=floor_id,
+                x_m=1.5,
+                y_m=2.0,
+                rotation_deg=0,
+                supply_type="cold",
+                drain_size_mm=100,
+                properties={"fixture_code": "WC-01"},
+                status="verified",
+                source="db",
+            )
+        ],
+        "pipe_routes": [
+            SimpleNamespace(
+                id=route_id,
+                route_type="drainage",
+                room_id=room_id,
+                floor_id=floor_id,
+                start_x_m=1.5,
+                start_y_m=2.0,
+                start_z_m=0.0,
+                end_x_m=0.5,
+                end_y_m=2.0,
+                end_z_m=0.0,
+                diameter_mm=100,
+                material="PVC",
+                slope_percent=1.0,
+                properties={},
+                status="verified",
+                source="db",
+            )
+        ],
+        "route_vertices": [
+            SimpleNamespace(
+                pipe_route_id=route_id,
+                x_m=1.5,
+                y_m=2.0,
+                z_m=0.0,
+                role="fixture",
+                vertex_order=1,
+            ),
+            SimpleNamespace(
+                pipe_route_id=route_id,
+                x_m=0.5,
+                y_m=2.0,
+                z_m=0.0,
+                role="riser_down",
+                vertex_order=2,
+            ),
+        ],
+        "riser_zones": [
+            SimpleNamespace(
+                id=uuid.uuid4(),
+                zone_label="Sanitary Stack S1",
+                discipline="sanitary",
+                floor_id=floor_id,
+                x_m=0.5,
+                y_m=2.0,
+                width_m=0.6,
+                depth_m=0.4,
+                properties={},
+                status="verified",
+                source="db",
+            )
+        ],
+    }
+
+    ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="House",
+        project_code="H-GEOM",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=[
+            {
+                "id": str(room_id),
+                "name": "Bathroom",
+                "room_type": "bathroom",
+                "width_m": 2.5,
+                "length_m": 3.0,
+                "area_m2": 7.5,
+                "floor_id": str(floor_id),
+                "floor_number": 1,
+            }
+        ],
+        calc_results={},
+        boq_items=[],
+        spec_json={"version": 1},
+        geom_data=geom_data,
+    )
+
+    sanitary = ledger["sanitary"]
+    assert sanitary["fixtures"][0]["fixture_id"] == str(fixture_id)
+    assert sanitary["fixtures"][0]["x_m"] == 1.5
+    assert sanitary["pipe_routes"][0]["route_id"] == str(route_id)
+    assert sanitary["pipe_routes"][0]["points"][0]["role"] == "fixture"
+    assert sanitary["riser_zones"][0]["zone_label"] == "Sanitary Stack S1"
+    assert summarize_house_source_ledger(ledger)["counts"]["pipe_routes"] == 1
+
+
 def test_house_manifest_maps_every_current_doc_to_same_run_and_ledger() -> None:
     """The one-house manifest skeleton must answer which files form the house."""
     project_id = uuid.uuid4()

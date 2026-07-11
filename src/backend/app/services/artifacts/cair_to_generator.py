@@ -448,6 +448,39 @@ def _standard_breaker_a(current_a: float) -> float:
     return 63.0  # max standard
 
 
+def _circuit_display_id(circuit_number: int) -> str:
+    """Human-readable circuit tag for drawings while source UUID stays in source_ref."""
+    return f"C-{int(circuit_number):02d}"
+
+
+def _circuit_description(
+    circuit_type: str,
+    connected_load_ids: list[str],
+    loads_by_id: dict[str, Any],
+) -> str:
+    """Build a concise panel/SLD label from connected load source rows."""
+    type_key = circuit_type.lower().strip()
+    source_loads = [loads_by_id[load_id] for load_id in connected_load_ids if load_id in loads_by_id]
+    load_types = {
+        str(getattr(load, "load_type", "")).replace("_", " ").strip().title()
+        for load in source_loads
+        if str(getattr(load, "load_type", "")).strip()
+    }
+    if type_key == "lighting":
+        return "Lighting circuits"
+    if type_key == "power":
+        return "Receptacle outlets"
+    if type_key == "ac":
+        return "Air-conditioning"
+    if type_key == "special":
+        if load_types:
+            return " / ".join(sorted(load_types)[:3])
+        return "Dedicated equipment"
+    if load_types:
+        return " / ".join(sorted(load_types)[:3])
+    return f"{circuit_type.title()} circuit"
+
+
 def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
     """Convert a ``CanonicalArtifactIR`` into a ``GeneratorInput``.
 
@@ -520,7 +553,14 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
 
     # Electrical loads
     elec_loads: list[dict[str, Any]] = []
+    load_connected_w_by_id: dict[str, float] = {}
+    load_demand_w_by_id: dict[str, float] = {}
+    loads_by_id = {ld.load_id: ld for ld in cair.load_ir.loads}
     for ld in cair.load_ir.loads:
+        connected_w = float(ld.nominal_w) * int(ld.quantity)
+        demand_w = connected_w * float(ld.demand_factor)
+        load_connected_w_by_id[ld.load_id] = connected_w
+        load_demand_w_by_id[ld.load_id] = demand_w
         elec_loads.append({
             "load_id": ld.load_id,
             "load_type": ld.load_type,
@@ -530,28 +570,59 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
             "quantity": ld.quantity,
             "demand_factor": ld.demand_factor,
             "load_category": ld.load_category,
+            "connected_w": round(connected_w, 2),
+            "demand_w": round(demand_w, 2),
         })
 
     elec_circuits: list[dict[str, Any]] = []
     for ckt in cair.load_ir.circuits:
-        current_a = ckt.total_demand_w / ckt.voltage_v if ckt.voltage_v > 0 else 0.0
+        connected_load_ids = list(ckt.connected_load_ids)
+        derived_connected_w = sum(
+            load_connected_w_by_id.get(load_id, 0.0)
+            for load_id in connected_load_ids
+        )
+        derived_demand_w = sum(
+            load_demand_w_by_id.get(load_id, 0.0)
+            for load_id in connected_load_ids
+        )
+        circuit_demand_w = (
+            float(ckt.total_demand_w)
+            if float(ckt.total_demand_w) > 0
+            else derived_demand_w
+        )
+        circuit_connected_w = (
+            derived_connected_w
+            if derived_connected_w > 0
+            else circuit_demand_w
+        )
+        current_a = circuit_demand_w / ckt.voltage_v if ckt.voltage_v > 0 else 0.0
         mcb_a = _standard_breaker_a(current_a)
+        circuit_display_id = _circuit_display_id(ckt.circuit_number)
+        circuit_description = _circuit_description(ckt.circuit_type, connected_load_ids, loads_by_id)
         elec_circuits.append({
-            "circuit_id": ckt.circuit_id,
+            "circuit_id": circuit_display_id,
             "circuit_number": ckt.circuit_number,
             "circuit_type": ckt.circuit_type,
             "voltage_v": ckt.voltage_v,
             "phases": ckt.phases,
-            "connected_load_ids": list(ckt.connected_load_ids),
-            "total_demand_w": ckt.total_demand_w,
+            "connected_load_ids": connected_load_ids,
+            "connected_load_va": round(circuit_connected_w, 2),
+            "load_va": round(circuit_connected_w, 2),
+            "total_demand_w": round(circuit_demand_w, 2),
             # Generator-expected fields for SLD / ScheduleGenerator LOAD-SCHEDULE
-            "name": f"Circuit {ckt.circuit_number}",
+            "name": circuit_description,
+            "description": circuit_description,
             "type": ckt.circuit_type,
-            "power_w": ckt.total_demand_w,
+            "power_w": round(circuit_demand_w, 2),
             "current_a": round(current_a, 2),
             "wire_mm2": _wire_mm2_for_current(current_a),
             "mcb_a": mcb_a,
             "utilization_pct": round((current_a / mcb_a * 100), 1) if mcb_a > 0 else 0.0,
+            "source_ref": {
+                "source_status": "verified" if circuit_connected_w > 0 else "needs_source",
+                "cair_circuit_id": ckt.circuit_id,
+                "load_ids": connected_load_ids,
+            },
         })
 
     # Load summary
