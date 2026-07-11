@@ -406,7 +406,7 @@ class ScheduleGenerator(BaseGenerator):
             "DESCRIPTION",
             "NO POLE",
             "CURRENT (A)",
-            "AT",
+            "CB RATING (A) / AT",
             "CB TYPE",
             "IC >=",
             "WIRE SIZE",

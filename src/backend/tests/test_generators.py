@@ -283,6 +283,7 @@ class TestScheduleGenerator:
         assert "10 CKT" in all_text
         assert "CONNECTED LOAD IN VA" in all_text
         assert "CURRENT (A)" in all_text
+        assert "CB RATING (A) / AT" in all_text
         assert "mm²" in all_text
         assert "SPARE" in all_text
         assert "Lighting" in all_text
