@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+from dataclasses import replace
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A3, landscape
@@ -31,6 +32,9 @@ TEXT_COLOR = colors.HexColor("#111827")
 TEXT_SOFT = colors.HexColor("#374151")
 LINE_COLOR = colors.HexColor("#D1D5DB")
 HEADER_BG = colors.HexColor("#F3F4F6")
+MAX_DIAGRAM_CIRCUITS_PER_PAGE = 24
+MAX_DIAGRAM_CIRCUITS_PER_COLUMN = 8
+MAX_SCHEDULE_CIRCUITS_PER_PAGE = 28
 
 
 class SLDGenerator(BaseGenerator):
@@ -58,14 +62,44 @@ class SLDGenerator(BaseGenerator):
         c.setAuthor("SCAFFOLD")
         c.setCreator("SCAFFOLD")
 
-        self._draw_sheet(c, w, h, input_data, topology)
-        if is_prelim:
-            self._draw_preliminary(c, w, h)
-        c.showPage()
+        diagram_chunks = [
+            topology.circuits[index : index + MAX_DIAGRAM_CIRCUITS_PER_PAGE]
+            for index in range(0, len(topology.circuits), MAX_DIAGRAM_CIRCUITS_PER_PAGE)
+        ]
+        schedule_chunks = [
+            topology.circuits[index : index + MAX_SCHEDULE_CIRCUITS_PER_PAGE]
+            for index in range(0, len(topology.circuits), MAX_SCHEDULE_CIRCUITS_PER_PAGE)
+        ]
+        for page_index, circuits in enumerate(diagram_chunks, start=1):
+            if page_index > 1:
+                c.showPage()
+            page_topology = replace(topology, circuits=circuits)
+            self._draw_sheet(
+                c,
+                w,
+                h,
+                input_data,
+                page_topology,
+                sheet_index=page_index,
+                sheet_count=len(diagram_chunks),
+            )
+            if is_prelim:
+                self._draw_preliminary(c, w, h)
 
-        self._draw_schedule_page(c, w, h, input_data, topology)
-        if is_prelim:
-            self._draw_preliminary(c, w, h)
+        for page_index, circuits in enumerate(schedule_chunks, start=1):
+            c.showPage()
+            page_topology = replace(topology, circuits=circuits)
+            self._draw_schedule_page(
+                c,
+                w,
+                h,
+                input_data,
+                page_topology,
+                sheet_index=page_index,
+                sheet_count=len(schedule_chunks),
+            )
+            if is_prelim:
+                self._draw_preliminary(c, w, h)
         c.save()
 
         buf.seek(0)
@@ -89,6 +123,10 @@ class SLDGenerator(BaseGenerator):
                 "topology_model_hash": payload["model_hash"],
                 "source_status": topology.source_status,
                 "circuit_ids": [circuit.circuit_id for circuit in topology.circuits],
+                "optional_equipment": list(topology.optional_equipment),
+                "diagram_sheet_count": len(diagram_chunks),
+                "schedule_sheet_count": len(schedule_chunks),
+                "sheet_count": len(diagram_chunks) + len(schedule_chunks),
             },
         )
 
@@ -99,6 +137,9 @@ class SLDGenerator(BaseGenerator):
         h: float,
         input_data: GeneratorInput,
         topology: ElectricalTopologyModel,
+        *,
+        sheet_index: int,
+        sheet_count: int,
     ) -> None:
         c.setFillColor(colors.white)
         c.rect(0, 0, w, h, fill=1, stroke=0)
@@ -115,7 +156,7 @@ class SLDGenerator(BaseGenerator):
             w / 2,
             h - 32 * mm,
             f"Project: {input_data.project_name} | Code: {input_data.project_code} | "
-            f"Document: SLD | Sheet: E-SLD | Scale: schematic",
+            f"Document: SLD | Sheet: E-SLD-{sheet_index}/{sheet_count} | Scale: schematic",
         )
 
         graph_box = (margin + 12 * mm, margin + 46 * mm, w * 0.64, h - 96 * mm)
@@ -124,7 +165,7 @@ class SLDGenerator(BaseGenerator):
         self._draw_topology_graph(c, topology, graph_box)
         self._draw_symbol_legend(c, legend_box)
         self._draw_grounding_notes(c, topology, notes_box)
-        self._draw_title_block(c, w, h, input_data, topology)
+        self._draw_title_block(c, w, h, input_data, topology, sheet_index=sheet_index)
 
     def _draw_topology_graph(
         self,
@@ -140,9 +181,7 @@ class SLDGenerator(BaseGenerator):
 
         top = y + bh - 24 * mm
         center_x = x + bw * 0.34
-        bus_x = x + bw * 0.46
-        branch_x = x + bw * 0.82
-        node_gap = 27 * mm
+        node_gap = 22 * mm
         main_nodes = [
             ("UTILITY", "From Electrical Public"),
             ("METER", topology.meter_label),
@@ -163,21 +202,40 @@ class SLDGenerator(BaseGenerator):
                 self._draw_arrow(c, center_x, ny + 9 * mm, center_x, ny + 5 * mm)
 
         panel_y = node_points["PANEL"][1]
-        c.setStrokeColor(colors.black)
-        c.setLineWidth(2.0)
-        c.line(bus_x, panel_y + 18 * mm, bus_x, y + 32 * mm)
-        c.setLineWidth(0.8)
-        c.line(center_x + 21 * mm, panel_y, bus_x, panel_y)
-        c.setFont(get_pdf_font_name(bold=True), 7)
-        c.drawCentredString(bus_x, panel_y + 20 * mm, "Branch bus")
+        # Split larger residential panels into deterministic branch columns.
+        # This keeps every source circuit visible without overlapping rows.
+        column_count = min(
+            3,
+            max(1, math.ceil(len(topology.circuits) / MAX_DIAGRAM_CIRCUITS_PER_COLUMN)),
+        )
+        rows_per_column = math.ceil(len(topology.circuits) / column_count)
+        branch_top = panel_y - 14 * mm
+        branch_bottom = y + 34 * mm
+        branch_spacing = min(
+            11 * mm,
+            (branch_top - branch_bottom) / max(rows_per_column - 1, 1),
+        )
+        branch_spacing = max(branch_spacing, 5.5 * mm)
 
-        branch_spacing = min(15 * mm, max(7 * mm, (bh - 72 * mm) / max(len(topology.circuits), 1)))
-        branch_top = panel_y + 7 * mm
-        for index, circuit in enumerate(topology.circuits):
-            by = branch_top - index * branch_spacing
-            if by < y + 30 * mm:
-                by = y + 30 * mm + (index % 3) * 5 * mm
-            self._draw_branch(c, bus_x, branch_x, by, circuit)
+        for column in range(column_count):
+            column_step = 0.90 / column_count
+            column_left = 0.10 if column_count == 1 else 0.04
+            column_x = x + bw * (column_left + column * column_step)
+            column_branch_x = column_x + bw * min(0.14, column_step * 0.42)
+            c.setStrokeColor(colors.black)
+            c.setLineWidth(2.0)
+            c.line(column_x, branch_top + 7 * mm, column_x, branch_bottom - 3 * mm)
+            c.setLineWidth(0.8)
+            c.line(center_x, panel_y - 5 * mm, center_x, branch_top + 7 * mm)
+            c.line(center_x, branch_top + 7 * mm, column_x, branch_top + 7 * mm)
+            c.setFont(get_pdf_font_name(bold=True), 7)
+            c.drawCentredString(column_x, branch_top + 10 * mm, f"{topology.panel_id} BUS {column + 1}")
+
+            start = column * rows_per_column
+            end = min(start + rows_per_column, len(topology.circuits))
+            for row, circuit in enumerate(topology.circuits[start:end]):
+                by = branch_top - row * branch_spacing
+                self._draw_branch(c, column_x, column_branch_x, by, circuit)
 
         self._draw_ground_symbol(c, center_x, y + 28 * mm, topology)
         self._draw_solar_ev_optional(c, x, y, topology)
@@ -251,11 +309,7 @@ class SLDGenerator(BaseGenerator):
         y: float,
         topology: ElectricalTopologyModel,
     ) -> None:
-        labels = []
-        if any("solar" in circuit.load_type.lower() or "pv" in circuit.description.lower() for circuit in topology.circuits):
-            labels.append("PV inverter tie-in")
-        if any("ev" in circuit.load_type.lower() or "ev" in circuit.description.lower() for circuit in topology.circuits):
-            labels.append("EV charger dedicated circuit")
+        labels = list(topology.optional_equipment)
         if not labels:
             return
         c.setFont(get_pdf_font_name(), 6)
@@ -329,6 +383,8 @@ class SLDGenerator(BaseGenerator):
         h: float,
         input_data: GeneratorInput,
         topology: ElectricalTopologyModel,
+        *,
+        sheet_index: int,
     ) -> None:
         x = 16 * mm
         y = 16 * mm
@@ -353,7 +409,7 @@ class SLDGenerator(BaseGenerator):
         c.drawString(x + tw * 0.36 + 4 * mm, y + 5 * mm, topology.service_type)
         c.drawString(x + tw * 0.55 + 4 * mm, y + 5 * mm, f"{topology.demand_load_va:g} VA")
         c.drawString(x + tw * 0.74 + 4 * mm, y + 5 * mm, f"v{input_data.spec_version}")
-        c.drawString(x + tw * 0.88 + 4 * mm, y + 5 * mm, "E-SLD")
+        c.drawString(x + tw * 0.88 + 4 * mm, y + 5 * mm, f"E-SLD-{sheet_index}")
 
     def _draw_schedule_page(
         self,
@@ -362,6 +418,9 @@ class SLDGenerator(BaseGenerator):
         h: float,
         input_data: GeneratorInput,
         topology: ElectricalTopologyModel,
+        *,
+        sheet_index: int,
+        sheet_count: int,
     ) -> None:
         c.setFillColor(colors.white)
         c.rect(0, 0, w, h, fill=1, stroke=0)
@@ -369,7 +428,11 @@ class SLDGenerator(BaseGenerator):
         c.setFont(get_pdf_font_name(bold=True), 16)
         c.drawCentredString(w / 2, h - 22 * mm, "SLD Circuit Detail Schedule")
         c.setFont(get_pdf_font_name(), 8)
-        c.drawCentredString(w / 2, h - 28 * mm, f"{input_data.project_name} | {topology.panel_id}")
+        c.drawCentredString(
+            w / 2,
+            h - 28 * mm,
+            f"{input_data.project_name} | {topology.panel_id} | Page {sheet_index}/{sheet_count}",
+        )
 
         headers = ["Ckt", "Description", "Phase", "Load VA", "Breaker", "Wire", "Conduit"]
         widths = [16 * mm, 82 * mm, 20 * mm, 25 * mm, 25 * mm, 34 * mm, 35 * mm]
@@ -377,7 +440,7 @@ class SLDGenerator(BaseGenerator):
         y = h - 46 * mm
         self._draw_row(c, x, y, headers, widths, header=True)
         y -= 8 * mm
-        for circuit in topology.circuits[:28]:
+        for circuit in topology.circuits:
             values = [
                 circuit.circuit_id,
                 circuit.description[:38],
@@ -423,9 +486,11 @@ class SLDGenerator(BaseGenerator):
 
     def _draw_preliminary(self, c: pdf_canvas.Canvas, w: float, h: float) -> None:
         c.saveState()
-        c.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.13)
-        c.setFont(get_pdf_font_name(bold=True), 72)
-        c.translate(w / 2, h / 2)
-        c.rotate(35)
-        c.drawCentredString(0, 0, "PRELIMINARY")
+        c.setFillColor(colors.HexColor("#6B7280"))
+        c.setFont(get_pdf_font_name(bold=True), 7)
+        c.drawRightString(
+            w - 18 * mm,
+            10 * mm,
+            "PRELIMINARY ENGINEER HANDOFF - VERIFY BEFORE CONSTRUCTION",
+        )
         c.restoreState()

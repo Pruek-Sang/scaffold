@@ -23,16 +23,18 @@ Design:
 """
 import uuid
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import (
     ForeignKey,
+    Boolean,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from typing import TYPE_CHECKING
@@ -83,6 +85,19 @@ class ElectricalLoad(UUIDMixin, TimestampMixin, SQLAlchemyBase):
         Integer, server_default="1", nullable=False
     )
     source: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    load_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    connected_load_w: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    connected_load_va: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    demand_factor: Mapped[Optional[Decimal]] = mapped_column(Numeric(6, 4), nullable=True)
+    demand_load_va: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    voltage_v: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
+    phase: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    power_factor: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 3), nullable=True)
+    is_dedicated: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    requires_rcd: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    source_status: Mapped[str] = mapped_column(String(30), nullable=False, server_default="needs_data")
+    properties: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
 
     # Relationships
     circuits: Mapped[list["ElectricalCircuitLoad"]] = relationship(
@@ -137,6 +152,22 @@ class ElectricalCircuit(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     circuit_type: Mapped[str] = mapped_column(String(50), nullable=False)
     breaker_amps: Mapped[int] = mapped_column(Integer, nullable=False)
     cable_spec: Mapped[str] = mapped_column(String(100), nullable=False)
+    panel_id: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    phase: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    poles: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    connected_load_va: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    demand_load_va: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    wire_size_mm2: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 3), nullable=True)
+    ground_size_mm2: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 3), nullable=True)
+    conduit_size_mm: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
+    conduit_fill_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(7, 3), nullable=True)
+    conduit_within_limit: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    route_length_m: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2), nullable=True)
+    voltage_drop_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(7, 3), nullable=True)
+    rcd_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    interrupting_capacity_ka: Mapped[Optional[Decimal]] = mapped_column(Numeric(6, 2), nullable=True)
+    source_status: Mapped[str] = mapped_column(String(30), nullable=False, server_default="needs_data")
+    result_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
 
     # Relationships
     loads: Mapped[list["ElectricalCircuitLoad"]] = relationship(
@@ -238,6 +269,14 @@ class PlumbingFixture(UUIDMixin, TimestampMixin, SQLAlchemyBase):
         Integer, server_default="1", nullable=False
     )
     source: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    fixture_code: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    wsfu: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
+    dfu: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
+    supply_size_mm: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
+    drain_size_mm: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
+    vent_size_mm: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
+    source_status: Mapped[str] = mapped_column(String(30), nullable=False, server_default="needs_data")
+    properties: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
 
     # Relationships
     design_run: Mapped[Optional["DesignRun"]] = relationship(
@@ -293,6 +332,10 @@ class PlumbingSegment(UUIDMixin, TimestampMixin, SQLAlchemyBase):
         Numeric(8, 2), nullable=False
     )
     segment_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    slope_percent: Mapped[Optional[Decimal]] = mapped_column(Numeric(7, 3), nullable=True)
+    flow_basis: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
+    source_status: Mapped[str] = mapped_column(String(30), nullable=False, server_default="needs_data")
+    properties: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
 
     # Relationships
     design_run: Mapped[Optional["DesignRun"]] = relationship(

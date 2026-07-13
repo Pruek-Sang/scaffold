@@ -1,0 +1,1247 @@
+"""Phase 27G source-preservation and MEP completeness contracts."""
+
+from __future__ import annotations
+
+import io
+import uuid
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+import pypdf
+import openpyxl
+
+from scratch.post_test_oracles import (
+    run_load_schedule_oracle,
+    run_pipe_render_oracle,
+    run_sld_render_oracle,
+)
+from app.services.calculators.orchestrator import calculate_house
+from app.services.exports import (
+    _export_content_integrity_error,
+    _load_geometry_rows,
+    _phase27_quality_metadata,
+)
+from app.services.generators.base import GeneratorInput
+from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
+from app.services.generators.schedule_generator import ScheduleGenerator
+from app.services.generators.sanitary_route_model import (
+    SanitaryRouteModelError,
+    build_sanitary_route_model,
+)
+from app.services.generators.sld_generator import SLDGenerator
+from app.services.house_source_ledger import build_house_manifest, build_house_source_ledger
+from app.services.mep_design_basis import build_mep_design_basis
+from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_geometry
+from app.services.mep_materializer import _lineage
+from app.services.runtime_spec import compile_runtime_house_spec
+
+
+def _leaf(value: object, source: str = "user") -> dict[str, object]:
+    return {"value": value, "source": source, "confidence": 1.0}
+
+
+def _room(name: str, room_type: str, floor: int, width: float, length: float) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=f"{floor}-{name}",
+        name=name,
+        name_th=None,
+        room_type=room_type,
+        area_sqm=width * length,
+        width_m=width,
+        length_m=length,
+        floor=SimpleNamespace(floor_number=floor),
+    )
+
+
+def test_runtime_spec_preserves_mep_design_basis_and_room_lineage() -> None:
+    spec = SimpleNamespace(
+        spec_json={
+            "program": {
+                "floor_count": _leaf(2),
+                "bedroom_count": _leaf(3),
+                "bathroom_count": _leaf(2),
+                "occupants": _leaf(4),
+                "has_solar": _leaf(True),
+                "has_ev": _leaf(False),
+            },
+            "site": {"car_count": _leaf(1)},
+            "electrical": {
+                "supply": {"voltage": _leaf(230), "phases": _leaf(1)},
+                "load_calc": {"power_factor": _leaf(0.9)},
+            },
+            "sanitary": {
+                "drainage": {"pipe_size_soil": _leaf(100), "slope_min": _leaf("1:50")},
+                "storage": {"tank_capacity_default": _leaf(1000)},
+            },
+        }
+    )
+    rooms = [_room("Bath 1", "bathroom", 1, 2.5, 3.0), _room("Kitchen", "kitchen", 1, 3.0, 4.0)]
+
+    runtime = compile_runtime_house_spec(spec, rooms)
+    payload = runtime.to_calculator_payload()
+
+    assert payload["electrical"]["supply"]["voltage"] == 230
+    assert payload["electrical"]["supply"]["phases"] == 1
+    assert payload["sanitary"]["drainage"]["pipe_size_soil"] == 100
+    assert payload["rooms"][0]["id"] == "1-Bath 1"
+    assert payload["rooms"][0]["floor_number"] == 1
+
+
+@pytest.mark.asyncio
+async def test_calculator_materializes_complete_residential_mep_inventory() -> None:
+    spec = {
+        "floors": 2,
+        "occupants": 4,
+        "has_ev": False,
+        "has_solar": False,
+        "rooms": [
+            {"id": "living-1", "name": "Living", "type": "living_room", "floor_number": 1, "width": 5.0, "length": 6.0},
+            {"id": "bed-1", "name": "Bedroom 1", "type": "bedroom", "floor_number": 2, "width": 4.0, "length": 4.0},
+            {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+            {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+        ],
+        "electrical": {
+            "supply": {"voltage": 230, "phases": 1},
+            "outlets": {"per_living_room": 6, "per_bedroom": 4, "per_bathroom": 1, "per_kitchen": 8},
+            "lighting": {"lights_per_room_per_sqm": 0.15, "lumens_per_watt_led": 100},
+            "load_calc": {"power_factor": 0.9, "demand_factor_general": 0.8, "demand_factor_lighting": 1.0},
+            "hot_water": {"heater_power_kw": 3.5},
+        },
+        "sanitary": {
+            "drainage": {"pipe_size_waste": 50, "pipe_size_vent": 50, "pipe_size_soil": 100, "slope_min": "1:50"},
+            "water_supply": {"pipe_size_branch": 20},
+        },
+    }
+
+    result = await calculate_house(spec)
+    electrical = result.electrical
+    sanitary = result.sanitary
+
+    assert len(electrical["circuits"]) >= 5
+    assert len({row["circuit_id"] for row in electrical["circuits"]}) == len(electrical["circuits"])
+    assert {"lighting", "receptacle", "water_heater", "pump"}.issubset(
+        {row["type"] for row in electrical["circuits"]}
+    )
+    assert electrical["total_connected_va"] == pytest.approx(
+        sum(row["connected_load_va"] for row in electrical["circuits"])
+    )
+    assert electrical["total_demand_va"] <= electrical["total_connected_va"]
+    assert electrical["total_demand_w"] <= electrical["total_connected_w"]
+    assert electrical["total_demand_w"] == pytest.approx(
+        sum(row["demand_power_w"] for row in electrical["circuits"])
+    )
+    assert all(
+        row["source_status"] in {"calculated", "profile_default", "derived_preliminary", "needs_data"}
+        for row in electrical["circuits"]
+    )
+    assert all(row["voltage_drop_status"] == "NEEDS_DATA" for row in electrical["circuits"])
+    ac_circuits = [row for row in electrical["circuits"] if row["type"] == "air_conditioner"]
+    assert ac_circuits
+    assert all(row["room_ids"] and row["floor_number"] >= 1 for row in ac_circuits)
+
+    assert sanitary["fixture_count"] == len(sanitary["fixtures"])
+    assert sanitary["fixture_count"] == 5
+    assert {"water_closet", "lavatory", "shower", "floor_drain", "kitchen_sink"} == {
+        row["fixture_type"] for row in sanitary["fixtures"]
+    }
+    assert all(row["dfu"] >= 0 and row["wsfu"] >= 0 for row in sanitary["fixtures"])
+    assert all(
+        row["dfu"] > 0 and row["wsfu"] > 0
+        for row in sanitary["fixtures"]
+        if row["fixture_type"] != "floor_drain"
+    )
+
+
+@pytest.mark.asyncio
+async def test_three_phase_calculation_balances_single_phase_branches() -> None:
+    spec = {
+        "floors": 3,
+        "occupants": 6,
+        "has_ev": True,
+        "ev": {"charger_power_kw": 7.0},
+        "rooms": [
+            {"id": f"room-{index}", "name": f"Room {index}", "type": "bedroom", "floor_number": (index % 3) + 1, "width": 4.0, "length": 4.0}
+            for index in range(1, 7)
+        ],
+        "electrical": {
+            "supply": {"voltage": 230, "line_voltage": 400, "phases": 3},
+            "outlets": {"per_bedroom": 4},
+            "load_calc": {"power_factor": 0.9, "demand_factor_general": 0.8, "demand_factor_lighting": 1.0},
+        },
+    }
+
+    result = await calculate_house(spec)
+    electrical = result.electrical
+
+    assert electrical["phase_count"] == 3
+    assert set(electrical["phase_totals_va"]) == {"A", "B", "C"}
+    assert any(row["type"] == "ev_charger" for row in electrical["circuits"])
+    assert electrical["phase_imbalance_pct"] <= 15.0
+
+
+@pytest.mark.asyncio
+async def test_three_phase_calculation_preserves_explicit_branch_phases() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": [],
+            "electrical": {
+                "supply": {"voltage": 230, "line_voltage": 400, "phases": 3},
+                "loads": [
+                    {"circuit_id": "C-A", "name": "Phase A", "power_w": 920, "phase": "A"},
+                    {"circuit_id": "C-B", "name": "Phase B", "power_w": 690, "phase": "L2"},
+                    {"circuit_id": "C-C", "name": "Phase C", "power_w": 460, "phase": "C"},
+                ],
+            },
+        }
+    )
+
+    phases = {
+        row["circuit_id"]: row["phase"]
+        for row in result.electrical["circuits"]
+        if row["circuit_id"] in {"C-A", "C-B", "C-C"}
+    }
+    assert phases == {"C-A": "A", "C-B": "B", "C-C": "C"}
+
+
+@pytest.mark.asyncio
+async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
+    """A run profile must drive fallback engineering values instead of renderer constants."""
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": [
+                {"id": "bed-1", "name": "Bedroom", "type": "bedroom", "floor_number": 1, "width": 4.0, "length": 4.0},
+                {"id": "bath-1", "name": "Bathroom", "type": "bathroom", "floor_number": 1, "width": 2.0, "length": 3.0},
+            ],
+            "standard_profile": {
+                "id": "profile-test",
+                "version": "test-v1",
+                "rules": {
+                    "electrical": {
+                        "voltage_ln": 240,
+                        "voltage_ll": 415,
+                        "default_phase_count": 1,
+                        "power_factor": 0.9,
+                        "outlet_unit_load_va": 250,
+                        "lights_per_sqm": 0.2,
+                        "watt_per_point": 15,
+                        "demand_factor_general": 0.75,
+                        "demand_factor_lighting": 0.95,
+                        "heater_power_kw": 4.5,
+                    },
+                    "sanitary": {
+                        "demand_per_person_l_day": 175,
+                        "waste_diameter_mm": 65,
+                        "vent_diameter_mm": 40,
+                        "soil_diameter_mm": 110,
+                        "supply_diameter_mm": 25,
+                        "minimum_slope": "1:60",
+                    },
+                },
+            },
+        }
+    )
+
+    assert result.electrical["voltage_ln"] == 240
+    heater = next(row for row in result.electrical["circuits"] if row["type"] == "water_heater")
+    assert heater["power_w"] == 4500
+    receptacle = next(row for row in result.electrical["circuits"] if row["type"] == "receptacle")
+    assert receptacle["connected_load_va"] % 250 == 0
+    assert result.sanitary["daily_demand_l"] == 350
+    constraints = result.sanitary["route_constraints"]
+    assert constraints == {
+        "soil_diameter_mm": 110,
+        "waste_diameter_mm": 65,
+        "vent_diameter_mm": 40,
+        "supply_diameter_mm": 25,
+        "minimum_slope": "1:60",
+        "source_status": "profile_default",
+    }
+
+
+def _generator_input(
+    *,
+    rooms: list[dict[str, object]],
+    electrical: dict[str, object],
+    sanitary: dict[str, object],
+) -> GeneratorInput:
+    return GeneratorInput(
+        project_id=uuid.uuid4(),
+        project_name="Phase 27G contract house",
+        project_code="P27G",
+        design_run_id=uuid.uuid4(),
+        spec_version=1,
+        rooms=rooms,
+        calc_results={"electrical": electrical, "sanitary": sanitary},
+        house_ledger={
+            "architecture": {"rooms": rooms},
+            "electrical": electrical,
+            "sanitary": sanitary,
+        },
+    )
+
+
+def _bind_generated_export_metadata(
+    *,
+    generator_input: GeneratorInput,
+    doc_code: str,
+    export_id: uuid.UUID,
+    file_format: str,
+    content: bytes,
+    generator_metadata: dict[str, object],
+) -> dict[str, object]:
+    """Apply the same lineage envelope used by ExportService in production."""
+    quality = _phase27_quality_metadata(
+        generator_input=generator_input,
+        doc_code=doc_code,
+        export_id=export_id,
+        file_format=file_format,
+        content=content,
+        generator_metadata=generator_metadata,
+    )
+    return {
+        "document_code": doc_code,
+        **generator_metadata,
+        **quality,
+    }
+
+
+@pytest.mark.asyncio
+async def test_sanitary_route_model_changes_with_wet_room_inventory_and_is_connected() -> None:
+    base_rooms: list[dict[str, object]] = [
+        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+    ]
+    two_bath_rooms = [
+        *base_rooms,
+        {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.2, "length": 2.8},
+    ]
+
+    first = await calculate_house({"floors": 1, "occupants": 2, "rooms": base_rooms})
+    second = await calculate_house({"floors": 2, "occupants": 4, "rooms": two_bath_rooms})
+    first_model = build_sanitary_route_model(
+        _generator_input(rooms=base_rooms, electrical=first.electrical, sanitary=first.sanitary)
+    )
+    second_model = build_sanitary_route_model(
+        _generator_input(rooms=two_bath_rooms, electrical=second.electrical, sanitary=second.sanitary)
+    )
+
+    assert len(first_model.fixtures) == 5
+    assert len(second_model.fixtures) == 9
+    assert len(second_model.segments) > len(first_model.segments)
+    validation = second_model.to_payload()["validation"]
+    assert validation["is_complete"] is True
+    assert validation["errors"] == []
+    assert all(
+        start[0] == end[0] or start[1] == end[1]
+        for segment in second_model.segments
+        for start, end in zip(segment.points, segment.points[1:], strict=False)
+    )
+
+    bathroom = next(room for room in second_model.rooms if room.room_id == "bath-2")
+    generator = PipeLayoutGenerator()
+    detail = generator._room_view(second_model, bathroom.room_id)
+    min_x, min_y, max_x, max_y = generator._model_bounds(detail)
+    assert max_x - min_x <= bathroom.width_m + 2.7
+    assert max_y - min_y <= bathroom.length_m + 2.7
+    assert {segment.segment_id for segment in detail.segments}.issubset(
+        {segment.segment_id for segment in second_model.segments}
+    )
+
+    partial_riser_sanitary = {
+        **second.sanitary,
+        "riser_zones": [
+            {
+                "zone_id": "STACK-EXPLICIT-F1",
+                "zone_label": "Main Stack F1 verified",
+                "discipline": "sanitary",
+                "floor_number": 1,
+                "x_m": 1.0,
+                "y_m": 1.5,
+                "source_ref": {"source_status": "engineer_verified"},
+            }
+        ],
+    }
+    partial_riser_model = build_sanitary_route_model(
+        _generator_input(
+            rooms=two_bath_rooms,
+            electrical=second.electrical,
+            sanitary=partial_riser_sanitary,
+        )
+    )
+    stack_nodes = [
+        node for node in partial_riser_model.nodes if node.node_type == "main_stack"
+    ]
+    assert {node.floor_number for node in stack_nodes} == {1, 2}
+    assert next(node for node in stack_nodes if node.floor_number == 1).node_id == "STACK-EXPLICIT-F1"
+    assert next(node for node in stack_nodes if node.floor_number == 2).source_status == "derived_preliminary"
+    assert partial_riser_model.to_payload()["validation"]["is_complete"] is True
+
+
+@pytest.mark.asyncio
+async def test_sanitary_route_round_trip_preserves_vertical_riser_semantics() -> None:
+    """Persisted route metadata must survive DB-ledger-model reconstruction."""
+    rooms: list[dict[str, object]] = [
+        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+        {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.5, "length": 3.0},
+    ]
+    calculated = await calculate_house(
+        {"floors": 2, "occupants": 4, "rooms": rooms}
+    )
+    source_model = build_sanitary_route_model(
+        _generator_input(
+            rooms=rooms,
+            electrical=calculated.electrical,
+            sanitary=calculated.sanitary,
+        )
+    )
+    fixture_room = {
+        fixture.fixture_id: fixture.room_id for fixture in source_model.fixtures
+    }
+    plumbing_segments = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            segment_type=segment.system_class,
+            room_id=fixture_room.get(segment.fixture_id or "", "bath-1"),
+            floor_id=f"floor-{segment.floor_number or segment.start_floor_number or 1}",
+            diameter_mm=segment.diameter_mm,
+            pipe_material=segment.material,
+            slope_percent=2.0 if segment.slope_label else None,
+            source_status=segment.source_status,
+            flow_basis={"direction": segment.direction_label},
+            properties={
+                "segment_id": segment.segment_id,
+                "fixture_id": segment.fixture_id,
+                "floor_number": segment.floor_number,
+                "start_floor_number": segment.start_floor_number,
+                "end_floor_number": segment.end_floor_number,
+                "points": [
+                    {"x_m": point[0], "y_m": point[1]}
+                    for point in segment.points
+                ],
+            },
+        )
+        for segment in source_model.segments
+    ]
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    round_trip_ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="Sanitary round-trip house",
+        project_code="P27G-ROUTE-RT",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=rooms,
+        calc_results={
+            "electrical": calculated.electrical,
+            "sanitary": calculated.sanitary,
+        },
+        boq_items=[],
+        spec_json={"floors": 2},
+        geom_data={"plumbing_segments": plumbing_segments},
+    )
+
+    riser_payload = next(
+        route
+        for route in round_trip_ledger["sanitary"]["pipe_routes"]
+        if route["route_id"] == "SOIL-RISER-F01-F02"
+    )
+    assert riser_payload["direction_label"] == "vertical riser"
+    assert riser_payload["start_floor_number"] == 1
+    assert riser_payload["end_floor_number"] == 2
+
+    reconstructed = build_sanitary_route_model(
+        GeneratorInput(
+            project_id=project_id,
+            project_name="Sanitary round-trip house",
+            project_code="P27G-ROUTE-RT",
+            design_run_id=design_run_id,
+            spec_version=1,
+            rooms=rooms,
+            calc_results={
+                "electrical": calculated.electrical,
+                "sanitary": calculated.sanitary,
+            },
+            house_ledger=round_trip_ledger,
+        )
+    )
+    validation = reconstructed.to_payload()["validation"]
+    assert validation["is_complete"] is True, validation["errors"]
+    assert "SOIL-RISER-F01-F02" not in validation["missing_slope_segment_ids"]
+
+    pipe_routes: list[SimpleNamespace] = []
+    route_vertices: list[SimpleNamespace] = []
+    for segment in source_model.segments:
+        route_id = uuid.uuid4()
+        pipe_routes.append(
+            SimpleNamespace(
+                id=route_id,
+                route_type=segment.system_class,
+                room_id=fixture_room.get(segment.fixture_id or "", "bath-1"),
+                floor_id=f"floor-{segment.floor_number or segment.start_floor_number or 1}",
+                start_x_m=segment.points[0][0],
+                start_y_m=segment.points[0][1],
+                start_z_m=0.0,
+                end_x_m=segment.points[-1][0],
+                end_y_m=segment.points[-1][1],
+                end_z_m=0.0,
+                diameter_mm=segment.diameter_mm,
+                material=segment.material,
+                slope_percent=2.0 if segment.slope_label else None,
+                status=segment.source_status,
+                source=segment.source_status,
+                properties={
+                    "segment_id": segment.segment_id,
+                    "fixture_id": segment.fixture_id,
+                    "direction": segment.direction_label,
+                    "floor_number": segment.floor_number,
+                    "start_floor_number": segment.start_floor_number,
+                    "end_floor_number": segment.end_floor_number,
+                },
+            )
+        )
+        route_vertices.extend(
+            SimpleNamespace(
+                pipe_route_id=route_id,
+                vertex_order=vertex_order,
+                x_m=point[0],
+                y_m=point[1],
+                z_m=0.0,
+                role="turn",
+            )
+            for vertex_order, point in enumerate(segment.points)
+        )
+    pipe_route_ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="Sanitary pipe-route round-trip house",
+        project_code="P27G-PIPE-RT",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=rooms,
+        calc_results={
+            "electrical": calculated.electrical,
+            "sanitary": calculated.sanitary,
+        },
+        boq_items=[],
+        spec_json={"floors": 2},
+        geom_data={
+            "pipe_routes": pipe_routes,
+            "route_vertices": route_vertices,
+        },
+    )
+    pipe_riser_payload = next(
+        route
+        for route in pipe_route_ledger["sanitary"]["pipe_routes"]
+        if route["properties"].get("segment_id") == "SOIL-RISER-F01-F02"
+    )
+    assert pipe_riser_payload["fixture_id"] == ""
+    assert pipe_riser_payload["direction_label"] == "vertical riser"
+    assert pipe_riser_payload["start_floor_number"] == 1
+    assert pipe_riser_payload["end_floor_number"] == 2
+
+    # Older ledger envelopes can expose the keys with null values while the
+    # preserved DB properties still contain the cross-floor source semantics.
+    pipe_riser_payload["start_floor_number"] = None
+    pipe_riser_payload["end_floor_number"] = None
+    reconstructed_pipe_routes = build_sanitary_route_model(
+        GeneratorInput(
+            project_id=project_id,
+            project_name="Sanitary pipe-route round-trip house",
+            project_code="P27G-PIPE-RT",
+            design_run_id=design_run_id,
+            spec_version=1,
+            rooms=rooms,
+            calc_results={
+                "electrical": calculated.electrical,
+                "sanitary": calculated.sanitary,
+            },
+            house_ledger=pipe_route_ledger,
+        )
+    )
+    reconstructed_riser = next(
+        segment
+        for segment in reconstructed_pipe_routes.segments
+        if segment.source_ref.get("source_id") == str(pipe_riser_payload["route_id"])
+    )
+    assert reconstructed_riser.start_floor_number == 1
+    assert reconstructed_riser.end_floor_number == 2
+    assert reconstructed_pipe_routes.to_payload()["validation"]["is_complete"] is True
+
+
+@pytest.mark.asyncio
+async def test_sanitary_route_model_rejects_tagged_but_disconnected_actual_route() -> None:
+    rooms: list[dict[str, object]] = [
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        }
+    ]
+    calculated = await calculate_house(
+        {"floors": 1, "occupants": 2, "rooms": rooms}
+    )
+    sanitary = dict(calculated.sanitary)
+    fixture = sanitary["fixtures"][0]
+    drain_system = (
+        "soil" if int(fixture["drain_diameter_mm"]) >= 100 else "drain"
+    )
+    sanitary["pipe_routes"] = [
+        {
+            "route_id": "DISCONNECTED-01",
+            "fixture_id": fixture["fixture_id"],
+            "route_type": drain_system,
+            "diameter_mm": fixture["drain_diameter_mm"],
+            "slope_percent": 2.0,
+            "points": [(100.0, 100.0), (101.0, 100.0)],
+            "source_ref": {
+                "source_status": "engineer_verified",
+                "source_table": "bim.pipe_routes",
+                "source_id": "DISCONNECTED-01",
+            },
+        }
+    ]
+
+    with pytest.raises(
+        SanitaryRouteModelError,
+        match="disconnected from system terminal",
+    ):
+        build_sanitary_route_model(
+            _generator_input(
+                rooms=rooms,
+                electrical=calculated.electrical,
+                sanitary=sanitary,
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_sanitary_route_model_requires_final_terminals_across_floors() -> None:
+    rooms: list[dict[str, object]] = [
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        },
+        {
+            "id": "bath-2",
+            "name": "Bathroom 2",
+            "type": "bathroom",
+            "floor_number": 2,
+            "width": 2.5,
+            "length": 3.0,
+        },
+    ]
+    calculated = await calculate_house(
+        {"floors": 2, "occupants": 4, "rooms": rooms}
+    )
+    model = build_sanitary_route_model(
+        _generator_input(
+            rooms=rooms,
+            electrical=calculated.electrical,
+            sanitary=calculated.sanitary,
+        )
+    )
+    assert model.to_payload()["validation"]["is_complete"] is True
+
+    break_cases = {
+        "drain_to_sewer": "STACK-OUT-01",
+        "vent_to_roof": "VENT-RISER-F01-F02",
+        "supply_to_main": "SUPPLY-RISER-F01-F02",
+    }
+    for case_name, removed_segment_id in break_cases.items():
+        broken = replace(
+            model,
+            segments=[
+                segment
+                for segment in model.segments
+                if segment.segment_id != removed_segment_id
+            ],
+        )
+        validation = broken.to_payload()["validation"]
+        assert validation["is_complete"] is False, case_name
+        assert validation["disconnected_fixture_systems"], case_name
+
+
+@pytest.mark.asyncio
+async def test_sld_renders_every_calculated_branch_for_larger_house() -> None:
+    rooms: list[dict[str, object]] = [
+        {"id": f"room-{index}", "name": f"Bedroom {index}", "type": "bedroom", "floor_number": 1 + index % 2, "width": 4.0, "length": 4.0}
+        for index in range(1, 8)
+    ]
+    rooms.extend(
+        [
+            {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+            {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.5, "length": 3.0},
+            {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+        ]
+    )
+    calculated = await calculate_house(
+        {
+            "floors": 2,
+            "occupants": 6,
+            "rooms": rooms,
+            "has_ev": True,
+            "ev": {"charger_power_kw": 7.0},
+            "electrical": {"supply": {"voltage": 230, "line_voltage": 400, "phases": 3}},
+        }
+    )
+    generated = await SLDGenerator().generate(
+        replace(
+            _generator_input(
+                rooms=rooms,
+                electrical=calculated.electrical,
+                sanitary=calculated.sanitary,
+            ),
+            has_ev=True,
+            has_solar=True,
+        )
+    )
+    expected_ids = [row["circuit_id"] for row in calculated.electrical["circuits"]]
+
+    assert len(expected_ids) > 12
+    assert generated.metadata["branch_count"] == len(expected_ids)
+    assert generated.metadata["circuit_ids"] == expected_ids
+    assert generated.metadata["optional_equipment"] == [
+        "PV inverter tie-in (engineer verify interconnection)",
+        "EV charger dedicated circuit",
+    ]
+    assert generated.metadata["connected_load_va"] == pytest.approx(
+        sum(row["connected_load_va"] for row in calculated.electrical["circuits"])
+    )
+
+
+@pytest.mark.asyncio
+async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
+    rooms: list[dict[str, object]] = [
+        {
+            "id": f"room-{index}",
+            "name": f"Room {index}",
+            "type": "bedroom" if index % 3 else "living_room",
+            "floor_number": 1 + index % 3,
+            "width": 4.0,
+            "length": 4.0,
+        }
+        for index in range(1, 15)
+    ]
+    rooms.extend(
+        [
+            {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+            {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.5, "length": 3.0},
+            {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+        ]
+    )
+    calculated = await calculate_house(
+        {
+            "floors": 3,
+            "occupants": 7,
+            "rooms": rooms,
+            "electrical": {"supply": {"voltage": 230, "line_voltage": 400, "phases": 3}},
+        }
+    )
+    generated = await SLDGenerator().generate(
+        _generator_input(
+            rooms=rooms,
+            electrical=calculated.electrical,
+            sanitary=calculated.sanitary,
+        )
+    )
+    circuit_ids = [row["circuit_id"] for row in calculated.electrical["circuits"]]
+    reader = pypdf.PdfReader(io.BytesIO(generated.content))
+    extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages)
+
+    assert len(circuit_ids) > 24
+    assert generated.metadata["diagram_sheet_count"] == (len(circuit_ids) + 23) // 24
+    assert generated.metadata["schedule_sheet_count"] == (len(circuit_ids) + 27) // 28
+    assert len(reader.pages) == generated.metadata["sheet_count"]
+    assert set(circuit_ids).issubset(extracted_text.split())
+
+
+@pytest.mark.asyncio
+async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
+    """Real calculated bytes must pass lineage, vector, raster, and fit checks together."""
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
+    rooms: list[dict[str, object]] = [
+        {
+            "id": f"bed-{index}",
+            "name": f"Bedroom {index}",
+            "type": "bedroom",
+            "floor_number": 1 + index % 2,
+            "width": 4.0,
+            "length": 4.0,
+        }
+        for index in range(1, 8)
+    ]
+    rooms.extend(
+        [
+            {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+            {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.5, "length": 3.0},
+            {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+        ]
+    )
+    calculated = await calculate_house(
+        {
+            "floors": 2,
+            "occupants": 6,
+            "has_ev": True,
+            "has_solar": True,
+            "ev": {"charger_power_kw": 7.0},
+            "rooms": rooms,
+            "electrical": {"supply": {"voltage": 230, "line_voltage": 400, "phases": 3}},
+        }
+    )
+    vertices = []
+    for room_index, room in enumerate(rooms):
+        origin_x = float((room_index % 4) * 6)
+        origin_y = float((room_index // 4) * 6)
+        width = float(room["width"])
+        length = float(room["length"])
+        vertices.extend(
+            SimpleNamespace(room_id=room["id"], x_m=x, y_m=y)
+            for x, y in (
+                (origin_x, origin_y),
+                (origin_x + width, origin_y),
+                (origin_x + width, origin_y + length),
+                (origin_x, origin_y + length),
+            )
+        )
+    enriched = enrich_mep_calculations_with_geometry(
+        {"electrical": calculated.electrical, "sanitary": calculated.sanitary},
+        rooms=rooms,
+        geom_data={"room_boundary_vertices": vertices},
+    )
+    ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="Phase 27G raster contract house",
+        project_code="P27G-RASTER",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=rooms,
+        calc_results=enriched,
+        boq_items=[],
+        spec_json={"floors": 2, "has_ev": True, "has_solar": True},
+    )
+    manifest = build_house_manifest(
+        project_id=project_id,
+        project_name="Phase 27G raster contract house",
+        project_code="P27G-RASTER",
+        design_run_id=design_run_id,
+        spec_version=1,
+        house_ledger=ledger,
+    )
+    generator_input = GeneratorInput(
+        project_id=project_id,
+        project_name="Phase 27G raster contract house",
+        project_code="P27G-RASTER",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=rooms,
+        calc_results=enriched,
+        has_solar=True,
+        has_ev=True,
+        spec_json={"floors": 2, "has_ev": True, "has_solar": True},
+        house_ledger=ledger,
+        house_manifest=manifest,
+    )
+
+    sld = await SLDGenerator().generate(generator_input)
+    pipe = await PipeLayoutGenerator().generate(generator_input)
+    load_schedule = await ScheduleGenerator("LOAD-SCHEDULE").generate(generator_input)
+    sld_export_id = uuid.uuid4()
+    pipe_export_id = uuid.uuid4()
+    load_export_id = uuid.uuid4()
+    sld_sha = sha256(sld.content).hexdigest()
+    pipe_sha = sha256(pipe.content).hexdigest()
+    load_sha = sha256(load_schedule.content).hexdigest()
+    sld_metadata = _bind_generated_export_metadata(
+        generator_input=generator_input,
+        doc_code="SLD",
+        export_id=sld_export_id,
+        file_format=sld.file_format,
+        content=sld.content,
+        generator_metadata=sld.metadata,
+    )
+    pipe_metadata = _bind_generated_export_metadata(
+        generator_input=generator_input,
+        doc_code="PIPE-LAYOUT",
+        export_id=pipe_export_id,
+        file_format=pipe.file_format,
+        content=pipe.content,
+        generator_metadata=pipe.metadata,
+    )
+    load_metadata = _bind_generated_export_metadata(
+        generator_input=generator_input,
+        doc_code="LOAD-SCHEDULE",
+        export_id=load_export_id,
+        file_format=load_schedule.file_format,
+        content=load_schedule.content,
+        generator_metadata=load_schedule.metadata,
+    )
+
+    sld_evidence = run_sld_render_oracle(
+        sld_body=sld.content,
+        sld_metadata=sld_metadata,
+        project_id=str(project_id),
+        spec_id=str(spec_id),
+        design_run_id=str(design_run_id),
+        sld_export_id=str(sld_export_id),
+        sld_sha=sld_sha,
+    )
+    pipe_evidence = run_pipe_render_oracle(
+        pipe_body=pipe.content,
+        pipe_metadata=pipe_metadata,
+        project_id=str(project_id),
+        spec_id=str(spec_id),
+        design_run_id=str(design_run_id),
+        pipe_export_id=str(pipe_export_id),
+        pipe_sha=pipe_sha,
+    )
+    load_evidence = run_load_schedule_oracle(
+        load_schedule_body=load_schedule.content,
+        load_metadata=load_metadata,
+        sld_metadata=sld_metadata,
+        project_id=str(project_id),
+        spec_id=str(spec_id),
+        design_run_id=str(design_run_id),
+        load_export_id=str(load_export_id),
+        load_sha=load_sha,
+    )
+
+    failed_sld_assertions = [
+        assertion
+        for assertion in sld_evidence["assertions"]
+        if not assertion.get("passed")
+    ]
+    assert sld_evidence["verdict"] == "PASS", failed_sld_assertions
+    assert sld_evidence["objective_rubric"]["percent"] >= 80
+    failed_pipe_assertions = [
+        assertion
+        for assertion in pipe_evidence["assertions"]
+        if not assertion.get("passed")
+    ]
+    assert pipe_evidence["verdict"] == "PASS", failed_pipe_assertions
+    assert pipe_evidence["objective_rubric"]["percent"] >= 80
+    failed_load_assertions = [
+        assertion
+        for assertion in load_evidence["assertions"]
+        if not assertion.get("passed")
+    ]
+    assert load_evidence["verdict"] == "PASS", failed_load_assertions
+
+    mutations = {
+        "dropped_main_row": (
+            lambda workbook: setattr(workbook["LOAD-SCHEDULE"]["D8"], "value", None),
+            "load_schedule_main_panel_rows_equal_metadata_ids",
+        ),
+        "wrong_phase_total": (
+            lambda workbook: setattr(
+                workbook["LOAD-SCHEDULE"]["G8"],
+                "value",
+                float(workbook["LOAD-SCHEDULE"]["G8"].value or 0.0) + 111.0,
+            ),
+            "load_schedule_phase_totals_reconcile",
+        ),
+        "wrong_voltage_formula": (
+            lambda workbook: setattr(
+                next(
+                    cell
+                    for row in workbook["LOAD-SCHEDULE"].iter_rows()
+                    for cell in row
+                    if isinstance(cell.value, str)
+                    and cell.value.startswith("=")
+                    and "/230" in cell.value
+                ),
+                "value",
+                "=G99/999",
+            ),
+            "load_schedule_phase_current_formulas_use_source_voltage",
+        ),
+    }
+    for mutation_name, (mutate, expected_failed_assertion) in mutations.items():
+        workbook = openpyxl.load_workbook(io.BytesIO(load_schedule.content))
+        mutate(workbook)
+        mutated_buffer = io.BytesIO()
+        workbook.save(mutated_buffer)
+        mutated_body = mutated_buffer.getvalue()
+        mutated_sha = sha256(mutated_body).hexdigest()
+        mutated_export_id = uuid.uuid4()
+        mutated_metadata = _bind_generated_export_metadata(
+            generator_input=generator_input,
+            doc_code="LOAD-SCHEDULE",
+            export_id=mutated_export_id,
+            file_format=load_schedule.file_format,
+            content=mutated_body,
+            generator_metadata=load_schedule.metadata,
+        )
+        negative = run_load_schedule_oracle(
+            load_schedule_body=mutated_body,
+            load_metadata=mutated_metadata,
+            sld_metadata=sld_metadata,
+            project_id=str(project_id),
+            spec_id=str(spec_id),
+            design_run_id=str(design_run_id),
+            load_export_id=str(mutated_export_id),
+            load_sha=mutated_sha,
+        )
+        assertions = {
+            assertion["name"]: assertion["passed"]
+            for assertion in negative["assertions"]
+        }
+        assert negative["verdict"] == "FAIL", mutation_name
+        assert assertions[expected_failed_assertion] is False, mutation_name
+
+
+@pytest.mark.asyncio
+async def test_render_oracles_reject_blank_pdf_even_with_valid_lineage() -> None:
+    """A valid export envelope cannot make a blank drawing green."""
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
+    ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="Negative raster control",
+        project_code="P27G-NEG",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=[],
+        calc_results={},
+        boq_items=[],
+        spec_json={"version": 1},
+    )
+    manifest = build_house_manifest(
+        project_id=project_id,
+        project_name="Negative raster control",
+        project_code="P27G-NEG",
+        design_run_id=design_run_id,
+        spec_version=1,
+        house_ledger=ledger,
+    )
+    generator_input = GeneratorInput(
+        project_id=project_id,
+        project_name="Negative raster control",
+        project_code="P27G-NEG",
+        design_run_id=design_run_id,
+        spec_version=1,
+        house_ledger=ledger,
+        house_manifest=manifest,
+    )
+    writer = pypdf.PdfWriter()
+    writer.add_blank_page(width=842, height=595)
+    blank = io.BytesIO()
+    writer.write(blank)
+    body = blank.getvalue()
+
+    for doc_code, model_hash_key in (("SLD", "topology_model_hash"), ("PIPE-LAYOUT", "route_model_hash")):
+        export_id = uuid.uuid4()
+        body_sha = sha256(body).hexdigest()
+        generator_metadata: dict[str, object] = {
+            model_hash_key: f"negative-control-{doc_code.lower()}",
+            "source_status": "derived_preliminary",
+            "sheet_count": 1,
+            "detail_sheet_count": 0,
+        }
+        metadata = _bind_generated_export_metadata(
+            generator_input=generator_input,
+            doc_code=doc_code,
+            export_id=export_id,
+            file_format="pdf",
+            content=body,
+            generator_metadata=generator_metadata,
+        )
+        if doc_code == "SLD":
+            evidence = run_sld_render_oracle(
+                sld_body=body,
+                sld_metadata=metadata,
+                project_id=str(project_id),
+                spec_id=str(spec_id),
+                design_run_id=str(design_run_id),
+                sld_export_id=str(export_id),
+                sld_sha=body_sha,
+            )
+        else:
+            evidence = run_pipe_render_oracle(
+                pipe_body=body,
+                pipe_metadata=metadata,
+                project_id=str(project_id),
+                spec_id=str(spec_id),
+                design_run_id=str(design_run_id),
+                pipe_export_id=str(export_id),
+                pipe_sha=body_sha,
+            )
+        assert evidence["verdict"] == "FAIL"
+        assert evidence["objective_rubric"]["percent"] < 80
+
+
+def test_house_ledger_hash_is_stable_across_generation_time() -> None:
+    project_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+    kwargs = {
+        "project_id": project_id,
+        "project_name": "Stable ledger house",
+        "project_code": "LEDGER-1",
+        "design_run_id": run_id,
+        "spec_version": 2,
+        "rooms": [{"id": "room-1", "name": "Living", "type": "living_room", "floor_number": 1}],
+        "calc_results": {"electrical": {"circuits": [{"circuit_id": "C-01", "load_va": 500}]}},
+        "boq_items": [],
+        "spec_json": {},
+    }
+
+    first = build_house_source_ledger(**kwargs)
+    second = build_house_source_ledger(**kwargs)
+
+    assert first["generated_at"] != second["generated_at"] or first is not second
+    assert first["ledger_hash"] == second["ledger_hash"]
+
+
+def test_mep_design_basis_hash_changes_with_brief_mep_input() -> None:
+    base = {
+        "floors": {"value": 1},
+        "bathroom_count": {"value": 1},
+        "electrical": {"supply": {"phases": 1, "voltage": 230}},
+        "sanitary": {"drainage": {"slope_min": "1:50"}},
+        "rooms": [],
+        "standard_profile": {"id": "profile-1", "version": "2026-v1", "rules": {}},
+    }
+    changed = {**base, "electrical": {"supply": {"phases": 3, "voltage": 230}}}
+
+    first = build_mep_design_basis(base)
+    same = build_mep_design_basis(base)
+    second = build_mep_design_basis(changed)
+
+    assert first["design_basis_hash"] == same["design_basis_hash"]
+    assert first["design_basis_hash"] != second["design_basis_hash"]
+    assert first["effective_rules"]["electrical"]["power_factor"] == 0.85
+    assert first["effective_rules"]["electrical"]["conduit_material"] == "PVC"
+    assert first["effective_rules"]["electrical"]["wet_area_protection"] == "RCBO 30mA"
+    assert first["effective_rules"]["electrical"]["general_protection"] == "MCB"
+    assert first["effective_rules"]["sanitary"]["minimum_slope"] == "1:50"
+
+
+def test_export_integrity_requires_source_model_hash_for_phase27g_documents() -> None:
+    body = b"%PDF-1.7\n" + (b"phase27g-vector-content\n" * 16)
+
+    assert _export_content_integrity_error(
+        content=body,
+        doc_code="SLD",
+        file_size_bytes=len(body),
+        generator_metadata={"topology_model_hash": "topology-sha256"},
+    ) is None
+    assert _export_content_integrity_error(
+        content=body,
+        doc_code="SLD",
+        file_size_bytes=len(body),
+        generator_metadata={},
+    ) == "document SLD is missing topology_model_hash lineage"
+
+
+@pytest.mark.asyncio
+async def test_geometry_loader_uses_spec_fallback_only_when_run_rows_are_absent() -> None:
+    from app.models.geometry_runtime import RoomBoundaryVertex
+
+    design_run = SimpleNamespace(
+        id=uuid.uuid4(),
+        project_id=uuid.uuid4(),
+        spec_id=uuid.uuid4(),
+    )
+    run_row = SimpleNamespace(id="run-row")
+    fallback_row = SimpleNamespace(id="fallback-row")
+
+    run_result = MagicMock()
+    run_result.scalars.return_value.all.return_value = [run_row]
+    db = AsyncMock()
+    db.execute.return_value = run_result
+    rows = await _load_geometry_rows(db, RoomBoundaryVertex, design_run)
+    assert rows == [run_row]
+    assert db.execute.await_count == 1
+
+    empty_result = MagicMock()
+    empty_result.scalars.return_value.all.return_value = []
+    fallback_result = MagicMock()
+    fallback_result.scalars.return_value.all.return_value = [fallback_row]
+    db = AsyncMock()
+    db.execute.side_effect = [empty_result, fallback_result]
+    rows = await _load_geometry_rows(db, RoomBoundaryVertex, design_run)
+    assert rows == [fallback_row]
+    assert db.execute.await_count == 2
+
+
+def test_design_run_failure_rolls_back_before_recording_failed_status() -> None:
+    source = (
+        Path(__file__).parents[2] / "app" / "services" / "design_runs.py"
+    ).read_text(encoding="utf-8")
+    handler = source.split("except Exception as exc:", 1)[1]
+    assert handler.index("await db.rollback()") < handler.index('run.status = "failed"')
+
+
+def test_typed_mep_lineage_requires_engineer_signoff_and_source_hashes() -> None:
+    lineage = _lineage(
+        design_basis_hash="basis-sha256",
+        source_model_hash="model-sha256",
+    )
+
+    assert lineage == {
+        "design_basis_hash": "basis-sha256",
+        "source_model_hash": "model-sha256",
+        "requires_engineer_signoff": True,
+        "engineer_signoff_status": "pending",
+    }
+
+
+def test_electrical_route_and_vd_require_run_geometry_and_are_traceable() -> None:
+    calculations = {
+        "electrical": {
+            "voltage_ln": 230,
+            "voltage_ll": 400,
+            "circuits": [
+                {
+                    "circuit_id": "C-01",
+                    "room_ids": ["room-1"],
+                    "floor_number": 1,
+                    "current_a": 8.0,
+                    "wire_mm2": 2.5,
+                    "poles": 1,
+                    "route_length_m": None,
+                    "voltage_drop_pct": None,
+                    "source_status": "needs_data",
+                }
+            ],
+        }
+    }
+    rooms = [{"id": "room-1", "floor_number": 1}]
+    without_geometry = enrich_mep_calculations_with_geometry(
+        calculations,
+        rooms=rooms,
+        geom_data={},
+    )
+    assert without_geometry["electrical"]["circuits"][0]["route_length_m"] is None
+
+    vertices = [
+        SimpleNamespace(room_id="room-1", x_m=x, y_m=y)
+        for x, y in ((2.0, 2.0), (6.0, 2.0), (6.0, 6.0), (2.0, 6.0))
+    ]
+    enriched = enrich_mep_calculations_with_geometry(
+        calculations,
+        rooms=rooms,
+        geom_data={"room_boundary_vertices": vertices},
+    )
+    circuit = enriched["electrical"]["circuits"][0]
+
+    assert circuit["route_length_m"] > 0
+    assert circuit["voltage_drop_pct"] > 0
+    assert circuit["source_status"] == "derived_preliminary"
+    assert circuit["source_ref"]["route_basis"] == "design_run_room_boundary_manhattan"

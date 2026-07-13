@@ -19,8 +19,8 @@ Returns exit code 0 on pass, 1 on failure.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,11 +31,19 @@ from pathlib import Path
 # expected here, so it is excluded from REQUIRED_FILES.
 ORACLE_REQUIRED_FILES: list[str] = [
     "sld-topology-oracle.json",
+    "sld-render-oracle.json",
+    "load-schedule-oracle.json",
     "pipe-route-oracle.json",
+    "pipe-render-oracle.json",
     "structural-cross-doc-oracle.json",
     "pdf-sheet-contract-oracle.json",
     "thai-render-proof.json",
     "x2-full-consistency-oracle.json",
+]
+
+BINARY_REQUIRED_FILES: list[str] = [
+    "sld-render-oracle.png",
+    "pipe-render-oracle.png",
 ]
 
 REQUIRED_FILES: list[str] = [
@@ -54,6 +62,7 @@ REQUIRED_FILES: list[str] = [
     "data-pollution-level-c-proof.json",
     # Domain/cross-document oracle evidence files
     *ORACLE_REQUIRED_FILES,
+    *BINARY_REQUIRED_FILES,
 ]
 
 # Maximum age for proof timestamps (6 hours)
@@ -127,7 +136,7 @@ def main() -> None:
     if not evidence_dir.is_dir():
         fail(f"Evidence directory does not exist: {evidence_dir}")
 
-    print(f"=== Anti-Forgery Gate ===")
+    print("=== Anti-Forgery Gate ===")
     print(f"Evidence dir: {evidence_dir}")
 
     # 1. Required files exist
@@ -137,6 +146,13 @@ def main() -> None:
         if not filepath.exists():
             fail(f"Required file missing: {filename}")
         print(f"  [OK] {filename}")
+    for filename in BINARY_REQUIRED_FILES:
+        filepath = evidence_dir / filename
+        body = filepath.read_bytes()
+        if len(body) <= 1000:
+            fail(f"Rendered evidence too small: {filename} ({len(body)} bytes)")
+        if not body.startswith(b"\x89PNG\r\n\x1a\n"):
+            fail(f"Rendered evidence has invalid PNG signature: {filename}")
     print("  All required files present.")
 
     # 2. commit_sha and github_run_id match env — validate ALL bindings
@@ -149,6 +165,57 @@ def main() -> None:
         filename: read_json(evidence_dir / filename)
         for filename in ORACLE_REQUIRED_FILES
     }
+
+    # Bind every rendered page to its oracle JSON and exact source PDF hash.
+    for oracle_filename in ("sld-render-oracle.json", "pipe-render-oracle.json"):
+        oracle = oracle_evidence[oracle_filename]
+        rendered = oracle.get("rendered_evidence")
+        if not isinstance(rendered, list) or not rendered:
+            fail(f"{oracle_filename}: missing rendered_evidence page bindings")
+        render_metrics = oracle.get("extracted_values", {}).get("render_metrics", {})
+        if len(rendered) != render_metrics.get("page_count"):
+            fail(
+                f"{oracle_filename}: rendered page count mismatch: "
+                f"bindings={len(rendered)} metrics={render_metrics.get('page_count')}"
+            )
+        artifact_hashes = {
+            str(value.get("sha256") or "")
+            for value in oracle.get("artifacts", {}).values()
+            if isinstance(value, dict)
+        }
+        seen_filenames: set[str] = set()
+        for expected_page_index, item in enumerate(rendered):
+            if not isinstance(item, dict):
+                fail(f"{oracle_filename}: rendered evidence entry is not an object")
+            filename = str(item.get("filename") or "")
+            if Path(filename).name != filename or not filename.endswith(".png"):
+                fail(f"{oracle_filename}: unsafe rendered evidence filename: {filename!r}")
+            if filename in seen_filenames:
+                fail(f"{oracle_filename}: duplicate rendered evidence filename: {filename}")
+            seen_filenames.add(filename)
+            if item.get("page_index") != expected_page_index:
+                fail(
+                    f"{oracle_filename}: non-contiguous page index for {filename}: "
+                    f"got={item.get('page_index')} expected={expected_page_index}"
+                )
+            source_hash = str(item.get("source_pdf_sha256") or "")
+            if not source_hash or source_hash not in artifact_hashes:
+                fail(f"{oracle_filename}: {filename} is not bound to the source PDF hash")
+            filepath = evidence_dir / filename
+            if not filepath.exists():
+                fail(f"{oracle_filename}: rendered evidence missing: {filename}")
+            body = filepath.read_bytes()
+            if len(body) != item.get("png_byte_size"):
+                fail(
+                    f"{oracle_filename}: PNG byte-size mismatch for {filename}: "
+                    f"actual={len(body)} proof={item.get('png_byte_size')}"
+                )
+            actual_hash = hashlib.sha256(body).hexdigest()
+            if actual_hash != item.get("png_sha256"):
+                fail(
+                    f"{oracle_filename}: PNG SHA-256 mismatch for {filename}: "
+                    f"actual={actual_hash} proof={item.get('png_sha256')}"
+                )
 
     # Validate binding on all files that carry commit/run/gateway fields
     binding_sources: list[tuple[str, dict]] = [
@@ -241,7 +308,9 @@ def main() -> None:
     print("\n[5] Checking LIVE_ACCEPTANCE_SUMMARY.md matches verdict.json...")
     summary_path = evidence_dir / "LIVE_ACCEPTANCE_SUMMARY.md"
     summary_text = summary_path.read_text(encoding="utf-8-sig")
-    summary_verdict_line = [l for l in summary_text.splitlines() if l.startswith("**Verdict:**")]
+    summary_verdict_line = [
+        line for line in summary_text.splitlines() if line.startswith("**Verdict:**")
+    ]
     if not summary_verdict_line:
         fail("LIVE_ACCEPTANCE_SUMMARY.md missing **Verdict:** line")
     summary_verdict = summary_verdict_line[0].replace("**Verdict:**", "").strip()

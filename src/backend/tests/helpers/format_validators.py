@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import re
 from io import BytesIO
 import zipfile
 
 import pypdf
 import openpyxl
 import ezdxf
+from openpyxl.formula import Tokenizer
 
 # Standard CAD layers allowed across disciplines
 # Canonical set from Hardening §2 table.
@@ -149,10 +149,11 @@ def validate_xlsx_format(content: bytes) -> None:
     wb = openpyxl.load_workbook(BytesIO(content))
     
     # 1. Hidden Metadata Sheet Check
-    assert "metadata" in wb.sheetnames, "Excel workbook is missing required 'metadata' sheet"
-    meta_sheet = wb["metadata"]
+    metadata_name = "_metadata" if "_metadata" in wb.sheetnames else "metadata"
+    assert metadata_name in wb.sheetnames, "Excel workbook is missing required hidden metadata sheet"
+    meta_sheet = wb[metadata_name]
     assert meta_sheet.sheet_state in ("hidden", "veryHidden"), (
-        f"The 'metadata' sheet must be hidden, got state: {meta_sheet.sheet_state}"
+        f"The '{metadata_name}' sheet must be hidden, got state: {meta_sheet.sheet_state}"
     )
 
     # Verify metadata keys are present
@@ -186,9 +187,16 @@ def validate_xlsx_format(content: bytes) -> None:
                 val = sheet.cell(row=row, column=col).value
                 if isinstance(val, str) and val.startswith("="):
                     has_formula = True
-                    # Assert formula format syntax is valid
-                    assert re.match(r"^=[A-Z_]+[A-Z0-9_]*\(.+\)$|^=[A-Z0-9_]+[\+\-\*\/][A-Z0-9_]+$", val), (
-                        f"Cell {sheet.cell(row=row, column=col).coordinate} has invalid formula syntax: {val}"
+                    # Parse Excel syntax rather than rejecting valid cross-sheet
+                    # references such as ='PER-ROOM-LOAD'!G7.
+                    try:
+                        tokens = Tokenizer(val).items
+                    except Exception as exc:  # pragma: no cover - defensive parser boundary
+                        raise AssertionError(
+                            f"Cell {sheet.cell(row=row, column=col).coordinate} has invalid formula syntax: {val}"
+                        ) from exc
+                    assert tokens, (
+                        f"Cell {sheet.cell(row=row, column=col).coordinate} has empty formula tokens: {val}"
                     )
         
         # Verify that summary sheets (like BOQ or Load Schedule) actually contain calculations

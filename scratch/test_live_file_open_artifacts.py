@@ -69,7 +69,11 @@ if _SCRATCH_DIR not in sys.path:
     sys.path.insert(0, _SCRATCH_DIR)
 
 from post_test_oracles import (  # noqa: E402
+    render_pdf_page_png,
+    run_load_schedule_oracle,
+    run_pipe_render_oracle,
     run_sld_topology_oracle,
+    run_sld_render_oracle,
     run_pipe_route_oracle,
     run_structural_cross_doc_oracle,
     run_pdf_sheet_contract_oracle,
@@ -470,8 +474,37 @@ def _save_oracle_evidence(filename: str, test_name: str, evidence: dict) -> None
     _save_evidence_json(test_name, evidence)
 
 
+def _save_binary_evidence(filename: str, body: bytes) -> None:
+    """Store exact rendered evidence bytes under a stable anti-forgery filename."""
+    assert os.path.basename(filename) == filename, f"Nested evidence paths are not allowed: {filename}"
+    assert filename.endswith(".png"), f"Rendered evidence must be PNG: {filename}"
+    assert body.startswith(b"\x89PNG\r\n\x1a\n"), f"Rendered evidence is not PNG: {filename}"
+    assert len(body) > 1000, f"Rendered evidence is suspiciously small: {filename} ({len(body)} bytes)"
+    _ensure_dirs()
+    with open(os.path.join(EVIDENCE_DIR, filename), "wb") as handle:
+        handle.write(body)
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _save_pdf_render_evidence(pdf_body: bytes, evidence: dict) -> None:
+    """Render and bind every page to the hashes declared by the oracle JSON."""
+    rendered = evidence.get("rendered_evidence")
+    assert isinstance(rendered, list) and rendered, "Render oracle must bind at least one PNG page"
+    for item in rendered:
+        assert isinstance(item, dict), "Rendered evidence entry must be an object"
+        filename = str(item.get("filename") or "")
+        page_index = int(item.get("page_index", -1))
+        png_body = render_pdf_page_png(pdf_body, page_index=page_index)
+        assert _sha256(png_body) == item.get("png_sha256"), (
+            f"Rendered PNG hash mismatch before evidence write: {filename}"
+        )
+        assert len(png_body) == item.get("png_byte_size"), (
+            f"Rendered PNG byte-size mismatch before evidence write: {filename}"
+        )
+        _save_binary_evidence(filename, png_body)
 
 
 def _record_coverage(doc_code: str, status: str, rationale: str = "") -> None:
@@ -579,7 +612,12 @@ _EVIDENCE_INDEX_ENTRIES: list[str] = [
     "live-acceptance-proof-index.json",
     # Domain/cross-document oracle evidence files
     "sld-topology-oracle.json",
+    "sld-render-oracle.json",
+    "sld-render-oracle.png",
+    "load-schedule-oracle.json",
     "pipe-route-oracle.json",
+    "pipe-render-oracle.json",
+    "pipe-render-oracle.png",
     "structural-cross-doc-oracle.json",
     "pdf-sheet-contract-oracle.json",
     "thai-render-proof.json",
@@ -3196,6 +3234,23 @@ class TestDomainCrossDocOracles:
         assert len(body) > 100, f"{doc_code} body too small: {len(body)} bytes"
         return body, export_id, _sha256(body)
 
+    def _download_artifact_with_metadata(
+        self, headers: dict, dr_id: str, doc_code: str,
+    ) -> tuple[bytes, str, str, dict]:
+        """Download deployed bytes and the metadata returned for that export."""
+        gen = _generate_export(headers, dr_id, doc_code)
+        export_id = gen.get("id", "")
+        metadata = gen.get("metadata", {})
+        assert export_id, f"Export generation missing 'id' for {doc_code}"
+        assert isinstance(metadata, dict) and metadata, (
+            f"{doc_code} export missing source/manifest metadata"
+        )
+        dl = _download_export(headers, export_id)
+        assert dl.status_code == 200, f"{doc_code} download: HTTP {dl.status_code}"
+        body = dl.content
+        assert len(body) > 100, f"{doc_code} body too small: {len(body)} bytes"
+        return body, export_id, _sha256(body), metadata
+
     # ── Oracle 1: SLD topology ────────────────────────────────────
     def test_sld_topology_oracle(self, shared_pipeline: dict) -> None:
         """PT-DOMAIN-001: SLD topology cross-checks with LOAD-SCHEDULE.
@@ -3214,12 +3269,18 @@ class TestDomainCrossDocOracles:
         pid = shared_pipeline["project_id"]
         spec_id = shared_pipeline.get("spec_id", "")
 
-        sld_body, sld_eid, sld_sha = self._download_artifact(headers, dr_id, "SLD")
-        load_body, load_eid, load_sha = self._download_artifact(headers, dr_id, "LOAD-SCHEDULE")
+        sld_body, sld_eid, sld_sha, sld_metadata = self._download_artifact_with_metadata(
+            headers, dr_id, "SLD"
+        )
+        load_body, load_eid, load_sha, load_metadata = self._download_artifact_with_metadata(
+            headers, dr_id, "LOAD-SCHEDULE"
+        )
 
         evidence = run_sld_topology_oracle(
             sld_body=sld_body,
             load_schedule_body=load_body,
+            sld_metadata=sld_metadata,
+            load_metadata=load_metadata,
             project_id=pid,
             spec_id=spec_id,
             design_run_id=dr_id,
@@ -3245,6 +3306,90 @@ class TestDomainCrossDocOracles:
             f"SLD topology oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
         )
 
+    def test_sld_render_oracle(self, shared_pipeline: dict) -> None:
+        """PT-DOMAIN-001R: rasterise the deployed SLD and prove readable coverage."""
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("SLD-RENDER-ORACLE", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["SLD-RENDER-ORACLE"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline.get("spec_id", "")
+        sld_body, sld_eid, sld_sha, sld_metadata = self._download_artifact_with_metadata(
+            headers, dr_id, "SLD"
+        )
+        evidence = run_sld_render_oracle(
+            sld_body=sld_body,
+            sld_metadata=sld_metadata,
+            project_id=pid,
+            spec_id=spec_id,
+            design_run_id=dr_id,
+            sld_export_id=sld_eid,
+            sld_sha=sld_sha,
+        )
+        _save_pdf_render_evidence(sld_body, evidence)
+        _save_oracle_evidence(
+            "sld-render-oracle.json",
+            "PT-DOMAIN-001R_sld_render_oracle",
+            evidence,
+        )
+        _oracle_verdicts["SLD-RENDER-ORACLE"] = evidence["verdict"]
+        _record_coverage(
+            "SLD-RENDER-ORACLE",
+            evidence["verdict"],
+            "PyMuPDF render rubric passed"
+            if evidence["verdict"] == "PASS"
+            else "; ".join(evidence["failure_reasons"][:5]),
+        )
+        assert evidence["verdict"] == "PASS", (
+            f"SLD render oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
+        )
+
+    def test_load_schedule_oracle(self, shared_pipeline: dict) -> None:
+        """PT-DOMAIN-001B: every live circuit/formula/VD row matches SLD metadata."""
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("LOAD-SCHEDULE-ORACLE", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["LOAD-SCHEDULE-ORACLE"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline.get("spec_id", "")
+        load_body, load_eid, load_sha, load_metadata = self._download_artifact_with_metadata(
+            headers, dr_id, "LOAD-SCHEDULE"
+        )
+        _, _, _, sld_metadata = self._download_artifact_with_metadata(headers, dr_id, "SLD")
+
+        evidence = run_load_schedule_oracle(
+            load_schedule_body=load_body,
+            load_metadata=load_metadata,
+            sld_metadata=sld_metadata,
+            project_id=pid,
+            spec_id=spec_id,
+            design_run_id=dr_id,
+            load_export_id=load_eid,
+            load_sha=load_sha,
+        )
+        _save_oracle_evidence(
+            "load-schedule-oracle.json",
+            "PT-DOMAIN-001B_load_schedule_oracle",
+            evidence,
+        )
+        _oracle_verdicts["LOAD-SCHEDULE-ORACLE"] = evidence["verdict"]
+        _record_coverage(
+            "LOAD-SCHEDULE-ORACLE",
+            evidence["verdict"],
+            "All load schedule assertions passed"
+            if evidence["verdict"] == "PASS"
+            else "; ".join(evidence["failure_reasons"][:5]),
+        )
+        assert evidence["verdict"] == "PASS", (
+            f"Load schedule oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
+        )
+
     # ── Oracle 2: Pipe route ──────────────────────────────────────
     def test_pipe_route_oracle(self, shared_pipeline: dict) -> None:
         """PT-DOMAIN-002: Pipe route cross-checks with FIXTURE-SCHEDULE + PUMP-CALC.
@@ -3263,14 +3408,23 @@ class TestDomainCrossDocOracles:
         pid = shared_pipeline["project_id"]
         spec_id = shared_pipeline.get("spec_id", "")
 
-        pipe_body, pipe_eid, pipe_sha = self._download_artifact(headers, dr_id, "PIPE-LAYOUT")
-        fixture_body, fixture_eid, fixture_sha = self._download_artifact(headers, dr_id, "FIXTURE-SCHEDULE")
-        pump_body, pump_eid, pump_sha = self._download_artifact(headers, dr_id, "PUMP-CALC")
+        pipe_body, pipe_eid, pipe_sha, pipe_metadata = self._download_artifact_with_metadata(
+            headers, dr_id, "PIPE-LAYOUT"
+        )
+        fixture_body, fixture_eid, fixture_sha, fixture_metadata = self._download_artifact_with_metadata(
+            headers, dr_id, "FIXTURE-SCHEDULE"
+        )
+        pump_body, pump_eid, pump_sha, pump_metadata = self._download_artifact_with_metadata(
+            headers, dr_id, "PUMP-CALC"
+        )
 
         evidence = run_pipe_route_oracle(
             pipe_body=pipe_body,
             fixture_body=fixture_body,
             pump_body=pump_body,
+            pipe_metadata=pipe_metadata,
+            fixture_metadata=fixture_metadata,
+            pump_metadata=pump_metadata,
             project_id=pid,
             spec_id=spec_id,
             design_run_id=dr_id,
@@ -3296,6 +3450,47 @@ class TestDomainCrossDocOracles:
 
         assert evidence["verdict"] == "PASS", (
             f"Pipe route oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
+        )
+
+    def test_pipe_render_oracle(self, shared_pipeline: dict) -> None:
+        """PT-DOMAIN-002R: rasterise deployed PIPE-LAYOUT pages and prove room fit."""
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("PIPE-RENDER-ORACLE", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["PIPE-RENDER-ORACLE"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+
+        headers = shared_pipeline["headers"]
+        dr_id = shared_pipeline["dr_id"]
+        pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline.get("spec_id", "")
+        pipe_body, pipe_eid, pipe_sha, pipe_metadata = self._download_artifact_with_metadata(
+            headers, dr_id, "PIPE-LAYOUT"
+        )
+        evidence = run_pipe_render_oracle(
+            pipe_body=pipe_body,
+            pipe_metadata=pipe_metadata,
+            project_id=pid,
+            spec_id=spec_id,
+            design_run_id=dr_id,
+            pipe_export_id=pipe_eid,
+            pipe_sha=pipe_sha,
+        )
+        _save_pdf_render_evidence(pipe_body, evidence)
+        _save_oracle_evidence(
+            "pipe-render-oracle.json",
+            "PT-DOMAIN-002R_pipe_render_oracle",
+            evidence,
+        )
+        _oracle_verdicts["PIPE-RENDER-ORACLE"] = evidence["verdict"]
+        _record_coverage(
+            "PIPE-RENDER-ORACLE",
+            evidence["verdict"],
+            "PyMuPDF route render rubric passed"
+            if evidence["verdict"] == "PASS"
+            else "; ".join(evidence["failure_reasons"][:5]),
+        )
+        assert evidence["verdict"] == "PASS", (
+            f"PIPE render oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
         )
 
     # ── Oracle 3: Structural cross-doc ────────────────────────────

@@ -1,0 +1,118 @@
+"""Frozen, hashable MEP design basis shared by calculations and exports."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from copy import deepcopy
+from typing import Any
+
+
+MEP_DESIGN_BASIS_SCHEMA = "scaffold.mep_design_basis/1"
+MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
+    "electrical": {
+        "voltage_ln": 230.0,
+        "voltage_ll": 400.0,
+        "default_phase_count": 1,
+        "power_factor": 0.85,
+        "outlet_unit_load_va": 180.0,
+        "lights_per_sqm": 0.15,
+        "watt_per_point": 12.0,
+        "max_lights_per_circuit": 10,
+        "max_outlets_per_circuit": 8,
+        "demand_factor_general": 0.8,
+        "demand_factor_lighting": 1.0,
+        "heater_power_kw": 3.5,
+        "ev_charger_power_kw": 7.0,
+        "phase_imbalance_limit_pct": 15.0,
+        "conduit_material": "PVC",
+        "wet_area_protection": "RCBO 30mA",
+        "general_protection": "MCB",
+        "meter_rating": "15(45)A",
+        "default_panel_id": "LP-1",
+        "branch_interrupting_capacity_ka": 6.0,
+        "main_interrupting_capacity_ka": 10.0,
+        "upstream_panel": "MDB",
+        "panel_location": "INDOOR",
+        "panel_mounting": "WALL MOUNTED",
+        "grounding_system": "TN-C-S",
+        "earth_bar": "50x6 mm copper earth bar at MDB",
+        "earth_electrode": "Copper-clad rod 16 mm x 2.4 m",
+        "earth_resistance_ohm": 5.0,
+    },
+    "sanitary": {
+        "demand_per_person_l_day": 200.0,
+        "reserve_days": 1.0,
+        "waste_diameter_mm": 50,
+        "vent_diameter_mm": 50,
+        "soil_diameter_mm": 100,
+        "supply_diameter_mm": 20,
+        "minimum_slope": "1:50",
+        "pump_head_m": 20.0,
+        "pump_efficiency": 0.70,
+        "drain_material": "PVC",
+        "vent_material": "PVC",
+        "supply_material": "PPR",
+        "sewer_destination": "septic_tank_or_public",
+        "cleanout_required": True,
+    },
+}
+
+
+def effective_mep_rules(runtime_snapshot: dict[str, Any], discipline: str) -> dict[str, Any]:
+    """Resolve code defaults plus the frozen StandardProfile override."""
+    resolved = deepcopy(MEP_EFFECTIVE_DEFAULTS.get(discipline, {}))
+    profile = runtime_snapshot.get("standard_profile")
+    if not isinstance(profile, dict):
+        return resolved
+    rules = profile.get("rules")
+    if not isinstance(rules, dict):
+        return resolved
+    discipline_rules = rules.get(discipline)
+    if isinstance(discipline_rules, dict):
+        resolved.update(deepcopy(discipline_rules))
+    return resolved
+
+
+def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Extract the immutable MEP inputs from a RuntimeHouseSpec snapshot."""
+    basis: dict[str, Any] = {
+        "schema": MEP_DESIGN_BASIS_SCHEMA,
+        "program": {
+            key: deepcopy(runtime_snapshot.get(key))
+            for key in (
+                "floors",
+                "bedroom_count",
+                "bathroom_count",
+                "occupants",
+                "has_solar",
+                "has_ev",
+                "car_count",
+            )
+        },
+        "rooms": deepcopy(runtime_snapshot.get("rooms", [])),
+        "electrical": deepcopy(runtime_snapshot.get("electrical", {})),
+        "sanitary": deepcopy(runtime_snapshot.get("sanitary", {})),
+        "solar": deepcopy(runtime_snapshot.get("solar", {})),
+        "ev": deepcopy(runtime_snapshot.get("ev", {})),
+        "standard_profile": deepcopy(runtime_snapshot.get("standard_profile", {})),
+        "effective_rules": {
+            discipline: effective_mep_rules(runtime_snapshot, discipline)
+            for discipline in ("electrical", "sanitary")
+        },
+    }
+    basis["design_basis_hash"] = hash_mep_design_basis(basis)
+    return basis
+
+
+def hash_mep_design_basis(basis: dict[str, Any]) -> str:
+    stable = deepcopy(basis)
+    stable.pop("design_basis_hash", None)
+    encoded = json.dumps(
+        stable,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()

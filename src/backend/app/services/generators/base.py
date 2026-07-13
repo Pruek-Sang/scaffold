@@ -189,6 +189,7 @@ class GeneratorInput:
     document_contract: dict[str, Any] | None = None
     house_ledger: dict[str, Any] = field(default_factory=dict)
     house_manifest: dict[str, Any] = field(default_factory=dict)
+    mep_design_basis: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GeneratorInput:
@@ -227,6 +228,7 @@ class GeneratorInput:
             ),
             house_ledger=dict(data.get("house_ledger") or {}),
             house_manifest=dict(data.get("house_manifest") or {}),
+            mep_design_basis=dict(data.get("mep_design_basis") or {}),
         )
 
 

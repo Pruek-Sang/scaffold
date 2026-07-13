@@ -13,8 +13,9 @@ from hashlib import sha256
 from typing import Any
 
 from app.services.calculators.breaker_sizer import select_breaker
-from app.services.calculators.wire_sizer import calculate_load_current, select_wire_size
+from app.services.calculators.wire_sizer import select_wire_size
 from app.services.generators.base import GeneratorInput
+from app.services.mep_design_basis import MEP_EFFECTIVE_DEFAULTS
 
 
 class ElectricalModelError(ValueError):
@@ -37,8 +38,19 @@ class ElectricalCircuitModel:
     wire_size_mm2: float
     wire_label: str
     conduit_label: str
+    conduit_size_mm: float
+    conduit_fill_pct: float | None
+    conduit_within_limit: bool | None
     ic_ka: float
     utilization_pct: float
+    demand_factor: float
+    demand_load_va: float
+    route_length_m: float | None
+    voltage_drop_pct: float | None
+    rcd_type: str
+    requires_rcd: bool
+    floor_number: int
+    room_ids: list[str]
     source_status: str
     source_ref: dict[str, Any] = field(default_factory=dict)
 
@@ -61,6 +73,7 @@ class ElectricalTopologyModel:
     spare_capacity_pct: float
     circuits: list[ElectricalCircuitModel]
     grounding: dict[str, Any]
+    optional_equipment: list[str] = field(default_factory=list)
     source_notes: list[str] = field(default_factory=list)
 
     def to_payload(self) -> dict[str, Any]:
@@ -81,7 +94,12 @@ class PanelScheduleModel:
     service_type: str
     phase_count: int
     voltage_label: str
+    voltage_ln: float
     panel_id: str
+    upstream_panel: str
+    panel_location: str
+    panel_mounting: str
+    main_ic_ka: float
     main_breaker_a: float
     connected_load_va: float
     demand_load_va: float
@@ -104,22 +122,16 @@ class PanelScheduleModel:
 
 SCHEMA_TOPOLOGY = "scaffold.electrical_topology_model/1"
 SCHEMA_PANEL = "scaffold.panel_schedule_model/1"
-DEFAULT_PANEL_ID = "LP-1"
-DEFAULT_IC_KA = 6.0
-DEFAULT_CONDUIT = '1/2" PVC'
-GROUNDING_BASIS = {
-    "system": "TN-C-S",
-    "earth_bar": "50x6 mm copper earth bar at MDB",
-    "earth_electrode": "Copper-clad rod 16 mm x 2.4 m",
-    "earth_resistance_ohm": 5.0,
-    "elcb_rcd": "30 mA ELCB/RCD for wet-area and socket circuits",
-}
 
 
 def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopologyModel, PanelScheduleModel]:
     """Build the shared topology and panel schedule models from source data."""
 
+    rules = _electrical_rules(input_data)
     electrical = _electrical_source(input_data)
+    electrical.setdefault("voltage_ln", rules.get("voltage_ln"))
+    electrical.setdefault("voltage_ll", rules.get("voltage_ll"))
+    electrical.setdefault("phases", rules.get("default_phase_count"))
     raw_circuits = _raw_circuits(electrical)
     if not raw_circuits:
         raise ElectricalModelError(
@@ -141,8 +153,9 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
             phase_count=phase_count,
             voltage_ln=voltage_ln,
             voltage_ll=voltage_ll,
+            rules=rules,
         )
-        if circuit.source_status != "verified":
+        if circuit.source_status != "engineer_verified":
             source_notes.append(f"{circuit.circuit_id}: {circuit.source_status}")
         circuits.append(circuit)
 
@@ -157,6 +170,10 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         source_notes.append("Demand load derived from connected load using residential demand factor.")
     elif demand_factor is None:
         demand_factor = (demand / connected) if connected > 0 else 0.0
+    if demand < 0 or demand > connected + 0.01:
+        raise ElectricalModelError(
+            f"Demand load {demand:g} VA must be between zero and connected load {connected:g} VA."
+        )
 
     main_current = _to_float(electrical.get("main_current_a"), None)
     if main_current is None:
@@ -172,7 +189,11 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
     if spare_pct is None:
         spare_pct = ((main_breaker - main_current) / main_breaker * 100.0) if main_breaker > 0 else 0.0
 
-    panel_id = _string(electrical.get("panel_id") or electrical.get("panel") or DEFAULT_PANEL_ID)
+    panel_id = _string(
+        electrical.get("panel_id")
+        or electrical.get("panel")
+        or rules.get("default_panel_id")
+    )
     service_type = _service_type_label(phase_count, voltage_label)
     phase_totals = _phase_totals(circuits)
     phase_currents = {
@@ -181,6 +202,16 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
     }
 
     source_status = _combine_status(c.source_status for c in circuits)
+    source_notes.append(
+        "Electrical defaults are frozen from the run MEP design basis."
+    )
+    grounding = {
+        "system": _string(rules.get("grounding_system")),
+        "earth_bar": _string(rules.get("earth_bar")),
+        "earth_electrode": _string(rules.get("earth_electrode")),
+        "earth_resistance_ohm": _to_float(rules.get("earth_resistance_ohm"), None),
+        "elcb_rcd": _string(rules.get("wet_area_protection")),
+    }
     topology = ElectricalTopologyModel(
         schema=SCHEMA_TOPOLOGY,
         source_status=source_status,
@@ -188,7 +219,7 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         phase_count=phase_count,
         voltage_label=voltage_label,
         panel_id=panel_id,
-        meter_label=_meter_label(electrical),
+        meter_label=_meter_label(electrical, rules),
         main_breaker_a=round(main_breaker, 2),
         main_current_a=round(main_current, 2),
         connected_load_va=connected,
@@ -197,7 +228,8 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         demand_power_kw=(round(demand_power_w / 1000.0, 3) if demand_power_w is not None else None),
         spare_capacity_pct=round(spare_pct, 1),
         circuits=circuits,
-        grounding=GROUNDING_BASIS,
+        grounding=grounding,
+        optional_equipment=_optional_equipment(input_data, circuits),
         source_notes=source_notes,
     )
     schedule = PanelScheduleModel(
@@ -206,7 +238,15 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         service_type=service_type,
         phase_count=phase_count,
         voltage_label=voltage_label,
+        voltage_ln=round(voltage_ln, 2),
         panel_id=panel_id,
+        upstream_panel=_string(rules.get("upstream_panel")),
+        panel_location=_string(rules.get("panel_location")),
+        panel_mounting=_string(rules.get("panel_mounting")),
+        main_ic_ka=round(
+            _to_float(rules.get("main_interrupting_capacity_ka"), 0.0) or 0.0,
+            2,
+        ),
         main_breaker_a=round(main_breaker, 2),
         connected_load_va=connected,
         demand_load_va=round(demand, 2),
@@ -233,11 +273,42 @@ def _electrical_source(input_data: GeneratorInput) -> dict[str, Any]:
     return merged
 
 
+def _electrical_rules(input_data: GeneratorInput) -> dict[str, Any]:
+    rules = dict(MEP_EFFECTIVE_DEFAULTS["electrical"])
+    basis = input_data.mep_design_basis
+    effective = basis.get("effective_rules") if isinstance(basis, dict) else None
+    electrical = effective.get("electrical") if isinstance(effective, dict) else None
+    if isinstance(electrical, dict):
+        rules.update(electrical)
+    return rules
+
+
 def _raw_circuits(electrical: dict[str, Any]) -> list[dict[str, Any]]:
     value = electrical.get("circuits") or electrical.get("circuit_loads") or electrical.get("panel_schedule")
     if not isinstance(value, list):
         return []
     return [item for item in value if isinstance(item, dict)]
+
+
+def _optional_equipment(
+    input_data: GeneratorInput,
+    circuits: list[ElectricalCircuitModel],
+) -> list[str]:
+    """Describe optional run equipment without inventing branch load values."""
+    equipment: list[str] = []
+    solar_result = input_data.calc_results.get("solar")
+    has_solar_result = isinstance(solar_result, dict) and (
+        float(solar_result.get("system_kw") or solar_result.get("pv_kw") or 0.0) > 0
+        or int(solar_result.get("panel_count") or 0) > 0
+    )
+    if input_data.has_solar or has_solar_result:
+        equipment.append("PV inverter tie-in (engineer verify interconnection)")
+    if input_data.has_ev or any(
+        "ev" in circuit.load_type.lower() or "ev" in circuit.description.lower()
+        for circuit in circuits
+    ):
+        equipment.append("EV charger dedicated circuit")
+    return equipment
 
 
 def _normalise_circuit(
@@ -247,6 +318,7 @@ def _normalise_circuit(
     phase_count: int,
     voltage_ln: float,
     voltage_ll: float,
+    rules: dict[str, Any],
 ) -> ElectricalCircuitModel:
     circuit_id = _string(raw.get("circuit_id") or raw.get("id") or f"C-{index:02d}")
     description = _string(raw.get("description") or raw.get("load_description") or raw.get("name") or circuit_id)
@@ -284,11 +356,35 @@ def _normalise_circuit(
     wire = _wire_size(raw)
     if wire is None:
         wire, _ampacity = select_wire_size(current)
-    conduit = _string(raw.get("conduit") or raw.get("conduit_size") or raw.get("conduit_label") or DEFAULT_CONDUIT)
+    conduit_material = _string(
+        raw.get("conduit")
+        or raw.get("conduit_type")
+        or rules.get("conduit_material")
+    )
     raw_source_ref = raw.get("source_ref")
     source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
-    source_status = _string(source_ref.get("source_status") or raw.get("source_status") or "verified")
+    source_status = _string(
+        source_ref.get("source_status") or raw.get("source_status") or "needs_data"
+    )
     phase_columns = _phase_columns(load_va, phase=phase, phase_count=phase_count, poles=poles)
+    demand_factor = _to_float(raw.get("demand_factor"), 1.0) or 1.0
+    demand_factor = min(max(demand_factor, 0.0), 1.0)
+    demand_load_va = _to_float(raw.get("demand_load_va"), load_va * demand_factor) or 0.0
+    conduit_size = _to_float(raw.get("conduit_size_mm"), None)
+    if conduit_size is None:
+        conduit_size = 20.0 if float(wire) <= 4.0 else 25.0
+    conduit = _string(raw.get("conduit_label") or f"{_format_number(conduit_size)} mm {conduit_material}")
+    route_length = _to_float(raw.get("route_length_m"), None)
+    voltage_drop = _to_float(raw.get("voltage_drop_pct"), None)
+    requires_rcd = bool(raw.get("requires_rcd", False))
+    rcd_type = _string(
+        raw.get("rcd_type")
+        or (
+            rules.get("wet_area_protection")
+            if requires_rcd
+            else rules.get("general_protection")
+        )
+    )
 
     return ElectricalCircuitModel(
         circuit_id=circuit_id,
@@ -305,9 +401,31 @@ def _normalise_circuit(
         wire_size_mm2=round(float(wire), 3),
         wire_label=f"2x{_format_number(float(wire))} mm² + G 2.5 mm²",
         conduit_label=conduit,
-        ic_ka=round(_to_float(raw.get("ic_ka") or raw.get("interrupting_capacity_ka"), DEFAULT_IC_KA) or DEFAULT_IC_KA, 2),
+        conduit_size_mm=round(float(conduit_size), 2),
+        conduit_fill_pct=_to_float(raw.get("conduit_fill_pct"), None),
+        conduit_within_limit=(
+            bool(raw["conduit_within_limit"])
+            if raw.get("conduit_within_limit") is not None
+            else None
+        ),
+        ic_ka=round(
+            _to_float(
+                raw.get("ic_ka") or raw.get("interrupting_capacity_ka"),
+                _to_float(rules.get("branch_interrupting_capacity_ka"), 0.0),
+            )
+            or 0.0,
+            2,
+        ),
         utilization_pct=round(float(utilization or 0.0), 1),
-        source_status=source_status or "verified",
+        demand_factor=round(float(demand_factor), 4),
+        demand_load_va=round(float(demand_load_va), 2),
+        route_length_m=round(float(route_length), 2) if route_length is not None else None,
+        voltage_drop_pct=round(float(voltage_drop), 3) if voltage_drop is not None else None,
+        rcd_type=rcd_type,
+        requires_rcd=requires_rcd,
+        floor_number=int(_to_float(raw.get("floor_number"), 1.0) or 1),
+        room_ids=[str(value) for value in raw.get("room_ids", [])] if isinstance(raw.get("room_ids"), list) else [],
+        source_status=source_status or "needs_data",
         source_ref=source_ref,
     )
 
@@ -328,7 +446,7 @@ def _line_neutral_voltage(electrical: dict[str, Any], phase_count: int) -> float
         if phase_count == 3 and value > 300:
             return 230.0
         return value
-    return 230.0 if phase_count == 3 else 220.0
+    return 230.0
 
 
 def _line_line_voltage(electrical: dict[str, Any], phase_count: int) -> float:
@@ -406,11 +524,9 @@ def _classification(load_type: str, description: str) -> str:
 def _current_from_load(load_va: float, *, phase_count: int, voltage_ln: float, voltage_ll: float) -> float:
     if load_va <= 0:
         return 0.0
-    voltage = voltage_ll if phase_count == 3 else voltage_ln
-    try:
-        return calculate_load_current(load_va, voltage=voltage, pf=0.85, phases=phase_count)
-    except ValueError:
-        return 0.0
+    if phase_count == 3:
+        return load_va / (3.0**0.5 * voltage_ll) if voltage_ll > 0 else 0.0
+    return load_va / voltage_ln if voltage_ln > 0 else 0.0
 
 
 def _wire_size(raw: dict[str, Any]) -> float | None:
@@ -438,13 +554,13 @@ def _main_breaker(electrical: dict[str, Any]) -> float:
     return 0.0
 
 
-def _meter_label(electrical: dict[str, Any]) -> str:
+def _meter_label(electrical: dict[str, Any], rules: dict[str, Any]) -> str:
     meter = electrical.get("meter")
     if isinstance(meter, dict):
         rating = meter.get("rating") or meter.get("rating_a") or meter.get("label")
         if rating:
             return f"Meter {rating}"
-    return "Meter 15(45)A"
+    return f"Meter {_string(rules.get('meter_rating'))}"
 
 
 def _service_type_label(phase_count: int, voltage_label: str) -> str:
@@ -467,8 +583,14 @@ def _combine_status(statuses: Any) -> str:
     if "needs_data" in status_set:
         return "needs_data"
     if "derived_preliminary" in status_set or "preliminary" in status_set:
-        return "preliminary"
-    return "verified"
+        return "derived_preliminary"
+    if "profile_default" in status_set:
+        return "profile_default"
+    if status_set == {"engineer_verified"}:
+        return "engineer_verified"
+    if "calculated" in status_set or "user_provided" in status_set:
+        return "calculated"
+    return "needs_data"
 
 
 def _to_float(value: Any, default: float | None = None) -> float | None:

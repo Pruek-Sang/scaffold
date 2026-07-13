@@ -111,9 +111,24 @@ def _get_nested(
     return None
 
 
+def _unwrap_section(value: Any) -> Any:
+    """Remove SpecCompiler provenance wrappers while preserving section shape."""
+    if isinstance(value, dict):
+        if "value" in value and set(value).issubset(
+            {"value", "source", "confidence", "unit", "standard_ref", "source_ref"}
+        ):
+            return _unwrap_section(value["value"])
+        return {str(key): _unwrap_section(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_unwrap_section(item) for item in value]
+    return value
+
+
 def compile_runtime_house_spec(
     project_spec: ProjectSpec,
     rooms: list[Room],
+    *,
+    standard_profile: dict[str, Any] | None = None,
 ) -> RuntimeHouseSpec:
     """Compile a ``RuntimeHouseSpec`` from a ``ProjectSpec`` and ``Room`` list.
 
@@ -125,7 +140,14 @@ def compile_runtime_house_spec(
         A fully populated RuntimeHouseSpec with provenance on every field.
     """
     spec_json: dict[str, Any] = project_spec.spec_json or {}
-    kwargs: dict[str, Any] = {"engineer_overrides": {}}
+    kwargs: dict[str, Any] = {
+        "engineer_overrides": {},
+        "electrical": _unwrap_section(spec_json.get("electrical", {})),
+        "sanitary": _unwrap_section(spec_json.get("sanitary", {})),
+        "solar": _unwrap_section(spec_json.get("solar", {})),
+        "ev": _unwrap_section(spec_json.get("ev", {})),
+        "standard_profile": _unwrap_section(standard_profile or {}),
+    }
 
     for field_name, (path, expected_type, coercer) in FIELD_MAP.items():
         leaf = _get_nested(spec_json, path)
