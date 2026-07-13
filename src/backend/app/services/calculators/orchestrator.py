@@ -380,7 +380,9 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
         wire_size, ampacity = select_wire_size(current_a, continuous=load.get("type") == "lighting")
         floor_number = max(int(load.get("floor_number", 1) or 1), 1)
         route_length_raw = load.get("route_length_m")
-        route_length = float(route_length_raw) if route_length_raw not in (None, "") else None
+        route_length: float | None = None
+        if route_length_raw is not None and route_length_raw != "":
+            route_length = float(route_length_raw)
         ground_wire = min(max(wire_size, 1.5), 16.0)
         conduit_size, conduit_fill_pct, conduit_within_limit = select_conduit(
             [wire_size, wire_size, ground_wire]
@@ -449,7 +451,7 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             elif circuit["phase"] in phase_totals:
                 phase_totals[str(circuit["phase"])] += float(circuit["connected_load_va"])
             else:
-                target = min(phase_totals, key=phase_totals.get)
+                target = min(phase_totals, key=lambda phase: phase_totals[phase])
                 circuit["phase"] = target
                 phase_totals[target] += float(circuit["connected_load_va"])
     else:

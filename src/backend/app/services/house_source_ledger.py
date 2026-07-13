@@ -425,6 +425,7 @@ def _build_sanitary_ledger(
     normalized_routes: list[dict[str, Any]] = []
     for index, route in enumerate(_geom_list(geom_data, "pipe_routes"), start=1):
         route_id = _row_id(route, f"PR-{index:02d}")
+        properties = dict(_row_get(route, "properties", {}) or {})
         points: list[dict[str, float | str]] = []
         for vertex in vertices_by_route.get(route_id, []):
             points.append(
@@ -456,11 +457,20 @@ def _build_sanitary_ledger(
                 "route_type": _stringify(_row_get(route, "route_type", "")),
                 "room_id": _stringify(_row_get(route, "room_id", "")),
                 "floor_id": _stringify(_row_get(route, "floor_id", "")),
+                "fixture_id": _stringify(properties.get("fixture_id") or ""),
                 "points": points,
                 "diameter_mm": _to_float(_row_get(route, "diameter_mm")),
                 "material": _stringify(_row_get(route, "material", "")),
                 "slope_percent": _to_float(_row_get(route, "slope_percent")),
-                "properties": dict(_row_get(route, "properties", {}) or {}),
+                "direction_label": _stringify(
+                    properties.get("direction_label")
+                    or properties.get("direction")
+                    or ""
+                ),
+                "floor_number": properties.get("floor_number"),
+                "start_floor_number": properties.get("start_floor_number"),
+                "end_floor_number": properties.get("end_floor_number"),
+                "properties": properties,
                 "source_ref": _geom_source_ref(
                     table="bim.pipe_routes",
                     row=route,
@@ -471,6 +481,7 @@ def _build_sanitary_ledger(
     if not normalized_routes:
         for index, segment in enumerate(_geom_list(geom_data, "plumbing_segments"), start=1):
             properties = dict(_row_get(segment, "properties", {}) or {})
+            flow_basis = dict(_row_get(segment, "flow_basis", {}) or {})
             raw_points = properties.get("points")
             points = list(raw_points) if isinstance(raw_points, list) else []
             route_id = _stringify(properties.get("segment_id") or _row_id(segment, f"PS-{index:02d}"))
@@ -482,6 +493,14 @@ def _build_sanitary_ledger(
                     "floor_id": _stringify(_row_get(segment, "floor_id", "")),
                     "fixture_id": _stringify(properties.get("fixture_id") or ""),
                     "floor_number": properties.get("floor_number"),
+                    "start_floor_number": properties.get("start_floor_number"),
+                    "end_floor_number": properties.get("end_floor_number"),
+                    "direction_label": _stringify(
+                        flow_basis.get("direction")
+                        or properties.get("direction_label")
+                        or properties.get("direction")
+                        or ""
+                    ),
                     "points": points,
                     "diameter_mm": _to_float(_row_get(segment, "diameter_mm")),
                     "material": _stringify(_row_get(segment, "pipe_material", "")),

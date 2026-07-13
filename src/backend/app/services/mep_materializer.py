@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from decimal import Decimal
 from typing import Any, Sequence
 
@@ -46,10 +47,10 @@ def _room_for_record(record: dict[str, Any], rooms: Sequence[Room]) -> Room:
 
 
 def _segment_length(points: list[tuple[float, float]]) -> float:
-    return sum(
-        ((end[0] - start[0]) ** 2 + (end[1] - start[1]) ** 2) ** 0.5
+    return float(sum(
+        math.hypot(end[0] - start[0], end[1] - start[1])
         for start, end in zip(points, points[1:], strict=False)
-    )
+    ))
 
 
 def _slope_percent(label: str | None) -> float | None:

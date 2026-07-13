@@ -690,6 +690,14 @@ def _normalise_route_segments(
     fixture_by_id = {fixture.fixture_id: fixture for fixture in fixtures}
     segments: list[SanitarySegment] = []
     for index, route in enumerate(item for item in raw_routes if isinstance(item, dict)):
+        raw_properties = route.get("properties")
+        properties: dict[str, Any] = raw_properties if isinstance(raw_properties, dict) else {}
+        start_floor_value = route.get("start_floor_number")
+        if start_floor_value is None or start_floor_value == "":
+            start_floor_value = properties.get("start_floor_number")
+        end_floor_value = route.get("end_floor_number")
+        if end_floor_value is None or end_floor_value == "":
+            end_floor_value = properties.get("end_floor_number")
         route_type = _string(route.get("route_type") or route.get("system_class") or route.get("type"))
         system_class = _route_type_to_system_class(route_type)
         points = _route_points(route)
@@ -715,7 +723,12 @@ def _normalise_route_segments(
                 points=points,
                 diameter_mm=diameter,
                 slope_label=_slope_label(slope) if slope is not None else None,
-                direction_label=_string(route.get("direction_label") or "toward stack"),
+                direction_label=_string(
+                    route.get("direction_label")
+                    or properties.get("direction_label")
+                    or properties.get("direction")
+                    or "toward stack"
+                ),
                 material=_string(
                     route.get("material")
                     or rules.get(
@@ -731,11 +744,11 @@ def _normalise_route_segments(
                 source_ref=source_ref,
                 floor_number=floor_number,
                 start_floor_number=_int(
-                    route.get("start_floor_number"),
+                    start_floor_value,
                     floor_number,
                 ),
                 end_floor_number=_int(
-                    route.get("end_floor_number"),
+                    end_floor_value,
                     floor_number,
                 ),
             )

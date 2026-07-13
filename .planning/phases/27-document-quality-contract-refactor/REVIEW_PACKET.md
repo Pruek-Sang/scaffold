@@ -61,19 +61,20 @@
 | R5 | Additive migration, nested JSONB merge, geometry enrichment before atomic typed-row materialization, model/basis lineage, export metadata | Migration static contract; partial-riser regression; Alembic head `023` | PASS_LOCAL | PostgreSQL upgrade and DB-backed service tests run in CI. |
 | R6 | PyMuPDF/numpy render oracles and objective rubric | Positive SLD/Pipe PDFs pass; blank PDFs with valid lineage fail | PASS_LOCAL | Execute against deployed bytes. |
 | R7 | Every rendered PNG page is bound to its oracle JSON and source PDF SHA-256; required workflow deps | Golden guards pass | PASS_LOCAL | Download and inspect live evidence artifact. |
-| R8 | Focused and broad local suites | Focused `19 passed`; combined selection `111 passed` before 9 DB setup errors; Ruff PASS; diff check PASS | PASS_LOCAL | DB-backed suite requires CI PostgreSQL. |
-| R9 | Workflow wiring and live test names | Not executed for this commit yet | NEEDS_EVIDENCE | Push, deploy, inspect jobs/logs/artifacts. |
+| R8 | Focused and broad local suites | Focused `20 passed`; combined selection `111 passed` before 9 DB setup errors; Ruff and mypy PASS; diff check PASS | PASS_LOCAL | DB-backed suite requires CI PostgreSQL. |
+| R9 | Workflow wiring and live test names | PR run `29276129738` exposed missing raster deps, three mypy findings, and lost riser metadata in the DB-ledger round trip; remediation is locally green but not rerun yet | NEEDS_EVIDENCE | Push remediation, rerun CI, deploy, inspect jobs/logs/artifacts. |
 | R10 | Golden anti-bypass guards and no-skip live workflow | Golden suite passes locally | PASS_LOCAL | Observe live `Skipped: 0`. |
 
 ## Verification Log
 
 | Command | CWD | Exit | Result |
 |---|---|---:|---|
-| Phase 27G focused contract | worktree root | 0 | `19 passed`; includes floor-aware final-terminal connectivity and independent broken sewer/vent/supply backbone controls. |
+| Phase 27G focused contract | worktree root | 0 | `20 passed`; includes floor-aware final-terminal connectivity, both persisted plumbing-segment and pipe-route ledger round trips, raster negative controls, and independent broken sewer/vent/supply backbone controls. |
 | Phase 27G + migration + generators + golden + Wave 0 selection | worktree root | nonzero setup | `111 passed`, `9 errors`; all errors were local PostgreSQL connection refusal before the DB-backed test bodies, not assertion failures. Must be rerun in CI DB job. |
 | `py -3 -m ruff check` over every changed Python file | worktree root | 0 | All checks passed. |
 | `git diff --check` | worktree root | 0 | No whitespace errors. |
 | `py -3 -m alembic -c alembic.ini heads` | `src/database/migrations` | 0 | `023_mep_engineer_handoff (head)`. |
+| PR CI run `29276129738` | GitHub-hosted PostgreSQL | nonzero | Migration upgrade/rollback/idempotent re-upgrade, build verification, and live regression passed. Backend/semantic gates correctly failed on missing `PyMuPDF`, mypy findings, and lost vertical-riser metadata. No PASS claimed. |
 
 ## Visual And Runtime Evidence
 
@@ -117,6 +118,10 @@ Remediation applied:
 ### Generator Review Round 9: PASS
 
 GPT inspected the current code and tests and returned PASS with no source/local blockers. It explicitly retained CI PostgreSQL and post-deploy preview/download/oracle evidence as required next evidence.
+
+### CI Remediation Review: FAIL Then PASS
+
+The first remediation review rejected the source because a top-level null floor span could mask preserved DB properties and because only the `plumbing_segments` ledger path had a round-trip test. Revision 2 treats null/empty spans as missing, preserves `fixture_id` and riser metadata for both geometry paths, and tests `pipe_routes` with ordered route vertices plus a null-envelope negative control. GPT returned source/local PASS while retaining CI and live proof as pending.
 
 ### GLM Primary Review Availability
 

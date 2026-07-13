@@ -433,12 +433,12 @@ async def execute_design_run(
                 resolved_catalog_id = catalog_entry.id
             else:
                 # Fallback: find *any* active catalog entry (first match)
-                fallback_stmt = (
+                fallback_catalog_stmt = (
                     select(CatalogEntry)
                     .where(CatalogEntry.is_active.is_(True))  # type: ignore[attr-defined]
                     .limit(1)
                 )
-                fallback_result = await db.execute(fallback_stmt)
+                fallback_result = await db.execute(fallback_catalog_stmt)
                 fallback_entry = fallback_result.scalars().first()
                 if fallback_entry is not None:
                     resolved_catalog_id = fallback_entry.id

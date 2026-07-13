@@ -386,6 +386,196 @@ async def test_sanitary_route_model_changes_with_wet_room_inventory_and_is_conne
 
 
 @pytest.mark.asyncio
+async def test_sanitary_route_round_trip_preserves_vertical_riser_semantics() -> None:
+    """Persisted route metadata must survive DB-ledger-model reconstruction."""
+    rooms: list[dict[str, object]] = [
+        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+        {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.5, "length": 3.0},
+    ]
+    calculated = await calculate_house(
+        {"floors": 2, "occupants": 4, "rooms": rooms}
+    )
+    source_model = build_sanitary_route_model(
+        _generator_input(
+            rooms=rooms,
+            electrical=calculated.electrical,
+            sanitary=calculated.sanitary,
+        )
+    )
+    fixture_room = {
+        fixture.fixture_id: fixture.room_id for fixture in source_model.fixtures
+    }
+    plumbing_segments = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            segment_type=segment.system_class,
+            room_id=fixture_room.get(segment.fixture_id or "", "bath-1"),
+            floor_id=f"floor-{segment.floor_number or segment.start_floor_number or 1}",
+            diameter_mm=segment.diameter_mm,
+            pipe_material=segment.material,
+            slope_percent=2.0 if segment.slope_label else None,
+            source_status=segment.source_status,
+            flow_basis={"direction": segment.direction_label},
+            properties={
+                "segment_id": segment.segment_id,
+                "fixture_id": segment.fixture_id,
+                "floor_number": segment.floor_number,
+                "start_floor_number": segment.start_floor_number,
+                "end_floor_number": segment.end_floor_number,
+                "points": [
+                    {"x_m": point[0], "y_m": point[1]}
+                    for point in segment.points
+                ],
+            },
+        )
+        for segment in source_model.segments
+    ]
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    round_trip_ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="Sanitary round-trip house",
+        project_code="P27G-ROUTE-RT",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=rooms,
+        calc_results={
+            "electrical": calculated.electrical,
+            "sanitary": calculated.sanitary,
+        },
+        boq_items=[],
+        spec_json={"floors": 2},
+        geom_data={"plumbing_segments": plumbing_segments},
+    )
+
+    riser_payload = next(
+        route
+        for route in round_trip_ledger["sanitary"]["pipe_routes"]
+        if route["route_id"] == "SOIL-RISER-F01-F02"
+    )
+    assert riser_payload["direction_label"] == "vertical riser"
+    assert riser_payload["start_floor_number"] == 1
+    assert riser_payload["end_floor_number"] == 2
+
+    reconstructed = build_sanitary_route_model(
+        GeneratorInput(
+            project_id=project_id,
+            project_name="Sanitary round-trip house",
+            project_code="P27G-ROUTE-RT",
+            design_run_id=design_run_id,
+            spec_version=1,
+            rooms=rooms,
+            calc_results={
+                "electrical": calculated.electrical,
+                "sanitary": calculated.sanitary,
+            },
+            house_ledger=round_trip_ledger,
+        )
+    )
+    validation = reconstructed.to_payload()["validation"]
+    assert validation["is_complete"] is True, validation["errors"]
+    assert "SOIL-RISER-F01-F02" not in validation["missing_slope_segment_ids"]
+
+    pipe_routes: list[SimpleNamespace] = []
+    route_vertices: list[SimpleNamespace] = []
+    for segment in source_model.segments:
+        route_id = uuid.uuid4()
+        pipe_routes.append(
+            SimpleNamespace(
+                id=route_id,
+                route_type=segment.system_class,
+                room_id=fixture_room.get(segment.fixture_id or "", "bath-1"),
+                floor_id=f"floor-{segment.floor_number or segment.start_floor_number or 1}",
+                start_x_m=segment.points[0][0],
+                start_y_m=segment.points[0][1],
+                start_z_m=0.0,
+                end_x_m=segment.points[-1][0],
+                end_y_m=segment.points[-1][1],
+                end_z_m=0.0,
+                diameter_mm=segment.diameter_mm,
+                material=segment.material,
+                slope_percent=2.0 if segment.slope_label else None,
+                status=segment.source_status,
+                source=segment.source_status,
+                properties={
+                    "segment_id": segment.segment_id,
+                    "fixture_id": segment.fixture_id,
+                    "direction": segment.direction_label,
+                    "floor_number": segment.floor_number,
+                    "start_floor_number": segment.start_floor_number,
+                    "end_floor_number": segment.end_floor_number,
+                },
+            )
+        )
+        route_vertices.extend(
+            SimpleNamespace(
+                pipe_route_id=route_id,
+                vertex_order=vertex_order,
+                x_m=point[0],
+                y_m=point[1],
+                z_m=0.0,
+                role="turn",
+            )
+            for vertex_order, point in enumerate(segment.points)
+        )
+    pipe_route_ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="Sanitary pipe-route round-trip house",
+        project_code="P27G-PIPE-RT",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=rooms,
+        calc_results={
+            "electrical": calculated.electrical,
+            "sanitary": calculated.sanitary,
+        },
+        boq_items=[],
+        spec_json={"floors": 2},
+        geom_data={
+            "pipe_routes": pipe_routes,
+            "route_vertices": route_vertices,
+        },
+    )
+    pipe_riser_payload = next(
+        route
+        for route in pipe_route_ledger["sanitary"]["pipe_routes"]
+        if route["properties"].get("segment_id") == "SOIL-RISER-F01-F02"
+    )
+    assert pipe_riser_payload["fixture_id"] == ""
+    assert pipe_riser_payload["direction_label"] == "vertical riser"
+    assert pipe_riser_payload["start_floor_number"] == 1
+    assert pipe_riser_payload["end_floor_number"] == 2
+
+    # Older ledger envelopes can expose the keys with null values while the
+    # preserved DB properties still contain the cross-floor source semantics.
+    pipe_riser_payload["start_floor_number"] = None
+    pipe_riser_payload["end_floor_number"] = None
+    reconstructed_pipe_routes = build_sanitary_route_model(
+        GeneratorInput(
+            project_id=project_id,
+            project_name="Sanitary pipe-route round-trip house",
+            project_code="P27G-PIPE-RT",
+            design_run_id=design_run_id,
+            spec_version=1,
+            rooms=rooms,
+            calc_results={
+                "electrical": calculated.electrical,
+                "sanitary": calculated.sanitary,
+            },
+            house_ledger=pipe_route_ledger,
+        )
+    )
+    reconstructed_riser = next(
+        segment
+        for segment in reconstructed_pipe_routes.segments
+        if segment.source_ref.get("source_id") == str(pipe_riser_payload["route_id"])
+    )
+    assert reconstructed_riser.start_floor_number == 1
+    assert reconstructed_riser.end_floor_number == 2
+    assert reconstructed_pipe_routes.to_payload()["validation"]["is_complete"] is True
+
+
+@pytest.mark.asyncio
 async def test_sanitary_route_model_rejects_tagged_but_disconnected_actual_route() -> None:
     rooms: list[dict[str, object]] = [
         {
