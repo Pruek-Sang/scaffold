@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select, func
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -183,6 +183,14 @@ async def execute_design_run(
         if spec is None:
             raise ValueError(f"ProjectSpec {run.spec_id} not found")
 
+        profile_stmt = select(StandardProfile).where(
+            StandardProfile.id == run.standard_profile_id
+        )
+        profile_result = await db.execute(profile_stmt)
+        profile = profile_result.scalars().first()
+        if profile is None:
+            raise ValueError(f"StandardProfile {run.standard_profile_id} not found")
+
         rooms_stmt = (
             select(Room)
             .where(Room.project_id == run.project_id)
@@ -195,11 +203,24 @@ async def execute_design_run(
         # ── 4. Build RuntimeHouseSpec via Wave 2 adapter ────────────────
         from app.services.runtime_spec import compile_runtime_house_spec
 
-        runtime_spec = compile_runtime_house_spec(spec, list(rooms))
+        runtime_spec = compile_runtime_house_spec(
+            spec,
+            list(rooms),
+            standard_profile={
+                "id": str(profile.id),
+                "name": profile.name,
+                "version": profile.version,
+                "rules": profile.rules_json or {},
+            },
+        )
         house_spec = runtime_spec.to_calculator_payload()
-        run.input_snapshot = runtime_spec.model_dump(mode="json")
+        from app.services.mep_design_basis import build_mep_design_basis
+
+        runtime_snapshot = runtime_spec.model_dump(mode="json")
+        runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
+        run.input_snapshot = runtime_snapshot
         run.assumptions = runtime_spec.assumptions()
-        await db.commit()
+        await db.flush()
 
         # ── 5. Run calculator engine ─────────────────────────────────────
         from app.services.calculators.orchestrator import (
@@ -209,6 +230,68 @@ async def execute_design_run(
 
         calc_result: HouseCalculationResult = await calculate_house(house_spec)
         calc_dict = calc_result.to_dict()
+
+        # Materialize the same geometry-enriched calculation snapshot that
+        # document generators consume.  This prevents typed DB rows and export
+        # artifacts from carrying different route-length / voltage-drop bases.
+        from app.models.geometry_runtime import RoomBoundaryVertex
+        from app.services.mep_geometry_enrichment import (
+            enrich_mep_calculations_with_geometry,
+        )
+
+        geometry_stmt = (
+            select(RoomBoundaryVertex)
+            .where(
+                and_(
+                    RoomBoundaryVertex.project_id == run.project_id,
+                    RoomBoundaryVertex.design_run_id == run.id,
+                )
+            )
+            .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
+        )
+        geometry_result = await db.execute(geometry_stmt)
+        room_boundary_vertices = list(geometry_result.scalars().all())
+        if not room_boundary_vertices:
+            fallback_stmt = (
+                select(RoomBoundaryVertex)
+                .where(
+                    and_(
+                        RoomBoundaryVertex.project_id == run.project_id,
+                        RoomBoundaryVertex.design_run_id.is_(None),
+                        RoomBoundaryVertex.source_spec_id == run.spec_id,
+                    )
+                )
+                .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
+            )
+            fallback_result = await db.execute(fallback_stmt)
+            room_boundary_vertices = list(fallback_result.scalars().all())
+        room_payload = [
+            {
+                "id": str(room.id),
+                "name": room.name,
+                "type": room.room_type,
+                "floor_number": int(room.floor.floor_number) if room.floor else 1,
+                "width": float(room.width_m) if room.width_m is not None else None,
+                "length": float(room.length_m) if room.length_m is not None else None,
+                "area_sqm": float(room.area_sqm) if room.area_sqm is not None else None,
+            }
+            for room in rooms
+        ]
+        calc_dict = enrich_mep_calculations_with_geometry(
+            calc_dict,
+            rooms=room_payload,
+            geom_data={"room_boundary_vertices": room_boundary_vertices},
+        )
+
+        from app.services.mep_materializer import materialize_mep_results
+
+        mep_counts = await materialize_mep_results(
+            db,
+            design_run=run,
+            rooms=list(rooms),
+            calc_results=calc_dict,
+            design_basis_hash=runtime_snapshot["mep_design_basis"]["design_basis_hash"],
+        )
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = []
@@ -422,6 +505,8 @@ async def execute_design_run(
             "calc_result_count": len(calc_results_created),
             "boq_item_count": len(boq_items_list),
             "boq_grand_total_thb": round(total_boq_price, 2),
+            "mep_materialized": mep_counts,
+            "mep_design_basis_hash": runtime_snapshot["mep_design_basis"]["design_basis_hash"],
             "warnings": all_warnings,
         }
 
@@ -441,6 +526,17 @@ async def execute_design_run(
 
     except Exception as exc:
         logger.error("DesignRun %s failed: %s", design_run_id, exc)
+        # Discard calculation, typed MEP, BOQ, and summary mutations before
+        # recording the run failure in a clean transaction.
+        await db.rollback()
+        failed_result = await db.execute(
+            select(DesignRun).where(DesignRun.id == design_run_id)
+        )
+        run = failed_result.scalars().first()
+        if run is None:
+            raise RuntimeError(
+                f"DesignRun {design_run_id} disappeared during rollback"
+            ) from exc
         run.status = "failed"
         run.result_summary = {
             "error": str(exc),

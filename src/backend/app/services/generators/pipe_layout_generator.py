@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from reportlab.lib.pagesizes import A3, landscape
+from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.base import (
@@ -50,7 +51,10 @@ class PipeLayoutGenerator(BaseGenerator):
 
         buf = io.BytesIO()
         w, h = landscape(A3)
-        is_prelim = self.is_preliminary(input_data.spec_json)
+        is_prelim = (
+            self.is_preliminary(input_data.spec_json)
+            or route_model.source_status != "engineer_verified"
+        )
         c = pdf_canvas.Canvas(buf, pagesize=landscape(A3))
         c.setTitle(f"Pipe Layout - {input_data.project_code}")
         c.setAuthor("SCAFFOLD")
@@ -95,9 +99,12 @@ class PipeLayoutGenerator(BaseGenerator):
                 "route_segment_count": len(route_model.segments),
                 "system_classes": sorted({segment.system_class for segment in route_model.segments}),
                 "route_model_status": route_model.source_status,
+                "source_status": route_model.source_status,
                 "route_model_hash": model_payload["model_hash"],
+                "route_validation": model_payload["validation"],
                 "fixture_ids": [fixture.fixture_id for fixture in route_model.fixtures],
                 "route_model_counts": model_payload["counts"],
+                "source_notes": list(route_model.source_notes),
                 "wet_room_count": len(wet_rooms),
                 "sheet_count": 1 + detail_sheets,
                 "detail_sheet_count": detail_sheets,
@@ -175,9 +182,17 @@ class PipeLayoutGenerator(BaseGenerator):
         panel_y = 78.0
         panel_h = h - 170.0
         gap = 18.0 if len(rooms) > 1 else 0.0
-        panel_w = (w - margin * 2 - gap) / (2 if len(rooms) > 1 else 1)
+        if len(rooms) == 1:
+            # A portrait wet room in a full-width landscape panel becomes a
+            # small island. A centred 62% panel preserves drawing scale while
+            # leaving an explicit sheet margin for engineer markup.
+            panel_w = (w - margin * 2) * 0.62
+            first_x = (w - panel_w) / 2
+        else:
+            panel_w = (w - margin * 2 - gap) / 2
+            first_x = margin
         for index, room in enumerate(rooms):
-            x = margin + index * (panel_w + gap)
+            x = first_x + index * (panel_w + gap)
             detail = self._room_view(model, room.room_id)
             self._draw_panel_frame(
                 c,
@@ -195,7 +210,7 @@ class PipeLayoutGenerator(BaseGenerator):
                 panel_w - 36,
                 panel_h - notes_h - 66,
             )
-            self._draw_route_model(c, detail, mapper, show_segment_labels=False, show_annotations=False)
+            self._draw_route_model(c, detail, mapper, show_segment_labels=True, show_annotations=False)
             self._draw_route_notes(c, detail, x + 18, panel_y + notes_h - 16, panel_w - 36)
         self._finish_sheet(c, w, h, input_data, sheet_code, is_prelim)
 
@@ -240,13 +255,13 @@ class PipeLayoutGenerator(BaseGenerator):
         self._draw_scale_bar(c, 30, 42)
         self._draw_title_block(c, w, input_data, sheet_code)
         if is_prelim:
-            c.saveState()
-            c.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.11)
-            c.setFont(get_pdf_font_name(bold=True), 62)
-            c.translate(w / 2, h / 2)
-            c.rotate(36)
-            c.drawCentredString(0, 0, "PRELIMINARY")
-            c.restoreState()
+            c.setFillColorRGB(0.30, 0.30, 0.30)
+            c.setFont(get_pdf_font_name(bold=True), 6)
+            c.drawRightString(
+                w - 30,
+                20,
+                "PRELIMINARY - ENGINEER REVIEW REQUIRED",
+            )
 
     def _draw_title_block(
         self,
@@ -362,17 +377,96 @@ class PipeLayoutGenerator(BaseGenerator):
         *,
         show_labels: bool,
     ) -> None:
+        drawn_label_classes: set[tuple[str, int, str | None]] = set()
+        occupied_label_boxes = self._fixture_label_boxes(model, mapper)
         for segment in model.segments:
             c.setStrokeColorRGB(*self._system_color(segment.system_class))
             c.setLineWidth(2.8 if segment.system_class in {"soil", "drain"} else 2.1)
+            if segment.source_status == "derived_preliminary":
+                c.setDash(7, 3)
+            else:
+                c.setDash()
             mapped_points = [mapper(x, y) for x, y in segment.points]
             for start, end in zip(mapped_points, mapped_points[1:], strict=False):
                 c.line(start[0], start[1], end[0], end[1])
-            if show_labels and len(mapped_points) >= 2:
+            c.setDash()
+            label_key = (segment.system_class, segment.diameter_mm, segment.slope_label)
+            if show_labels and len(mapped_points) >= 2 and label_key not in drawn_label_classes:
+                drawn_label_classes.add(label_key)
                 lx, ly = mapped_points[min(1, len(mapped_points) - 1)]
+                label = segment.label[:42]
                 c.setFillColorRGB(0.05, 0.05, 0.05)
                 c.setFont(get_pdf_font_name(), 6)
-                c.drawString(lx + 4, ly + 4, segment.label[:42])
+                label_x, label_y, label_box = self._place_route_label(
+                    label,
+                    lx,
+                    ly,
+                    occupied_label_boxes,
+                )
+                if abs(label_y - ly) > 8:
+                    c.setStrokeColorRGB(0.35, 0.35, 0.35)
+                    c.setLineWidth(0.45)
+                    c.line(lx, ly, label_x - 2, label_y + 2)
+                c.setFillColorRGB(0.05, 0.05, 0.05)
+                c.drawString(label_x, label_y, label)
+                occupied_label_boxes.append(label_box)
+
+    @staticmethod
+    def _fixture_label_boxes(
+        model: SanitaryRouteModel,
+        mapper: Callable[[float, float], tuple[float, float]],
+    ) -> list[tuple[float, float, float, float]]:
+        boxes: list[tuple[float, float, float, float]] = []
+        font_name = get_pdf_font_name()
+        for fixture in model.fixtures:
+            x, y = mapper(fixture.x_m, fixture.y_m)
+            text = fixture.label[:18]
+            width = pdfmetrics.stringWidth(text, font_name, 6)
+            boxes.append((x + 8, y - 5, x + 10 + width, y + 5))
+        return boxes
+
+    @staticmethod
+    def _place_route_label(
+        text: str,
+        anchor_x: float,
+        anchor_y: float,
+        occupied: list[tuple[float, float, float, float]],
+    ) -> tuple[float, float, tuple[float, float, float, float]]:
+        """Place one route label in a deterministic lane without collisions."""
+        font_name = get_pdf_font_name()
+        width = pdfmetrics.stringWidth(text, font_name, 6)
+        height = 8.0
+        candidates = (
+            (4.0, 5.0),
+            (4.0, 16.0),
+            (4.0, -8.0),
+            (4.0, 27.0),
+            (-width - 5.0, 5.0),
+            (-width - 5.0, 16.0),
+            (-width - 5.0, -8.0),
+            (4.0, -19.0),
+        )
+        for delta_x, delta_y in candidates:
+            x = anchor_x + delta_x
+            y = anchor_y + delta_y
+            box = (x - 2, y - 2, x + width + 2, y + height + 2)
+            if not any(PipeLayoutGenerator._boxes_intersect(box, other) for other in occupied):
+                return x, y, box
+        x = anchor_x + 4.0
+        y = anchor_y + 38.0
+        return x, y, (x - 2, y - 2, x + width + 2, y + height + 2)
+
+    @staticmethod
+    def _boxes_intersect(
+        left: tuple[float, float, float, float],
+        right: tuple[float, float, float, float],
+    ) -> bool:
+        return not (
+            left[2] < right[0]
+            or right[2] < left[0]
+            or left[3] < right[1]
+            or right[3] < left[1]
+        )
 
     @staticmethod
     def _wet_rooms(model: SanitaryRouteModel) -> list:
@@ -390,12 +484,15 @@ class PipeLayoutGenerator(BaseGenerator):
         segments = [
             segment
             for segment in model.segments
-            if segment.fixture_id in fixture_ids or segment.fixture_id is None
+            if segment.fixture_id in fixture_ids
+            or segment.floor_number == floor_number
+            or (segment.floor_number is None and "RISER" in segment.segment_id)
         ]
         annotations = [
             annotation
             for annotation in model.annotations
-            if annotation.annotation_id.startswith(("A-STACK", "A-VENT", "A-CO"))
+            if annotation.annotation_id.endswith(f"F{floor_number:02d}")
+            or (annotation.annotation_id == "A-CO" and floor_number == min({fixture.floor_number for fixture in model.fixtures}))
             or any(fixture_id in annotation.annotation_id for fixture_id in fixture_ids)
         ]
         return replace(
@@ -408,23 +505,28 @@ class PipeLayoutGenerator(BaseGenerator):
         )
 
     def _room_view(self, model: SanitaryRouteModel, room_id: str) -> SanitaryRouteModel:
+        room = next(room for room in model.rooms if room.room_id == room_id)
         fixtures = [fixture for fixture in model.fixtures if fixture.room_id == room_id]
         fixture_ids = {fixture.fixture_id for fixture in fixtures}
-        floor_numbers = {fixture.floor_number for fixture in fixtures}
-        nodes = [
-            node
-            for node in model.nodes
-            if node.floor_number in floor_numbers
-            and node.node_type in {
-                "main_stack",
-                "vent_to_roof",
-                "vent_riser",
-                "water_supply",
-                "supply_riser",
-                "cleanout",
-            }
-        ]
-        segments = [segment for segment in model.segments if segment.fixture_id in fixture_ids]
+        segments = []
+        x_min, x_max = room.x_m - 0.35, room.x_m + room.width_m + 0.35
+        y_min, y_max = room.y_m - 0.35, room.y_m + room.length_m + 0.35
+        for segment in model.segments:
+            if segment.fixture_id not in fixture_ids:
+                continue
+            # Detail sheets are a presentation crop of the immutable route.
+            # Clamp off-room points to the service boundary so the fixture plan
+            # remains readable while the schedule retains the original route id.
+            clipped: list[tuple[float, float]] = []
+            for point_x, point_y in segment.points:
+                point = (
+                    min(max(point_x, x_min), x_max),
+                    min(max(point_y, y_min), y_max),
+                )
+                if not clipped or point != clipped[-1]:
+                    clipped.append(point)
+            if len(clipped) >= 2:
+                segments.append(replace(segment, points=clipped))
         annotations = [
             annotation
             for annotation in model.annotations
@@ -432,9 +534,9 @@ class PipeLayoutGenerator(BaseGenerator):
         ]
         return replace(
             model,
-            rooms=[room for room in model.rooms if room.room_id == room_id],
+            rooms=[room],
             fixtures=fixtures,
-            nodes=nodes,
+            nodes=[],
             segments=segments,
             annotations=annotations,
         )
@@ -480,7 +582,15 @@ class PipeLayoutGenerator(BaseGenerator):
             if key in seen:
                 continue
             seen.add(key)
-            label = f"{segment.system_class.upper()} DN{segment.diameter_mm}"
+            status_label = (
+                "DERIVED DRAFT"
+                if segment.source_status == "derived_preliminary"
+                else segment.source_status.upper()
+            )
+            label = (
+                f"{segment.system_class.upper()} DN{segment.diameter_mm} "
+                f"[{status_label}]"
+            )
             if segment.slope_label:
                 label += f" slope {segment.slope_label}"
             c.setStrokeColorRGB(*self._system_color(segment.system_class))
@@ -605,6 +715,14 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setFont(get_pdf_font_name(), 8)
             c.drawString(x + 54, cursor, label)
             cursor -= 15
+        c.setStrokeColorRGB(0.25, 0.25, 0.25)
+        c.setLineWidth(1.5)
+        c.setDash(7, 3)
+        c.line(x, cursor + 3, x + 44, cursor + 3)
+        c.setDash()
+        c.setFillColorRGB(0.05, 0.05, 0.05)
+        c.setFont(get_pdf_font_name(), 8)
+        c.drawString(x + 54, cursor, "Derived preliminary route - engineer verify")
 
     def _build_mapper(
         self,

@@ -405,9 +405,12 @@ def test_phase27_export_quality_metadata_binds_manifest_export_and_hash() -> Non
         export_id=export_id,
         file_format="pdf",
         content=content,
+        generator_metadata={},
     )
 
     assert metadata["document_quality_contract"]["code"] == "OWNER-SUMMARY"
+    assert metadata["requires_engineer_signoff"] is True
+    assert metadata["engineer_signoff_status"] == "pending"
     assert metadata["house_ledger_summary"]["ledger_hash"] == ledger["ledger_hash"]
     bound_docs = {
         document["doc_code"]: document

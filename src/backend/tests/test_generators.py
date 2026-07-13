@@ -131,7 +131,9 @@ def sample_input() -> GeneratorInput:
                      "wire_mm2": "1.5", "mcb_a": 10, "utilization_pct": 23},
                 ],
                 "main_breaker_a": 40,
-                "total_demand_w": 5500,
+                "total_demand_w": 2200,
+                "total_demand_va": 2200,
+                "demand_factor": 0.88,
                 "spare_capacity_pct": 35,
             },
             "sanitary": {
@@ -271,7 +273,7 @@ class TestScheduleGenerator:
         validate_xlsx_format(result.content)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
         ws = wb.active
-        meta = wb["metadata"]
+        meta = wb["_metadata"]
 
         all_values = [cell.value for row in ws.iter_rows() for cell in row if cell.value is not None]
         all_text = " ".join(str(value) for value in all_values)
@@ -292,7 +294,7 @@ class TestScheduleGenerator:
         assert 500 in all_values
         assert 19090 not in all_values
         assert result.metadata["connected_load_va"] == 2500
-        assert result.metadata["demand_load_va"] == 5500
+        assert result.metadata["demand_load_va"] == 2200
         connected_formula = next(
             ws.cell(row=row, column=12).value
             for row in range(1, ws.max_row + 1)
@@ -309,11 +311,19 @@ class TestScheduleGenerator:
             for row in range(1, ws.max_row + 1)
             if ws.cell(row=row, column=10).value == "DEMAND FACTOR:"
         )
-        assert demand_formula == f"=L{demand_factor_row - 2}*L{demand_factor_row}"
-        assert ws.cell(row=demand_factor_row, column=12).value == pytest.approx(2.2)
+        assert demand_formula == "='PER-ROOM-LOAD'!G7"
+        assert ws.cell(row=demand_factor_row, column=12).value == pytest.approx(0.88)
         assert meta.sheet_state == "hidden"
         assert meta["A4"].value == "panel_schedule_model_hash"
         assert meta["B7"].value and "C-01" in str(meta["B7"].value)
+        assert {
+            "LOAD-SCHEDULE",
+            "PER-ROOM-LOAD",
+            "DEMAND-CALC",
+            "VD-DETAIL",
+            "COMPLIANCE",
+            "_metadata",
+        }.issubset(set(wb.sheetnames))
 
     @pytest.mark.asyncio
     async def test_load_schedule_numbers_change_with_brief_calculation(
@@ -363,6 +373,79 @@ class TestScheduleGenerator:
         assert "A" in all_text and "B" in all_text and "C" in all_text
         assert "TOTAL CURRENT (A)" in all_text
         assert "MDB-1" in all_text
+
+    @pytest.mark.asyncio
+    async def test_load_schedule_three_phase_reconciles_source_voltage_and_rows(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """Every source circuit must appear once and current formulas use source L-N voltage."""
+        source_circuits = [
+            {
+                "circuit_id": "C-01",
+                "name": "Lighting F1",
+                "type": "lighting",
+                "phase": "A",
+                "power_w": 720,
+                "wire_mm2": 1.5,
+                "mcb_a": 10,
+            },
+            {
+                "circuit_id": "C-02",
+                "name": "Receptacles F1",
+                "type": "receptacle",
+                "phase": "B",
+                "power_w": 1440,
+                "wire_mm2": 2.5,
+                "mcb_a": 16,
+            },
+            {
+                "circuit_id": "C-03",
+                "name": "Water heater",
+                "type": "water_heater",
+                "phase": "C",
+                "power_w": 3600,
+                "wire_mm2": 4,
+                "mcb_a": 20,
+            },
+        ]
+        sample_input.calc_results["electrical"] = {
+            "service_type": "3ph-415/240v",
+            "voltage_ln": 240,
+            "voltage_ll": 415,
+            "panel_id": "MDB-240",
+            "main_breaker_a": 63,
+            "total_demand_w": 4608,
+            "demand_factor": 0.8,
+            "circuits": source_circuits,
+        }
+        result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
+        ws = wb.active
+
+        values = [cell.value for row in ws.iter_rows() for cell in row]
+        for circuit in source_circuits:
+            assert values.count(circuit["name"]) == 1
+        current_formulas = [
+            str(cell.value)
+            for row in ws.iter_rows()
+            for cell in row
+            if isinstance(cell.value, str) and re.fullmatch(r"=[GIK]\d+/240", cell.value)
+        ]
+        assert len(current_formulas) == 3
+        assert not any(
+            isinstance(value, str) and value.endswith("/230") for value in values
+        )
+        assert result.metadata["voltage_ln"] == 240
+        assert result.metadata["phase_totals_va"] == {
+            "A": 720.0,
+            "B": 1440.0,
+            "C": 3600.0,
+        }
+        assert result.metadata["phase_currents_a"] == {
+            "A": 3.0,
+            "B": 6.0,
+            "C": 15.0,
+        }
 
 
 # ── Test: Owner Summary Generator ─────────────────────────────────────────
@@ -619,6 +702,8 @@ class TestPipeLayoutGenerator:
 
         assert result.metadata["route_model_hash"]
         assert result.metadata["route_model_status"] == "derived_preliminary"
+        assert result.metadata["source_status"] == result.metadata["route_model_status"]
+        assert result.metadata["route_validation"]["is_complete"] is True
         assert result.metadata["fixture_count"] >= 4
         assert result.metadata["route_segment_count"] > result.metadata["fixture_count"]
         assert {"supply", "drain", "soil", "vent"}.issubset(set(result.metadata["system_classes"]))

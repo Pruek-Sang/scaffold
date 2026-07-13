@@ -141,6 +141,11 @@ class RuntimeHouseSpec(BaseModel):
     roof_type: ProvenancedValue
     wall_type: ProvenancedValue
     rooms: list[RoomRuntime] = Field(default_factory=list)
+    electrical: dict[str, Any] = Field(default_factory=dict)
+    sanitary: dict[str, Any] = Field(default_factory=dict)
+    solar: dict[str, Any] = Field(default_factory=dict)
+    ev: dict[str, Any] = Field(default_factory=dict)
+    standard_profile: dict[str, Any] = Field(default_factory=dict)
     engineer_overrides: dict[str, Any] = Field(default_factory=dict)
 
     def assumptions(self) -> list[str]:
@@ -154,7 +159,15 @@ class RuntimeHouseSpec(BaseModel):
         """
         assumed: list[str] = []
         for field_name in self.model_fields_set:
-            if field_name in ("rooms", "engineer_overrides"):
+            if field_name in (
+                "rooms",
+                "electrical",
+                "sanitary",
+                "solar",
+                "ev",
+                "standard_profile",
+                "engineer_overrides",
+            ):
                 continue
             pv: ProvenancedValue | None = getattr(self, field_name, None)
             if isinstance(pv, ProvenancedValue) and pv.provenance.is_assumption:
@@ -183,12 +196,18 @@ class RuntimeHouseSpec(BaseModel):
                 payload["rooms"] = [
                     {
                         "name": r.name,
+                        "id": r.id,
                         "width": r.width_m or 3.0,
                         "length": r.length_m or 4.0,
+                        "area_m2": r.area_sqm,
                         "type": r.room_type,
+                        "floor_number": r.floor_level,
                     }
                     for r in self.rooms
                 ]
+                continue
+            if field_name in ("electrical", "sanitary", "solar", "ev", "standard_profile"):
+                payload[field_name] = getattr(self, field_name)
                 continue
             pv: ProvenancedValue | None = getattr(self, field_name, None)
             if isinstance(pv, ProvenancedValue):

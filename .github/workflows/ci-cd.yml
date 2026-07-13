@@ -1366,7 +1366,8 @@ jobs:
   # Post-deploy 2: File-open proof — real parser validation (XLSX/DXF/PDF/ZIP)
   #
   # Proves deployed download API returns real openable files.
-  # Uses openpyxl, ezdxf, pypdf, zipfile to parse + mojibake check.
+  # Uses openpyxl, ezdxf, pypdf, PyMuPDF/numpy, and zipfile to parse,
+  # rasterise deployed PDFs, measure visual coverage, and check mojibake.
   # Evidence JSON saved to scratch/acceptance-runs/ for review packet.
   # ===========================================================================
 
@@ -1389,7 +1390,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install deps (httpx + file parsers)
-        run: pip install httpx requests pytest pytest-asyncio openpyxl ezdxf pypdf redis reportlab
+        run: pip install httpx requests pytest pytest-asyncio openpyxl ezdxf pypdf PyMuPDF numpy redis reportlab
       - name: Reset rate limit via Redis (test acceleration)
         run: |
           echo "Resetting rate limit buckets via Redis for test acceleration..."

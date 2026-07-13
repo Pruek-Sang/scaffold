@@ -8,6 +8,7 @@ than recomputing private document values.
 
 from __future__ import annotations
 
+import json
 import uuid
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
@@ -62,6 +63,7 @@ class SanitaryLedger:
     pipe_routes: list[dict[str, Any]] = field(default_factory=list)
     riser_zones: list[dict[str, Any]] = field(default_factory=list)
     pump_basis: dict[str, Any] = field(default_factory=dict)
+    route_constraints: dict[str, Any] = field(default_factory=dict)
     source_status: str = "needs_data"
 
 
@@ -121,10 +123,35 @@ def _to_float(value: Any) -> float | None:
 
 def _source_status(*, has_primary_source: bool, has_derived_source: bool = False) -> str:
     if has_primary_source:
-        return "verified"
+        return "user_provided"
     if has_derived_source:
-        return "preliminary"
+        return "derived_preliminary"
     return "needs_data"
+
+
+def _canonical_source_status(value: Any, default: str = "needs_data") -> str:
+    status = _stringify(value).lower() or default
+    return {
+        "verified": "engineer_verified",
+        "preliminary": "derived_preliminary",
+        "system_default": "profile_default",
+    }.get(status, status)
+
+
+def _aggregate_source_status(rows: list[dict[str, Any]]) -> str:
+    """Return the least-certifying status represented by source-backed rows."""
+    statuses: set[str] = set()
+    for row in rows:
+        source_ref = row.get("source_ref")
+        ref_status = source_ref.get("source_status") if isinstance(source_ref, dict) else None
+        statuses.add(_canonical_source_status(row.get("source_status") or ref_status))
+    if not statuses or "needs_data" in statuses:
+        return "needs_data"
+    if statuses & {"derived_preliminary", "profile_default", "calculated"}:
+        return "derived_preliminary"
+    if statuses == {"engineer_verified"}:
+        return "engineer_verified"
+    return "user_provided"
 
 
 def _extract_list(data: dict[str, Any], *keys: str) -> list[dict[str, Any]]:
@@ -166,7 +193,10 @@ def _geom_source_ref(
     row: Any,
     field: str,
 ) -> dict[str, str]:
-    status = _stringify(_row_get(row, "status", "")) or _stringify(_row_get(row, "source", "")) or "verified"
+    status = _canonical_source_status(
+        _row_get(row, "status", "") or _row_get(row, "source", ""),
+        default="needs_data",
+    )
     return LedgerSourceRef(table, _row_id(row), field, status).to_payload()
 
 
@@ -185,7 +215,18 @@ def _route_vertices_by_route(geom_data: dict[str, Any] | None) -> dict[str, list
 def _build_architecture_ledger(
     rooms: list[dict[str, Any]],
     spec_json: dict[str, Any],
+    geom_data: dict[str, Any] | None = None,
 ) -> ArchitectureLedger:
+    vertices_by_room: dict[str, list[tuple[float, float]]] = {}
+    for vertex in _geom_list(geom_data, "room_boundary_vertices"):
+        room_id = _stringify(_row_get(vertex, "room_id", ""))
+        if room_id:
+            vertices_by_room.setdefault(room_id, []).append(
+                (
+                    _to_float(_row_get(vertex, "x_m")) or 0.0,
+                    _to_float(_row_get(vertex, "y_m")) or 0.0,
+                )
+            )
     floor_map: dict[str, dict[str, Any]] = {}
     room_rows: list[dict[str, Any]] = []
     for index, room in enumerate(rooms, start=1):
@@ -198,11 +239,20 @@ def _build_architecture_ledger(
                 "floor_id": floor_id,
                 "floor_number": floor_number,
                 "floor_name": _stringify(room.get("floor_name") or f"Floor {floor_number}"),
-                "source_ref": LedgerSourceRef("bim.floors", floor_id, "floor_number", "verified").to_payload(),
+                "source_ref": LedgerSourceRef("bim.floors", floor_id, "floor_number", "user_provided").to_payload(),
             },
         )
         width_m = _to_float(room.get("width_m") or room.get("width"))
         length_m = _to_float(room.get("length_m") or room.get("length"))
+        boundary = vertices_by_room.get(room_id, [])
+        x_m: float | None = None
+        y_m: float | None = None
+        if boundary:
+            x_values = [point[0] for point in boundary]
+            y_values = [point[1] for point in boundary]
+            x_m, y_m = min(x_values), min(y_values)
+            width_m = max(x_values) - x_m
+            length_m = max(y_values) - y_m
         area_m2 = _to_float(room.get("area_m2") or room.get("area_sqm"))
         if area_m2 is None and width_m is not None and length_m is not None:
             area_m2 = width_m * length_m
@@ -215,8 +265,16 @@ def _build_architecture_ledger(
                 "room_type": _stringify(room.get("room_type") or room.get("type")),
                 "width_m": width_m,
                 "length_m": length_m,
+                "x_m": x_m,
+                "y_m": y_m,
+                "boundary_points": [{"x_m": x, "y_m": y} for x, y in boundary],
                 "area_m2": area_m2,
-                "source_ref": LedgerSourceRef("bim.rooms", room_id, "geometry/program", "verified").to_payload(),
+                "source_ref": LedgerSourceRef(
+                    "bim.room_boundary_vertices" if boundary else "bim.rooms",
+                    room_id,
+                    "boundary/geometry" if boundary else "program",
+                    "engineer_verified" if boundary else "user_provided",
+                ).to_payload(),
             }
         )
 
@@ -257,9 +315,30 @@ def _build_electrical_ledger(calc_results: dict[str, Any], spec_json: dict[str, 
                 "wire": circuit.get("wire") or circuit.get("wire_size") or circuit.get("cable_size") or circuit.get("wire_mm2"),
                 "conduit": circuit.get("conduit") or circuit.get("conduit_size"),
                 "load_type": _stringify(circuit.get("type") or circuit.get("load_type") or ""),
+                "power_w": _to_float(circuit.get("power_w")),
+                "connected_load_va": _to_float(circuit.get("connected_load_va") or circuit.get("load_va")),
+                "demand_factor": _to_float(circuit.get("demand_factor")),
+                "demand_load_va": _to_float(circuit.get("demand_load_va")),
+                "poles": circuit.get("poles"),
+                "floor_number": circuit.get("floor_number"),
+                "room_ids": list(circuit.get("room_ids", [])) if isinstance(circuit.get("room_ids"), list) else [],
+                "ground_wire_mm2": _to_float(circuit.get("ground_wire_mm2")),
+                "conduit_size_mm": _to_float(circuit.get("conduit_size_mm")),
+                "conduit_fill_pct": _to_float(circuit.get("conduit_fill_pct")),
+                "conduit_within_limit": circuit.get("conduit_within_limit"),
+                "route_length_m": _to_float(circuit.get("route_length_m")),
+                "voltage_drop_pct": _to_float(circuit.get("voltage_drop_pct")),
+                "requires_rcd": bool(circuit.get("requires_rcd", False)),
+                "rcd_type": _stringify(circuit.get("rcd_type") or ""),
+                "source_status": _stringify(circuit.get("source_status") or "calculated"),
                 "utilization_pct": _to_float(circuit.get("utilization_pct")),
                 "ic_ka": _to_float(circuit.get("ic_ka") or circuit.get("interrupting_capacity_ka")),
-                "source_ref": LedgerSourceRef("bim.calc_results", circuit_id, "electrical.circuits", "verified").to_payload(),
+                "source_ref": LedgerSourceRef(
+                    "bim.calc_results",
+                    circuit_id,
+                    "electrical.circuits",
+                    _stringify(circuit.get("source_status") or "calculated"),
+                ).to_payload(),
             }
         )
 
@@ -329,7 +408,16 @@ def _build_sanitary_ledger(
                 "drain_diameter_mm": _to_float(fixture.get("drain_diameter_mm") or fixture.get("drain_size_mm")),
                 "wsfu": _to_float(fixture.get("wsfu")),
                 "dfu": _to_float(fixture.get("dfu")),
-                "source_ref": LedgerSourceRef("bim.calc_results", fixture_id, "sanitary.fixtures", "verified").to_payload(),
+                "supply_diameter_mm": _to_float(fixture.get("supply_diameter_mm")),
+                "vent_diameter_mm": _to_float(fixture.get("vent_diameter_mm")),
+                "slope_label": fixture.get("slope_label"),
+                "source_status": _stringify(fixture.get("source_status") or "calculated"),
+                "source_ref": LedgerSourceRef(
+                    "bim.calc_results",
+                    fixture_id,
+                    "sanitary.fixtures",
+                    _stringify(fixture.get("source_status") or "calculated"),
+                ).to_payload(),
             }
         )
 
@@ -380,7 +468,35 @@ def _build_sanitary_ledger(
                 ),
             }
         )
-    normalized_routes.extend(routes)
+    if not normalized_routes:
+        for index, segment in enumerate(_geom_list(geom_data, "plumbing_segments"), start=1):
+            properties = dict(_row_get(segment, "properties", {}) or {})
+            raw_points = properties.get("points")
+            points = list(raw_points) if isinstance(raw_points, list) else []
+            route_id = _stringify(properties.get("segment_id") or _row_id(segment, f"PS-{index:02d}"))
+            normalized_routes.append(
+                {
+                    "route_id": route_id,
+                    "route_type": _stringify(_row_get(segment, "segment_type", "")),
+                    "room_id": _stringify(_row_get(segment, "room_id", "")),
+                    "floor_id": _stringify(_row_get(segment, "floor_id", "")),
+                    "fixture_id": _stringify(properties.get("fixture_id") or ""),
+                    "floor_number": properties.get("floor_number"),
+                    "points": points,
+                    "diameter_mm": _to_float(_row_get(segment, "diameter_mm")),
+                    "material": _stringify(_row_get(segment, "pipe_material", "")),
+                    "slope_percent": _to_float(_row_get(segment, "slope_percent")),
+                    "properties": properties,
+                    "source_ref": LedgerSourceRef(
+                        "bim.plumbing_segments",
+                        _row_id(segment),
+                        "segment_type/points/diameter/slope",
+                        _stringify(_row_get(segment, "source_status", "needs_data")),
+                    ).to_payload(),
+                }
+            )
+    if not normalized_routes:
+        normalized_routes.extend(routes)
 
     riser_zones: list[dict[str, Any]] = []
     for index, zone in enumerate(_geom_list(geom_data, "riser_zones"), start=1):
@@ -410,7 +526,8 @@ def _build_sanitary_ledger(
         pipe_routes=normalized_routes,
         riser_zones=riser_zones,
         pump_basis=dict(sanitary.get("pump_basis", sanitary.get("pump", {}))) if isinstance(sanitary.get("pump_basis", sanitary.get("pump", {})), dict) else {},
-        source_status=_source_status(has_primary_source=bool(normalized_fixtures or normalized_routes), has_derived_source=bool(sanitary)),
+        route_constraints=dict(sanitary.get("route_constraints", {})) if isinstance(sanitary.get("route_constraints"), dict) else {},
+        source_status=_aggregate_source_status([*normalized_fixtures, *normalized_routes]),
     )
 
 
@@ -467,7 +584,16 @@ def _build_boq_ledger(boq_items: list[dict[str, Any]]) -> BOQLedger:
 
 
 def _ledger_hash(payload: dict[str, Any]) -> str:
-    normalized = repr(payload).encode("utf-8", errors="replace")
+    stable_payload = deepcopy(payload)
+    stable_payload.pop("generated_at", None)
+    stable_payload.pop("ledger_hash", None)
+    normalized = json.dumps(
+        stable_payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
     return sha256(normalized).hexdigest()
 
 
@@ -485,7 +611,7 @@ def build_house_source_ledger(
     geom_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a JSON-serializable service-layer ledger from existing data."""
-    architecture = _build_architecture_ledger(rooms, spec_json)
+    architecture = _build_architecture_ledger(rooms, spec_json, geom_data)
     electrical = _build_electrical_ledger(calc_results, spec_json)
     sanitary = _build_sanitary_ledger(calc_results, spec_json, geom_data)
     structural = _build_structural_ledger(calc_results)

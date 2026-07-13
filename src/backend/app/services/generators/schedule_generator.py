@@ -35,6 +35,23 @@ from app.services.generators.electrical_models import (
 
 logger = logging.getLogger("scaffold.generators.schedule")
 
+
+def _load_classification_label(load_type: str, description: str) -> str:
+    text = f"{load_type} {description}".lower()
+    if "light" in text:
+        return "Lighting"
+    if "receptacle" in text or "outlet" in text:
+        return "Receptacle"
+    if "heater" in text:
+        return "Water Heater"
+    if "air" in text or "hvac" in text or "ac " in text:
+        return "A/C"
+    if "pump" in text or "motor" in text:
+        return "Motor/Pump"
+    if "ev" in text:
+        return "EV"
+    return "Appliance"
+
 # ── Shared styles ──────────────────────────────────────────────────────────
 HEADER_FILL = PatternFill(start_color="D9E1E8", end_color="D9E1E8", fill_type="solid")
 SUBHEADER_FILL = PatternFill(start_color="F2F5F8", end_color="F2F5F8", fill_type="solid")
@@ -159,7 +176,7 @@ class ScheduleGenerator(BaseGenerator):
             design_run_id=input_data.design_run_id,
             spec_version=input_data.spec_version,
         )
-        ws_meta = wb.create_sheet("metadata")
+        ws_meta = wb.create_sheet("_metadata")
         ws_meta.sheet_state = "hidden"
         _write_text_cell(ws_meta, 1, 1, "audit_tag")
         _write_text_cell(ws_meta, 1, 2, header["audit_tag"])
@@ -179,7 +196,17 @@ class ScheduleGenerator(BaseGenerator):
             _write_text_cell(ws_meta, 6, 2, panel_model.source_status)
             _write_text_cell(ws_meta, 7, 1, "circuit_ids")
             _write_text_cell(ws_meta, 7, 2, json.dumps([c.circuit_id for c in panel_model.circuits]))
+            _write_text_cell(ws_meta, 8, 1, "voltage_ln")
+            _write_numeric_cell(ws_meta, 8, 2, panel_model.voltage_ln, "0.00")
+            _write_text_cell(ws_meta, 9, 1, "phase_totals_va")
+            _write_text_cell(
+                ws_meta,
+                9,
+                2,
+                json.dumps(panel_model.phase_totals_va, sort_keys=True),
+            )
             self._write_load_schedule_model(ws, panel_model, header, input_data)
+            self._write_load_schedule_supporting_sheets(wb, panel_model, input_data)
 
             buf = io.BytesIO()
             wb.save(buf)
@@ -200,6 +227,11 @@ class ScheduleGenerator(BaseGenerator):
                     "connected_load_va": panel_model.connected_load_va,
                     "demand_load_va": panel_model.demand_load_va,
                     "phase_count": panel_model.phase_count,
+                    "voltage_ln": panel_model.voltage_ln,
+                    "phase_totals_va": dict(panel_model.phase_totals_va),
+                    "phase_currents_a": dict(panel_model.phase_currents_a),
+                    "main_breaker_a": panel_model.main_breaker_a,
+                    "panel_id": panel_model.panel_id,
                     "circuit_ids": [c.circuit_id for c in panel_model.circuits],
                 },
             )
@@ -371,6 +403,12 @@ class ScheduleGenerator(BaseGenerator):
         else:
             self._write_single_phase_panel_schedule(ws, model, header, input_data)
         self._write_load_schedule_metadata_sheet_note(ws, model)
+        ws.page_setup.orientation = "landscape"
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.print_title_rows = "1:7"
+        ws.print_area = f"A1:{get_column_letter(ws.max_column)}{ws.max_row}"
 
     def _write_single_phase_panel_schedule(
         self,
@@ -480,7 +518,7 @@ class ScheduleGenerator(BaseGenerator):
         demand_factor_cell.font = TOTAL_FONT
         demand_factor_cell.border = THIN_BORDER
         demand_cell = ws.cell(row=summary_row + 1, column=12)
-        demand_cell.value = f"=L{summary_row}*L{summary_row + 2}"
+        demand_cell.value = f"='PER-ROOM-LOAD'!G{len(model.circuits) + 5}"
         demand_cell.number_format = "#,##0.00"
         demand_cell.font = TOTAL_FONT
         demand_cell.border = THIN_BORDER
@@ -506,7 +544,7 @@ class ScheduleGenerator(BaseGenerator):
         header: dict[str, Any],
         input_data: GeneratorInput,
     ) -> None:
-        ws.merge_cells("A1:M1")
+        ws.merge_cells("A1:P1")
         _write_text_cell(
             ws,
             1,
@@ -516,7 +554,7 @@ class ScheduleGenerator(BaseGenerator):
             fill=HEADER_FILL,
             alignment=Alignment(horizontal="center"),
         )
-        ws.merge_cells("A2:M2")
+        ws.merge_cells("A2:P2")
         _write_text_cell(
             ws,
             2,
@@ -525,76 +563,82 @@ class ScheduleGenerator(BaseGenerator):
             font=BODY_FONT,
             alignment=Alignment(horizontal="center"),
         )
-        self._write_panel_header_block(ws, model, input_data, end_col=13)
+        self._write_panel_header_block(ws, model, input_data, end_col=16)
 
         header_row = 7
         headers = [
-            "Circuit",
-            "LOAD DESCRIPTION",
-            "BKR",
-            "P",
-            "A",
-            "B",
-            "C",
-            "CKT",
-            "P",
-            "BKR",
-            "LOAD DESCRIPTION",
-            "WIRE",
-            "CONDUIT",
+            "LOAD DESCRIPTION (ODD)", "BKR-ODD", "P-ODD", "CKT-ODD", "WIRE", "CONDUIT",
+            "A-ODD", "A-EVEN", "B-ODD", "B-EVEN", "C-ODD", "C-EVEN",
+            "CKT-EVEN", "P-EVEN", "BKR-EVEN", "LOAD DESCRIPTION (EVEN)",
         ]
         self._write_header_row(ws, header_row, headers)
         row = header_row + 1
-        for circuit in model.circuits:
-            values = [
-                circuit.circuit_no,
-                circuit.description,
-                circuit.breaker_a,
-                circuit.poles,
-                circuit.phase_columns.get("A", 0.0),
-                circuit.phase_columns.get("B", 0.0),
-                circuit.phase_columns.get("C", 0.0),
-                circuit.circuit_no,
-                circuit.poles,
-                circuit.breaker_a,
-                circuit.description,
-                circuit.wire_label,
-                circuit.conduit_label,
+        odd = [circuit for circuit in model.circuits if circuit.circuit_no % 2 == 1]
+        even = [circuit for circuit in model.circuits if circuit.circuit_no % 2 == 0]
+        pair_count = max(len(odd), len(even), 1)
+        capacity = _panel_capacity_slots(model)
+        for pair_index in range(pair_count):
+            left = odd[pair_index] if pair_index < len(odd) else None
+            right = even[pair_index] if pair_index < len(even) else None
+            left_no = left.circuit_no if left is not None else pair_index * 2 + 1
+            right_no = right.circuit_no if right is not None else pair_index * 2 + 2
+            values: list[Any] = [
+                left.description if left else "SPARE",
+                left.breaker_a if left else 0,
+                left.poles if left else 1,
+                left_no,
+                left.wire_label if left else "",
+                left.conduit_label if left else "",
+                left.phase_columns.get("A", 0.0) if left else 0.0,
+                right.phase_columns.get("A", 0.0) if right else 0.0,
+                left.phase_columns.get("B", 0.0) if left else 0.0,
+                right.phase_columns.get("B", 0.0) if right else 0.0,
+                left.phase_columns.get("C", 0.0) if left else 0.0,
+                right.phase_columns.get("C", 0.0) if right else 0.0,
+                right_no,
+                right.poles if right else 1,
+                right.breaker_a if right else 0,
+                right.description if right else "SPARE",
             ]
             self._write_schedule_row(ws, row, values)
             row += 1
-        for spare_no in range(len(model.circuits) + 1, _panel_capacity_slots(model) + 1):
-            self._write_schedule_row(
-                ws,
-                row,
-                [spare_no, "SPARE", 0, 1, 0, 0, 0, spare_no, 1, 0, "SPARE", "", ""],
-            )
+        next_pair = pair_count
+        while next_pair * 2 < capacity:
+            left_no = next_pair * 2 + 1
+            right_no = left_no + 1
+            self._write_schedule_row(ws, row, ["SPARE", 0, 1, left_no, "", "", 0, 0, 0, 0, 0, 0, right_no, 1, 0, "SPARE"])
             row += 1
+            next_pair += 1
 
         total_row = row + 1
         _write_text_cell(ws, total_row, 4, "TOTAL LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
-        for col, phase in zip((5, 6, 7), ("A", "B", "C"), strict=True):
+        for col_pair, phase in zip(((7, 8), (9, 10), (11, 12)), ("A", "B", "C"), strict=True):
+            col = col_pair[0]
             cell = ws.cell(row=total_row, column=col)
-            cell.value = f"=SUM({get_column_letter(col)}{header_row + 1}:{get_column_letter(col)}{row - 1})"
+            left_col, right_col = map(get_column_letter, col_pair)
+            cell.value = f"=SUM({left_col}{header_row + 1}:{right_col}{row - 1})"
             cell.number_format = "#,##0"
             cell.font = TOTAL_FONT
             cell.border = THIN_BORDER
-            ws.cell(row=total_row + 1, column=col).value = f"={get_column_letter(col)}{total_row}/230"
+            ws.cell(row=total_row + 1, column=col).value = (
+                f"={get_column_letter(col)}{total_row}/{model.voltage_ln:g}"
+            )
             ws.cell(row=total_row + 1, column=col).number_format = "#,##0.00"
             ws.cell(row=total_row + 1, column=col).font = TOTAL_FONT
             ws.cell(row=total_row + 1, column=col).border = THIN_BORDER
             _write_text_cell(ws, total_row + 2, col, f"{phase} demand", font=BODY_FONT_MUTED, border=THIN_BORDER)
         _write_text_cell(ws, total_row + 1, 4, "TOTAL CURRENT (A):", font=TOTAL_FONT, border=THIN_BORDER)
         _write_text_cell(ws, total_row + 3, 4, "DEMAND LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_text_cell(ws, total_row + 3, 12, "DEMAND FACTOR:", font=TOTAL_FONT, border=THIN_BORDER)
-        demand_factor_cell = ws.cell(row=total_row + 3, column=13)
+        _write_text_cell(ws, total_row + 3, 15, "DEMAND FACTOR:", font=TOTAL_FONT, border=THIN_BORDER)
+        demand_factor_cell = ws.cell(row=total_row + 3, column=16)
         demand_factor_cell.value = model.demand_factor
         demand_factor_cell.number_format = "0%"
         demand_factor_cell.font = TOTAL_FONT
         demand_factor_cell.border = THIN_BORDER
-        for col in (5, 6, 7):
+        per_room_total = len(model.circuits) + 5
+        for col, source_col in zip((7, 9, 11), (9, 10, 11), strict=True):
             cell = ws.cell(row=total_row + 3, column=col)
-            cell.value = f"={get_column_letter(col)}{total_row}*M{total_row + 3}"
+            cell.value = f"='PER-ROOM-LOAD'!{get_column_letter(source_col)}{per_room_total}"
             cell.number_format = "#,##0.00"
             cell.font = TOTAL_FONT
             cell.border = THIN_BORDER
@@ -616,7 +660,7 @@ class ScheduleGenerator(BaseGenerator):
         _write_numeric_cell(ws, class_start + 2, 11, model.demand_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
         _write_text_cell(ws, class_start + 3, 9, "MAIN BREAKER:", font=TOTAL_FONT, border=THIN_BORDER)
         _write_numeric_cell(ws, class_start + 3, 11, model.main_breaker_a, "#,##0", font=TOTAL_FONT, border=THIN_BORDER)
-        self._format_load_schedule_columns(ws, [28, 8, 6, 8, 12, 12, 12, 8, 6, 8, 28, 16, 16])
+        self._format_load_schedule_columns(ws, [26, 8, 6, 7, 16, 14, 10, 10, 10, 10, 10, 10, 7, 6, 8, 26])
 
     def _write_panel_header_block(
         self,
@@ -630,12 +674,12 @@ class ScheduleGenerator(BaseGenerator):
             ("PANEL NO.", model.panel_id),
             ("CAPACITY", f"{_panel_capacity_slots(model)} CKT / {model.main_breaker_a:g} A"),
             ("PROJECT", input_data.project_name),
-            ("UP STREAM PANEL", "MDB"),
+            ("UP STREAM PANEL", model.upstream_panel),
             ("MAIN BUSBAR", f"{model.main_breaker_a:g} A"),
-            ("LOCATION", "INDOOR"),
+            ("LOCATION", model.panel_location),
             ("MAIN CIRCUIT BREAKER", f"MCCB {model.main_breaker_a:g}A"),
-            ("IC >=", "10 kA"),
-            ("MOUNTING", "WALL MOUNTED"),
+            ("IC >=", f"{model.main_ic_ka:g} kA"),
+            ("MOUNTING", model.panel_mounting),
         ]
         row = 3
         col = 1
@@ -689,7 +733,7 @@ class ScheduleGenerator(BaseGenerator):
 
     def _write_load_schedule_metadata_sheet_note(self, ws: Any, model: PanelScheduleModel) -> None:
         note_row = ws.max_row + 2
-        end_col = 13 if model.phase_count == 3 else 11
+        end_col = 16 if model.phase_count == 3 else 12
         ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=end_col)
         _write_text_cell(
             ws,
@@ -699,6 +743,149 @@ class ScheduleGenerator(BaseGenerator):
             font=BODY_FONT_MUTED,
             border=THIN_BORDER,
         )
+
+    def _write_load_schedule_supporting_sheets(
+        self,
+        wb: Workbook,
+        model: PanelScheduleModel,
+        input_data: GeneratorInput,
+    ) -> None:
+        """Write the inspectable calculation sheets required by the E2 contract."""
+        per_room = wb.create_sheet("PER-ROOM-LOAD")
+        self._prepare_support_sheet(
+            per_room,
+            "Per-Room Electrical Load",
+            [
+                "Circuit ID", "Floor", "Room IDs", "Description", "Connected VA",
+                "Demand Factor", "Demand VA", "Phase", "A Demand VA", "B Demand VA", "C Demand VA",
+            ],
+        )
+        for row_index, circuit in enumerate(model.circuits, start=4):
+            self._write_schedule_row(
+                per_room,
+                row_index,
+                [
+                    circuit.circuit_id,
+                    circuit.floor_number,
+                    ", ".join(circuit.room_ids) or "project-level",
+                    circuit.description,
+                    circuit.load_va,
+                    circuit.demand_factor,
+                    circuit.demand_load_va,
+                    circuit.phase,
+                    circuit.demand_load_va * circuit.phase_columns.get("A", 0.0) / circuit.load_va,
+                    circuit.demand_load_va * circuit.phase_columns.get("B", 0.0) / circuit.load_va,
+                    circuit.demand_load_va * circuit.phase_columns.get("C", 0.0) / circuit.load_va,
+                ],
+            )
+        total_row = len(model.circuits) + 5
+        _write_text_cell(per_room, total_row, 4, "TOTAL", font=TOTAL_FONT, border=THIN_BORDER)
+        for column in (5, 7, 9, 10, 11):
+            cell = per_room.cell(row=total_row, column=column)
+            letter = get_column_letter(column)
+            cell.value = f"=SUM({letter}4:{letter}{total_row - 2})"
+            cell.number_format = "#,##0.00"
+            cell.font = TOTAL_FONT
+            cell.border = THIN_BORDER
+
+        demand = wb.create_sheet("DEMAND-CALC")
+        self._prepare_support_sheet(
+            demand,
+            "Demand Calculation",
+            ["Load Classification", "Connected VA", "Demand Factor", "Demand VA", "Source"],
+        )
+        demand_rows: dict[str, list[Any]] = {}
+        for circuit in model.circuits:
+            label = _load_classification_label(circuit.load_type, circuit.description)
+            values = demand_rows.setdefault(label, [0.0, 0.0])
+            values[0] += circuit.load_va
+            values[1] += circuit.demand_load_va
+        for row_index, (label, values) in enumerate(sorted(demand_rows.items()), start=4):
+            connected, demand_va = values
+            factor = demand_va / connected if connected else 0.0
+            self._write_schedule_row(demand, row_index, [label, connected, factor, demand_va, "PanelScheduleModel"])
+        demand_total = len(demand_rows) + 5
+        _write_text_cell(demand, demand_total, 1, "TOTAL", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_numeric_cell(demand, demand_total, 2, model.connected_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_numeric_cell(demand, demand_total, 4, model.demand_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
+
+        vd = wb.create_sheet("VD-DETAIL")
+        self._prepare_support_sheet(
+            vd,
+            "Voltage Drop Detail",
+            ["Circuit ID", "Description", "Route Length m", "Current A", "Wire mm2", "VD %", "Limit %", "Status"],
+        )
+        for row_index, circuit in enumerate(model.circuits, start=4):
+            status = "PASS" if circuit.voltage_drop_pct is not None and circuit.voltage_drop_pct <= 3.0 else "NEEDS_DATA"
+            if circuit.voltage_drop_pct is not None and circuit.voltage_drop_pct > 3.0:
+                status = "FAIL"
+            self._write_schedule_row(
+                vd,
+                row_index,
+                [
+                    circuit.circuit_id,
+                    circuit.description,
+                    circuit.route_length_m if circuit.route_length_m is not None else "NEEDS_DATA",
+                    circuit.current_a,
+                    circuit.wire_size_mm2,
+                    circuit.voltage_drop_pct if circuit.voltage_drop_pct is not None else "NEEDS_DATA",
+                    3.0,
+                    status,
+                ],
+            )
+
+        compliance = wb.create_sheet("COMPLIANCE")
+        self._prepare_support_sheet(
+            compliance,
+            "Electrical Standard Compliance",
+            ["Rule", "Result", "Measured", "Limit / Basis", "Evidence"],
+        )
+        measured_vd = [c.voltage_drop_pct for c in model.circuits if c.voltage_drop_pct is not None]
+        missing_vd = [c.circuit_id for c in model.circuits if c.voltage_drop_pct is None]
+        max_vd = max(measured_vd, default=0.0)
+        wet_missing = [c.circuit_id for c in model.circuits if c.load_type in {"water_heater", "receptacle", "ev_charger"} and not c.requires_rcd]
+        phase_values = list(model.phase_totals_va.values())
+        phase_average = sum(phase_values) / len(phase_values) if phase_values else 0.0
+        imbalance = ((max(phase_values) - min(phase_values)) / phase_average * 100.0) if len(phase_values) == 3 and phase_average else 0.0
+        vd_result = "NEEDS_DATA" if missing_vd else "PASS" if max_vd <= 3.0 else "FAIL"
+        checks = [
+            ("Demand does not exceed connected load", "PASS" if model.demand_load_va <= model.connected_load_va else "FAIL", model.demand_load_va, model.connected_load_va, "model totals"),
+            ("Branch voltage drop", vd_result, max_vd if measured_vd else "NEEDS_DATA", "<= 3%", ", ".join(missing_vd) or "VD-DETAIL"),
+            ("Wet/socket/EV RCD protection", "PASS" if not wet_missing else "FAIL", len(wet_missing), "0 unprotected", ", ".join(wet_missing) or "all protected"),
+            ("Three-phase balance", "PASS" if model.phase_count != 3 or imbalance <= 15.0 else "FAIL", imbalance, "<= 15%", json.dumps(model.phase_totals_va)),
+        ]
+        for row_index, (rule, result, measured, limit, evidence) in enumerate(checks, start=4):
+            self._write_schedule_row(compliance, row_index, [rule, result, measured, limit, evidence])
+
+        for sheet in (per_room, demand, vd, compliance):
+            sheet.freeze_panes = "A4"
+            sheet.sheet_view.showGridLines = False
+            sheet.auto_filter.ref = f"A3:{get_column_letter(sheet.max_column)}{sheet.max_row}"
+            sheet.page_setup.orientation = "landscape"
+            sheet.page_setup.fitToWidth = 1
+            sheet.sheet_properties.pageSetUpPr.fitToPage = True
+            sheet.print_title_rows = "1:3"
+            sheet.print_area = f"A1:{get_column_letter(sheet.max_column)}{sheet.max_row}"
+            sheet.column_dimensions["A"].width = 24
+            for column in range(2, sheet.max_column + 1):
+                sheet.column_dimensions[get_column_letter(column)].width = 18
+        per_room.column_dimensions["D"].width = 34
+        compliance.column_dimensions["A"].width = 38
+        compliance.column_dimensions["E"].width = 34
+
+    def _prepare_support_sheet(self, ws: Any, title: str, headers: list[str]) -> None:
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
+        _write_text_cell(
+            ws,
+            1,
+            1,
+            title,
+            font=Font(name="Sarabun", bold=True, size=14, color="111827"),
+            fill=HEADER_FILL,
+            alignment=Alignment(horizontal="center"),
+        )
+        _write_text_cell(ws, 2, 1, "PRELIMINARY - ENGINEER REVIEW REQUIRED", font=BODY_FONT_MUTED)
+        self._write_header_row(ws, 3, headers)
 
     def _format_load_schedule_columns(self, ws: Any, widths: list[int]) -> None:
         for index, width in enumerate(widths, start=1):

@@ -1508,6 +1508,34 @@ def test_live_acceptance_covers_all_new_contracts() -> None:
 # ==============================================================================
 
 
+def test_post_deploy_has_complete_load_schedule_oracle() -> None:
+    """Live LOAD-SCHEDULE proof must cover every circuit, formula, VD row, and SLD binding."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    gate_source = _read_file(
+        REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py"
+    )
+    for fragment in [
+        "test_load_schedule_oracle",
+        "run_load_schedule_oracle",
+        "LOAD-SCHEDULE-ORACLE",
+        "load-schedule-oracle.json",
+        "_download_artifact_with_metadata",
+    ]:
+        assert fragment in source, f"Live Load Schedule test missing {fragment}"
+    for fragment in [
+        "load_schedule_actual_rows_equal_metadata_ids",
+        "load_schedule_recomputed_totals_match_metadata",
+        "load_schedule_formula_contract",
+        "load_schedule_phase_columns_match_service",
+        "load_schedule_vd_complete_for_every_circuit",
+        "load_schedule_compliance_all_pass",
+        "load_schedule_circuit_ids_equal_sld_metadata",
+    ]:
+        assert fragment in oracle_source, f"Load Schedule oracle missing {fragment}"
+    assert '"load-schedule-oracle.json"' in gate_source
+
+
 def test_post_deploy_has_sld_topology_oracle() -> None:
     """test_live_file_open_artifacts.py must contain SLD topology oracle that cross-checks LOAD-SCHEDULE."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
@@ -1568,6 +1596,113 @@ def test_post_deploy_has_pipe_route_oracle() -> None:
         assert frag in oracle_source, (
             f"Pipe route oracle module missing assertion: {frag}. "
             "PIPE oracle must have fixture/pump cross-checks."
+        )
+
+
+def test_post_deploy_has_pymupdf_render_oracles() -> None:
+    """Live SLD/PIPE proof must rasterise deployed bytes and fail on unreadable output."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    gate_source = _read_file(
+        REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py"
+    )
+    workflow_source = _read_file(REPO_ROOT / ".github" / "workflows" / "ci-cd.yml")
+
+    for fragment in [
+        "test_sld_render_oracle",
+        "test_pipe_render_oracle",
+        "render_pdf_page_png",
+        "sld-render-oracle.json",
+        "sld-render-oracle.png",
+        "pipe-render-oracle.json",
+        "pipe-render-oracle.png",
+    ]:
+        assert fragment in source, f"Live render proof missing {fragment}"
+    for fragment in [
+        "run_sld_render_oracle",
+        "run_pipe_render_oracle",
+        "_pdf_render_metrics",
+        "PyMuPDF",
+        "rendered_evidence",
+        "source_pdf_sha256",
+        "png_sha256",
+        "png_byte_size",
+        "sld_render_sheet_count_matches_model",
+        "sld_render_diagram_ink_contrast",
+        "sld_render_schedule_ink_contrast",
+        "sld_render_page_coverage",
+        "sld_render_label_collision_proxy",
+        "pipe_render_room_fit_bbox",
+        "pipe_render_routes_not_clipped_by_room_panels",
+        "pipe_render_has_supply_drain_vent_colors",
+        "pipe_render_label_collision_proxy",
+        "objective_rubric_minimum",
+    ]:
+        assert fragment in oracle_source, f"Rendered-image oracle missing {fragment}"
+    for fragment in [
+        "BINARY_REQUIRED_FILES",
+        '"sld-render-oracle.json"',
+        '"sld-render-oracle.png"',
+        '"pipe-render-oracle.json"',
+        '"pipe-render-oracle.png"',
+        "invalid PNG signature",
+        "rendered page count mismatch",
+        "non-contiguous page index",
+        "PNG SHA-256 mismatch",
+        "hashlib.sha256",
+    ]:
+        assert fragment in gate_source, f"Anti-forgery render gate missing {fragment}"
+    for dependency in ["PyMuPDF", "numpy"]:
+        assert dependency in workflow_source, (
+            f"post-deploy-live-file-open must install {dependency}; missing raster deps cannot skip"
+        )
+
+
+def test_three_phase_load_schedule_uses_unambiguous_headers() -> None:
+    """Odd/even 3-phase columns must survive parser normalization without collisions."""
+    source = _read_file(
+        REPO_ROOT / "src" / "backend" / "app" / "services" / "generators" / "schedule_generator.py"
+    )
+    for fragment in [
+        '"BKR-ODD"',
+        '"P-ODD"',
+        '"CKT-ODD"',
+        '"CKT-EVEN"',
+        '"P-EVEN"',
+        '"BKR-EVEN"',
+    ]:
+        assert fragment in source, f"3-phase schedule header is ambiguous: missing {fragment}"
+
+
+def test_live_load_schedule_oracle_reconciles_rows_phases_and_source_voltage() -> None:
+    """A parser-open XLSX cannot pass when rows, phase totals, or voltage formulas drift."""
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
+    generator_source = _read_file(
+        REPO_ROOT
+        / "src"
+        / "backend"
+        / "app"
+        / "services"
+        / "generators"
+        / "schedule_generator.py"
+    )
+    for fragment in [
+        "load_schedule_main_panel_rows_equal_metadata_ids",
+        "load_schedule_main_panel_values_match_supporting_rows",
+        "load_schedule_phase_totals_reconcile",
+        "load_schedule_phase_current_formulas_use_source_voltage",
+    ]:
+        assert fragment in oracle_source, f"LOAD-SCHEDULE live oracle missing {fragment}"
+    for fragment in [
+        '"voltage_ln"',
+        '"phase_totals_va"',
+        '"phase_currents_a"',
+        "model.voltage_ln:g",
+    ]:
+        assert fragment in generator_source, (
+            f"LOAD-SCHEDULE generator does not expose source formula evidence: {fragment}"
         )
 
 
@@ -1692,6 +1827,7 @@ def test_post_deploy_oracle_evidence_files_required() -> None:
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     required_oracle_files = [
         "sld-topology-oracle.json",
+        "load-schedule-oracle.json",
         "pipe-route-oracle.json",
         "structural-cross-doc-oracle.json",
         "pdf-sheet-contract-oracle.json",
@@ -1751,13 +1887,14 @@ def test_post_deploy_oracle_verdicts_integrated_into_final_verdict() -> None:
 
 
 def test_oracle_helpers_importable() -> None:
-    """post_test_oracles/ package must exist with all 6 oracle functions."""
+    """post_test_oracles/ package must expose every required deterministic oracle."""
     oracle_init = REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
     assert oracle_init.exists(), (
         "scratch/post_test_oracles/__init__.py must exist as oracle helper module"
     )
     source = oracle_init.read_text(encoding="utf-8")
     required_functions = [
+        "run_load_schedule_oracle",
         "run_sld_topology_oracle",
         "run_pipe_route_oracle",
         "run_structural_cross_doc_oracle",

@@ -14,6 +14,8 @@ from hashlib import sha256
 from typing import Any
 
 from app.services.generators.base import GeneratorInput
+from app.services.calculators.sanitary import DFU_TABLE, WSFU_TABLE
+from app.services.mep_design_basis import MEP_EFFECTIVE_DEFAULTS
 
 
 class SanitaryRouteModelError(ValueError):
@@ -92,6 +94,9 @@ class SanitarySegment:
     fixture_id: str | None
     source_status: str
     source_ref: dict[str, Any] = field(default_factory=dict)
+    floor_number: int | None = None
+    start_floor_number: int | None = None
+    end_floor_number: int | None = None
 
 
 @dataclass(frozen=True)
@@ -126,23 +131,38 @@ class SanitaryRouteModel:
             "annotations": len(self.annotations),
             "system_classes": sorted({segment.system_class for segment in self.segments}),
         }
+        payload["validation"] = _validate_route_connectivity(
+            self.fixtures,
+            self.segments,
+            self.nodes,
+        )
         return payload
 
 
-SCHEMA = "scaffold.sanitary_route_model/1"
+SCHEMA = "scaffold.sanitary_route_model/2"
 
 FIXTURE_RULES: dict[str, FixtureRule] = {
-    "water_closet": FixtureRule("water_closet", "WC", 100, 15, 50, 4.0, 2.5, "soil", "toilet"),
-    "toilet": FixtureRule("water_closet", "WC", 100, 15, 50, 4.0, 2.5, "soil", "toilet"),
-    "lavatory": FixtureRule("lavatory", "LAV", 50, 15, 40, 1.0, 1.0, "drain", "lavatory"),
-    "sink": FixtureRule("kitchen_sink", "Sink", 50, 15, 40, 2.0, 1.5, "drain", "sink"),
-    "kitchen_sink": FixtureRule("kitchen_sink", "Kitchen Sink", 50, 15, 40, 2.0, 1.5, "drain", "sink"),
-    "shower": FixtureRule("shower", "Shower", 50, 15, 40, 2.0, 1.5, "drain", "shower"),
-    "floor_drain": FixtureRule("floor_drain", "FD", 50, 0, 40, 2.0, 0.0, "drain", "floor_drain"),
+    "water_closet": FixtureRule("water_closet", "WC", 100, 20, 50, DFU_TABLE["water_closet"], WSFU_TABLE["water_closet"], "soil", "toilet"),
+    "toilet": FixtureRule("water_closet", "WC", 100, 20, 50, DFU_TABLE["water_closet"], WSFU_TABLE["water_closet"], "soil", "toilet"),
+    "lavatory": FixtureRule("lavatory", "LAV", 50, 20, 50, DFU_TABLE["lavatory"], WSFU_TABLE["lavatory"], "drain", "lavatory"),
+    "sink": FixtureRule("kitchen_sink", "Sink", 50, 20, 50, DFU_TABLE["kitchen_sink"], WSFU_TABLE["kitchen_sink"], "drain", "sink"),
+    "kitchen_sink": FixtureRule("kitchen_sink", "Kitchen Sink", 50, 20, 50, DFU_TABLE["kitchen_sink"], WSFU_TABLE["kitchen_sink"], "drain", "sink"),
+    "shower": FixtureRule("shower", "Shower", 50, 20, 50, DFU_TABLE["shower"], WSFU_TABLE["shower"], "drain", "shower"),
+    "floor_drain": FixtureRule("floor_drain", "FD", 50, 0, 50, DFU_TABLE["floor_drain"], WSFU_TABLE["floor_drain"], "drain", "floor_drain"),
 }
 
 BATHROOM_KEYS = ("bath", "toilet", "wc", "restroom", "sanitary")
 KITCHEN_KEYS = ("kitchen", "pantry", "sink")
+
+
+def _sanitary_rules(input_data: GeneratorInput) -> dict[str, Any]:
+    rules = dict(MEP_EFFECTIVE_DEFAULTS["sanitary"])
+    basis = input_data.mep_design_basis
+    effective = basis.get("effective_rules") if isinstance(basis, dict) else None
+    sanitary = effective.get("sanitary") if isinstance(effective, dict) else None
+    if isinstance(sanitary, dict):
+        rules.update(sanitary)
+    return rules
 
 
 def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel:
@@ -154,6 +174,7 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     ledger = input_data.house_ledger if isinstance(input_data.house_ledger, dict) else {}
     architecture = ledger.get("architecture", {}) if isinstance(ledger.get("architecture"), dict) else {}
     sanitary = ledger.get("sanitary", {}) if isinstance(ledger.get("sanitary"), dict) else {}
+    rules = _sanitary_rules(input_data)
 
     rooms = _normalise_rooms(architecture.get("rooms") or input_data.rooms)
     fixtures = _normalise_fixtures(sanitary.get("fixtures"), rooms)
@@ -174,53 +195,95 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     nodes = _build_fixture_nodes(fixtures)
     raw_riser_zones = sanitary.get("riser_zones")
     riser_zones: list[Any] = raw_riser_zones if isinstance(raw_riser_zones, list) else []
-    stack_node = _build_stack_node(fixtures, rooms, riser_zones)
-    vent_node = SanitaryNode(
-        node_id="VENT-ROOF-01",
-        node_type="vent_to_roof",
-        label="Vent to roof",
-        x_m=stack_node.x_m,
-        y_m=stack_node.y_m + 1.25,
-        floor_number=stack_node.floor_number,
-        source_status=stack_node.source_status,
-    )
+    stack_nodes = _build_stack_nodes(fixtures, rooms, riser_zones)
+    stack_by_floor = {node.floor_number: node for node in stack_nodes}
+    highest_floor = max(stack_by_floor)
+    vent_nodes = [
+        SanitaryNode(
+            node_id=f"VENT-F{stack.floor_number:02d}",
+            node_type="vent_to_roof" if stack.floor_number == highest_floor else "vent_riser",
+            label="Vent to roof" if stack.floor_number == highest_floor else "Vent riser",
+            x_m=stack.x_m,
+            y_m=stack.y_m + 1.0,
+            floor_number=stack.floor_number,
+            source_status=stack.source_status,
+        )
+        for stack in stack_nodes
+    ]
+    vent_by_floor = {node.floor_number: node for node in vent_nodes}
+    ground_stack = stack_by_floor[min(stack_by_floor)]
     cleanout_node = SanitaryNode(
         node_id="CO-01",
         node_type="cleanout",
-        label="Cleanout",
-        x_m=stack_node.x_m - 0.55,
-        y_m=stack_node.y_m - 0.35,
-        floor_number=stack_node.floor_number,
-        source_status=stack_node.source_status,
+        label="Cleanout (profile required)",
+        x_m=ground_stack.x_m - 0.55,
+        y_m=ground_stack.y_m - 0.35,
+        floor_number=ground_stack.floor_number,
+        source_status="profile_default",
     )
     tank_node = SanitaryNode(
         node_id="ST-01",
         node_type="septic_tank",
-        label="Septic / tank",
-        x_m=stack_node.x_m + 3.5,
-        y_m=stack_node.y_m - 1.2,
-        floor_number=stack_node.floor_number,
+        label=_string(rules.get("sewer_destination")),
+        x_m=ground_stack.x_m + 3.5,
+        y_m=ground_stack.y_m - 1.2,
+        floor_number=ground_stack.floor_number,
         source_status="derived_preliminary",
     )
-    supply_node = SanitaryNode(
-        node_id="SUPPLY-01",
-        node_type="water_supply",
-        label="Main water supply",
-        x_m=stack_node.x_m + 3.0,
-        y_m=stack_node.y_m + 1.1,
-        floor_number=stack_node.floor_number,
-        source_status="derived_preliminary",
-    )
-    nodes.extend([stack_node, vent_node, cleanout_node, tank_node, supply_node])
+    supply_nodes = [
+        SanitaryNode(
+            node_id=f"SUPPLY-F{stack.floor_number:02d}",
+            node_type="water_supply" if stack.floor_number == ground_stack.floor_number else "supply_riser",
+            label=(
+                "Main water supply"
+                if stack.floor_number == ground_stack.floor_number
+                else "Supply riser"
+            ),
+            x_m=stack.x_m + 3.0,
+            y_m=stack.y_m + 0.65,
+            floor_number=stack.floor_number,
+            source_status="derived_preliminary",
+        )
+        for stack in stack_nodes
+    ]
+    supply_by_floor = {node.floor_number: node for node in supply_nodes}
+    nodes.extend([*stack_nodes, *vent_nodes, cleanout_node, tank_node, *supply_nodes])
 
-    segments = _normalise_route_segments(sanitary.get("pipe_routes"), fixtures)
+    segments = _normalise_route_segments(
+        sanitary.get("pipe_routes"),
+        fixtures,
+        rules,
+    )
+    constraints = sanitary.get("route_constraints", {}) if isinstance(sanitary.get("route_constraints"), dict) else {}
+    resolved_constraints = {**rules, **constraints}
+    derived_segments = _synthesise_segments(
+        fixtures,
+        rooms,
+        stack_by_floor,
+        vent_by_floor,
+        tank_node,
+        supply_by_floor,
+        constraints=resolved_constraints,
+    )
     if not segments:
-        segments = _synthesise_segments(fixtures, stack_node, vent_node, tank_node, supply_node)
+        segments = derived_segments
         source_notes.append(
             "Pipe routes are deterministic draft derivations from fixture and room source."
         )
+    else:
+        segments, added_count = _complete_fixture_routes(segments, derived_segments, fixtures)
+        if added_count:
+            source_notes.append(
+                f"Completed {added_count} missing fixture route connections as traceable preliminary derivations."
+            )
 
-    annotations = _build_annotations(fixtures, stack_node, vent_node, cleanout_node, segments)
+    validation = _validate_route_connectivity(fixtures, segments, nodes)
+    if not validation["is_complete"]:
+        raise SanitaryRouteModelError(
+            "PIPE-LAYOUT route model is incomplete: " + "; ".join(validation["errors"])
+        )
+
+    annotations = _build_annotations(fixtures, stack_nodes, vent_nodes, cleanout_node, segments)
     source_status = _combine_source_status(fixtures, segments)
     return SanitaryRouteModel(
         schema=SCHEMA,
@@ -231,6 +294,204 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         segments=segments,
         annotations=annotations,
         source_notes=source_notes,
+    )
+
+
+def _complete_fixture_routes(
+    actual: list[SanitarySegment],
+    derived: list[SanitarySegment],
+    fixtures: list[SanitaryFixture],
+) -> tuple[list[SanitarySegment], int]:
+    """Fill only missing fixture/system links while preserving actual routes."""
+    required: set[tuple[str, str]] = set()
+    for fixture in fixtures:
+        required.add((fixture.fixture_id, "soil" if fixture.drain_diameter_mm >= 100 else "drain"))
+        required.add((fixture.fixture_id, "vent"))
+        if fixture.supply_diameter_mm > 0:
+            required.add((fixture.fixture_id, "supply"))
+    present = {
+        (segment.fixture_id, segment.system_class)
+        for segment in actual
+        if segment.fixture_id is not None
+        and segment.diameter_mm > 0
+        and (
+            segment.system_class not in {"drain", "soil"}
+            or segment.slope_label is not None
+        )
+    }
+    additions = [
+        segment
+        for segment in derived
+        if segment.fixture_id is None
+        or (segment.fixture_id, segment.system_class) in required - present
+    ]
+    return [*actual, *additions], len(additions)
+
+
+def _validate_route_connectivity(
+    fixtures: list[SanitaryFixture],
+    segments: list[SanitarySegment],
+    nodes: list[SanitaryNode],
+) -> dict[str, Any]:
+    by_fixture: dict[str, set[str]] = {fixture.fixture_id: set() for fixture in fixtures}
+    invalid_segments: list[str] = []
+    non_orthogonal_derived: list[str] = []
+    missing_slope: list[str] = []
+    for segment in segments:
+        if len(segment.points) < 2 or any(
+            start == end for start, end in zip(segment.points, segment.points[1:], strict=False)
+        ):
+            invalid_segments.append(segment.segment_id)
+        if segment.source_status == "derived_preliminary" and any(
+            start[0] != end[0] and start[1] != end[1]
+            for start, end in zip(segment.points, segment.points[1:], strict=False)
+        ):
+            non_orthogonal_derived.append(segment.segment_id)
+        if (
+            segment.system_class in {"drain", "soil"}
+            and segment.direction_label != "vertical riser"
+            and segment.slope_label is None
+        ):
+            missing_slope.append(segment.segment_id)
+        if segment.fixture_id in by_fixture:
+            by_fixture[segment.fixture_id].add(segment.system_class)
+
+    disconnected: list[str] = []
+    for fixture in fixtures:
+        required_systems = [
+            "soil" if fixture.drain_diameter_mm >= 100 else "drain",
+            "vent",
+        ]
+        if fixture.supply_diameter_mm > 0:
+            required_systems.append("supply")
+        for system_class in required_systems:
+            if not _fixture_reaches_system_terminal(
+                fixture,
+                system_class,
+                segments,
+                nodes,
+            ):
+                disconnected.append(f"{fixture.fixture_id}:{system_class}")
+
+    errors: list[str] = []
+    for fixture in fixtures:
+        classes = by_fixture[fixture.fixture_id]
+        drain_class = "soil" if fixture.drain_diameter_mm >= 100 else "drain"
+        required = {drain_class, "vent"}
+        if fixture.supply_diameter_mm > 0:
+            required.add("supply")
+        missing = sorted(required - classes)
+        if missing:
+            errors.append(f"{fixture.fixture_id} missing {','.join(missing)}")
+    if invalid_segments:
+        errors.append("invalid zero-length segments: " + ",".join(sorted(invalid_segments)))
+    if non_orthogonal_derived:
+        errors.append("non-orthogonal derived segments: " + ",".join(sorted(non_orthogonal_derived)))
+    if missing_slope:
+        errors.append("drain/soil segments missing slope: " + ",".join(sorted(missing_slope)))
+    if disconnected:
+        errors.append(
+            "fixture routes disconnected from system terminal: "
+            + ",".join(sorted(disconnected))
+        )
+    return {
+        "is_complete": not errors,
+        "errors": errors,
+        "fixture_systems": {key: sorted(value) for key, value in by_fixture.items()},
+        "invalid_segment_ids": sorted(invalid_segments),
+        "non_orthogonal_derived_ids": sorted(non_orthogonal_derived),
+        "missing_slope_segment_ids": sorted(missing_slope),
+        "disconnected_fixture_systems": sorted(disconnected),
+    }
+
+
+_CONNECTIVITY_TOLERANCE_M = 0.05
+
+
+def _fixture_reaches_system_terminal(
+    fixture: SanitaryFixture,
+    system_class: str,
+    segments: list[SanitarySegment],
+    nodes: list[SanitaryNode],
+) -> bool:
+    """Prove a fixture reaches the final system terminal through the 3D route graph."""
+    accepted_classes = {system_class}
+    terminal_types: set[str]
+    if system_class in {"drain", "soil"}:
+        accepted_classes = {"drain", "soil"}
+        terminal_types = {"septic_tank", "public_sewer"}
+    elif system_class == "vent":
+        terminal_types = {"vent_to_roof"}
+    else:
+        terminal_types = {"water_supply"}
+
+    graph: dict[tuple[int, int, int], set[tuple[int, int, int]]] = {}
+    for segment in segments:
+        if segment.system_class not in accepted_classes:
+            continue
+        vertices = _segment_route_vertices(segment, fixture)
+        for start, end in zip(vertices, vertices[1:], strict=False):
+            graph.setdefault(start, set()).add(end)
+            graph.setdefault(end, set()).add(start)
+
+    start = _route_vertex(fixture.floor_number, (fixture.x_m, fixture.y_m))
+    targets = {
+        _route_vertex(node.floor_number, (node.x_m, node.y_m))
+        for node in nodes
+        if node.node_type in terminal_types
+    }
+    if start not in graph or not targets:
+        return False
+
+    pending = [start]
+    visited = {start}
+    while pending:
+        current = pending.pop()
+        if current in targets:
+            return True
+        for neighbor in graph.get(current, set()):
+            if neighbor not in visited:
+                visited.add(neighbor)
+                pending.append(neighbor)
+    return False
+
+
+def _segment_route_vertices(
+    segment: SanitarySegment,
+    fixture: SanitaryFixture,
+) -> list[tuple[int, int, int]]:
+    """Map 2D drawing points to floor-aware route vertices.
+
+    A riser is one logical edge between its first point on the lower floor and
+    its last point on the upper floor. Same-floor branches retain every bend so
+    detached geometry cannot pass merely because a segment carries a fixture id.
+    """
+    fallback_floor = (
+        fixture.floor_number
+        if segment.fixture_id == fixture.fixture_id
+        else segment.floor_number
+    )
+    start_floor = segment.start_floor_number or segment.floor_number or fallback_floor
+    end_floor = segment.end_floor_number or segment.floor_number or fallback_floor
+    if start_floor is None or end_floor is None or len(segment.points) < 2:
+        return []
+    if start_floor != end_floor:
+        return [
+            _route_vertex(start_floor, segment.points[0]),
+            _route_vertex(end_floor, segment.points[-1]),
+        ]
+    return [_route_vertex(start_floor, point) for point in segment.points]
+
+
+def _route_vertex(floor_number: int, point: Point) -> tuple[int, int, int]:
+    x, y = _snap_point(point)
+    return floor_number, x, y
+
+
+def _snap_point(point: Point) -> tuple[int, int]:
+    return (
+        round(point[0] / _CONNECTIVITY_TOLERANCE_M),
+        round(point[1] / _CONNECTIVITY_TOLERANCE_M),
     )
 
 
@@ -260,7 +521,7 @@ def _normalise_rooms(raw_rooms: Any) -> list[SanitaryRoom]:
                 y_m=y_m,
                 width_m=width,
                 length_m=length,
-                source_status=_source_status_from_ref(room.get("source_ref"), default="verified"),
+                source_status=_source_status_from_ref(room.get("source_ref"), default="user_provided"),
             )
         )
     return rooms
@@ -286,7 +547,7 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
         fixture_id = _string(fixture.get("fixture_id") or fixture.get("id") or f"FX-{index + 1:02d}")
         raw_source_ref = fixture.get("source_ref")
         source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
-        source_status = _source_status_from_ref(source_ref, default="verified")
+        source_status = _source_status_from_ref(source_ref, default="needs_data")
         fixtures.append(
             SanitaryFixture(
                 fixture_id=fixture_id,
@@ -366,49 +627,63 @@ def _build_fixture_nodes(fixtures: list[SanitaryFixture]) -> list[SanitaryNode]:
     return nodes
 
 
-def _build_stack_node(
+def _build_stack_nodes(
     fixtures: list[SanitaryFixture],
     rooms: list[SanitaryRoom],
     riser_zones: list[Any],
-) -> SanitaryNode:
+) -> list[SanitaryNode]:
+    explicit_by_floor: dict[int, SanitaryNode] = {}
     for zone in riser_zones:
         if not isinstance(zone, dict):
             continue
         discipline = _string(zone.get("discipline")).lower()
         if discipline and discipline != "sanitary":
             continue
-        return SanitaryNode(
+        floor_number = _int(zone.get("floor_number"), fixtures[0].floor_number)
+        explicit_by_floor[floor_number] = SanitaryNode(
             node_id=_string(zone.get("zone_id") or zone.get("id") or "STACK-01"),
             node_type="main_stack",
             label=_string(zone.get("zone_label") or "Main stack"),
             x_m=_float(zone.get("x_m") or zone.get("x"), 0.0) or 0.0,
             y_m=_float(zone.get("y_m") or zone.get("y"), 0.0) or 0.0,
-            floor_number=_int(zone.get("floor_number"), fixtures[0].floor_number),
-            source_status=_source_status_from_ref(zone.get("source_ref"), default="verified"),
+            floor_number=floor_number,
+            source_status=_source_status_from_ref(zone.get("source_ref"), default="needs_data"),
         )
-    wet_rooms = [room for room in rooms if room.room_id in {fixture.room_id for fixture in fixtures}]
-    if wet_rooms:
-        min_x = min(room.x_m for room in wet_rooms)
-        avg_y = sum(room.y_m + room.length_m / 2 for room in wet_rooms) / len(wet_rooms)
-        floor_number = min(room.floor_number for room in wet_rooms)
-    else:
-        min_x = min(fixture.x_m for fixture in fixtures)
-        avg_y = sum(fixture.y_m for fixture in fixtures) / len(fixtures)
-        floor_number = min(fixture.floor_number for fixture in fixtures)
-    return SanitaryNode(
-        node_id="STACK-01",
-        node_type="main_stack",
-        label="Main stack",
-        x_m=min_x - 0.65,
-        y_m=avg_y,
-        floor_number=floor_number,
-        source_status="derived_preliminary",
-    )
+    fixture_room_ids = {fixture.room_id for fixture in fixtures}
+    wet_rooms = [room for room in rooms if room.room_id in fixture_room_ids]
+    floor_numbers = sorted({fixture.floor_number for fixture in fixtures})
+    service_x = min([room.x_m for room in wet_rooms] or [fixture.x_m for fixture in fixtures]) - 0.65
+    stacks: list[SanitaryNode] = []
+    for floor_number in floor_numbers:
+        explicit = explicit_by_floor.get(floor_number)
+        if explicit is not None:
+            stacks.append(explicit)
+            continue
+        floor_rooms = [room for room in wet_rooms if room.floor_number == floor_number]
+        floor_fixtures = [fixture for fixture in fixtures if fixture.floor_number == floor_number]
+        center_y = (
+            sum(room.y_m + room.length_m / 2 for room in floor_rooms) / len(floor_rooms)
+            if floor_rooms
+            else sum(fixture.y_m for fixture in floor_fixtures) / len(floor_fixtures)
+        )
+        stacks.append(
+            SanitaryNode(
+                node_id=f"STACK-F{floor_number:02d}",
+                node_type="main_stack",
+                label=f"Main Stack F{floor_number}",
+                x_m=service_x,
+                y_m=center_y,
+                floor_number=floor_number,
+                source_status="derived_preliminary",
+            )
+        )
+    return stacks
 
 
 def _normalise_route_segments(
     raw_routes: Any,
     fixtures: list[SanitaryFixture],
+    rules: dict[str, Any],
 ) -> list[SanitarySegment]:
     if not isinstance(raw_routes, list):
         return []
@@ -427,6 +702,11 @@ def _normalise_route_segments(
         slope = _float(route.get("slope_percent"), None)
         raw_source_ref = route.get("source_ref")
         source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
+        floor_number = (
+            fixture_by_id[fixture_id].floor_number
+            if fixture_id in fixture_by_id
+            else _int(route.get("floor_number"), 1)
+        )
         segments.append(
             SanitarySegment(
                 segment_id=_string(route.get("route_id") or route.get("segment_id") or route.get("id") or f"PR-{index + 1:02d}"),
@@ -436,10 +716,28 @@ def _normalise_route_segments(
                 diameter_mm=diameter,
                 slope_label=_slope_label(slope) if slope is not None else None,
                 direction_label=_string(route.get("direction_label") or "toward stack"),
-                material=_string(route.get("material") or "PVC"),
+                material=_string(
+                    route.get("material")
+                    or rules.get(
+                        "supply_material"
+                        if system_class == "supply"
+                        else "vent_material"
+                        if system_class == "vent"
+                        else "drain_material"
+                    )
+                ),
                 fixture_id=fixture_id or None,
-                source_status=_source_status_from_ref(source_ref, default="verified"),
+                source_status=_source_status_from_ref(source_ref, default="needs_data"),
                 source_ref=source_ref,
+                floor_number=floor_number,
+                start_floor_number=_int(
+                    route.get("start_floor_number"),
+                    floor_number,
+                ),
+                end_floor_number=_int(
+                    route.get("end_floor_number"),
+                    floor_number,
+                ),
             )
         )
     return segments
@@ -447,29 +745,47 @@ def _normalise_route_segments(
 
 def _synthesise_segments(
     fixtures: list[SanitaryFixture],
-    stack_node: SanitaryNode,
-    vent_node: SanitaryNode,
+    rooms: list[SanitaryRoom],
+    stack_by_floor: dict[int, SanitaryNode],
+    vent_by_floor: dict[int, SanitaryNode],
     tank_node: SanitaryNode,
-    supply_node: SanitaryNode,
+    supply_by_floor: dict[int, SanitaryNode],
+    *,
+    constraints: dict[str, Any],
 ) -> list[SanitarySegment]:
+    slope_label = _string(constraints.get("minimum_slope"))
+    drain_material = _string(constraints.get("drain_material"))
+    vent_material = _string(constraints.get("vent_material"))
+    supply_material = _string(constraints.get("supply_material"))
+    soil_diameter = _int(constraints.get("soil_diameter_mm"), 100)
+    vent_diameter = _int(constraints.get("vent_diameter_mm"), 50)
+    riser_supply_diameter = max(
+        25,
+        _int(constraints.get("supply_diameter_mm"), 20),
+    )
     segments: list[SanitarySegment] = []
+    room_by_id = {room.room_id: room for room in rooms}
     for index, fixture in enumerate(fixtures, start=1):
-        branch_x = (fixture.x_m + stack_node.x_m) / 2
+        room = room_by_id.get(fixture.room_id)
+        stack_node = stack_by_floor[fixture.floor_number]
+        vent_node = vent_by_floor[fixture.floor_number]
+        supply_node = supply_by_floor[fixture.floor_number]
         drain_system = "soil" if fixture.drain_diameter_mm >= 100 else "drain"
         if fixture.drain_diameter_mm > 0:
             segments.append(
                 SanitarySegment(
                     segment_id=f"{drain_system.upper()}-{index:02d}",
                     system_class=drain_system,
-                    label=f"{fixture.label} DN{fixture.drain_diameter_mm} 1:100 -> stack",
-                    points=[(fixture.x_m, fixture.y_m), (branch_x, fixture.y_m), (stack_node.x_m, stack_node.y_m)],
+                    label=f"{fixture.label} DN{fixture.drain_diameter_mm} {slope_label} -> stack",
+                    points=_orthogonal_service_path(fixture, room, (stack_node.x_m, stack_node.y_m)),
                     diameter_mm=fixture.drain_diameter_mm,
-                    slope_label="1:100",
+                    slope_label=slope_label,
                     direction_label="toward main stack",
-                    material="PVC",
+                    material=drain_material,
                     fixture_id=fixture.fixture_id,
                     source_status="derived_preliminary",
                     source_ref=fixture.source_ref,
+                    floor_number=fixture.floor_number,
                 )
             )
         if fixture.supply_diameter_mm > 0:
@@ -478,14 +794,15 @@ def _synthesise_segments(
                     segment_id=f"SUPPLY-{index:02d}",
                     system_class="supply",
                     label=f"{fixture.label} DN{fixture.supply_diameter_mm} supply",
-                    points=[(supply_node.x_m, supply_node.y_m), (fixture.x_m, supply_node.y_m), (fixture.x_m, fixture.y_m)],
+                    points=list(reversed(_orthogonal_service_path(fixture, room, (supply_node.x_m, supply_node.y_m)))),
                     diameter_mm=fixture.supply_diameter_mm,
                     slope_label=None,
                     direction_label="to fixture",
-                    material="PPR",
+                    material=supply_material,
                     fixture_id=fixture.fixture_id,
                     source_status="derived_preliminary",
                     source_ref=fixture.source_ref,
+                    floor_number=fixture.floor_number,
                 )
             )
         segments.append(
@@ -493,45 +810,154 @@ def _synthesise_segments(
                 segment_id=f"VENT-{index:02d}",
                 system_class="vent",
                 label=f"{fixture.label} DN{fixture.vent_diameter_mm} vent to roof",
-                points=[(fixture.x_m, fixture.y_m), (fixture.x_m, vent_node.y_m), (vent_node.x_m, vent_node.y_m)],
+                points=_orthogonal_service_path(fixture, room, (vent_node.x_m, vent_node.y_m)),
                 diameter_mm=fixture.vent_diameter_mm,
                 slope_label=None,
                 direction_label="vent to roof",
-                material="PVC",
+                material=vent_material,
                 fixture_id=fixture.fixture_id,
                 source_status="derived_preliminary",
                 source_ref=fixture.source_ref,
+                floor_number=fixture.floor_number,
             )
         )
+    ground_stack = stack_by_floor[min(stack_by_floor)]
     segments.append(
         SanitarySegment(
             segment_id="STACK-OUT-01",
             system_class="soil",
-            label="Main stack DN100 1:100 -> septic/tank",
-            points=[(stack_node.x_m, stack_node.y_m), (stack_node.x_m, tank_node.y_m), (tank_node.x_m, tank_node.y_m)],
-            diameter_mm=100,
-            slope_label="1:100",
+            label=f"Main stack DN{soil_diameter} {slope_label} -> sewer destination",
+            points=[(ground_stack.x_m, ground_stack.y_m), (ground_stack.x_m, tank_node.y_m), (tank_node.x_m, tank_node.y_m)],
+            diameter_mm=soil_diameter,
+            slope_label=slope_label,
             direction_label="toward septic/tank",
-            material="PVC",
+            material=drain_material,
             fixture_id=None,
             source_status="derived_preliminary",
+            floor_number=ground_stack.floor_number,
         )
     )
+    floors = sorted(stack_by_floor)
+    for lower_floor, upper_floor in zip(floors, floors[1:], strict=False):
+        for system_class, lower_node, upper_node, diameter in (
+            ("soil", stack_by_floor[lower_floor], stack_by_floor[upper_floor], soil_diameter),
+            ("vent", vent_by_floor[lower_floor], vent_by_floor[upper_floor], vent_diameter),
+            (
+                "supply",
+                supply_by_floor[lower_floor],
+                supply_by_floor[upper_floor],
+                riser_supply_diameter,
+            ),
+        ):
+            segments.append(
+                SanitarySegment(
+                    segment_id=f"{system_class.upper()}-RISER-F{lower_floor:02d}-F{upper_floor:02d}",
+                    system_class=system_class,
+                    label=f"{system_class.title()} riser DN{diameter}",
+                    points=_dedupe_points(
+                        [
+                            (lower_node.x_m, lower_node.y_m),
+                            (lower_node.x_m + 0.25, lower_node.y_m),
+                            (lower_node.x_m + 0.25, upper_node.y_m),
+                            (upper_node.x_m + 0.25, upper_node.y_m),
+                            (upper_node.x_m, upper_node.y_m),
+                        ]
+                    ),
+                    diameter_mm=diameter,
+                    slope_label=None,
+                    direction_label="vertical riser",
+                    material=(
+                        supply_material
+                        if system_class == "supply"
+                        else vent_material
+                        if system_class == "vent"
+                        else drain_material
+                    ),
+                    fixture_id=None,
+                    source_status="derived_preliminary",
+                    floor_number=None,
+                    start_floor_number=lower_floor,
+                    end_floor_number=upper_floor,
+                )
+            )
     return segments
+
+
+def _orthogonal_service_path(
+    fixture: SanitaryFixture,
+    room: SanitaryRoom | None,
+    target: Point,
+) -> list[Point]:
+    """Route along the nearest service wall before leaving the wet room."""
+    if room is None:
+        elbow = (fixture.x_m, target[1])
+        return _dedupe_points([(fixture.x_m, fixture.y_m), elbow, target])
+    left = room.x_m + min(0.20, room.width_m * 0.08)
+    right = room.x_m + room.width_m - min(0.20, room.width_m * 0.08)
+    service_x = left if abs(target[0] - left) <= abs(target[0] - right) else right
+    return _dedupe_points(
+        [
+            (fixture.x_m, fixture.y_m),
+            (service_x, fixture.y_m),
+            (service_x, target[1]),
+            target,
+        ]
+    )
+
+
+def _dedupe_points(points: list[Point]) -> list[Point]:
+    result: list[Point] = []
+    for point in points:
+        rounded = (round(point[0], 4), round(point[1], 4))
+        if not result or rounded != result[-1]:
+            result.append(rounded)
+    return result
 
 
 def _build_annotations(
     fixtures: list[SanitaryFixture],
-    stack_node: SanitaryNode,
-    vent_node: SanitaryNode,
+    stack_nodes: list[SanitaryNode],
+    vent_nodes: list[SanitaryNode],
     cleanout_node: SanitaryNode,
     segments: list[SanitarySegment],
 ) -> list[SanitaryAnnotation]:
+    soil_diameter = max(
+        (segment.diameter_mm for segment in segments if segment.system_class == "soil"),
+        default=0,
+    )
+    vent_diameter = max(
+        (segment.diameter_mm for segment in segments if segment.system_class == "vent"),
+        default=0,
+    )
     annotations = [
-        SanitaryAnnotation("A-STACK", "Main Stack / Riser DN100 / 20 DFU", stack_node.x_m, stack_node.y_m + 0.35, "stack", stack_node.source_status),
-        SanitaryAnnotation("A-VENT", "DN50 vent to roof", vent_node.x_m, vent_node.y_m + 0.25, "vent", vent_node.source_status),
-        SanitaryAnnotation("A-CO", "Cleanout CO-01", cleanout_node.x_m, cleanout_node.y_m - 0.2, "cleanout", cleanout_node.source_status),
+        SanitaryAnnotation(
+            f"A-STACK-F{stack.floor_number:02d}",
+            f"Main Stack F{stack.floor_number} / DN{soil_diameter}",
+            stack.x_m,
+            stack.y_m + 0.35,
+            "stack",
+            stack.source_status,
+        )
+        for stack in stack_nodes
     ]
+    annotations.extend(
+        SanitaryAnnotation(
+            f"A-VENT-F{vent.floor_number:02d}",
+            (
+                f"DN{vent_diameter} vent to roof"
+                if vent.node_type == "vent_to_roof"
+                else f"DN{vent_diameter} vent riser"
+            ),
+            vent.x_m,
+            vent.y_m + 0.25,
+            "vent",
+            vent.source_status,
+        )
+        for vent in vent_nodes
+    )
+    annotations.append(
+        SanitaryAnnotation("A-CO", "Cleanout CO-01", cleanout_node.x_m, cleanout_node.y_m - 0.2, "cleanout", cleanout_node.source_status)
+    )
     for fixture in fixtures:
         annotations.append(
             SanitaryAnnotation(
@@ -656,13 +1082,15 @@ def _route_type_to_system_class(route_type: str) -> str:
 
 def _combine_source_status(fixtures: list[SanitaryFixture], segments: list[SanitarySegment]) -> str:
     statuses = {fixture.source_status for fixture in fixtures} | {segment.source_status for segment in segments}
-    if statuses == {"verified"}:
-        return "verified"
+    if statuses == {"engineer_verified"}:
+        return "engineer_verified"
     if "derived_preliminary" in statuses:
         return "derived_preliminary"
     if "preliminary" in statuses:
-        return "preliminary"
-    return "needs_data" if not statuses else sorted(statuses)[0]
+        return "derived_preliminary"
+    if "calculated" in statuses or "user_provided" in statuses:
+        return "calculated"
+    return "needs_data"
 
 
 def _source_status_from_ref(source_ref: Any, *, default: str) -> str:

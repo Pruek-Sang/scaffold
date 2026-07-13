@@ -22,13 +22,15 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -78,6 +80,39 @@ logger = logging.getLogger("scaffold.services.exports")
 MIN_EXPORT_CONTENT_BYTES = 100
 
 
+async def _load_geometry_rows(
+    db: AsyncSession,
+    model: Any,
+    design_run: DesignRun,
+    *order_by: Any,
+) -> list[Any]:
+    """Load immutable run geometry, falling back to spec rows only if absent."""
+    run_stmt = select(model).where(
+        and_(
+            model.project_id == design_run.project_id,
+            model.design_run_id == design_run.id,
+        )
+    )
+    if order_by:
+        run_stmt = run_stmt.order_by(*order_by)
+    run_result = await db.execute(run_stmt)
+    rows = list(run_result.scalars().all())
+    if rows:
+        return rows
+
+    fallback_stmt = select(model).where(
+        and_(
+            model.project_id == design_run.project_id,
+            model.design_run_id.is_(None),
+            model.source_spec_id == design_run.spec_id,
+        )
+    )
+    if order_by:
+        fallback_stmt = fallback_stmt.order_by(*order_by)
+    fallback_result = await db.execute(fallback_stmt)
+    return list(fallback_result.scalars().all())
+
+
 def _export_content_bytes(content: bytes | bytearray | memoryview | None) -> bytes | None:
     if content is None:
         return None
@@ -90,6 +125,7 @@ def _export_content_integrity_error(
     doc_code: str,
     export_id: uuid.UUID | None = None,
     file_size_bytes: int | None = None,
+    generator_metadata: dict[str, Any] | None = None,
 ) -> str | None:
     content_bytes = _export_content_bytes(content)
     export_label = f"export {export_id}" if export_id else f"document {doc_code}"
@@ -106,6 +142,14 @@ def _export_content_integrity_error(
             f"{export_label} file_size_bytes mismatch "
             f"(metadata={file_size_bytes}, actual={actual_size})"
         )
+    required_model_hash = {
+        "SLD": "topology_model_hash",
+        "PIPE-LAYOUT": "route_model_hash",
+        "LOAD-SCHEDULE": "panel_schedule_model_hash",
+    }.get(doc_code)
+    if generator_metadata is not None and required_model_hash:
+        if not str(generator_metadata.get(required_model_hash) or "").strip():
+            return f"{export_label} is missing {required_model_hash} lineage"
     return None
 
 
@@ -837,6 +881,13 @@ def _build_generator_input(
     project_name = project.name if hasattr(project, "name") else ""
     project_code = project.code if hasattr(project, "code") else ""
     spec_version = int(spec_json.get("version", 1))
+    from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_geometry
+
+    calc_results_dict = enrich_mep_calculations_with_geometry(
+        calc_results_dict,
+        rooms=rooms_list,
+        geom_data=geom_data,
+    )
     house_ledger = build_house_source_ledger(
         project_id=project_id,
         project_name=project_name,
@@ -875,6 +926,11 @@ def _build_generator_input(
         document_contracts=document_quality_contract_payloads(),
         house_ledger=house_ledger,
         house_manifest=house_manifest,
+        mep_design_basis=(
+            dict(design_run.input_snapshot.get("mep_design_basis", {}))
+            if isinstance(design_run.input_snapshot, dict)
+            else {}
+        ),
     )
 
 
@@ -885,12 +941,36 @@ def _phase27_quality_metadata(
     export_id: uuid.UUID,
     file_format: str,
     content: bytes | bytearray | memoryview | None,
+    generator_metadata: dict[str, Any],
 ) -> dict[str, Any]:
     """Build non-certifying Phase 27 quality metadata for one export."""
     content_hash = export_file_hash(content)
+    design_basis = generator_input.mep_design_basis or {
+        "spec_version": generator_input.spec_version,
+        "electrical": generator_input.spec_json.get("electrical", {}),
+        "sanitary": generator_input.spec_json.get("sanitary", {}),
+        "solar": generator_input.spec_json.get("solar", {}),
+        "ev": generator_input.spec_json.get("ev", {}),
+        "has_solar": generator_input.has_solar,
+        "has_ev": generator_input.has_ev,
+    }
+    design_basis_hash = str(design_basis.get("design_basis_hash") or hashlib.sha256(
+        json.dumps(design_basis, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
+    ).hexdigest())
+    source_model_hash = (
+        generator_metadata.get("topology_model_hash")
+        or generator_metadata.get("panel_schedule_model_hash")
+        or generator_metadata.get("route_model_hash")
+        or generator_input.house_ledger.get("ledger_hash")
+    )
     return {
         "document_quality_contract": contract_payload_for_document(doc_code),
         "house_ledger_summary": summarize_house_source_ledger(generator_input.house_ledger),
+        "design_basis_hash": design_basis_hash,
+        "source_model_hash": source_model_hash,
+        "requires_engineer_signoff": True,
+        "engineer_signoff_status": "pending",
+        "source_statuses": generator_input.house_ledger.get("source_status_summary", {}),
         "house_manifest": bind_export_to_house_manifest(
             generator_input.house_manifest,
             doc_code=doc_code,
@@ -997,6 +1077,7 @@ class ExportService:
             "electrical_device_placements": [],
             "plumbing_fixture_placements": [],
             "pipe_routes": [],
+            "plumbing_segments": [],
             "site_boundary_vertices": [],
             "roof_planes": [],
             "roof_plane_boundary_vertices": [],
@@ -1011,60 +1092,79 @@ class ExportService:
         }
 
         try:
-            res_v = await db.execute(select(RoomBoundaryVertex).where(RoomBoundaryVertex.project_id == project.id).order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order))
-            geom_data["room_boundary_vertices"] = list(res_v.scalars().all())
+            from app.models.discipline import PlumbingSegment
 
-            res_w = await db.execute(select(WallSegment).where(WallSegment.project_id == project.id))
-            geom_data["wall_segments"] = list(res_w.scalars().all())
-
-            res_o = await db.execute(select(GeometryOpening).where(GeometryOpening.project_id == project.id))
-            geom_data["openings"] = list(res_o.scalars().all())
-
-            res_ed = await db.execute(select(ElectricalDevicePlacement).where(ElectricalDevicePlacement.project_id == project.id))
-            geom_data["electrical_device_placements"] = list(res_ed.scalars().all())
-
-            res_pf = await db.execute(select(PlumbingFixturePlacement).where(PlumbingFixturePlacement.project_id == project.id))
-            geom_data["plumbing_fixture_placements"] = list(res_pf.scalars().all())
-
-            res_pr = await db.execute(select(PipeRoute).where(PipeRoute.project_id == project.id))
-            geom_data["pipe_routes"] = list(res_pr.scalars().all())
-
-            res_sb = await db.execute(select(SiteBoundaryVertex).where(SiteBoundaryVertex.project_id == project.id).order_by(SiteBoundaryVertex.vertex_order))
-            geom_data["site_boundary_vertices"] = list(res_sb.scalars().all())
-
-            res_rp = await db.execute(select(RoofPlane).where(RoofPlane.project_id == project.id))
-            geom_data["roof_planes"] = list(res_rp.scalars().all())
-
-            res_rpb = await db.execute(select(RoofPlaneBoundaryVertex).where(RoofPlaneBoundaryVertex.project_id == project.id).order_by(RoofPlaneBoundaryVertex.roof_plane_id, RoofPlaneBoundaryVertex.vertex_order))
-            geom_data["roof_plane_boundary_vertices"] = list(res_rpb.scalars().all())
-
-            res_sg = await db.execute(select(StructuralGrid).where(StructuralGrid.project_id == project.id))
-            geom_data["structural_grids"] = list(res_sg.scalars().all())
-
-            res_sc = await db.execute(select(StructuralColumn).where(StructuralColumn.project_id == project.id))
-            geom_data["columns"] = list(res_sc.scalars().all())
-
-            res_ft = await db.execute(select(Footing).where(Footing.project_id == project.id))
-            geom_data["footings"] = list(res_ft.scalars().all())
-
-            res_gb = await db.execute(select(GradeBeamORM).where(GradeBeamORM.project_id == project.id))
-            geom_data["grade_beams"] = list(res_gb.scalars().all())
-
-            res_sl = await db.execute(select(SectionLineORM).where(SectionLineORM.project_id == project.id))
-            geom_data["section_lines"] = list(res_sl.scalars().all())
-
-            res_ss = await db.execute(select(StairShaft).where(StairShaft.project_id == project.id))
-            geom_data["stair_shafts"] = list(res_ss.scalars().all())
-
-            res_rz = await db.execute(select(RiserZone).where(RiserZone.project_id == project.id))
-            geom_data["riser_zones"] = list(res_rz.scalars().all())
-
-            res_rv = await db.execute(
-                select(RouteVertex)
-                .where(RouteVertex.project_id == project.id)
-                .order_by(RouteVertex.pipe_route_id, RouteVertex.vertex_order)
+            geom_data["room_boundary_vertices"] = await _load_geometry_rows(
+                db,
+                RoomBoundaryVertex,
+                design_run,
+                RoomBoundaryVertex.room_id,
+                RoomBoundaryVertex.vertex_order,
             )
-            geom_data["route_vertices"] = list(res_rv.scalars().all())
+            geom_data["wall_segments"] = await _load_geometry_rows(
+                db, WallSegment, design_run
+            )
+            geom_data["openings"] = await _load_geometry_rows(
+                db, GeometryOpening, design_run
+            )
+            geom_data["electrical_device_placements"] = await _load_geometry_rows(
+                db, ElectricalDevicePlacement, design_run
+            )
+            geom_data["plumbing_fixture_placements"] = await _load_geometry_rows(
+                db, PlumbingFixturePlacement, design_run
+            )
+            geom_data["pipe_routes"] = await _load_geometry_rows(
+                db, PipeRoute, design_run
+            )
+
+            res_ps = await db.execute(
+                select(PlumbingSegment).where(
+                    PlumbingSegment.design_run_id == design_run.id
+                )
+            )
+            geom_data["plumbing_segments"] = list(res_ps.scalars().all())
+
+            geom_data["site_boundary_vertices"] = await _load_geometry_rows(
+                db, SiteBoundaryVertex, design_run, SiteBoundaryVertex.vertex_order
+            )
+            geom_data["roof_planes"] = await _load_geometry_rows(
+                db, RoofPlane, design_run
+            )
+            geom_data["roof_plane_boundary_vertices"] = await _load_geometry_rows(
+                db,
+                RoofPlaneBoundaryVertex,
+                design_run,
+                RoofPlaneBoundaryVertex.roof_plane_id,
+                RoofPlaneBoundaryVertex.vertex_order,
+            )
+            geom_data["structural_grids"] = await _load_geometry_rows(
+                db, StructuralGrid, design_run
+            )
+            geom_data["columns"] = await _load_geometry_rows(
+                db, StructuralColumn, design_run
+            )
+            geom_data["footings"] = await _load_geometry_rows(
+                db, Footing, design_run
+            )
+            geom_data["grade_beams"] = await _load_geometry_rows(
+                db, GradeBeamORM, design_run
+            )
+            geom_data["section_lines"] = await _load_geometry_rows(
+                db, SectionLineORM, design_run
+            )
+            geom_data["stair_shafts"] = await _load_geometry_rows(
+                db, StairShaft, design_run
+            )
+            geom_data["riser_zones"] = await _load_geometry_rows(
+                db, RiserZone, design_run
+            )
+            geom_data["route_vertices"] = await _load_geometry_rows(
+                db,
+                RouteVertex,
+                design_run,
+                RouteVertex.pipe_route_id,
+                RouteVertex.vertex_order,
+            )
         except Exception as e:
             logger.warning("Error loading geometry data for DXF composition: %s", e)
 
@@ -1159,6 +1259,7 @@ class ExportService:
             content_bytes = _export_content_bytes(getattr(result, "content", None))
             integrity_error = _export_content_integrity_error(
                 content=content_bytes,
+                generator_metadata=result.metadata,
                 doc_code=doc_code,
                 file_size_bytes=getattr(result, "file_size_bytes", None),
             )
@@ -1177,6 +1278,7 @@ class ExportService:
                 export_id=gr.export_id,
                 file_format=result.file_format,
                 content=content_bytes,
+                generator_metadata=result.metadata,
             )
 
             export = Export(
@@ -1277,6 +1379,7 @@ class ExportService:
         content_bytes = _export_content_bytes(getattr(gen_result, "content", None))
         integrity_error = _export_content_integrity_error(
             content=content_bytes,
+            generator_metadata=gen_result.metadata,
             doc_code=doc_code,
             file_size_bytes=getattr(gen_result, "file_size_bytes", None),
         )
@@ -1289,6 +1392,7 @@ class ExportService:
             export_id=export_id,
             file_format=gen_result.file_format,
             content=content_bytes,
+            generator_metadata=gen_result.metadata,
         )
 
         # Create export record with content in BYTEA
