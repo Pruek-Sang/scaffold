@@ -533,9 +533,32 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
     room_by_id = {room.room_id: room for room in rooms}
     fixtures: list[SanitaryFixture] = []
     for index, fixture in enumerate(item for item in raw_fixtures if isinstance(item, dict)):
-        fixture_type = _canonical_fixture_type(
-            fixture.get("fixture_type") or fixture.get("type") or fixture.get("name")
+        raw_fixture_id = _string(fixture.get("fixture_id") or fixture.get("id") or "")
+        raw_fixture_type = _string(
+            fixture.get("fixture_type") or fixture.get("type") or fixture.get("name") or ""
         )
+        if not raw_fixture_id:
+            raise SanitaryRouteModelError(
+                f"Sanitary fixture source row {index + 1} is missing fixture_id."
+            )
+        if not raw_fixture_type:
+            raise SanitaryRouteModelError(
+                f"Sanitary fixture {raw_fixture_id} is missing fixture_type."
+            )
+        raw_quantity = fixture.get("quantity")
+        if raw_quantity is not None:
+            try:
+                quantity = float(raw_quantity)
+            except (TypeError, ValueError) as exc:
+                raise SanitaryRouteModelError(
+                    f"Sanitary fixture {raw_fixture_id} has invalid quantity {raw_quantity!r}."
+                ) from exc
+            if isinstance(raw_quantity, bool) or not math.isfinite(quantity) or quantity != 1.0:
+                raise SanitaryRouteModelError(
+                    f"Sanitary fixture {raw_fixture_id} quantity must be 1; "
+                    "grouped rows must be expanded into unique fixture IDs upstream."
+                )
+        fixture_type = _canonical_fixture_type(raw_fixture_type)
         rule = FIXTURE_RULES.get(fixture_type, FIXTURE_RULES["lavatory"])
         room_id = _string(fixture.get("room_id") or "")
         room = room_by_id.get(room_id) or _find_room_for_fixture(fixture, rooms)
@@ -544,13 +567,12 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
         point = _fixture_point_for_index(room, fixture_type, len(fixtures))
         x_m = _float(fixture.get("x_m") or fixture.get("x"), point[0]) or point[0]
         y_m = _float(fixture.get("y_m") or fixture.get("y"), point[1]) or point[1]
-        fixture_id = _string(fixture.get("fixture_id") or fixture.get("id") or f"FX-{index + 1:02d}")
         raw_source_ref = fixture.get("source_ref")
         source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
         source_status = _source_status_from_ref(source_ref, default="needs_data")
         fixtures.append(
             SanitaryFixture(
-                fixture_id=fixture_id,
+                fixture_id=raw_fixture_id,
                 fixture_type=rule.fixture_type,
                 label=rule.label,
                 room_id=room.room_id,
@@ -566,6 +588,17 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
                 source_status=source_status,
                 source_ref=source_ref,
             )
+        )
+    fixture_ids = [fixture.fixture_id for fixture in fixtures]
+    if len(fixture_ids) != len(set(fixture_ids)):
+        duplicates = sorted(
+            fixture_id
+            for fixture_id in set(fixture_ids)
+            if fixture_ids.count(fixture_id) > 1
+        )
+        raise SanitaryRouteModelError(
+            "Sanitary fixture source contains duplicate fixture_id values: "
+            + ", ".join(duplicates)
         )
     return fixtures
 

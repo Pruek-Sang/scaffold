@@ -113,6 +113,30 @@ async def _load_geometry_rows(
     return list(fallback_result.scalars().all())
 
 
+async def _load_child_geometry_rows(
+    db: AsyncSession,
+    model: Any,
+    parent_column: Any,
+    parent_rows: Sequence[Any],
+    *order_by: Any,
+) -> list[Any]:
+    """Load abbreviated-lineage child rows through their selected parents.
+
+    Roof-plane boundary vertices and route vertices intentionally do not carry
+    project/spec/run columns.  Applying ``_load_geometry_rows`` to them raises
+    before later structural sources can load, so their lineage must come from
+    the already selected parent rows.
+    """
+    parent_ids = [row.id for row in parent_rows if getattr(row, "id", None)]
+    if not parent_ids:
+        return []
+    stmt = select(model).where(parent_column.in_(parent_ids))
+    if order_by:
+        stmt = stmt.order_by(*order_by)
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
 def _export_content_bytes(content: bytes | bytearray | memoryview | None) -> bytes | None:
     if content is None:
         return None
@@ -1130,10 +1154,11 @@ class ExportService:
             geom_data["roof_planes"] = await _load_geometry_rows(
                 db, RoofPlane, design_run
             )
-            geom_data["roof_plane_boundary_vertices"] = await _load_geometry_rows(
+            geom_data["roof_plane_boundary_vertices"] = await _load_child_geometry_rows(
                 db,
                 RoofPlaneBoundaryVertex,
-                design_run,
+                RoofPlaneBoundaryVertex.roof_plane_id,
+                geom_data["roof_planes"],
                 RoofPlaneBoundaryVertex.roof_plane_id,
                 RoofPlaneBoundaryVertex.vertex_order,
             )
@@ -1158,10 +1183,11 @@ class ExportService:
             geom_data["riser_zones"] = await _load_geometry_rows(
                 db, RiserZone, design_run
             )
-            geom_data["route_vertices"] = await _load_geometry_rows(
+            geom_data["route_vertices"] = await _load_child_geometry_rows(
                 db,
                 RouteVertex,
-                design_run,
+                RouteVertex.pipe_route_id,
+                geom_data["pipe_routes"],
                 RouteVertex.pipe_route_id,
                 RouteVertex.vertex_order,
             )

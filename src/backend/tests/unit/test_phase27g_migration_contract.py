@@ -64,3 +64,22 @@ def test_standard_profile_seed_contains_same_diameter_slope_policy() -> None:
     assert '"slope_by_diameter_mm"' in source
     for diameter, slope in (("50", "1:50"), ("75", "1:100"), ("100", "1:100")):
         assert f'"{diameter}": "{slope}"' in source
+
+
+def test_brief_geometry_lineage_repair_is_scoped_and_reversible() -> None:
+    path = Path(__file__).parents[3] / "database" / "migrations" / "versions" / "025_brief_geometry_lineage.py"
+    source = path.read_text(encoding="utf-8")
+    upgrade = source.split("def upgrade() -> None:", 1)[1].split("def downgrade() -> None:", 1)[0]
+    downgrade = source.split("def downgrade() -> None:", 1)[1]
+
+    assert 'down_revision = "024_sanitary_slope_profile"' in source
+    assert "migration_025_geometry_lineage_backup" in source
+    assert "geometry_row.source_spec_id IS NOT NULL" in upgrade
+    assert "geometry_row.design_run_id IS NOT NULL" in upgrade
+    assert "FROM bim.brief_mapping_runs" in upgrade
+    assert "mapping_run.id = geometry_row.design_run_id" in upgrade
+    assert "NOT EXISTS" in upgrade
+    assert "FROM bim.design_runs" in upgrade
+    assert "SET design_run_id = NULL" in upgrade
+    assert "SET design_run_id = backup.old_design_run_id" in downgrade
+    assert "op.drop_table(BACKUP_TABLE, schema=\"bim\")" in downgrade

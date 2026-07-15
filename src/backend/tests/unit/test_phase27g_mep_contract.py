@@ -15,6 +15,9 @@ import pypdf
 import openpyxl
 
 from scratch.post_test_oracles import (
+    _extract_fixture_schedule_rows,
+    _load_schedule_snapshot,
+    _service_is_three_phase,
     run_load_schedule_oracle,
     run_pipe_render_oracle,
     run_sld_render_oracle,
@@ -22,6 +25,7 @@ from scratch.post_test_oracles import (
 from app.services.calculators.orchestrator import calculate_house
 from app.services.exports import (
     _export_content_integrity_error,
+    _load_child_geometry_rows,
     _load_geometry_rows,
     _phase27_quality_metadata,
 )
@@ -1212,6 +1216,43 @@ async def test_geometry_loader_uses_spec_fallback_only_when_run_rows_are_absent(
     assert db.execute.await_count == 2
 
 
+@pytest.mark.asyncio
+async def test_abbreviated_geometry_children_load_through_selected_parent_ids() -> None:
+    from app.models.geometry_runtime import RoofPlaneBoundaryVertex
+
+    parent_rows = [SimpleNamespace(id=uuid.uuid4()), SimpleNamespace(id=uuid.uuid4())]
+    child_rows = [SimpleNamespace(id="child-1"), SimpleNamespace(id="child-2")]
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = child_rows
+    db = AsyncMock()
+    db.execute.return_value = result
+
+    rows = await _load_child_geometry_rows(
+        db,
+        RoofPlaneBoundaryVertex,
+        RoofPlaneBoundaryVertex.roof_plane_id,
+        parent_rows,
+        RoofPlaneBoundaryVertex.vertex_order,
+    )
+
+    assert rows == child_rows
+    assert db.execute.await_count == 1
+    statement = db.execute.await_args.args[0]
+    compiled = statement.compile()
+    assert "roof_plane_id IN" in str(compiled)
+    parameter_values = list(compiled.params.values())
+    assert [parent.id for parent in parent_rows] in parameter_values
+
+    empty_db = AsyncMock()
+    assert await _load_child_geometry_rows(
+        empty_db,
+        RoofPlaneBoundaryVertex,
+        RoofPlaneBoundaryVertex.roof_plane_id,
+        [],
+    ) == []
+    empty_db.execute.assert_not_awaited()
+
+
 def test_design_run_failure_rolls_back_before_recording_failed_status() -> None:
     source = (
         Path(__file__).parents[2] / "app" / "services" / "design_runs.py"
@@ -1277,3 +1318,183 @@ def test_electrical_route_and_vd_require_run_geometry_and_are_traceable() -> Non
     assert circuit["voltage_drop_pct"] > 0
     assert circuit["source_status"] == "derived_preliminary"
     assert circuit["source_ref"]["route_basis"] == "design_run_room_boundary_manhattan"
+
+
+@pytest.mark.asyncio
+async def test_all_schedule_workbooks_use_public_hidden_metadata_contract() -> None:
+    rooms = [
+        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+    ]
+    calculated = await calculate_house({"floors": 1, "occupants": 2, "rooms": rooms})
+    generator_input = _generator_input(
+        rooms=rooms,
+        electrical=calculated.electrical,
+        sanitary=calculated.sanitary,
+    )
+
+    for document_code in ("LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE"):
+        generated = await ScheduleGenerator(document_code).generate(generator_input)
+        workbook = openpyxl.load_workbook(io.BytesIO(generated.content), data_only=False)
+
+        assert "metadata" in workbook.sheetnames, document_code
+        assert "_metadata" not in workbook.sheetnames, document_code
+        assert workbook["metadata"].sheet_state == "hidden", document_code
+        assert workbook["metadata"]["A1"].value == "audit_tag", document_code
+
+
+@pytest.mark.asyncio
+async def test_one_phase_230v_schedule_is_not_parsed_as_three_phase() -> None:
+    rooms = [
+        {"id": "living-1", "name": "Living", "type": "living_room", "floor_number": 1, "width": 5.0, "length": 6.0},
+        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+    ]
+    calculated = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 3,
+            "rooms": rooms,
+            "electrical": {"supply": {"voltage": 230, "phases": 1}},
+        }
+    )
+    generated = await ScheduleGenerator("LOAD-SCHEDULE").generate(
+        _generator_input(
+            rooms=rooms,
+            electrical=calculated.electrical,
+            sanitary=calculated.sanitary,
+        )
+    )
+    snapshot = _load_schedule_snapshot(generated.content)
+    expected_ids = [str(row["circuit_id"]) for row in calculated.electrical["circuits"]]
+    expected_loads = {
+        str(row["circuit_id"]): float(row["connected_load_va"])
+        for row in calculated.electrical["circuits"]
+    }
+
+    assert snapshot["service_type"].startswith("1PH")
+    assert snapshot["main_row_ids"] == expected_ids
+    assert snapshot["main_connected_by_id"] == pytest.approx(expected_loads)
+    assert snapshot["main_phase_totals"] == {"A": 0.0, "B": 0.0, "C": 0.0}
+
+
+@pytest.mark.asyncio
+async def test_fixture_schedule_and_pipe_layout_share_exact_fixture_inventory() -> None:
+    rooms = [
+        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+        {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.2, "length": 2.8},
+        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+    ]
+    calculated = await calculate_house({"floors": 2, "occupants": 4, "rooms": rooms})
+    generator_input = _generator_input(
+        rooms=rooms,
+        electrical=calculated.electrical,
+        sanitary=calculated.sanitary,
+    )
+    pipe = await PipeLayoutGenerator().generate(generator_input)
+    fixture = await ScheduleGenerator("FIXTURE-SCHEDULE").generate(generator_input)
+    rows = _extract_fixture_schedule_rows(fixture.content)
+    schedule_ids = [row["fixture_id"] for row in rows]
+
+    assert schedule_ids == pipe.metadata["fixture_ids"]
+    assert sum(row["quantity"] for row in rows) == pipe.metadata["fixture_count"]
+    assert all(row["fixture"] and row["fixture"] != row["fixture_id"] for row in rows)
+    pipe_text = "\n".join(
+        page.extract_text() or ""
+        for page in pypdf.PdfReader(io.BytesIO(pipe.content)).pages
+    )
+    assert all(fixture_id in pipe_text for fixture_id in schedule_ids)
+
+
+def test_service_phase_detection_requires_an_explicit_phase_token() -> None:
+    assert _service_is_three_phase("1PH-230V") is False
+    assert _service_is_three_phase("230V 1 phase") is False
+    assert _service_is_three_phase("3PH-400V") is True
+    assert _service_is_three_phase("400/230V 3PH 4W") is True
+    assert _service_is_three_phase("custom", 3) is True
+
+
+@pytest.mark.asyncio
+async def test_sanitary_source_fails_closed_for_missing_or_duplicate_fixture_identity() -> None:
+    rooms = [
+        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+    ]
+    calculated = await calculate_house({"floors": 1, "occupants": 2, "rooms": rooms})
+    fixture = dict(calculated.sanitary["fixtures"][0])
+
+    missing_id = dict(fixture)
+    missing_id.pop("fixture_id", None)
+    with pytest.raises(SanitaryRouteModelError, match="missing fixture_id"):
+        build_sanitary_route_model(
+            _generator_input(
+                rooms=rooms,
+                electrical=calculated.electrical,
+                sanitary={**calculated.sanitary, "fixtures": [missing_id]},
+            )
+        )
+
+    missing_type = dict(fixture)
+    missing_type.pop("fixture_type", None)
+    with pytest.raises(SanitaryRouteModelError, match="missing fixture_type"):
+        build_sanitary_route_model(
+            _generator_input(
+                rooms=rooms,
+                electrical=calculated.electrical,
+                sanitary={**calculated.sanitary, "fixtures": [missing_type]},
+            )
+        )
+
+    with pytest.raises(SanitaryRouteModelError, match="duplicate fixture_id"):
+        build_sanitary_route_model(
+            _generator_input(
+                rooms=rooms,
+                electrical=calculated.electrical,
+                sanitary={**calculated.sanitary, "fixtures": [fixture, dict(fixture)]},
+            )
+        )
+
+    for invalid_quantity in (0, 2, -1, 1.5, "two", True):
+        invalid = {**fixture, "quantity": invalid_quantity}
+        with pytest.raises(SanitaryRouteModelError, match="quantity"):
+            build_sanitary_route_model(
+                _generator_input(
+                    rooms=rooms,
+                    electrical=calculated.electrical,
+                    sanitary={**calculated.sanitary, "fixtures": [invalid]},
+                )
+            )
+
+    valid_explicit_quantity = {**fixture, "quantity": 1}
+    model = build_sanitary_route_model(
+        _generator_input(
+            rooms=rooms,
+            electrical=calculated.electrical,
+            sanitary={**calculated.sanitary, "fixtures": [valid_explicit_quantity]},
+        )
+    )
+    assert [item.fixture_id for item in model.fixtures] == [fixture["fixture_id"]]
+
+
+@pytest.mark.asyncio
+async def test_pipe_pdf_preserves_readable_uuid_fixture_identity() -> None:
+    rooms = [
+        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+    ]
+    calculated = await calculate_house({"floors": 1, "occupants": 2, "rooms": rooms})
+    fixtures = [dict(item) for item in calculated.sanitary["fixtures"]]
+    fixture_id = str(uuid.uuid4())
+    fixtures[0]["fixture_id"] = fixture_id
+    generated = await PipeLayoutGenerator().generate(
+        _generator_input(
+            rooms=rooms,
+            electrical=calculated.electrical,
+            sanitary={**calculated.sanitary, "fixtures": fixtures},
+        )
+    )
+    text = "\n".join(
+        page.extract_text() or ""
+        for page in pypdf.PdfReader(io.BytesIO(generated.content)).pages
+    )
+
+    assert fixture_id in text
+    assert "DFU /" in text

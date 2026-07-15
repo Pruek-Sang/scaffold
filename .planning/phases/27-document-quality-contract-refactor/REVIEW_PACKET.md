@@ -139,10 +139,30 @@ GPT reviewed the complete supplied remediation diff and migration 024 source. It
 
 GLM review could not run: the configured model request returned provider errors (`400` for the unavailable model alias and `429` for insufficient provider resources). This is recorded as reviewer unavailable, not PASS. GPT review and automated gates do not erase this limitation.
 
+### CD 29451205557 Live RCA And Remediation Review
+
+The deployment itself promoted successfully, but live acceptance remained red: file-open reported `10 failed, 38 passed, 1 error`, E2E reported `2 failed, 16 passed, 0 skipped`, and the visual tests passed `6/6` before evidence upload failed because the GitHub artifact quota was full. No live PASS was claimed.
+
+RCA found two source-lineage defects below the document renderers:
+
+- Brief materialization stored a `BriefMappingRun` UUID in geometry `design_run_id`; export loading therefore found neither current-run geometry nor spec-level fallback geometry.
+- Abbreviated child tables (`roof_plane_boundary_vertices`, `route_vertices`) were passed through the full-lineage loader and raised before later structural sources could load.
+
+Remediation also makes workbook `metadata` public-but-hidden, fixes `1PH-230V` phase parsing, drives `PIPE-LAYOUT` and `FIXTURE-SCHEDULE` from the same validated `SanitaryRouteModel`, requires unique fixture identity and physical-instance quantity semantics, and tightens live fixture-ID reconciliation. Migration `025_brief_geometry_lineage` backs up and nulls only geometry IDs that match `bim.brief_mapping_runs` and do not match `bim.design_runs`; downgrade restores exact UUIDs.
+
+Local evidence after reviewer revisions:
+
+- `123 passed` across Phase 27G unit, migration-contract, golden live-contract, and generator tests.
+- Ruff, Python compile, and `git diff --check` pass.
+- GPT revision 1 and 2 rejected fixture text/identity/quantity gaps. Revision 3 found no remaining code blocker and returned `NEEDS_EVIDENCE` pending PostgreSQL and post-deploy proof.
+- GLM remained unavailable with HTTP `400` for the configured model alias; this is not recorded as PASS.
+- Historical SCAFFOLD artifacts from run `29161783322` were archived outside the repository before deletion from GitHub, freeing quota for fresh live evidence.
+
 ## Known Risks
 
 - Migration `023` is additive but touches four populated tables; CI PostgreSQL migration and DB-backed service tests are required before merge.
 - Migration `024` changes only the canonical standard-profile JSONB. It preserves profile-specific slope keys over defaults and keeps a downgrade backup, but still requires PostgreSQL upgrade/downgrade proof in CI.
+- Migration `025` is scoped to spec-linked geometry whose stored `design_run_id` resolves to a Brief mapping run but not a Design run. Its backup/restore path and all listed production columns still require PostgreSQL execution in CI before merge.
 - A live project without run-scoped room geometry must remain `needs_data` or `derived_preliminary`; the gate must fail if required source completeness is absent rather than relabeling it verified.
 - Objective thresholds are guards, not engineer certification. The outputs remain preliminary and require engineer review.
 - The Phase 27G diff is broad. Reviewer focus should include deletion/retry behavior in `materialize_mep_results`, design-run transaction boundaries, run-scoped geometry fallback, and hash consistency.

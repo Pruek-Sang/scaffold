@@ -392,7 +392,10 @@ async def _ensure_site_boundary(
                 "source_rule": "brief_materialization.site_rect",
             },
             source_spec_id=project_spec.id,
-            design_run_id=source_mapping_run_id,
+            # This geometry belongs to the spec.  BriefMappingRun ids are
+            # provenance, not DesignRun ids; export loading treats NULL as the
+            # immutable spec-level fallback for a later design run.
+            design_run_id=None,
             status="preliminary",
             source="ai",
         ))
@@ -434,7 +437,7 @@ async def _ensure_section_lines(
                 "source_status": "preliminary",
             },
             source_spec_id=project_spec.id,
-            design_run_id=source_mapping_run_id,
+            design_run_id=None,
             status="preliminary",
             source="ai",
         ))
@@ -488,7 +491,7 @@ async def _ensure_roof_plane(
                 "source_rule": "brief_materialization.roof_from_building_extent",
             },
             source_spec_id=project_spec.id,
-            design_run_id=source_mapping_run_id,
+            design_run_id=None,
             status="preliminary",
             source="ai",
         )
@@ -573,7 +576,7 @@ async def _ensure_foundation_sources(
                 "source_rule": "brief_materialization.foundation_grid_from_extent",
             },
             source_spec_id=project_spec.id,
-            design_run_id=source_mapping_run_id,
+            design_run_id=None,
             status="preliminary",
             source="ai",
         )
@@ -612,7 +615,7 @@ async def _ensure_foundation_sources(
                     "source_rule": "brief_materialization.foundation_column_from_grid",
                 },
                 source_spec_id=project_spec.id,
-                design_run_id=source_mapping_run_id,
+                design_run_id=None,
                 status="preliminary",
                 source="ai",
             )
@@ -644,7 +647,7 @@ async def _ensure_foundation_sources(
                 "source_rule": "brief_materialization.foundation_footing_from_column",
             },
             source_spec_id=project_spec.id,
-            design_run_id=source_mapping_run_id,
+            design_run_id=None,
             status="preliminary",
             source="ai",
         ))
@@ -871,7 +874,7 @@ async def materialize_brief_to_rooms(
                     y_m=vy,
                     is_arc_midpoint=False,
                     source_spec_id=project_spec.id,
-                    design_run_id=source_mapping_run_id,
+                    design_run_id=None,
                     status="preliminary",
                     source="ai"
                 )
@@ -900,7 +903,7 @@ async def materialize_brief_to_rooms(
                     is_exterior=ext,
                     is_structural=False,
                     source_spec_id=project_spec.id,
-                    design_run_id=source_mapping_run_id,
+                    design_run_id=None,
                     status="preliminary",
                     source="ai"
                 )
@@ -922,7 +925,7 @@ async def materialize_brief_to_rooms(
                 position_along_wall_m=Decimal("1.0000"),
                 properties={},
                 source_spec_id=project_spec.id,
-                design_run_id=source_mapping_run_id,
+                design_run_id=None,
                 status="preliminary",
                 source="ai"
             )
@@ -941,7 +944,7 @@ async def materialize_brief_to_rooms(
                 position_along_wall_m=Decimal("2.0000"),
                 properties={},
                 source_spec_id=project_spec.id,
-                design_run_id=source_mapping_run_id,
+                design_run_id=None,
                 status="preliminary",
                 source="ai"
             )

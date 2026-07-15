@@ -32,6 +32,7 @@ from app.services.generators.electrical_models import (
     PanelScheduleModel,
     build_electrical_models,
 )
+from app.services.generators.sanitary_route_model import build_sanitary_route_model
 
 logger = logging.getLogger("scaffold.generators.schedule")
 
@@ -176,7 +177,10 @@ class ScheduleGenerator(BaseGenerator):
             design_run_id=input_data.design_run_id,
             spec_version=input_data.spec_version,
         )
-        ws_meta = wb.create_sheet("_metadata")
+        # ``metadata`` is the public workbook contract used by Documents
+        # preview/download validation.  Keep it hidden, but do not use a
+        # private alias that makes the live UI contract report it as missing.
+        ws_meta = wb.create_sheet("metadata")
         ws_meta.sheet_state = "hidden"
         _write_text_cell(ws_meta, 1, 1, "audit_tag")
         _write_text_cell(ws_meta, 1, 2, header["audit_tag"])
@@ -636,7 +640,7 @@ class ScheduleGenerator(BaseGenerator):
         demand_factor_cell.font = TOTAL_FONT
         demand_factor_cell.border = THIN_BORDER
         per_room_total = len(model.circuits) + 5
-        for col, source_col in zip((7, 9, 11), (9, 10, 11), strict=True):
+        for col, source_col in zip((7, 9, 11), (13, 14, 15), strict=True):
             cell = ws.cell(row=total_row + 3, column=col)
             cell.value = f"='PER-ROOM-LOAD'!{get_column_letter(source_col)}{per_room_total}"
             cell.number_format = "#,##0.00"
@@ -757,7 +761,8 @@ class ScheduleGenerator(BaseGenerator):
             "Per-Room Electrical Load",
             [
                 "Circuit ID", "Floor", "Room IDs", "Description", "Connected VA",
-                "Demand Factor", "Demand VA", "Phase", "A Demand VA", "B Demand VA", "C Demand VA",
+                "Demand Factor", "Demand VA", "Phase", "Current A", "Breaker Rating A",
+                "Wire Size mm2", "Conduit Size mm", "A Demand VA", "B Demand VA", "C Demand VA",
             ],
         )
         for row_index, circuit in enumerate(model.circuits, start=4):
@@ -773,6 +778,10 @@ class ScheduleGenerator(BaseGenerator):
                     circuit.demand_factor,
                     circuit.demand_load_va,
                     circuit.phase,
+                    circuit.current_a,
+                    circuit.breaker_a,
+                    circuit.wire_size_mm2,
+                    circuit.conduit_size_mm,
                     circuit.demand_load_va * circuit.phase_columns.get("A", 0.0) / circuit.load_va,
                     circuit.demand_load_va * circuit.phase_columns.get("B", 0.0) / circuit.load_va,
                     circuit.demand_load_va * circuit.phase_columns.get("C", 0.0) / circuit.load_va,
@@ -780,7 +789,7 @@ class ScheduleGenerator(BaseGenerator):
             )
         total_row = len(model.circuits) + 5
         _write_text_cell(per_room, total_row, 4, "TOTAL", font=TOTAL_FONT, border=THIN_BORDER)
-        for column in (5, 7, 9, 10, 11):
+        for column in (5, 7, 13, 14, 15):
             cell = per_room.cell(row=total_row, column=column)
             letter = get_column_letter(column)
             cell.value = f"=SUM({letter}4:{letter}{total_row - 2})"
@@ -901,8 +910,11 @@ class ScheduleGenerator(BaseGenerator):
     def _write_fixture_schedule(
         self, ws: Any, start_row: int, input_data: GeneratorInput
     ) -> None:
-        """Write sanitary fixture schedule."""
-        headers = ["No.", "Location (Room)", "Type (Fixture)", "Quantity", "Unit", "WSFU", "DFU", "Remark"]
+        """Write the same source fixture inventory consumed by PIPE-LAYOUT."""
+        headers = [
+            "No.", "Fixture ID", "Location (Room)", "Type (Fixture)",
+            "Quantity", "Unit", "WSFU", "DFU", "Source Status", "Remark",
+        ]
         row = start_row
         for col_idx, hdr in enumerate(headers, 1):
             _write_text_cell(
@@ -913,50 +925,32 @@ class ScheduleGenerator(BaseGenerator):
             )
         row += 1
 
-        sanitary_data = input_data.calc_results.get("sanitary", {})
-        fixture_list: list[dict[str, Any]] = []
-        if isinstance(sanitary_data, dict):
-            wsfu_val = sanitary_data.get("wsfu", {})
-            if isinstance(wsfu_val, dict):
-                metric_keys = {
-                    "total_wsfu", "fixture_count", "peak_flow_lpm",
-                    "dfu_total", "daily_demand_l",
-                }
-                for fixture, qty in wsfu_val.items():
-                    fixture_key = str(fixture).lower()
-                    if fixture_key not in metric_keys:
-                        fixture_list.append({
-                            "fixture": fixture_key,
-                            "quantity": qty if isinstance(qty, (int, float)) else 1,
-                            "wsfu": 1.0,
-                            "dfu": 1.0,
-                        })
-
-        if not fixture_list:
-            # Fallback: derive from rooms
-            rooms = input_data.rooms
-            for room in rooms:
-                rtype = room.get("type", "")
-                if rtype == "bathroom":
-                    for fixture in ["water_closet", "lavatory", "shower"]:
-                        fixture_list.append({
-                            "fixture": fixture,
-                            "quantity": 1,
-                            "wsfu": {"water_closet": 2.5, "lavatory": 1.0, "shower": 1.5}.get(fixture, 1.0),
-                            "dfu": {"water_closet": 4.0, "lavatory": 1.0, "shower": 2.0}.get(fixture, 1.0),
-                        })
-
-        for idx, fx in enumerate(fixture_list, 1):
-            # Column mapping: 1=No.(n), 2=Room(s), 3=Fixture(s),
-            # 4=Quantity(n), 5=Unit(s), 6=WSFU(n), 7=DFU(n), 8=Remark(s)
+        route_model = build_sanitary_route_model(input_data)
+        for idx, fixture in enumerate(route_model.fixtures, 1):
             _write_numeric_cell(ws, row, 1, idx, "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 2, fx.get("room", "-"), font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 3, fx.get("fixture", ""), font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 4, fx.get("quantity", 1), "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 5, "ea", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 6, fx.get("wsfu", 0), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, row, 7, fx.get("dfu", 0), "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 8, "", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 2, fixture.fixture_id, font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(
+                ws, row, 3,
+                fixture.room_name or fixture.room_id,
+                font=BODY_FONT, border=THIN_BORDER,
+            )
+            _write_text_cell(
+                ws, row, 4,
+                fixture.fixture_type,
+                font=BODY_FONT, border=THIN_BORDER,
+            )
+            # Each route-model fixture is a traceable physical instance.  The
+            # schedule therefore uses one row and quantity one per fixture ID.
+            _write_numeric_cell(ws, row, 5, 1, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 6, "ea", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 7, fixture.wsfu, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(ws, row, 8, fixture.dfu, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(
+                ws, row, 9,
+                fixture.source_status,
+                font=BODY_FONT, border=THIN_BORDER,
+            )
+            _write_text_cell(ws, row, 10, "", font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
     def _write_rebar_schedule(

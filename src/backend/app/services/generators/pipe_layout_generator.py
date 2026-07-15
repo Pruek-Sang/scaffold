@@ -606,10 +606,56 @@ class PipeLayoutGenerator(BaseGenerator):
         c.setFont(get_pdf_font_name(bold=True), 7)
         c.drawString(fixture_x, fixture_cursor, "Fixtures")
         fixture_cursor -= 13
-        c.setFont(get_pdf_font_name(), 6)
+        fixture_width = max(40.0, x + width - fixture_x)
         for fixture in model.fixtures:
-            c.drawString(fixture_x, fixture_cursor, f"{fixture.label}: {fixture.dfu:g} DFU / {fixture.wsfu:g} WSFU"[:42])
-            fixture_cursor -= 12
+            # Keep the exact source ID on its own fitted line.  The second line
+            # carries engineering values, so neither identity nor readability
+            # is sacrificed when a UUID-backed fixture ID is used.
+            self._draw_fitted_text(
+                c,
+                fixture_x,
+                fixture_cursor,
+                fixture.fixture_id,
+                fixture_width,
+                preferred_size=5.2,
+                minimum_size=4.2,
+            )
+            self._draw_fitted_text(
+                c,
+                fixture_x,
+                fixture_cursor - 7,
+                f"{fixture.label} | {fixture.dfu:g} DFU / {fixture.wsfu:g} WSFU",
+                fixture_width,
+                preferred_size=5.0,
+                minimum_size=4.2,
+            )
+            fixture_cursor -= 18
+
+    @staticmethod
+    def _draw_fitted_text(
+        c: pdf_canvas.Canvas,
+        x: float,
+        y: float,
+        text: str,
+        max_width: float,
+        *,
+        preferred_size: float,
+        minimum_size: float,
+    ) -> None:
+        """Draw complete audit text without clipping or silent truncation."""
+        font_name = get_pdf_font_name()
+        font_size = preferred_size
+        while (
+            font_size > minimum_size
+            and pdfmetrics.stringWidth(text, font_name, font_size) > max_width
+        ):
+            font_size = max(minimum_size, font_size - 0.2)
+        if pdfmetrics.stringWidth(text, font_name, font_size) > max_width:
+            raise ValueError(
+                f"PIPE-LAYOUT fixture audit text exceeds its panel width: {text!r}"
+            )
+        c.setFont(font_name, font_size)
+        c.drawString(x, y, text)
 
     def _draw_nodes_and_fixtures(
         self,
