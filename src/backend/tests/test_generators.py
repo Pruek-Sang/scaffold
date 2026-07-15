@@ -95,6 +95,9 @@ def sample_input() -> GeneratorInput:
     """Create a standard GeneratorInput for testing."""
     project_id = uuid.uuid4()
     floor_id = uuid.uuid4()  # single floor for all rooms
+    living_id = uuid.uuid4()
+    master_id = uuid.uuid4()
+    bathroom_id = uuid.uuid4()
     return GeneratorInput(
         project_id=project_id,
         project_name="Test House",
@@ -102,13 +105,13 @@ def sample_input() -> GeneratorInput:
         design_run_id=uuid.uuid4(),
         spec_version=1,
         rooms=[
-            {"id": uuid.uuid4(), "name": "Living", "width_m": 5.0, "length_m": 6.0,
+            {"id": living_id, "name": "Living", "width_m": 5.0, "length_m": 6.0,
              "type": "living_room", "area_m2": 30.0,
              "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1},
-            {"id": uuid.uuid4(), "name": "Master", "width_m": 4.0, "length_m": 5.0,
+            {"id": master_id, "name": "Master", "width_m": 4.0, "length_m": 5.0,
              "type": "master", "area_m2": 20.0,
              "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1},
-            {"id": uuid.uuid4(), "name": "Bathroom", "width_m": 2.5, "length_m": 3.0,
+            {"id": bathroom_id, "name": "Bathroom", "width_m": 2.5, "length_m": 3.0,
              "type": "bathroom", "area_m2": 7.5,
              "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1},
         ],
@@ -143,6 +146,48 @@ def sample_input() -> GeneratorInput:
                 "wsfu": {"water_closet": 3, "lavatory": 2, "total_wsfu": 5},
                 "fixture_count": 4,
                 "dfu_total": 8.0,
+                "fixtures": [
+                    {
+                        "fixture_id": "FX-BATH-WC-01",
+                        "room_id": str(bathroom_id),
+                        "room_name": "Bathroom",
+                        "fixture_type": "water_closet",
+                        "quantity": 1,
+                        "wsfu": 3.0,
+                        "dfu": 4.0,
+                        "source_status": "calculated",
+                    },
+                    {
+                        "fixture_id": "FX-BATH-LAV-01",
+                        "room_id": str(bathroom_id),
+                        "room_name": "Bathroom",
+                        "fixture_type": "lavatory",
+                        "quantity": 1,
+                        "wsfu": 2.0,
+                        "dfu": 1.0,
+                        "source_status": "calculated",
+                    },
+                    {
+                        "fixture_id": "FX-BATH-SH-01",
+                        "room_id": str(bathroom_id),
+                        "room_name": "Bathroom",
+                        "fixture_type": "shower",
+                        "quantity": 1,
+                        "wsfu": 2.0,
+                        "dfu": 2.0,
+                        "source_status": "calculated",
+                    },
+                    {
+                        "fixture_id": "FX-BATH-FD-01",
+                        "room_id": str(bathroom_id),
+                        "room_name": "Bathroom",
+                        "fixture_type": "floor_drain",
+                        "quantity": 1,
+                        "wsfu": 0.0,
+                        "dfu": 1.0,
+                        "source_status": "calculated",
+                    },
+                ],
             },
             "civil": {
                 "slab_dead_load_kn_m2": 3.6,
@@ -273,7 +318,7 @@ class TestScheduleGenerator:
         validate_xlsx_format(result.content)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
         ws = wb.active
-        meta = wb["_metadata"]
+        meta = wb["metadata"]
 
         all_values = [cell.value for row in ws.iter_rows() for cell in row if cell.value is not None]
         all_text = " ".join(str(value) for value in all_values)
@@ -322,7 +367,7 @@ class TestScheduleGenerator:
             "DEMAND-CALC",
             "VD-DETAIL",
             "COMPLIANCE",
-            "_metadata",
+            "metadata",
         }.issubset(set(wb.sheetnames))
 
     @pytest.mark.asyncio

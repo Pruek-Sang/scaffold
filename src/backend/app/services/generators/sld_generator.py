@@ -143,6 +143,9 @@ class SLDGenerator(BaseGenerator):
     ) -> None:
         c.setFillColor(colors.white)
         c.rect(0, 0, w, h, fill=1, stroke=0)
+        c.setStrokeColor(TEXT_SOFT)
+        c.setLineWidth(0.8)
+        c.rect(12 * mm, 12 * mm, w - 24 * mm, h - 24 * mm, fill=0, stroke=1)
         margin = 16 * mm
         c.setStrokeColor(colors.black)
         c.setLineWidth(1.2)
@@ -465,7 +468,8 @@ class SLDGenerator(BaseGenerator):
     ) -> None:
         row_h = 8 * mm
         xx = x
-        c.setStrokeColor(LINE_COLOR)
+        c.setStrokeColor(TEXT_SOFT)
+        c.setLineWidth(0.65)
         c.setFillColor(HEADER_BG if header else colors.white)
         c.rect(x, y, sum(widths), row_h, fill=1, stroke=0)
         c.setFont(get_pdf_font_name(bold=header), 6)

@@ -17,7 +17,7 @@ import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.bim_core import Floor, Project, ProjectSpec, Room
+from app.models.bim_core import BriefMappingRun, Floor, Project, ProjectSpec, Room
 from app.models.geometry_runtime import (
     Footing,
     RoofPlane,
@@ -282,6 +282,49 @@ class TestBriefMaterialization:
         assert len(footings) == 4
         assert {footing.footing_type for footing in footings} == {"isolated"}
         assert all(float(footing.bearing_capacity_kpa or 0) > 0 for footing in footings)
+
+    async def test_brief_geometry_is_spec_level_not_mapping_run_geometry(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_2floor: ProjectSpec,
+    ) -> None:
+        """A BriefMappingRun UUID must never masquerade as a DesignRun UUID."""
+        mapping_run = BriefMappingRun(
+            project_id=test_project.id,
+            mapping_json={},
+            unresolved_json=[],
+            confidence_json={},
+            status="confirmed",
+            created_by=test_project.owner_id,
+            resulting_project_spec_id=test_spec_2floor.id,
+        )
+        test_session.add(mapping_run)
+        await test_session.flush()
+
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_2floor,
+            source_mapping_run_id=mapping_run.id,
+        )
+
+        geometry_models = (
+            SectionLineORM,
+            RoofPlane,
+            SiteBoundaryVertex,
+            StructuralGrid,
+            StructuralColumn,
+            Footing,
+        )
+        for model in geometry_models:
+            result = await test_session.execute(
+                select(model).where(model.project_id == test_project.id)
+            )
+            rows = result.scalars().all()
+            assert rows, model.__name__
+            assert all(row.source_spec_id == test_spec_2floor.id for row in rows)
+            assert all(row.design_run_id is None for row in rows)
 
     async def test_idempotent(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
         """Re-running materialization should not create duplicates."""
@@ -570,7 +613,7 @@ class TestBriefMaterialization:
         test_session.add(spec_missing)
         await test_session.flush()
 
-        summary_missing = await materialize_brief_to_rooms(
+        await materialize_brief_to_rooms(
             db=test_session,
             project=test_project,
             project_spec=spec_missing,

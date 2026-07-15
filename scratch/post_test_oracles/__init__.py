@@ -238,7 +238,7 @@ def _extract_fixture_names(body: bytes) -> list[str]:
 
 
 def _extract_fixture_schedule_rows(body: bytes) -> list[dict[str, Any]]:
-    """Extract fixture type, room, quantity, WSFU, and DFU from the live XLSX."""
+    """Extract fixture identity and engineering values from the live XLSX."""
     wb = openpyxl.load_workbook(io.BytesIO(body), data_only=True)
     extracted: list[dict[str, Any]] = []
     for ws in wb.worksheets:
@@ -256,12 +256,40 @@ def _extract_fixture_schedule_rows(body: bytes) -> list[dict[str, Any]]:
         headers = [str(value or "").strip().lower() for value in rows[header_index]]
         for values in rows[header_index + 1 :]:
             row = {headers[index]: value for index, value in enumerate(values) if index < len(headers) and headers[index]}
-            fixture_key = next((key for key in row if "fixture" in key or "type" in key), "")
+            fixture_id_key = next(
+                (key for key in row if "fixture" in key and "id" in key),
+                "",
+            )
+            fixture_key = next(
+                (
+                    key
+                    for key in row
+                    if "type" in key and ("fixture" in key or key == "type")
+                ),
+                "",
+            )
+            if not fixture_key:
+                fixture_key = next(
+                    (
+                        key
+                        for key in row
+                        if "fixture" in key and key != fixture_id_key
+                    ),
+                    "",
+                )
             quantity_key = next((key for key in row if "quantity" in key), "")
             fixture = str(row.get(fixture_key) or "").strip()
+            fixture_id = str(row.get(fixture_id_key) or "").strip()
             quantity = _as_float(row.get(quantity_key)) if quantity_key else None
             if fixture and quantity is not None and quantity > 0:
-                extracted.append({"fixture": fixture, "quantity": int(quantity), "row": row})
+                extracted.append(
+                    {
+                        "fixture_id": fixture_id,
+                        "fixture": fixture,
+                        "quantity": int(quantity),
+                        "row": row,
+                    }
+                )
     return extracted
 
 
@@ -628,8 +656,19 @@ def _normalise_string_list(value: Any) -> list[str]:
     return []
 
 
+def _service_is_three_phase(service_type: str, phase_count: Any = None) -> bool:
+    """Recognise an explicit 3-phase token without confusing 230 V with 3P."""
+    try:
+        if int(phase_count or 0) == 3:
+            return True
+    except (TypeError, ValueError):
+        pass
+    compact = re.sub(r"[^A-Z0-9]", "", str(service_type or "").upper())
+    return re.search(r"3(?:PHASE|PH|P)", compact) is not None
+
+
 def _metadata_sheet_values(workbook: openpyxl.Workbook) -> dict[str, Any]:
-    sheet_name = "_metadata" if "_metadata" in workbook.sheetnames else "metadata"
+    sheet_name = "metadata"
     if sheet_name not in workbook.sheetnames:
         return {}
     values: dict[str, Any] = {}
@@ -693,6 +732,7 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
                 if isinstance(cell.value, str) and cell.value.startswith("="):
                     formula_cells.append({"sheet": ws.title, "cell": cell.coordinate, "formula": cell.value})
     service_type = str(metadata.get("service_type") or "").upper()
+    is_three_phase = _service_is_three_phase(service_type, metadata.get("phase_count"))
     main_headers = []
     main_rows_by_id: dict[str, dict[str, Any]] = {}
     main_row_ids: list[str] = []
@@ -706,7 +746,7 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
             # pair odd/even circuits and place their CKT numbers in columns D/M.
             # Parse both sides independently so a SPARE on one side cannot hide
             # a real circuit on the other side.
-            circuit_columns = (0,) if "3" not in service_type else (3, 12)
+            circuit_columns = (3, 12) if is_three_phase else (0,)
             row_values = {
                 main_headers[index]: value
                 for index, value in enumerate(values)
@@ -719,7 +759,7 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
                 circuit_id = circuit_ids[int(circuit_no) - 1]
                 main_rows_by_id[circuit_id] = row_values
                 main_row_ids.append(circuit_id)
-                if "3" in service_type:
+                if is_three_phase:
                     side_offset = 0 if column_index == 3 else 1
                     phase_values = {
                         "A": _as_float(values[6 + side_offset]) or 0.0,
@@ -843,7 +883,7 @@ def _count_workbook_formula_cells(body: bytes) -> int:
 def _workbook_metadata_value(body: bytes, key: str) -> str | None:
     """Return a key/value from the hidden metadata sheet if present."""
     wb = openpyxl.load_workbook(io.BytesIO(body), data_only=True)
-    sheet_name = "_metadata" if "_metadata" in wb.sheetnames else "metadata"
+    sheet_name = "metadata"
     if sheet_name not in wb.sheetnames:
         return None
     ws = wb[sheet_name]
@@ -897,7 +937,7 @@ def run_load_schedule_oracle(
         "DEMAND-CALC",
         "VD-DETAIL",
         "COMPLIANCE",
-        "_metadata",
+        "metadata",
     }
     sheet_names = set(snapshot["sheet_names"])
     circuit_ids = snapshot["circuit_ids"]
@@ -999,7 +1039,10 @@ def run_load_schedule_oracle(
         and "PER-ROOM-LOAD" in formula_sheets,
         f"formula_count={len(snapshot['formula_cells'])}, sheets={sorted(formula_sheets)}",
     )
-    is_three_phase = "3" in snapshot["service_type"] or int(load_metadata.get("phase_count") or 1) == 3
+    is_three_phase = _service_is_three_phase(
+        snapshot["service_type"],
+        load_metadata.get("phase_count"),
+    )
     header_set = set(snapshot["main_headers"])
     phase_headers_valid = (
         all(
@@ -1619,6 +1662,11 @@ def run_pipe_route_oracle(
     fixture_names = _extract_fixture_names(fixture_body)
     fixture_rows = _extract_fixture_schedule_rows(fixture_body)
     fixture_quantity = sum(int(row["quantity"]) for row in fixture_rows)
+    schedule_fixture_ids = [
+        str(row["fixture_id"])
+        for row in fixture_rows
+        if str(row.get("fixture_id") or "").strip()
+    ]
     evidence["extracted_values"]["fixture_names"] = fixture_names[:20]
     evidence["extracted_values"]["fixture_count"] = len(fixture_names)
     pipe_plus_pump_lower = f"{pipe_lower} {pump_lower}"
@@ -1639,6 +1687,15 @@ def run_pipe_route_oracle(
         "pipe_fixture_count_equals_fixture_schedule_quantity",
         fixture_quantity > 0 and fixture_quantity == fixture_count,
         f"PIPE metadata fixture_count={fixture_count}, FIXTURE-SCHEDULE quantity={fixture_quantity}",
+    )
+    evidence["extracted_values"]["fixture_schedule_ids"] = schedule_fixture_ids
+    _add_assertion(
+        evidence,
+        "pipe_fixture_ids_equal_fixture_schedule_ids",
+        bool(schedule_fixture_ids)
+        and len(schedule_fixture_ids) == len(set(schedule_fixture_ids))
+        and set(schedule_fixture_ids) == set(fixture_ids),
+        f"PIPE fixture IDs={fixture_ids}, FIXTURE-SCHEDULE fixture IDs={schedule_fixture_ids}",
     )
 
     # A5: Pipe diameter overlap with PUMP-CALC
