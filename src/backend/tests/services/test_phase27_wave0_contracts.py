@@ -150,8 +150,9 @@ def test_house_source_ledger_builds_discipline_summaries_from_existing_data() ->
         spec_json={"version": 1},
     )
     summary = summarize_house_source_ledger(ledger)
-    assert ledger["source_status_summary"]["architecture"] == "verified"
-    assert ledger["source_status_summary"]["electrical"] == "verified"
+    # User and calculator sources are traceable, but they are not engineer-verified.
+    assert ledger["source_status_summary"]["architecture"] == "user_provided"
+    assert ledger["source_status_summary"]["electrical"] == "user_provided"
     assert summary["counts"]["rooms"] == 1
     assert summary["counts"]["electrical_circuits"] == 1
     assert summary["counts"]["sanitary_fixtures"] == 1

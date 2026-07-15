@@ -100,6 +100,16 @@ def test_one_bathroom_and_kitchen_build_expected_fixture_and_route_model() -> No
     assert {"supply", "drain", "soil", "vent"}.issubset(system_classes)
     assert "DN100" in annotation_text
     assert "1:100" in annotation_text
+    assert {
+        segment.slope_label
+        for segment in model.segments
+        if segment.system_class == "soil" and segment.direction_label != "vertical riser"
+    } == {"1:100"}
+    assert {
+        segment.slope_label
+        for segment in model.segments
+        if segment.system_class == "drain"
+    } == {"1:50"}
     assert "Main Stack" in annotation_text
     assert "Cleanout" in annotation_text
     assert model.source_status == "derived_preliminary"

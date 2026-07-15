@@ -15,7 +15,7 @@ from typing import Any
 
 from app.services.generators.base import GeneratorInput
 from app.services.calculators.sanitary import DFU_TABLE, WSFU_TABLE
-from app.services.mep_design_basis import MEP_EFFECTIVE_DEFAULTS
+from app.services.mep_design_basis import MEP_EFFECTIVE_DEFAULTS, sanitary_slope_for_diameter
 
 
 class SanitaryRouteModelError(ValueError):
@@ -766,7 +766,7 @@ def _synthesise_segments(
     *,
     constraints: dict[str, Any],
 ) -> list[SanitarySegment]:
-    slope_label = _string(constraints.get("minimum_slope"))
+    default_slope_label = _string(constraints.get("minimum_slope")) or "1:50"
     drain_material = _string(constraints.get("drain_material"))
     vent_material = _string(constraints.get("vent_material"))
     supply_material = _string(constraints.get("supply_material"))
@@ -785,14 +785,18 @@ def _synthesise_segments(
         supply_node = supply_by_floor[fixture.floor_number]
         drain_system = "soil" if fixture.drain_diameter_mm >= 100 else "drain"
         if fixture.drain_diameter_mm > 0:
+            fixture_slope = sanitary_slope_for_diameter(
+                {**constraints, "minimum_slope": default_slope_label},
+                fixture.drain_diameter_mm,
+            )
             segments.append(
                 SanitarySegment(
                     segment_id=f"{drain_system.upper()}-{index:02d}",
                     system_class=drain_system,
-                    label=f"{fixture.label} DN{fixture.drain_diameter_mm} {slope_label} -> stack",
+                    label=f"{fixture.label} DN{fixture.drain_diameter_mm} {fixture_slope} -> stack",
                     points=_orthogonal_service_path(fixture, room, (stack_node.x_m, stack_node.y_m)),
                     diameter_mm=fixture.drain_diameter_mm,
-                    slope_label=slope_label,
+                    slope_label=fixture_slope,
                     direction_label="toward main stack",
                     material=drain_material,
                     fixture_id=fixture.fixture_id,
@@ -835,14 +839,18 @@ def _synthesise_segments(
             )
         )
     ground_stack = stack_by_floor[min(stack_by_floor)]
+    stack_slope = sanitary_slope_for_diameter(
+        {**constraints, "minimum_slope": default_slope_label},
+        soil_diameter,
+    )
     segments.append(
         SanitarySegment(
             segment_id="STACK-OUT-01",
             system_class="soil",
-            label=f"Main stack DN{soil_diameter} {slope_label} -> sewer destination",
+            label=f"Main stack DN{soil_diameter} {stack_slope} -> sewer destination",
             points=[(ground_stack.x_m, ground_stack.y_m), (ground_stack.x_m, tank_node.y_m), (tank_node.x_m, tank_node.y_m)],
             diameter_mm=soil_diameter,
-            slope_label=slope_label,
+            slope_label=stack_slope,
             direction_label="toward septic/tank",
             material=drain_material,
             fixture_id=None,

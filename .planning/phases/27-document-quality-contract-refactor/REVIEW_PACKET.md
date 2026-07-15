@@ -44,7 +44,7 @@
 | Area | Files | Reason |
 |---|---|---|
 | Runtime/source | `runtime_house_spec.py`, `runtime_spec.py`, `mep_design_basis.py`, `orchestrator.py`, `mep_geometry_enrichment.py` | Preserve Brief/profile inputs and calculate source-driven MEP values. |
-| Persistence | `discipline.py`, `mep_materializer.py`, migration `023`, standard-profile seed, `design_runs.py` | Persist traceable circuits, loads, fixtures, routes, and frozen design basis. |
+| Persistence | `discipline.py`, `mep_materializer.py`, migrations `023`/`024`, standard-profile seed, `design_runs.py` | Persist traceable circuits, loads, fixtures, routes, frozen design basis, and diameter-specific sanitary slope policy. |
 | Ledger/manifest | `house_source_ledger.py`, `generators/base.py`, `exports.py` | Give all three documents the same run-scoped source and hashes. |
 | Models/renderers | `electrical_models.py`, `sanitary_route_model.py`, `sld_generator.py`, `pipe_layout_generator.py`, `schedule_generator.py` | Separate calculation/model/rendering, support variable circuit/fixture counts and page layouts. |
 | Live proof | `scratch/post_test_oracles/__init__.py`, `scratch/test_live_file_open_artifacts.py`, governance assertion, workflow | Render deployed bytes and fail closed on weak or missing evidence. |
@@ -58,11 +58,11 @@
 | R2 | Sanitary ledger, floor-aware route graph, renderer, typed segment materializer | Multi-room/floor model tests; final-terminal and broken-backbone negative controls; real generated PDF raster oracle | PASS_LOCAL | Confirm deployed project route sources and preview bytes. |
 | R3 | Electrical topology model and paginated SLD renderer | Large-panel pagination and real generated PDF raster oracle | PASS_LOCAL | Confirm all live calculated circuit ids appear after CD. |
 | R4 | Panel schedule model and six-sheet XLSX renderer | Formula/structure/circuit completeness tests; generated workbook inspection | PASS_LOCAL | Confirm live workbook uses all deployed circuits. |
-| R5 | Additive migration, nested JSONB merge, geometry enrichment before atomic typed-row materialization, model/basis lineage, export metadata | Migration static contract; partial-riser regression; Alembic head `023` | PASS_LOCAL | PostgreSQL upgrade and DB-backed service tests run in CI. |
+| R5 | Additive migrations, nested JSONB merge, geometry enrichment before atomic typed-row materialization, model/basis lineage, export metadata | Migration static contract; partial-riser regression; diameter-specific slope profile; Alembic head `024` | PASS_LOCAL | PostgreSQL upgrade and DB-backed service tests run in CI. |
 | R6 | PyMuPDF/numpy render oracles and objective rubric | Positive SLD/Pipe PDFs pass; blank PDFs with valid lineage fail | PASS_LOCAL | Execute against deployed bytes. |
 | R7 | Every rendered PNG page is bound to its oracle JSON and source PDF SHA-256; required workflow deps | Golden guards pass | PASS_LOCAL | Download and inspect live evidence artifact. |
-| R8 | Focused and broad local suites | Focused `20 passed`; combined selection `111 passed` before 9 DB setup errors; Ruff and mypy PASS; diff check PASS | PASS_LOCAL | DB-backed suite requires CI PostgreSQL. |
-| R9 | Workflow wiring and live test names | PR run `29276129738` exposed missing raster deps, three mypy findings, and lost riser metadata in the DB-ledger round trip; remediation is locally green but not rerun yet | NEEDS_EVIDENCE | Push remediation, rerun CI, deploy, inspect jobs/logs/artifacts. |
+| R8 | Focused and broad local suites | Current remediation selection `127 passed` before 13 DB-fixture setup errors; Ruff, mypy, py_compile, and diff check PASS | PASS_LOCAL | DB-backed tests did not execute locally because PostgreSQL/Docker were unavailable; CI PostgreSQL is mandatory. |
+| R9 | Workflow wiring and live test names | PR/main CI reached green, but CD run `29278898593` failed its pre-deploy backend suite with four regressions; no deploy or live job ran. The four root causes now have local remediation. | NEEDS_EVIDENCE | Push remediation, rerun CI, deploy, inspect jobs/logs/artifacts. |
 | R10 | Golden anti-bypass guards and no-skip live workflow | Golden suite passes locally | PASS_LOCAL | Observe live `Skipped: 0`. |
 
 ## Verification Log
@@ -70,11 +70,19 @@
 | Command | CWD | Exit | Result |
 |---|---|---:|---|
 | Phase 27G focused contract | worktree root | 0 | `20 passed`; includes floor-aware final-terminal connectivity, both persisted plumbing-segment and pipe-route ledger round trips, raster negative controls, and independent broken sewer/vent/supply backbone controls. |
-| Phase 27G + migration + generators + golden + Wave 0 selection | worktree root | nonzero setup | `111 passed`, `9 errors`; all errors were local PostgreSQL connection refusal before the DB-backed test bodies, not assertion failures. Must be rerun in CI DB job. |
+| Current CD-remediation selection: calculator + route model + Phase 27G + migration + Wave 0 + golden + design-run API | `src/backend` | nonzero setup | `127 passed`, `13 errors`; every error was a local PostgreSQL connection refusal in the session fixture before the affected test body. This is not a DB PASS and must be rerun in CI. |
 | `py -3 -m ruff check` over every changed Python file | worktree root | 0 | All checks passed. |
 | `git diff --check` | worktree root | 0 | No whitespace errors. |
-| `py -3 -m alembic -c alembic.ini heads` | `src/database/migrations` | 0 | `023_mep_engineer_handoff (head)`. |
+| Pre-remediation `py -3 -m alembic -c alembic.ini heads` | `src/database/migrations` | 0 | Historical baseline was `023_mep_engineer_handoff (head)` before migration 024 was added. |
 | PR CI run `29276129738` | GitHub-hosted PostgreSQL | nonzero | Migration upgrade/rollback/idempotent re-upgrade, build verification, and live regression passed. Backend/semantic gates correctly failed on missing `PyMuPDF`, mypy findings, and lost vertical-riser metadata. No PASS claimed. |
+| PR CI run `29278057996` | GitHub-hosted PostgreSQL | 0 | Branch CI passed before merge. |
+| Main CI run `29278492466` | GitHub-hosted PostgreSQL | 0 | Main integration CI passed after PR 66 merge. |
+| CD run `29278898593` | GitHub-hosted PostgreSQL | 1 | Pre-deploy backend suite failed `4`; deploy and all live jobs did not run. No live PASS claimed. |
+| RCA targeted pytest | `src/backend` | 0 | `26 passed`; covers migration 024, profile slope resolver, invalid electrical input, and failed-run persistence. |
+| Direct service behavior | `src/backend` | 0 | `5 passed`; executes sanitary route and ledger assertions without the unavailable local PostgreSQL fixture. |
+| `py -3 -m ruff check ...` | `src/backend` | 0 | All changed application and test files passed. |
+| `py -3 -m mypy app` | `src/backend` | 0 | `Success: no issues found in 175 source files`. |
+| `py -3 -m alembic -c alembic.ini heads` | `src/database/migrations` | 0 | `024_sanitary_slope_profile (head)`. |
 
 ## Visual And Runtime Evidence
 
@@ -123,6 +131,10 @@ GPT inspected the current code and tests and returned PASS with no source/local 
 
 The first remediation review rejected the source because a top-level null floor span could mask preserved DB properties and because only the `plumbing_segments` ledger path had a round-trip test. Revision 2 treats null/empty spans as missing, preserves `fixture_id` and riser metadata for both geometry paths, and tests `pipe_routes` with ordered route vertices plus a null-envelope negative control. GPT returned source/local PASS while retaining CI and live proof as pending.
 
+### CD 29278898593 Remediation Review: NEEDS_EVIDENCE
+
+GPT reviewed the complete supplied remediation diff and migration 024 source. It found no source-code blocker in the electrical fail-closed validation, frozen-profile sanitary slope resolver, migration merge/downgrade logic, design-run rollback mock sequence, or honest `user_provided` status. The verdict remains `NEEDS_EVIDENCE`, not PASS, until GitHub-hosted PostgreSQL executes migration and DB-backed tests and post-deploy jobs verify the exact live SLD, PIPE-LAYOUT, and Load Schedule artifacts with zero skipped requirements.
+
 ### GLM Primary Review Availability
 
 GLM review could not run: the configured model request returned provider errors (`400` for the unavailable model alias and `429` for insufficient provider resources). This is recorded as reviewer unavailable, not PASS. GPT review and automated gates do not erase this limitation.
@@ -130,6 +142,7 @@ GLM review could not run: the configured model request returned provider errors 
 ## Known Risks
 
 - Migration `023` is additive but touches four populated tables; CI PostgreSQL migration and DB-backed service tests are required before merge.
+- Migration `024` changes only the canonical standard-profile JSONB. It preserves profile-specific slope keys over defaults and keeps a downgrade backup, but still requires PostgreSQL upgrade/downgrade proof in CI.
 - A live project without run-scoped room geometry must remain `needs_data` or `derived_preliminary`; the gate must fail if required source completeness is absent rather than relabeling it verified.
 - Objective thresholds are guards, not engineer certification. The outputs remain preliminary and require engineer review.
 - The Phase 27G diff is broad. Reviewer focus should include deletion/retry behavior in `materialize_mep_results`, design-run transaction boundaries, run-scoped geometry fallback, and hash consistency.

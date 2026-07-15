@@ -40,3 +40,27 @@ def test_mep_models_expose_engineer_handoff_fields() -> None:
         assert hasattr(PlumbingFixture, name)
     for name in ("slope_percent", "flow_basis", "source_status"):
         assert hasattr(PlumbingSegment, name)
+
+
+def test_sanitary_slope_profile_migration_is_additive_and_reversible() -> None:
+    path = Path(__file__).parents[3] / "database" / "migrations" / "versions" / "024_sanitary_slope_profile.py"
+    source = path.read_text(encoding="utf-8")
+    upgrade = source.split("def upgrade() -> None:", 1)[1].split("def downgrade() -> None:", 1)[0]
+    assert 'down_revision = "023_mep_engineer_handoff"' in source
+    assert "drop_column" not in upgrade
+    assert "drop_table" not in upgrade
+    assert "slope_by_diameter_mm" in upgrade
+    assert "CAST(:slope_map AS jsonb)" in upgrade
+    assert "rules_json->'sanitary'->'slope_by_diameter_mm'" in upgrade
+    assert "_migration_024_rules_backup" in upgrade
+    downgrade = source.split("def downgrade() -> None:", 1)[1]
+    assert "SET rules_json = rules_json->'_migration_024_rules_backup'" in downgrade
+    assert "rules_json ? '_migration_024_rules_backup'" in downgrade
+
+
+def test_standard_profile_seed_contains_same_diameter_slope_policy() -> None:
+    path = Path(__file__).parents[3] / "database" / "seeds" / "seed_standard_profiles.py"
+    source = path.read_text(encoding="utf-8")
+    assert '"slope_by_diameter_mm"' in source
+    for diameter, slope in (("50", "1:50"), ("75", "1:100"), ("100", "1:100")):
+        assert f'"{diameter}": "{slope}"' in source

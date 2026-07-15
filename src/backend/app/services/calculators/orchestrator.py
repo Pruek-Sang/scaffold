@@ -313,11 +313,40 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
     profile = _profile_rules(spec, "electrical")
     supply = elec.get("supply", {}) if isinstance(elec.get("supply"), dict) else {}
     load_calc = elec.get("load_calc", {}) if isinstance(elec.get("load_calc"), dict) else {}
-    voltage_ln = float(supply.get("voltage", elec.get("voltage", profile.get("voltage_ln", 230.0))) or 230.0)
-    phase_count = int(supply.get("phases", elec.get("phases", profile.get("default_phase_count", 1))) or 1)
-    phase_count = 3 if phase_count == 3 else 1
-    voltage_ll = float(supply.get("line_voltage", elec.get("voltage_ll", profile.get("voltage_ll", 400.0))) or 400.0)
-    pf_default = float(load_calc.get("power_factor", elec.get("pf", profile.get("power_factor", 0.85))) or 0.85)
+    voltage_ln_raw = supply.get("voltage")
+    if voltage_ln_raw is None or voltage_ln_raw == "":
+        voltage_ln_raw = elec.get("voltage")
+    if voltage_ln_raw is None or voltage_ln_raw == "":
+        voltage_ln_raw = profile.get("voltage_ln", 230.0)
+    voltage_ln = float(voltage_ln_raw)
+    if not math.isfinite(voltage_ln) or voltage_ln <= 0:
+        raise ValueError(f"Electrical design basis has invalid voltage_ln={voltage_ln}")
+
+    phase_count_raw = supply.get("phases")
+    if phase_count_raw is None or phase_count_raw == "":
+        phase_count_raw = elec.get("phases")
+    if phase_count_raw is None or phase_count_raw == "":
+        phase_count_raw = profile.get("default_phase_count", 1)
+    phase_count = int(phase_count_raw)
+    if phase_count not in {1, 3}:
+        raise ValueError(f"Electrical design basis has invalid phase_count={phase_count}")
+
+    voltage_ll_raw = supply.get("line_voltage")
+    if voltage_ll_raw is None or voltage_ll_raw == "":
+        voltage_ll_raw = elec.get("voltage_ll")
+    if voltage_ll_raw is None or voltage_ll_raw == "":
+        voltage_ll_raw = profile.get("voltage_ll", 400.0)
+    voltage_ll = float(voltage_ll_raw)
+    if not math.isfinite(voltage_ll) or voltage_ll <= 0:
+        raise ValueError(f"Electrical design basis has invalid voltage_ll={voltage_ll}")
+    pf_default_raw = load_calc.get("power_factor")
+    if pf_default_raw is None or pf_default_raw == "":
+        pf_default_raw = elec.get("pf")
+    if pf_default_raw is None or pf_default_raw == "":
+        pf_default_raw = profile.get("power_factor", 0.85)
+    pf_default = float(pf_default_raw)
+    if not math.isfinite(pf_default) or not 0 < pf_default <= 1:
+        raise ValueError(f"Electrical design basis has invalid power_factor={pf_default}")
 
     explicit = [dict(item) for item in elec.get("loads", []) if isinstance(item, dict)]
     loads = explicit or _derived_residential_loads(spec, elec)
@@ -363,13 +392,44 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
 
     circuits: list[dict[str, Any]] = []
     for index, load in enumerate(loads, start=1):
-        power_w = max(float(load.get("power_w", 0.0) or 0.0), 0.0)
-        load_pf = float(load.get("power_factor", pf_default) or pf_default)
-        connected_va = max(float(load.get("connected_load_va", power_w / load_pf if load_pf else 0.0) or 0.0), 0.0)
-        demand_factor = min(max(float(load.get("demand_factor", 1.0) or 1.0), 0.0), 1.0)
+        load_name = str(load.get("name") or f"Circuit {index}")
+        power_w = float(load.get("power_w", 0.0) or 0.0)
+        if not math.isfinite(power_w) or power_w < 0:
+            raise ValueError(f"Electrical load {load_name!r} has negative power_w={power_w}")
+        load_pf_raw = load.get("power_factor")
+        load_pf = pf_default if load_pf_raw is None or load_pf_raw == "" else float(load_pf_raw)
+        if not math.isfinite(load_pf) or not 0 < load_pf <= 1:
+            raise ValueError(f"Electrical load {load_name!r} has invalid power_factor={load_pf}")
+        connected_va_raw = load.get("connected_load_va")
+        connected_va = (
+            power_w / load_pf
+            if connected_va_raw is None or connected_va_raw == ""
+            else float(connected_va_raw)
+        )
+        if not math.isfinite(connected_va) or connected_va < 0:
+            raise ValueError(
+                f"Electrical load {load_name!r} has negative connected_load_va={connected_va}"
+            )
+        if power_w > 0 and connected_va == 0:
+            raise ValueError(
+                f"Electrical load {load_name!r} has zero connected_load_va for positive power_w"
+            )
+        demand_factor_raw = load.get("demand_factor")
+        demand_factor = (
+            1.0
+            if demand_factor_raw is None or demand_factor_raw == ""
+            else float(demand_factor_raw)
+        )
+        if not math.isfinite(demand_factor) or not 0 <= demand_factor <= 1:
+            raise ValueError(
+                f"Electrical load {load_name!r} has invalid demand_factor={demand_factor}"
+            )
         demand_va = connected_va * demand_factor
         demand_w = power_w * demand_factor
-        poles = int(load.get("poles", 1) or 1)
+        poles_raw = load.get("poles")
+        poles = 1 if poles_raw is None or poles_raw == "" else int(poles_raw)
+        if poles < 1:
+            raise ValueError(f"Electrical load {load_name!r} has invalid poles={poles}")
         raw_phase = str(load.get("phase") or "").strip().upper()
         canonical_phase = {"L1": "A", "L2": "B", "L3": "C"}.get(raw_phase, raw_phase)
         is_three_phase = phase_count == 3 and (
@@ -383,6 +443,10 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
         route_length: float | None = None
         if route_length_raw is not None and route_length_raw != "":
             route_length = float(route_length_raw)
+            if not math.isfinite(route_length) or route_length < 0:
+                raise ValueError(
+                    f"Electrical load {load_name!r} has negative route_length_m={route_length}"
+                )
         ground_wire = min(max(wire_size, 1.5), 16.0)
         conduit_size, conduit_fill_pct, conduit_within_limit = select_conduit(
             [wire_size, wire_size, ground_wire]
@@ -402,8 +466,8 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
         circuits.append({
             "circuit_id": str(load.get("circuit_id") or f"C-{index:02d}"),
             "circuit_no": index,
-            "name": str(load.get("name") or f"Circuit {index}"),
-            "description": str(load.get("description") or load.get("name") or f"Circuit {index}"),
+            "name": load_name,
+            "description": str(load.get("description") or load_name),
             "type": str(load.get("type") or "general"),
             "power_w": round(power_w, 2),
             "connected_load_va": round(connected_va, 2),
@@ -596,6 +660,8 @@ def _calc_civil(
 
 def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     """Calculate sanitary/plumbing results."""
+    from app.services.mep_design_basis import sanitary_slope_for_diameter
+
     from app.services.calculators.sanitary import (
         daily_water_demand,
         dfu_total,
@@ -627,7 +693,18 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     vent_size = int(_nested(sanitary, "drainage", "pipe_size_vent", default=profile.get("vent_diameter_mm", 50)) or 50)
     soil_size = int(_nested(sanitary, "drainage", "pipe_size_soil", default=profile.get("soil_diameter_mm", 100)) or 100)
     supply_size = int(_nested(sanitary, "water_supply", "pipe_size_branch", default=profile.get("supply_diameter_mm", 20)) or 20)
-    slope_min = str(_nested(sanitary, "drainage", "slope_min", default=profile.get("minimum_slope", "1:50")) or "1:50")
+    slope_min = str(profile.get("minimum_slope", "1:50") or "1:50")
+    slope_by_diameter_raw = profile.get("slope_by_diameter_mm", {})
+    slope_by_diameter = (
+        dict(slope_by_diameter_raw)
+        if isinstance(slope_by_diameter_raw, dict)
+        else {}
+    )
+
+    slope_rules = {
+        "minimum_slope": slope_min,
+        "slope_by_diameter_mm": slope_by_diameter,
+    }
 
     def add_fixture(room: dict[str, Any], fixture_type: str, ordinal: int) -> None:
         room_id = str(room.get("id") or room.get("name") or f"room-{ordinal}")
@@ -643,7 +720,7 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
             "supply_diameter_mm": 0 if fixture_type == "floor_drain" else supply_size,
             "drain_diameter_mm": drain_size,
             "vent_diameter_mm": vent_size,
-            "slope_label": None if fixture_type == "floor_drain" else slope_min,
+            "slope_label": sanitary_slope_for_diameter(slope_rules, drain_size),
             "source_status": "derived_preliminary",
             "source_ref": {"source_table": "bim.rooms", "source_id": room_id, "source_field": "room_type"},
         })
@@ -671,6 +748,16 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     pump_head_m = float(_nested(sanitary, "storage", "pump_head_m", default=profile.get("pump_head_m", 20.0)) or 20.0)
     pump_efficiency = float(_nested(sanitary, "storage", "pump_efficiency", default=profile.get("pump_efficiency", 0.70)) or 0.70)
     pump_power_w = _pump_power(pump_flow_m3_s, pump_head_m, efficiency=pump_efficiency)
+    route_constraints: dict[str, Any] = {
+        "soil_diameter_mm": soil_size,
+        "waste_diameter_mm": waste_size,
+        "vent_diameter_mm": vent_size,
+        "supply_diameter_mm": supply_size,
+        "minimum_slope": slope_min,
+        "source_status": "profile_default",
+    }
+    if slope_by_diameter:
+        route_constraints["slope_by_diameter_mm"] = slope_by_diameter
 
     return {
         "daily_demand_l": round(q_day, 0),
@@ -687,14 +774,7 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
             "efficiency": round(pump_efficiency, 3),
             "source_status": "calculated",
         },
-        "route_constraints": {
-            "soil_diameter_mm": soil_size,
-            "waste_diameter_mm": waste_size,
-            "vent_diameter_mm": vent_size,
-            "supply_diameter_mm": supply_size,
-            "minimum_slope": slope_min,
-            "source_status": "profile_default",
-        },
+        "route_constraints": route_constraints,
         "source_status": "derived_preliminary",
         "warnings": [],
     }
