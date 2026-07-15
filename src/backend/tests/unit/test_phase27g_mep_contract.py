@@ -34,7 +34,7 @@ from app.services.generators.sanitary_route_model import (
 )
 from app.services.generators.sld_generator import SLDGenerator
 from app.services.house_source_ledger import build_house_manifest, build_house_source_ledger
-from app.services.mep_design_basis import build_mep_design_basis
+from app.services.mep_design_basis import build_mep_design_basis, sanitary_slope_for_diameter
 from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_geometry
 from app.services.mep_materializer import _lineage
 from app.services.runtime_spec import compile_runtime_house_spec
@@ -243,7 +243,17 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
                         "soil_diameter_mm": 110,
                         "supply_diameter_mm": 25,
                         "minimum_slope": "1:60",
+                        "slope_by_diameter_mm": {
+                            "65": "1:65",
+                            "110": "1:110",
+                        },
                     },
+                },
+            },
+            "sanitary": {
+                "drainage": {
+                    "slope_min": "1:5",
+                    "slope_by_diameter_mm": {"65": "1:5", "110": "1:5"},
                 },
             },
         }
@@ -262,8 +272,24 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
         "vent_diameter_mm": 40,
         "supply_diameter_mm": 25,
         "minimum_slope": "1:60",
+        "slope_by_diameter_mm": {
+            "65": "1:65",
+            "110": "1:110",
+        },
         "source_status": "profile_default",
     }
+
+
+def test_sanitary_slope_resolver_uses_profile_thresholds_without_renderer_logic() -> None:
+    rules = {
+        "minimum_slope": "1:60",
+        "slope_by_diameter_mm": {"50": "1:50", "75": "1:100"},
+    }
+
+    assert sanitary_slope_for_diameter(rules, 40) == "1:60"
+    assert sanitary_slope_for_diameter(rules, 50) == "1:50"
+    assert sanitary_slope_for_diameter(rules, 80) == "1:100"
+    assert sanitary_slope_for_diameter(rules, 100) == "1:100"
 
 
 def _generator_input(
@@ -1130,6 +1156,12 @@ def test_mep_design_basis_hash_changes_with_brief_mep_input() -> None:
     assert first["effective_rules"]["electrical"]["wet_area_protection"] == "RCBO 30mA"
     assert first["effective_rules"]["electrical"]["general_protection"] == "MCB"
     assert first["effective_rules"]["sanitary"]["minimum_slope"] == "1:50"
+    assert first["effective_rules"]["sanitary"]["slope_by_diameter_mm"] == {
+        "50": "1:50",
+        "75": "1:100",
+        "100": "1:100",
+        "150": "1:100",
+    }
 
 
 def test_export_integrity_requires_source_model_hash_for_phase27g_documents() -> None:

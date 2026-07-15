@@ -48,6 +48,12 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
         "soil_diameter_mm": 100,
         "supply_diameter_mm": 20,
         "minimum_slope": "1:50",
+        "slope_by_diameter_mm": {
+            "50": "1:50",
+            "75": "1:100",
+            "100": "1:100",
+            "150": "1:100",
+        },
         "pump_head_m": 20.0,
         "pump_efficiency": 0.70,
         "drain_material": "PVC",
@@ -72,6 +78,28 @@ def effective_mep_rules(runtime_snapshot: dict[str, Any], discipline: str) -> di
     if isinstance(discipline_rules, dict):
         resolved.update(deepcopy(discipline_rules))
     return resolved
+
+
+def sanitary_slope_for_diameter(rules: dict[str, Any], diameter_mm: int) -> str:
+    """Resolve a traceable sanitary slope from the frozen profile rules."""
+    raw_mapping = rules.get("slope_by_diameter_mm")
+    if isinstance(raw_mapping, dict):
+        exact = raw_mapping.get(str(diameter_mm), raw_mapping.get(diameter_mm))
+        if exact:
+            return str(exact)
+
+        eligible: list[tuple[int, str]] = []
+        for raw_diameter, raw_slope in raw_mapping.items():
+            try:
+                threshold = int(raw_diameter)
+            except (TypeError, ValueError):
+                continue
+            if threshold <= diameter_mm and raw_slope:
+                eligible.append((threshold, str(raw_slope)))
+        if eligible:
+            return max(eligible, key=lambda item: item[0])[1]
+
+    return str(rules.get("minimum_slope") or "1:50")
 
 
 def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:

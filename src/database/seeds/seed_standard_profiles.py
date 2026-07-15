@@ -79,6 +79,12 @@ STANDARD_PROFILES: list[dict[str, Any]] = [
                 "soil_diameter_mm": 100,
                 "supply_diameter_mm": 20,
                 "minimum_slope": "1:50",
+                "slope_by_diameter_mm": {
+                    "50": "1:50",
+                    "75": "1:100",
+                    "100": "1:100",
+                    "150": "1:100",
+                },
                 "pump_head_m": 20.0,
                 "pump_efficiency": 0.70,
                 "drain_material": "PVC",

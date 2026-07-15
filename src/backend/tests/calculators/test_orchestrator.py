@@ -12,9 +12,6 @@ Tests:
 
 from __future__ import annotations
 
-import asyncio
-import time
-
 import pytest
 
 from app.services.calculators.orchestrator import calculate_house
@@ -228,6 +225,118 @@ class TestOrchestrator:
 
         # Should still have architecture results
         assert d["architecture"]["total_nua_m2"] > 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("power_factor", 0),
+            ("power_factor", 1.1),
+            ("connected_load_va", -1),
+            ("connected_load_va", 0),
+            ("demand_factor", -0.1),
+            ("demand_factor", 1.1),
+            ("route_length_m", -1),
+            ("poles", 0),
+        ],
+    )
+    async def test_invalid_electrical_source_values_fail_closed(
+        self,
+        field: str,
+        value: float,
+    ) -> None:
+        spec = _make_house_spec()
+        spec["electrical"]["loads"] = [
+            {
+                "name": "invalid-source-load",
+                "power_w": 1000,
+                "connected_load_va": 1100,
+                "demand_factor": 0.8,
+                "power_factor": 0.9,
+                "route_length_m": 10,
+                "poles": 1,
+                field: value,
+            }
+        ]
+
+        result = await calculate_house(spec)
+
+        assert result.discipline_results["electrical"] == "error"
+        electrical_error = next(
+            error for error in result.errors
+            if error["discipline"] == "electrical"
+        )
+        assert "Electrical load" in electrical_error["error"]
+
+    @pytest.mark.asyncio
+    async def test_invalid_design_basis_power_factor_fails_closed(self) -> None:
+        spec = _make_house_spec()
+        spec["electrical"]["pf"] = 0
+
+        result = await calculate_house(spec)
+        electrical_error = next(
+            error for error in result.errors
+            if error["discipline"] == "electrical"
+        )
+
+        assert result.discipline_results["electrical"] == "error"
+        assert "design basis" in electrical_error["error"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("section", "field", "value"),
+        [
+            ("supply", "voltage", 0),
+            ("supply", "voltage", -230),
+            ("supply", "phases", 0),
+            ("supply", "phases", 2),
+            ("supply", "line_voltage", 0),
+        ],
+    )
+    async def test_invalid_electrical_design_basis_values_fail_closed(
+        self,
+        section: str,
+        field: str,
+        value: float,
+    ) -> None:
+        spec = _make_house_spec()
+        spec["electrical"][section] = {
+            "voltage": 230,
+            "phases": 1,
+            "line_voltage": 400,
+            field: value,
+        }
+
+        result = await calculate_house(spec)
+        electrical_error = next(
+            error for error in result.errors
+            if error["discipline"] == "electrical"
+        )
+
+        assert result.discipline_results["electrical"] == "error"
+        assert "design basis" in electrical_error["error"]
+
+    @pytest.mark.asyncio
+    async def test_zero_demand_factor_is_preserved(self) -> None:
+        spec = _make_house_spec()
+        spec["electrical"]["loads"] = [
+            {
+                "name": "controlled-zero-demand",
+                "power_w": 1000,
+                "connected_load_va": 1100,
+                "power_factor": 0.9,
+                "demand_factor": 0,
+            }
+        ]
+
+        result = await calculate_house(spec)
+        circuit = next(
+            row for row in result.electrical["circuits"]
+            if row["name"] == "controlled-zero-demand"
+        )
+
+        assert circuit["demand_factor"] == 0
+        assert circuit["demand_load_va"] == 0
 
     @pytest.mark.asyncio
     async def test_no_solar_no_ev(self) -> None:

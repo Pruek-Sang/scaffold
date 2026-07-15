@@ -268,6 +268,7 @@ class TestExecuteDesignRun:
         mock_run.id = run_id
         mock_run.project_id = project_id
         mock_run.spec_id = spec_id
+        mock_run.standard_profile_id = uuid.uuid4()
         mock_run.price_book_id = None
         mock_run.status = "pending"
         mock_run.input_snapshot = {}
@@ -282,6 +283,12 @@ class TestExecuteDesignRun:
         # ── Mock ProjectSpec ──────────────────────────────────────────
         mock_spec = MagicMock()
         mock_spec.spec_json = {}
+
+        mock_profile = MagicMock()
+        mock_profile.id = mock_run.standard_profile_id
+        mock_profile.name = "Test profile"
+        mock_profile.version = "1"
+        mock_profile.rules_json = {}
 
         # ── Mock Room ─────────────────────────────────────────────────
         from unittest.mock import PropertyMock
@@ -339,6 +346,13 @@ class TestExecuteDesignRun:
                         ))
                     )
                 elif call_count == 4:
+                    # StandardProfile
+                    return MagicMock(
+                        scalars=MagicMock(return_value=MagicMock(
+                            first=MagicMock(return_value=mock_profile)
+                        ))
+                    )
+                elif call_count == 5:
                     # Rooms (all)
                     return MagicMock(
                         scalars=MagicMock(return_value=MagicMock(
@@ -409,6 +423,7 @@ class TestExecuteDesignRun:
         mock_run.id = run_id
         mock_run.project_id = project_id
         mock_run.spec_id = spec_id
+        mock_run.standard_profile_id = uuid.uuid4()
         mock_run.price_book_id = None
         mock_run.status = "pending"
         mock_run.input_snapshot = {}
@@ -423,6 +438,12 @@ class TestExecuteDesignRun:
         # ── Mock ProjectSpec ──────────────────────────────────────────
         mock_spec = MagicMock()
         mock_spec.spec_json = {}
+
+        mock_profile = MagicMock()
+        mock_profile.id = mock_run.standard_profile_id
+        mock_profile.name = "Test profile"
+        mock_profile.version = "1"
+        mock_profile.rules_json = {}
 
         # ── Mock Room ─────────────────────────────────────────────────
         from unittest.mock import PropertyMock
@@ -466,7 +487,20 @@ class TestExecuteDesignRun:
                 elif call_count == 4:
                     return MagicMock(
                         scalars=MagicMock(return_value=MagicMock(
+                            first=MagicMock(return_value=mock_profile)
+                        ))
+                    )
+                elif call_count == 5:
+                    return MagicMock(
+                        scalars=MagicMock(return_value=MagicMock(
                             all=MagicMock(return_value=[mock_room])
+                        ))
+                    )
+                elif call_count == 6:
+                    # Failure persistence re-loads the committed run after rollback.
+                    return MagicMock(
+                        scalars=MagicMock(return_value=MagicMock(
+                            first=MagicMock(return_value=mock_run)
                         ))
                     )
                 else:
