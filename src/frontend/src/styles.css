@@ -1547,6 +1547,15 @@ p {
   font-size: 12px;
 }
 
+.document-lineage {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
 .artifact-footer {
   display: flex;
   align-items: center;

@@ -101,6 +101,13 @@ describe("DocumentsPage", () => {
     expect(await screen.findByText(/Design run run-001/i)).toBeInTheDocument();
     expect(screen.getByText("Owner Summary")).toBeInTheDocument();
     expect(await screen.findByText("live")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Export export-001 · Generated/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("2026-05-18")).toHaveAttribute(
+      "datetime",
+      "2026-05-18T00:00:00Z",
+    );
 
     await userEvent.click(
       await screen.findByRole("button", { name: "Preview" }),
