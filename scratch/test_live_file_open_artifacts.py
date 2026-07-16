@@ -34,6 +34,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import secrets
 import time
 import zipfile
@@ -2090,19 +2091,9 @@ class TestLSPExport:
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
 
-        try:
-            gen = _generate_export(headers, dr_id, "AUTOLISP")
-        except AssertionError as exc:
-            err_msg = str(exc)
-            if "404" in err_msg:
-                _record_coverage(
-                    "AUTOLISP", "NEEDS_EVIDENCE",
-                    "Export endpoint returned 404 for AUTOLISP. "
-                    "Product does not support this document type yet. "
-                    "Owner: backend-team. Unblock: implement AUTOLISP generator.",
-                )
-                return
-            raise
+        # AUTOLISP is a required current export. _generate_export fails closed
+        # for 400/404 instead of converting a missing product path into green.
+        gen = _generate_export(headers, dr_id, "AUTOLISP")
 
         export_id = gen.get("id", "")
         assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
@@ -2117,18 +2108,235 @@ class TestLSPExport:
         validate_document_semantics(body, "AUTOLISP")
 
         text = body.decode("utf-8", errors="replace")
+        metadata = gen.get("metadata", {})
+        assert isinstance(metadata, dict), "AUTOLISP generation response missing metadata"
 
         # Basic Lisp structural markers
         assert "(" in text, "AutoLISP file missing opening parenthesis '('"
         assert ")" in text, "AutoLISP file missing closing parenthesis ')'"
-        assert "defun" in text or "SCAFFOLD" in text, "AutoLISP file missing expected Lisp function markers"
+        assert "defun" in text, "AutoLISP file missing function definitions"
+        assert "Canonical drawing: FLR-PLAN-DXF" in text, (
+            "AutoLISP must identify FLR-PLAN-DXF as the canonical CAD output"
+        )
+        assert f"Project ID: {pid}" in text, "AutoLISP missing exact project lineage"
+        assert f"Design Run ID: {dr_id}" in text, (
+            "AutoLISP missing exact design-run lineage"
+        )
+        assert "Geometry Sources:" in text, "AutoLISP missing geometry source trace"
+        assert "Units: millimeters" in text, "AutoLISP must declare millimetre units"
+        assert "SCAFFOLD-DRAW" in text and "SCAFFOLD-DIM" in text, (
+            "AutoLISP missing required engineer helper commands"
+        )
+
+        assert metadata.get("role") == "cad_helper", (
+            f"AUTOLISP role={metadata.get('role')!r}, expected cad_helper"
+        )
+        assert metadata.get("canonical_cad_output") == "FLR-PLAN-DXF", (
+            "AUTOLISP must identify FLR-PLAN-DXF as its canonical CAD output"
+        )
+        assert metadata.get("drawing_units") == "millimeters", (
+            "AUTOLISP metadata must use millimetres"
+        )
+        room_count = metadata.get("room_count")
+        floor_count = metadata.get("floor_count")
+        source_paths = metadata.get("source_paths")
+        source_statuses = metadata.get("source_statuses")
+        assert isinstance(room_count, int) and room_count > 0, (
+            f"AUTOLISP metadata room_count={room_count!r}, expected > 0"
+        )
+        assert isinstance(floor_count, int) and floor_count > 0, (
+            f"AUTOLISP metadata floor_count={floor_count!r}, expected > 0"
+        )
+        assert isinstance(source_paths, list) and source_paths, (
+            "AUTOLISP metadata missing geometry source paths"
+        )
+        assert isinstance(source_statuses, list) and source_statuses, (
+            "AUTOLISP metadata missing source statuses"
+        )
+
+        room_row_pattern = re.compile(
+            r'^\((?P<floor>\d+)\s+"(?P<room_id>(?:\\.|[^"])*)"\s+'
+            r'(?P<x>-?\d+(?:\.\d+)?)\s+(?P<y>-?\d+(?:\.\d+)?)\s+'
+            r'(?P<width>\d+(?:\.\d+)?)\s+(?P<length>\d+(?:\.\d+)?)\s+'
+            r'"(?P<name>(?:\\.|[^"])*)"\s+"(?P<room_type>(?:\\.|[^"])*)"\s+'
+            r'"(?P<status>(?:\\.|[^"])*)"\s+"(?P<source>(?:\\.|[^"])*)"\)$'
+        )
+        parsed_room_rows = []
+        for line in text.splitlines():
+            match = room_row_pattern.match(line.strip())
+            if match:
+                parsed_room_rows.append(match.groupdict())
+        assert len(parsed_room_rows) == room_count, (
+            "AUTOLISP room rows must match generator metadata: "
+            f"rows={len(parsed_room_rows)}, metadata={room_count}"
+        )
+        parsed_floor_count = len({row["floor"] for row in parsed_room_rows})
+        parsed_source_paths = sorted({row["source"] for row in parsed_room_rows})
+        parsed_source_statuses = sorted({row["status"] for row in parsed_room_rows})
+        assert parsed_floor_count == floor_count, (
+            "AUTOLISP floor rows must match generator metadata: "
+            f"rows={parsed_floor_count}, metadata={floor_count}"
+        )
+        assert parsed_source_paths == sorted(str(path) for path in source_paths), (
+            "AUTOLISP per-room sources must match generator metadata: "
+            f"rows={parsed_source_paths}, metadata={source_paths}"
+        )
+        assert parsed_source_statuses == sorted(
+            str(status) for status in source_statuses
+        ), (
+            "AUTOLISP per-room statuses must match generator metadata: "
+            f"rows={parsed_source_statuses}, metadata={source_statuses}"
+        )
+        forbidden_statuses = {
+            "",
+            "missing",
+            "needs_data",
+            "none",
+            "unknown",
+            "unverified",
+        }
+        assert not forbidden_statuses.intersection(
+            status.casefold() for status in parsed_source_statuses
+        ), f"AUTOLISP contains unusable source statuses: {parsed_source_statuses}"
+        assert all(float(row["width"]) > 0.0 for row in parsed_room_rows)
+        assert all(float(row["length"]) > 0.0 for row in parsed_room_rows)
+
+        # Independent lineage chain: DB-facing room/floor APIs -> immutable
+        # house-manifest source snapshot -> downloaded LSP rows. Comparing only
+        # with generator metadata would allow the same bug to forge both sides.
+        rooms_res = requests.get(
+            f"{POST_URL}/api/v1/projects/{pid}/rooms?limit=100",
+            headers=headers,
+            timeout=TIMEOUT,
+        )
+        assert rooms_res.status_code == 200, (
+            f"AUTOLISP source room query failed: HTTP {rooms_res.status_code} "
+            f"{rooms_res.text[:200]}"
+        )
+        floors_res = requests.get(
+            f"{POST_URL}/api/v1/projects/{pid}/floors?limit=100",
+            headers=headers,
+            timeout=TIMEOUT,
+        )
+        assert floors_res.status_code == 200, (
+            f"AUTOLISP source floor query failed: HTTP {floors_res.status_code} "
+            f"{floors_res.text[:200]}"
+        )
+        api_rooms = rooms_res.json().get("items", [])
+        api_floors = floors_res.json().get("items", [])
+        assert api_rooms and api_floors, "AUTOLISP independent DB source rows missing"
+
+        house_manifest = metadata.get("house_manifest")
+        assert isinstance(house_manifest, dict), "AUTOLISP missing house manifest"
+        assert house_manifest.get("project_id") == pid
+        assert house_manifest.get("design_run_id") == dr_id
+        source_snapshots = house_manifest.get("source_snapshots")
+        assert isinstance(source_snapshots, dict), (
+            "AUTOLISP manifest missing independent source snapshots"
+        )
+        source_room_rows = source_snapshots.get("architecture_rooms")
+        assert isinstance(source_room_rows, list) and source_room_rows, (
+            "AUTOLISP manifest missing architecture room source rows"
+        )
+
+        def _decode_lisp_string(value: str) -> str:
+            return value.replace('\\"', '"').replace("\\\\", "\\")
+
+        parsed_by_id = {
+            _decode_lisp_string(row["room_id"]): {
+                **row,
+                "name": _decode_lisp_string(row["name"]),
+                "room_type": _decode_lisp_string(row["room_type"]),
+                "status": _decode_lisp_string(row["status"]),
+                "source": _decode_lisp_string(row["source"]),
+            }
+            for row in parsed_room_rows
+        }
+        source_by_id = {str(row.get("room_id")): row for row in source_room_rows}
+        api_by_id = {str(row.get("id")): row for row in api_rooms}
+        floor_number_by_id = {
+            str(row.get("id")): int(row.get("floor_number")) for row in api_floors
+        }
+        assert set(parsed_by_id) == set(source_by_id) == set(api_by_id), (
+            "AUTOLISP room identities differ across DB API, manifest, and LSP: "
+            f"api={sorted(api_by_id)}, manifest={sorted(source_by_id)}, "
+            f"lsp={sorted(parsed_by_id)}"
+        )
+
+        parsed_lineage_rows = []
+        for room_id, source_room in source_by_id.items():
+            parsed_room = parsed_by_id[room_id]
+            api_room = api_by_id[room_id]
+            expected_floor = floor_number_by_id[str(api_room.get("floor_id"))]
+            assert parsed_room["name"] == str(api_room.get("name"))
+            assert parsed_room["room_type"] == str(api_room.get("room_type"))
+            assert int(parsed_room["floor"]) == expected_floor
+            assert int(source_room.get("floor_number")) == expected_floor
+            assert str(source_room.get("name")) == str(api_room.get("name"))
+            assert str(source_room.get("room_type")) == str(api_room.get("room_type"))
+
+            expected_width_mm = float(source_room["width_m"]) * 1000.0
+            expected_length_mm = float(source_room["length_m"]) * 1000.0
+            assert float(parsed_room["width"]) == pytest.approx(expected_width_mm)
+            assert float(parsed_room["length"]) == pytest.approx(expected_length_mm)
+            if api_room.get("width_m") is not None:
+                assert float(api_room["width_m"]) * 1000.0 == pytest.approx(
+                    expected_width_mm
+                )
+            if api_room.get("length_m") is not None:
+                assert float(api_room["length_m"]) * 1000.0 == pytest.approx(
+                    expected_length_mm
+                )
+
+            source_ref = source_room.get("source_ref")
+            assert isinstance(source_ref, dict), (
+                f"Manifest room {room_id} missing source_ref"
+            )
+            assert str(source_ref.get("source_id")) == room_id
+            base_source = ":".join(
+                str(source_ref.get(key) or "")
+                for key in ("source_table", "source_id", "source_field")
+            )
+            base_source = ":".join(part for part in base_source.split(":") if part)
+            has_positioned_geometry = bool(source_room.get("boundary_points")) or (
+                source_room.get("x_m") is not None
+                and source_room.get("y_m") is not None
+            )
+            assert has_positioned_geometry, (
+                "AUTOLISP live acceptance requires independently positioned "
+                f"manifest geometry for room {room_id}"
+            )
+            assert source_room.get("x_m") is not None
+            assert source_room.get("y_m") is not None
+            expected_x_mm = float(source_room["x_m"]) * 1000.0
+            expected_y_mm = float(source_room["y_m"]) * 1000.0
+            assert float(parsed_room["x"]) == pytest.approx(expected_x_mm)
+            assert float(parsed_room["y"]) == pytest.approx(expected_y_mm)
+            expected_status = str(source_ref.get("source_status"))
+            expected_source = base_source
+            assert parsed_room["status"] == expected_status
+            assert parsed_room["source"] == expected_source
+            parsed_lineage_rows.append(
+                {
+                    "room_id": room_id,
+                    "floor_number": expected_floor,
+                    "x_mm": float(parsed_room["x"]),
+                    "y_mm": float(parsed_room["y"]),
+                    "source_status": expected_status,
+                    "source_path": expected_source,
+                }
+            )
 
         _assert_no_mojibake(text, label="AUTOLISP")
         sha = _sha256(body)
 
         lineage = {"project_id": pid, "design_run_id": dr_id, "export_id": export_id}
         _record_artifact("AUTOLISP", "LSP", len(body), sha, lineage, "PASS")
-        _record_coverage("AUTOLISP", "PASS", "AutoLISP opened, parentheses and functions present, no mojibake")
+        _record_coverage(
+            "AUTOLISP", "PASS",
+            "AutoLISP opened with run lineage, geometry source, millimetre units, "
+            "engineer helper commands, and no mojibake",
+        )
         _record_lineage({**lineage, "action": "autolisp_export", "doc_code": "AUTOLISP"})
 
         _save_evidence_json("PT-DOC-002_autolisp", {
@@ -2137,6 +2345,18 @@ class TestLSPExport:
             "byte_size": len(body),
             "sha256": sha,
             "has_parentheses": True,
+            "has_design_run_lineage": True,
+            "has_geometry_source": True,
+            "drawing_units": "millimeters",
+            "canonical_cad_output": "FLR-PLAN-DXF",
+            "room_count": room_count,
+            "floor_count": floor_count,
+            "source_paths": source_paths,
+            "source_statuses": source_statuses,
+            "parsed_room_rows": len(parsed_room_rows),
+            "parsed_floor_count": parsed_floor_count,
+            "parsed_room_identities": sorted(parsed_by_id),
+            "independent_source_lineage": parsed_lineage_rows,
             "mojibake_check": "PASS",
             "lineage": lineage,
         })

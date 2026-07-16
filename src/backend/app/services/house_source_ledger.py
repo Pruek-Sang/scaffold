@@ -154,6 +154,29 @@ def _aggregate_source_status(rows: list[dict[str, Any]]) -> str:
     return "user_provided"
 
 
+def _complete_source_ref(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    required = ("source_table", "source_id", "source_field", "source_status")
+    if not all(_stringify(value.get(key)).strip() for key in required):
+        return None
+    status = _canonical_source_status(value.get("source_status"))
+    if status not in {
+        "engineer_verified",
+        "user_provided",
+        "derived_preliminary",
+        "profile_default",
+        "calculated",
+    }:
+        return None
+    return {
+        "source_table": _stringify(value.get("source_table")).strip(),
+        "source_id": _stringify(value.get("source_id")).strip(),
+        "source_field": _stringify(value.get("source_field")).strip(),
+        "source_status": status,
+    }
+
+
 def _extract_list(data: dict[str, Any], *keys: str) -> list[dict[str, Any]]:
     for key in keys:
         value = data.get(key)
@@ -212,15 +235,43 @@ def _route_vertices_by_route(geom_data: dict[str, Any] | None) -> dict[str, list
     return grouped
 
 
+def aggregate_geometry_source_status(rows: list[Any]) -> str:
+    """Preserve the least-certifying status carried by DB geometry rows."""
+
+    statuses = {
+        _stringify(_row_get(row, "status", "needs_data")).strip().lower()
+        for row in rows
+    }
+    if not statuses or statuses & {"", "missing", "needs_data", "unknown", "unverified"}:
+        return "needs_data"
+    if statuses & {
+        "preliminary",
+        "derived_preliminary",
+        "profile_default",
+        "system_default",
+        "calculated",
+    }:
+        return "derived_preliminary"
+    if "user_provided" in statuses:
+        return "user_provided"
+    if "verified" in statuses:
+        return "engineer_verified"
+    if statuses == {"engineer_verified"}:
+        return "engineer_verified"
+    return "needs_data"
+
+
 def _build_architecture_ledger(
     rooms: list[dict[str, Any]],
     spec_json: dict[str, Any],
     geom_data: dict[str, Any] | None = None,
 ) -> ArchitectureLedger:
     vertices_by_room: dict[str, list[tuple[float, float]]] = {}
+    vertex_rows_by_room: dict[str, list[Any]] = {}
     for vertex in _geom_list(geom_data, "room_boundary_vertices"):
         room_id = _stringify(_row_get(vertex, "room_id", ""))
         if room_id:
+            vertex_rows_by_room.setdefault(room_id, []).append(vertex)
             vertices_by_room.setdefault(room_id, []).append(
                 (
                     _to_float(_row_get(vertex, "x_m")) or 0.0,
@@ -256,6 +307,48 @@ def _build_architecture_ledger(
         area_m2 = _to_float(room.get("area_m2") or room.get("area_sqm"))
         if area_m2 is None and width_m is not None and length_m is not None:
             area_m2 = width_m * length_m
+        incoming_ref = room.get("source_ref")
+        complete_incoming_ref = _complete_source_ref(incoming_ref)
+        if boundary:
+            room_source_ref = LedgerSourceRef(
+                "bim.room_boundary_vertices",
+                room_id,
+                "boundary/geometry",
+                aggregate_geometry_source_status(vertex_rows_by_room[room_id]),
+            ).to_payload()
+        else:
+            dimensions_ready = (
+                width_m is not None
+                and length_m is not None
+                and width_m > 0.0
+                and length_m > 0.0
+            )
+            trusted_geometry_ref = complete_incoming_ref if dimensions_ready else None
+            room_source_ref = LedgerSourceRef(
+                _stringify(
+                    trusted_geometry_ref.get("source_table")
+                    if trusted_geometry_ref
+                    else ""
+                ),
+                _stringify(
+                    trusted_geometry_ref.get("source_id")
+                    if trusted_geometry_ref
+                    else ""
+                ),
+                _stringify(
+                    trusted_geometry_ref.get("source_field")
+                    if trusted_geometry_ref
+                    else ""
+                ),
+                (
+                    _canonical_source_status(
+                        trusted_geometry_ref.get("source_status"),
+                        "needs_data",
+                    )
+                    if trusted_geometry_ref
+                    else "needs_data"
+                ),
+            ).to_payload()
         room_rows.append(
             {
                 "room_id": room_id,
@@ -269,12 +362,7 @@ def _build_architecture_ledger(
                 "y_m": y_m,
                 "boundary_points": [{"x_m": x, "y_m": y} for x, y in boundary],
                 "area_m2": area_m2,
-                "source_ref": LedgerSourceRef(
-                    "bim.room_boundary_vertices" if boundary else "bim.rooms",
-                    room_id,
-                    "boundary/geometry" if boundary else "program",
-                    "engineer_verified" if boundary else "user_provided",
-                ).to_payload(),
+                "source_ref": room_source_ref,
             }
         )
 
@@ -283,7 +371,7 @@ def _build_architecture_ledger(
         floors=sorted(floor_map.values(), key=lambda item: (item["floor_number"], item["floor_id"])),
         rooms=room_rows,
         openings=openings,
-        source_status=_source_status(has_primary_source=bool(room_rows)),
+        source_status=_aggregate_source_status(room_rows),
     )
 
 
@@ -724,6 +812,15 @@ def build_house_manifest(
         "spec_version": spec_version,
         "ledger_schema": house_ledger.get("schema"),
         "ledger_hash": house_ledger.get("ledger_hash"),
+        "source_snapshots": {
+            "architecture_rooms": deepcopy(
+                (
+                    house_ledger.get("architecture", {}).get("rooms", [])
+                    if isinstance(house_ledger.get("architecture"), dict)
+                    else []
+                )
+            ),
+        },
         "current_house_document_codes": list(current_house_document_codes()),
         "documents": documents,
     }

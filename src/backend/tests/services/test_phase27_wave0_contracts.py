@@ -6,6 +6,8 @@ import uuid
 from hashlib import sha256
 from types import SimpleNamespace
 
+import pytest
+
 from app.services.document_quality_contracts import (
     PHASE27_CURRENT_DOCUMENT_CODES,
     contract_payload_for_document,
@@ -85,9 +87,10 @@ def test_house_source_ledger_builds_discipline_summaries_from_existing_data() ->
     """Wave 0 ledger uses supplied model/calc/BOQ data without DB migration."""
     project_id = uuid.uuid4()
     design_run_id = uuid.uuid4()
+    room_id = uuid.uuid4()
     rooms = [
         {
-            "id": uuid.uuid4(),
+            "id": room_id,
             "name": "Living Room",
             "room_type": "living",
             "width_m": 5,
@@ -96,6 +99,12 @@ def test_house_source_ledger_builds_discipline_summaries_from_existing_data() ->
             "floor_id": uuid.uuid4(),
             "floor_number": 1,
             "floor_name": "Ground Floor",
+            "source_ref": {
+                "source_table": "bim.rooms",
+                "source_id": str(room_id),
+                "source_field": "program",
+                "source_status": "user_provided",
+            },
         }
     ]
     calc_results = {
@@ -152,6 +161,12 @@ def test_house_source_ledger_builds_discipline_summaries_from_existing_data() ->
     summary = summarize_house_source_ledger(ledger)
     # User and calculator sources are traceable, but they are not engineer-verified.
     assert ledger["source_status_summary"]["architecture"] == "user_provided"
+    assert ledger["architecture"]["rooms"][0]["source_ref"] == {
+        "source_table": "bim.rooms",
+        "source_id": str(room_id),
+        "source_field": "program",
+        "source_status": "user_provided",
+    }
     assert ledger["source_status_summary"]["electrical"] == "user_provided"
     assert summary["counts"]["rooms"] == 1
     assert summary["counts"]["electrical_circuits"] == 1
@@ -159,6 +174,118 @@ def test_house_source_ledger_builds_discipline_summaries_from_existing_data() ->
     assert summary["counts"]["structural_members"] == 1
     assert summary["counts"]["boq_items"] == 1
     assert ledger["boq"]["items"][0]["price_source_status"] == "verified"
+
+
+def test_house_source_ledger_does_not_fabricate_missing_room_provenance() -> None:
+    room_id = uuid.uuid4()
+    ledger = build_house_source_ledger(
+        project_id=uuid.uuid4(),
+        project_name="Unproven",
+        project_code="UNPROVEN-001",
+        design_run_id=uuid.uuid4(),
+        spec_version=1,
+        rooms=[
+            {
+                "id": room_id,
+                "name": "Unproven Room",
+                "width_m": 3.0,
+                "length_m": 4.0,
+                "floor_number": 1,
+            }
+        ],
+        calc_results={},
+        boq_items=[],
+        spec_json={"version": 1},
+    )
+
+    source_ref = ledger["architecture"]["rooms"][0]["source_ref"]
+    assert source_ref == {
+        "source_table": "",
+        "source_id": "",
+        "source_field": "",
+        "source_status": "needs_data",
+    }
+    assert ledger["source_status_summary"]["architecture"] == "needs_data"
+
+
+@pytest.mark.parametrize(
+    "untrusted_status",
+    ["needs_data", "unknown", "unverified", "none", "arbitrary_status"],
+)
+def test_house_source_ledger_blanks_untrusted_room_provenance(
+    untrusted_status: str,
+) -> None:
+    room_id = uuid.uuid4()
+    ledger = build_house_source_ledger(
+        project_id=uuid.uuid4(),
+        project_name="Untrusted",
+        project_code="UNTRUSTED-001",
+        design_run_id=uuid.uuid4(),
+        spec_version=1,
+        rooms=[
+            {
+                "id": room_id,
+                "name": "Untrusted Room",
+                "width_m": 3.0,
+                "length_m": 4.0,
+                "floor_number": 1,
+                "source_ref": {
+                    "source_table": "bim.rooms",
+                    "source_id": str(room_id),
+                    "source_field": "program",
+                    "source_status": untrusted_status,
+                },
+            }
+        ],
+        calc_results={},
+        boq_items=[],
+        spec_json={"version": 1},
+    )
+
+    assert ledger["architecture"]["rooms"][0]["source_ref"] == {
+        "source_table": "",
+        "source_id": "",
+        "source_field": "",
+        "source_status": "needs_data",
+    }
+    assert ledger["source_status_summary"]["architecture"] == "needs_data"
+
+
+def test_house_source_ledger_blanks_trusted_ref_when_dimensions_are_missing() -> None:
+    room_id = uuid.uuid4()
+    ledger = build_house_source_ledger(
+        project_id=uuid.uuid4(),
+        project_name="Incomplete Geometry",
+        project_code="INC-GEO-001",
+        design_run_id=uuid.uuid4(),
+        spec_version=1,
+        rooms=[
+            {
+                "id": room_id,
+                "name": "Missing Geometry",
+                "width_m": None,
+                "length_m": None,
+                "floor_number": 1,
+                "source_ref": {
+                    "source_table": "bim.rooms",
+                    "source_id": str(room_id),
+                    "source_field": "program",
+                    "source_status": "user_provided",
+                },
+            }
+        ],
+        calc_results={},
+        boq_items=[],
+        spec_json={"version": 1},
+    )
+
+    assert ledger["architecture"]["rooms"][0]["source_ref"] == {
+        "source_table": "",
+        "source_id": "",
+        "source_field": "",
+        "source_status": "needs_data",
+    }
+    assert ledger["source_status_summary"]["architecture"] == "needs_data"
 
 
 def test_house_source_ledger_maps_existing_sanitary_geometry_rows_without_migration() -> None:
@@ -362,6 +489,161 @@ def test_build_generator_input_attaches_contract_ledger_and_manifest() -> None:
     assert generator_input.house_ledger["electrical"]["circuits"][0]["circuit_id"] == "C-01"
     assert generator_input.house_manifest["schema"] == MANIFEST_SCHEMA
     assert generator_input.house_manifest["ledger_hash"] == generator_input.house_ledger["ledger_hash"]
+    room_snapshot = generator_input.house_manifest["source_snapshots"][
+        "architecture_rooms"
+    ][0]
+    assert room_snapshot["room_id"] == str(room_id)
+    assert room_snapshot["source_ref"]["source_id"] == str(room_id)
+
+
+def test_build_generator_input_preserves_missing_room_dimensions() -> None:
+    """Export input must not manufacture the historical 3x4 room default."""
+
+    project_id = uuid.uuid4()
+    room_id = uuid.uuid4()
+    generator_input = _build_generator_input(
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            input_snapshot={"version": 1},
+        ),
+        SimpleNamespace(id=project_id, name="Incomplete", code="INC-001"),
+        [
+            SimpleNamespace(
+                id=room_id,
+                name="Missing Dimensions",
+                room_type="bedroom",
+                width_m=None,
+                length_m=None,
+                area_sqm=None,
+                floor_id=uuid.uuid4(),
+                _floor_name="Ground Floor",
+                _floor_number=1,
+            )
+        ],
+        [],
+        [],
+        geom_data={},
+    )
+
+    assert generator_input.rooms[0]["width_m"] is None
+    assert generator_input.rooms[0]["length_m"] is None
+    assert generator_input.rooms[0]["area_m2"] is None
+    assert generator_input.rooms[0]["source_ref"] == {
+        "source_table": "bim.rooms",
+        "source_id": str(room_id),
+        "source_field": "program",
+        "source_status": "needs_data",
+    }
+    assert generator_input.house_ledger["source_status_summary"]["architecture"] == "needs_data"
+    assert generator_input.house_manifest["source_snapshots"][
+        "architecture_rooms"
+    ][0]["width_m"] is None
+    assert generator_input.house_manifest["source_snapshots"][
+        "architecture_rooms"
+    ][0]["source_ref"] == {
+        "source_table": "",
+        "source_id": "",
+        "source_field": "",
+        "source_status": "needs_data",
+    }
+
+    quality_metadata = _phase27_quality_metadata(
+        generator_input=generator_input,
+        doc_code="AUTOLISP",
+        export_id=uuid.uuid4(),
+        file_format="LSP",
+        content=b"(defun c:SCAFFOLD-SETUP () (princ))",
+        generator_metadata={},
+    )
+    assert quality_metadata["source_status_summary"]["architecture"] == "needs_data"
+
+
+@pytest.mark.parametrize(
+    ("vertex_status", "expected_status"),
+    [
+        ("needs_data", "needs_data"),
+        ("verified", "engineer_verified"),
+        ("preliminary", "derived_preliminary"),
+    ],
+)
+def test_boundary_status_is_preserved_through_composition_manifest_and_export(
+    vertex_status: str,
+    expected_status: str,
+) -> None:
+    """Boundary coordinates must not manufacture engineer verification."""
+
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    room_id = uuid.uuid4()
+    vertices = [
+        SimpleNamespace(
+            room_id=room_id,
+            floor_id=floor_id,
+            vertex_order=index,
+            x_m=x_m,
+            y_m=y_m,
+            status=vertex_status,
+        )
+        for index, (x_m, y_m) in enumerate(
+            ((1.0, 2.0), (4.0, 2.0), (4.0, 6.0), (1.0, 6.0)),
+            start=1,
+        )
+    ]
+    generator_input = _build_generator_input(
+        SimpleNamespace(
+            id=design_run_id,
+            project_id=project_id,
+            input_snapshot={"version": 1},
+        ),
+        SimpleNamespace(id=project_id, name="Boundary", code="BND-001"),
+        [
+            SimpleNamespace(
+                id=room_id,
+                name="Boundary Room",
+                room_type="bedroom",
+                width_m=3.0,
+                length_m=4.0,
+                area_sqm=12.0,
+                floor_id=floor_id,
+                _floor_name="Ground Floor",
+                _floor_number=1,
+            )
+        ],
+        [],
+        [],
+        geom_data={"room_boundary_vertices": vertices},
+    )
+
+    composition_room = generator_input.dxf_composition.floors[0].rooms[0]
+    ledger_room = generator_input.house_ledger["architecture"]["rooms"][0]
+    manifest_room = generator_input.house_manifest["source_snapshots"][
+        "architecture_rooms"
+    ][0]
+    expected_ref = {
+        "source_table": "bim.room_boundary_vertices",
+        "source_id": str(room_id),
+        "source_field": "boundary/geometry",
+        "source_status": expected_status,
+    }
+    assert composition_room["source_ref"] == expected_ref
+    assert ledger_room["source_ref"] == expected_ref
+    assert manifest_room["source_ref"] == expected_ref
+    assert (
+        generator_input.house_ledger["source_status_summary"]["architecture"]
+        == expected_status
+    )
+
+    metadata = _phase27_quality_metadata(
+        generator_input=generator_input,
+        doc_code="AUTOLISP",
+        export_id=uuid.uuid4(),
+        file_format="LSP",
+        content=b"(defun c:SCAFFOLD-SETUP () (princ))",
+        generator_metadata={},
+    )
+    assert metadata["source_status_summary"]["architecture"] == expected_status
 
 
 def test_phase27_export_quality_metadata_binds_manifest_export_and_hash() -> None:
@@ -413,6 +695,8 @@ def test_phase27_export_quality_metadata_binds_manifest_export_and_hash() -> Non
     assert metadata["requires_engineer_signoff"] is True
     assert metadata["engineer_signoff_status"] == "pending"
     assert metadata["house_ledger_summary"]["ledger_hash"] == ledger["ledger_hash"]
+    assert metadata["source_status_summary"] == ledger["source_status_summary"]
+    assert "source_statuses" not in metadata
     bound_docs = {
         document["doc_code"]: document
         for document in metadata["house_manifest"]["documents"]

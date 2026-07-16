@@ -22,7 +22,12 @@ from pypdf import PdfReader
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 
-from app.services.generators.base import GeneratorInput, GeneratorResult
+from app.services.generators.base import (
+    DXFCompositionInput,
+    DXFFloorInput,
+    GeneratorInput,
+    GeneratorResult,
+)
 from app.services.generators import owner_summary_generator as owner_summary_pdf
 from app.services.generators import floor_plan_pdf_generator as floor_plan_pdf
 from app.services.generators import pump_calc_generator as pump_calc_pdf
@@ -44,7 +49,10 @@ from app.services.generators.sld_generator import SLDGenerator
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
-from app.services.generators.autolisp_generator import AutoLISPGenerator
+from app.services.generators.autolisp_generator import (
+    AutoLISPGenerator,
+    build_autolisp_rooms,
+)
 from tests.helpers.format_validators import validate_xlsx_format
 from tests.helpers.document_semantic_expectations import validate_document_semantics
 
@@ -108,13 +116,19 @@ def sample_input() -> GeneratorInput:
         rooms=[
             {"id": living_id, "name": "Living", "width_m": 5.0, "length_m": 6.0,
              "type": "living_room", "area_m2": 30.0,
-             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1},
+             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1,
+             "source_ref": {"source_table": "bim.rooms", "source_id": str(living_id),
+                            "source_field": "program", "source_status": "user_provided"}},
             {"id": master_id, "name": "Master", "width_m": 4.0, "length_m": 5.0,
              "type": "master", "area_m2": 20.0,
-             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1},
+             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1,
+             "source_ref": {"source_table": "bim.rooms", "source_id": str(master_id),
+                            "source_field": "program", "source_status": "user_provided"}},
             {"id": bathroom_id, "name": "Bathroom", "width_m": 2.5, "length_m": 3.0,
              "type": "bathroom", "area_m2": 7.5,
-             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1},
+             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1,
+             "source_ref": {"source_table": "bim.rooms", "source_id": str(bathroom_id),
+                            "source_field": "program", "source_status": "user_provided"}},
         ],
         calc_results={
             "architecture": {
@@ -870,6 +884,589 @@ class TestAutoLISPGenerator:
         assert "defun" in content_str
         assert "SCAFFOLD-DRAW" in content_str
         assert "SCAFFOLD-LABEL" in content_str
+        assert "Canonical drawing: FLR-PLAN-DXF" in content_str
+        assert "Design Run ID:" in content_str
+        assert "Geometry Sources: layout_engine" in content_str
+        assert "Units: millimeters" in content_str
+        assert result.metadata["role"] == "cad_helper"
+        assert result.metadata["canonical_cad_output"] == "FLR-PLAN-DXF"
+        assert result.metadata["drawing_units"] == "millimeters"
+        assert content_str.count("(") == content_str.count(")")
+
+    @pytest.mark.asyncio
+    async def test_uses_dxf_composition_coordinates_without_relayout(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """LSP room geometry must use the same positioned source as FLR-PLAN-DXF."""
+        floor_id = uuid.uuid4()
+        room_id = uuid.uuid4()
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=uuid.uuid4(),
+            profile="canonical",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="verified",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": room_id,
+                            "name": "Wet Room",
+                            "type": "bathroom",
+                            "x": 12.5,
+                            "y": 7.25,
+                            "width_m": 3.2,
+                            "length_m": 2.4,
+                            "area_m2": 7.68,
+                            "source_ref": {
+                                "source_table": "bim.room_boundary_vertices",
+                                "source_id": str(room_id),
+                                "source_field": "boundary/geometry",
+                                "source_status": "verified",
+                            },
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+        )
+
+        result = await AutoLISPGenerator().generate(sample_input)
+        text = result.content.decode("utf-8")
+
+        assert "12500.000 7250.000 3200.000 2400.000" in text
+        source_path = (
+            f"bim.room_boundary_vertices:{room_id}:boundary/geometry"
+        )
+        assert f"Geometry Sources: {source_path}" in text
+        assert result.metadata["source_paths"] == [
+            source_path
+        ]
+        assert result.metadata["source_statuses"] == ["verified"]
+        assert "scaffold:linetype-or-continuous" in text
+
+    def test_preserves_positioned_coordinates_across_multiple_floors(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """Room rows retain source origins; presentation must not rewrite geometry."""
+
+        floor_one_room = uuid.uuid4()
+        floor_two_room = uuid.uuid4()
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=uuid.uuid4(),
+            profile="canonical",
+            floor_count=2,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="verified",
+            floors=[
+                DXFFloorInput(
+                    floor_id=uuid.uuid4(),
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": floor_one_room,
+                            "name": "Ground Room",
+                            "x": 2.5,
+                            "y": 3.5,
+                            "width_m": 4.0,
+                            "length_m": 5.0,
+                            "source_ref": {
+                                "source_table": "bim.room_boundary_vertices",
+                                "source_id": str(floor_one_room),
+                                "source_field": "boundary/geometry",
+                                "source_status": "verified",
+                            },
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                ),
+                DXFFloorInput(
+                    floor_id=uuid.uuid4(),
+                    floor_number=2,
+                    level_z_mm=3000.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": floor_two_room,
+                            "name": "Upper Room",
+                            "x": 1.25,
+                            "y": 0.75,
+                            "width_m": 3.0,
+                            "length_m": 4.0,
+                            "source_ref": {
+                                "source_table": "bim.room_boundary_vertices",
+                                "source_id": str(floor_two_room),
+                                "source_field": "boundary/geometry",
+                                "source_status": "verified",
+                            },
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                ),
+            ],
+        )
+
+        rooms = {room.room_id: room for room in build_autolisp_rooms(sample_input)}
+
+        assert rooms[str(floor_one_room)].x_mm == pytest.approx(2500.0)
+        assert rooms[str(floor_one_room)].y_mm == pytest.approx(3500.0)
+        assert rooms[str(floor_two_room)].x_mm == pytest.approx(1250.0)
+        assert rooms[str(floor_two_room)].y_mm == pytest.approx(750.0)
+
+    @pytest.mark.asyncio
+    async def test_refuses_explicit_composition_without_per_room_provenance(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=uuid.uuid4(),
+            profile="canonical",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="verified",
+            floors=[
+                DXFFloorInput(
+                    floor_id=uuid.uuid4(),
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": uuid.uuid4(),
+                            "name": "Unproven Room",
+                            "x": 1.0,
+                            "y": 2.0,
+                            "width_m": 3.0,
+                            "length_m": 4.0,
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+        )
+
+        with pytest.raises(ValueError, match="requires room geometry"):
+            await AutoLISPGenerator().generate(sample_input)
+
+    @pytest.mark.asyncio
+    async def test_incomplete_dxf_source_falls_through_to_positioned_ledger(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """A partial high-priority source must not be silently re-laid out."""
+        floor_id = uuid.uuid4()
+        ledger_room_id = uuid.uuid4()
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=uuid.uuid4(),
+            profile="canonical",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="verified",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": uuid.uuid4(),
+                            "name": "Incomplete",
+                            "width_m": 3.0,
+                            "length_m": 4.0,
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+        )
+        sample_input.house_ledger = {
+            "architecture": {
+                "rooms": [
+                    {
+                        "room_id": str(ledger_room_id),
+                        "floor_id": str(floor_id),
+                        "floor_number": 1,
+                        "name": "Ledger Room",
+                        "room_type": "living_room",
+                        "boundary_points": [
+                            {"x_m": 2.0, "y_m": 3.0},
+                            {"x_m": 7.0, "y_m": 3.0},
+                            {"x_m": 7.0, "y_m": 9.0},
+                            {"x_m": 2.0, "y_m": 9.0},
+                        ],
+                        "source_ref": {
+                            "source_table": "bim.room_boundary_vertices",
+                            "source_id": str(ledger_room_id),
+                            "source_field": "boundary/geometry",
+                            "source_status": "engineer_verified",
+                        },
+                    }
+                ]
+            }
+        }
+
+        result = await AutoLISPGenerator().generate(sample_input)
+        text = result.content.decode("utf-8")
+
+        assert "2000.000 3000.000 5000.000 6000.000" in text
+        assert "Incomplete" not in text
+        assert result.metadata["source_statuses"] == ["engineer_verified"]
+        assert result.metadata["source_paths"] == [
+            f"bim.room_boundary_vertices:{ledger_room_id}:boundary/geometry"
+        ]
+
+    @pytest.mark.asyncio
+    async def test_preserves_mixed_per_room_ledger_provenance(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        first_id = uuid.uuid4()
+        second_id = uuid.uuid4()
+        sample_input.house_ledger = {
+            "architecture": {
+                "rooms": [
+                    {
+                        "room_id": str(first_id),
+                        "floor_number": 1,
+                        "name": "Verified Room",
+                        "room_type": "bedroom",
+                        "x_m": 0.0,
+                        "y_m": 0.0,
+                        "width_m": 4.0,
+                        "length_m": 5.0,
+                        "source_ref": {
+                            "source_table": "bim.room_boundary_vertices",
+                            "source_id": str(first_id),
+                            "source_field": "boundary/geometry",
+                            "source_status": "engineer_verified",
+                        },
+                    },
+                    {
+                        "room_id": str(second_id),
+                        "floor_number": 1,
+                        "name": "Brief Room",
+                        "room_type": "study",
+                        "x_m": 4.0,
+                        "y_m": 0.0,
+                        "width_m": 3.0,
+                        "length_m": 5.0,
+                        "source_ref": {
+                            "source_table": "bim.rooms",
+                            "source_id": str(second_id),
+                            "source_field": "program",
+                            "source_status": "user_provided",
+                        },
+                    },
+                ]
+            }
+        }
+
+        result = await AutoLISPGenerator().generate(sample_input)
+
+        assert result.metadata["source_statuses"] == [
+            "engineer_verified",
+            "user_provided",
+        ]
+        assert result.metadata["source_paths"] == sorted(
+            [
+                f"bim.room_boundary_vertices:{first_id}:boundary/geometry",
+                f"bim.rooms:{second_id}:program",
+            ]
+        )
+
+    @pytest.mark.asyncio
+    async def test_changes_room_data_for_different_house_designs(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """Two briefs with different room programs must not produce fixed output."""
+        first = await AutoLISPGenerator().generate(sample_input)
+        extension_id = uuid.uuid4()
+        sample_input.rooms.append(
+            {
+                "id": extension_id,
+                "name": "Kitchen Extension",
+                "width_m": 6.0,
+                "length_m": 4.5,
+                "type": "kitchen",
+                "area_m2": 27.0,
+                "floor_id": sample_input.rooms[0]["floor_id"],
+                "floor_name": "Floor 1",
+                "floor_number": 1,
+                "source_ref": {
+                    "source_table": "bim.rooms",
+                    "source_id": str(extension_id),
+                    "source_field": "program",
+                    "source_status": "user_provided",
+                },
+            }
+        )
+        second = await AutoLISPGenerator().generate(sample_input)
+
+        assert first.content != second.content
+        assert first.metadata["room_count"] == 3
+        assert second.metadata["room_count"] == 4
+        assert b"Kitchen Extension" in second.content
+
+    @pytest.mark.asyncio
+    async def test_refuses_placeholder_when_room_source_is_empty(self) -> None:
+        empty = GeneratorInput(
+            project_id=uuid.uuid4(),
+            project_name="Empty",
+            project_code="EMPTY-001",
+            design_run_id=uuid.uuid4(),
+            spec_version=1,
+        )
+
+        with pytest.raises(ValueError, match="requires room geometry"):
+            await AutoLISPGenerator().generate(empty)
+
+    @pytest.mark.asyncio
+    async def test_refuses_placeholder_dimensions(self) -> None:
+        incomplete = GeneratorInput(
+            project_id=uuid.uuid4(),
+            project_name="Incomplete",
+            project_code="INCOMPLETE-001",
+            design_run_id=uuid.uuid4(),
+            spec_version=1,
+            rooms=[
+                {
+                    "id": uuid.uuid4(),
+                    "name": "No Dimensions",
+                    "floor_number": 1,
+                }
+            ],
+        )
+
+        with pytest.raises(ValueError, match="requires room geometry"):
+            await AutoLISPGenerator().generate(incomplete)
+
+    @pytest.mark.asyncio
+    async def test_refuses_derived_room_without_per_room_provenance(self) -> None:
+        unproven = GeneratorInput(
+            project_id=uuid.uuid4(),
+            project_name="Unproven",
+            project_code="UNPROVEN-001",
+            design_run_id=uuid.uuid4(),
+            spec_version=1,
+            rooms=[
+                {
+                    "id": uuid.uuid4(),
+                    "name": "Dimensions Without Source",
+                    "floor_number": 1,
+                    "width_m": 3.0,
+                    "length_m": 4.0,
+                }
+            ],
+        )
+
+        with pytest.raises(ValueError, match="requires room geometry"):
+            await AutoLISPGenerator().generate(unproven)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("x_value", "y_value"),
+        [
+            ("not-a-number", 2.0),
+            (1.0, "not-a-number"),
+            (float("nan"), 2.0),
+            (1.0, float("inf")),
+        ],
+    )
+    async def test_refuses_malformed_position_coordinates(
+        self, x_value: object, y_value: object
+    ) -> None:
+        malformed = GeneratorInput(
+            project_id=uuid.uuid4(),
+            project_name="Malformed",
+            project_code="MALFORMED-001",
+            design_run_id=uuid.uuid4(),
+            spec_version=1,
+            rooms=[
+                {
+                    "id": uuid.uuid4(),
+                    "name": "Fallback Must Not Win",
+                    "floor_number": 1,
+                    "width_m": 3.0,
+                    "length_m": 4.0,
+                }
+            ],
+            house_ledger={
+                "architecture": {
+                    "rooms": [
+                        {
+                            "room_id": str(uuid.uuid4()),
+                            "floor_number": 1,
+                            "name": "Malformed Position",
+                            "room_type": "bedroom",
+                            "x_m": x_value,
+                            "y_m": y_value,
+                            "width_m": 3.0,
+                            "length_m": 4.0,
+                            "source_ref": {
+                                "source_table": "bim.rooms",
+                                "source_id": "malformed",
+                                "source_field": "geometry",
+                                "source_status": "user_provided",
+                            },
+                        }
+                    ]
+                }
+            },
+        )
+
+        with pytest.raises(ValueError, match="requires room geometry"):
+            await AutoLISPGenerator().generate(malformed)
+
+    @pytest.mark.asyncio
+    async def test_refuses_half_present_or_malformed_boundary_vertices(self) -> None:
+        room_id = uuid.uuid4()
+        malformed = GeneratorInput(
+            project_id=uuid.uuid4(),
+            project_name="Malformed Boundary",
+            project_code="MALFORMED-BOUNDARY-001",
+            design_run_id=uuid.uuid4(),
+            spec_version=1,
+            rooms=[
+                {
+                    "id": uuid.uuid4(),
+                    "name": "Fallback Must Not Win",
+                    "floor_number": 1,
+                    "width_m": 3.0,
+                    "length_m": 4.0,
+                }
+            ],
+            dxf_composition=DXFCompositionInput(
+                building_id=uuid.uuid4(),
+                profile="canonical",
+                floor_count=1,
+                stair_shaft=None,
+                riser_zones=[],
+                source_status="verified",
+                floors=[
+                    DXFFloorInput(
+                        floor_id=uuid.uuid4(),
+                        floor_number=1,
+                        level_z_mm=0.0,
+                        footprint=[],
+                        rooms=[
+                            {
+                                "id": room_id,
+                                "name": "Invalid Boundary",
+                                "boundary_vertices": [
+                                    {"x_mm": 0.0, "y_mm": 0.0},
+                                    {"x_mm": 3000.0},
+                                    {"x_mm": 3000.0, "y_mm": "invalid"},
+                                ],
+                                "source_ref": {
+                                    "source_table": "bim.room_boundary_vertices",
+                                    "source_id": str(room_id),
+                                    "source_field": "boundary/geometry",
+                                    "source_status": "verified",
+                                },
+                            }
+                        ],
+                        wall_segments=[],
+                        openings=[],
+                    )
+                ],
+            ),
+        )
+
+        with pytest.raises(ValueError, match="requires room geometry"):
+            await AutoLISPGenerator().generate(malformed)
+
+    @pytest.mark.asyncio
+    async def test_refuses_declared_boundary_source_without_coordinates(self) -> None:
+        room_id = uuid.uuid4()
+        malformed = GeneratorInput(
+            project_id=uuid.uuid4(),
+            project_name="Missing Boundary",
+            project_code="MISSING-BOUNDARY-001",
+            design_run_id=uuid.uuid4(),
+            spec_version=1,
+            rooms=[
+                {
+                    "id": room_id,
+                    "name": "Fallback Must Not Win",
+                    "floor_number": 1,
+                    "width_m": 3.0,
+                    "length_m": 4.0,
+                }
+            ],
+            house_ledger={
+                "architecture": {
+                    "rooms": [
+                        {
+                            "room_id": str(room_id),
+                            "floor_number": 1,
+                            "name": "Declared Boundary",
+                            "width_m": 3.0,
+                            "length_m": 4.0,
+                            "source_ref": {
+                                "source_table": "bim.room_boundary_vertices",
+                                "source_id": str(room_id),
+                                "source_field": "boundary/geometry",
+                                "source_status": "verified",
+                            },
+                        }
+                    ]
+                }
+            },
+        )
+
+        with pytest.raises(ValueError, match="requires room geometry"):
+            await AutoLISPGenerator().generate(malformed)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("source_status", ["none", "unverified"])
+    async def test_refuses_unusable_positioned_source_status(
+        self, source_status: str
+    ) -> None:
+        room_id = uuid.uuid4()
+        unusable = GeneratorInput(
+            project_id=uuid.uuid4(),
+            project_name="Unusable Status",
+            project_code="UNUSABLE-STATUS-001",
+            design_run_id=uuid.uuid4(),
+            spec_version=1,
+            house_ledger={
+                "architecture": {
+                    "rooms": [
+                        {
+                            "room_id": str(room_id),
+                            "floor_number": 1,
+                            "name": "Unusable Status",
+                            "x_m": 0.0,
+                            "y_m": 0.0,
+                            "width_m": 3.0,
+                            "length_m": 4.0,
+                            "source_ref": {
+                                "source_table": "bim.rooms",
+                                "source_id": str(room_id),
+                                "source_field": "position/geometry",
+                                "source_status": source_status,
+                            },
+                        }
+                    ]
+                }
+            },
+        )
+
+        with pytest.raises(ValueError, match="requires room geometry"):
+            await AutoLISPGenerator().generate(unusable)
 
 
 # ── Test: Base Generator ──────────────────────────────────────────────────
