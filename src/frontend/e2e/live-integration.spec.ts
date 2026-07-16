@@ -13,6 +13,8 @@ import readXlsxFile from "read-excel-file/node";
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 
+import { isSupportedExcelFormula } from "./support/excelFormula";
+
 /**
  * If bytes start with ZIP magic (PK\x03\x04), validate ALL DXFs inside the ZIP.
  * Otherwise validate as raw DXF via expectDxfStructureParses.
@@ -266,9 +268,7 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
           for (const match of formulaMatches) {
             const formulaText = match[1];
             expect(
-              /^[A-Z_]+[A-Z0-9_]*\(.+\)$|^[A-Z0-9_]+[\+\-\*\/][A-Z0-9_]+$/.test(
-                formulaText,
-              ),
+              isSupportedExcelFormula(formulaText),
               `${label} has invalid formula syntax: ${formulaText}`,
             ).toBe(true);
           }

@@ -199,42 +199,8 @@ def _extract_load_schedule_circuits(body: bytes) -> dict[str, list[dict]]:
 
 
 def _extract_fixture_names(body: bytes) -> list[str]:
-    """Parse FIXTURE-SCHEDULE XLSX and return list of fixture names."""
-    wb = openpyxl.load_workbook(io.BytesIO(body), data_only=True)
-    names: list[str] = []
-    for ws in wb.worksheets:
-        if ws.sheet_state in ("hidden", "veryHidden"):
-            continue
-        rows = list(ws.iter_rows(values_only=True))
-        if not rows:
-            continue
-        header_index: int | None = None
-        headers: list[str] = []
-        for idx, row in enumerate(rows):
-            row_headers = [str(c or "").lower().strip() for c in row]
-            joined_headers = " ".join(row_headers)
-            if any("fixture" in h for h in row_headers) and any(
-                marker in joined_headers for marker in ("quantity", "unit", "location", "dfu", "wsfu")
-            ):
-                header_index = idx
-                headers = row_headers
-                break
-        if header_index is None:
-            continue
-        fixture_col = None
-        for idx, h in enumerate(headers):
-            if "fixture" in h or "type" in h or "name" in h:
-                fixture_col = idx
-                break
-        if fixture_col is None:
-            continue
-        for row in rows[header_index + 1:]:
-            val = row[fixture_col] if fixture_col < len(row) else None
-            if val and str(val).strip():
-                candidate = str(val).strip()
-                if candidate.lower() not in {"total items:", "project", "audit"}:
-                    names.append(candidate)
-    return names
+    """Parse canonical fixture types, never the adjacent fixture identity column."""
+    return [str(row["fixture"]) for row in _extract_fixture_schedule_rows(body)]
 
 
 def _extract_fixture_schedule_rows(body: bytes) -> list[dict[str, Any]]:
@@ -242,6 +208,8 @@ def _extract_fixture_schedule_rows(body: bytes) -> list[dict[str, Any]]:
     wb = openpyxl.load_workbook(io.BytesIO(body), data_only=True)
     extracted: list[dict[str, Any]] = []
     for ws in wb.worksheets:
+        if ws.sheet_state in {"hidden", "veryHidden"}:
+            continue
         rows = list(ws.iter_rows(values_only=True))
         header_index = next(
             (

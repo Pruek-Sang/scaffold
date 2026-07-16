@@ -369,6 +369,15 @@ class TestScheduleGenerator:
             "COMPLIANCE",
             "metadata",
         }.issubset(set(wb.sheetnames))
+        per_room_text = " ".join(
+            str(cell.value)
+            for row in wb["PER-ROOM-LOAD"].iter_rows()
+            for cell in row
+            if cell.value is not None
+        )
+        assert "mm²" in per_room_text
+        assert wb["PER-ROOM-LOAD"]["K3"].value == "Wire Size (mm²)"
+        assert wb["PER-ROOM-LOAD"]["L3"].value == "Conduit Size (mm)"
 
     @pytest.mark.asyncio
     async def test_load_schedule_numbers_change_with_brief_calculation(

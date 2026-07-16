@@ -305,9 +305,12 @@ def _derived_residential_loads(spec: dict[str, Any], elec: dict[str, Any]) -> li
 def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult) -> dict[str, Any]:
     """Calculate an inspectable residential circuit inventory for E1/E2."""
     from app.services.calculators.breaker_sizer import select_breaker
+    from app.services.calculators.constants import AMPACITY_TABLE
     from app.services.calculators.conduit_sizer import select_conduit
-    from app.services.calculators.voltage_drop import calculate_voltage_drop
-    from app.services.calculators.wire_sizer import select_wire_size
+    from app.services.calculators.wire_sizer import (
+        resolve_route_wire_sizing,
+        select_wire_size,
+    )
 
     elec = spec.get("electrical", {}) if isinstance(spec.get("electrical"), dict) else {}
     profile = _profile_rules(spec, "electrical")
@@ -436,8 +439,39 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             poles >= 3 or canonical_phase in {"3PH", "3P", "ABC", "A/B/C"}
         )
         current_a = connected_va / (math.sqrt(3.0) * voltage_ll) if is_three_phase else connected_va / voltage_ln
-        breaker_a, utilization = select_breaker(current_a, continuous=load.get("type") == "lighting")
-        wire_size, ampacity = select_wire_size(current_a, continuous=load.get("type") == "lighting")
+        load_type = str(load.get("type") or "general").strip().lower()
+        continuous = load_type == "lighting"
+        breaker_a, utilization = select_breaker(current_a, continuous=continuous)
+        requested_wire_raw = load.get("wire_mm2")
+        has_explicit_wire = requested_wire_raw is not None and requested_wire_raw != ""
+        raw_wire_source_status = load.get("wire_source_status")
+        wire_source_status = (
+            str(raw_wire_source_status)
+            if has_explicit_wire and raw_wire_source_status
+            else "needs_data"
+            if has_explicit_wire
+            else "derived_preliminary"
+        )
+        if wire_source_status not in {
+            "user_provided",
+            "needs_data",
+            "derived_preliminary",
+            "calculated",
+            "profile_default",
+        }:
+            raise ValueError(
+                f"Electrical load {load_name!r} has invalid wire_source_status="
+                f"{wire_source_status!r}"
+            )
+        if has_explicit_wire:
+            wire_size = float(str(requested_wire_raw))
+            if wire_size not in AMPACITY_TABLE:
+                raise ValueError(
+                    f"Electrical load {load_name!r} has unsupported wire_mm2={wire_size:g}"
+                )
+            ampacity = AMPACITY_TABLE[wire_size]
+        else:
+            wire_size, ampacity = select_wire_size(current_a, continuous=continuous)
         floor_number = max(int(load.get("floor_number", 1) or 1), 1)
         route_length_raw = load.get("route_length_m")
         route_length: float | None = None
@@ -447,28 +481,59 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
                 raise ValueError(
                     f"Electrical load {load_name!r} has negative route_length_m={route_length}"
                 )
+        vd_pct: float | None = None
+        vd_within_limit: bool | None = None
+        vd_limit_pct: float | None = None
+        ampacity_within_limit = ampacity >= (current_a * 1.25 if continuous else current_a)
+        wire_sizing_basis = (
+            "user_provided_wire_unverified"
+            if wire_source_status == "user_provided"
+            else "unverified_wire_provenance_preserved"
+            if has_explicit_wire
+            else "ampacity"
+        )
+        if route_length is not None:
+            wire_result = resolve_route_wire_sizing(
+                current_a,
+                length_m=route_length,
+                requested_wire_size_mm2=(
+                    wire_size
+                    if has_explicit_wire
+                    and wire_source_status in {"user_provided", "needs_data"}
+                    else None
+                ),
+                wire_source_status=wire_source_status,
+                phases=3 if is_three_phase else 1,
+                system_voltage=voltage_ll if is_three_phase else voltage_ln,
+                continuous=continuous,
+            )
+            wire_size = wire_result.wire_size_mm2
+            ampacity = wire_result.ampacity_a
+            ampacity_within_limit = wire_result.ampacity_within_limit
+            vd_pct = wire_result.voltage_drop_pct
+            vd_within_limit = wire_result.voltage_drop_within_limit
+            vd_limit_pct = wire_result.voltage_drop_limit_pct
+            wire_sizing_basis = wire_result.sizing_basis
         ground_wire = min(max(wire_size, 1.5), 16.0)
         conduit_size, conduit_fill_pct, conduit_within_limit = select_conduit(
             [wire_size, wire_size, ground_wire]
         )
-        vd_pct: float | None = None
-        vd_within_limit: bool | None = None
-        if route_length is not None:
-            _vd_v, vd_pct, vd_within_limit, _vd_limit = calculate_voltage_drop(
-                current_a,
-                route_length,
-                wire_size,
-                phases=3 if is_three_phase else 1,
-                system_voltage=voltage_ll if is_three_phase else voltage_ln,
-            )
-        source_status = str(load.get("source_status") or ("user_provided" if explicit else "derived_preliminary"))
-        calculation_status = source_status if route_length is not None else "needs_data"
+        source_status = str(
+            load.get("source_status")
+            or ("user_provided" if explicit else "derived_preliminary")
+        )
+        route_source_status = (
+            str(load.get("route_source_status") or "needs_data")
+            if route_length is not None
+            else "needs_data"
+        )
+        voltage_drop_source_status = "calculated" if route_length is not None else "needs_data"
         circuits.append({
             "circuit_id": str(load.get("circuit_id") or f"C-{index:02d}"),
             "circuit_no": index,
             "name": load_name,
             "description": str(load.get("description") or load_name),
-            "type": str(load.get("type") or "general"),
+            "type": load_type,
             "power_w": round(power_w, 2),
             "connected_load_va": round(connected_va, 2),
             "load_va": round(connected_va, 2),
@@ -479,6 +544,8 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             "phase": "3PH" if is_three_phase else canonical_phase,
             "poles": 3 if is_three_phase else 1,
             "wire_mm2": wire_size,
+            "wire_source_status": wire_source_status,
+            "wire_ampacity_status": "PASS" if ampacity_within_limit else "FAIL",
             "ground_wire_mm2": ground_wire,
             "ampacity_a": ampacity,
             "mcb_a": breaker_a,
@@ -490,6 +557,7 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             "conduit_within_limit": conduit_within_limit,
             "route_length_m": round(route_length, 2) if route_length is not None else None,
             "voltage_drop_pct": round(vd_pct, 3) if vd_pct is not None else None,
+            "voltage_drop_limit_pct": vd_limit_pct,
             "voltage_drop_status": (
                 "PASS" if vd_within_limit is True else "FAIL" if vd_within_limit is False else "NEEDS_DATA"
             ),
@@ -501,8 +569,17 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             ),
             "floor_number": floor_number,
             "room_ids": list(load.get("room_ids", [])),
-            "source_status": calculation_status,
-            "source_ref": {"source_table": "bim.project_specs", "source_field": "electrical/rooms"},
+            "source_status": source_status,
+            "route_source_status": route_source_status,
+            "voltage_drop_source_status": voltage_drop_source_status,
+            "source_ref": {
+                "source_table": "bim.project_specs",
+                "source_field": "electrical/rooms",
+                "wire_source_status": wire_source_status,
+                "wire_sizing_basis": wire_sizing_basis,
+                "route_source_status": route_source_status,
+                "voltage_drop_source_status": voltage_drop_source_status,
+            },
         })
 
     phase_totals = {"A": 0.0, "B": 0.0, "C": 0.0}
