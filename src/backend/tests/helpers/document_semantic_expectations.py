@@ -41,8 +41,59 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
     },
     "LOAD-SCHEDULE": {
         "format": "xlsx",
-        "required_headers": ["circuit", "load", "current", "wire", "breaker", "rating"],
-        "required_units": ["VA", "mm²"],
+        "required_sheet_header_rows": {
+            "LOAD-SCHEDULE": {
+                "row": 7,
+                "alternatives": [
+                    [
+                        "Circuit", "DESCRIPTION", "NO POLE", "CURRENT (A)",
+                        "CB RATING (A) / AT", "CB TYPE", "IC >=", "WIRE SIZE",
+                        "WIRE TYPE", "CONDUIT SIZE", "CONDUIT TYPE",
+                        "CONNECTED LOAD IN VA",
+                    ],
+                    [
+                        "LOAD DESCRIPTION (ODD)", "BKR-ODD", "P-ODD", "CKT-ODD",
+                        "WIRE", "CONDUIT", "A-ODD", "A-EVEN", "B-ODD", "B-EVEN",
+                        "C-ODD", "C-EVEN", "CKT-EVEN", "P-EVEN", "BKR-EVEN",
+                        "LOAD DESCRIPTION (EVEN)",
+                    ],
+                ],
+            },
+            "PER-ROOM-LOAD": {
+                "row": 3,
+                "alternatives": [[
+                    "Circuit ID", "Floor", "Room IDs", "Description", "Connected VA",
+                    "Demand Factor", "Demand VA", "Phase", "Current A",
+                    "Breaker Rating A", "Wire Size (mm²)", "Conduit Size (mm)",
+                    "A Demand VA", "B Demand VA", "C Demand VA",
+                ]],
+            },
+            "DEMAND-CALC": {
+                "row": 3,
+                "alternatives": [[
+                    "Load Classification", "Connected VA", "Demand Factor", "Demand VA",
+                    "Source",
+                ]],
+            },
+            "VD-DETAIL": {
+                "row": 3,
+                "alternatives": [[
+                    "Circuit ID", "Description", "Route Length m", "Current A", "Wire mm2",
+                    "VD %", "Limit %", "Status",
+                ]],
+            },
+            "COMPLIANCE": {
+                "row": 3,
+                "alternatives": [["Rule", "Result", "Measured", "Limit / Basis", "Evidence"]],
+            },
+        },
+        "required_sheet_units": {
+            "LOAD-SCHEDULE": ["VA", "mm\u00b2"],
+            "PER-ROOM-LOAD": ["VA", "mm\u00b2", "mm"],
+            "DEMAND-CALC": ["VA"],
+            "VD-DETAIL": ["m", "A", "mm2", "%"],
+            "COMPLIANCE": [],
+        },
     },
     "BOQ-ARCH": {
         "format": "xlsx",
@@ -214,9 +265,15 @@ def validate_document_semantics(content: bytes, doc_code: str) -> None:
         visible_sheets = [s for s in wb.worksheets if s.sheet_state not in ("hidden", "veryHidden")]
         assert len(visible_sheets) >= 1, f"{doc_code} XLSX has no visible sheets"
 
-        # Check required headers and units on visible sheets
-        required_headers = expectations.get("required_headers", [])
-        required_units = expectations.get("required_units", [])
+        required_sheet_header_rows = expectations.get("required_sheet_header_rows")
+        required_sheet_units = expectations.get("required_sheet_units", {})
+        if required_sheet_header_rows:
+            missing_sheets = sorted(
+                set(required_sheet_header_rows) - {ws.title for ws in visible_sheets}
+            )
+            assert not missing_sheets, (
+                f"{doc_code} XLSX missing required visible sheets: {missing_sheets}"
+            )
 
         for ws in visible_sheets:
             rows = list(ws.iter_rows(values_only=True))
@@ -228,13 +285,43 @@ def validate_document_semantics(content: bytes, doc_code: str) -> None:
             for r in rows:
                 all_text_lower += " ".join(str(c or "").lower() for c in r) + " "
 
-            # Check headers
-            missing_headers = [h for h in required_headers if h.lower() not in all_text_lower]
-            assert not missing_headers, (
-                f"Worksheet '{ws.title}' in {doc_code} missing required header terms: {missing_headers}"
-            )
+            if required_sheet_header_rows and ws.title in required_sheet_header_rows:
+                header_contract = required_sheet_header_rows[ws.title]
+                header_row = int(header_contract["row"])
+                actual_headers = [
+                    " ".join(str(value or "").split()).casefold()
+                    for value in next(
+                        ws.iter_rows(
+                            min_row=header_row,
+                            max_row=header_row,
+                            values_only=True,
+                        )
+                    )
+                ]
+                alternatives = [
+                    [" ".join(str(value).split()).casefold() for value in alternative]
+                    for alternative in header_contract["alternatives"]
+                ]
+                assert any(
+                    actual_headers[: len(expected_headers)] == expected_headers
+                    for expected_headers in alternatives
+                ), (
+                    f"Worksheet '{ws.title}' in {doc_code} has invalid header row "
+                    f"{header_row}: {actual_headers}"
+                )
+            else:
+                required_headers = expectations.get("required_headers", [])
+                missing_headers = [h for h in required_headers if h.lower() not in all_text_lower]
+                assert not missing_headers, (
+                    f"Worksheet '{ws.title}' in {doc_code} missing required header terms: "
+                    f"{missing_headers}"
+                )
 
-            # Check units
+            required_units = (
+                required_sheet_units.get(ws.title, [])
+                if required_sheet_header_rows
+                else expectations.get("required_units", [])
+            )
             all_text = " ".join(str(c) for r in rows for c in r if c is not None)
             missing_units = [u for u in required_units if u not in all_text]
             assert not missing_units, (
@@ -284,7 +371,11 @@ def _validate_single_dxf(dxf_bytes: bytes, doc_code: str, expectations: dict[str
             f"Entity {entity.dxftype()} in {doc_code} is on unregistered layer '{layer}'"
         )
         if entity.dxftype() in ("TEXT", "MTEXT"):
-            txt_val = entity.dxf.text if entity.dxftype() == "TEXT" else entity.text
+            txt_val = (
+                entity.dxf.text
+                if entity.dxftype() == "TEXT"
+                else getattr(entity, "text", "")
+            )
             if txt_val:
                 found_text.append(txt_val)
 

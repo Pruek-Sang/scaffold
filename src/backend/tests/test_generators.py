@@ -46,6 +46,7 @@ from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.autolisp_generator import AutoLISPGenerator
 from tests.helpers.format_validators import validate_xlsx_format
+from tests.helpers.document_semantic_expectations import validate_document_semantics
 
 
 # Override global seed_roles fixture — generator tests are pure Python (no DB)
@@ -378,6 +379,83 @@ class TestScheduleGenerator:
         assert "mm²" in per_room_text
         assert wb["PER-ROOM-LOAD"]["K3"].value == "Wire Size (mm²)"
         assert wb["PER-ROOM-LOAD"]["L3"].value == "Conduit Size (mm)"
+        validate_document_semantics(result.content, "LOAD-SCHEDULE")
+
+    @pytest.mark.asyncio
+    async def test_load_schedule_semantics_fail_when_demand_sheet_contract_is_broken(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
+        wb["DEMAND-CALC"]["A3"] = "Category"
+        broken = io.BytesIO()
+        wb.save(broken)
+
+        with pytest.raises(AssertionError, match="invalid header row"):
+            validate_document_semantics(broken.getvalue(), "LOAD-SCHEDULE")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sheet_name", ["DEMAND-CALC", "VD-DETAIL"])
+    @pytest.mark.parametrize("sheet_state", ["missing", "hidden"])
+    async def test_load_schedule_semantics_require_visible_supporting_sheets(
+        self, sample_input: GeneratorInput, sheet_name: str, sheet_state: str
+    ) -> None:
+        result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
+        if sheet_state == "missing":
+            del wb[sheet_name]
+        else:
+            wb[sheet_name].sheet_state = "hidden"
+        broken = io.BytesIO()
+        wb.save(broken)
+
+        with pytest.raises(AssertionError, match="missing required visible sheets"):
+            validate_document_semantics(broken.getvalue(), "LOAD-SCHEDULE")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("sheet_name", "cell", "replacement"),
+        [
+            ("PER-ROOM-LOAD", "A3", "Identifier"),
+            ("PER-ROOM-LOAD", "K3", "Wire Size"),
+            ("VD-DETAIL", "F3", "Voltage Drop"),
+        ],
+    )
+    async def test_load_schedule_semantics_reject_malformed_header_rows(
+        self,
+        sample_input: GeneratorInput,
+        sheet_name: str,
+        cell: str,
+        replacement: str,
+    ) -> None:
+        result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
+        wb[sheet_name][cell] = replacement
+        broken = io.BytesIO()
+        wb.save(broken)
+
+        with pytest.raises(AssertionError, match="invalid header row"):
+            validate_document_semantics(broken.getvalue(), "LOAD-SCHEDULE")
+
+    @pytest.mark.asyncio
+    async def test_load_schedule_semantics_reject_missing_wire_units(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
+        wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
+        main_sheet = wb["LOAD-SCHEDULE"]
+        replacements = 0
+        for row in main_sheet.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and "mm²" in cell.value:
+                    cell.value = cell.value.replace("mm²", "square-mm")
+                    replacements += 1
+        assert replacements > 0, "test setup must remove at least one wire unit label"
+        broken = io.BytesIO()
+        wb.save(broken)
+
+        with pytest.raises(AssertionError, match="missing required units"):
+            validate_document_semantics(broken.getvalue(), "LOAD-SCHEDULE")
 
     @pytest.mark.asyncio
     async def test_load_schedule_numbers_change_with_brief_calculation(
