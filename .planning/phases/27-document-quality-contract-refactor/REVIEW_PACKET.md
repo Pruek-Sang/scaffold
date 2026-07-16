@@ -83,6 +83,12 @@
 | `py -3 -m ruff check ...` | `src/backend` | 0 | All changed application and test files passed. |
 | `py -3 -m mypy app` | `src/backend` | 0 | `Success: no issues found in 175 source files`. |
 | `py -3 -m alembic -c alembic.ini heads` | `src/database/migrations` | 0 | `024_sanitary_slope_profile (head)`. |
+| Current live-remediation generator and Phase 27G suites | worktree root | 0 | `67 passed`; covers VD-driven conductor upsizing, generated workbook units, exact fixture type extraction, source-driven raster/vector/cross-document controls, and preserves user-provided conductors as an explicit FAIL when VD is excessive. |
+| Excel formula oracle unit tests | `src/frontend` | 0 | `13 passed`; valid direct/cross-sheet A1 references and generated formulas pass, while malformed, external-workbook, unparseable function arguments, and non-formula inputs fail. |
+| Frontend type check and live Playwright discovery | `src/frontend` | 0 | TypeScript passes; all `18` deployed live E2E tests are discovered. This is not a deployed PASS. |
+| Broad calculator/generator/Phase 27G/golden regression | worktree root | 0 | `482 passed`; includes calculator parity, document generators, Phase 27G positive/negative controls, and live anti-bypass contract guards. |
+| Full frontend Vitest suite | `src/frontend` | 0 | `78 passed` across `11` files with coverage enabled. |
+| Focused mypy and Python compile | worktree root | 0 | `19` changed/dependent backend source files type-check with no issues; all changed Python files compile. |
 
 ## Visual And Runtime Evidence
 
@@ -157,6 +163,66 @@ Local evidence after reviewer revisions:
 - GPT revision 1 and 2 rejected fixture text/identity/quantity gaps. Revision 3 found no remaining code blocker and returned `NEEDS_EVIDENCE` pending PostgreSQL and post-deploy proof.
 - GLM remained unavailable with HTTP `400` for the configured model alias; this is not recorded as PASS.
 - Historical SCAFFOLD artifacts from run `29161783322` were archived outside the repository before deletion from GitHub, freeing quota for fresh live evidence.
+
+### CD 29456618857 Post-Deploy RCA
+
+Deployment and migration 025 completed, but the final live gate remained red; no PASS is claimed. The deployed live-file-open job reached `45 passed` before three domain assertions and teardown failed. The live E2E job failed two journeys on the same valid cross-sheet Excel formula, while the visual test body passed before evidence upload hit GitHub's artifact quota.
+
+Direct production replay isolated the remaining defects:
+
+- Electrical circuits were sized for ampacity before geometry supplied route length, so a 32.5 m branch remained 4 mm² and exceeded the 3% branch VD limit. Source-driven sizing now selects the smallest standard conductor satisfying both ampacity and calculated VD, then recomputes ground and conduit data. Explicit user-provided wire is never silently upsized; it is retained and receives an honest PASS/FAIL VD result.
+- `PER-ROOM-LOAD` used ASCII `mm2`; the workbook contract now emits `mm²` and explicit conduit units.
+- The fixture-name oracle selected the adjacent `Fixture ID` column because it matched the word `fixture`. It now derives canonical fixture types from the already validated schedule rows; exact fixture-ID equality remains independently enforced.
+- Playwright's formula regex rejected valid direct references such as `'PER-ROOM-LOAD'!G18`. The replacement grammar accepts only supported A1 references, arithmetic, and balanced function calls, rejects external workbook references and malformed input, and has positive/negative unit coverage.
+
+The production replay also proved that this was not a missing-data workaround: the generated project contained 13 calculated circuits, 14,762.82 VA connected load, 13,322.82 VA demand load, exact SLD/Load Schedule circuit reconciliation, and nine exact PIPE/FIXTURE schedule fixture IDs. Those observations are RCA evidence only; the fixes still require merged CI, CD, and fresh post-deploy proof.
+
+### CD 29456618857 Reviewer Follow-Up
+
+GPT rejected the first local remediation because wire ownership was inferred from the whole circuit instead of the `wire_mm2` field, lighting continuity was case-sensitive, the Playwright formula grammar accepted arbitrary function names, and the workbook unit test did not bind the unit to the exact header cell. No PASS was claimed.
+
+The revision now uses explicit `wire_source_status` field provenance and one shared route-wire resolver in both direct calculation and geometry enrichment. An engineer-provided standard conductor is retained and receives honest ampacity/VD PASS or FAIL evidence; a derived conductor is selected from the standard table to satisfy ampacity and VD. Lighting normalization is case-insensitive, formula functions are allowlisted to the generated `SUM` and `COUNTA` set, and exact `PER-ROOM-LOAD!K3/L3` unit headers are asserted.
+
+Current local evidence after the reviewer revision:
+
+- `34 passed` Phase 27G focused model/source/oracle tests.
+- `36 passed` generator and real workbook parser tests.
+- `485 passed` across calculators, generators, Phase 27G, and golden live-contract guards.
+- `80 passed` frontend unit/contract tests, including 15 formula grammar cases.
+- Ruff, mypy, TypeScript type-check, and `git diff --check` pass.
+- Live production proof remains pending; local green is not recorded as delivery PASS.
+
+GPT source-packet review then returned FAIL on two valid provenance/minimum-size findings and one transport-encoding false positive. The source file and parsed workbook contain the exact Unicode `mm²`; PowerShell converted the review packet display to `mm?`. The valid findings were remediated: derived sizing now recomputes from the standard table instead of treating a stale derived size as a lower bound, and route provenance is recorded separately without overwriting a user-provided circuit status. A stale 16 mm²-to-6 mm² regression and route/wire provenance assertions were added. Reviewer re-verification and live proof remain required.
+
+GPT source-packet review round 2 remained FAIL on three provenance/compliance edges. The revision now obtains the reported VD limit from the same `calculate_voltage_drop` result, preserves legacy conductors with missing field provenance as `wire_source_status=needs_data` instead of overwriting them, and keeps circuit, route, wire, and voltage-drop statuses separate even when an explicit wire has no route. Generic `source_ref.source_status` no longer masks the circuit-level source in the electrical document model. Reviewer re-verification and live proof remain required.
+
+GPT source-packet review round 3 found that direct calculation still inferred wire ownership from field presence while geometry correctly failed closed. The direct path now consumes `wire_source_status` when supplied, treats a conductor with missing provenance as `needs_data`, preserves it, and emits `unverified_wire_provenance_preserved`. Direct engineer-wire tests now supply explicit field provenance, and a separate legacy direct regression proves preservation without upgrading ownership. Reviewer re-verification and live proof remain required.
+
+GPT source-packet review round 4 found the same inference risk for direct `route_length_m` and noted that routed sizing could return the largest standard conductor even when it failed ampacity. Direct route provenance now defaults to `needs_data` unless explicitly supplied, and routed derived sizing raises when the standard table has no ampacity-compliant conductor. Tests cover both the unknown-route provenance and fail-closed overflow behavior. Reviewer re-verification and live proof remain required.
+
+GPT source-packet review round 5 found the remaining symmetric case: all standard conductors could satisfy ampacity yet fail VD, and the selector returned the final failing candidate. Derived routed sizing now raises when no standard size satisfies branch voltage drop; only explicit or legacy-preserved conductors may remain in output with an honest FAIL status. A long-route regression proves fail-closed behavior. Reviewer re-verification and live proof remain required.
+
+GPT source-packet review round 6 found that the direct calculator still passed a
+stale derived conductor as the route resolver's lower bound. The direct path now
+passes a requested conductor only for `user_provided` or legacy `needs_data`
+provenance. A direct `calculate_house()` regression proves that an existing
+derived 16 mm² conductor is recomputed to the smallest compliant 6 mm² standard
+size for the supplied load and route.
+
+GPT source-packet review round 7 returned `NEEDS_EVIDENCE` with no remaining
+static source blocker. The fixture workbook oracle was then hardened once more
+to ignore hidden and very-hidden sheets, with a hidden decoy fixture regression,
+so metadata sheets cannot contaminate fixture type/identity reconciliation.
+
+Final local verification for this remediation:
+
+- `492 passed` across calculators, generators, Phase 27G source/model/oracle
+  tests, and golden live-contract guards.
+- `80 passed` frontend tests, including 15 positive/negative Excel formula
+  grammar cases.
+- TypeScript type-check, Ruff, mypy, and `git diff --check` pass.
+- GPT final local verdict remains `NEEDS_EVIDENCE`, not PASS, until merged CD
+  and deployed live file-open, visual, and E2E jobs prove the real artifacts.
 
 ## Known Risks
 

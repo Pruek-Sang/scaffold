@@ -762,7 +762,7 @@ class ScheduleGenerator(BaseGenerator):
             [
                 "Circuit ID", "Floor", "Room IDs", "Description", "Connected VA",
                 "Demand Factor", "Demand VA", "Phase", "Current A", "Breaker Rating A",
-                "Wire Size mm2", "Conduit Size mm", "A Demand VA", "B Demand VA", "C Demand VA",
+                "Wire Size (mm²)", "Conduit Size (mm)", "A Demand VA", "B Demand VA", "C Demand VA",
             ],
         )
         for row_index, circuit in enumerate(model.circuits, start=4):

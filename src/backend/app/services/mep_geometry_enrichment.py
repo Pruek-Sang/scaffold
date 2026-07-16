@@ -5,7 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Sequence
 
-from app.services.calculators.voltage_drop import calculate_voltage_drop
+from app.services.calculators.conduit_sizer import select_conduit
+from app.services.calculators.wire_sizer import resolve_route_wire_sizing
 
 
 def _value(row: Any, key: str, default: Any = None) -> Any:
@@ -73,24 +74,61 @@ def enrich_mep_calculations_with_geometry(
         is_three_phase = int(circuit.get("poles", 1) or 1) >= 3
         if current <= 0 or wire_size <= 0:
             continue
-        _vd_v, vd_pct, within_limit, limit_pct = calculate_voltage_drop(
+        raw_wire_source_status = circuit.get("wire_source_status")
+        wire_source_status = (
+            str(raw_wire_source_status) if raw_wire_source_status else "needs_data"
+        )
+        wire_result = resolve_route_wire_sizing(
             current,
-            route_length,
-            wire_size,
+            length_m=route_length,
+            requested_wire_size_mm2=(
+                wire_size
+                if wire_source_status in {"user_provided", "needs_data"}
+                else None
+            ),
+            wire_source_status=wire_source_status,
             phases=3 if is_three_phase else 1,
             system_voltage=voltage_ll if is_three_phase else voltage_ln,
+            continuous=str(circuit.get("type") or "").lower() == "lighting",
         )
+        wire_size = wire_result.wire_size_mm2
+        circuit["wire_mm2"] = wire_size
+        circuit["wire_source_status"] = wire_source_status
+        circuit["wire_ampacity_status"] = (
+            "PASS" if wire_result.ampacity_within_limit else "FAIL"
+        )
+        circuit["ampacity_a"] = wire_result.ampacity_a
+        ground_wire = min(max(wire_size, 1.5), 16.0)
+        conduit_size, fill_pct, conduit_within_limit = select_conduit(
+            [wire_size, wire_size, ground_wire]
+        )
+        circuit["ground_wire_mm2"] = ground_wire
+        circuit["conduit_size_mm"] = conduit_size
+        circuit["conduit_fill_pct"] = round(fill_pct, 2)
+        circuit["conduit_within_limit"] = conduit_within_limit
         circuit["route_length_m"] = round(route_length, 2)
-        circuit["voltage_drop_pct"] = round(vd_pct, 3)
-        circuit["voltage_drop_status"] = "PASS" if within_limit else "FAIL"
-        circuit["voltage_drop_limit_pct"] = limit_pct
-        circuit["source_status"] = "derived_preliminary"
+        circuit["voltage_drop_pct"] = wire_result.voltage_drop_pct
+        circuit["voltage_drop_status"] = (
+            "PASS" if wire_result.voltage_drop_within_limit else "FAIL"
+        )
+        circuit["voltage_drop_limit_pct"] = wire_result.voltage_drop_limit_pct
+        prior_source_status = str(circuit.get("source_status") or "needs_data")
+        circuit["source_status"] = (
+            prior_source_status
+            if prior_source_status == "user_provided"
+            else "derived_preliminary"
+        )
+        circuit["route_source_status"] = "derived_preliminary"
+        circuit["voltage_drop_source_status"] = "calculated"
         source_ref = dict(circuit.get("source_ref") or {})
         source_ref.update(
             {
                 "route_basis": "design_run_room_boundary_manhattan",
                 "panel_basis": "derived_service_corner",
-                "source_status": "derived_preliminary",
+                "wire_source_status": wire_source_status,
+                "wire_sizing_basis": wire_result.sizing_basis,
+                "route_source_status": "derived_preliminary",
+                "voltage_drop_source_status": "calculated",
             }
         )
         circuit["source_ref"] = source_ref

@@ -13,8 +13,12 @@ import math
 
 import pytest
 
-from app.services.calculators.constants import AMPACITY_TABLE, CONTINUOUS_LOAD_FACTOR
-from app.services.calculators.wire_sizer import calculate_load_current, select_wire_size
+from app.services.calculators.constants import AMPACITY_TABLE
+from app.services.calculators.wire_sizer import (
+    calculate_load_current,
+    select_wire_size,
+    select_wire_size_for_voltage_drop,
+)
 
 
 class TestCalculateLoadCurrent:
@@ -151,3 +155,19 @@ class TestSelectWireSize:
         size_explicit, amp_explicit = select_wire_size(15.0, continuous=False)
         assert size_default == size_explicit
         assert amp_default == amp_explicit
+
+
+def test_routed_wire_selection_fails_when_ampacity_table_has_no_compliant_size() -> None:
+    with pytest.raises(
+        ValueError,
+        match="No standard conductor satisfies the adjusted branch-circuit ampacity",
+    ):
+        select_wire_size_for_voltage_drop(300.0, length_m=10.0)
+
+
+def test_routed_wire_selection_fails_when_no_standard_size_passes_voltage_drop() -> None:
+    with pytest.raises(
+        ValueError,
+        match="No standard conductor satisfies branch-circuit voltage drop",
+    ):
+        select_wire_size_for_voltage_drop(10.0, length_m=100_000.0)

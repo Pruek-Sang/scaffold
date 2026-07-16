@@ -15,6 +15,7 @@ import pypdf
 import openpyxl
 
 from scratch.post_test_oracles import (
+    _extract_fixture_names,
     _extract_fixture_schedule_rows,
     _load_schedule_snapshot,
     _service_is_three_phase,
@@ -23,6 +24,7 @@ from scratch.post_test_oracles import (
     run_sld_render_oracle,
 )
 from app.services.calculators.orchestrator import calculate_house
+from app.services.calculators.wire_sizer import select_wire_size_for_voltage_drop
 from app.services.exports import (
     _export_content_integrity_error,
     _load_child_geometry_rows,
@@ -1320,6 +1322,395 @@ def test_electrical_route_and_vd_require_run_geometry_and_are_traceable() -> Non
     assert circuit["source_ref"]["route_basis"] == "design_run_room_boundary_manhattan"
 
 
+def test_wire_sizing_upsizes_for_voltage_drop_after_ampacity_passes() -> None:
+    wire_mm2, ampacity_a, voltage_drop_pct, within_limit = (
+        select_wire_size_for_voltage_drop(
+            25.0,
+            length_m=32.5,
+            minimum_wire_size_mm2=4.0,
+            phases=1,
+            system_voltage=230.0,
+        )
+    )
+
+    assert wire_mm2 == 6.0
+    assert ampacity_a == 35.0
+    assert voltage_drop_pct <= 3.0
+    assert within_limit is True
+
+
+def test_geometry_enrichment_reconciles_wire_conduit_and_voltage_drop() -> None:
+    calculations = {
+        "electrical": {
+            "voltage_ln": 230,
+            "voltage_ll": 400,
+            "circuits": [
+                {
+                    "circuit_id": "C-01",
+                    "room_ids": ["room-1"],
+                    "floor_number": 1,
+                    "current_a": 25.0,
+                    "wire_mm2": 4.0,
+                    "wire_source_status": "derived_preliminary",
+                    "ground_wire_mm2": 4.0,
+                    "poles": 1,
+                    "route_length_m": None,
+                    "voltage_drop_pct": None,
+                    "source_status": "needs_data",
+                }
+            ],
+        }
+    }
+    vertices = [
+        SimpleNamespace(room_id="room-1", x_m=x, y_m=y)
+        for x, y in ((0.0, 0.0), (60.0, 0.0), (60.0, 5.0), (0.0, 5.0))
+    ]
+
+    enriched = enrich_mep_calculations_with_geometry(
+        calculations,
+        rooms=[{"id": "room-1", "floor_number": 1}],
+        geom_data={"room_boundary_vertices": vertices},
+    )
+    circuit = enriched["electrical"]["circuits"][0]
+
+    assert circuit["route_length_m"] == 32.5
+    assert circuit["wire_mm2"] == 6.0
+    assert circuit["voltage_drop_pct"] <= circuit["voltage_drop_limit_pct"]
+    assert circuit["voltage_drop_status"] == "PASS"
+    assert circuit["conduit_within_limit"] is True
+    assert circuit["source_ref"]["wire_sizing_basis"] == "ampacity_and_voltage_drop"
+
+
+def test_geometry_enrichment_replaces_stale_oversized_derived_wire() -> None:
+    calculations = {
+        "electrical": {
+            "voltage_ln": 230,
+            "voltage_ll": 400,
+            "circuits": [
+                {
+                    "circuit_id": "C-STALE-01",
+                    "room_ids": ["room-1"],
+                    "floor_number": 1,
+                    "current_a": 25.0,
+                    "wire_mm2": 16.0,
+                    "wire_source_status": "derived_preliminary",
+                    "poles": 1,
+                    "route_length_m": None,
+                    "source_status": "needs_data",
+                }
+            ],
+        }
+    }
+    vertices = [
+        SimpleNamespace(room_id="room-1", x_m=x, y_m=y)
+        for x, y in ((0.0, 0.0), (60.0, 0.0), (60.0, 5.0), (0.0, 5.0))
+    ]
+
+    enriched = enrich_mep_calculations_with_geometry(
+        calculations,
+        rooms=[{"id": "room-1", "floor_number": 1}],
+        geom_data={"room_boundary_vertices": vertices},
+    )
+    circuit = enriched["electrical"]["circuits"][0]
+
+    assert circuit["route_length_m"] == 32.5
+    assert circuit["wire_mm2"] == 6.0
+    assert circuit["wire_source_status"] == "derived_preliminary"
+    assert circuit["voltage_drop_status"] == "PASS"
+
+
+def test_geometry_enrichment_preserves_legacy_wire_when_provenance_is_missing() -> None:
+    calculations = {
+        "electrical": {
+            "voltage_ln": 230,
+            "voltage_ll": 400,
+            "circuits": [
+                {
+                    "circuit_id": "C-LEGACY-01",
+                    "room_ids": ["room-1"],
+                    "floor_number": 1,
+                    "current_a": 8.0,
+                    "wire_mm2": 16.0,
+                    "poles": 1,
+                    "route_length_m": None,
+                    "source_status": "user_provided",
+                }
+            ],
+        }
+    }
+    vertices = [
+        SimpleNamespace(room_id="room-1", x_m=x, y_m=y)
+        for x, y in ((0.0, 0.0), (20.0, 0.0), (20.0, 5.0), (0.0, 5.0))
+    ]
+
+    enriched = enrich_mep_calculations_with_geometry(
+        calculations,
+        rooms=[{"id": "room-1", "floor_number": 1}],
+        geom_data={"room_boundary_vertices": vertices},
+    )
+    circuit = enriched["electrical"]["circuits"][0]
+
+    assert circuit["wire_mm2"] == 16.0
+    assert circuit["wire_source_status"] == "needs_data"
+    assert circuit["source_status"] == "user_provided"
+    assert circuit["source_ref"]["wire_sizing_basis"] == (
+        "unverified_wire_provenance_preserved"
+    )
+
+
+def test_geometry_enrichment_preserves_user_wire_and_reports_voltage_drop_failure() -> None:
+    calculations = {
+        "electrical": {
+            "voltage_ln": 230,
+            "voltage_ll": 400,
+            "circuits": [
+                {
+                    "circuit_id": "C-USER-01",
+                    "room_ids": ["room-1"],
+                    "floor_number": 1,
+                    "current_a": 25.0,
+                    "wire_mm2": 4.0,
+                    "wire_source_status": "user_provided",
+                    "poles": 1,
+                    "source_status": "user_provided",
+                }
+            ],
+        }
+    }
+    vertices = [
+        SimpleNamespace(room_id="room-1", x_m=x, y_m=y)
+        for x, y in ((0.0, 0.0), (60.0, 0.0), (60.0, 5.0), (0.0, 5.0))
+    ]
+
+    enriched = enrich_mep_calculations_with_geometry(
+        calculations,
+        rooms=[{"id": "room-1", "floor_number": 1}],
+        geom_data={"room_boundary_vertices": vertices},
+    )
+    circuit = enriched["electrical"]["circuits"][0]
+
+    assert circuit["wire_mm2"] == 4.0
+    assert circuit["source_status"] == "user_provided"
+    assert circuit["route_source_status"] == "derived_preliminary"
+    assert circuit["voltage_drop_source_status"] == "calculated"
+    assert circuit["voltage_drop_pct"] > circuit["voltage_drop_limit_pct"]
+    assert circuit["voltage_drop_status"] == "FAIL"
+    assert circuit["source_ref"]["wire_sizing_basis"] == "user_provided_wire_verified"
+
+
+@pytest.mark.asyncio
+async def test_direct_calculation_preserves_explicit_wire_and_reports_failures() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 0,
+            "rooms": [],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "circuit_id": "C-USER-01",
+                        "name": "Engineer conductor",
+                        "type": "general",
+                        "power_w": 5750,
+                        "connected_load_va": 5750,
+                        "wire_mm2": 4.0,
+                        "wire_source_status": "user_provided",
+                        "route_length_m": 32.5,
+                        "route_source_status": "user_provided",
+                    }
+                ],
+            },
+        }
+    )
+    circuit = next(
+        row for row in result.electrical["circuits"] if row["circuit_id"] == "C-USER-01"
+    )
+
+    assert circuit["wire_mm2"] == 4.0
+    assert circuit["wire_source_status"] == "user_provided"
+    assert circuit["source_status"] == "user_provided"
+    assert circuit["route_source_status"] == "user_provided"
+    assert circuit["voltage_drop_source_status"] == "calculated"
+    assert circuit["voltage_drop_status"] == "FAIL"
+    assert circuit["source_ref"]["wire_sizing_basis"] == "user_provided_wire_verified"
+
+
+@pytest.mark.asyncio
+async def test_direct_calculation_upsizes_derived_wire_for_voltage_drop() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 0,
+            "rooms": [],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "circuit_id": "C-DERIVED-01",
+                        "name": "Calculated conductor",
+                        "type": "general",
+                        "power_w": 5750,
+                        "connected_load_va": 5750,
+                        "route_length_m": 32.5,
+                    }
+                ],
+            },
+        }
+    )
+    circuit = next(
+        row for row in result.electrical["circuits"] if row["circuit_id"] == "C-DERIVED-01"
+    )
+
+    assert circuit["wire_mm2"] == 6.0
+    assert circuit["wire_source_status"] == "derived_preliminary"
+    assert circuit["wire_ampacity_status"] == "PASS"
+    assert circuit["voltage_drop_status"] == "PASS"
+    assert circuit["source_ref"]["wire_sizing_basis"] == "ampacity_and_voltage_drop"
+
+
+@pytest.mark.asyncio
+async def test_direct_calculation_recomputes_stale_oversized_derived_wire() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 0,
+            "rooms": [],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "circuit_id": "C-STALE-DERIVED-01",
+                        "name": "Stale calculated conductor",
+                        "type": "general",
+                        "power_w": 5750,
+                        "connected_load_va": 5750,
+                        "wire_mm2": 16.0,
+                        "wire_source_status": "derived_preliminary",
+                        "route_length_m": 32.5,
+                        "route_source_status": "derived_preliminary",
+                    }
+                ],
+            },
+        }
+    )
+    circuit = next(
+        row
+        for row in result.electrical["circuits"]
+        if row["circuit_id"] == "C-STALE-DERIVED-01"
+    )
+
+    assert circuit["wire_mm2"] == 6.0
+    assert circuit["wire_source_status"] == "derived_preliminary"
+    assert circuit["route_source_status"] == "derived_preliminary"
+    assert circuit["wire_ampacity_status"] == "PASS"
+    assert circuit["voltage_drop_status"] == "PASS"
+    assert circuit["source_ref"]["wire_sizing_basis"] == "ampacity_and_voltage_drop"
+
+
+@pytest.mark.asyncio
+async def test_direct_explicit_wire_without_route_keeps_separate_missing_data_status() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 0,
+            "rooms": [],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "circuit_id": "C-NO-ROUTE-01",
+                        "name": "Engineer conductor without route",
+                        "type": "general",
+                        "power_w": 1840,
+                        "connected_load_va": 1840,
+                        "wire_mm2": 2.5,
+                        "wire_source_status": "user_provided",
+                    }
+                ],
+            },
+        }
+    )
+    circuit = next(
+        row for row in result.electrical["circuits"] if row["circuit_id"] == "C-NO-ROUTE-01"
+    )
+
+    assert circuit["wire_mm2"] == 2.5
+    assert circuit["wire_source_status"] == "user_provided"
+    assert circuit["source_status"] == "user_provided"
+    assert circuit["route_source_status"] == "needs_data"
+    assert circuit["voltage_drop_source_status"] == "needs_data"
+    assert circuit["voltage_drop_status"] == "NEEDS_DATA"
+    assert circuit["source_ref"]["wire_sizing_basis"] == "user_provided_wire_unverified"
+
+
+@pytest.mark.asyncio
+async def test_direct_legacy_wire_without_provenance_is_preserved_as_needs_data() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 0,
+            "rooms": [],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "circuit_id": "C-LEGACY-DIRECT-01",
+                        "name": "Legacy conductor",
+                        "type": "general",
+                        "power_w": 1840,
+                        "connected_load_va": 1840,
+                        "wire_mm2": 16.0,
+                        "route_length_m": 12.0,
+                    }
+                ],
+            },
+        }
+    )
+    circuit = next(
+        row
+        for row in result.electrical["circuits"]
+        if row["circuit_id"] == "C-LEGACY-DIRECT-01"
+    )
+
+    assert circuit["wire_mm2"] == 16.0
+    assert circuit["wire_source_status"] == "needs_data"
+    assert circuit["route_source_status"] == "needs_data"
+    assert circuit["source_ref"]["wire_sizing_basis"] == (
+        "unverified_wire_provenance_preserved"
+    )
+
+
+@pytest.mark.asyncio
+async def test_direct_calculation_treats_lighting_type_case_insensitively() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 0,
+            "rooms": [],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "circuit_id": "C-LIGHT-01",
+                        "name": "Lighting",
+                        "type": "Lighting",
+                        "power_w": 3450,
+                        "connected_load_va": 3450,
+                    }
+                ],
+            },
+        }
+    )
+    circuit = next(
+        row for row in result.electrical["circuits"] if row["circuit_id"] == "C-LIGHT-01"
+    )
+
+    assert circuit["type"] == "lighting"
+    assert circuit["wire_mm2"] == 2.5
+    assert circuit["ampacity_a"] == 20.0
+
+
 @pytest.mark.asyncio
 async def test_all_schedule_workbooks_use_public_hidden_metadata_contract() -> None:
     rooms = [
@@ -1393,12 +1784,25 @@ async def test_fixture_schedule_and_pipe_layout_share_exact_fixture_inventory() 
     )
     pipe = await PipeLayoutGenerator().generate(generator_input)
     fixture = await ScheduleGenerator("FIXTURE-SCHEDULE").generate(generator_input)
-    rows = _extract_fixture_schedule_rows(fixture.content)
+    fixture_workbook = openpyxl.load_workbook(io.BytesIO(fixture.content))
+    hidden_decoy = fixture_workbook.create_sheet("hidden-fixture-decoy")
+    hidden_decoy.append(["Fixture ID", "Fixture Type", "Quantity"])
+    hidden_decoy.append(["FX-DECOY", "Decoy fixture", 1])
+    hidden_decoy.sheet_state = "hidden"
+    fixture_buffer = io.BytesIO()
+    fixture_workbook.save(fixture_buffer)
+    fixture_bytes = fixture_buffer.getvalue()
+
+    rows = _extract_fixture_schedule_rows(fixture_bytes)
     schedule_ids = [row["fixture_id"] for row in rows]
+    fixture_names = _extract_fixture_names(fixture_bytes)
 
     assert schedule_ids == pipe.metadata["fixture_ids"]
     assert sum(row["quantity"] for row in rows) == pipe.metadata["fixture_count"]
     assert all(row["fixture"] and row["fixture"] != row["fixture_id"] for row in rows)
+    assert fixture_names == [row["fixture"] for row in rows]
+    assert not any(name.startswith("FX-") for name in fixture_names)
+    assert "FX-DECOY" not in schedule_ids
     pipe_text = "\n".join(
         page.extract_text() or ""
         for page in pypdf.PdfReader(io.BytesIO(pipe.content)).pages
