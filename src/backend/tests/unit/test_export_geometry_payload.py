@@ -123,7 +123,7 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
 
     geo = gen_input.geometry_data
     assert geo is not None
-    assert geo.source_status == "preliminary"
+    assert geo.source_status == "derived_preliminary"
     assert len(geo.walls) == 1
     assert geo.section_lines[0].section_id == "A-A"
     assert geo.roof_planes[0].plane_label == "R1"
@@ -234,7 +234,7 @@ def test_build_generator_input_maps_c4_structural_source_data() -> None:
 
     geo = gen_input.geometry_data
     assert geo is not None
-    assert geo.source_status == "preliminary"
+    assert geo.source_status == "derived_preliminary"
     assert len(geo.structural_grids) == 2
     assert len(geo.columns) == 1
     assert len(geo.footings) == 1

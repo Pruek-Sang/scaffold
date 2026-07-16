@@ -166,7 +166,13 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
     },
     "AUTOLISP": {
         "format": "lsp",
-        "required_texts": ["defun", "setq", "command", "entmake", "vl-cmdf", "A-WALL", "A-DOOR", "A-ROOM"],
+        "required_texts": [
+            "defun", "setq", "command", "entmake", "vl-cmdf",
+            "A-WALL", "A-DOOR", "A-ROOM", "A-DIMS",
+            "Canonical drawing: FLR-PLAN-DXF", "Design Run ID:",
+            "Geometry Sources:", "Units: millimeters",
+            "SCAFFOLD-DRAW", "SCAFFOLD-LABEL", "SCAFFOLD-DIM",
+        ],
     },
     "A6": {
         "format": "pdf",

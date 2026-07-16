@@ -296,6 +296,46 @@ def test_post_deploy_file_open_requires_current_document_exports() -> None:
         "XLSX post-deploy required exports must fail on 404, not record NEEDS_EVIDENCE"
     )
 
+    lsp_block = source.split("class TestLSPExport:", 1)[1].split(
+        "class TestAdvancedDocumentProof:", 1
+    )[0]
+    assert '_generate_export(headers, dr_id, "AUTOLISP")' in lsp_block
+    assert "except AssertionError" not in lsp_block, (
+        "AUTOLISP is a required current export and must fail closed on 400/404"
+    )
+    for required_oracle in (
+        'metadata.get("room_count")',
+        'metadata.get("floor_count")',
+        'metadata.get("source_paths")',
+        'metadata.get("source_statuses")',
+        'len(parsed_room_rows) == room_count',
+        'parsed_floor_count == floor_count',
+        'parsed_source_paths == sorted',
+        'parsed_source_statuses == sorted',
+        'forbidden_statuses',
+        '/api/v1/projects/{pid}/rooms?limit=100',
+        '/api/v1/projects/{pid}/floors?limit=100',
+        'metadata.get("house_manifest")',
+        'house_manifest.get("source_snapshots")',
+        'set(parsed_by_id) == set(source_by_id) == set(api_by_id)',
+        'source_ref.get("source_id")',
+        'assert has_positioned_geometry',
+        'float(parsed_room["x"]) == pytest.approx(expected_x_mm)',
+        'float(parsed_room["y"]) == pytest.approx(expected_y_mm)',
+        'parsed_room["status"] == expected_status',
+        'parsed_room["source"] == expected_source',
+        '"independent_source_lineage": parsed_lineage_rows',
+        'f"Project ID: {pid}"',
+        'f"Design Run ID: {dr_id}"',
+    ):
+        assert required_oracle in lsp_block, (
+            "AUTOLISP live proof missing source/lineage oracle: "
+            f"{required_oracle}"
+        )
+    assert '"none"' in lsp_block and '"unverified"' in lsp_block, (
+        "AUTOLISP live proof must reject provenance statuses normalized to needs_data"
+    )
+
 
 # ---------------------------------------------------------------------------
 # Guard 3: Evidence output must be present in at least one test per file

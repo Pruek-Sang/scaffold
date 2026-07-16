@@ -529,6 +529,12 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
                 "floor_number": floor.floor_number,
                 "floor_id": floor.floor_id,
                 "floor_name": floor_name,
+                "source_ref": {
+                    "source_table": "cair.spatial_ir.rooms",
+                    "source_id": str(room.room_id),
+                    "source_field": "program/dimensions",
+                    "source_status": "derived_preliminary",
+                },
             }
             rooms.append(room_dict)
 

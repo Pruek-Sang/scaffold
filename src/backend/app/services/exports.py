@@ -68,6 +68,7 @@ from app.services.document_quality_contracts import (
     document_quality_contract_payloads,
 )
 from app.services.house_source_ledger import (
+    aggregate_geometry_source_status,
     bind_export_to_house_manifest,
     build_house_manifest,
     build_house_source_ledger,
@@ -365,7 +366,8 @@ def _map_dxf_composition(
         room_verts_map.setdefault(v.room_id, []).append({
             "x_mm": float(v.x_m) * 1000.0,
             "y_mm": float(v.y_m) * 1000.0,
-            "order": v.vertex_order
+            "order": v.vertex_order,
+            "status": getattr(v, "status", None),
         })
 
     # Set room boundary vertices
@@ -375,6 +377,12 @@ def _map_dxf_composition(
             if r_id in room_verts_map:
                 verts = sorted(room_verts_map[r_id], key=lambda x: x["order"])
                 r["boundary_vertices"] = [(v["x_mm"], v["y_mm"]) for v in verts]
+                r["source_ref"] = {
+                    "source_table": "bim.room_boundary_vertices",
+                    "source_id": str(r_id),
+                    "source_field": "boundary/geometry",
+                    "source_status": aggregate_geometry_source_status(verts),
+                }
             else:
                 r["boundary_vertices"] = []
 
@@ -631,21 +639,13 @@ def _float_source(value: Any, default: float) -> float:
 
 
 def _loaded_geometry_source_status(geom_data: dict[str, Any]) -> str:
-    statuses: list[str] = []
+    rows_with_status: list[Any] = []
     for rows in geom_data.values():
         if not isinstance(rows, list):
             continue
         for row in rows:
-            status = getattr(row, "status", None)
-            if status:
-                statuses.append(str(status))
-    if not statuses:
-        return "needs_data"
-    if any(status == "needs_data" for status in statuses):
-        return "needs_data"
-    if any(status == "preliminary" for status in statuses):
-        return "preliminary"
-    return "verified"
+            rows_with_status.append(row)
+    return aggregate_geometry_source_status(rows_with_status)
 
 
 def _setback_value(spec_json: dict[str, Any], key: str, default: float) -> float:
@@ -849,31 +849,45 @@ def _build_generator_input(
             }
         boq_items_list.append(item)
 
-    rooms_list: list[dict[str, Any]] = [
-        {
+    rooms_list: list[dict[str, Any]] = []
+    for r in rooms:
+        width_m = float(r.width_m) if r.width_m is not None else None
+        length_m = float(r.length_m) if r.length_m is not None else None
+        area_sqm = (
+            float(r.area_sqm)
+            if getattr(r, "area_sqm", None) is not None
+            else (
+                width_m * length_m
+                if width_m is not None and length_m is not None
+                else None
+            )
+        )
+        room_id = str(r.id)
+        rooms_list.append({
             "id": r.id,
             "name": r.name,
             "type": r.room_type,
             "room_type": r.room_type,
-            "width_m": float(r.width_m) if r.width_m else 3.0,
-            "length_m": float(r.length_m) if r.length_m else 4.0,
-            "area_m2": (
-                float(r.area_sqm)
-                if getattr(r, "area_sqm", None)
-                else (
-                    (float(r.width_m) if r.width_m else 3.0)
-                    * (float(r.length_m) if r.length_m else 4.0)
-                )
-            ),
+            "width_m": width_m,
+            "length_m": length_m,
+            "area_m2": area_sqm,
             "floor_id": r.floor_id,
             "floor_name": (
                 str(getattr(r, "_floor_name", "") or "")
                 or f"Floor {getattr(r, '_floor_number', 1) or 1}"
             ),
             "floor_number": int(getattr(r, "_floor_number", 1) or 1),
-        }
-        for r in rooms
-    ]
+            "source_ref": {
+                "source_table": "bim.rooms",
+                "source_id": room_id,
+                "source_field": "program",
+                "source_status": (
+                    "user_provided"
+                    if width_m is not None and length_m is not None
+                    else "needs_data"
+                ),
+            },
+        })
 
     spec_json: dict[str, Any] = {}
     if hasattr(design_run, "input_snapshot") and design_run.input_snapshot:
@@ -994,7 +1008,9 @@ def _phase27_quality_metadata(
         "source_model_hash": source_model_hash,
         "requires_engineer_signoff": True,
         "engineer_signoff_status": "pending",
-        "source_statuses": generator_input.house_ledger.get("source_status_summary", {}),
+        "source_status_summary": generator_input.house_ledger.get(
+            "source_status_summary", {}
+        ),
         "house_manifest": bind_export_to_house_manifest(
             generator_input.house_manifest,
             doc_code=doc_code,
