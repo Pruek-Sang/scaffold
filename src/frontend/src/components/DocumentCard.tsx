@@ -25,6 +25,7 @@ export const DocumentCard: FC<DocumentCardProps> = ({
   const Icon = iconForFormat(document.format);
   const canPreview = document.status === "live" && document.export !== null;
   const generateDisabled = isGenerating || Boolean(disabledReason);
+  const exportedAt = document.export?.exported_at ?? null;
 
   return (
     <article
@@ -41,6 +42,12 @@ export const DocumentCard: FC<DocumentCardProps> = ({
         <h2>{document.title}</h2>
         <p>{document.description}</p>
         <small className="document-code">{document.code}</small>
+        {document.export && exportedAt ? (
+          <small className="document-lineage">
+            Export {document.export.id} · Generated{" "}
+            <time dateTime={exportedAt}>{exportedAt.slice(0, 10)}</time>
+          </small>
+        ) : null}
       </div>
       <div className="artifact-footer">
         <span className={`status-badge ${statusTone(document.status)}`}>

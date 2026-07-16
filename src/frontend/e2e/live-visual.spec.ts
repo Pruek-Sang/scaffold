@@ -345,6 +345,8 @@ test.describe("SCAFFOLD visual live gate", () => {
 
     await page.goto(liveFrontendUrl, { waitUntil: "domcontentloaded" });
     await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 60_000 });
+    await expect(page).toHaveTitle("SCAFFOLD | Residential BIM Workspace");
+    expect((await page.title()).toLowerCase()).not.toContain("mockup");
     await assertNoHorizontalOverflow(page);
 
     const screenshotPath = `screenshots/login-${testInfo.project.name}.png`;
