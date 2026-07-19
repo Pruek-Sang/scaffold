@@ -39,10 +39,12 @@
 | `src/backend/main.py` | CORS exposed headers | Make filename and size browser-visible. |
 | `src/backend/tests/unit/test_cors_contract.py` | New ASGI contract test | Prove the CORS response rather than search source only. |
 | `src/frontend/src/components/PdfPreviewCanvas.tsx` | New PDF.js canvas renderer | Reject blank native-browser preview behavior. |
-| `src/frontend/src/components/DocumentPreviewModal.tsx` | Real PDF/XLSX preview | Render downloaded bytes and expose more panel rows. |
+| `src/frontend/src/components/DocumentPreviewModal.tsx` | Real PDF/XLSX preview + exact Blob binding | Render downloaded bytes, expose panel rows, and identify the exact in-memory Blob used by the viewer. |
+| `src/frontend/src/components/DocumentsPage.test.tsx` | Blob lifecycle regression coverage | Prove export id/size/object URL binding and URL revocation. |
 | `src/frontend/src/styles.css` | Preview presentation | White document canvas, readable controls, stable scrolling. |
-| `src/frontend/e2e/live-integration.spec.ts` | XLSX live assertions | Require canonical filename, rows, and panel labels. |
-| `src/frontend/e2e/live-visual.spec.ts` | Full deployed preview flow | Open SLD, PIPE-LAYOUT, and LOAD-SCHEDULE through UI. |
+| `src/frontend/e2e/live-integration.spec.ts` | XLSX live assertions | Parse the exact UI-bound Blob and require canonical filename, rows, lineage, formulas, and panel labels. |
+| `src/frontend/e2e/live-visual.spec.ts` | Full deployed preview flow | Open SLD, PIPE-LAYOUT, and LOAD-SCHEDULE through UI and parse the same Blob the visible preview consumes. |
+| `.github/workflows/ci-cd.yml` | Deterministic Python runtime | Install Python 3.12 before the deployed XLSX parser instead of relying on the Playwright container image. |
 | `scratch/test_live_file_open_artifacts.py` | RAG cold-start envelope | Preserve source assertion while recording latency. |
 | `src/backend/tests/golden/test_live_acceptance_test_contracts.py` | Anti-regression guards | Prevent iframe, blank-canvas, API project-setup, and cleanup regressions. |
 
@@ -58,7 +60,7 @@
 | `R6` | `try/finally` archive helper and 404 readback | Golden guard | NEEDS_EVIDENCE | Cleanup must execute in live run. |
 | `R7` | Backend/frontend suites | Verification log below | NEEDS_EVIDENCE | PostgreSQL semantic gate and CD pending. |
 | `R8` | Lazy import and Vite chunk output | Production build | LOCAL_PASS | Worker remains a large on-demand asset; live behavior remains covered by R2/R3. |
-| `R9` | Exact `/exports/{id}/download` wait, export-id equality, SHA-256 evidence, and canonical filename | TypeScript/build/golden tests | NEEDS_EVIDENCE | Binding must execute against the newly deployed revision. |
+| `R9` | Exact `/exports/{id}/download` wait plus modal `export_id`, Blob size, object URL, SHA-256 evidence, and canonical filename | TypeScript/build/golden tests | NEEDS_EVIDENCE | Same-Blob binding must execute against the newly deployed revision. |
 
 ## Verification Log
 
@@ -66,20 +68,32 @@
 |---|---|
 | `py -3 -m pytest tests/unit -q` | `355 passed` |
 | `py -3 -m pytest tests/unit/test_cors_contract.py tests/golden/test_live_acceptance_test_contracts.py -q` | `58 passed` |
-| `npm test` | `81 passed` |
+| `npm test -- --run` | `82 passed` |
 | `npm run build` | PASS; PDF renderer emitted as a lazy chunk |
 | `npm run type-check` | PASS |
 | `npm run lint` | PASS |
+| `py -3 -m pytest src/backend/tests/golden/test_live_acceptance_test_contracts.py -q` | `57 passed` |
+| Python YAML parse of `.github/workflows/ci-cd.yml` | PASS |
 | `npx playwright test e2e/live-integration.spec.ts e2e/live-visual.spec.ts --list` | 26 tests discovered |
-| independent strict read-only review | PASS; no P0-P3 findings after three false-green closure rounds |
+| independent strict read-only review | LOCAL_PASS on third review; no P0-P3 findings; deployed delivery remains `NEEDS_EVIDENCE` |
 | visual negative control against the previous production revision | Test executed the UI journey and failed at missing canonical `Download SLD.pdf`; cleanup still ran |
 | local semantic subset | Environment error: local PostgreSQL unavailable; no product verdict claimed |
 
 ## Visual And Runtime Evidence
 
-The previous deployed generator baseline produced and parsed fresh SLD,
-PIPE-LAYOUT, and LOAD-SCHEDULE exports, but the current preview patch is not
-accepted from that earlier run. The current commit must pass:
+CD run `29683313923` deployed commit `4af39c36` and reached the real document
+journey. Its live file-open test body passed `48` tests with zero skips, but the
+run is not accepted because three live jobs remained red:
+
+- visual: Playwright's intercepted response exposed no body even though the UI
+  had already consumed the response into a Blob;
+- E2E: the Playwright container did not provide pip, so `openpyxl` installation
+  failed before any E2E test ran;
+- evidence upload: GitHub reported artifact storage quota exhaustion.
+
+The first two are test-runtime defects targeted by this change. Artifact quota
+is an external evidence-persistence blocker and is not downgraded or bypassed.
+The corrective commit must pass:
 
 1. GitHub-hosted CI, including PostgreSQL generator/semantic tests.
 2. CD deployment.
@@ -105,9 +119,10 @@ because the request returned 200 or the page contained pixels.
 
 ## Review Finding Closure
 
-- UI and parser binding: the live integration test requires the UI-facing
-  `LOAD-SCHEDULE` export id to equal the parsed export id and requires the UI
-  response SHA-256 to equal the parser input SHA-256.
+- UI and parser binding: the modal creates one object URL from the exact
+  downloaded Blob. Live tests require the modal export id to equal the selected
+  export, refetch that browser-local Blob URL, verify its advertised byte size,
+  and parse/hash those same bytes. A second gateway download is forbidden.
 - PDF domain depth: the visual test parses the exact SLD/PIPE preview response,
   requires PDF bytes, domain terms, and at least 25 vector drawing operations,
   then requires the UI canvas to render nonwhite pixels.
@@ -119,10 +134,14 @@ because the request returned 200 or the page contained pixels.
   circuit rows, and formulas before the UI hash equality may pass.
 - Initial-page PDF proof: SLD/PIPE domain terms and vector thresholds are
   evaluated on page 1, which is the page the deployed preview opens and renders.
-- Pure-UI canonical proof: all 16 artifact parsers consume the exact Preview
-  response body; there is no second API download that could substitute bytes.
+- Pure-UI canonical proof: all 16 artifact parsers consume the exact in-memory
+  Blob bound to the Preview dialog; there is no second API download that could
+  substitute bytes.
 - Fetch lifecycle: the modal downloads only while state is `loading`; the unit
-  test requires exactly one export download.
+  test requires exactly one export download and proves the object URL is
+  revoked when Preview closes.
+- Container portability: live E2E provisions Python 3.12 with
+  `actions/setup-python` before installing `openpyxl`.
 - RCA accuracy: artifact quota and the rerun-only RAG timeout are documented as
   independent failures.
 
@@ -139,7 +158,7 @@ because the request returned 200 or the page contained pixels.
 
 ## Unverified Items
 
-- Current commit has not yet been deployed.
+- The corrective same-Blob/Python-runtime commit has not yet been deployed.
 - Current deployed PDF canvas pixels and XLSX DOM rows have not yet been
   captured.
 - Current-run artifact upload and anti-forgery gate have not yet succeeded.

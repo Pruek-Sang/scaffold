@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../services/scaffoldApi";
 import { DOCUMENTS } from "./documentsCatalog";
@@ -47,10 +47,26 @@ const exportsList: api.ExportRead[] = [
   },
 ];
 
+const createObjectUrlMock = vi.fn(() => "blob:scaffold-preview");
+const revokeObjectUrlMock = vi.fn();
+
 describe("DocumentsPage", () => {
+  beforeEach(() => {
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectUrlMock,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: revokeObjectUrlMock,
+    });
+  });
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    createObjectUrlMock.mockClear();
+    revokeObjectUrlMock.mockClear();
   });
 
   it("keeps the UI catalog aligned with the backend canonical document set", () => {
@@ -113,12 +129,22 @@ describe("DocumentsPage", () => {
       await screen.findByRole("button", { name: "Preview" }),
     );
 
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("data-preview-export-id", "export-001");
+    expect(dialog).toHaveAttribute(
+      "data-preview-object-url",
+      "blob:scaffold-preview",
+    );
+    expect(dialog).toHaveAttribute("data-preview-byte-size", "4");
     expect(
       screen.getByRole("button", { name: "Download FLR-PLAN-DXF.zip" }),
     ).toBeInTheDocument();
     expect(api.downloadExportFile).toHaveBeenCalledWith("export-001");
     expect(api.downloadExportFile).toHaveBeenCalledTimes(1);
+    expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:scaffold-preview");
   });
 
   it("does not mark a zero-byte export as live or previewable", async () => {
@@ -144,6 +170,51 @@ describe("DocumentsPage", () => {
     expect(
       within(card as HTMLElement).queryByRole("button", { name: "Preview" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("does not allocate an object URL when a text preview cannot be parsed", async () => {
+    const unreadableBlob = new Blob(["unreadable".repeat(32)], {
+      type: "text/plain",
+    });
+    Object.defineProperty(unreadableBlob, "text", {
+      configurable: true,
+      value: vi.fn().mockRejectedValue(new Error("text parser failed")),
+    });
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([
+      {
+        document_code: "AUTOLISP",
+        document_name: "AutoLISP Script",
+        exported_at: "2026-05-18T00:00:00Z",
+        file_format: "lsp",
+        file_size_bytes: unreadableBlob.size,
+        id: "export-lsp",
+      },
+    ]);
+    vi.spyOn(api, "downloadExportFile").mockResolvedValue({
+      blob: unreadableBlob,
+      contentType: "text/plain",
+      filename: "AUTOLISP.lsp",
+    });
+
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+
+    const title = await screen.findByText("AutoLISP Script");
+    const card = title.closest("[data-testid='document-card']");
+    expect(card).not.toBeNull();
+    await userEvent.click(
+      await within(card as HTMLElement).findByRole("button", {
+        name: "Preview",
+      }),
+    );
+
+    expect(
+      await screen.findByText(/This file could not be opened/i),
+    ).toBeInTheDocument();
+    expect(createObjectUrlMock).not.toHaveBeenCalled();
+    expect(revokeObjectUrlMock).not.toHaveBeenCalled();
   });
 
   it("disables preview and offers generation when an export is missing", async () => {

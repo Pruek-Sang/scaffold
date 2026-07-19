@@ -11,6 +11,7 @@ import { downloadBlob, type DocumentViewModel } from "./documentsCatalog";
 export interface PreviewState {
   document: DocumentViewModel;
   download?: ExportDownload;
+  objectUrl?: string;
   state: "loading" | "ready" | "error";
   textPreview?: string;
   xlsxPreview?: string[][];
@@ -45,6 +46,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
         return;
       }
 
+      let objectUrl: string | null = null;
       try {
         const download = await downloadExportFile(exportId);
         const nextPreview: PreviewState = {
@@ -66,10 +68,20 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
           nextPreview.xlsxPreview = await readXlsxPreview(download.blob);
         }
 
+        objectUrl = URL.createObjectURL(download.blob);
+        nextPreview.objectUrl = objectUrl;
         if (isMounted) {
           onPreviewChange(nextPreview);
+          // Preview state owns the URL after this point; its cleanup effect revokes it.
+          objectUrl = null;
+        } else {
+          URL.revokeObjectURL(objectUrl);
+          objectUrl = null;
         }
       } catch {
+        if (objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+        }
         if (isMounted) {
           onPreviewChange({ document, state: "error" });
         }
@@ -85,6 +97,15 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
     };
   }, [document, exportId, onPreviewChange, preview.state]);
 
+  useEffect(() => {
+    const objectUrl = preview.objectUrl;
+    return () => {
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [preview.objectUrl]);
+
   return (
     <div className="document-preview-backdrop" role="presentation">
       <section
@@ -92,6 +113,10 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="document-preview-title"
+        data-preview-byte-size={preview.download?.blob.size}
+        data-preview-export-id={exportId ?? undefined}
+        data-preview-filename={preview.download?.filename}
+        data-preview-object-url={preview.objectUrl}
       >
         <header>
           <div>

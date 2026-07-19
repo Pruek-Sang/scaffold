@@ -2018,6 +2018,14 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         REPO_ROOT / "src" / "frontend" / "e2e" / "live-visual.spec.ts"
     )
     integration_source = _read_file(LIVE_E2E_FILE)
+    documents_test_source = _read_file(
+        REPO_ROOT
+        / "src"
+        / "frontend"
+        / "src"
+        / "components"
+        / "DocumentsPage.test.tsx"
+    )
     backend_source = _read_file(REPO_ROOT / "src" / "backend" / "main.py")
     workflow_source = _read_file(REPO_ROOT / ".github" / "workflows" / "ci-cd.yml")
 
@@ -2055,6 +2063,7 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         "metrics.pixelCoverage",
         "Download LOAD-SCHEDULE.xlsx",
         "workbookRows.count()",
+        "readBoundPreviewBlob(",
     ]:
         assert fragment in visual_source, (
             f"Deployed visual proof missing document assertion: {fragment}"
@@ -2065,6 +2074,7 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         ").toBe(parsedLoadScheduleExportId)",
         "sha256Hex(uiDownloadBytes)",
         ").toBe(parsedLoadScheduleSha256)",
+        "readBoundPreviewBlob(page, uiExportId)",
         "load-schedule-preview-binding.json",
         "from openpyxl import load_workbook",
         "LOAD-SCHEDULE contains no actual circuit rows",
@@ -2088,7 +2098,8 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         "not through an API-only setup shortcut."
     )
     assert 'expose_headers=["Content-Disposition", "Content-Length"]' in backend_source
-    assert "python3 -m pip install --break-system-packages openpyxl" in workflow_source
+    assert "actions/setup-python@v5" in workflow_source
+    assert "python -m pip install openpyxl" in workflow_source
     assert "export.bin" not in visual_source, (
         "The deployed visual gate must require canonical filenames, not accept export.bin."
     )
@@ -2106,11 +2117,71 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
             f"prove the archived project is hidden: {fragment}"
         )
     assert 'if (preview.state !== "loading")' in modal_source
+    for fragment in [
+        "URL.createObjectURL(download.blob)",
+        "data-preview-byte-size",
+        "data-preview-export-id",
+        "data-preview-object-url",
+        "URL.revokeObjectURL(objectUrl)",
+    ]:
+        assert fragment in modal_source, (
+            "The Documents preview must bind live proof to the exact Blob used "
+            f"by the viewer: {fragment}"
+        )
     assert "fetchExportBytesFromGateway" not in integration_source, (
-        "The pure-UI artifact journey must parse the exact UI Preview response "
-        "bytes instead of downloading a substitute through a second API path."
+        "The pure-UI artifact journey must parse the exact in-memory UI Preview "
+        "Blob instead of downloading a substitute through a second API path."
     )
-    assert "Buffer.from(await downloadResponse.body())" in integration_source
+    assert ".body()" not in visual_source, (
+        "The visual document gate must consume the browser-local Blob bound to "
+        "the visible preview, never an intercepted Playwright response body."
+    )
+    assert "downloadResponse.body()" not in integration_source
+    for exact_call in [
+        "const uiDownloadBytes = await readBoundPreviewBlob(page, uiExportId);",
+        "const downloadBytes = await readBoundPreviewBlob(page, entry!.id);",
+    ]:
+        assert integration_source.count(exact_call) == 1, (
+            "The pure-UI live journey must parse the exact preview Blob at its "
+            f"two canonical call sites: {exact_call}"
+        )
+    assert integration_source.count("readBoundPreviewBlob(") == 3
+    assert visual_source.count("readBoundPreviewBlob(") == 3
+    for source in [visual_source, integration_source]:
+        for fragment in [
+            "readBoundPreviewBlob(",
+            'toHaveAttribute("data-preview-object-url", /^blob:/',
+            r'toHaveAttribute("data-preview-byte-size", /^[1-9]\d*$/',
+            'dialog.getAttribute("data-preview-object-url")',
+            "fetch(url)",
+            "bytes.length).toBe(advertisedSize)",
+        ]:
+            assert fragment in source, (
+                "Live document proof must parse the exact Blob bound to the "
+                f"visible preview: {fragment}"
+            )
+    for fragment in [
+        "does not allocate an object URL when a text preview cannot be parsed",
+        "mockRejectedValue(new Error(",
+        "expect(createObjectUrlMock).not.toHaveBeenCalled()",
+        "expect(revokeObjectUrlMock).not.toHaveBeenCalled()",
+        "expect(revokeObjectUrlMock).toHaveBeenCalledWith(",
+    ]:
+        assert fragment in documents_test_source, (
+            "Object URL lifecycle regression coverage must remain executable: "
+            f"{fragment}"
+        )
+    object_url_index = modal_source.index(
+        "objectUrl = URL.createObjectURL(download.blob)"
+    )
+    assert modal_source.index("await download.blob.text()") < object_url_index
+    assert modal_source.index(
+        "nextPreview.xlsxPreview = await readXlsxPreview(download.blob)"
+    ) < object_url_index
+    assert modal_source.count("URL.revokeObjectURL(objectUrl)") >= 3, (
+        "Object URLs must be revoked for unmount-before-ready, exceptions after "
+        "allocation, and normal preview-state cleanup."
+    )
 
 
 def test_xlsx_preview_exposes_full_panel_schedule_width_and_rows() -> None:

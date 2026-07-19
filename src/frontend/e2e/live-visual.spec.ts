@@ -112,6 +112,43 @@ async function assertRenderedPdfCanvas(page: Page): Promise<{
   return metrics;
 }
 
+async function readBoundPreviewBlob(
+  page: Page,
+  expectedExportId: string,
+): Promise<Buffer> {
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAttribute(
+    "data-preview-export-id",
+    expectedExportId,
+    { timeout: 30_000 },
+  );
+  await expect(dialog).toHaveAttribute("data-preview-object-url", /^blob:/, {
+    timeout: 30_000,
+  });
+  await expect(dialog).toHaveAttribute("data-preview-byte-size", /^[1-9]\d*$/, {
+    timeout: 30_000,
+  });
+  const objectUrl = await dialog.getAttribute("data-preview-object-url");
+  expect(
+    objectUrl,
+    "The preview must expose the exact in-memory Blob consumed by the viewer",
+  ).toMatch(/^blob:/);
+  const byteValues = await page.evaluate(async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Preview Blob fetch failed with HTTP ${response.status}`);
+    }
+    return Array.from(new Uint8Array(await response.arrayBuffer()));
+  }, objectUrl!);
+  const bytes = Buffer.from(byteValues);
+  const advertisedSize = Number(
+    await dialog.getAttribute("data-preview-byte-size"),
+  );
+  expect(bytes.length).toBe(advertisedSize);
+  expect(bytes.length).toBeGreaterThan(100);
+  return bytes;
+}
+
 async function inspectDownloadedPdf(
   bytes: Buffer,
   documentCode: "PIPE-LAYOUT" | "SLD",
@@ -853,7 +890,10 @@ test.describe("SCAFFOLD visual live gate", () => {
           previewDownload.ok(),
           `${documentProof.code} UI preview download must succeed`,
         ).toBe(true);
-        const previewBytes = Buffer.from(await previewDownload.body());
+        const previewBytes = await readBoundPreviewBlob(
+          page,
+          expectedExport!.id,
+        );
         const pdfEvidence = await inspectDownloadedPdf(
           previewBytes,
           documentProof.code,
@@ -916,7 +956,10 @@ test.describe("SCAFFOLD visual live gate", () => {
         loadScheduleDownload.ok(),
         "LOAD-SCHEDULE UI preview download must succeed",
       ).toBe(true);
-      const loadScheduleBytes = Buffer.from(await loadScheduleDownload.body());
+      const loadScheduleBytes = await readBoundPreviewBlob(
+        page,
+        loadScheduleExport!.id,
+      );
       expect(loadScheduleBytes.subarray(0, 2).toString("ascii")).toBe("PK");
       previewBindings.push({
         document_code: "LOAD-SCHEDULE",

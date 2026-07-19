@@ -130,6 +130,43 @@ function apiPath(url: string): string {
   return new URL(url).pathname;
 }
 
+async function readBoundPreviewBlob(
+  page: Page,
+  expectedExportId: string,
+): Promise<Buffer> {
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAttribute(
+    "data-preview-export-id",
+    expectedExportId,
+    { timeout: 30_000 },
+  );
+  await expect(dialog).toHaveAttribute("data-preview-object-url", /^blob:/, {
+    timeout: 30_000,
+  });
+  await expect(dialog).toHaveAttribute("data-preview-byte-size", /^[1-9]\d*$/, {
+    timeout: 30_000,
+  });
+  const objectUrl = await dialog.getAttribute("data-preview-object-url");
+  expect(
+    objectUrl,
+    "The preview must expose the exact in-memory Blob consumed by the viewer",
+  ).toMatch(/^blob:/);
+  const byteValues = await page.evaluate(async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Preview Blob fetch failed with HTTP ${response.status}`);
+    }
+    return Array.from(new Uint8Array(await response.arrayBuffer()));
+  }, objectUrl!);
+  const bytes = Buffer.from(byteValues);
+  const advertisedSize = Number(
+    await dialog.getAttribute("data-preview-byte-size"),
+  );
+  expect(bytes.length).toBe(advertisedSize);
+  expect(bytes.length).toBeGreaterThan(100);
+  return bytes;
+}
+
 function expectReadableText(text: string, label: string): void {
   expect(
     text,
@@ -1755,7 +1792,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       downloadResponse.ok(),
       `UI LOAD-SCHEDULE download failed with HTTP ${downloadResponse.status()}`,
     ).toBe(true);
-    const uiDownloadBytes = Buffer.from(await downloadResponse.body());
+    const uiDownloadBytes = await readBoundPreviewBlob(page, uiExportId);
     expect(
       sha256Hex(uiDownloadBytes),
       "UI preview bytes must match the same LOAD-SCHEDULE bytes parsed by the E2E",
@@ -3713,7 +3750,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
           uiPreviewContentLength,
           `${code} UI Preview response must advertise non-trivial content`,
         ).toBeGreaterThan(100);
-        const downloadBytes = Buffer.from(await downloadResponse.body());
+        const downloadBytes = await readBoundPreviewBlob(page, entry!.id);
         expect(
           downloadBytes.length,
           `${code} exact UI Preview response must contain non-trivial bytes`,

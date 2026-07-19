@@ -1045,7 +1045,7 @@ jobs:
         run: |
           URL="${{ steps.deploy-frontend.outputs.deploy_url }}"
           echo "Performing strict HTML health check against ${URL}..."
-          
+
           # Get both HTTP code and body (retry for Cloud Run cold start)
           MAX_RETRIES=3
           for i in $(seq 1 $MAX_RETRIES); do
@@ -1061,27 +1061,27 @@ jobs:
             fi
           done
           BODY=$(echo "$RESPONSE" | sed '$d')
-          
+
           echo "HTTP ${HTTP_CODE}"
-          
+
           # Must be HTTP 200
           if [ "${HTTP_CODE}" != "200" ]; then
             echo "::error::Frontend health check failed — expected HTTP 200, got ${HTTP_CODE}."
             exit 1
           fi
-          
+
           # Must NOT be XML bucket listing
           if echo "${BODY}" | grep -q "ListBucketResult"; then
             echo "::error::Frontend returned GCS XML bucket listing — Cloud Run not serving SPA."
             exit 1
           fi
-          
+
           # Must be HTML with doctype
           if ! echo "${BODY}" | grep -qi "<!doctype html>"; then
             echo "::error::Frontend did not return HTML — missing <!doctype html>."
             exit 1
           fi
-          
+
           echo "Frontend strict HTML health check PASSED."
 
       - name: Health check RAG (revision metadata — Ready condition, retry)
@@ -1243,44 +1243,44 @@ jobs:
           set -euo pipefail
           GATEWAY_URL="${{ steps.deploy-gateway.outputs.deploy_url }}"
           echo "Ingesting RAG knowledge via gateway: ${GATEWAY_URL}"
-          
+
           python3 -m pip install --quiet --break-system-packages httpx argon2-cffi 2>/dev/null || true
           python3 -c "
           import httpx, json, sys, time
-          
+
           base = '${GATEWAY_URL}'
-          
+
           # Register/login as e2e test user to get JWT
           reg = httpx.post(f'{base}/api/v1/auth/register', json={
               'email': 'rag-ingest@scaffold-ci.example.com',
               'password': 'RagIngest2026!Strong',
               'display_name': 'RAG Ingest CI',
           }, timeout=15)
-          
+
           login = httpx.post(f'{base}/api/v1/auth/login', json={
               'email': 'rag-ingest@scaffold-ci.example.com',
               'password': 'RagIngest2026!Strong',
           }, timeout=15)
-          
+
           if login.status_code != 200:
               print(f'Login failed: {login.status_code} {login.text[:200]}', file=sys.stderr)
               sys.exit(1)
-          
+
           jwt = login.json()['access_token']
           headers = {'Authorization': f'Bearer {jwt}', 'Content-Type': 'application/json'}
-          
+
           # Call ingest via gateway (which proxies to RAG service)
           resp = httpx.post(f'{base}/api/v1/rag/ingest', 
               json={'embedding_mode': 'none'},
               headers=headers, timeout=120)
-          
+
           if resp.status_code not in (200, 201):
               print(f'Ingest failed: {resp.status_code} {resp.text[:300]}', file=sys.stderr)
               sys.exit(1)
-          
+
           result = resp.json()
           print(f'RAG ingestion complete: sources={result.get(\"source_count\", 0)}, chunks={result.get(\"chunk_count\", 0)}')
-          
+
           if result.get('source_count', 0) == 0:
               print('WARNING: RAG ingestion returned 0 sources — knowledge corpus may be empty', file=sys.stderr)
               sys.exit(1)
@@ -1455,13 +1455,18 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Setup Python for live XLSX parser
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install frontend dependencies
         working-directory: src/frontend
         run: |
           npm ci
 
       - name: Install live XLSX parser
-        run: python3 -m pip install --break-system-packages openpyxl
+        run: python -m pip install openpyxl
 
       - name: Verify Chromium launches in Playwright container
         working-directory: src/frontend
