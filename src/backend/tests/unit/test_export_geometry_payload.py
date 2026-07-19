@@ -39,6 +39,8 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
             floor_id=floor_id,
             _floor_number=1,
             _floor_name="Ground Floor",
+            _floor_status="preliminary",
+            status="preliminary",
         )
     ]
     geom_data = {
@@ -124,6 +126,15 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
     geo = gen_input.geometry_data
     assert geo is not None
     assert geo.source_status == "derived_preliminary"
+    assert geo.is_db_backed is True
+    assert geo.db_row_statuses["floors"] == "derived_preliminary"
+    assert geo.db_row_statuses["wall_segments"] == "derived_preliminary"
+    assert geo.db_row_statuses["section_lines"] == "derived_preliminary"
+    assert geo.db_row_statuses["roof_planes"] == "derived_preliminary"
+    assert (
+        geo.db_row_statuses["roof_plane_boundary_vertices"]
+        == "derived_preliminary"
+    )
     assert len(geo.walls) == 1
     assert geo.section_lines[0].section_id == "A-A"
     assert geo.roof_planes[0].plane_label == "R1"
@@ -157,6 +168,8 @@ def test_build_generator_input_maps_c4_structural_source_data() -> None:
             floor_id=floor_id,
             _floor_number=1,
             _floor_name="Ground Floor",
+            _floor_status="preliminary",
+            status="preliminary",
         )
     ]
     geom_data = {
@@ -235,6 +248,11 @@ def test_build_generator_input_maps_c4_structural_source_data() -> None:
     geo = gen_input.geometry_data
     assert geo is not None
     assert geo.source_status == "derived_preliminary"
+    assert geo.is_db_backed is True
+    assert geo.db_row_statuses["floors"] == "derived_preliminary"
+    assert geo.db_row_statuses["structural_grids"] == "derived_preliminary"
+    assert geo.db_row_statuses["columns"] == "derived_preliminary"
+    assert geo.db_row_statuses["footings"] == "derived_preliminary"
     assert len(geo.structural_grids) == 2
     assert len(geo.columns) == 1
     assert len(geo.footings) == 1

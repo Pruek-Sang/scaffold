@@ -78,7 +78,17 @@ class SectionGenerator(BaseGenerator):
             "openings": len(geo.openings) > 0,
             "roof_planes": len(geo.roof_planes) > 0,
         }
-        source_status = self._compute_source_status(source_checks, geo=geo)
+        source_status = self._compute_source_status(
+            source_checks,
+            geo=geo,
+            required_source_tables=(
+                "section_lines",
+                "floors",
+                "wall_segments",
+                "openings",
+                "roof_planes",
+            ),
+        )
         source_data_contract = {
             "document_code": self.document_code(),
             "source_status": source_status,
