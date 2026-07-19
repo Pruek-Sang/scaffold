@@ -11,6 +11,7 @@ from app.services.exports import _build_generator_input
 
 def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
     project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
     run_id = uuid.uuid4()
     roof_id = uuid.uuid4()
     floor_id = uuid.uuid4()
@@ -18,6 +19,7 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
     design_run = SimpleNamespace(
         id=run_id,
         project_id=project_id,
+        spec_id=spec_id,
         input_snapshot={
             "version": 1,
             "site": {
@@ -141,10 +143,14 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
     assert geo.roof_planes[0].boundary_vertices == [(0.0, 0.0, 6.0)]
     assert geo.site_boundary[0].is_road_frontage is True
     assert geo.setback_rules.front_m == 3.0
+    assert gen_input.spec_id == spec_id
+    assert gen_input.house_ledger["spec_id"] == str(spec_id)
+    assert gen_input.house_manifest["spec_id"] == str(spec_id)
 
 
 def test_build_generator_input_maps_c4_structural_source_data() -> None:
     project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
     run_id = uuid.uuid4()
     floor_id = uuid.uuid4()
     grid_x_id = uuid.uuid4()
@@ -154,6 +160,7 @@ def test_build_generator_input_maps_c4_structural_source_data() -> None:
     design_run = SimpleNamespace(
         id=run_id,
         project_id=project_id,
+        spec_id=spec_id,
         input_snapshot={"version": 1},
     )
     project = SimpleNamespace(id=project_id, name="C4 Source Test", code="C4S")
@@ -260,3 +267,6 @@ def test_build_generator_input_maps_c4_structural_source_data() -> None:
     assert geo.columns[0].column_label == "C-A1"
     assert geo.footings[0].footing_type_code == "F1"
     assert geo.footings[0].bearing_capacity_kpa == 150.0
+    assert gen_input.spec_id == spec_id
+    assert gen_input.house_ledger["spec_id"] == str(spec_id)
+    assert gen_input.house_manifest["spec_id"] == str(spec_id)
