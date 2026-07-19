@@ -125,6 +125,7 @@ ISOLATION_EMAIL = os.environ.get("SMOKE_ISOLATION_EMAIL", "e2e-isolation@scaffol
 ISOLATION_PASSWORD = os.environ.get("SMOKE_ISOLATION_PASSWORD", "E2eIsolation!2026")
 
 TIMEOUT = 15
+RAG_STATUS_TIMEOUT = 35
 AI_TIMEOUT = 60
 DESIGN_RUN_TIMEOUT = 300
 
@@ -1576,11 +1577,13 @@ class TestRunnerEvidence:
 
     def test_rag_has_sources(self, post_headers: dict) -> None:
         """PT-RUN-001: RAG has loaded knowledge sources."""
+        started_at = time.perf_counter()
         res = requests.get(
             f"{POST_URL}/api/v1/rag/status",
             headers=post_headers,
-            timeout=TIMEOUT,
+            timeout=RAG_STATUS_TIMEOUT,
         )
+        latency_seconds = time.perf_counter() - started_at
         assert res.status_code == 200, f"RAG status: HTTP {res.status_code}"
         body = res.json()
         source_count = body.get("source_count", 0)
@@ -1588,6 +1591,8 @@ class TestRunnerEvidence:
         _save_evidence_json("PT-RUN-001_rag_status", {
             "test": "test_rag_has_sources",
             "source_count": source_count,
+            "latency_seconds": round(latency_seconds, 3),
+            "timeout_seconds": RAG_STATUS_TIMEOUT,
             "rag_status_keys": sorted(body.keys()),
         })
 

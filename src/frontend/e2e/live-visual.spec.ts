@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { writeFileSync, existsSync, mkdirSync } from "node:fs";
 import * as path from "node:path";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 /**
  * SCAFFOLD Visual Live Gate — E2E visual regression against deployed frontend.
@@ -29,12 +31,36 @@ const VISUAL_GATE_BRIEF =
   "4 people parking 1 car architecture electrical sanitary structural " +
   "BOQ engineer confirm later";
 
+interface VisualExportRecord {
+  doc_code?: string;
+  document_code?: string;
+  file_size_bytes?: number;
+  id: string;
+}
+
+interface PreviewExportBinding {
+  document_code: string;
+  export_id: string;
+  page_count?: number;
+  pixel_coverage?: number;
+  sha256: string;
+  vector_operation_count?: number;
+}
+
 function apiPath(url: string): string {
   return new URL(url).pathname;
 }
 
+function sha256Hex(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
 // ── Verdict file path ──────────────────────────────────────────────────────
-const VERDICT_DIR = path.resolve(import.meta.dirname, "evidence", "live-visual");
+const VERDICT_DIR = path.resolve(
+  import.meta.dirname,
+  "evidence",
+  "live-visual",
+);
 const VERDICT_FILE = path.join(VERDICT_DIR, "visual-verdict.json");
 
 // ── Helper: assert no horizontal overflow ──────────────────────────────────
@@ -49,7 +75,124 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
 // ── Track 401 responses from known unauthenticated auth-probe endpoints ────
 // Only EXACT paths /api/v1/me and /api/v1/auth/refresh are allowed.
 // Suffix/child paths like /api/v1/me-extra or /api/v1/me/settings are NOT allowed.
-const AUTH_PROBE_401_PATHS: readonly string[] = ["/api/v1/me", "/api/v1/auth/refresh"];
+const AUTH_PROBE_401_PATHS: readonly string[] = [
+  "/api/v1/me",
+  "/api/v1/auth/refresh",
+];
+
+async function assertRenderedPdfCanvas(page: Page): Promise<{
+  height: number;
+  pixelCoverage: number;
+  width: number;
+}> {
+  const canvas = page.getByTestId("pdf-preview-canvas");
+  await expect(canvas).toHaveAttribute("data-rendered", "true", {
+    timeout: 60_000,
+  });
+  const metrics = await canvas.evaluate((element) => {
+    const renderedCanvas = element as HTMLCanvasElement;
+    return {
+      height: renderedCanvas.height,
+      pixelCoverage: Number(renderedCanvas.dataset.pixelCoverage ?? "0"),
+      width: renderedCanvas.width,
+    };
+  });
+  expect(
+    metrics.width,
+    "The deployed PDF preview must render a real page-width canvas",
+  ).toBeGreaterThan(500);
+  expect(
+    metrics.height,
+    "The deployed PDF preview must render a real page-height canvas",
+  ).toBeGreaterThan(350);
+  expect(
+    metrics.pixelCoverage,
+    "The deployed PDF preview canvas must contain non-white document pixels",
+  ).toBeGreaterThan(0.005);
+  return metrics;
+}
+
+async function inspectDownloadedPdf(
+  bytes: Buffer,
+  documentCode: "PIPE-LAYOUT" | "SLD",
+): Promise<{
+  pageCount: number;
+  sha256: string;
+  text: string;
+  vectorOperationCount: number;
+}> {
+  expect(bytes.subarray(0, 4).toString("ascii")).toBe("%PDF");
+  const loadingTask = getDocument({ data: new Uint8Array(bytes) });
+  const pdf = await loadingTask.promise;
+  const vectorOperators = new Set<number>([
+    OPS.constructPath,
+    OPS.stroke,
+    OPS.closeStroke,
+    OPS.fillStroke,
+    OPS.eoFillStroke,
+  ]);
+
+  try {
+    const firstPage = await pdf.getPage(1);
+    const textContent = await firstPage.getTextContent();
+    const text = textContent.items
+      .map((item) => ("str" in item ? item.str : ""))
+      .join(" ");
+    const operatorList = await firstPage.getOperatorList();
+    const vectorOperationCount = operatorList.fnArray.filter((operator) =>
+      vectorOperators.has(operator),
+    ).length;
+
+    expect(
+      vectorOperationCount,
+      `${documentCode} first preview page must contain a real vector drawing`,
+    ).toBeGreaterThanOrEqual(25);
+    const normalizedText = text.toUpperCase();
+    const requiredTerms =
+      documentCode === "SLD"
+        ? ["ELECTRICAL PUBLIC", "METER", "MAIN", "PANEL", "C-01", "GROUND"]
+        : ["SUPPLY", "DRAIN", "VENT", "STACK", "SLOPE", "DN"];
+    for (const term of requiredTerms) {
+      expect(
+        normalizedText,
+        `${documentCode} first preview page must contain ${term}`,
+      ).toContain(term);
+    }
+
+    return {
+      pageCount: pdf.numPages,
+      sha256: sha256Hex(bytes),
+      text,
+      vectorOperationCount,
+    };
+  } finally {
+    await pdf.destroy();
+  }
+}
+
+async function archiveVisualTestProject(
+  page: Page,
+  projectId: string,
+  authHeaders: Record<string, string>,
+): Promise<void> {
+  const deleteResponse = await page.request.delete(
+    `${liveApiUrl}/api/v1/projects/${projectId}`,
+    { headers: authHeaders },
+  );
+  expect(
+    deleteResponse.status(),
+    "Visual live cleanup must archive only the project created by this test",
+  ).toBe(204);
+
+  const readbackResponse = await page.request.get(
+    `${liveApiUrl}/api/v1/projects/${projectId}`,
+    { headers: authHeaders },
+  );
+  expect(
+    readbackResponse.status(),
+    "Archived visual test project must be hidden from active product access",
+  ).toBe(404);
+}
 
 /**
  * Observed 401 response accounting for a page session.
@@ -106,7 +249,9 @@ function extractReferencedAuthPath(msgText: string): string | null {
   // from matching /api/v1/me.
   for (const probePath of AUTH_PROBE_401_PATHS) {
     const escaped = probePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const boundaryRe = new RegExp(`(?:^|[\\s"'/(])${escaped}(?=$|[\\s"'),}\\]])`);
+    const boundaryRe = new RegExp(
+      `(?:^|[\\s"'/(])${escaped}(?=$|[\\s"'),}\\]])`,
+    );
     if (boundaryRe.test(msgText)) {
       return probePath;
     }
@@ -131,8 +276,12 @@ function extractReferencedAuthPath(msgText: string): string | null {
  * This prevents unlimited hiding while still tolerating Chromium's
  * generic console error format for known auth probes.
  */
-function isAuthProbe401Error(msgText: string, account: Page401Account): boolean {
-  const is401Pattern = msgText.includes("status of 401") || msgText.includes("401 ()");
+function isAuthProbe401Error(
+  msgText: string,
+  account: Page401Account,
+): boolean {
+  const is401Pattern =
+    msgText.includes("status of 401") || msgText.includes("401 ()");
   if (!is401Pattern) {
     return false;
   }
@@ -195,11 +344,15 @@ function observePage401s(page: Page): Page401Account {
   return account;
 }
 
-function filterNonCriticalConsoleErrors(errors: string[], account: Page401Account): string[] {
-  return errors.filter((e) =>
-    !e.includes("Download the React DevTools") &&
-    !e.includes("favicon.ico") &&
-    !isAuthProbe401Error(e, account)
+function filterNonCriticalConsoleErrors(
+  errors: string[],
+  account: Page401Account,
+): string[] {
+  return errors.filter(
+    (e) =>
+      !e.includes("Download the React DevTools") &&
+      !e.includes("favicon.ico") &&
+      !isAuthProbe401Error(e, account),
   );
 }
 
@@ -214,10 +367,7 @@ interface VisualTestResult {
   error?: string;
 }
 
-function writeVerdict(
-  results: VisualTestResult[],
-  runId: string,
-): void {
+function writeVerdict(results: VisualTestResult[], runId: string): void {
   const verdict = {
     verdict: results.every((r) => r.passed) ? "PASS" : "FAIL",
     run_id: runId,
@@ -240,25 +390,42 @@ function writeVerdict(
 // State 2: Has design run → canvas must have non-blank rendered content → PASS
 // State 3: Has design run → canvas is blank → HARD FAIL (not soft)
 // State 4: No empty state AND no rendered content → HARD FAIL (not assumed new project)
-async function assertCanvasState(page: Page): Promise<{ state: "empty_state" | "rendered"; description: string }> {
+async function assertCanvasState(
+  page: Page,
+): Promise<{ state: "empty_state" | "rendered"; description: string }> {
   // Check for production empty-state using any of the valid selectors:
   //   1. page.getByTestId("canvas-empty-state")   — test id
   //   2. .canvas-empty-state[aria-label]           — aria-label on empty-state element
   //   3. section.canvas-empty-state                — semantic section element
   // Two content variants: (1) "No project is selected" (2) "Canvas is waiting for a generated model"
   const emptyStateVisible =
-    await page.getByTestId("canvas-empty-state").first().isVisible().catch(() => false) ||
-    await page.locator(".canvas-empty-state[aria-label]").first().isVisible().catch(() => false) ||
-    await page.locator("section.canvas-empty-state").first().isVisible().catch(() => false);
+    (await page
+      .getByTestId("canvas-empty-state")
+      .first()
+      .isVisible()
+      .catch(() => false)) ||
+    (await page
+      .locator(".canvas-empty-state[aria-label]")
+      .first()
+      .isVisible()
+      .catch(() => false)) ||
+    (await page
+      .locator("section.canvas-empty-state")
+      .first()
+      .isVisible()
+      .catch(() => false));
   if (emptyStateVisible) {
     throw new Error(
       "Canvas visual gate reached an empty-state placeholder. " +
-      "The full visual flow must create a design run before accepting Canvas.",
+        "The full visual flow must create a design run before accepting Canvas.",
     );
   }
 
   // Check for canvas workbench (design run exists and is loaded)
-  const workbenchVisible = await page.getByTestId("canvas-workbench").isVisible().catch(() => false);
+  const workbenchVisible = await page
+    .getByTestId("canvas-workbench")
+    .isVisible()
+    .catch(() => false);
   if (workbenchVisible) {
     // Workbench is visible but verify canvas actually rendered content (not just shell)
     const canvasHasContent = await page.evaluate(() => {
@@ -269,7 +436,11 @@ async function assertCanvasState(page: Page): Promise<{ state: "empty_state" | "
           if (ctx) {
             const imageData = ctx.getImageData(0, 0, c.width, c.height);
             for (let i = 0; i < imageData.data.length; i += 4) {
-              if (imageData.data[i] !== 255 || imageData.data[i + 1] !== 255 || imageData.data[i + 2] !== 255) {
+              if (
+                imageData.data[i] !== 255 ||
+                imageData.data[i + 1] !== 255 ||
+                imageData.data[i + 2] !== 255
+              ) {
                 return true;
               }
             }
@@ -283,7 +454,10 @@ async function assertCanvasState(page: Page): Promise<{ state: "empty_state" | "
       canvasHasContent,
       "Canvas workbench is visible but canvas is all-blank — visual defect. Phase 23.7 visual contract: blank canvas is blocking.",
     ).toBe(true);
-    return { state: "rendered", description: "Canvas has design run with rendered content" };
+    return {
+      state: "rendered",
+      description: "Canvas has design run with rendered content",
+    };
   }
 
   // No empty state AND no workbench — check if any canvas element has content
@@ -295,7 +469,11 @@ async function assertCanvasState(page: Page): Promise<{ state: "empty_state" | "
         if (ctx) {
           const imageData = ctx.getImageData(0, 0, c.width, c.height);
           for (let i = 0; i < imageData.data.length; i += 4) {
-            if (imageData.data[i] !== 255 || imageData.data[i + 1] !== 255 || imageData.data[i + 2] !== 255) {
+            if (
+              imageData.data[i] !== 255 ||
+              imageData.data[i + 1] !== 255 ||
+              imageData.data[i + 2] !== 255
+            ) {
               return true;
             }
           }
@@ -305,17 +483,23 @@ async function assertCanvasState(page: Page): Promise<{ state: "empty_state" | "
     return false;
   });
   if (anyCanvasNonBlank) {
-    return { state: "rendered", description: "Canvas element has rendered content" };
+    return {
+      state: "rendered",
+      description: "Canvas element has rendered content",
+    };
   }
 
   // HARD FAIL: no empty state DOM and no rendered content.
   // Previously this returned empty_ok (assumed new project), which was a false-green.
   // Phase 23.7: missing empty state is a defect, not a pass.
-  const domSnapshot = await page.evaluate(() => document.body.innerHTML.substring(0, 2000));
+  const domSnapshot = await page.evaluate(() =>
+    document.body.innerHTML.substring(0, 2000),
+  );
   throw new Error(
     "Canvas state assertion failed: no empty-state placeholder found AND no rendered canvas content detected. " +
-    "This could mean the canvas page failed to load or the empty-state DOM is missing. " +
-    "Requires human inspection. DOM snapshot:\n" + domSnapshot,
+      "This could mean the canvas page failed to load or the empty-state DOM is missing. " +
+      "Requires human inspection. DOM snapshot:\n" +
+      domSnapshot,
   );
 }
 
@@ -338,21 +522,31 @@ test.describe("SCAFFOLD visual live gate", () => {
   });
 
   // ── Login page ───────────────────────────────────────────────────────────
-  test("login page renders without visual defects", async ({ page }, testInfo) => {
+  test("login page renders without visual defects", async ({
+    page,
+  }, testInfo) => {
     const errors = captureConsoleErrors(page);
     const page401Account = observePage401s(page);
     const runId = `${testInfo.project.name}-${Date.now()}`;
 
     await page.goto(liveFrontendUrl, { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 60_000,
+    });
     await expect(page).toHaveTitle("SCAFFOLD | Residential BIM Workspace");
     expect((await page.title()).toLowerCase()).not.toContain("mockup");
     await assertNoHorizontalOverflow(page);
 
     const screenshotPath = `screenshots/login-${testInfo.project.name}.png`;
-    await page.screenshot({ path: path.join(VERDICT_DIR, screenshotPath), fullPage: true });
+    await page.screenshot({
+      path: path.join(VERDICT_DIR, screenshotPath),
+      fullPage: true,
+    });
 
-    const criticalErrors = filterNonCriticalConsoleErrors(errors, page401Account);
+    const criticalErrors = filterNonCriticalConsoleErrors(
+      errors,
+      page401Account,
+    );
     expect(
       criticalErrors,
       `Login page must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
@@ -373,7 +567,9 @@ test.describe("SCAFFOLD visual live gate", () => {
   });
 
   // ── Full flow: login → brief → canvas → documents ───────────────────────
-  test("brief, canvas, and documents pages render without visual defects", async ({ page }, testInfo) => {
+  test("brief, canvas, and documents pages render without visual defects", async ({
+    page,
+  }, testInfo) => {
     test.setTimeout(360_000); // 6 min
     const errors = captureConsoleErrors(page);
     const page401Account = observePage401s(page);
@@ -385,202 +581,428 @@ test.describe("SCAFFOLD visual live gate", () => {
 
     // ── Authenticate via UI ──────────────────────────────────────────────
     await page.goto(liveFrontendUrl, { waitUntil: "domcontentloaded" });
-    await expect(page.locator('input[type="email"]')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible({
+      timeout: 60_000,
+    });
     await page.locator('input[type="email"]').fill(SEED_LIVE_EMAIL);
     await page.locator('input[type="password"]').fill(SEED_LIVE_PASSWORD);
     await page.locator('button[type="submit"]').click();
-    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({ timeout: 30_000 });
-
-    // ── Create project via API ───────────────────────────────────────────
-    const loginResp = await page.request.post(`${liveApiUrl}/api/v1/auth/login`, {
-      data: { email: SEED_LIVE_EMAIL, password: SEED_LIVE_PASSWORD },
-    });
-    expect(loginResp.ok(), `Login API must succeed: ${loginResp.status()}`).toBe(true);
-    const { access_token: accessToken } = (await loginResp.json()) as { access_token: string };
-    const authHeaders = { Authorization: `Bearer ${accessToken}` };
-
-    const meResp = await page.request.get(`${liveApiUrl}/api/v1/me`, { headers: authHeaders });
-    expect(meResp.ok(), await meResp.text()).toBe(true);
-    const { id: userId } = (await meResp.json()) as { id: string };
-
-    const projectResp = await page.request.post(`${liveApiUrl}/api/v1/projects`, {
-      data: { code: projectCode, name: projectName, owner_id: userId },
-      headers: authHeaders,
-    });
-    expect(projectResp.ok(), await projectResp.text()).toBe(true);
-    const { id: projectId } = (await projectResp.json()) as { id: string };
-
-    // ── 1. Brief page ──────────────────────────────────────────────────
-    await page.goto(`${liveFrontendUrl}/projects/${projectId}/brief`, {
-      waitUntil: "domcontentloaded",
-    });
-    await expect(page.getByTestId("brief-chat-shell")).toBeVisible({ timeout: 15_000 });
-    await assertNoHorizontalOverflow(page);
-
-    const briefScreenshot = `screenshots/brief-${testInfo.project.name}.png`;
-    await page.screenshot({ path: path.join(VERDICT_DIR, briefScreenshot), fullPage: true });
-    results.push({
-      pageName: "brief",
-      viewport: testInfo.project.name,
-      passed: true,
-      consoleErrors: errors.length,
-      horizontalOverflow: false,
-      screenshotPath: briefScreenshot,
-    });
-
-    const briefResponsePromise = page.waitForResponse(
-      (response) =>
-        apiPath(response.url()) === `/api/v1/brief/projects/${projectId}/turns` &&
-        response.request().method() === "POST",
-      { timeout: 120_000 },
-    );
-    await page.getByTestId("brief-input").fill(VISUAL_GATE_BRIEF);
-    await page.getByTestId("brief-send-button").click();
-    const briefResponse = await briefResponsePromise;
-    const briefResponseText = await briefResponse.text();
-    expect(briefResponse.ok(), briefResponseText).toBe(true);
-    const briefBody = JSON.parse(briefResponseText) as {
-      spec_generated?: boolean;
-      spec_id?: string | null;
-      unresolved?: string[];
-    };
-    expect(
-      briefBody.spec_generated,
-      "Visual full-flow gate must generate a spec from the deployed brief UI",
-    ).toBe(true);
-    expect(briefBody.spec_id, "Visual full-flow gate requires spec_id").toBeTruthy();
-    expect(
-      briefBody.unresolved ?? [],
-      "Visual full-flow brief must be complete before canvas/documents are accepted",
-    ).toEqual([]);
-
-    const designRunResponsePromise = page.waitForResponse(
-      (response) =>
-        apiPath(response.url()) === `/api/v1/projects/${projectId}/design-runs` &&
-        response.request().method() === "POST",
-      { timeout: 120_000 },
-    );
-    await expect(page.getByTestId("brief-run-design-model-button")).toBeEnabled({
+    await expect(page.getByText(SEED_LIVE_DISPLAY).first()).toBeVisible({
       timeout: 30_000,
     });
-    await page.getByTestId("brief-run-design-model-button").click();
-    const designRunResponse = await designRunResponsePromise;
-    const designRunResponseText = await designRunResponse.text();
-    expect(designRunResponse.ok(), designRunResponseText).toBe(true);
-    const designRunBody = JSON.parse(designRunResponseText) as {
-      id: string;
-      status: string;
+
+    // Fetch a token only for deterministic cleanup after the UI journey.
+    const loginResp = await page.request.post(
+      `${liveApiUrl}/api/v1/auth/login`,
+      {
+        data: { email: SEED_LIVE_EMAIL, password: SEED_LIVE_PASSWORD },
+      },
+    );
+    expect(
+      loginResp.ok(),
+      `Login API must succeed: ${loginResp.status()}`,
+    ).toBe(true);
+    const { access_token: accessToken } = (await loginResp.json()) as {
+      access_token: string;
     };
-    expect(designRunBody.status).toBe("completed");
+    const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
-    // ── 2. Canvas page ─────────────────────────────────────────────────
-    await page.goto(`${liveFrontendUrl}/projects/${projectId}/canvas`, {
-      waitUntil: "domcontentloaded",
-    });
-    const canvasResponse = await page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === `/api/v1/projects/${projectId}/canvas-data`,
-      { timeout: 60_000 },
-    );
-    const canvasResponseText = await canvasResponse.text();
-    expect(canvasResponse.ok(), canvasResponseText).toBe(true);
-    const canvasBody = JSON.parse(canvasResponseText) as {
-      run_id?: string | null;
-    };
-    expect(
-      canvasBody.run_id,
-      "Visual gate canvas-data must use the UI-created design run",
-    ).toBe(designRunBody.id);
-    await page.waitForTimeout(5_000);
-    await assertNoHorizontalOverflow(page);
+    let cleanupProjectId: string | null = null;
+    try {
+      // Create the project through the deployed UI so the visual gate follows
+      // the same entry path as an owner, not an API-only setup shortcut.
+      await page.goto(liveFrontendUrl, { waitUntil: "domcontentloaded" });
+      const createProjectButton = page.getByTestId(
+        "dashboard-create-project-button",
+      );
+      await expect(createProjectButton).toBeVisible({ timeout: 30_000 });
+      await createProjectButton.click();
+      await expect(page.getByTestId("create-project-form")).toBeVisible({
+        timeout: 15_000,
+      });
+      await page.getByTestId("project-name-input").fill(projectName);
+      await page.getByTestId("project-code-input").fill(projectCode);
+      const projectResponsePromise = page.waitForResponse(
+        (response) =>
+          apiPath(response.url()) === "/api/v1/projects" &&
+          response.request().method() === "POST",
+        { timeout: 30_000 },
+      );
+      await page.getByTestId("create-project-submit").click();
+      const projectResp = await projectResponsePromise;
+      expect(projectResp.ok(), await projectResp.text()).toBe(true);
+      const { id: projectId } = (await projectResp.json()) as { id: string };
+      cleanupProjectId = projectId;
+      await expect(page).toHaveURL(
+        new RegExp(`/projects/${projectId}/brief$`),
+        { timeout: 15_000 },
+      );
 
-    // Four-state canvas check:
-    // - New project (no design run) → empty state DOM must be visible
-    // - Has design run → canvas must have rendered content (not blank)
-    // - Workbench visible, canvas blank → HARD FAIL
-    // - No empty state, no rendered content → HARD FAIL
-    const canvasState = await assertCanvasState(page);
-    const viewportFitRatio = Number(
-      await page.getByTestId("canvas-viewport-fill").getAttribute("data-fit-ratio"),
-    );
-    expect(
-      viewportFitRatio,
-      "Generated canvas must fit the viewport; tiny top-left drawings are a visual regression",
-    ).toBeGreaterThanOrEqual(0.4);
-    // eslint-disable-next-line no-console
-    console.log(`[visual-gate] Canvas state: ${canvasState.state} — ${canvasState.description}`);
+      // ── 1. Brief page ──────────────────────────────────────────────────
+      await expect(page.getByTestId("brief-chat-shell")).toBeVisible({
+        timeout: 15_000,
+      });
+      await assertNoHorizontalOverflow(page);
 
-    const canvasScreenshot = `screenshots/canvas-${testInfo.project.name}.png`;
-    await page.screenshot({
-      animations: "disabled",
-      fullPage: !isMobileViewport,
-      path: path.join(VERDICT_DIR, canvasScreenshot),
-      timeout: 60_000,
-    });
-    results.push({
-      pageName: "canvas",
-      viewport: testInfo.project.name,
-      passed: true,
-      consoleErrors: errors.length,
-      horizontalOverflow: false,
-      screenshotPath: canvasScreenshot,
-    });
+      const briefScreenshot = `screenshots/brief-${testInfo.project.name}.png`;
+      await page.screenshot({
+        path: path.join(VERDICT_DIR, briefScreenshot),
+        fullPage: true,
+      });
+      results.push({
+        pageName: "brief",
+        viewport: testInfo.project.name,
+        passed: true,
+        consoleErrors: errors.length,
+        horizontalOverflow: false,
+        screenshotPath: briefScreenshot,
+      });
 
-    // ── 3. Documents page ──────────────────────────────────────────────
-    const scheduleResponsePromise = page.waitForResponse(
-      (response) =>
-        apiPath(response.url()) === `/api/v1/projects/${projectId}/schedule`,
-      { timeout: 60_000 },
-    );
-    await page.goto(`${liveFrontendUrl}/projects/${projectId}/documents`, {
-      waitUntil: "domcontentloaded",
-    });
-    const scheduleResponse = await scheduleResponsePromise;
-    const scheduleResponseText = await scheduleResponse.text();
-    expect(scheduleResponse.ok(), scheduleResponseText).toBe(true);
-    const scheduleBody = JSON.parse(scheduleResponseText) as {
-      design_run_id?: string | null;
-    };
-    expect(
-      scheduleBody.design_run_id,
-      "Documents page must use the UI-created design run",
-    ).toBe(designRunBody.id);
-    const generateAllButton = page.getByRole("button", { name: /Generate all/i });
-    await expect(generateAllButton).toBeEnabled({ timeout: 30_000 });
-    const generateAllResponsePromise = page.waitForResponse(
-      (response) =>
-        apiPath(response.url()) === `/api/v1/design-runs/${designRunBody.id}/exports` &&
-        response.request().method() === "POST",
-      { timeout: 120_000 },
-    );
-    await generateAllButton.click();
-    const generateAllResponse = await generateAllResponsePromise;
-    expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(true);
-    await page.waitForTimeout(5_000);
-    await assertNoHorizontalOverflow(page);
+      const briefResponsePromise = page.waitForResponse(
+        (response) =>
+          apiPath(response.url()) ===
+            `/api/v1/brief/projects/${projectId}/turns` &&
+          response.request().method() === "POST",
+        { timeout: 120_000 },
+      );
+      await page.getByTestId("brief-input").fill(VISUAL_GATE_BRIEF);
+      await page.getByTestId("brief-send-button").click();
+      const briefResponse = await briefResponsePromise;
+      const briefResponseText = await briefResponse.text();
+      expect(briefResponse.ok(), briefResponseText).toBe(true);
+      const briefBody = JSON.parse(briefResponseText) as {
+        spec_generated?: boolean;
+        spec_id?: string | null;
+        unresolved?: string[];
+      };
+      expect(
+        briefBody.spec_generated,
+        "Visual full-flow gate must generate a spec from the deployed brief UI",
+      ).toBe(true);
+      expect(
+        briefBody.spec_id,
+        "Visual full-flow gate requires spec_id",
+      ).toBeTruthy();
+      expect(
+        briefBody.unresolved ?? [],
+        "Visual full-flow brief must be complete before canvas/documents are accepted",
+      ).toEqual([]);
 
-    const documentsScreenshot = `screenshots/documents-${testInfo.project.name}.png`;
-    await page.screenshot({
-      animations: "disabled",
-      fullPage: !isMobileViewport,
-      path: path.join(VERDICT_DIR, documentsScreenshot),
-      timeout: 60_000,
-    });
-    results.push({
-      pageName: "documents",
-      viewport: testInfo.project.name,
-      passed: true,
-      consoleErrors: errors.length,
-      horizontalOverflow: false,
-      screenshotPath: documentsScreenshot,
-    });
+      const designRunResponsePromise = page.waitForResponse(
+        (response) =>
+          apiPath(response.url()) ===
+            `/api/v1/projects/${projectId}/design-runs` &&
+          response.request().method() === "POST",
+        { timeout: 120_000 },
+      );
+      await expect(
+        page.getByTestId("brief-run-design-model-button"),
+      ).toBeEnabled({
+        timeout: 30_000,
+      });
+      await page.getByTestId("brief-run-design-model-button").click();
+      const designRunResponse = await designRunResponsePromise;
+      const designRunResponseText = await designRunResponse.text();
+      expect(designRunResponse.ok(), designRunResponseText).toBe(true);
+      const designRunBody = JSON.parse(designRunResponseText) as {
+        id: string;
+        status: string;
+      };
+      expect(designRunBody.status).toBe("completed");
 
-    // ── Final: assert no console errors and write verdict ──────────────
-    const criticalErrors = filterNonCriticalConsoleErrors(errors, page401Account);
-    expect(
-      criticalErrors,
-      `All pages must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
-    ).toHaveLength(0);
-    writeVerdict(results, runId);
+      // ── 2. Canvas page ─────────────────────────────────────────────────
+      await page.goto(`${liveFrontendUrl}/projects/${projectId}/canvas`, {
+        waitUntil: "domcontentloaded",
+      });
+      const canvasResponse = await page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+          `/api/v1/projects/${projectId}/canvas-data`,
+        { timeout: 60_000 },
+      );
+      const canvasResponseText = await canvasResponse.text();
+      expect(canvasResponse.ok(), canvasResponseText).toBe(true);
+      const canvasBody = JSON.parse(canvasResponseText) as {
+        run_id?: string | null;
+      };
+      expect(
+        canvasBody.run_id,
+        "Visual gate canvas-data must use the UI-created design run",
+      ).toBe(designRunBody.id);
+      await page.waitForTimeout(5_000);
+      await assertNoHorizontalOverflow(page);
+
+      // Four-state canvas check:
+      // - New project (no design run) → empty state DOM must be visible
+      // - Has design run → canvas must have rendered content (not blank)
+      // - Workbench visible, canvas blank → HARD FAIL
+      // - No empty state, no rendered content → HARD FAIL
+      const canvasState = await assertCanvasState(page);
+      const viewportFitRatio = Number(
+        await page
+          .getByTestId("canvas-viewport-fill")
+          .getAttribute("data-fit-ratio"),
+      );
+      expect(
+        viewportFitRatio,
+        "Generated canvas must fit the viewport; tiny top-left drawings are a visual regression",
+      ).toBeGreaterThanOrEqual(0.4);
+      // eslint-disable-next-line no-console
+      console.log(
+        `[visual-gate] Canvas state: ${canvasState.state} — ${canvasState.description}`,
+      );
+
+      const canvasScreenshot = `screenshots/canvas-${testInfo.project.name}.png`;
+      await page.screenshot({
+        animations: "disabled",
+        fullPage: !isMobileViewport,
+        path: path.join(VERDICT_DIR, canvasScreenshot),
+        timeout: 60_000,
+      });
+      results.push({
+        pageName: "canvas",
+        viewport: testInfo.project.name,
+        passed: true,
+        consoleErrors: errors.length,
+        horizontalOverflow: false,
+        screenshotPath: canvasScreenshot,
+      });
+
+      // ── 3. Documents page ──────────────────────────────────────────────
+      const scheduleResponsePromise = page.waitForResponse(
+        (response) =>
+          apiPath(response.url()) === `/api/v1/projects/${projectId}/schedule`,
+        { timeout: 60_000 },
+      );
+      await page.goto(`${liveFrontendUrl}/projects/${projectId}/documents`, {
+        waitUntil: "domcontentloaded",
+      });
+      const scheduleResponse = await scheduleResponsePromise;
+      const scheduleResponseText = await scheduleResponse.text();
+      expect(scheduleResponse.ok(), scheduleResponseText).toBe(true);
+      const scheduleBody = JSON.parse(scheduleResponseText) as {
+        design_run_id?: string | null;
+      };
+      expect(
+        scheduleBody.design_run_id,
+        "Documents page must use the UI-created design run",
+      ).toBe(designRunBody.id);
+      const generateAllButton = page.getByRole("button", {
+        name: /Generate all/i,
+      });
+      await expect(generateAllButton).toBeEnabled({ timeout: 30_000 });
+      const generateAllResponsePromise = page.waitForResponse(
+        (response) =>
+          apiPath(response.url()) ===
+            `/api/v1/design-runs/${designRunBody.id}/exports` &&
+          response.request().method() === "POST",
+        { timeout: 120_000 },
+      );
+      await generateAllButton.click();
+      const generateAllResponse = await generateAllResponsePromise;
+      expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(
+        true,
+      );
+      await page.waitForTimeout(5_000);
+      await assertNoHorizontalOverflow(page);
+      await expect(page.getByTestId("document-card")).toHaveCount(16, {
+        timeout: 60_000,
+      });
+      const exportsReadback = await page.request.get(
+        `${liveApiUrl}/api/v1/design-runs/${designRunBody.id}/exports`,
+        { headers: authHeaders },
+      );
+      expect(exportsReadback.ok(), await exportsReadback.text()).toBe(true);
+      const exportRows = (await exportsReadback.json()) as VisualExportRecord[];
+      const exportByCode = new Map(
+        exportRows.map((row) => [
+          String(row.document_code ?? row.doc_code ?? "").toUpperCase(),
+          row,
+        ]),
+      );
+      const previewBindings: PreviewExportBinding[] = [];
+
+      for (const documentProof of [
+        { code: "SLD", filename: "SLD.pdf" },
+        { code: "PIPE-LAYOUT", filename: "PIPE-LAYOUT.pdf" },
+      ] as const) {
+        const expectedExport = exportByCode.get(documentProof.code);
+        expect(
+          expectedExport?.id,
+          `${documentProof.code} must have a generated export id`,
+        ).toBeTruthy();
+        expect(
+          expectedExport?.file_size_bytes ?? 0,
+          `${documentProof.code} export must contain non-trivial bytes`,
+        ).toBeGreaterThan(100);
+        const card = page
+          .getByTestId("document-card")
+          .filter({ hasText: documentProof.code });
+        const previewButton = card.getByRole("button", { name: "Preview" });
+        await expect(previewButton).toBeVisible({ timeout: 60_000 });
+        const previewDownloadPromise = page.waitForResponse(
+          (response) =>
+            apiPath(response.url()) ===
+              `/api/v1/exports/${expectedExport!.id}/download` &&
+            response.request().method() === "GET",
+          { timeout: 120_000 },
+        );
+        await previewButton.click();
+        const previewDownload = await previewDownloadPromise;
+        expect(
+          previewDownload.ok(),
+          `${documentProof.code} UI preview download must succeed`,
+        ).toBe(true);
+        const previewBytes = Buffer.from(await previewDownload.body());
+        const pdfEvidence = await inspectDownloadedPdf(
+          previewBytes,
+          documentProof.code,
+        );
+
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible({ timeout: 30_000 });
+        await expect(
+          dialog.getByRole("button", {
+            name: `Download ${documentProof.filename}`,
+          }),
+          `${documentProof.code} must expose its canonical download filename`,
+        ).toBeVisible({ timeout: 30_000 });
+        const pdfMetrics = await assertRenderedPdfCanvas(page);
+        previewBindings.push({
+          document_code: documentProof.code,
+          export_id: expectedExport!.id,
+          page_count: pdfEvidence.pageCount,
+          pixel_coverage: pdfMetrics.pixelCoverage,
+          sha256: pdfEvidence.sha256,
+          vector_operation_count: pdfEvidence.vectorOperationCount,
+        });
+        const previewScreenshot = `screenshots/documents-${documentProof.code}-${testInfo.project.name}.png`;
+        await page.screenshot({
+          animations: "disabled",
+          fullPage: false,
+          path: path.join(VERDICT_DIR, previewScreenshot),
+          timeout: 60_000,
+        });
+        results.push({
+          pageName: `documents-${documentProof.code}-preview-${pdfMetrics.pixelCoverage.toFixed(4)}`,
+          viewport: testInfo.project.name,
+          passed: true,
+          consoleErrors: errors.length,
+          horizontalOverflow: false,
+          screenshotPath: previewScreenshot,
+        });
+        await dialog.getByRole("button", { name: "Close" }).click();
+        await expect(dialog).toBeHidden({ timeout: 15_000 });
+      }
+
+      const loadScheduleCard = page
+        .getByTestId("document-card")
+        .filter({ hasText: "LOAD-SCHEDULE" });
+      const loadScheduleExport = exportByCode.get("LOAD-SCHEDULE");
+      expect(
+        loadScheduleExport?.id,
+        "LOAD-SCHEDULE must have a generated export id",
+      ).toBeTruthy();
+      const loadScheduleDownloadPromise = page.waitForResponse(
+        (response) =>
+          apiPath(response.url()) ===
+            `/api/v1/exports/${loadScheduleExport!.id}/download` &&
+          response.request().method() === "GET",
+        { timeout: 120_000 },
+      );
+      await loadScheduleCard.getByRole("button", { name: "Preview" }).click();
+      const loadScheduleDownload = await loadScheduleDownloadPromise;
+      expect(
+        loadScheduleDownload.ok(),
+        "LOAD-SCHEDULE UI preview download must succeed",
+      ).toBe(true);
+      const loadScheduleBytes = Buffer.from(await loadScheduleDownload.body());
+      expect(loadScheduleBytes.subarray(0, 2).toString("ascii")).toBe("PK");
+      previewBindings.push({
+        document_code: "LOAD-SCHEDULE",
+        export_id: loadScheduleExport!.id,
+        sha256: sha256Hex(loadScheduleBytes),
+      });
+      const loadScheduleDialog = page.getByRole("dialog");
+      await expect(loadScheduleDialog).toBeVisible({ timeout: 30_000 });
+      await expect(
+        loadScheduleDialog.getByRole("button", {
+          name: "Download LOAD-SCHEDULE.xlsx",
+        }),
+        "The live workbook preview must expose the canonical XLSX filename",
+      ).toBeVisible({ timeout: 30_000 });
+      const workbookRows = loadScheduleDialog.locator(
+        ".xlsx-preview-table tbody tr",
+      );
+      await expect(workbookRows.first()).toBeVisible({ timeout: 30_000 });
+      expect(
+        await workbookRows.count(),
+        "The deployed load schedule preview must show real circuit rows",
+      ).toBeGreaterThanOrEqual(10);
+      await expect(loadScheduleDialog).toContainText("Circuit");
+      await expect(loadScheduleDialog).toContainText("CONNECTED LOAD");
+      const workbookScreenshot = `screenshots/documents-LOAD-SCHEDULE-${testInfo.project.name}.png`;
+      await page.screenshot({
+        animations: "disabled",
+        fullPage: false,
+        path: path.join(VERDICT_DIR, workbookScreenshot),
+        timeout: 60_000,
+      });
+      results.push({
+        pageName: "documents-LOAD-SCHEDULE-preview",
+        viewport: testInfo.project.name,
+        passed: true,
+        consoleErrors: errors.length,
+        horizontalOverflow: false,
+        screenshotPath: workbookScreenshot,
+      });
+      await loadScheduleDialog.getByRole("button", { name: "Close" }).click();
+      await testInfo.attach("preview-export-bindings.json", {
+        body: Buffer.from(
+          JSON.stringify(
+            {
+              project_id: projectId,
+              spec_id: briefBody.spec_id,
+              design_run_id: designRunBody.id,
+              bindings: previewBindings,
+            },
+            null,
+            2,
+          ),
+        ),
+        contentType: "application/json",
+      });
+
+      const documentsScreenshot = `screenshots/documents-${testInfo.project.name}.png`;
+      await page.screenshot({
+        animations: "disabled",
+        fullPage: !isMobileViewport,
+        path: path.join(VERDICT_DIR, documentsScreenshot),
+        timeout: 60_000,
+      });
+      results.push({
+        pageName: "documents",
+        viewport: testInfo.project.name,
+        passed: true,
+        consoleErrors: errors.length,
+        horizontalOverflow: false,
+        screenshotPath: documentsScreenshot,
+      });
+
+      // ── Final: assert no console errors and write verdict ──────────────
+      const criticalErrors = filterNonCriticalConsoleErrors(
+        errors,
+        page401Account,
+      );
+      expect(
+        criticalErrors,
+        `All pages must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
+      ).toHaveLength(0);
+      writeVerdict(results, runId);
+    } finally {
+      if (cleanupProjectId) {
+        await archiveVisualTestProject(page, cleanupProjectId, authHeaders);
+      }
+    }
   });
 });

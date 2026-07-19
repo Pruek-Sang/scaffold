@@ -120,6 +120,12 @@ type ExportBody = {
   file_size_bytes?: number;
 };
 
+interface ExpectedArtifactLineage {
+  designRunId: string;
+  projectId: string;
+  specId: string;
+}
+
 function apiPath(url: string): string {
   return new URL(url).pathname;
 }
@@ -188,11 +194,149 @@ async function expectXlsxParses(
   bytes: Buffer,
   label: string,
   testInfo: TestInfo,
+  expectedLineage: ExpectedArtifactLineage,
 ): Promise<void> {
   const filePath = testInfo.outputPath(`${label}.xlsx`);
   await fs.writeFile(filePath, bytes);
 
-  // 1. Basic read-excel-file validations
+  // 1. Parse the exact downloaded bytes with openpyxl. The UI response is
+  // hash-bound to these bytes later in the journey.
+  const tmpDir = process.env.RUNNER_TEMP ?? "/tmp";
+  const openpyxlScriptPath = path.join(
+    tmpDir,
+    `scaffold_openpyxl_validate_${process.pid}_${Date.now()}.py`,
+  );
+  writeFileSync(
+    openpyxlScriptPath,
+    `\
+import json
+import sys
+from openpyxl import load_workbook
+
+workbook = load_workbook(sys.argv[1], data_only=False)
+document_code = sys.argv[2].upper()
+is_load_schedule = "LOAD-SCHEDULE" in document_code
+required_sheets = {"metadata"}
+if is_load_schedule:
+    required_sheets.update({
+        "LOAD-SCHEDULE",
+        "PER-ROOM-LOAD",
+        "DEMAND-CALC",
+        "VD-DETAIL",
+        "COMPLIANCE",
+    })
+missing_sheets = sorted(required_sheets.difference(workbook.sheetnames))
+assert not missing_sheets, f"missing required sheets: {missing_sheets}"
+
+metadata_sheet = workbook["metadata"]
+metadata = {
+    str(row[0].value): row[1].value
+    for row in metadata_sheet.iter_rows(min_row=1, max_col=2)
+    if row[0].value is not None
+}
+for lineage_key in ("project_id", "spec_id", "design_run_id"):
+    assert metadata.get(lineage_key), f"metadata missing {lineage_key}"
+
+circuit_rows = []
+if is_load_schedule:
+    panel_sheet = workbook["LOAD-SCHEDULE"]
+    header_row = None
+    headers = []
+    for row in panel_sheet.iter_rows(
+        min_row=1,
+        max_row=min(panel_sheet.max_row, 20),
+    ):
+        values = [str(cell.value or "").strip().upper() for cell in row]
+        if "CIRCUIT" in values and any(
+            "CONNECTED LOAD" in value for value in values
+        ):
+            header_row = row[0].row
+            headers = values
+            break
+    assert header_row is not None, "LOAD-SCHEDULE missing circuit header row"
+    for required_header in ("CIRCUIT", "DESCRIPTION"):
+        assert required_header in headers, (
+            f"LOAD-SCHEDULE missing {required_header}"
+        )
+
+    for row in panel_sheet.iter_rows(
+        min_row=header_row + 1,
+        values_only=True,
+    ):
+        first = row[0]
+        if isinstance(first, int) or (
+            isinstance(first, str) and first.strip().isdigit()
+        ):
+            circuit_rows.append(row)
+    assert circuit_rows, "LOAD-SCHEDULE contains no actual circuit rows"
+
+formulas = [
+    cell.coordinate
+    for sheet in workbook.worksheets
+    for row in sheet.iter_rows()
+    for cell in row
+    if isinstance(cell.value, str) and cell.value.startswith("=")
+]
+if is_load_schedule:
+    assert formulas, "LOAD-SCHEDULE contains no auditable formulas"
+
+print(json.dumps({
+    "parser": "openpyxl",
+    "sheet_names": workbook.sheetnames,
+    "lineage": {
+        key: str(metadata[key])
+        for key in ("project_id", "spec_id", "design_run_id")
+    },
+    "circuit_row_count": len(circuit_rows),
+    "formula_count": len(formulas),
+}))
+`,
+    "utf8",
+  );
+  try {
+    const pythonCommand = process.platform === "win32" ? "py" : "python3";
+    const pythonArgs =
+      process.platform === "win32"
+        ? ["-3", openpyxlScriptPath, filePath, label]
+        : [openpyxlScriptPath, filePath, label];
+    const openpyxlOutput = execFileSync(pythonCommand, pythonArgs, {
+      encoding: "utf8",
+      timeout: 30_000,
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    const openpyxlSummary = JSON.parse(openpyxlOutput) as {
+      circuit_row_count: number;
+      formula_count: number;
+      lineage: Record<string, string>;
+      parser: string;
+      sheet_names: string[];
+    };
+    expect(openpyxlSummary.parser).toBe("openpyxl");
+    if (label.toUpperCase().includes("LOAD-SCHEDULE")) {
+      expect(openpyxlSummary.circuit_row_count).toBeGreaterThan(0);
+      expect(openpyxlSummary.formula_count).toBeGreaterThan(0);
+    }
+    expect(
+      openpyxlSummary.lineage,
+      `${label} openpyxl lineage must match this live project/spec/design run`,
+    ).toEqual({
+      design_run_id: expectedLineage.designRunId,
+      project_id: expectedLineage.projectId,
+      spec_id: expectedLineage.specId,
+    });
+    await testInfo.attach(`${label}-openpyxl-proof.json`, {
+      body: Buffer.from(JSON.stringify(openpyxlSummary, null, 2)),
+      contentType: "application/json",
+    });
+  } finally {
+    try {
+      if (existsSync(openpyxlScriptPath)) unlinkSync(openpyxlScriptPath);
+    } catch {
+      /* The runner workspace cleanup removes stale validation scripts. */
+    }
+  }
+
+  // 2. Browser-compatible read-excel-file validations
   const sheets = await readXlsxFile(filePath, { getSheets: true });
   const sheetNames = sheets.map((s) => s.name);
   expect(sheetNames, `${label} must contain metadata sheet`).toContain(
@@ -206,7 +350,7 @@ async function expectXlsxParses(
     `${label} metadata sheet must contain lineage keys`,
   ).toBe(true);
 
-  // 2. Unpack XLSX and deeply check XML structures
+  // 3. Unpack XLSX and deeply check XML structures
   const unpackDir = testInfo.outputPath(`unpacked-${label}-${Date.now()}`);
   await fs.mkdir(unpackDir, { recursive: true });
 
@@ -578,6 +722,7 @@ async function expectCanonicalArtifactParses(
   code: CanonicalDocumentCode,
   bytes: Buffer,
   testInfo: TestInfo,
+  expectedLineage: ExpectedArtifactLineage,
 ): Promise<{
   byte_size: number;
   document_code: CanonicalDocumentCode;
@@ -598,7 +743,7 @@ async function expectCanonicalArtifactParses(
       "Sarabun",
     );
   } else if (expectation.format === "XLSX") {
-    await expectXlsxParses(bytes, code, testInfo);
+    await expectXlsxParses(bytes, code, testInfo, expectedLineage);
   } else if (expectation.format === "DXF") {
     const dxfBytes = validateDxfOrZip(bytes, code);
     expect(
@@ -1012,34 +1157,6 @@ async function fetchLiveAccessToken(): Promise<string> {
   }
 }
 
-async function fetchExportBytesFromGateway(
-  context: APIRequestContext,
-  token: string,
-  exportId: string,
-  code: string,
-): Promise<Buffer> {
-  const response = await context.get(`/api/v1/exports/${exportId}/download`, {
-    headers: { Authorization: `Bearer ${token}` },
-    timeout: 120_000,
-  });
-  const errorBody = response.ok() ? "" : await response.text();
-  expect(
-    response.ok(),
-    `${code} API artifact download must succeed for the UI export id: ${errorBody}`,
-  ).toBe(true);
-  const contentLength = Number(response.headers()["content-length"] ?? "0");
-  expect(
-    contentLength,
-    `${code} API artifact download must advertise non-trivial content length`,
-  ).toBeGreaterThan(100);
-  const body = Buffer.from(await response.body());
-  expect(
-    body.length,
-    `${code} API artifact download body must contain non-trivial bytes`,
-  ).toBeGreaterThan(100);
-  return body;
-}
-
 async function archiveLiveTestProject(
   projectId: string,
   testInfo: TestInfo,
@@ -1293,6 +1410,8 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const setupContext = await createApiContext();
     let designRunId = "";
     let exportId = "";
+    let parsedLoadScheduleExportId = "";
+    let parsedLoadScheduleSha256 = "";
     try {
       const headers = { Authorization: `Bearer ${accessToken}` };
       const designRunResponse = await setupContext.post(
@@ -1384,6 +1503,11 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         boqResult.downloadBytes,
         "export-BOQ-ARCH",
         testInfo,
+        {
+          designRunId,
+          projectId,
+          specId: String(briefBody.spec_id),
+        },
       );
       await testInfo.attach("export-BOQ-ARCH.bin", {
         body: boqResult.downloadBytes.slice(0, 256),
@@ -1454,10 +1578,17 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
       // LOAD-SCHEDULE (XLSX)
       const loadResult = await createAndDownloadExport("LOAD-SCHEDULE");
+      parsedLoadScheduleExportId = loadResult.exportId;
+      parsedLoadScheduleSha256 = sha256Hex(loadResult.downloadBytes);
       await expectXlsxParses(
         loadResult.downloadBytes,
         "export-LOAD-SCHEDULE",
         testInfo,
+        {
+          designRunId,
+          projectId,
+          specId: String(briefBody.spec_id),
+        },
       );
       await testInfo.attach("export-LOAD-SCHEDULE.bin", {
         body: loadResult.downloadBytes.slice(0, 256),
@@ -1567,9 +1698,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       "LOAD-SCHEDULE export must appear in UI exports list",
     ).toBeTruthy();
     const uiExportId = lastLoadSchedule!.id;
-    console.log(
-      `[documents-diagnostics] UI-facing LOAD-SCHEDULE exportId=${uiExportId} test exportId=${exportId} match=${uiExportId === exportId}`,
-    );
+    expect(
+      uiExportId,
+      "The UI must preview the exact LOAD-SCHEDULE export parsed earlier in this journey",
+    ).toBe(parsedLoadScheduleExportId);
 
     await expect(page.getByTestId("documents-browser")).toBeVisible({
       timeout: 30_000,
@@ -1619,8 +1751,41 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     );
     await previewButton.click();
     const downloadResponse = await downloadResponsePromise;
-    expect(downloadResponse.ok(), await downloadResponse.text()).toBe(true);
-    await expect(page.getByRole("dialog")).toBeVisible({ timeout: 30_000 });
+    expect(
+      downloadResponse.ok(),
+      `UI LOAD-SCHEDULE download failed with HTTP ${downloadResponse.status()}`,
+    ).toBe(true);
+    const uiDownloadBytes = Buffer.from(await downloadResponse.body());
+    expect(
+      sha256Hex(uiDownloadBytes),
+      "UI preview bytes must match the same LOAD-SCHEDULE bytes parsed by the E2E",
+    ).toBe(parsedLoadScheduleSha256);
+    const documentDialog = page.getByRole("dialog");
+    await expect(documentDialog).toBeVisible({ timeout: 30_000 });
+    await expect(
+      documentDialog.getByRole("button", {
+        name: "Download LOAD-SCHEDULE.xlsx",
+      }),
+      "The browser must receive the canonical filename through exposed CORS headers",
+    ).toBeVisible({ timeout: 30_000 });
+    const workbookRows = documentDialog.locator(".xlsx-preview-table tbody tr");
+    await expect(workbookRows.first()).toBeVisible({ timeout: 30_000 });
+    expect(
+      await workbookRows.count(),
+      "The live workbook preview must expose real panel-schedule rows",
+    ).toBeGreaterThanOrEqual(8);
+    await expect(documentDialog).toContainText("Circuit");
+    await expect(documentDialog).toContainText("CONNECTED LOAD");
+    await writeLiveE2eEvidence(testInfo, "load-schedule-preview-binding.json", {
+      project_id: projectId,
+      spec_id: briefBody.spec_id,
+      design_run_id: designRunId,
+      export_id: uiExportId,
+      sha256: parsedLoadScheduleSha256,
+      parser: "read-excel-file + worksheet XML/formula checks",
+      binary_parser: "openpyxl",
+      preview: "deployed XLSX DOM table",
+    });
     await attachScreenshot(page, testInfo, "documents-live.png");
 
     expect(apiCalls).toContain(
@@ -3501,85 +3666,82 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const artifactProofs: (Awaited<
         ReturnType<typeof expectCanonicalArtifactParses>
       > & { ui_preview_content_length: number })[] = [];
-      const artifactApiToken = await fetchLiveAccessToken();
-      const artifactApiContext = await createApiContext();
-      try {
-        for (const code of CANONICAL_DOCUMENT_CODES) {
-          const entry = exportByCode.get(code);
-          expect(
-            entry?.id,
-            `${code} must have a UI-facing export id`,
-          ).toBeTruthy();
+      for (const code of CANONICAL_DOCUMENT_CODES) {
+        const entry = exportByCode.get(code);
+        expect(
+          entry?.id,
+          `${code} must have a UI-facing export id`,
+        ).toBeTruthy();
 
-          const card = page
-            .getByTestId("document-card")
-            .filter({ hasText: code });
-          await expect(
-            card,
-            `${code} card must render in Documents UI`,
-          ).toBeVisible({ timeout: 30_000 });
-          await expect(
-            card.locator(".status-badge"),
-            `${code} card must be live after Generate all`,
-          ).toContainText("live", { timeout: 30_000 });
+        const card = page
+          .getByTestId("document-card")
+          .filter({ hasText: code });
+        await expect(
+          card,
+          `${code} card must render in Documents UI`,
+        ).toBeVisible({ timeout: 30_000 });
+        await expect(
+          card.locator(".status-badge"),
+          `${code} card must be live after Generate all`,
+        ).toContainText("live", { timeout: 30_000 });
 
-          const previewButton = card.getByRole("button", { name: "Preview" });
-          await expect(
-            previewButton,
-            `${code} must expose Preview after Generate all`,
-          ).toBeVisible({ timeout: 30_000 });
+        const previewButton = card.getByRole("button", { name: "Preview" });
+        await expect(
+          previewButton,
+          `${code} must expose Preview after Generate all`,
+        ).toBeVisible({ timeout: 30_000 });
 
-          const downloadResponsePromise = page.waitForResponse(
-            (response) =>
-              apiPath(response.url()) ===
-              `/api/v1/exports/${entry!.id}/download`,
-            { timeout: 120_000 },
-          );
-          await previewButton.scrollIntoViewIfNeeded();
-          await previewButton.click();
-          const downloadResponse = await downloadResponsePromise;
-          const downloadResponseText = downloadResponse.ok()
-            ? ""
-            : await downloadResponse.text();
-          expect(
-            downloadResponse.ok(),
-            `${code} UI Preview download must succeed: ${downloadResponseText}`,
-          ).toBe(true);
-          const uiPreviewContentLength = Number(
-            downloadResponse.headers()["content-length"] ?? "0",
-          );
-          expect(
-            uiPreviewContentLength,
-            `${code} UI Preview response must advertise non-trivial content`,
-          ).toBeGreaterThan(100);
-          const downloadBytes = await fetchExportBytesFromGateway(
-            artifactApiContext,
-            artifactApiToken,
-            entry!.id,
-            code,
-          );
-          const proof = await expectCanonicalArtifactParses(
-            code,
-            downloadBytes,
-            testInfo,
-          );
-          artifactProofs.push({
-            ...proof,
-            ui_preview_content_length: uiPreviewContentLength,
-          });
+        const downloadResponsePromise = page.waitForResponse(
+          (response) =>
+            apiPath(response.url()) === `/api/v1/exports/${entry!.id}/download`,
+          { timeout: 120_000 },
+        );
+        await previewButton.scrollIntoViewIfNeeded();
+        await previewButton.click();
+        const downloadResponse = await downloadResponsePromise;
+        const downloadResponseText = downloadResponse.ok()
+          ? ""
+          : await downloadResponse.text();
+        expect(
+          downloadResponse.ok(),
+          `${code} UI Preview download must succeed: ${downloadResponseText}`,
+        ).toBe(true);
+        const uiPreviewContentLength = Number(
+          downloadResponse.headers()["content-length"] ?? "0",
+        );
+        expect(
+          uiPreviewContentLength,
+          `${code} UI Preview response must advertise non-trivial content`,
+        ).toBeGreaterThan(100);
+        const downloadBytes = Buffer.from(await downloadResponse.body());
+        expect(
+          downloadBytes.length,
+          `${code} exact UI Preview response must contain non-trivial bytes`,
+        ).toBeGreaterThan(100);
+        const proof = await expectCanonicalArtifactParses(
+          code,
+          downloadBytes,
+          testInfo,
+          {
+            designRunId: designRunBody.id,
+            projectId,
+            specId: String(brief.spec_id),
+          },
+        );
+        artifactProofs.push({
+          ...proof,
+          ui_preview_content_length: uiPreviewContentLength,
+        });
 
-          await expect(page.getByRole("dialog")).toBeVisible({
-            timeout: 30_000,
-          });
-          await expect(
-            page.getByText("This file could not be opened"),
-            `${code} preview modal must not show stale/missing-file error`,
-          ).toHaveCount(0);
-          await page.getByRole("button", { name: "Close" }).click();
-          await expect(page.getByRole("dialog")).toHaveCount(0);
-        }
-      } finally {
-        await artifactApiContext.dispose();
+        await expect(page.getByRole("dialog")).toBeVisible({
+          timeout: 30_000,
+        });
+        await expect(
+          page.getByText("This file could not be opened"),
+          `${code} preview modal must not show stale/missing-file error`,
+        ).toHaveCount(0);
+        await page.getByRole("button", { name: "Close" }).click();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
       }
 
       await attachScreenshot(

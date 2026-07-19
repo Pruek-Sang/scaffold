@@ -8,14 +8,14 @@ Philosophy:
 - Type Safety: Pydantic models with strict typing
 - Observability: Structured logging, Prometheus metrics, OpenTelemetry tracing
 """
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
@@ -107,6 +107,7 @@ def create_application() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
         allow_headers=["*"],
+        expose_headers=["Content-Disposition", "Content-Length"],
     )
     app.add_middleware(
         TrustedHostMiddleware,
@@ -116,6 +117,7 @@ def create_application() -> FastAPI:
     # === Prometheus Metrics ===
     if settings.PROMETHEUS_ENABLED:
         from app.middleware.prometheus import setup_metrics
+
         setup_metrics(app)
 
     # === Include API Routes ===
@@ -125,10 +127,12 @@ def create_application() -> FastAPI:
     # Handlers wrap standard errors with canonical error codes for
     # consistent machine-readable API responses.
     app.add_exception_handler(
-        StarletteHTTPException, http_exception_handler,  # type: ignore[arg-type]
+        StarletteHTTPException,
+        http_exception_handler,  # type: ignore[arg-type]
     )
     app.add_exception_handler(
-        RequestValidationError, validation_exception_handler,  # type: ignore[arg-type]
+        RequestValidationError,
+        validation_exception_handler,  # type: ignore[arg-type]
     )
 
     # === Health Check Endpoints (K8s Probes) ===

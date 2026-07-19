@@ -1,6 +1,6 @@
 import { Download, Loader2 } from "lucide-react";
 import type { FC } from "react";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 
 import {
   downloadExportFile,
@@ -11,7 +11,6 @@ import { downloadBlob, type DocumentViewModel } from "./documentsCatalog";
 export interface PreviewState {
   document: DocumentViewModel;
   download?: ExportDownload;
-  objectUrl?: string;
   state: "loading" | "ready" | "error";
   textPreview?: string;
   xlsxPreview?: string[][];
@@ -23,34 +22,39 @@ interface DocumentPreviewModalProps {
   preview: PreviewState;
 }
 
+const PdfPreviewCanvas = lazy(() => import("./PdfPreviewCanvas"));
+
 export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
   onClose,
   onPreviewChange,
   preview,
 }) => {
+  const { document } = preview;
+  const exportId = document.export?.id ?? null;
+
   useEffect(() => {
+    if (preview.state !== "loading") {
+      return;
+    }
+
     let isMounted = true;
-    let objectUrl: string | undefined;
 
     async function loadPreview() {
-      if (!preview.document.export) {
-        onPreviewChange({ ...preview, state: "error" });
+      if (!exportId) {
+        onPreviewChange({ document, state: "error" });
         return;
       }
 
       try {
-        const download = await downloadExportFile(preview.document.export.id);
-        objectUrl = URL.createObjectURL(download.blob);
+        const download = await downloadExportFile(exportId);
         const nextPreview: PreviewState = {
-          document: preview.document,
+          document,
           download,
-          objectUrl,
           state: "ready",
         };
 
         if (
-          (preview.document.format === "DXF" ||
-            preview.document.format === "LSP") &&
+          (document.format === "DXF" || document.format === "LSP") &&
           !download.filename.endsWith(".zip") &&
           !download.contentType.includes("application/zip")
         ) {
@@ -58,7 +62,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
           nextPreview.textPreview = (await download.blob.text()).slice(0, 5000);
         }
 
-        if (preview.document.format === "XLSX") {
+        if (document.format === "XLSX") {
           nextPreview.xlsxPreview = await readXlsxPreview(download.blob);
         }
 
@@ -67,7 +71,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
         }
       } catch {
         if (isMounted) {
-          onPreviewChange({ ...preview, state: "error" });
+          onPreviewChange({ document, state: "error" });
         }
       }
     }
@@ -78,11 +82,8 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
 
     return () => {
       isMounted = false;
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
     };
-  }, [onPreviewChange, preview]);
+  }, [document, exportId, onPreviewChange, preview.state]);
 
   return (
     <div className="document-preview-backdrop" role="presentation">
@@ -140,8 +141,22 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
 };
 
 function PreviewContent({ preview }: { preview: PreviewState }) {
-  if (preview.document.format === "PDF" && preview.objectUrl) {
-    return <iframe title={preview.document.title} src={preview.objectUrl} />;
+  if (preview.document.format === "PDF" && preview.download) {
+    return (
+      <Suspense
+        fallback={
+          <div className="documents-preview-state">
+            <Loader2 aria-hidden="true" size={22} />
+            Loading PDF renderer...
+          </div>
+        }
+      >
+        <PdfPreviewCanvas
+          blob={preview.download.blob}
+          title={preview.document.title}
+        />
+      </Suspense>
+    );
   }
 
   if (preview.document.format === "XLSX") {
@@ -186,9 +201,9 @@ async function readXlsxPreview(blob: Blob): Promise<string[][]> {
     const { default: readXlsxFile } = await import("read-excel-file");
     const rows = await readXlsxFile(blob);
     return rows
-      .slice(0, 12)
+      .slice(0, 30)
       .map((row) =>
-        row.slice(0, 8).map((cell) => (cell === null ? "" : String(cell))),
+        row.slice(0, 12).map((cell) => (cell === null ? "" : String(cell))),
       );
   } catch {
     return [];

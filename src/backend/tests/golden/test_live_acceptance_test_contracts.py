@@ -28,6 +28,7 @@ def seed_roles() -> list[dict[str, str]]:
     """
     return []
 
+
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
 # Files to inspect
@@ -40,7 +41,9 @@ LIVE_PYTEST_FILES: list[Path] = [
     REPO_ROOT / "scratch" / "test_post_deploy_rag_auth.py",
 ]
 
-LIVE_E2E_FILE: Path = REPO_ROOT / "src" / "frontend" / "e2e" / "live-integration.spec.ts"
+LIVE_E2E_FILE: Path = (
+    REPO_ROOT / "src" / "frontend" / "e2e" / "live-integration.spec.ts"
+)
 LIVE_VISUAL_FILE: Path = REPO_ROOT / "src" / "frontend" / "e2e" / "live-visual.spec.ts"
 CI_CD_FILE: Path = REPO_ROOT / ".github" / "workflows" / "ci-cd.yml"
 BRIEF_CHAT_FILE: Path = (
@@ -81,7 +84,7 @@ FORBIDDEN_PYTHON_PATTERNS: list[tuple[str, str]] = [
     (r"^\s*pass\s*$", "placeholder pass — implement real test logic"),
     (
         rf"pytest\.skip\(\s*['\"]\s*(?:not ready|"
-        rf"(?:{chr(84)+chr(79)+chr(68)+chr(79)}|{chr(116)+chr(111)+chr(100)+chr(111)})"
+        rf"(?:{chr(84) + chr(79) + chr(68) + chr(79)}|{chr(116) + chr(111) + chr(100) + chr(111)})"
         rf"|pending|TBD|not implemented yet)\b",
         "broad skip without milestone/owner reference — use explicit milestone + date + owner",
     ),
@@ -167,13 +170,18 @@ def test_live_pytest_files_have_no_placeholder_pass() -> None:
                     )
                 # `assert True`
                 if isinstance(only_stmt, ast.Assert):
-                    if isinstance(only_stmt.test, ast.Constant) and only_stmt.test.value is True:
+                    if (
+                        isinstance(only_stmt.test, ast.Constant)
+                        and only_stmt.test.value is True
+                    ):
                         pytest.fail(
                             f"{filepath.name}::{node.name}: test body is just `assert True`. "
                             "Live acceptance tests must assert real behavior, not a tautology."
                         )
                 # `pytest.skip(...)` (broad skip)
-                if isinstance(only_stmt, ast.Expr) and isinstance(only_stmt.value, ast.Call):
+                if isinstance(only_stmt, ast.Expr) and isinstance(
+                    only_stmt.value, ast.Call
+                ):
                     call = only_stmt.value
                     if isinstance(call.func, ast.Attribute):
                         func_name = call.func.attr
@@ -183,10 +191,19 @@ def test_live_pytest_files_have_no_placeholder_pass() -> None:
                         func_name = ""
                     if func_name == "skip" and call.args:
                         first_arg = call.args[0]
-                        if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+                        if isinstance(first_arg, ast.Constant) and isinstance(
+                            first_arg.value, str
+                        ):
                             skip_msg = first_arg.value.lower()
-                            broad_keywords = ["not ready", "pending", "tbd", "not implemented yet"]
-                            broad_keywords.append(chr(116) + chr(111) + chr(100) + chr(111))
+                            broad_keywords = [
+                                "not ready",
+                                "pending",
+                                "tbd",
+                                "not implemented yet",
+                            ]
+                            broad_keywords.append(
+                                chr(116) + chr(111) + chr(100) + chr(111)
+                            )
                             if any(kw in skip_msg for kw in broad_keywords):
                                 pytest.fail(
                                     f"{filepath.name}::{node.name}: broad skip '{first_arg.value}' "
@@ -219,9 +236,13 @@ def test_live_pytest_files_have_no_broad_skips() -> None:
         for match in skip_pattern.finditer(source):
             skip_reason = match.group(1)
             # Allow: milestone reference (M<num> or YYYY-MM-DD) or environment gating
-            has_milestone = bool(re.search(r'\bM\d[\d.]*\b', skip_reason))
-            has_date = bool(re.search(r'\b\d{4}-\d{2}-\d{2}\b', skip_reason))
-            has_env_gate = bool(re.search(r'\b(?:LIVE_API_URL|LIVE_FRONTEND_URL|not set)\b', skip_reason))
+            has_milestone = bool(re.search(r"\bM\d[\d.]*\b", skip_reason))
+            has_date = bool(re.search(r"\b\d{4}-\d{2}-\d{2}\b", skip_reason))
+            has_env_gate = bool(
+                re.search(
+                    r"\b(?:LIVE_API_URL|LIVE_FRONTEND_URL|not set)\b", skip_reason
+                )
+            )
             if not (has_milestone or has_date or has_env_gate):
                 pytest.fail(
                     f"{filepath.name}: pytest.skip() reason lacks traceability: "
@@ -250,7 +271,12 @@ def test_current_document_semantic_tests_have_no_if_present_or_skip() -> None:
 def test_current_document_semantic_oracles_cover_track_b_docs() -> None:
     """Track B current docs need domain oracles, not open-file-only tests."""
     source = _read_file(
-        REPO_ROOT / "src" / "backend" / "tests" / "helpers" / "document_semantic_expectations.py"
+        REPO_ROOT
+        / "src"
+        / "backend"
+        / "tests"
+        / "helpers"
+        / "document_semantic_expectations.py"
     )
     required_fragments = [
         '"A2"',
@@ -292,9 +318,9 @@ def test_post_deploy_file_open_requires_current_document_exports() -> None:
     assert "required post-deploy export returned 404" in source, (
         "PDF post-deploy required exports must fail on 404, not record NEEDS_EVIDENCE"
     )
-    assert "Required current post-deploy XLSX documents must not pass on 404" in source, (
-        "XLSX post-deploy required exports must fail on 404, not record NEEDS_EVIDENCE"
-    )
+    assert (
+        "Required current post-deploy XLSX documents must not pass on 404" in source
+    ), "XLSX post-deploy required exports must fail on 404, not record NEEDS_EVIDENCE"
 
     lsp_block = source.split("class TestLSPExport:", 1)[1].split(
         "class TestAdvancedDocumentProof:", 1
@@ -308,18 +334,18 @@ def test_post_deploy_file_open_requires_current_document_exports() -> None:
         'metadata.get("floor_count")',
         'metadata.get("source_paths")',
         'metadata.get("source_statuses")',
-        'len(parsed_room_rows) == room_count',
-        'parsed_floor_count == floor_count',
-        'parsed_source_paths == sorted',
-        'parsed_source_statuses == sorted',
-        'forbidden_statuses',
-        '/api/v1/projects/{pid}/rooms?limit=100',
-        '/api/v1/projects/{pid}/floors?limit=100',
+        "len(parsed_room_rows) == room_count",
+        "parsed_floor_count == floor_count",
+        "parsed_source_paths == sorted",
+        "parsed_source_statuses == sorted",
+        "forbidden_statuses",
+        "/api/v1/projects/{pid}/rooms?limit=100",
+        "/api/v1/projects/{pid}/floors?limit=100",
         'metadata.get("house_manifest")',
         'house_manifest.get("source_snapshots")',
-        'set(parsed_by_id) == set(source_by_id) == set(api_by_id)',
+        "set(parsed_by_id) == set(source_by_id) == set(api_by_id)",
         'source_ref.get("source_id")',
-        'assert has_positioned_geometry',
+        "assert has_positioned_geometry",
         'float(parsed_room["x"]) == pytest.approx(expected_x_mm)',
         'float(parsed_room["y"]) == pytest.approx(expected_y_mm)',
         'parsed_room["status"] == expected_status',
@@ -329,8 +355,7 @@ def test_post_deploy_file_open_requires_current_document_exports() -> None:
         'f"Design Run ID: {dr_id}"',
     ):
         assert required_oracle in lsp_block, (
-            "AUTOLISP live proof missing source/lineage oracle: "
-            f"{required_oracle}"
+            f"AUTOLISP live proof missing source/lineage oracle: {required_oracle}"
         )
     assert '"none"' in lsp_block and '"unverified"' in lsp_block, (
         "AUTOLISP live proof must reject provenance statuses normalized to needs_data"
@@ -430,8 +455,9 @@ def test_all_live_test_files_exist() -> None:
         missing.append(str(LIVE_E2E_FILE.relative_to(REPO_ROOT)))
 
     assert not missing, (
-        "Expected live test files are missing:\n  " + "\n  ".join(missing) +
-        "\nThese files are required by the live acceptance test suite. "
+        "Expected live test files are missing:\n  "
+        + "\n  ".join(missing)
+        + "\nThese files are required by the live acceptance test suite. "
         "They must be present to run post-deploy checks."
     )
 
@@ -441,6 +467,7 @@ def test_all_live_test_files_exist() -> None:
 # ---------------------------------------------------------------------------
 
 PARSER_IMPORTS_REQUIRED: list[str] = ["pypdf", "openpyxl"]
+
 
 def test_post_test_uses_parser_libraries() -> None:
     """Post-test must import pypdf and openpyxl for real file parsing.
@@ -462,6 +489,7 @@ def test_post_test_uses_parser_libraries() -> None:
 # ---------------------------------------------------------------------------
 # Guard 8: No 404-as-success for required artifact downloads
 # ---------------------------------------------------------------------------
+
 
 def test_post_test_does_not_accept_404_as_success() -> None:
     """Post-test must not accept HTTP 404 as a passing result for required artifacts.
@@ -492,7 +520,7 @@ def test_post_test_does_not_accept_404_as_success() -> None:
                 context = source[ctx_start:ctx_end]
                 # Skip if in a comment
                 line_start = source.rfind("\n", 0, match.start()) + 1
-                line = source[line_start:match.end()].strip()
+                line = source[line_start : match.end()].strip()
                 if line.startswith("#"):
                     continue
                 pytest.fail(
@@ -504,6 +532,7 @@ def test_post_test_does_not_accept_404_as_success() -> None:
 # ---------------------------------------------------------------------------
 # Guard 9: No module-level skipif that can skip every post-test
 # ---------------------------------------------------------------------------
+
 
 def test_post_test_no_module_level_skipif() -> None:
     """Post-test must not use module-level pytestmark with skipif.
@@ -527,14 +556,19 @@ def test_post_test_no_module_level_skipif() -> None:
                     if isinstance(node.value, ast.List):
                         for elt in node.value.elts:
                             if isinstance(elt, ast.Call):
-                                if isinstance(elt.func, ast.Attribute) and elt.func.attr == "skipif":
+                                if (
+                                    isinstance(elt.func, ast.Attribute)
+                                    and elt.func.attr == "skipif"
+                                ):
                                     pytest.fail(
                                         "test_live_file_open_artifacts.py has module-level "
                                         "pytestmark with skipif. This can cause ALL tests "
                                         "(including TestEnvGuard) to be skipped silently. "
                                         "Use per-class pytestmark instead."
                                     )
-                            elif isinstance(elt, ast.Attribute) and elt.attr == "skipif":
+                            elif (
+                                isinstance(elt, ast.Attribute) and elt.attr == "skipif"
+                            ):
                                 # pytest.mark.skipif used directly
                                 pytest.fail(
                                     "test_live_file_open_artifacts.py has module-level "
@@ -560,6 +594,7 @@ EVIDENCE_DIR_PATTERN: list[str] = [
     "verdict.json",
 ]
 
+
 def test_post_test_generates_required_evidence_structure() -> None:
     """Post-test must write artifact-index, coverage-matrix, db-contract, verdict.
 
@@ -579,6 +614,7 @@ def test_post_test_generates_required_evidence_structure() -> None:
 # ---------------------------------------------------------------------------
 # Guard 11: post_test marker must be registered in pytest config
 # ---------------------------------------------------------------------------
+
 
 def test_post_test_marker_is_registered() -> None:
     """The post_test marker must be registered in pytest.ini."""
@@ -619,7 +655,9 @@ def test_phase25_brief_live_e2e_convergence_is_strict() -> None:
     repeated follow-ups, and generates a spec on Turn 3.
     """
     source = _read_file(LIVE_E2E_FILE)
-    assert "Phase 25: multi-turn correction merges answers and stops re-asking" in source
+    assert (
+        "Phase 25: multi-turn correction merges answers and stops re-asking" in source
+    )
 
     forbidden_fragments = [
         "Boolean(t1.spec_generated) || Boolean(t3.spec_generated)",
@@ -627,8 +665,7 @@ def test_phase25_brief_live_e2e_convergence_is_strict() -> None:
     ]
     for fragment in forbidden_fragments:
         assert fragment not in source, (
-            "Phase 25 live E2E still contains a false-green-prone fragment: "
-            f"{fragment}"
+            f"Phase 25 live E2E still contains a false-green-prone fragment: {fragment}"
         )
 
     required_fragments = [
@@ -637,7 +674,7 @@ def test_phase25_brief_live_e2e_convergence_is_strict() -> None:
         'expectBriefFieldResolved(t3, "north_direction", "site.north_direction")',
         '"engineer_default_confirmation"',
         '"engineering.engineer_ack"',
-        "lookupMappingValue(t3.mapping, \"engineering.engineer_ack\")",
+        'lookupMappingValue(t3.mapping, "engineering.engineer_ack")',
         "expectFollowUpsDoNotMention(",
         "t3.spec_generated",
         "Turn 3 must generate a spec after all fields converge",
@@ -646,8 +683,7 @@ def test_phase25_brief_live_e2e_convergence_is_strict() -> None:
     ]
     for fragment in required_fragments:
         assert fragment in source, (
-            "Phase 25 live E2E is missing a required convergence assertion: "
-            f"{fragment}"
+            f"Phase 25 live E2E is missing a required convergence assertion: {fragment}"
         )
 
 
@@ -697,9 +733,7 @@ def test_phase25_brief_state_contract_is_enforced_across_code_and_tests() -> Non
     conversation = _read_file(
         REPO_ROOT / "src" / "ai" / "nlp" / "conversation_state.py"
     )
-    brief_contract = _read_file(
-        REPO_ROOT / "src" / "ai" / "rag" / "brief_contract.py"
-    )
+    brief_contract = _read_file(REPO_ROOT / "src" / "ai" / "rag" / "brief_contract.py")
     unit_tests = _read_file(
         REPO_ROOT / "src" / "backend" / "tests" / "unit" / "test_bug_fixes_phase25.py"
     )
@@ -724,8 +758,8 @@ def test_phase25_brief_state_contract_is_enforced_across_code_and_tests() -> Non
 
     for fragment in [
         "is_correction_candidate(section, key)",
-        "turn_intent=\"ambiguous_followup_short_answer\"",
-        "turn_intent=\"engineer_confirmation_resolved\"",
+        'turn_intent="ambiguous_followup_short_answer"',
+        'turn_intent="engineer_confirmation_resolved"',
         "engineer_confirmation_status",
         "unresolved_before",
         "unresolved_after",
@@ -748,26 +782,32 @@ def test_phase25_brief_state_contract_is_enforced_across_code_and_tests() -> Non
         "COMPLETE_OWNER_BRIEF",
         "PARTIAL_OWNER_BRIEF",
     ]:
-        assert fragment in unit_tests, f"unit tests missing state contract guard {fragment}"
+        assert fragment in unit_tests, (
+            f"unit tests missing state contract guard {fragment}"
+        )
 
     for fragment in [
         "test_complete_brief_then_bare_yes_converges_without_fake_lot_correction",
         "test_complete_brief_then_bare_no_declines_engineer_confirmation_without_loop",
         "test_bare_yes_with_multiple_unresolved_fields_does_not_guess_target",
         "_assert_not_fake_lot_correction",
-        "turn2[\"spec_generated\"] is True",
-        "turn2[\"spec_generated\"] is False",
+        'turn2["spec_generated"] is True',
+        'turn2["spec_generated"] is False',
     ]:
-        assert fragment in api_tests, f"API tests missing state contract guard {fragment}"
+        assert fragment in api_tests, (
+            f"API tests missing state contract guard {fragment}"
+        )
 
     for fragment in [
         "test_brief_endpoint_converges_on_bare_engineer_yes_without_fake_correction",
         "test_brief_endpoint_does_not_overresolve_bare_yes_with_many_unresolved",
         "_assert_no_fake_lot_correction",
-        "body.get(\"spec_generated\") is True",
-        "turn2.get(\"spec_generated\") is False",
+        'body.get("spec_generated") is True',
+        'turn2.get("spec_generated") is False',
     ]:
-        assert fragment in post_deploy, f"post-deploy smoke missing state contract {fragment}"
+        assert fragment in post_deploy, (
+            f"post-deploy smoke missing state contract {fragment}"
+        )
 
     forbidden_post_deploy_fragments = [
         "spec_generated must be a bool",
@@ -775,8 +815,7 @@ def test_phase25_brief_state_contract_is_enforced_across_code_and_tests() -> Non
     ]
     for fragment in forbidden_post_deploy_fragments:
         assert fragment not in post_deploy, (
-            "post-deploy brief smoke still accepts shape-only spec proof: "
-            f"{fragment}"
+            f"post-deploy brief smoke still accepts shape-only spec proof: {fragment}"
         )
 
     for fragment in [
@@ -804,8 +843,7 @@ def test_phase25_refresh_live_e2e_proves_persisted_snapshot() -> None:
     ]
     for fragment in required_fragments:
         assert fragment in source, (
-            "Phase 25 refresh E2E is missing persisted-snapshot proof: "
-            f"{fragment}"
+            f"Phase 25 refresh E2E is missing persisted-snapshot proof: {fragment}"
         )
 
 
@@ -830,7 +868,7 @@ def test_phase25_lod_adjust_live_e2e_proves_spec_revision() -> None:
         "/revise",
         "waitForResponse",
         'await editInput.press("Enter")',
-        'adjust-parameter-revised.png',
+        "adjust-parameter-revised.png",
         "writeLiveE2eEvidence",
         "lod-adjust-revise-proof.json",
         "LOD_ADJUST_PROOF",
@@ -927,8 +965,7 @@ def test_live_visual_gate_drives_generated_model_flow() -> None:
     ]
     for fragment in required_fragments:
         assert fragment in source, (
-            "live visual gate must prove full generated model flow: "
-            f"{fragment}"
+            f"live visual gate must prove full generated model flow: {fragment}"
         )
 
     forbidden_fragments = [
@@ -975,13 +1012,13 @@ def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:
     # Required: happy-path proof fragments
     required_fragments = [
         "pure-ui-design-run-happy-path-proof.json",
-        'spec_id: brief.spec_id',
-        'design_run_request_spec_id: designRunRequestBody.spec_id',
-        'design_run_endpoint_observed: true',
-        'design_run_id: designRunBody.id',
-        'canvas_run_id: canvasBody.run_id',
-        'schedule_design_run_id: scheduleBody.design_run_id',
-        'documents_generate_all_enabled: true',
+        "spec_id: brief.spec_id",
+        "design_run_request_spec_id: designRunRequestBody.spec_id",
+        "design_run_endpoint_observed: true",
+        "design_run_id: designRunBody.id",
+        "canvas_run_id: canvasBody.run_id",
+        "schedule_design_run_id: scheduleBody.design_run_id",
+        "documents_generate_all_enabled: true",
         "Generate all response must include document_count",
         "generateAllBody.document_count",
         "toBeDefined()",
@@ -1081,8 +1118,7 @@ def test_phase25_lod_adjust_proof_includes_spec_immutability() -> None:
     ]
     for fragment in required_guard_fragments_immutability:
         assert fragment in guard, (
-            "LOD Adjust guard is missing spec immutability validation: "
-            f"{fragment}"
+            f"LOD Adjust guard is missing spec immutability validation: {fragment}"
         )
 
 
@@ -1139,9 +1175,7 @@ def test_live_e2e_write_evidence_includes_binding() -> None:
         "proof_generated_at",
     ]
     for field in top_level_aliases:
-        assert field in source, (
-            f"writeLiveE2eEvidence missing top-level alias: {field}"
-        )
+        assert field in source, f"writeLiveE2eEvidence missing top-level alias: {field}"
     # Nested evidence_binding also required
     required_binding_fragments = [
         "evidence_binding",
@@ -1180,17 +1214,15 @@ def test_live_e2e_guard_validates_evidence_binding() -> None:
         "envBaseUrl",  # env base_url/api_url passed to validateBinding for ALL proofs
         "envApiUrl",
         "hasValidBaseUrl",  # must require base_url when flag provided
-        "hasValidApiUrl",   # must require api_url when flag provided
-        '"unknown"',        # must reject "unknown" values for url fields
+        "hasValidApiUrl",  # must require api_url when flag provided
+        '"unknown"',  # must reject "unknown" values for url fields
         "validateG1Proof",
         "validateLoopBoundProof",
         "validateDataPollutionLevelBProof",
         "validateAdditionalProofContent",
     ]
     for fragment in required_guard_binding_fragments:
-        assert fragment in guard, (
-            f"Proof guard missing binding validation: {fragment}"
-        )
+        assert fragment in guard, f"Proof guard missing binding validation: {fragment}"
 
 
 # ==============================================================================
@@ -1201,9 +1233,7 @@ def test_live_e2e_guard_validates_evidence_binding() -> None:
 def test_live_file_open_generates_pipeline_performance_proof() -> None:
     """test_live_file_open_artifacts.py must generate pipeline-performance-proof.json
     with pipeline timing stages, FAIL on missing docs or elapsed breach."""
-    source = _read_file(
-        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
-    )
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     required_pipeline_fragments = [
         "pipeline-performance-proof.json",
         "CANONICAL_DOCUMENT_CODES",
@@ -1230,9 +1260,10 @@ def test_live_file_open_generates_pipeline_performance_proof() -> None:
     # Also verify FAIL on missing/unparseable started_at.
     verdict_fail_patterns = [
         'coverage_verdict = "FAIL"' in source,
-        '"status": "FAIL"' in source and 'Q5-PIPELINE-PERFORMANCE' in source,
+        '"status": "FAIL"' in source and "Q5-PIPELINE-PERFORMANCE" in source,
         "started_parse_error" in source,  # started_at parse failure triggers FAIL
-        "artifact_timestamp_errors" in source,  # artifact timestamp proof must fail closed
+        "artifact_timestamp_errors"
+        in source,  # artifact timestamp proof must fail closed
     ]
     assert any(verdict_fail_patterns), (
         "Q5-PIPELINE-PERFORMANCE must use FAIL status (not NEEDS_EVIDENCE) for "
@@ -1257,9 +1288,7 @@ def test_live_e2e_has_canonical_document_set() -> None:
 def test_live_file_open_generates_proof_index_and_summary() -> None:
     """test_live_file_open_artifacts.py must generate live-acceptance-proof-index.json
     and LIVE_ACCEPTANCE_SUMMARY.md. Proof index must include Level A/C and Level B ref."""
-    source = _read_file(
-        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
-    )
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     required_index_fragments = [
         "live-acceptance-proof-index.json",
         "LIVE_ACCEPTANCE_SUMMARY.md",
@@ -1283,9 +1312,7 @@ def test_live_file_open_generates_proof_index_and_summary() -> None:
 
 def test_live_file_open_requires_advanced_document_source_contracts() -> None:
     """A6/A7/C4 live proof must validate generator source_data_contract metadata."""
-    source = _read_file(
-        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
-    )
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     required_fragments = [
         "source_data_contract",
         "missing_contract_sources",
@@ -1293,7 +1320,7 @@ def test_live_file_open_requires_advanced_document_source_contracts() -> None:
         '"A7": ["roof_planes", "roof_plane_boundary_vertices"]',
         '"C4": ["structural_grids", "footings", "bearing_capacity"]',
         "contract_data_present is not True",
-        "contract_status == \"needs_data\"",
+        'contract_status == "needs_data"',
     ]
     for fragment in required_fragments:
         assert fragment in source, (
@@ -1327,18 +1354,18 @@ def test_assert_live_acceptance_evidence_exists() -> None:
         "missing_document_codes",
         "elapsed_ms",
         "needs_evidence_count",
-        "verdict_value != \"PASS\"",
+        'verdict_value != "PASS"',
         "fail_count",
         "needs_evidence_count=0",
         "anti-forgery",
-        "lineage.json",           # must require lineage evidence
-        "db-contract.json",       # must require db contract evidence
-        "negative-controls.json", # must require negative controls
-        "REVIEW_PACKET.md",       # must require review packet
+        "lineage.json",  # must require lineage evidence
+        "db-contract.json",  # must require db contract evidence
+        "negative-controls.json",  # must require negative controls
+        "REVIEW_PACKET.md",  # must require review packet
         "data-pollution-level-a-proof.json",  # must require Level A
         "data-pollution-level-c-proof.json",  # must require Level C
-            "live-acceptance-proof-index.json",  # must validate proof index
-            "pi_files",               # must inspect proof_index.files
+        "live-acceptance-proof-index.json",  # must validate proof index
+        "pi_files",  # must inspect proof_index.files
     ]
     for fragment in required_gate_fragments:
         assert fragment in source, (
@@ -1405,19 +1432,17 @@ def test_live_e2e_has_data_pollution_level_b_proof() -> None:
 def test_shared_pipeline_finalize_called_on_all_paths() -> None:
     """shared_pipeline must call _finalize_and_cleanup() from both yield paths
     (normal and quota-exceeded) via try/finally so evidence is always written."""
-    source = _read_file(
-        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
-    )
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     required_finalize_fragments = [
-        "_finalize_and_cleanup",       # shared teardown helper
-        "_attempt_project_cleanup",    # cleanup is attempted before final evidence is emitted
-        "_cleanup_result",             # actual cleanup outcome is captured in Level A proof
-        "cleanup_result",              # Level A proof includes actual cleanup status
-        "T2-DATA-POLLUTION-LEVEL-A",   # cleanup failure affects verdict via coverage row
-        "_write_evidence_summary",     # evidence written inside helper
-        "try:",                        # normal path uses try/finally
-        "finally:",                    # both paths use finally
-        "quota_exceeded",              # quota path references it
+        "_finalize_and_cleanup",  # shared teardown helper
+        "_attempt_project_cleanup",  # cleanup is attempted before final evidence is emitted
+        "_cleanup_result",  # actual cleanup outcome is captured in Level A proof
+        "cleanup_result",  # Level A proof includes actual cleanup status
+        "T2-DATA-POLLUTION-LEVEL-A",  # cleanup failure affects verdict via coverage row
+        "_write_evidence_summary",  # evidence written inside helper
+        "try:",  # normal path uses try/finally
+        "finally:",  # both paths use finally
+        "quota_exceeded",  # quota path references it
     ]
     for fragment in required_finalize_fragments:
         assert fragment in source, (
@@ -1428,17 +1453,13 @@ def test_shared_pipeline_finalize_called_on_all_paths() -> None:
     # teardown (it IS called inside _finalize_and_cleanup now)
     # The function definition still exists; ensure it is referenced from
     # _finalize_and_cleanup, not as loose code after yield.
-    assert "_finalize_and_cleanup" in source, (
-        "_finalize_and_cleanup helper must exist"
-    )
+    assert "_finalize_and_cleanup" in source, "_finalize_and_cleanup helper must exist"
 
 
 def test_live_file_open_has_data_pollution_level_a_and_c_proof() -> None:
     """test_live_file_open_artifacts.py must generate Level A and C data-pollution proofs.
     Level C must reference actual test names from test_corpus_boundary.py."""
-    source = _read_file(
-        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
-    )
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     required_level_a_fragments = [
         "data-pollution-level-a-proof.json",
         "data-pollution-level-c-proof.json",
@@ -1467,9 +1488,7 @@ def test_live_file_open_has_data_pollution_level_a_and_c_proof() -> None:
 
 def test_assert_no_stale_p1_issues_helper_exists() -> None:
     """assert_no_stale_p1_issues.ps1 must exist as a manual/scheduled helper."""
-    helper_path = (
-        REPO_ROOT / "scratch" / "governance" / "assert_no_stale_p1_issues.ps1"
-    )
+    helper_path = REPO_ROOT / "scratch" / "governance" / "assert_no_stale_p1_issues.ps1"
     assert helper_path.exists(), (
         "assert_no_stale_p1_issues.ps1 does not exist. "
         "Create it as a manual/scheduled governance helper."
@@ -1528,19 +1547,17 @@ def test_live_acceptance_covers_all_new_contracts() -> None:
         # R6
         "assert_no_stale_p1_issues.ps1",
         # GPT review fixes
-        "lineage.json",        # required by anti-forgery gate
+        "lineage.json",  # required by anti-forgery gate
         "db-contract.json",
         "negative-controls.json",
         "REVIEW_PACKET.md",
         "_finalize_and_cleanup",  # shared teardown for all yield paths
-        "started_parse_error",    # Q5 FAIL on missing/unparseable started_at
-        "hasValidBaseUrl",        # JS guard requires base_url when flag present
-        "hasValidApiUrl",         # JS guard requires api_url when flag present
+        "started_parse_error",  # Q5 FAIL on missing/unparseable started_at
+        "hasValidBaseUrl",  # JS guard requires base_url when flag present
+        "hasValidApiUrl",  # JS guard requires api_url when flag present
     ]
     for ref in required_new_contract_refs:
-        assert ref in source, (
-            f"Golden test must reference new contract item: {ref}"
-        )
+        assert ref in source, f"Golden test must reference new contract item: {ref}"
 
 
 # ==============================================================================
@@ -1551,7 +1568,9 @@ def test_live_acceptance_covers_all_new_contracts() -> None:
 def test_post_deploy_has_complete_load_schedule_oracle() -> None:
     """Live LOAD-SCHEDULE proof must cover every circuit, formula, VD row, and SLD binding."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
-    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
     gate_source = _read_file(
         REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py"
     )
@@ -1579,7 +1598,9 @@ def test_post_deploy_has_complete_load_schedule_oracle() -> None:
 def test_post_deploy_has_sld_topology_oracle() -> None:
     """test_live_file_open_artifacts.py must contain SLD topology oracle that cross-checks LOAD-SCHEDULE."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
-    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
     # Test file must have the test and import
     test_file_fragments = [
         "test_sld_topology_oracle",
@@ -1613,7 +1634,9 @@ def test_post_deploy_has_sld_topology_oracle() -> None:
 def test_post_deploy_has_pipe_route_oracle() -> None:
     """test_live_file_open_artifacts.py must contain pipe route oracle that cross-checks FIXTURE-SCHEDULE + PUMP-CALC."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
-    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
     test_file_fragments = [
         "test_pipe_route_oracle",
         "run_pipe_route_oracle",
@@ -1642,7 +1665,9 @@ def test_post_deploy_has_pipe_route_oracle() -> None:
 def test_post_deploy_has_pymupdf_render_oracles() -> None:
     """Live SLD/PIPE proof must rasterise deployed bytes and fail on unreadable output."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
-    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
     gate_source = _read_file(
         REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py"
     )
@@ -1701,7 +1726,13 @@ def test_post_deploy_has_pymupdf_render_oracles() -> None:
 def test_three_phase_load_schedule_uses_unambiguous_headers() -> None:
     """Odd/even 3-phase columns must survive parser normalization without collisions."""
     source = _read_file(
-        REPO_ROOT / "src" / "backend" / "app" / "services" / "generators" / "schedule_generator.py"
+        REPO_ROOT
+        / "src"
+        / "backend"
+        / "app"
+        / "services"
+        / "generators"
+        / "schedule_generator.py"
     )
     for fragment in [
         '"BKR-ODD"',
@@ -1711,7 +1742,9 @@ def test_three_phase_load_schedule_uses_unambiguous_headers() -> None:
         '"P-EVEN"',
         '"BKR-EVEN"',
     ]:
-        assert fragment in source, f"3-phase schedule header is ambiguous: missing {fragment}"
+        assert fragment in source, (
+            f"3-phase schedule header is ambiguous: missing {fragment}"
+        )
 
 
 def test_live_load_schedule_oracle_reconciles_rows_phases_and_source_voltage() -> None:
@@ -1734,7 +1767,9 @@ def test_live_load_schedule_oracle_reconciles_rows_phases_and_source_voltage() -
         "load_schedule_phase_totals_reconcile",
         "load_schedule_phase_current_formulas_use_source_voltage",
     ]:
-        assert fragment in oracle_source, f"LOAD-SCHEDULE live oracle missing {fragment}"
+        assert fragment in oracle_source, (
+            f"LOAD-SCHEDULE live oracle missing {fragment}"
+        )
     for fragment in [
         '"voltage_ln"',
         '"phase_totals_va"',
@@ -1749,7 +1784,9 @@ def test_live_load_schedule_oracle_reconciles_rows_phases_and_source_voltage() -
 def test_post_deploy_has_structural_cross_doc_oracle() -> None:
     """test_live_file_open_artifacts.py must contain structural cross-doc oracle comparing C3/C1/C4/C2."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
-    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
     test_file_fragments = [
         "test_structural_cross_doc_oracle",
         "run_structural_cross_doc_oracle",
@@ -1778,7 +1815,9 @@ def test_post_deploy_has_structural_cross_doc_oracle() -> None:
 def test_post_deploy_has_pdf_sheet_contract_oracle() -> None:
     """test_live_file_open_artifacts.py must enumerate required drawing docs for sheet contract."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
-    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
     test_file_fragments = [
         "test_pdf_sheet_contract_oracle",
         "run_pdf_sheet_contract_oracle",
@@ -1807,16 +1846,16 @@ def test_post_deploy_has_pdf_sheet_contract_oracle() -> None:
 def test_post_deploy_has_thai_render_proof() -> None:
     """test_live_file_open_artifacts.py must contain Thai font/text proof."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
-    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
     test_file_fragments = [
         "test_thai_render_proof",
         "run_thai_render_proof",
         "THAI-RENDER-PROOF",
     ]
     for frag in test_file_fragments:
-        assert frag in source, (
-            f"Thai render proof missing test-file fragment: {frag}."
-        )
+        assert frag in source, f"Thai render proof missing test-file fragment: {frag}."
     oracle_fragments = [
         "sarabun_embedded",
         "no_mojibake",
@@ -1837,7 +1876,9 @@ def test_post_deploy_has_thai_render_proof() -> None:
 def test_post_deploy_has_x2_consistency_oracle() -> None:
     """test_live_file_open_artifacts.py must contain X2 consistency oracle binding to live run data."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
-    oracle_source = _read_file(REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py")
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
     test_file_fragments = [
         "test_x2_full_consistency_oracle",
         "run_x2_consistency_oracle",
@@ -1915,7 +1956,7 @@ def test_post_deploy_oracle_verdicts_integrated_into_final_verdict() -> None:
     required_gate_fragments = [
         "ORACLE_REQUIRED_FILES",
         "oracle_evidence",
-        "oracle_verdict != \"PASS\"",
+        'oracle_verdict != "PASS"',
         "failed_assertions",
         "missing artifact hash/size bindings",
     ]
@@ -1924,6 +1965,165 @@ def test_post_deploy_oracle_verdicts_integrated_into_final_verdict() -> None:
             f"Anti-forgery gate missing oracle validation fragment: {frag}. "
             "The final live gate must validate oracle JSON content, not just file presence."
         )
+
+
+def test_rag_status_live_probe_covers_gateway_timeout_and_records_latency() -> None:
+    """RAG status proof must survive a valid cold start without weakening semantics."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    tree = ast.parse(source)
+    integer_constants: dict[str, int] = {}
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, int)
+        ):
+            integer_constants[node.targets[0].id] = node.value.value
+
+    assert integer_constants.get("RAG_STATUS_TIMEOUT", 0) > 30, (
+        "RAG status live timeout must exceed the gateway's 30-second downstream "
+        "RAG timeout so a valid Cloud Run cold-start response is observable."
+    )
+    required_fragments = [
+        "timeout=RAG_STATUS_TIMEOUT",
+        "started_at = time.perf_counter()",
+        "latency_seconds = time.perf_counter() - started_at",
+        '"latency_seconds": round(latency_seconds, 3)',
+        '"timeout_seconds": RAG_STATUS_TIMEOUT',
+        "assert source_count > 0",
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            f"RAG status live proof missing contract fragment: {fragment}. "
+            "The cold-start envelope must retain source and latency evidence."
+        )
+
+
+def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() -> None:
+    """Live document proof must reject blank native viewers and export.bin."""
+    modal_source = _read_file(
+        REPO_ROOT
+        / "src"
+        / "frontend"
+        / "src"
+        / "components"
+        / "DocumentPreviewModal.tsx"
+    )
+    canvas_source = _read_file(
+        REPO_ROOT / "src" / "frontend" / "src" / "components" / "PdfPreviewCanvas.tsx"
+    )
+    visual_source = _read_file(
+        REPO_ROOT / "src" / "frontend" / "e2e" / "live-visual.spec.ts"
+    )
+    integration_source = _read_file(LIVE_E2E_FILE)
+    backend_source = _read_file(REPO_ROOT / "src" / "backend" / "main.py")
+    workflow_source = _read_file(REPO_ROOT / ".github" / "workflows" / "ci-cd.yml")
+
+    assert "<iframe" not in modal_source, (
+        "PDF acceptance must not depend on a browser-native iframe viewer."
+    )
+    for fragment in [
+        'lazy(() => import("./PdfPreviewCanvas"))',
+        'data-testid="pdf-preview-canvas"',
+        'canvas.dataset.rendered = "true"',
+        "canvas.dataset.pixelCoverage",
+        'throw new Error("Rendered PDF page is blank.")',
+        "new ResizeObserver",
+        'window.document.createElement("canvas")',
+    ]:
+        assert fragment in f"{modal_source}\n{canvas_source}", (
+            f"PDF canvas contract missing fragment: {fragment}"
+        )
+
+    for fragment in [
+        "dashboard-create-project-button",
+        "create-project-form",
+        "project-name-input",
+        "project-code-input",
+        "create-project-submit",
+        '{ code: "SLD", filename: "SLD.pdf" }',
+        '{ code: "PIPE-LAYOUT", filename: "PIPE-LAYOUT.pdf" }',
+        "assertRenderedPdfCanvas(page)",
+        "inspectDownloadedPdf(",
+        "const firstPage = await pdf.getPage(1)",
+        "first preview page must contain a real vector drawing",
+        "vectorOperationCount",
+        "preview-export-bindings.json",
+        "expectedExport!.id",
+        "metrics.pixelCoverage",
+        "Download LOAD-SCHEDULE.xlsx",
+        "workbookRows.count()",
+    ]:
+        assert fragment in visual_source, (
+            f"Deployed visual proof missing document assertion: {fragment}"
+        )
+
+    for fragment in [
+        "parsedLoadScheduleExportId",
+        ").toBe(parsedLoadScheduleExportId)",
+        "sha256Hex(uiDownloadBytes)",
+        ").toBe(parsedLoadScheduleSha256)",
+        "load-schedule-preview-binding.json",
+        "from openpyxl import load_workbook",
+        "LOAD-SCHEDULE contains no actual circuit rows",
+        "LOAD-SCHEDULE contains no auditable formulas",
+        "openpyxl lineage must match this live project/spec/design run",
+        "design_run_id: expectedLineage.designRunId",
+        "project_id: expectedLineage.projectId",
+        "spec_id: expectedLineage.specId",
+        'binary_parser: "openpyxl"',
+    ]:
+        assert fragment in integration_source, (
+            "The parsed LOAD-SCHEDULE and deployed UI preview must bind to the "
+            f"same export id and bytes: {fragment}"
+        )
+
+    assert (
+        "page.request.post(\n        `${liveApiUrl}/api/v1/projects`"
+        not in visual_source
+    ), (
+        "The deployed visual journey must create its project through the UI, "
+        "not through an API-only setup shortcut."
+    )
+    assert 'expose_headers=["Content-Disposition", "Content-Length"]' in backend_source
+    assert "python3 -m pip install --break-system-packages openpyxl" in workflow_source
+    assert "export.bin" not in visual_source, (
+        "The deployed visual gate must require canonical filenames, not accept export.bin."
+    )
+    for fragment in [
+        "archiveVisualTestProject",
+        "cleanupProjectId",
+        "finally",
+        "Archived visual test project must be hidden from active product access",
+        "Visual live cleanup must archive only the project created by this test",
+        ").toBe(204)",
+        ").toBe(404)",
+    ]:
+        assert fragment in visual_source, (
+            "The visual live journey must clean up only its own project and "
+            f"prove the archived project is hidden: {fragment}"
+        )
+    assert 'if (preview.state !== "loading")' in modal_source
+    assert "fetchExportBytesFromGateway" not in integration_source, (
+        "The pure-UI artifact journey must parse the exact UI Preview response "
+        "bytes instead of downloading a substitute through a second API path."
+    )
+    assert "Buffer.from(await downloadResponse.body())" in integration_source
+
+
+def test_xlsx_preview_exposes_full_panel_schedule_width_and_rows() -> None:
+    modal_source = _read_file(
+        REPO_ROOT
+        / "src"
+        / "frontend"
+        / "src"
+        / "components"
+        / "DocumentPreviewModal.tsx"
+    )
+    assert ".slice(0, 30)" in modal_source
+    assert "row.slice(0, 12)" in modal_source
 
 
 def test_oracle_helpers_importable() -> None:

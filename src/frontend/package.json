@@ -22,6 +22,7 @@
     "@tanstack/react-query": "^5.100.9",
     "konva": "^9.3.22",
     "lucide-react": "^1.14.0",
+    "pdfjs-dist": "5.4.624",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-konva": "^19.2.4",

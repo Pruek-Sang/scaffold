@@ -1460,6 +1460,9 @@ jobs:
         run: |
           npm ci
 
+      - name: Install live XLSX parser
+        run: python3 -m pip install --break-system-packages openpyxl
+
       - name: Verify Chromium launches in Playwright container
         working-directory: src/frontend
         run: |
