@@ -9,6 +9,7 @@ Mapping rules
 - ``project_id``        <- deterministic_uuid("project.{cair.brief_hash}")
 - ``project_name``      <- cair.report_ir.metadata.project_name or "SCAFFOLD Project"
 - ``project_code``      <- cair.report_ir.metadata.document_number or "SCAFFOLD-001"
+- ``spec_id``           <- deterministic_uuid(f"spec.{cair.brief_hash}.v1")
 - ``design_run_id``     <- deterministic_uuid(f"run.{cair.seed}")
 - ``spec_version``      <- 1
 - ``rooms``             <- converted from cair.spatial_ir.floors[].rooms[]
@@ -497,6 +498,8 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
     # -- Deterministic IDs --------------------------------------------------
     project_id_str = deterministic_uuid(f"project.{cair.brief_hash}")
     project_id = uuid.UUID(project_id_str)
+    spec_id_str = deterministic_uuid(f"spec.{cair.brief_hash}.v1")
+    spec_id = uuid.UUID(spec_id_str)
     design_run_id_str = deterministic_uuid(f"run.{cair.seed}")
     design_run_id = uuid.UUID(design_run_id_str)
 
@@ -857,6 +860,7 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
         project_code=project_code,
         design_run_id=design_run_id,
         spec_version=1,
+        spec_id=spec_id,
         rooms=rooms,
         calc_results=calc_results,
         boq_items=boq_items,

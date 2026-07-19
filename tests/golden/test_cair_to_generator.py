@@ -184,6 +184,16 @@ class TestCairToGeneratorInput:
         drid = generator_input.design_run_id
         assert isinstance(drid, uuid.UUID)
 
+    def test_spec_id_deterministic(
+        self,
+        generator_input: Any,
+        cair: CanonicalArtifactIR,
+    ) -> None:
+        """spec_id is a stable UUID derived from the CAIR brief and version."""
+        spec_id = generator_input.spec_id
+        assert isinstance(spec_id, uuid.UUID)
+        assert cair_to_generator_input(cair).spec_id == spec_id
+
     def test_spec_version(self, generator_input: Any) -> None:
         assert generator_input.spec_version == 1
 
@@ -442,10 +452,32 @@ class TestArtifactOrchestrator:
 
     def test_xlsx_artifacts(self, bundle: ArtifactBundle) -> None:
         """Each XLSX starts with PK\\x03\\x04 (ZIP magic)."""
+        import io
+
+        import openpyxl
+
         assert len(bundle.xlsx_bytes) >= 8
         for doc_code, content in bundle.xlsx_bytes.items():
             assert len(content) > 0, f"{doc_code} is empty"
             assert content[:2] == b"PK", f"{doc_code} does not start with PK zip header"
+            workbook = openpyxl.load_workbook(
+                io.BytesIO(content),
+                read_only=True,
+                data_only=False,
+            )
+            metadata = {
+                str(key): str(value)
+                for key, value in workbook["metadata"].iter_rows(
+                    min_col=1,
+                    max_col=2,
+                    values_only=True,
+                )
+                if key is not None and value is not None
+            }
+            for lineage_key in ("project_id", "spec_id", "design_run_id"):
+                assert metadata[lineage_key] == bundle.metadata[lineage_key], (
+                    f"{doc_code} {lineage_key} does not match the CAIR bundle"
+                )
 
     def test_pdf_artifacts(self, bundle: ArtifactBundle) -> None:
         """Each PDF starts with %PDF."""
@@ -512,6 +544,7 @@ class TestArtifactOrchestrator:
         meta = bundle.metadata
         assert "project_id" in meta
         assert "project_name" in meta
+        assert "spec_id" in meta
         assert "design_run_id" in meta
         assert "cair_seed" in meta
         assert "cair_brief_hash" in meta

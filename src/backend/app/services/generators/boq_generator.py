@@ -33,6 +33,7 @@ from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
     GeneratorResult,
+    required_generator_lineage,
 )
 
 logger = logging.getLogger("scaffold.generators.boq")
@@ -232,6 +233,7 @@ class BOQGenerator(BaseGenerator):
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         """Generate a BOQ XLSX workbook."""
+        lineage = required_generator_lineage(input_data)
         wb = Workbook()
         ws = wb.active
         ws.title = self._doc_code
@@ -248,10 +250,11 @@ class BOQGenerator(BaseGenerator):
         ws_meta.sheet_state = "hidden"
         _write_text_cell(ws_meta, 1, 1, "audit_tag")
         _write_text_cell(ws_meta, 1, 2, header["audit_tag"])
-        _write_text_cell(ws_meta, 2, 1, "design_run_id")
-        _write_text_cell(ws_meta, 2, 2, str(input_data.design_run_id))
-        _write_text_cell(ws_meta, 3, 1, "generated_at")
-        _write_text_cell(ws_meta, 3, 2, header["generated_at"])
+        for row, (key, value) in enumerate(lineage.items(), start=2):
+            _write_text_cell(ws_meta, row, 1, key)
+            _write_text_cell(ws_meta, row, 2, value)
+        _write_text_cell(ws_meta, 5, 1, "generated_at")
+        _write_text_cell(ws_meta, 5, 2, header["generated_at"])
 
         # ── Sheet 1: Header ──────────────────────────────────────────────
 
@@ -437,6 +440,7 @@ class BOQGenerator(BaseGenerator):
         content = buf.getvalue()
 
         metadata: dict[str, Any] = {
+            **lineage,
             "header": header,
             "item_count": len(filtered_items),
             "grand_total_thb": round(grand_total, 2),

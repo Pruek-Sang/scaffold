@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import re
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import openpyxl
@@ -22,6 +23,7 @@ from pypdf import PdfReader
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 
+from app.services.exports import _build_generator_input
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFFloorInput,
@@ -35,6 +37,7 @@ from app.services.generators import sld_generator as sld_pdf
 from app.services.generators import structural_calc_generator as structural_calc_pdf
 from app.services.generators import validation_report_generator as validation_report_pdf
 from app.services.generators.boq_generator import (
+    BOQGenerator,
     generate_arch_boq,
     generate_elec_boq,
     generate_san_boq,
@@ -103,6 +106,7 @@ def _pdf_vector_operator_count(content: bytes) -> int:
 def sample_input() -> GeneratorInput:
     """Create a standard GeneratorInput for testing."""
     project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
     floor_id = uuid.uuid4()  # single floor for all rooms
     living_id = uuid.uuid4()
     master_id = uuid.uuid4()
@@ -113,6 +117,7 @@ def sample_input() -> GeneratorInput:
         project_code="TH-001",
         design_run_id=uuid.uuid4(),
         spec_version=1,
+        spec_id=spec_id,
         rooms=[
             {"id": living_id, "name": "Living", "width_m": 5.0, "length_m": 6.0,
              "type": "living_room", "area_m2": 30.0,
@@ -245,6 +250,7 @@ class TestGeneratorInput:
         """from_dict should reconstruct correctly."""
         data: dict[str, Any] = {
             "project_id": str(uuid.uuid4()),
+            "spec_id": str(uuid.uuid4()),
             "project_name": "Test",
             "project_code": "T-001",
             "design_run_id": str(uuid.uuid4()),
@@ -254,9 +260,38 @@ class TestGeneratorInput:
         }
         gi = GeneratorInput.from_dict(data)
         assert gi.project_name == "Test"
+        assert str(gi.spec_id) == data["spec_id"]
         assert gi.spec_version == 2
         assert gi.has_solar is True
         assert gi.has_ev is False
+
+    def test_export_service_propagates_design_run_spec_lineage(self) -> None:
+        project_id = uuid.uuid4()
+        spec_id = uuid.uuid4()
+        design_run_id = uuid.uuid4()
+        design_run = SimpleNamespace(
+            id=design_run_id,
+            project_id=project_id,
+            spec_id=spec_id,
+            input_snapshot={"version": 3, "lod_level": 200},
+        )
+        project = SimpleNamespace(
+            id=project_id,
+            name="Lineage house",
+            code="LINEAGE-01",
+        )
+
+        generator_input = _build_generator_input(
+            design_run,
+            project,
+            rooms=[],
+            calc_results=[],
+            boq_items=[],
+        )
+
+        assert generator_input.spec_id == spec_id
+        assert generator_input.house_ledger["spec_id"] == str(spec_id)
+        assert generator_input.house_manifest["spec_id"] == str(spec_id)
 
 
 # ── Test: BOQ Generators ──────────────────────────────────────────────────
@@ -286,6 +321,19 @@ class TestBOQGenerators:
 
         # Verify it's valid XLSX (starts with PK\x03\x04)
         assert result.content[:4] == b"PK\x03\x04"
+        wb = openpyxl.load_workbook(io.BytesIO(result.content), read_only=True)
+        metadata = {
+            str(key): str(value)
+            for key, value in wb["metadata"].iter_rows(
+                min_col=1,
+                max_col=2,
+                values_only=True,
+            )
+            if key is not None and value is not None
+        }
+        assert metadata["project_id"] == str(sample_input.project_id)
+        assert metadata["spec_id"] == str(sample_input.spec_id)
+        assert metadata["design_run_id"] == str(sample_input.design_run_id)
 
     @pytest.mark.asyncio
     async def test_boq_generator_with_solar_and_ev(
@@ -374,8 +422,20 @@ class TestScheduleGenerator:
         assert demand_formula == "='PER-ROOM-LOAD'!G7"
         assert ws.cell(row=demand_factor_row, column=12).value == pytest.approx(0.88)
         assert meta.sheet_state == "hidden"
-        assert meta["A4"].value == "panel_schedule_model_hash"
-        assert meta["B7"].value and "C-01" in str(meta["B7"].value)
+        metadata = {
+            str(key): value
+            for key, value in meta.iter_rows(
+                min_col=1,
+                max_col=2,
+                values_only=True,
+            )
+            if key is not None
+        }
+        assert metadata["project_id"] == str(sample_input.project_id)
+        assert metadata["spec_id"] == str(sample_input.spec_id)
+        assert metadata["design_run_id"] == str(sample_input.design_run_id)
+        assert metadata["panel_schedule_model_hash"]
+        assert metadata["circuit_ids"] and "C-01" in str(metadata["circuit_ids"])
         assert {
             "LOAD-SCHEDULE",
             "PER-ROOM-LOAD",
@@ -394,6 +454,21 @@ class TestScheduleGenerator:
         assert wb["PER-ROOM-LOAD"]["K3"].value == "Wire Size (mm²)"
         assert wb["PER-ROOM-LOAD"]["L3"].value == "Conduit Size (mm)"
         validate_document_semantics(result.content, "LOAD-SCHEDULE")
+
+    @pytest.mark.asyncio
+    async def test_xlsx_generation_fails_without_spec_lineage(self) -> None:
+        missing_lineage = GeneratorInput(
+            project_id=uuid.uuid4(),
+            project_name="Missing lineage",
+            project_code="NO-SPEC",
+            design_run_id=uuid.uuid4(),
+            spec_version=1,
+        )
+
+        with pytest.raises(ValueError, match="spec_id is required"):
+            await ScheduleGenerator("LOAD-SCHEDULE").generate(missing_lineage)
+        with pytest.raises(ValueError, match="spec_id is required"):
+            await BOQGenerator("BOQ-ARCH").generate(missing_lineage)
 
     @pytest.mark.asyncio
     async def test_load_schedule_semantics_fail_when_demand_sheet_contract_is_broken(

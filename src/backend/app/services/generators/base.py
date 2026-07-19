@@ -176,6 +176,7 @@ class GeneratorInput:
     project_code: str
     design_run_id: uuid.UUID
     spec_version: int
+    spec_id: uuid.UUID | None = None
     export_id: uuid.UUID | None = None
     rooms: list[dict[str, Any]] = field(default_factory=list)
     calc_results: dict[str, Any] = field(default_factory=dict)
@@ -207,6 +208,11 @@ class GeneratorInput:
             project_code=str(data.get("project_code", "")),
             design_run_id=uuid.UUID(str(data["design_run_id"])),
             spec_version=int(data.get("spec_version", 1)),
+            spec_id=(
+                uuid.UUID(str(data["spec_id"]))
+                if data.get("spec_id") is not None
+                else None
+            ),
             export_id=(
                 uuid.UUID(str(data["export_id"]))
                 if data.get("export_id") is not None
@@ -230,6 +236,19 @@ class GeneratorInput:
             house_manifest=dict(data.get("house_manifest") or {}),
             mep_design_basis=dict(data.get("mep_design_basis") or {}),
         )
+
+
+def required_generator_lineage(input_data: GeneratorInput) -> dict[str, str]:
+    """Return immutable workbook lineage or fail before bytes are generated."""
+    if input_data.spec_id is None:
+        raise ValueError(
+            "GeneratorInput.spec_id is required for verifiable document generation"
+        )
+    return {
+        "project_id": str(input_data.project_id),
+        "spec_id": str(input_data.spec_id),
+        "design_run_id": str(input_data.design_run_id),
+    }
 
 
 

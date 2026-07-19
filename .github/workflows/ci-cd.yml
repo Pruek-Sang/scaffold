@@ -1645,12 +1645,14 @@ jobs:
           PLAYWRIGHT_BASE_URL: ${{ needs.deploy.outputs.frontend_url }}
           LIVE_FRONTEND_URL: ${{ needs.deploy.outputs.frontend_url }}
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
+          SCAFFOLD_VISUAL_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           cd src/frontend
           npx playwright test e2e/live-visual.spec.ts \
             --project=visual-desktop \
             --project=visual-tablet \
             --project=visual-mobile \
+            --max-failures=1 \
             --workers=1
 
       - name: Run JUnit no-skip guard

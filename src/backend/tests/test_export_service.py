@@ -14,9 +14,11 @@ Generators produce real output, so no mocking needed.
 
 from __future__ import annotations
 
+import io
 import uuid
 from typing import Any
 
+import openpyxl
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,8 +33,9 @@ def seed_roles() -> None:
 
 pytest.importorskip("app.services.exports")
 
-from app.models.drawing_export import Export
-from app.services.exports import (
+from app.models.drawing_export import Export  # noqa: E402
+from app.models.run_results import DesignRun  # noqa: E402
+from app.services.exports import (  # noqa: E402
     DOCUMENT_GENERATORS,
     ExportNotFoundError,
     ExportService,
@@ -179,6 +182,25 @@ async def test_generate_one_saves_to_db(test_session: AsyncSession) -> None:
     assert len(export.content) > 100, "Export.content should not be trivial"
     assert export.file_size_bytes == len(export.content)
     assert export.format == "xlsx"
+    design_run = await test_session.get(DesignRun, run_id)
+    assert design_run is not None
+    workbook = openpyxl.load_workbook(
+        io.BytesIO(export.content),
+        read_only=True,
+        data_only=False,
+    )
+    workbook_lineage = {
+        str(key): str(value)
+        for key, value in workbook["metadata"].iter_rows(
+            min_col=1,
+            max_col=2,
+            values_only=True,
+        )
+        if key is not None and value is not None
+    }
+    assert workbook_lineage["project_id"] == str(design_run.project_id)
+    assert workbook_lineage["spec_id"] == str(design_run.spec_id)
+    assert workbook_lineage["design_run_id"] == str(design_run.id)
 
 
 @pytest.mark.asyncio
@@ -191,7 +213,6 @@ async def test_generate_all_parallel(test_session: AsyncSession) -> None:
 
     # Count successes
     ok_results = [r for r in results if r["status"] == "ok"]
-    error_results = [r for r in results if r["status"] == "error"]
 
     # Should have generated all or most documents (some may fail due to
     # missing data in the minimal test setup — that's acceptable)

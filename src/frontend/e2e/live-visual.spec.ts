@@ -1,6 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { writeFileSync, existsSync, mkdirSync } from "node:fs";
+import {
+  writeFileSync,
+  readFileSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+} from "node:fs";
 import * as path from "node:path";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 
@@ -62,6 +68,15 @@ const VERDICT_DIR = path.resolve(
   "live-visual",
 );
 const VERDICT_FILE = path.join(VERDICT_DIR, "visual-verdict.json");
+const VERDICT_TEMP_FILE = path.join(
+  VERDICT_DIR,
+  `visual-verdict-${process.pid}.tmp`,
+);
+const VISUAL_SUITE_RUN_ID =
+  process.env.SCAFFOLD_VISUAL_RUN_ID ??
+  (process.env.GITHUB_RUN_ID
+    ? `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT ?? "1"}`
+    : `local-${process.ppid}`);
 
 // ── Helper: assert no horizontal overflow ──────────────────────────────────
 async function assertNoHorizontalOverflow(page: Page): Promise<void> {
@@ -404,22 +419,101 @@ interface VisualTestResult {
   error?: string;
 }
 
-function writeVerdict(results: VisualTestResult[], runId: string): void {
+type VisualTestScope = "journey" | "login";
+
+interface VisualEvidenceResult extends VisualTestResult {
+  runId: string;
+  testScope: VisualTestScope;
+}
+
+function existingVisualResults(): VisualEvidenceResult[] {
+  if (!existsSync(VERDICT_FILE)) {
+    return [];
+  }
+  try {
+    const existing = JSON.parse(readFileSync(VERDICT_FILE, "utf-8")) as {
+      suite_run_id?: string;
+      results?: VisualEvidenceResult[];
+    };
+    if (
+      existing.suite_run_id !== VISUAL_SUITE_RUN_ID ||
+      !Array.isArray(existing.results)
+    ) {
+      return [];
+    }
+    return existing.results;
+  } catch {
+    return [];
+  }
+}
+
+function writeVerdict(
+  testScope: VisualTestScope,
+  results: VisualTestResult[],
+  runId: string,
+): void {
+  if (results.length === 0) {
+    throw new Error("Visual verdict cannot be written without results");
+  }
+  const viewport = results[0].viewport;
+  if (results.some((result) => result.viewport !== viewport)) {
+    throw new Error("A visual verdict update must target exactly one viewport");
+  }
+  const retainedResults = existingVisualResults().filter(
+    (result) =>
+      result.testScope !== testScope || result.viewport !== viewport,
+  );
+  const evidenceResults: VisualEvidenceResult[] = results.map((result) => ({
+    ...result,
+    runId,
+    testScope,
+  }));
+  const aggregateResults = [...retainedResults, ...evidenceResults];
   const verdict = {
-    verdict: results.every((r) => r.passed) ? "PASS" : "FAIL",
-    run_id: runId,
+    verdict: aggregateResults.every((result) => result.passed)
+      ? "PASS"
+      : "FAIL",
+    suite_run_id: VISUAL_SUITE_RUN_ID,
     timestamp: new Date().toISOString(),
-    total_tests: results.length,
-    pass_count: results.filter((r) => r.passed).length,
-    fail_count: results.filter((r) => !r.passed).length,
-    results,
+    total_tests: aggregateResults.length,
+    pass_count: aggregateResults.filter((result) => result.passed).length,
+    fail_count: aggregateResults.filter((result) => !result.passed).length,
+    results: aggregateResults,
   };
   if (!existsSync(VERDICT_DIR)) {
     mkdirSync(VERDICT_DIR, { recursive: true });
   }
-  writeFileSync(VERDICT_FILE, JSON.stringify(verdict, null, 2), "utf-8");
+  writeFileSync(
+    VERDICT_TEMP_FILE,
+    JSON.stringify(verdict, null, 2),
+    "utf-8",
+  );
+  renameSync(VERDICT_TEMP_FILE, VERDICT_FILE);
   // eslint-disable-next-line no-console
   console.log(`[visual-gate] Verdict written to ${VERDICT_FILE}`);
+}
+
+function writePendingVerdict(
+  testScope: VisualTestScope,
+  pageName: string,
+  viewport: string,
+  runId: string,
+): void {
+  writeVerdict(
+    testScope,
+    [
+      {
+        pageName,
+        viewport,
+        passed: false,
+        consoleErrors: 0,
+        horizontalOverflow: false,
+        screenshotPath: "",
+        error: "The live visual journey did not reach its final assertions.",
+      },
+    ],
+    runId,
+  );
 }
 
 // ── Helper: check canvas state — strict four-state logic ───────────────────
@@ -565,6 +659,12 @@ test.describe("SCAFFOLD visual live gate", () => {
     const errors = captureConsoleErrors(page);
     const page401Account = observePage401s(page);
     const runId = `${testInfo.project.name}-${Date.now()}`;
+    writePendingVerdict(
+      "login",
+      "login-incomplete",
+      testInfo.project.name,
+      runId,
+    );
 
     await page.goto(liveFrontendUrl, { waitUntil: "domcontentloaded" });
     await expect(page.locator('input[type="email"]')).toBeVisible({
@@ -589,6 +689,7 @@ test.describe("SCAFFOLD visual live gate", () => {
       `Login page must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
     ).toHaveLength(0);
     writeVerdict(
+      "login",
       [
         {
           pageName: "login",
@@ -615,6 +716,12 @@ test.describe("SCAFFOLD visual live gate", () => {
     const projectCode = `VISUAL-${Date.now()}`;
     const projectName = `Visual Gate ${Date.now()}`;
     const isMobileViewport = testInfo.project.name.includes("mobile");
+    writePendingVerdict(
+      "journey",
+      "journey-incomplete",
+      testInfo.project.name,
+      runId,
+    );
 
     // ── Authenticate via UI ──────────────────────────────────────────────
     await page.goto(liveFrontendUrl, { waitUntil: "domcontentloaded" });
@@ -884,6 +991,15 @@ test.describe("SCAFFOLD visual live gate", () => {
             response.request().method() === "GET",
           { timeout: 120_000 },
         );
+        const pdfWorkerResponsePromise =
+          documentProof.code === "SLD"
+            ? page.waitForResponse(
+                (response) =>
+                  response.url().includes("/assets/pdf.worker.min-") &&
+                  response.url().endsWith(".mjs"),
+                { timeout: 120_000 },
+              )
+            : null;
         await previewButton.click();
         const previewDownload = await previewDownloadPromise;
         expect(
@@ -901,6 +1017,19 @@ test.describe("SCAFFOLD visual live gate", () => {
 
         const dialog = page.getByRole("dialog");
         await expect(dialog).toBeVisible({ timeout: 30_000 });
+        if (pdfWorkerResponsePromise) {
+          const pdfWorkerResponse = await pdfWorkerResponsePromise;
+          expect(
+            pdfWorkerResponse.ok(),
+            "The deployed PDF.js worker asset must load successfully",
+          ).toBe(true);
+          const workerContentType =
+            pdfWorkerResponse.headers()["content-type"] ?? "";
+          expect(
+            workerContentType,
+            "The deployed PDF.js module worker must use a JavaScript MIME type",
+          ).toMatch(/^application\/javascript(?:;|$)/i);
+        }
         await expect(
           dialog.getByRole("button", {
             name: `Download ${documentProof.filename}`,
@@ -1041,7 +1170,7 @@ test.describe("SCAFFOLD visual live gate", () => {
         criticalErrors,
         `All pages must have zero critical console errors. Got ${criticalErrors.length}:\n${criticalErrors.join("\n")}`,
       ).toHaveLength(0);
-      writeVerdict(results, runId);
+      writeVerdict("journey", results, runId);
     } finally {
       if (cleanupProjectId) {
         await archiveVisualTestProject(page, cleanupProjectId, authHeaders);

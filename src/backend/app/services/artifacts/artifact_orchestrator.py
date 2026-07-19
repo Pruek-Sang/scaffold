@@ -85,6 +85,7 @@ class ArtifactOrchestrator:
             "project_id": str(generator_input.project_id),
             "project_name": generator_input.project_name,
             "project_code": generator_input.project_code,
+            "spec_id": str(generator_input.spec_id),
             "design_run_id": str(generator_input.design_run_id),
             "spec_version": generator_input.spec_version,
             "cair_seed": cair.seed,

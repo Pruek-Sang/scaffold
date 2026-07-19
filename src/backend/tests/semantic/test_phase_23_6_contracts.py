@@ -74,6 +74,7 @@ def _build_input(spec_json: dict[str, Any] | None = None) -> GeneratorInput:
         project_code="P23-6",
         design_run_id=uuid.UUID(_DESIGN_RUN_ID),
         spec_version=1,
+        spec_id=uuid.UUID("00000000-0000-0000-0000-000000000236"),
         rooms=rooms_list,
         spec_json=spec_json or {},
     )
@@ -453,7 +454,7 @@ class TestE2PhaseSplit:
                 "service_type": "1ph-220v",
                 "main_breaker_a": 63,
                 "main_current_a": 45.2,
-                "total_demand_w": 12000,
+                "total_demand_w": 3000,
                 "circuits": [
                     {"name": "Lighting", "type": "lighting", "power_w": 1200, "current_a": 5.45, "wire_mm2": "2.5", "mcb_a": 10, "utilization_pct": 55},
                     {"name": "Outlet Living", "type": "outlet", "power_w": 2400, "current_a": 10.9, "wire_mm2": "2.5", "mcb_a": 16, "utilization_pct": 68},
@@ -480,7 +481,7 @@ class TestE2PhaseSplit:
                 "service_type": "3ph-380v",
                 "main_breaker_a": 100,
                 "main_current_a": 80.5,
-                "total_demand_w": 45000,
+                "total_demand_w": 10000,
                 "circuits": [
                     {"name": "AC Unit", "type": "ac", "phase": "3ph", "power_w": 10000, "current_a": 15.2, "wire_mm2": "4", "mcb_a": 20, "utilization_pct": 76},
                     {"name": "Lighting", "type": "lighting", "power_w": 1200, "current_a": 5.45, "wire_mm2": "2.5", "mcb_a": 10, "utilization_pct": 55},

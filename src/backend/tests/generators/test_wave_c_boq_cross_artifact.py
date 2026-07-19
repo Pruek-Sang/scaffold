@@ -39,6 +39,7 @@ def _make_boq_input() -> GeneratorInput:
     design_run_id = uuid.uuid4()
     return GeneratorInput(
         project_id=uuid.uuid4(),
+        spec_id=uuid.uuid4(),
         design_run_id=design_run_id,
         project_code="TEST-WAVE-C",
         project_name="Wave C Test House",

@@ -435,12 +435,14 @@ def test_house_manifest_maps_every_current_doc_to_same_run_and_ledger() -> None:
 def test_build_generator_input_attaches_contract_ledger_and_manifest() -> None:
     """ExportService input builder wires Wave 0 data into generator inputs."""
     project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
     design_run_id = uuid.uuid4()
     floor_id = uuid.uuid4()
     room_id = uuid.uuid4()
     design_run = SimpleNamespace(
         id=design_run_id,
         project_id=project_id,
+        spec_id=spec_id,
         input_snapshot={"version": 7, "has_solar": False, "has_ev": False},
     )
     project = SimpleNamespace(id=project_id, name="Phase 27 House", code="P27-HOUSE")
@@ -505,6 +507,7 @@ def test_build_generator_input_preserves_missing_room_dimensions() -> None:
         SimpleNamespace(
             id=uuid.uuid4(),
             project_id=project_id,
+            spec_id=uuid.uuid4(),
             input_snapshot={"version": 1},
         ),
         SimpleNamespace(id=project_id, name="Incomplete", code="INC-001"),
@@ -595,6 +598,7 @@ def test_boundary_status_is_preserved_through_composition_manifest_and_export(
         SimpleNamespace(
             id=design_run_id,
             project_id=project_id,
+            spec_id=uuid.uuid4(),
             input_snapshot={"version": 1},
         ),
         SimpleNamespace(id=project_id, name="Boundary", code="BND-001"),

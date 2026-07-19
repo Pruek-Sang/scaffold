@@ -27,6 +27,7 @@ from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
     GeneratorResult,
+    required_generator_lineage,
 )
 from app.services.generators.electrical_models import (
     PanelScheduleModel,
@@ -165,6 +166,7 @@ class ScheduleGenerator(BaseGenerator):
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         """Generate the schedule workbook."""
+        lineage = required_generator_lineage(input_data)
         wb = Workbook()
         ws = wb.active
         ws.title = self._type
@@ -184,28 +186,29 @@ class ScheduleGenerator(BaseGenerator):
         ws_meta.sheet_state = "hidden"
         _write_text_cell(ws_meta, 1, 1, "audit_tag")
         _write_text_cell(ws_meta, 1, 2, header["audit_tag"])
-        _write_text_cell(ws_meta, 2, 1, "design_run_id")
-        _write_text_cell(ws_meta, 2, 2, str(input_data.design_run_id))
-        _write_text_cell(ws_meta, 3, 1, "generated_at")
-        _write_text_cell(ws_meta, 3, 2, header["generated_at"])
+        for row, (key, value) in enumerate(lineage.items(), start=2):
+            _write_text_cell(ws_meta, row, 1, key)
+            _write_text_cell(ws_meta, row, 2, value)
+        _write_text_cell(ws_meta, 5, 1, "generated_at")
+        _write_text_cell(ws_meta, 5, 2, header["generated_at"])
 
         if self._type == "LOAD-SCHEDULE":
             _topology, panel_model = build_electrical_models(input_data)
             panel_payload = panel_model.to_payload()
-            _write_text_cell(ws_meta, 4, 1, "panel_schedule_model_hash")
-            _write_text_cell(ws_meta, 4, 2, str(panel_payload["model_hash"]))
-            _write_text_cell(ws_meta, 5, 1, "service_type")
-            _write_text_cell(ws_meta, 5, 2, panel_model.service_type)
-            _write_text_cell(ws_meta, 6, 1, "source_status")
-            _write_text_cell(ws_meta, 6, 2, panel_model.source_status)
-            _write_text_cell(ws_meta, 7, 1, "circuit_ids")
-            _write_text_cell(ws_meta, 7, 2, json.dumps([c.circuit_id for c in panel_model.circuits]))
-            _write_text_cell(ws_meta, 8, 1, "voltage_ln")
-            _write_numeric_cell(ws_meta, 8, 2, panel_model.voltage_ln, "0.00")
-            _write_text_cell(ws_meta, 9, 1, "phase_totals_va")
+            _write_text_cell(ws_meta, 6, 1, "panel_schedule_model_hash")
+            _write_text_cell(ws_meta, 6, 2, str(panel_payload["model_hash"]))
+            _write_text_cell(ws_meta, 7, 1, "service_type")
+            _write_text_cell(ws_meta, 7, 2, panel_model.service_type)
+            _write_text_cell(ws_meta, 8, 1, "source_status")
+            _write_text_cell(ws_meta, 8, 2, panel_model.source_status)
+            _write_text_cell(ws_meta, 9, 1, "circuit_ids")
+            _write_text_cell(ws_meta, 9, 2, json.dumps([c.circuit_id for c in panel_model.circuits]))
+            _write_text_cell(ws_meta, 10, 1, "voltage_ln")
+            _write_numeric_cell(ws_meta, 10, 2, panel_model.voltage_ln, "0.00")
+            _write_text_cell(ws_meta, 11, 1, "phase_totals_va")
             _write_text_cell(
                 ws_meta,
-                9,
+                11,
                 2,
                 json.dumps(panel_model.phase_totals_va, sort_keys=True),
             )
@@ -223,6 +226,7 @@ class ScheduleGenerator(BaseGenerator):
                 content=content,
                 file_size_bytes=len(content),
                 metadata={
+                    **lineage,
                     "schedule_type": self._type,
                     "panel_schedule_model_hash": panel_payload["model_hash"],
                     "source_status": panel_model.source_status,
@@ -288,7 +292,7 @@ class ScheduleGenerator(BaseGenerator):
             file_format="xlsx",
             content=content,
             file_size_bytes=len(content),
-            metadata={"schedule_type": self._type},
+            metadata={**lineage, "schedule_type": self._type},
         )
 
     def _write_load_schedule(

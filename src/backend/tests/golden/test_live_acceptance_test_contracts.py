@@ -2028,6 +2028,8 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
     )
     backend_source = _read_file(REPO_ROOT / "src" / "backend" / "main.py")
     workflow_source = _read_file(REPO_ROOT / ".github" / "workflows" / "ci-cd.yml")
+    nginx_cloudrun_source = _read_file(REPO_ROOT / "Docker" / "nginx-cloudrun.conf")
+    nginx_source = _read_file(REPO_ROOT / "Docker" / "nginx.conf")
 
     assert "<iframe" not in modal_source, (
         "PDF acceptance must not depend on a browser-native iframe viewer."
@@ -2064,6 +2066,15 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         "Download LOAD-SCHEDULE.xlsx",
         "workbookRows.count()",
         "readBoundPreviewBlob(",
+        "pdfWorkerResponsePromise",
+        'response.url().includes("/assets/pdf.worker.min-")',
+        "The deployed PDF.js module worker must use a JavaScript MIME type",
+        "writePendingVerdict(",
+        "SCAFFOLD_VISUAL_RUN_ID",
+        "existingVisualResults()",
+        "retainedResults",
+        "testScope",
+        "renameSync(VERDICT_TEMP_FILE, VERDICT_FILE)",
     ]:
         assert fragment in visual_source, (
             f"Deployed visual proof missing document assertion: {fragment}"
@@ -2100,6 +2111,19 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
     assert 'expose_headers=["Content-Disposition", "Content-Length"]' in backend_source
     assert "actions/setup-python@v5" in workflow_source
     assert "python -m pip install openpyxl" in workflow_source
+    assert "--max-failures=1" in workflow_source, (
+        "The visual suite must stop at its first failure so a later viewport "
+        "cannot overwrite failed evidence with PASS."
+    )
+    assert visual_source.count("writePendingVerdict(") == 3, (
+        "Both visual tests must write FAIL before risky work begins; the third "
+        "occurrence is the helper definition."
+    )
+    assert "SCAFFOLD_VISUAL_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}" in workflow_source
+    for nginx_config in [nginx_cloudrun_source, nginx_source]:
+        assert "location ~* \\.mjs$" in nginx_config
+        assert "default_type application/javascript;" in nginx_config
+        assert 'add_header X-Content-Type-Options "nosniff" always;' in nginx_config
     assert "export.bin" not in visual_source, (
         "The deployed visual gate must require canonical filenames, not accept export.bin."
     )
@@ -2195,6 +2219,46 @@ def test_xlsx_preview_exposes_full_panel_schedule_width_and_rows() -> None:
     )
     assert ".slice(0, 30)" in modal_source
     assert "row.slice(0, 12)" in modal_source
+
+
+def test_xlsx_generators_preserve_project_spec_run_lineage() -> None:
+    base_source = _read_file(
+        REPO_ROOT / "src" / "backend" / "app" / "services" / "generators" / "base.py"
+    )
+    exports_source = _read_file(
+        REPO_ROOT / "src" / "backend" / "app" / "services" / "exports.py"
+    )
+    ledger_source = _read_file(
+        REPO_ROOT / "src" / "backend" / "app" / "services" / "house_source_ledger.py"
+    )
+    schedule_source = _read_file(
+        REPO_ROOT
+        / "src"
+        / "backend"
+        / "app"
+        / "services"
+        / "generators"
+        / "schedule_generator.py"
+    )
+    boq_source = _read_file(
+        REPO_ROOT
+        / "src"
+        / "backend"
+        / "app"
+        / "services"
+        / "generators"
+        / "boq_generator.py"
+    )
+
+    assert "spec_id: uuid.UUID | None = None" in base_source
+    assert "def required_generator_lineage(" in base_source
+    assert "GeneratorInput.spec_id is required" in base_source
+    assert "spec_id=design_run.spec_id" in exports_source
+    assert '"spec_id": _stringify(spec_id)' in ledger_source
+    for generator_source in (schedule_source, boq_source):
+        assert "lineage = required_generator_lineage(input_data)" in generator_source
+        assert "for row, (key, value) in enumerate(lineage.items(), start=2)" in generator_source
+        assert "**lineage" in generator_source
 
 
 def test_oracle_helpers_importable() -> None:

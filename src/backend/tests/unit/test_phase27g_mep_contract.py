@@ -306,6 +306,7 @@ def _generator_input(
 ) -> GeneratorInput:
     return GeneratorInput(
         project_id=uuid.uuid4(),
+        spec_id=uuid.uuid4(),
         project_name="Phase 27G contract house",
         project_code="P27G",
         design_run_id=uuid.uuid4(),
@@ -858,6 +859,7 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
     )
     ledger = build_house_source_ledger(
         project_id=project_id,
+        spec_id=spec_id,
         project_name="Phase 27G raster contract house",
         project_code="P27G-RASTER",
         design_run_id=design_run_id,
@@ -869,6 +871,7 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
     )
     manifest = build_house_manifest(
         project_id=project_id,
+        spec_id=spec_id,
         project_name="Phase 27G raster contract house",
         project_code="P27G-RASTER",
         design_run_id=design_run_id,
@@ -877,6 +880,7 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
     )
     generator_input = GeneratorInput(
         project_id=project_id,
+        spec_id=spec_id,
         project_name="Phase 27G raster contract house",
         project_code="P27G-RASTER",
         design_run_id=design_run_id,
@@ -1045,6 +1049,7 @@ async def test_render_oracles_reject_blank_pdf_even_with_valid_lineage() -> None
     spec_id = uuid.uuid4()
     ledger = build_house_source_ledger(
         project_id=project_id,
+        spec_id=spec_id,
         project_name="Negative raster control",
         project_code="P27G-NEG",
         design_run_id=design_run_id,
@@ -1056,6 +1061,7 @@ async def test_render_oracles_reject_blank_pdf_even_with_valid_lineage() -> None
     )
     manifest = build_house_manifest(
         project_id=project_id,
+        spec_id=spec_id,
         project_name="Negative raster control",
         project_code="P27G-NEG",
         design_run_id=design_run_id,
@@ -1064,6 +1070,7 @@ async def test_render_oracles_reject_blank_pdf_even_with_valid_lineage() -> None
     )
     generator_input = GeneratorInput(
         project_id=project_id,
+        spec_id=spec_id,
         project_name="Negative raster control",
         project_code="P27G-NEG",
         design_run_id=design_run_id,

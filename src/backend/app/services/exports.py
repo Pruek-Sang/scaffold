@@ -947,6 +947,7 @@ def _build_generator_input(
     )
     house_ledger = build_house_source_ledger(
         project_id=project_id,
+        spec_id=design_run.spec_id,
         project_name=project_name,
         project_code=project_code,
         design_run_id=design_run.id,
@@ -959,6 +960,7 @@ def _build_generator_input(
     )
     house_manifest = build_house_manifest(
         project_id=project_id,
+        spec_id=design_run.spec_id,
         project_name=project_name,
         project_code=project_code,
         design_run_id=design_run.id,
@@ -972,6 +974,7 @@ def _build_generator_input(
         project_code=project_code,
         design_run_id=design_run.id,
         spec_version=spec_version,
+        spec_id=design_run.spec_id,
         rooms=rooms_list,
         calc_results=calc_results_dict,
         boq_items=boq_items_list,
