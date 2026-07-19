@@ -71,7 +71,20 @@ class FoundationPlanGenerator(BaseGenerator):
             "footings": len(geo.footings) > 0,
             "bearing_capacity": any(ft.bearing_capacity_kpa > 0 for ft in geo.footings),
         }
-        source_status = self._compute_source_status(source_checks, geo=geo)
+        structural_source_tables = tuple(
+            table
+            for table, present in (
+                ("structural_grids", bool(geo.structural_grids)),
+                ("columns", bool(geo.columns)),
+                ("grade_beams", bool(geo.grade_beams)),
+            )
+            if present
+        )
+        source_status = self._compute_source_status(
+            source_checks,
+            geo=geo,
+            required_source_tables=structural_source_tables + ("footings",),
+        )
         source_data_contract = {
             "document_code": self.document_code(),
             "source_status": source_status,
@@ -79,6 +92,7 @@ class FoundationPlanGenerator(BaseGenerator):
             "required_sources": {
                 "structural_grids": len(geo.structural_grids),
                 "columns": len(geo.columns),
+                "grade_beams": len(geo.grade_beams),
                 "footings": len(geo.footings),
                 "bearing_capacity": len([
                     ft for ft in geo.footings if ft.bearing_capacity_kpa > 0

@@ -308,6 +308,7 @@ class BaseGenerator(ABC):
     def _compute_source_status(
         required_checks: dict[str, bool],
         geo: Any | None = None,
+        required_source_tables: tuple[str, ...] = (),
     ) -> str:
         """Compute source_status based on required data availability.
 
@@ -320,12 +321,53 @@ class BaseGenerator(ABC):
             "needs_data" — required data absent (or DB says needs_data)
             "preliminary" — some data present but no DB verification
         """
-        # If DB-derived geometry says needs_data, always needs_data
-        if geo is not None and hasattr(geo, "source_status"):
-            if geo.source_status == "needs_data":
-                return "needs_data"
         for key, present in required_checks.items():
             if not present:
+                return "needs_data"
+
+        # A document must be gated by the source tables it consumes. A missing
+        # sanitary route must not downgrade a complete roof or foundation.
+        if geo is not None and required_source_tables:
+            table_statuses = getattr(geo, "db_row_statuses", {})
+            is_db_backed = bool(getattr(geo, "is_db_backed", False))
+            has_complete_scope = (
+                isinstance(table_statuses, dict)
+                and all(table in table_statuses for table in required_source_tables)
+            )
+            if is_db_backed and not has_complete_scope:
+                return "needs_data"
+            if has_complete_scope:
+                scoped_statuses = [
+                    str(table_statuses[table])
+                    for table in required_source_tables
+                ]
+                if scoped_statuses:
+                    trusted = {
+                        "engineer_verified",
+                        "verified",
+                    }
+                    preliminary = {
+                        "user_provided",
+                        "derived_preliminary",
+                        "preliminary",
+                        "profile_default",
+                        "calculated",
+                    }
+                    if any(status == "needs_data" for status in scoped_statuses):
+                        return "needs_data"
+                    if any(
+                        status not in trusted | preliminary
+                        for status in scoped_statuses
+                    ):
+                        return "needs_data"
+                    if all(status in trusted for status in scoped_statuses):
+                        return "verified"
+                    return "preliminary"
+
+        # Backward-compatible fallback for spec fixtures and generators that
+        # have not declared document-scoped source tables yet.
+        if geo is not None and hasattr(geo, "source_status"):
+            if geo.source_status == "needs_data":
                 return "needs_data"
         # If DB says verified AND all checks pass → verified
         if geo is not None and hasattr(geo, "source_status") and geo.source_status == "verified":

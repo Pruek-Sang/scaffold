@@ -648,6 +648,17 @@ def _loaded_geometry_source_status(geom_data: dict[str, Any]) -> str:
     return aggregate_geometry_source_status(rows_with_status)
 
 
+def _loaded_geometry_statuses_by_table(
+    geom_data: dict[str, Any],
+) -> dict[str, str]:
+    """Preserve source certainty per geometry table for document-scoped gates."""
+    return {
+        table: aggregate_geometry_source_status(rows)
+        for table, rows in geom_data.items()
+        if isinstance(rows, list) and rows
+    }
+
+
 def _setback_value(spec_json: dict[str, Any], key: str, default: float) -> float:
     site = spec_json.get("site", {})
     if not isinstance(site, dict):
@@ -913,7 +924,15 @@ def _build_generator_input(
         if has_db_geometry:
             geometry_payload = _geometry_payload_from_loaded_rows(rooms_list, spec_json, geom_data)
             geo = _load_geom(geometry_payload)
+            geo.db_row_statuses = _loaded_geometry_statuses_by_table(geom_data)
+            geo.db_row_statuses["floors"] = aggregate_geometry_source_status(
+                [
+                    {"status": getattr(room, "_floor_status", "needs_data")}
+                    for room in rooms
+                ]
+            )
             geo.source_status = _loaded_geometry_source_status(geom_data)
+            geo.is_db_backed = True
 
     project_id = project.id if hasattr(project, "id") else design_run.project_id
     project_name = project.name if hasattr(project, "name") else ""
@@ -1075,6 +1094,7 @@ class ExportService:
                 floor = floor_map[r.floor_id]
                 r._floor_name = floor.name  # type: ignore[attr-defined]
                 r._floor_number = floor.floor_number  # type: ignore[attr-defined]
+                r._floor_status = floor.status  # type: ignore[attr-defined]
 
         # Load calc results and BOQ (eagerly load quantity_traces)
         calc_results = await get_calc_results_for_run(db, design_run_id)

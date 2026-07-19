@@ -1,6 +1,9 @@
 """Tests verifying ORM → dataclass mapping in geometry_loader."""
 
+import asyncio
 from decimal import Decimal
+from types import SimpleNamespace
+import uuid
 
 from app.services.generators.geometry_loader import (
     GeometryData,
@@ -13,6 +16,9 @@ from app.services.generators.geometry_loader import (
     GradeBeam,
     SectionLine,
     SiteVertex,
+    _record_table_status,
+    _worst_status,
+    load_geometry_from_db,
 )
 
 
@@ -30,6 +36,7 @@ class TestGeometryDataDefaults:
         assert geo.site_boundary == []
         assert geo.structural_grids == []
         assert geo.columns == []
+        assert geo.is_db_backed is False
 
     def test_floor_level_from_db_fields(self):
         """FloorLevel correctly converts DB z_top_m → z_top_mm."""
@@ -150,3 +157,99 @@ class TestGeometryDataComposition:
         assert len(geo.structural_grids) == 1
         assert len(geo.columns) == 1
         assert len(geo.site_boundary) == 2
+
+
+class TestGeometrySourceStatus:
+    """DB row statuses must use the same fail-closed vocabulary everywhere."""
+
+    def test_verified_rows_are_verified(self):
+        assert _worst_status(["verified", "engineer_verified"]) == "verified"
+
+    def test_preliminary_rows_remain_preliminary(self):
+        assert (
+            _worst_status(["verified", "preliminary", "user_provided"])
+            == "preliminary"
+        )
+
+    def test_unknown_or_missing_status_fails_closed(self):
+        assert _worst_status(["verified", "unknown"]) == "needs_data"
+        assert _worst_status(["preliminary", None]) == "needs_data"
+        assert _worst_status(["verified", "unverified"]) == "needs_data"
+
+    def test_table_recorder_keeps_mixed_missing_row_as_needs_data(self):
+        statuses: dict[str, str] = {}
+        _record_table_status(
+            statuses,
+            "roof_plane_boundary_vertices",
+            [SimpleNamespace(status="verified"), SimpleNamespace()],
+        )
+        assert statuses["roof_plane_boundary_vertices"] == "needs_data"
+
+        _record_table_status(statuses, "empty_table", [])
+        assert "empty_table" not in statuses
+
+    def test_db_loader_records_floor_and_roof_boundary_provenance(self):
+        class ScalarRows:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def all(self):
+                return self._rows
+
+        class ExecuteResult:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def scalars(self):
+                return ScalarRows(self._rows)
+
+        class GeometrySession:
+            def __init__(self, rows_by_entity):
+                self._rows_by_entity = rows_by_entity
+
+            async def execute(self, statement):
+                entity = statement.column_descriptions[0]["entity"]
+                return ExecuteResult(
+                    self._rows_by_entity.get(entity.__name__, [])
+                )
+
+        roof_plane_id = uuid.uuid4()
+        session = GeometrySession(
+            {
+                "Floor": [
+                    SimpleNamespace(
+                        floor_number=1,
+                        name="Ground Floor",
+                        z_top_m=Decimal("0"),
+                        slab_thickness_m=Decimal("0.15"),
+                        status="verified",
+                    )
+                ],
+                "RoofPlaneBoundaryVertex": [
+                    SimpleNamespace(
+                        roof_plane_id=roof_plane_id,
+                        x_m=0,
+                        y_m=0,
+                        z_m=3,
+                        vertex_order=0,
+                        status="derived_preliminary",
+                    )
+                ],
+            }
+        )
+
+        geo = asyncio.run(
+            load_geometry_from_db(
+                uuid.uuid4(),
+                uuid.uuid4(),
+                session,
+            )
+        )
+
+        assert geo.is_db_backed is True
+        assert geo.db_row_statuses["floors"] == "verified"
+        assert (
+            geo.db_row_statuses["roof_plane_boundary_vertices"]
+            == "preliminary"
+        )
+        assert geo.source_status == "preliminary"

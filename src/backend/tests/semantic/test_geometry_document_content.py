@@ -22,6 +22,7 @@ from app.services.generators.base import GeneratorInput
 from app.services.generators.foundation_plan_generator import (
     FoundationPlanGenerator,
 )
+from app.services.generators.geometry_loader import load_geometry
 from app.services.generators.roof_plan_generator import RoofPlanGenerator
 from app.services.generators.section_generator import SectionGenerator
 from app.services.generators.site_plan_generator import SitePlanGenerator
@@ -103,6 +104,17 @@ def _generate_result(generator_class: Any, gen_input: GeneratorInput) -> Any:
     return asyncio.run(gen.generate(gen_input))
 
 
+def _attach_geometry_with_statuses(
+    gen_input: GeneratorInput,
+    statuses: dict[str, str],
+) -> None:
+    """Normalize the fixture geometry before applying DB source provenance."""
+    gen_input.geometry_data = load_geometry(gen_input.spec_json)
+    gen_input.geometry_data.source_status = "needs_data"
+    gen_input.geometry_data.db_row_statuses = statuses
+    gen_input.geometry_data.is_db_backed = True
+
+
 # ── Test: A6 Building Sections PDF ───────────────────────────────────────────
 
 
@@ -179,6 +191,43 @@ class TestA6SectionPDF:
         for key in ("section_lines", "floors", "exterior_walls", "openings", "roof_planes"):
             assert required[key] > 0, f"A6 missing required source group: {key}"
 
+    def test_a6_ignores_unrelated_needs_data_but_not_wall_needs_data(self) -> None:
+        gen_input = self._make_input()
+        _attach_geometry_with_statuses(
+            gen_input,
+            {
+                "section_lines": "derived_preliminary",
+                "floors": "derived_preliminary",
+                "wall_segments": "derived_preliminary",
+                "openings": "derived_preliminary",
+                "roof_planes": "derived_preliminary",
+                "pipe_routes": "needs_data",
+            },
+        )
+        assert gen_input.geometry_data is not None
+        contract = _generate_result(SectionGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "preliminary"
+
+        gen_input.geometry_data.db_row_statuses["wall_segments"] = "needs_data"
+        contract = _generate_result(SectionGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "needs_data"
+
+        del gen_input.geometry_data.db_row_statuses["wall_segments"]
+        contract = _generate_result(SectionGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "needs_data"
+
+        gen_input.geometry_data.db_row_statuses = {}
+        contract = _generate_result(SectionGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "needs_data"
+
 
 # ── Test: A7 Roof Plan PDF ───────────────────────────────────────────────────
 
@@ -254,6 +303,38 @@ class TestA7RoofPlanPDF:
         required = contract["required_sources"]
         assert required["roof_planes"] > 0
         assert required["roof_plane_boundary_vertices"] > 0
+
+    def test_a7_uses_only_roof_source_statuses(self) -> None:
+        gen_input = self._make_input()
+        _attach_geometry_with_statuses(
+            gen_input,
+            {
+                "roof_planes": "derived_preliminary",
+                "roof_plane_boundary_vertices": "derived_preliminary",
+                "electrical_device_placements": "needs_data",
+            },
+        )
+        assert gen_input.geometry_data is not None
+        contract = _generate_result(RoofPlanGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "preliminary"
+
+        gen_input.geometry_data.db_row_statuses[
+            "roof_plane_boundary_vertices"
+        ] = "needs_data"
+        contract = _generate_result(RoofPlanGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "needs_data"
+
+        del gen_input.geometry_data.db_row_statuses[
+            "roof_plane_boundary_vertices"
+        ]
+        contract = _generate_result(RoofPlanGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "needs_data"
 
 
 # ── Test: C4 Foundation Plan PDF ──────────────────────────────────────────────
@@ -336,6 +417,42 @@ class TestC4FoundationPlanPDF:
         assert required["structural_grids"] > 0
         assert required["footings"] > 0
         assert required["bearing_capacity"] > 0
+
+    def test_c4_uses_only_structural_source_statuses(self) -> None:
+        gen_input = self._make_input()
+        _attach_geometry_with_statuses(
+            gen_input,
+            {
+                "structural_grids": "derived_preliminary",
+                "columns": "derived_preliminary",
+                "footings": "derived_preliminary",
+                "plumbing_segments": "needs_data",
+            },
+        )
+        assert gen_input.geometry_data is not None
+        contract = _generate_result(FoundationPlanGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "preliminary"
+
+        gen_input.geometry_data.db_row_statuses["columns"] = "needs_data"
+        contract = _generate_result(FoundationPlanGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "needs_data"
+
+        gen_input.geometry_data.db_row_statuses["columns"] = "derived_preliminary"
+        gen_input.geometry_data.db_row_statuses["footings"] = "needs_data"
+        contract = _generate_result(FoundationPlanGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "needs_data"
+
+        del gen_input.geometry_data.db_row_statuses["footings"]
+        contract = _generate_result(FoundationPlanGenerator, gen_input).metadata[
+            "source_data_contract"
+        ]
+        assert contract["source_status"] == "needs_data"
 
 
 # ── Test: X3 Site Plan PDF ────────────────────────────────────────────────────

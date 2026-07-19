@@ -71,7 +71,14 @@ class RoofPlanGenerator(BaseGenerator):
             "roof_planes": len(geo.roof_planes) > 0,
             "roof_plane_boundary_vertices": roof_boundary_count > 0,
         }
-        source_status = self._compute_source_status(source_checks, geo=geo)
+        source_status = self._compute_source_status(
+            source_checks,
+            geo=geo,
+            required_source_tables=(
+                "roof_planes",
+                "roof_plane_boundary_vertices",
+            ),
+        )
         source_data_contract = {
             "document_code": self.document_code(),
             "source_status": source_status,
