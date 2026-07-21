@@ -23,6 +23,7 @@ from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.admin import User
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
+from app.models.geometry_runtime import RoomBoundaryVertex
 from app.models.run_results import CalcResult, DesignRun
 from app.security.project_access import (
     AccessPolicy,
@@ -33,7 +34,11 @@ from app.schemas.canvas import (
     FloorLayoutDTO,
     RoomLayoutDTO,
 )
-from app.services.calculators.layout_engine import generate_layout
+from app.services.calculators.layout_engine import (
+    generate_layout,
+    generate_layout_from_boundaries,
+    select_layout_variant,
+)
 
 logger = logging.getLogger("scaffold.api.canvas")
 
@@ -95,6 +100,7 @@ async def get_canvas_data(
     # ── 4. Determine target design run ───────────────────────────────────
     target_run: DesignRun | None = None
     spec_version: int = 1
+    selected_spec: ProjectSpec | None = None
 
     if run_id is not None:
         run_stmt = select(DesignRun).where(
@@ -108,6 +114,10 @@ async def get_canvas_data(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"DesignRun {run_id} not found",
             )
+        spec_result = await db.execute(
+            select(ProjectSpec).where(ProjectSpec.id == target_run.spec_id)
+        )
+        selected_spec = spec_result.scalars().first()
     else:
         # Get latest completed design run for the current latest spec.  A spec
         # revision must not leave Canvas showing a stale completed run.
@@ -120,6 +130,7 @@ async def get_canvas_data(
         )
         latest_spec_result = await db.execute(latest_spec_stmt)
         latest_spec = latest_spec_result.scalars().first()
+        selected_spec = latest_spec
         if latest_spec is not None:
             spec_version = latest_spec.version
         latest_stmt = (
@@ -148,6 +159,7 @@ async def get_canvas_data(
         spec_orm = spec_result.scalars().first()
         if spec_orm is not None:
             spec_version = spec_orm.version
+            selected_spec = spec_orm
 
         calc_stmt = (
             select(CalcResult)
@@ -168,6 +180,34 @@ async def get_canvas_data(
             calc_rooms = arch_rooms
 
     # ── 6. Merge DB rooms with calc results and build floor layouts ──────
+    boundary_rows: list[RoomBoundaryVertex] = []
+    if target_run is not None:
+        run_boundary_result = await db.execute(
+            select(RoomBoundaryVertex)
+            .where(RoomBoundaryVertex.project_id == project_id)
+            .where(RoomBoundaryVertex.design_run_id == target_run.id)
+            .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
+        )
+        boundary_rows = list(run_boundary_result.scalars().all())
+    if not boundary_rows and selected_spec is not None:
+        spec_boundary_result = await db.execute(
+            select(RoomBoundaryVertex)
+            .where(RoomBoundaryVertex.project_id == project_id)
+            .where(RoomBoundaryVertex.design_run_id.is_(None))
+            .where(RoomBoundaryVertex.source_spec_id == selected_spec.id)
+            .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
+        )
+        boundary_rows = list(spec_boundary_result.scalars().all())
+    boundaries_by_room: dict[str, list[tuple[float, float]]] = {}
+    for vertex in boundary_rows:
+        boundaries_by_room.setdefault(str(vertex.room_id), []).append(
+            (float(vertex.x_m), float(vertex.y_m))
+        )
+    layout_variant = select_layout_variant(
+        selected_spec.spec_json if selected_spec is not None else {},
+        project_id,
+    )
+
     floor_layouts: list[FloorLayoutDTO] = []
 
     # Build a lookup: floor_id → list of room dicts
@@ -223,16 +263,38 @@ async def get_canvas_data(
                     rooms=[],
                     total_width=0.0,
                     total_length=0.0,
+                    layout_variant=layout_variant,
+                    layout_source_status="persisted_geometry",
                 )
             )
             continue
 
-        floor_layout = generate_layout(
-            rooms=floor_rooms,
-            floor_id=floor.id,
-            floor_name=floor.name,
-            floor_number=floor.floor_number,
+        has_complete_boundaries = all(
+            len(boundaries_by_room.get(str(room["id"]), [])) >= 3
+            for room in floor_rooms
         )
+        if has_complete_boundaries:
+            floor_layout = generate_layout_from_boundaries(
+                rooms=floor_rooms,
+                boundary_vertices_by_room=boundaries_by_room,
+                floor_id=floor.id,
+                floor_name=floor.name,
+                floor_number=floor.floor_number,
+                variant=layout_variant,
+            )
+        else:
+            logger.warning(
+                "Canvas fallback layout: project=%s floor=%s missing persisted boundaries",
+                project_id,
+                floor.id,
+            )
+            floor_layout = generate_layout(
+                rooms=floor_rooms,
+                floor_id=floor.id,
+                floor_name=floor.name,
+                floor_number=floor.floor_number,
+                variant=layout_variant,
+            )
 
         floor_layouts.append(
             FloorLayoutDTO(
@@ -254,6 +316,8 @@ async def get_canvas_data(
                 ],
                 total_width=floor_layout.total_width,
                 total_length=floor_layout.total_length,
+                layout_variant=floor_layout.layout_variant,
+                layout_source_status=floor_layout.source_status,
             )
         )
 

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import openpyxl
+import ezdxf
 import pytest
 from pypdf import PdfReader
 from reportlab.lib import colors
@@ -27,6 +28,7 @@ from app.services.exports import _build_generator_input
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFFloorInput,
+    DXFRouteInput,
     GeneratorInput,
     GeneratorResult,
 )
@@ -881,6 +883,95 @@ class TestDXFGenerator:
         # DXF starts with a comment or section
         content_str = result.content.decode("latin-1")
         assert "SECTION" in content_str or "0" in content_str
+
+    @pytest.mark.asyncio
+    async def test_renders_sanitary_route_semantics_and_trace_labels(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        floor_id = uuid.uuid4()
+        room_id = uuid.uuid4()
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="simple_house",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": room_id,
+                            "name": "Bathroom",
+                            "type": "bathroom",
+                            "boundary_vertices": [
+                                (0.0, 0.0),
+                                (2400.0, 0.0),
+                                (2400.0, 3000.0),
+                                (0.0, 3000.0),
+                            ],
+                            "source_ref": {
+                                "source_table": "bim.room_boundary_vertices",
+                                "source_id": str(room_id),
+                                "source_field": "boundary/geometry",
+                                "source_status": "preliminary",
+                            },
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+            devices=[],
+            routes=[
+                DXFRouteInput(
+                    route_id=uuid.uuid4(),
+                    route_type="drain",
+                    diameter_mm=50.0,
+                    slope_percent=1.0,
+                    vertices=[
+                        {"role": "start", "x_mm": 500.0, "y_mm": 500.0},
+                        {"role": "turn", "x_mm": 500.0, "y_mm": 1500.0},
+                        {"role": "end", "x_mm": 1800.0, "y_mm": 1500.0},
+                    ],
+                    floor_number=1,
+                    material="PVC",
+                    source_status="derived_preliminary",
+                    label="Bathroom drain",
+                ),
+                DXFRouteInput(
+                    route_id=uuid.uuid4(),
+                    route_type="vent",
+                    diameter_mm=50.0,
+                    slope_percent=None,
+                    vertices=[
+                        {"role": "start", "x_mm": 1800.0, "y_mm": 1500.0},
+                        {"role": "end", "x_mm": 1800.0, "y_mm": 2600.0},
+                    ],
+                    floor_number=1,
+                    material="PVC",
+                    source_status="derived_preliminary",
+                    label="Vent to roof",
+                ),
+            ],
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        modelspace = doc.modelspace()
+
+        assert len(modelspace.query('LWPOLYLINE[layer=="S-PIPE"]')) >= 1
+        assert len(modelspace.query('LWPOLYLINE[layer=="S-VENT"]')) >= 1
+        labels = [
+            entity.dxf.text
+            for entity in modelspace.query('TEXT[layer=="S-TEXT"]')
+        ]
+        assert any("BATHROOM DRAIN DN50 PVC S=1%" in label for label in labels)
+        assert any("VENT TO ROOF DN50 PVC" in label for label in labels)
 
 
 # ── Test: Pipe Layout Generator ───────────────────────────────────────────

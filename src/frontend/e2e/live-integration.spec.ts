@@ -126,6 +126,38 @@ interface ExpectedArtifactLineage {
   specId: string;
 }
 
+interface CanvasRoomGeometry {
+  length: number;
+  room_id: string;
+  width: number;
+  x: number;
+  y: number;
+}
+
+interface CanvasFloorGeometry {
+  layout_source_status?: string;
+  layout_variant?: string;
+  rooms: CanvasRoomGeometry[];
+}
+
+function expectNoCanvasRoomOverlap(floors: CanvasFloorGeometry[]): void {
+  for (const floor of floors) {
+    for (const [index, room] of floor.rooms.entries()) {
+      for (const other of floor.rooms.slice(index + 1)) {
+        const separated =
+          room.x + room.width <= other.x ||
+          other.x + other.width <= room.x ||
+          room.y + room.length <= other.y ||
+          other.y + other.length <= room.y;
+        expect(
+          separated,
+          `Canvas rooms ${room.room_id} and ${other.room_id} must not overlap`,
+        ).toBe(true);
+      }
+    }
+  }
+}
+
 function apiPath(url: string): string {
   return new URL(url).pathname;
 }
@@ -1676,7 +1708,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const canvasResponse = await canvasResponsePromise;
     expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
     const canvasBody = (await canvasResponse.json()) as {
-      floors: { rooms: unknown[] }[];
+      floors: CanvasFloorGeometry[];
       project_id: string;
       run_id: string | null;
     };
@@ -1689,6 +1721,16 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       canvasBody.floors.flatMap((floor) => floor.rooms).length,
       "canvas-data must include rooms",
     ).toBeGreaterThan(0);
+    expectNoCanvasRoomOverlap(canvasBody.floors);
+    for (const floor of canvasBody.floors) {
+      expect(
+        floor.layout_source_status,
+        "Canvas must render persisted Brief geometry, not a request-time fallback",
+      ).toBe("persisted_geometry");
+      expect(["wet_core_left", "wet_core_right", "area_rows"]).toContain(
+        floor.layout_variant,
+      );
+    }
     await expect(page.getByTestId("canvas-workbench")).toBeVisible({
       timeout: 30_000,
     });

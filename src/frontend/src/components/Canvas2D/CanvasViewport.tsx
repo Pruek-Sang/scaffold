@@ -7,6 +7,11 @@ import { METERS_TO_PX } from "./ScaleBar";
 import ScaleBar from "./ScaleBar";
 import NorthArrow from "./NorthArrow";
 import RoomShape from "./RoomShape";
+import {
+  calculateFitTransform,
+  calculateWheelTransform,
+  stabilizeViewportSize,
+} from "./canvasViewportMath";
 
 interface CanvasViewportProps {
   floor: FloorLayoutDTO | null;
@@ -48,9 +53,6 @@ export default function CanvasViewport({
   const [stageScale, setStageScale] = useState(0.9);
   const [stagePosition, setStagePosition] = useState({ x: 30, y: 20 });
 
-  // UX #6: size the Konva Stage to its container instead of a hardcoded
-  // 800x600, so the floor plan fills the available viewport. Falls back to
-  // 800x600 until the container is measured.
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 800, height: 600 });
   useEffect(() => {
@@ -58,17 +60,15 @@ export default function CanvasViewport({
     if (!element || typeof ResizeObserver === "undefined") {
       return;
     }
-    const measure = () => {
-      const rect = element.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setSize({
-          width: Math.round(rect.width),
-          height: Math.round(rect.height),
-        });
-      }
+    const measure = (rect: Pick<DOMRectReadOnly, "width" | "height">) => {
+      setSize((previous) => stabilizeViewportSize(previous, rect));
     };
-    measure();
-    const observer = new ResizeObserver(measure);
+    measure(element.getBoundingClientRect());
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) {
+        measure(entry.contentRect);
+      }
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -111,49 +111,38 @@ export default function CanvasViewport({
     if (!floor || !floorBounds || size.width <= 0 || size.height <= 0) {
       return;
     }
-    const usableWidth = Math.max(size.width - VIEWPORT_PADDING_PX * 2, 1);
-    const usableHeight = Math.max(size.height - VIEWPORT_PADDING_PX * 2, 1);
-    const fitScale = Math.max(
-      0.2,
-      Math.min(
-        Math.min(
-          usableWidth / floorBounds.width,
-          usableHeight / floorBounds.height,
-        ),
-        3,
-      ),
+    const transform = calculateFitTransform(
+      floorBounds,
+      size,
+      VIEWPORT_PADDING_PX,
     );
-    setStageScale(fitScale);
-    setStagePosition({
-      x:
-        (size.width - floorBounds.width * fitScale) / 2 -
-        floorBounds.minX * fitScale,
-      y:
-        (size.height - floorBounds.height * fitScale) / 2 -
-        floorBounds.minY * fitScale,
-    });
-  }, [floor, floorBounds, size.height, size.width]);
+    setStageScale((previous) =>
+      Math.abs(previous - transform.scale) < 0.0001
+        ? previous
+        : transform.scale,
+    );
+    setStagePosition((previous) =>
+      Math.abs(previous.x - transform.x) < 0.1 &&
+      Math.abs(previous.y - transform.y) < 0.1
+        ? previous
+        : { x: transform.x, y: transform.y },
+    );
+  }, [floor, floorBounds, size]);
 
   const handleWheel = useCallback(
     (event: Konva.KonvaEventObject<WheelEvent>) => {
       event.evt.preventDefault();
-      const scaleBy = 1.1;
-      const oldScale = stageScale;
       const pointer = event.target.getStage()?.getPointerPosition();
       if (!pointer) {
         return;
       }
-      const mousePointTo = {
-        x: (pointer.x - stagePosition.x) / oldScale,
-        y: (pointer.y - stagePosition.y) / oldScale,
-      };
-      const newScale =
-        event.evt.deltaY < 0 ? oldScale * scaleBy : oldScale / scaleBy;
-      setStageScale(Math.max(0.2, Math.min(newScale, 3)));
-      setStagePosition({
-        x: pointer.x - mousePointTo.x * newScale,
-        y: pointer.y - mousePointTo.y * newScale,
-      });
+      const transform = calculateWheelTransform(
+        { scale: stageScale, ...stagePosition },
+        pointer,
+        event.evt.deltaY,
+      );
+      setStageScale(transform.scale);
+      setStagePosition({ x: transform.x, y: transform.y });
     },
     [stageScale, stagePosition],
   );
@@ -202,6 +191,11 @@ export default function CanvasViewport({
       className="canvas-viewport-fill"
       data-testid="canvas-viewport-fill"
       data-fit-ratio={fitRatio.toFixed(2)}
+      data-stage-scale={stageScale.toFixed(4)}
+      data-stage-x={stagePosition.x.toFixed(2)}
+      data-stage-y={stagePosition.y.toFixed(2)}
+      data-viewport-width={size.width}
+      data-viewport-height={size.height}
     >
       <Stage
         width={size.width}

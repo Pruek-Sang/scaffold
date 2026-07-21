@@ -43,6 +43,13 @@ class FloorLayoutDTO(BaseModel):
     total_length: float = Field(
         ..., description="Total floor length in meters (bounding box)"
     )
+    layout_variant: str = Field(
+        default="area_rows", description="Deterministic room arrangement variant"
+    )
+    layout_source_status: str = Field(
+        default="derived_preliminary",
+        description="Whether positions came from persisted geometry or a fallback",
+    )
 
 
 class FloorLayoutListDTO(BaseModel):

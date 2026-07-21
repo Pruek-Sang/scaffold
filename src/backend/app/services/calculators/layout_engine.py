@@ -1,31 +1,24 @@
-"""
-Deterministic Room Layout Engine
-=================================
-Generates x/y coordinates for rooms using a row-packing algorithm.
-
-Algorithm:
-  1. Sort rooms by area descending (largest first).
-  2. Pack rooms in rows left-to-right.
-  3. When row exceeds max_row_width (10.0m), start a new row.
-  4. Gap between rooms: 0.2m (wall thickness approximation).
-  5. Gap between rows: 0.2m.
-
-Input: list of room dicts with width_m, length_m, area_m2 from calc results.
-Output: FloorLayout dataclass with x/y positions for every room.
-
-อ้างอิง: -
-"""
+"""Deterministic room layout and persisted-boundary projection."""
 
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal, Mapping, Sequence
 
-# ── Constants ──────────────────────────────────────────────────────────────
 MAX_ROW_WIDTH_M: float = 10.0
 ROOM_GAP_M: float = 0.2
 ROW_GAP_M: float = 0.2
+
+LayoutVariant = Literal["area_rows", "wet_core_left", "wet_core_right"]
+SUPPORTED_LAYOUT_VARIANTS: tuple[LayoutVariant, ...] = (
+    "area_rows",
+    "wet_core_left",
+    "wet_core_right",
+)
+WET_ROOM_TYPES = frozenset(
+    {"bathroom", "toilet", "wc", "restroom", "kitchen", "pantry", "utility"}
+)
 
 
 @dataclass
@@ -34,19 +27,19 @@ class RoomLayout:
 
     room_id: uuid.UUID
     name: str
-    x: float  # meters from origin
-    y: float  # meters from origin
-    width: float  # meters (original width_m from input)
-    length: float  # meters (original length_m from input)
+    x: float
+    y: float
+    width: float
+    length: float
     area_m2: float
     room_type: str
     floor_id: uuid.UUID
-    effective_width: float = 0.0  # Width used for packing (min of width/length)
+    effective_width: float = 0.0
 
 
 @dataclass
 class FloorLayout:
-    """Complete floor layout with all positioned rooms."""
+    """Complete floor layout with source and variant lineage."""
 
     floor_id: uuid.UUID
     floor_name: str
@@ -54,6 +47,67 @@ class FloorLayout:
     rooms: list[RoomLayout] = field(default_factory=list)
     total_width: float = 0.0
     total_length: float = 0.0
+    layout_variant: str = "area_rows"
+    source_status: str = "derived_preliminary"
+
+
+def select_layout_variant(
+    spec_json: Mapping[str, Any] | None,
+    project_id: uuid.UUID,
+) -> LayoutVariant:
+    """Resolve an explicit variant or choose a stable per-project default."""
+    program = spec_json.get("program", {}) if isinstance(spec_json, Mapping) else {}
+    raw_value = program.get("layout_variant") if isinstance(program, Mapping) else None
+    if isinstance(raw_value, Mapping):
+        raw_value = raw_value.get("value")
+    aliases: dict[str, LayoutVariant] = {
+        "a": "wet_core_left",
+        "left": "wet_core_left",
+        "wet_core_left": "wet_core_left",
+        "b": "wet_core_right",
+        "right": "wet_core_right",
+        "wet_core_right": "wet_core_right",
+        "area_rows": "area_rows",
+    }
+    if raw_value is not None:
+        normalized = aliases.get(str(raw_value).strip().lower())
+        if normalized is None:
+            raise ValueError(
+                "program.layout_variant must be one of: "
+                + ", ".join(SUPPORTED_LAYOUT_VARIANTS)
+            )
+        return normalized
+    return "wet_core_left" if project_id.int % 2 == 0 else "wet_core_right"
+
+
+def _room_uuid(raw_id: Any, *, floor_id: uuid.UUID, name: str, index: int) -> uuid.UUID:
+    if isinstance(raw_id, uuid.UUID):
+        return raw_id
+    if raw_id not in (None, "", "unknown"):
+        return uuid.UUID(str(raw_id))
+    return uuid.uuid5(floor_id, f"{index}:{name}")
+
+
+def _ordered_rooms(
+    rooms: Sequence[dict[str, Any]],
+    variant: LayoutVariant,
+) -> list[dict[str, Any]]:
+    if variant == "area_rows":
+        return sorted(
+            rooms,
+            key=lambda room: (
+                -float(room.get("area_m2", 0.0)),
+                str(room.get("name", "")),
+            ),
+        )
+    return sorted(
+        rooms,
+        key=lambda room: (
+            0 if str(room.get("type", "")).lower() in WET_ROOM_TYPES else 1,
+            -float(room.get("area_m2", 0.0)),
+            str(room.get("name", "")),
+        ),
+    )
 
 
 def generate_layout(
@@ -61,69 +115,37 @@ def generate_layout(
     floor_id: uuid.UUID,
     floor_name: str,
     floor_number: int,
+    *,
+    variant: LayoutVariant = "area_rows",
+    max_row_width_m: float = MAX_ROW_WIDTH_M,
 ) -> FloorLayout:
-    """Deterministic row-packing layout generator.
-
-    Args:
-        rooms: List of room dicts, each containing:
-            - id (uuid.UUID | str): room identifier
-            - name (str): room name
-            - width_m (float): room width in meters
-            - length_m (float): room length in meters
-            - area_m2 (float): room area in m²
-            - type (str): room type classification
-        floor_id: UUID of the floor these rooms belong to.
-        floor_name: Human-readable floor name.
-        floor_number: Integer floor number.
-
-    Returns:
-        FloorLayout with all rooms positioned.
-    """
-    # Sort rooms by area descending (largest first)
-    sorted_rooms = sorted(
-        rooms,
-        key=lambda r: r.get("area_m2", 0.0),
-        reverse=True,
-    )
-
+    """Pack rooms without overlap using one of the supported variants."""
+    if variant not in SUPPORTED_LAYOUT_VARIANTS:
+        raise ValueError(f"Unsupported layout variant: {variant}")
+    sorted_rooms = _ordered_rooms(rooms, variant)
     layout_rooms: list[RoomLayout] = []
-    current_row_x: float = 0.0
-    current_row_y: float = 0.0
-    current_row_height: float = 0.0
-    max_row_width_used: float = 0.0
+    current_row_x = 0.0
+    current_row_y = 0.0
+    current_row_height = 0.0
+    max_row_width_used = 0.0
 
-    for room in sorted_rooms:
-        raw_width = float(room.get("width_m", 3.0))
-        raw_length = float(room.get("length_m", 4.0))
-        area_m2 = float(room.get("area_m2", raw_width * raw_length))
+    for room_index, room in enumerate(sorted_rooms):
+        width = max(float(room.get("width_m", 3.0)), 0.0)
+        length = max(float(room.get("length_m", 4.0)), 0.0)
+        area_m2 = float(room.get("area_m2", width * length))
         name = str(room.get("name", "unknown"))
         room_type = str(room.get("type", "unknown"))
+        room_id = _room_uuid(
+            room.get("id"), floor_id=floor_id, name=name, index=room_index
+        )
 
-        # Determine room id
-        raw_id = room.get("id")
-        if raw_id is None or raw_id == "unknown":
-            room_id = uuid.uuid4()
-        elif isinstance(raw_id, uuid.UUID):
-            room_id = raw_id
-        else:
-            room_id = uuid.UUID(str(raw_id))
-
-        # Preserve original dimensions exactly. Use effective_width (min of
-        # width/length) for row-packing width checks — this allows rooms to be
-        # placed "rotated" in the row for tighter packing without mutating the
-        # stored width and length that came from architecture calculations.
-        width = raw_width
-        length = raw_length
-        effective_width = min(raw_width, raw_length)
-
-        # Check if this room fits in the current row (use effective width for packing)
-        if current_row_x + effective_width > MAX_ROW_WIDTH_M and current_row_x > 0.0:
-            # Start a new row
+        # Never advance by a rotated/effective width while drawing the original
+        # width. That mismatch was the source of overlapping room rectangles.
+        if current_row_x + width > max_row_width_m and current_row_x > 0.0:
             current_row_x = 0.0
             current_row_y += current_row_height + ROW_GAP_M
             current_row_height = 0.0
 
-        # Place the room
         layout_rooms.append(
             RoomLayout(
                 room_id=room_id,
@@ -135,23 +157,89 @@ def generate_layout(
                 area_m2=area_m2,
                 room_type=room_type,
                 floor_id=floor_id,
-                effective_width=effective_width,
+                effective_width=width,
             )
         )
-
-        # Update row tracking (width advance uses effective_width for packing)
-        current_row_x += effective_width + ROOM_GAP_M
+        current_row_x += width + ROOM_GAP_M
         current_row_height = max(current_row_height, length + ROOM_GAP_M)
         max_row_width_used = max(max_row_width_used, current_row_x)
 
-    total_width = max(max_row_width_used, MAX_ROW_WIDTH_M)
-    total_length = current_row_y + current_row_height
+    content_width = max(
+        (room.x + room.width for room in layout_rooms),
+        default=0.0,
+    )
+    if variant == "wet_core_right" and content_width > 0:
+        for layout_room in layout_rooms:
+            layout_room.x = round(
+                content_width - (layout_room.x + layout_room.width), 4
+            )
 
+    total_length = current_row_y + current_row_height
     return FloorLayout(
         floor_id=floor_id,
         floor_name=floor_name,
         floor_number=floor_number,
         rooms=layout_rooms,
-        total_width=round(total_width, 2),
+        total_width=round(max(max_row_width_used, max_row_width_m), 2),
         total_length=round(total_length, 2),
+        layout_variant=variant,
+        source_status="derived_preliminary",
+    )
+
+
+def generate_layout_from_boundaries(
+    rooms: list[dict[str, Any]],
+    boundary_vertices_by_room: Mapping[str, Sequence[tuple[float, float]]],
+    floor_id: uuid.UUID,
+    floor_name: str,
+    floor_number: int,
+    *,
+    variant: LayoutVariant,
+) -> FloorLayout:
+    """Project persisted room polygons to Canvas without repacking them."""
+    layout_rooms: list[RoomLayout] = []
+    for index, room_data in enumerate(rooms):
+        room_id = _room_uuid(
+            room_data.get("id"),
+            floor_id=floor_id,
+            name=str(room_data.get("name", "unknown")),
+            index=index,
+        )
+        points = list(boundary_vertices_by_room.get(str(room_id), []))
+        if len(points) < 3:
+            raise ValueError(f"Room {room_id} has no complete persisted boundary")
+        xs = [point[0] for point in points]
+        ys = [point[1] for point in points]
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        width = max(max_x - min_x, 0.01)
+        length = max(max_y - min_y, 0.01)
+        layout_rooms.append(
+            RoomLayout(
+                room_id=room_id,
+                name=str(room_data.get("name", "unknown")),
+                x=round(min_x, 4),
+                y=round(min_y, 4),
+                width=round(width, 4),
+                length=round(length, 4),
+                area_m2=float(room_data.get("area_m2", width * length)),
+                room_type=str(room_data.get("type", "unknown")),
+                floor_id=floor_id,
+                effective_width=round(width, 4),
+            )
+        )
+
+    min_x = min((room.x for room in layout_rooms), default=0.0)
+    min_y = min((room.y for room in layout_rooms), default=0.0)
+    max_x = max((room.x + room.width for room in layout_rooms), default=0.0)
+    max_y = max((room.y + room.length for room in layout_rooms), default=0.0)
+    return FloorLayout(
+        floor_id=floor_id,
+        floor_name=floor_name,
+        floor_number=floor_number,
+        rooms=layout_rooms,
+        total_width=round(max_x - min_x, 2),
+        total_length=round(max_y - min_y, 2),
+        layout_variant=variant,
+        source_status="persisted_geometry",
     )

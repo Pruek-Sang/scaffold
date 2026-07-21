@@ -83,7 +83,12 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
   }
 
   return (
-    <div className="canvas-grid-layout" data-testid="canvas-workbench">
+    <div
+      className="canvas-grid-layout"
+      data-testid="canvas-workbench"
+      data-layout-variant={activeFloor?.layout_variant}
+      data-layout-source-status={activeFloor?.layout_source_status}
+    >
       <section className="panel tool-panel" aria-label="Canvas tools">
         <h2>Type Catalog</h2>
         {["Room", "Wall", "Door", "Window", "Sanitary", "Electrical"].map(

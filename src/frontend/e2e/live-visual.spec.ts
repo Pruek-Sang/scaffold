@@ -53,6 +53,14 @@ interface PreviewExportBinding {
   vector_operation_count?: number;
 }
 
+interface CanvasViewportMetrics {
+  height: number;
+  scale: number;
+  width: number;
+  x: number;
+  y: number;
+}
+
 function apiPath(url: string): string {
   return new URL(url).pathname;
 }
@@ -85,6 +93,48 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
     return { scrollWidth: doc.scrollWidth, clientWidth: doc.clientWidth };
   });
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
+}
+
+async function assertCanvasViewportStable(
+  page: Page,
+): Promise<{ after: CanvasViewportMetrics; before: CanvasViewportMetrics }> {
+  const viewport = page.getByTestId("canvas-viewport-fill");
+  await expect(viewport).toBeVisible({ timeout: 30_000 });
+  const readMetrics = async (): Promise<CanvasViewportMetrics> =>
+    viewport.evaluate((element) => ({
+      height: Number(element.getAttribute("data-viewport-height") ?? "0"),
+      scale: Number(element.getAttribute("data-stage-scale") ?? "0"),
+      width: Number(element.getAttribute("data-viewport-width") ?? "0"),
+      x: Number(element.getAttribute("data-stage-x") ?? "0"),
+      y: Number(element.getAttribute("data-stage-y") ?? "0"),
+    }));
+  const before = await readMetrics();
+  await page.waitForTimeout(3_000);
+  const after = await readMetrics();
+
+  expect(before.width).toBeGreaterThan(0);
+  expect(before.height).toBeGreaterThan(0);
+  expect(
+    Math.abs(after.width - before.width),
+    "Canvas width must stop growing",
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(after.height - before.height),
+    "Canvas height must stop growing",
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(after.scale - before.scale),
+    "Canvas auto-fit scale must stabilize",
+  ).toBeLessThanOrEqual(0.001);
+  expect(
+    Math.abs(after.x - before.x),
+    "Canvas must not drift horizontally",
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(after.y - before.y),
+    "Canvas must not drift vertically",
+  ).toBeLessThanOrEqual(1);
+  return { after, before };
 }
 
 // ── Track 401 responses from known unauthenticated auth-probe endpoints ────
@@ -460,8 +510,7 @@ function writeVerdict(
     throw new Error("A visual verdict update must target exactly one viewport");
   }
   const retainedResults = existingVisualResults().filter(
-    (result) =>
-      result.testScope !== testScope || result.viewport !== viewport,
+    (result) => result.testScope !== testScope || result.viewport !== viewport,
   );
   const evidenceResults: VisualEvidenceResult[] = results.map((result) => ({
     ...result,
@@ -483,11 +532,7 @@ function writeVerdict(
   if (!existsSync(VERDICT_DIR)) {
     mkdirSync(VERDICT_DIR, { recursive: true });
   }
-  writeFileSync(
-    VERDICT_TEMP_FILE,
-    JSON.stringify(verdict, null, 2),
-    "utf-8",
-  );
+  writeFileSync(VERDICT_TEMP_FILE, JSON.stringify(verdict, null, 2), "utf-8");
   renameSync(VERDICT_TEMP_FILE, VERDICT_FILE);
   // eslint-disable-next-line no-console
   console.log(`[visual-gate] Verdict written to ${VERDICT_FILE}`);
@@ -867,12 +912,27 @@ test.describe("SCAFFOLD visual live gate", () => {
       const canvasResponseText = await canvasResponse.text();
       expect(canvasResponse.ok(), canvasResponseText).toBe(true);
       const canvasBody = JSON.parse(canvasResponseText) as {
+        floors?: Array<{
+          layout_source_status?: string;
+          layout_variant?: string;
+          rooms?: unknown[];
+        }>;
         run_id?: string | null;
       };
       expect(
         canvasBody.run_id,
         "Visual gate canvas-data must use the UI-created design run",
       ).toBe(designRunBody.id);
+      expect(canvasBody.floors?.length).toBeGreaterThan(0);
+      for (const floor of canvasBody.floors ?? []) {
+        expect(
+          floor.layout_source_status,
+          "Fresh live Canvas must use persisted Brief geometry",
+        ).toBe("persisted_geometry");
+        expect(["wet_core_left", "wet_core_right", "area_rows"]).toContain(
+          floor.layout_variant,
+        );
+      }
       await page.waitForTimeout(5_000);
       await assertNoHorizontalOverflow(page);
 
@@ -891,6 +951,11 @@ test.describe("SCAFFOLD visual live gate", () => {
         viewportFitRatio,
         "Generated canvas must fit the viewport; tiny top-left drawings are a visual regression",
       ).toBeGreaterThanOrEqual(0.4);
+      const viewportStability = await assertCanvasViewportStable(page);
+      await testInfo.attach("canvas-viewport-stability.json", {
+        body: Buffer.from(JSON.stringify(viewportStability, null, 2)),
+        contentType: "application/json",
+      });
       // eslint-disable-next-line no-console
       console.log(
         `[visual-gate] Canvas state: ${canvasState.state} — ${canvasState.description}`,

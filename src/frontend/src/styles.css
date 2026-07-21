@@ -1135,7 +1135,10 @@ p {
 
 .canvas-panel {
   position: relative;
-  min-height: 620px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
   padding: 10px;
 }
 
@@ -3081,18 +3084,15 @@ p {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
-  /* UX #6: give the frame a real fillable size so the Konva Stage (sized via
-     ResizeObserver) expands to the viewport instead of a fixed 800x600. */
   width: 100%;
-  height: 100%;
-  min-height: 560px;
+  height: clamp(480px, calc(100dvh - 250px), 720px);
+  min-height: 0;
 }
 
-/* UX #6: wrapper inside CanvasViewport that the ResizeObserver measures. */
 .canvas-viewport-fill {
   width: 100%;
   height: 100%;
-  min-height: 560px;
+  min-height: 0;
 }
 
 .documents-browser {

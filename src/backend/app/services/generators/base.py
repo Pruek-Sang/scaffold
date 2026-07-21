@@ -53,6 +53,9 @@ class DXFRouteInput:
     slope_percent: float | None
     vertices: list[dict[str, Any]]
     floor_number: int | None = None
+    material: str | None = None
+    source_status: str = "needs_data"
+    label: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFRouteInput:
@@ -63,6 +66,9 @@ class DXFRouteInput:
             slope_percent=float(data["slope_percent"]) if data.get("slope_percent") is not None else None,
             vertices=list(data.get("vertices", [])),
             floor_number=int(data["floor_number"]) if data.get("floor_number") is not None else None,
+            material=str(data["material"]) if data.get("material") is not None else None,
+            source_status=str(data.get("source_status") or "needs_data"),
+            label=str(data["label"]) if data.get("label") is not None else None,
         )
 
 

@@ -959,6 +959,11 @@ def test_live_visual_gate_drives_generated_model_flow() -> None:
         "Visual gate canvas-data must use the UI-created design run",
         "data-fit-ratio",
         "tiny top-left drawings are a visual regression",
+        "assertCanvasViewportStable",
+        "Canvas height must stop growing",
+        "Canvas must not drift vertically",
+        "canvas-viewport-stability.json",
+        "Fresh live Canvas must use persisted Brief geometry",
         "Documents page must use the UI-created design run",
         "Generate all",
         "/exports",
@@ -966,6 +971,16 @@ def test_live_visual_gate_drives_generated_model_flow() -> None:
     for fragment in required_fragments:
         assert fragment in source, (
             f"live visual gate must prove full generated model flow: {fragment}"
+        )
+
+    live_e2e_source = _read_file(LIVE_E2E_FILE)
+    for fragment in [
+        "expectNoCanvasRoomOverlap",
+        "Canvas must render persisted Brief geometry",
+        "Canvas rooms ${room.room_id} and ${other.room_id} must not overlap",
+    ]:
+        assert fragment in live_e2e_source, (
+            f"live E2E canvas geometry proof is missing: {fragment}"
         )
 
     forbidden_fragments = [

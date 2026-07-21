@@ -15,12 +15,6 @@ from typing import Any
 
 import pytest
 
-# Override global seed_roles fixture — layout engine tests are pure Python (no DB)
-@pytest.fixture(autouse=True)
-def seed_roles():
-    """No-op override: layout engine tests do not use DB."""
-    return None
-
 from app.services.calculators.layout_engine import (
     MAX_ROW_WIDTH_M,
     ROOM_GAP_M,
@@ -28,8 +22,15 @@ from app.services.calculators.layout_engine import (
     FloorLayout,
     RoomLayout,
     generate_layout,
+    generate_layout_from_boundaries,
+    select_layout_variant,
 )
 
+# Override global seed_roles fixture — layout engine tests are pure Python (no DB)
+@pytest.fixture(autouse=True)
+def seed_roles():
+    """No-op override: layout engine tests do not use DB."""
+    return None
 
 def _make_room(
     name: str,
@@ -194,3 +195,56 @@ class TestGenerateLayout:
         }
         layout = generate_layout([room_no_id], self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
         assert isinstance(layout.rooms[0].room_id, uuid.UUID)
+
+    def test_room_width_drives_packing_without_overlap(self) -> None:
+        rooms = [
+            _make_room("Wide", 5.0, 3.0, area_m2=15.0),
+            _make_room("Next", 4.0, 3.0, area_m2=12.0),
+        ]
+        layout = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
+
+        assert layout.rooms[1].x >= layout.rooms[0].x + layout.rooms[0].width + ROOM_GAP_M
+
+    def test_wet_core_variants_are_deterministic_and_distinct(self) -> None:
+        rooms = [
+            _make_room("Living", 4.0, 5.0, room_type="living_room"),
+            _make_room("Kitchen", 3.0, 4.0, room_type="kitchen"),
+            _make_room("Bathroom", 2.0, 2.5, room_type="bathroom"),
+        ]
+        left = generate_layout(
+            rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER, variant="wet_core_left"
+        )
+        right = generate_layout(
+            rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER, variant="wet_core_right"
+        )
+
+        assert [(room.name, room.x, room.y) for room in left.rooms] != [
+            (room.name, room.x, room.y) for room in right.rooms
+        ]
+        assert generate_layout(
+            rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER, variant="wet_core_left"
+        ) == left
+
+    def test_persisted_boundaries_are_not_repacked(self) -> None:
+        room = _make_room("Bathroom", 2.0, 2.5, room_type="bathroom")
+        room_id = room["id"]
+        layout = generate_layout_from_boundaries(
+            [room],
+            {str(room_id): [(7.0, 3.0), (9.0, 3.0), (9.0, 5.5), (7.0, 5.5)]},
+            self.FLOOR_ID,
+            self.FLOOR_NAME,
+            self.FLOOR_NUMBER,
+            variant="wet_core_right",
+        )
+
+        assert layout.rooms[0].x == 7.0
+        assert layout.rooms[0].y == 3.0
+        assert layout.rooms[0].width == 2.0
+        assert layout.source_status == "persisted_geometry"
+
+    def test_project_default_variant_is_stable_and_explicit_value_wins(self) -> None:
+        project_id = uuid.uuid4()
+        assert select_layout_variant({}, project_id) == select_layout_variant({}, project_id)
+        assert select_layout_variant(
+            {"program": {"layout_variant": {"value": "right"}}}, project_id
+        ) == "wet_core_right"

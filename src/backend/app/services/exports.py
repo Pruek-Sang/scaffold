@@ -458,8 +458,63 @@ def _map_dxf_composition(
                     {"role": "end", "x_mm": float(pipe.end_x_m) * 1000.0, "y_mm": float(pipe.end_y_m) * 1000.0, "z_mm": float(pipe.end_z_m) * 1000.0}
                 ],
                 floor_number=f_num_pipe,
+                material=getattr(pipe, "material", None),
+                source_status=str(getattr(pipe, "status", None) or "preliminary"),
             )
         )
+
+    # Phase 27G preliminary sanitary routing is persisted as PlumbingSegment.
+    # Prefer engineer-authored PipeRoute rows when present; otherwise project
+    # the calculated model into the canonical DXF instead of dropping it.
+    if not routes:
+        for segment in geom_data.get("plumbing_segments", []):
+            properties = dict(getattr(segment, "properties", None) or {})
+            raw_points = properties.get("points", [])
+            vertices = [
+                {
+                    "role": (
+                        "start"
+                        if index == 0
+                        else "end"
+                        if index == len(raw_points) - 1
+                        else "turn"
+                    ),
+                    "x_mm": float(point["x_m"]) * 1000.0,
+                    "y_mm": float(point["y_m"]) * 1000.0,
+                    "z_mm": 0.0,
+                }
+                for index, point in enumerate(raw_points)
+                if isinstance(point, dict)
+                and point.get("x_m") is not None
+                and point.get("y_m") is not None
+            ]
+            if len(vertices) < 2:
+                logger.warning(
+                    "Skipping plumbing segment %s without a drawable route",
+                    segment.id,
+                )
+                continue
+            routes.append(
+                DXFRouteInput(
+                    route_id=segment.id,
+                    route_type=str(segment.segment_type),
+                    diameter_mm=float(segment.diameter_mm),
+                    slope_percent=(
+                        float(segment.slope_percent)
+                        if segment.slope_percent is not None
+                        else None
+                    ),
+                    vertices=vertices,
+                    floor_number=int(floor_num_map.get(segment.floor_id, 1)),
+                    material=str(segment.pipe_material),
+                    source_status=str(segment.source_status),
+                    label=(
+                        str(properties["label"])
+                        if properties.get("label") is not None
+                        else None
+                    ),
+                )
+            )
 
     # 4. Site boundary
     site_verts = []
@@ -512,6 +567,7 @@ def _map_dxf_composition(
         len(geom_data.get("electrical_device_placements", [])) > 0 or
         len(geom_data.get("plumbing_fixture_placements", [])) > 0 or
         len(geom_data.get("pipe_routes", [])) > 0 or
+        len(geom_data.get("plumbing_segments", [])) > 0 or
         len(geom_data.get("structural_grids", [])) > 0 or
         len(geom_data.get("columns", [])) > 0 or
         len(geom_data.get("footings", [])) > 0
