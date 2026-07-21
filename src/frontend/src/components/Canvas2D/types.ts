@@ -18,6 +18,8 @@ export interface FloorLayoutDTO {
   rooms: RoomLayoutDTO[];
   total_width: number;
   total_length: number;
+  layout_variant?: string;
+  layout_source_status?: string;
 }
 
 export interface CanvasDataDTO {

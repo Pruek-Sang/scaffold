@@ -20,12 +20,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.bim_core import BriefMappingRun, Floor, Project, ProjectSpec, Room
 from app.models.geometry_runtime import (
     Footing,
+    Opening,
     RoofPlane,
     RoofPlaneBoundaryVertex,
+    RoomBoundaryVertex,
     SectionLineORM,
     SiteBoundaryVertex,
     StructuralColumn,
     StructuralGrid,
+    WallSegment,
 )
 from app.models.admin import User
 from app.services.brief_materialization import materialize_brief_to_rooms
@@ -194,8 +197,6 @@ class TestBriefMaterialization:
         assert "bathroom" in room_types
 
         # Verify geometry elements
-        from app.models.geometry_runtime import RoomBoundaryVertex, WallSegment, Opening
-        
         # Room boundaries
         stmt_rbv = select(RoomBoundaryVertex).where(RoomBoundaryVertex.project_id == test_project.id)
         res_rbv = await test_session.execute(stmt_rbv)
@@ -213,6 +214,148 @@ class TestBriefMaterialization:
         res_op = await test_session.execute(stmt_op)
         openings = res_op.scalars().all()
         assert len(openings) == len(rooms) * 2 # 1 door and 1 window per room
+
+    async def test_layout_variant_moves_preliminary_rooms_without_overlap(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_1floor: ProjectSpec,
+    ) -> None:
+        test_spec_1floor.spec_json["program"]["layout_variant"] = {
+            "value": "wet_core_left",
+            "source": "user",
+            "confidence": 1.0,
+        }
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_1floor,
+        )
+        left_result = await test_session.execute(
+            select(RoomBoundaryVertex)
+            .where(RoomBoundaryVertex.project_id == test_project.id)
+            .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
+        )
+        left_vertices = list(left_result.scalars().all())
+        left_by_room: dict[uuid.UUID, list[tuple[float, float]]] = {}
+        for vertex in left_vertices:
+            left_by_room.setdefault(vertex.room_id, []).append(
+                (float(vertex.x_m), float(vertex.y_m))
+            )
+
+        spec_v2 = ProjectSpec(
+            id=uuid.uuid4(),
+            project_id=test_project.id,
+            version=3,
+            status="draft",
+            lod_level=100,
+            spec_json={
+                **test_spec_1floor.spec_json,
+                "program": {
+                    **test_spec_1floor.spec_json["program"],
+                    "layout_variant": {
+                        "value": "wet_core_right",
+                        "source": "user",
+                        "confidence": 1.0,
+                    },
+                },
+            },
+            source_type="brief_mode",
+            created_by=test_project.owner_id,
+            is_latest=True,
+        )
+        test_session.add(spec_v2)
+        await test_session.flush()
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=spec_v2,
+        )
+        right_result = await test_session.execute(
+            select(RoomBoundaryVertex)
+            .where(RoomBoundaryVertex.project_id == test_project.id)
+            .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
+        )
+        right_vertices = list(right_result.scalars().all())
+        right_by_room: dict[uuid.UUID, list[tuple[float, float]]] = {}
+        for vertex in right_vertices:
+            right_by_room.setdefault(vertex.room_id, []).append(
+                (float(vertex.x_m), float(vertex.y_m))
+            )
+
+        assert left_by_room.keys() == right_by_room.keys()
+        assert any(left_by_room[room_id] != right_by_room[room_id] for room_id in left_by_room)
+        rectangles = []
+        for points in right_by_room.values():
+            xs = [point[0] for point in points]
+            ys = [point[1] for point in points]
+            rectangles.append((min(xs), min(ys), max(xs), max(ys)))
+        for index, first in enumerate(rectangles):
+            for second in rectangles[index + 1 :]:
+                assert (
+                    first[2] <= second[0]
+                    or second[2] <= first[0]
+                    or first[3] <= second[1]
+                    or second[3] <= first[1]
+                )
+
+    async def test_confirmed_wall_protects_the_whole_room_geometry_unit(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_1floor: ProjectSpec,
+    ) -> None:
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_1floor,
+        )
+        room_result = await test_session.execute(
+            select(Room)
+            .where(Room.project_id == test_project.id)
+            .order_by(Room.sort_order)
+        )
+        room = room_result.scalars().first()
+        assert room is not None
+        wall_result = await test_session.execute(
+            select(WallSegment)
+            .where(WallSegment.room_id == room.id)
+            .order_by(WallSegment.segment_order)
+        )
+        wall = wall_result.scalars().first()
+        assert wall is not None
+        wall.status = "confirmed"
+        wall.source = "engineer"
+        vertex_result = await test_session.execute(
+            select(RoomBoundaryVertex)
+            .where(RoomBoundaryVertex.room_id == room.id)
+            .order_by(RoomBoundaryVertex.vertex_order)
+        )
+        before = [
+            (float(vertex.x_m), float(vertex.y_m))
+            for vertex in vertex_result.scalars().all()
+        ]
+
+        test_spec_1floor.spec_json["program"]["layout_variant"] = {
+            "value": "wet_core_right",
+            "source": "user",
+            "confidence": 1.0,
+        }
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_1floor,
+        )
+        vertex_result = await test_session.execute(
+            select(RoomBoundaryVertex)
+            .where(RoomBoundaryVertex.room_id == room.id)
+            .order_by(RoomBoundaryVertex.vertex_order)
+        )
+        after = [
+            (float(vertex.x_m), float(vertex.y_m))
+            for vertex in vertex_result.scalars().all()
+        ]
+        assert after == before
 
     async def test_materializes_a6_a7_x3_geometry_sources(
         self,

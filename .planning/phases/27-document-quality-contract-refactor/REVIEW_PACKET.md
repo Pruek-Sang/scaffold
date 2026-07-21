@@ -238,3 +238,90 @@ Final local verification for this remediation:
 - `R9` is unverified until the branch is pushed, merged to `main`, and the post-deploy live jobs are inspected.
 - PostgreSQL upgrade/downgrade and DB-backed service tests were not available locally because the configured database endpoint refused the connection.
 - No final PASS or delivery claim is permitted while these items remain unverified.
+
+---
+
+# Phase 27H Review Packet: Stable Canvas, Persisted Layout Variants, And Sanitary DXF Lineage
+
+## Task Identity
+
+- Phase: `27H` within Phase 27 Document Quality Contract Refactor
+- Worker: Codex / Artesia
+- Date: 2026-07-22
+- Branch: `codex/canvas-stability-layout-variants`
+- Target: Canvas viewport stability, two deterministic room-layout variants, and geometry-driven sanitary DXF routing
+- Worktree: isolated clean worktree `D:\Linux_Work\SCAFFOLD_canvasfix`; existing dirty worktrees were not changed
+
+## Authority References
+
+- `AGENTS.md`
+- `.planning/phases/27-document-quality-contract-refactor/27-SPEC.md`
+- `.planning/phases/27-document-quality-contract-refactor/27-PLAN.md`
+- `.planning/phases/27-document-quality-contract-refactor/27-DOCUMENT-OUTPUT-CONTRACT.md`
+- `src/docs/testing/LIVE_ACCEPTANCE_TEST_PROTOCOL.md`
+- `src/docs/governance/REVIEW_PACKET_CONTRACT.md`
+- `src/docs/SCAFFOLD_CAD_QUALITY_GATE.md`
+- `src/docs/outputs/21A_DXF_OUTPUT_CONTRACT.md`
+
+## Acceptance Contract
+
+- `C1 MUST` Canvas viewport width, height, scale, and position stabilize after first fit; opening the page must not trigger unbounded growth or drift.
+- `C2 MUST` Fresh Brief materialization persists non-overlapping room boundaries and supports at least `wet_core_left` and `wet_core_right` deterministic arrangements.
+- `C3 MUST` Canvas renders persisted room geometry for the selected spec/design run and exposes its variant/source lineage; request-time repacking is fallback evidence, not acceptance.
+- `C4 MUST` Confirmed or engineer-authored room geometry is preserved as one ownership unit when a later Brief revision is materialized.
+- `C5 MUST` Sanitary routing changes when persisted wet-room geometry changes and the canonical DXF contains route polylines and trace labels from the run-scoped route source.
+- `C6 MUST` Engineer-authored `PipeRoute` takes precedence; calculated `PlumbingSegment` is allowed only as traceable `derived_preliminary` fallback.
+- `C7 MUST` Live acceptance uses the deployed UI/API without mocks and proves viewport stability, no room overlap, persisted geometry, and real DXF parseability.
+- `C8 NON_GOAL` Construction-grade MEP clash detection or automatic engineer certification.
+
+## Changed Files
+
+| Area | Files | Reason |
+|---|---|---|
+| Canvas runtime | `CanvasViewport.tsx`, `canvasViewportMath.ts`, `styles.css` | Break the ResizeObserver height feedback loop, clamp wheel transforms, and keep a stable top datum. |
+| Layout source | `layout_engine.py`, `brief_materialization.py`, `canvas.py`, Canvas schemas/types | Persist and project two source-traceable, non-overlapping room arrangements. |
+| Sanitary CAD | `exports.py`, generator base and DXF generator | Feed persisted route geometry into `S-PIPE`, `S-VENT`, and `S-TEXT` layers with lineage labels. |
+| Gates | focused backend/frontend tests and deployed live E2E/visual contracts | Prevent parser-only, request-time-layout, or single-frame fake green. |
+
+## Evidence Matrix
+
+| Requirement | Level | Evidence | Verification | Status | Gap |
+|---|---|---|---|---|---|
+| `C1` | `MUST` | stable viewport math, bounded CSS frame, live stability attachment | frontend 85 tests, lint, type-check, production build | `PASS` | deployed 3-second stability sample pending |
+| `C2` | `MUST` | variant selector and real-width row packing | focused layout/generator/golden suite `181 passed` | `PASS` | DB-backed materialization pending CI PostgreSQL |
+| `C3` | `MUST` | Canvas API projects `RoomBoundaryVertex` before fallback | live test body requires `persisted_geometry` and no overlap | `NEEDS_EVIDENCE` | deploy and execute live test |
+| `C4` | `MUST` | geometry ownership guard plus DB integration test | test body added | `NEEDS_EVIDENCE` | local PostgreSQL/Docker unavailable; CI must execute it |
+| `C5` | `MUST` | room-shift route-model test and DXF route mapping | route model hash/coordinates change; `ezdxf` parses required layers | `PASS` | deployed export proof pending |
+| `C6` | `MUST` | `_map_dxf_composition` source precedence | focused export payload and DXF tests | `PASS` | live source metadata inspection pending |
+| `C7` | `MUST` | live E2E/visual assertions and golden guard | 26 deployed tests discovered; not executed locally | `NEEDS_EVIDENCE` | CI, CD, live artifacts, and anti-forgery gate |
+
+## Verification Log
+
+| Command | CWD | Exit | Result |
+|---|---|---:|---|
+| `py -3 -m pytest ...test_layout_engine.py ...test_generators.py ...test_phase27g_mep_contract.py ...golden... -q` | worktree root | 0 | `181 passed`; includes real DXF parsing and route/layout source contracts. |
+| `py -3 -m mypy src/backend/app --ignore-missing-imports` | worktree root | 0 | No issues in 175 backend source files. |
+| `py -3 -m ruff check ...` | worktree root | 0 | Changed backend/test scope passes. |
+| `npm test -- --run` | `src/frontend` | 0 | `85 passed` across 13 files. |
+| `npm run lint && npm run type-check && npm run build` | `src/frontend` | 0 | Frontend lint, TypeScript, and Vite production build pass. |
+| `npx playwright test e2e/live-integration.spec.ts e2e/live-visual.spec.ts --list` | `src/frontend` | 0 | 26 deployed tests discovered; this is not a live PASS. |
+| DB-backed `test_brief_materialization.py` | worktree root | setup blocked | PostgreSQL `localhost:5432` refused and Docker engine was unavailable; no DB PASS claimed. |
+
+## Visual And Runtime Evidence
+
+- Live visual test records viewport width, height, scale, x, and y twice across three seconds and attaches `canvas-viewport-stability.json`.
+- Live integration rejects overlapping room rectangles and any fresh Canvas floor whose source is not `persisted_geometry`.
+- DXF verification opens generated bytes with `ezdxf` and requires `S-PIPE`, `S-VENT`, and route labels on `S-TEXT`.
+- Current deployed page could not be accepted from the in-app browser because that browser had no authenticated session; CD live credentials remain the required proof path.
+
+## Known Risks
+
+- The layouts are preliminary rectangular adjacency variants, not code-compliant architectural optimization.
+- Sanitary routes are a basic engineer handoff and do not claim structural/electrical clash clearance.
+- Existing projects retain their existing geometry/exports; acceptance must create a fresh project/spec/run after deployment.
+
+## Unverified Items
+
+- CI PostgreSQL must execute the two new materialization tests.
+- CD must deploy the exact merged SHA and all post-deploy jobs, artifact uploads, evidence downloads, and anti-forgery checks must pass.
+- No production PASS may be claimed until those live requirements are satisfied.

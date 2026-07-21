@@ -6,7 +6,7 @@ import uuid
 from decimal import Decimal
 from types import SimpleNamespace
 
-from app.services.exports import _build_generator_input
+from app.services.exports import _build_generator_input, _map_dxf_composition
 
 
 def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
@@ -146,6 +146,74 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
     assert gen_input.spec_id == spec_id
     assert gen_input.house_ledger["spec_id"] == str(spec_id)
     assert gen_input.house_manifest["spec_id"] == str(spec_id)
+
+
+def test_dxf_composition_uses_calculated_plumbing_segments_when_routes_absent() -> None:
+    project_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    segment_id = uuid.uuid4()
+    design_run = SimpleNamespace(
+        id=uuid.uuid4(),
+        project_id=project_id,
+        input_snapshot={"profile": "simple_house"},
+    )
+    project = SimpleNamespace(id=project_id, name="Route Source", code="RS")
+    rooms = [
+        {
+            "id": uuid.uuid4(),
+            "name": "Bathroom",
+            "type": "bathroom",
+            "floor_id": floor_id,
+            "floor_number": 1,
+            "width_m": 2.4,
+            "length_m": 3.0,
+        }
+    ]
+    segment = SimpleNamespace(
+        id=segment_id,
+        floor_id=floor_id,
+        segment_type="vent",
+        diameter_mm=Decimal("50"),
+        slope_percent=None,
+        pipe_material="PVC",
+        source_status="derived_preliminary",
+        properties={
+            "label": "Vent to roof",
+            "points": [
+                {"x_m": 1.0, "y_m": 1.0},
+                {"x_m": 1.0, "y_m": 2.0},
+                {"x_m": 1.5, "y_m": 2.0},
+            ],
+        },
+    )
+
+    composition = _map_dxf_composition(
+        design_run,
+        project,
+        rooms,
+        {
+            "room_boundary_vertices": [],
+            "wall_segments": [],
+            "openings": [],
+            "electrical_device_placements": [],
+            "plumbing_fixture_placements": [],
+            "pipe_routes": [],
+            "plumbing_segments": [segment],
+        },
+    )
+
+    assert composition.source_status == "preliminary"
+    assert len(composition.routes) == 1
+    route = composition.routes[0]
+    assert route.route_id == segment_id
+    assert route.route_type == "vent"
+    assert route.diameter_mm == 50.0
+    assert route.floor_number == 1
+    assert route.material == "PVC"
+    assert route.source_status == "derived_preliminary"
+    assert route.label == "Vent to roof"
+    assert [point["role"] for point in route.vertices] == ["start", "turn", "end"]
+    assert route.vertices[2]["x_mm"] == 1500.0
 
 
 def test_build_generator_input_maps_c4_structural_source_data() -> None:

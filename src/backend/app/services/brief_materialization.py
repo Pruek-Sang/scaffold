@@ -47,6 +47,10 @@ from app.models.geometry_runtime import (
     StructuralGrid,
     WallSegment,
 )
+from app.services.calculators.layout_engine import (
+    generate_layout,
+    select_layout_variant,
+)
 
 
 class MaterializationSummary(BaseModel):
@@ -666,6 +670,187 @@ async def _materialize_brief_geometry(
     await _ensure_foundation_sources(db, project, project_spec, source_mapping_run_id)
 
 
+async def _upsert_rectangular_room_geometry(
+    *,
+    db: AsyncSession,
+    project: Project,
+    project_spec: ProjectSpec,
+    floor: Floor,
+    room: Room,
+    x: float,
+    y: float,
+    width: float,
+    length: float,
+    layout_variant: str,
+) -> None:
+    """Move only preliminary geometry; confirmed or engineer rows stay fixed."""
+    protected_statuses = {"confirmed", "verified"}
+    protected_sources = {"engineer", "user"}
+    start_x = Decimal(str(round(x, 4)))
+    start_y = Decimal(str(round(y, 4)))
+    end_x = Decimal(str(round(x + width, 4)))
+    end_y = Decimal(str(round(y + length, 4)))
+
+    vertex_result = await db.execute(
+        select(RoomBoundaryVertex)
+        .where(RoomBoundaryVertex.room_id == room.id)
+        .order_by(RoomBoundaryVertex.vertex_order)
+    )
+    existing_vertices = list(vertex_result.scalars().all())
+    wall_result = await db.execute(
+        select(WallSegment)
+        .where(WallSegment.room_id == room.id)
+        .order_by(WallSegment.segment_order)
+    )
+    existing_walls = list(wall_result.scalars().all())
+
+    # Geometry is one ownership unit. If either boundaries or walls were
+    # confirmed by a person, leave the whole room untouched rather than
+    # creating a mixed-source rectangle that downstream routes cannot trust.
+    vertices_are_protected = any(
+        vertex.status in protected_statuses or vertex.source in protected_sources
+        for vertex in existing_vertices
+    )
+    walls_are_protected = any(
+        wall.status in protected_statuses or wall.source in protected_sources
+        for wall in existing_walls
+    )
+    if vertices_are_protected or walls_are_protected:
+        return
+    vertex_values = [
+        (1, start_x, start_y),
+        (2, end_x, start_y),
+        (3, end_x, end_y),
+        (4, start_x, end_y),
+    ]
+    vertices_by_order = {vertex.vertex_order: vertex for vertex in existing_vertices}
+    for order, vertex_x, vertex_y in vertex_values:
+        vertex = vertices_by_order.get(order)
+        if vertex is None:
+            vertex = RoomBoundaryVertex(
+                room_id=room.id,
+                project_id=project.id,
+                floor_id=floor.id,
+                vertex_order=order,
+                is_arc_midpoint=False,
+                design_run_id=None,
+                status="preliminary",
+                source="ai",
+            )
+            db.add(vertex)
+        vertex.x_m = vertex_x
+        vertex.y_m = vertex_y
+        vertex.source_spec_id = project_spec.id
+
+    wall_values = [
+        (1, start_x, start_y, end_x, start_y, True),
+        (2, end_x, start_y, end_x, end_y, False),
+        (3, end_x, end_y, start_x, end_y, True),
+        (4, start_x, end_y, start_x, start_y, False),
+    ]
+    walls_by_order = {wall.segment_order: wall for wall in existing_walls}
+    wall_ids: list[uuid.UUID] = []
+    for order, wall_start_x, wall_start_y, wall_end_x, wall_end_y, exterior in wall_values:
+        wall = walls_by_order.get(order)
+        if wall is None:
+            wall = WallSegment(
+                room_id=room.id,
+                project_id=project.id,
+                floor_id=floor.id,
+                segment_order=order,
+                thickness_m=Decimal("0.15"),
+                height_m=Decimal("2.80"),
+                is_structural=False,
+                design_run_id=None,
+                status="preliminary",
+                source="ai",
+            )
+            db.add(wall)
+        wall.start_x_m = wall_start_x
+        wall.start_y_m = wall_start_y
+        wall.end_x_m = wall_end_x
+        wall.end_y_m = wall_end_y
+        wall.is_exterior = exterior
+        wall.source_spec_id = project_spec.id
+        await db.flush()
+        wall_ids.append(wall.id)
+
+    opening_result = await db.execute(
+        select(Opening).where(Opening.room_id == room.id)
+    )
+    existing_openings = list(opening_result.scalars().all())
+    for opening in existing_openings:
+        if opening.status not in protected_statuses and opening.source not in protected_sources:
+            opening.source_spec_id = project_spec.id
+            opening.position_along_wall_m = Decimal(
+                str(
+                    round(
+                        min(
+                            float(opening.position_along_wall_m or 0.5),
+                            max(width - float(opening.width_m or 0.9), 0.1),
+                        ),
+                        4,
+                    )
+                )
+            )
+            opening.properties = {
+                **dict(opening.properties or {}),
+                "layout_variant": layout_variant,
+                "source_status": "derived_preliminary",
+            }
+    if existing_openings:
+        return
+
+    db.add_all(
+        [
+            Opening(
+                wall_segment_id=wall_ids[0],
+                room_id=room.id,
+                project_id=project.id,
+                floor_id=floor.id,
+                opening_type="door",
+                opening_subtype="single_swing",
+                width_m=Decimal("0.900"),
+                height_m=Decimal("2.000"),
+                sill_height_m=Decimal("0.000"),
+                position_along_wall_m=Decimal(
+                    str(round(min(1.0, max(width - 0.9, 0.1)), 4))
+                ),
+                properties={
+                    "layout_variant": layout_variant,
+                    "source_status": "derived_preliminary",
+                },
+                source_spec_id=project_spec.id,
+                design_run_id=None,
+                status="preliminary",
+                source="ai",
+            ),
+            Opening(
+                wall_segment_id=wall_ids[2],
+                room_id=room.id,
+                project_id=project.id,
+                floor_id=floor.id,
+                opening_type="window",
+                opening_subtype="sliding",
+                width_m=Decimal("1.200"),
+                height_m=Decimal("1.500"),
+                sill_height_m=Decimal("0.900"),
+                position_along_wall_m=Decimal(
+                    str(round(min(2.0, max(width - 1.2, 0.1)), 4))
+                ),
+                properties={
+                    "layout_variant": layout_variant,
+                    "source_status": "derived_preliminary",
+                },
+                source_spec_id=project_spec.id,
+                design_run_id=None,
+                status="preliminary",
+                source="ai",
+            ),
+        ]
+    )
+
+
 async def materialize_brief_to_rooms(
     *,
     db: AsyncSession,
@@ -736,6 +921,7 @@ async def materialize_brief_to_rooms(
     # ── 2. Select layout template ─────────────────────────────────────────
     layout = _select_layout(floor_count, bedroom_count)
     per_floor_rooms = _split_rooms_by_floor(layout, floor_count)
+    layout_variant = select_layout_variant(spec_json, project.id)
 
     # Ensure at least one floor
     if floor_count < 1:
@@ -803,6 +989,31 @@ async def materialize_brief_to_rooms(
         # ── 4. Create/ensure Room rows for this floor ─────────────────────
         room_defs = per_floor_rooms[floor_num - 1] if floor_num - 1 < len(per_floor_rooms) else []
 
+        planned_layout = generate_layout(
+            [
+                {
+                    "id": uuid.uuid5(floor.id, room_def["room_code"]),
+                    "name": room_def["name"],
+                    "type": room_def["room_type"],
+                    "width_m": ROOM_TYPE_DIMENSIONS.get(
+                        room_def["room_type"], (4.0, 4.0)
+                    )[0],
+                    "length_m": ROOM_TYPE_DIMENSIONS.get(
+                        room_def["room_type"], (4.0, 4.0)
+                    )[1],
+                    "area_m2": math.prod(
+                        ROOM_TYPE_DIMENSIONS.get(room_def["room_type"], (4.0, 4.0))
+                    ),
+                }
+                for room_def in room_defs
+            ],
+            floor.id,
+            floor.name,
+            floor.floor_number,
+            variant=layout_variant,
+        )
+        planned_by_name = {room.name: room for room in planned_layout.rooms}
+
         for room_def in room_defs:
             room_code: str = room_def["room_code"]
 
@@ -818,6 +1029,7 @@ async def materialize_brief_to_rooms(
                 if existing_room.status == "confirmed":
                     rooms_preserved += 1
                     continue
+                room = existing_room
                 changed = False
                 if existing_room.source_spec_id != project_spec.id:
                     existing_room.source_spec_id = project_spec.id
@@ -827,128 +1039,42 @@ async def materialize_brief_to_rooms(
                     changed = True
                 if changed:
                     rooms_updated += 1
-                continue
-
-            width, length = ROOM_TYPE_DIMENSIONS.get(room_def["room_type"], (4.0, 4.0))
-            room = Room(
-                floor_id=floor.id,
-                project_id=project.id,
-                room_code=room_code,
-                name=room_def["name"],
-                room_type=room_def["room_type"],
-                sort_order=room_def["sort_order"],
-                width_m=Decimal(str(width)),
-                length_m=Decimal(str(length)),
-                area_sqm=Decimal(str(width * length)),
-                status="preliminary",
-                source="ai",
-                source_spec_id=project_spec.id,
-                source_mapping_run_id=source_mapping_run_id,
-            )
-            db.add(room)
-            await db.flush()
-            rooms_created += 1
-
-            # Auto-generate RoomBoundaryVertex, WallSegment, and Opening
-            # Lay out rooms side-by-side on X-axis:
-            layout_idx = room_defs.index(room_def)
-            start_x = Decimal(str(layout_idx * 10.0))
-            end_x = start_x + Decimal(str(width))
-            start_y = Decimal("0.0")
-            end_y = Decimal(str(length))
-
-            # 1. 4 Vertices
-            vertices = [
-                (1, start_x, start_y),
-                (2, end_x, start_y),
-                (3, end_x, end_y),
-                (4, start_x, end_y),
-            ]
-            for order, vx, vy in vertices:
-                vertex_obj = RoomBoundaryVertex(
-                    room_id=room.id,
-                    project_id=project.id,
-                    floor_id=floor.id,
-                    vertex_order=order,
-                    x_m=vx,
-                    y_m=vy,
-                    is_arc_midpoint=False,
-                    source_spec_id=project_spec.id,
-                    design_run_id=None,
-                    status="preliminary",
-                    source="ai"
+            else:
+                width, length = ROOM_TYPE_DIMENSIONS.get(
+                    room_def["room_type"], (4.0, 4.0)
                 )
-                db.add(vertex_obj)
-
-            # 2. 4 Wall Segments
-            walls = [
-                (1, start_x, start_y, end_x, start_y, True),
-                (2, end_x, start_y, end_x, end_y, False),
-                (3, end_x, end_y, start_x, end_y, True),
-                (4, start_x, end_y, start_x, start_y, False),
-            ]
-            wall_ids = []
-            for order, sx, sy, ex, ey, ext in walls:
-                wall_obj = WallSegment(
-                    room_id=room.id,
-                    project_id=project.id,
+                room = Room(
                     floor_id=floor.id,
-                    segment_order=order,
-                    start_x_m=sx,
-                    start_y_m=sy,
-                    end_x_m=ex,
-                    end_y_m=ey,
-                    thickness_m=Decimal("0.15"),
-                    height_m=Decimal("2.80"),
-                    is_exterior=ext,
-                    is_structural=False,
-                    source_spec_id=project_spec.id,
-                    design_run_id=None,
+                    project_id=project.id,
+                    room_code=room_code,
+                    name=room_def["name"],
+                    room_type=room_def["room_type"],
+                    sort_order=room_def["sort_order"],
+                    width_m=Decimal(str(width)),
+                    length_m=Decimal(str(length)),
+                    area_sqm=Decimal(str(width * length)),
                     status="preliminary",
-                    source="ai"
+                    source="ai",
+                    source_spec_id=project_spec.id,
+                    source_mapping_run_id=source_mapping_run_id,
                 )
-                db.add(wall_obj)
+                db.add(room)
                 await db.flush()
-                wall_ids.append(wall_obj.id)
+                rooms_created += 1
 
-            # 3. 1 Door and 1 Window
-            door_obj = Opening(
-                wall_segment_id=wall_ids[0],
-                room_id=room.id,
-                project_id=project.id,
-                floor_id=floor.id,
-                opening_type="door",
-                opening_subtype="single_swing",
-                width_m=Decimal("0.900"),
-                height_m=Decimal("2.000"),
-                sill_height_m=Decimal("0.000"),
-                position_along_wall_m=Decimal("1.0000"),
-                properties={},
-                source_spec_id=project_spec.id,
-                design_run_id=None,
-                status="preliminary",
-                source="ai"
+            planned_room = planned_by_name[room_def["name"]]
+            await _upsert_rectangular_room_geometry(
+                db=db,
+                project=project,
+                project_spec=project_spec,
+                floor=floor,
+                room=room,
+                x=planned_room.x,
+                y=planned_room.y,
+                width=planned_room.width,
+                length=planned_room.length,
+                layout_variant=layout_variant,
             )
-            db.add(door_obj)
-
-            window_obj = Opening(
-                wall_segment_id=wall_ids[2],
-                room_id=room.id,
-                project_id=project.id,
-                floor_id=floor.id,
-                opening_type="window",
-                opening_subtype="sliding",
-                width_m=Decimal("1.200"),
-                height_m=Decimal("1.500"),
-                sill_height_m=Decimal("0.900"),
-                position_along_wall_m=Decimal("2.0000"),
-                properties={},
-                source_spec_id=project_spec.id,
-                design_run_id=None,
-                status="preliminary",
-                source="ai"
-            )
-            db.add(window_obj)
 
     await db.flush()
     await _materialize_brief_geometry(

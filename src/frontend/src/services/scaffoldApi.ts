@@ -627,6 +627,8 @@ export interface CanvasDataDTO {
     }[];
     total_width: number;
     total_length: number;
+    layout_variant?: string;
+    layout_source_status?: string;
   }[];
   spec_version: number;
   run_id: string | null;

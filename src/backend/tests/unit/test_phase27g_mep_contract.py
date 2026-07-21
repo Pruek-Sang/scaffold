@@ -419,6 +419,66 @@ async def test_sanitary_route_model_changes_with_wet_room_inventory_and_is_conne
 
 
 @pytest.mark.asyncio
+async def test_sanitary_route_model_moves_with_persisted_room_geometry() -> None:
+    left_rooms: list[dict[str, object]] = [
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "x": 0.0,
+            "y": 0.0,
+            "width": 2.5,
+            "length": 3.0,
+        },
+        {
+            "id": "kitchen-1",
+            "name": "Kitchen",
+            "type": "kitchen",
+            "floor_number": 1,
+            "x": 2.7,
+            "y": 0.0,
+            "width": 3.0,
+            "length": 4.0,
+        },
+    ]
+    right_rooms = [
+        {**room, "x": float(room["x"]) + 8.0}
+        for room in left_rooms
+    ]
+    calculated = await calculate_house(
+        {"floors": 1, "occupants": 3, "rooms": left_rooms}
+    )
+
+    left_model = build_sanitary_route_model(
+        _generator_input(
+            rooms=left_rooms,
+            electrical=calculated.electrical,
+            sanitary=calculated.sanitary,
+        )
+    )
+    right_model = build_sanitary_route_model(
+        _generator_input(
+            rooms=right_rooms,
+            electrical=calculated.electrical,
+            sanitary=calculated.sanitary,
+        )
+    )
+
+    assert left_model.to_payload()["model_hash"] != right_model.to_payload()[
+        "model_hash"
+    ]
+    left_fixture_x = {fixture.fixture_id: fixture.x_m for fixture in left_model.fixtures}
+    right_fixture_x = {fixture.fixture_id: fixture.x_m for fixture in right_model.fixtures}
+    assert right_fixture_x.keys() == left_fixture_x.keys()
+    assert all(
+        right_fixture_x[fixture_id] == pytest.approx(left_x + 8.0)
+        for fixture_id, left_x in left_fixture_x.items()
+    )
+    assert right_model.to_payload()["validation"]["is_complete"] is True
+
+
+@pytest.mark.asyncio
 async def test_sanitary_route_round_trip_preserves_vertical_riser_semantics() -> None:
     """Persisted route metadata must survive DB-ledger-model reconstruction."""
     rooms: list[dict[str, object]] = [
