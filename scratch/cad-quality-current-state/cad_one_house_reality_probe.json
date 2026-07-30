@@ -1,7 +1,7 @@
 {
   "dxf_files": [
     {
-      "dimension_count": 4,
+      "dimension_count": 14,
       "dimension_styles_used": [
         "Standard"
       ],
@@ -9,35 +9,227 @@
         {
           "dimstyle": "Standard",
           "layer": "A-DIMS",
-          "measurement": 4000.0,
-          "xdata": []
-        },
-        {
-          "dimstyle": "Standard",
-          "layer": "A-DIMS",
-          "measurement": 5000.0,
-          "xdata": []
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-1-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
         },
         {
           "dimstyle": "Standard",
           "layer": "A-DIMS",
           "measurement": 3000.0,
-          "xdata": []
+          "xdata": [
+            "DIM",
+            "dim_id=room-1-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 2000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-2-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 2500.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-2-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 2000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-3-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 2000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-3-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 4000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-4-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
         },
         {
           "dimstyle": "Standard",
           "layer": "A-DIMS",
           "measurement": 5000.0,
-          "xdata": []
+          "xdata": [
+            "DIM",
+            "dim_id=room-4-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-5-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 5500.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-5-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-6-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 3999.9999999999995,
+          "xdata": [
+            "DIM",
+            "dim_id=room-6-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 10000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=floor-1-overall-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 8500.0,
+          "xdata": [
+            "DIM",
+            "dim_id=floor-1-overall-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
         }
       ],
-      "dimensions_missing_dim_id_xdata": [
-        1,
-        2,
-        3,
-        4
-      ],
+      "dimensions_missing_dim_id_xdata": [],
       "dimstyles": {
+        "SCAFFOLD-DIM-DETAIL-1-20": {
+          "dimasz": 1.8,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.0,
+          "dimexo": 0.5,
+          "dimscale": 20.0,
+          "dimtxt": 1.8
+        },
+        "SCAFFOLD-DIM-ELEV-1-100": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 100.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-50": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 50.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-100": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 100.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-150": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 150.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-200": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 200.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-250": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 250.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-50": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 50.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-500": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 500.0,
+          "dimtxt": 2.5
+        },
         "Standard": {
           "dimasz": 2.5,
           "dimblk": "",
@@ -50,22 +242,18 @@
       },
       "dxfversion": "AC1024",
       "entity_layers": [
-        "A-ANNO-NOTE",
+        "A-ANNO",
         "A-DIMS",
         "A-DOOR",
+        "A-FIXT",
         "A-GRID",
-        "A-NORTH",
-        "A-ROOM-AREA",
-        "A-ROOM-NAME",
-        "A-TEXT",
-        "A-TITLE",
+        "A-ROOM",
         "A-WALL",
-        "A-WINDOW",
-        "E-LITE",
-        "E-POWR",
-        "S-PIPE-CW",
-        "S-PIPE-DR",
-        "X-SCAL-BAR"
+        "A-WIND",
+        "X-NORT",
+        "X-SCBAR",
+        "X-TBLK",
+        "X-VPORT"
       ],
       "has_footing_layer": false,
       "has_roof_layer": false,
@@ -78,185 +266,297 @@
           "linetype": "Continuous",
           "lineweight": -3
         },
-        "A-ANNO-NOTE": {
+        "A-ANNO": {
           "color": 7,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 13
         },
         "A-DIMS": {
           "color": 3,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 13
         },
         "A-DOOR": {
           "color": 4,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 25
+        },
+        "A-ELEV": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 18
+        },
+        "A-FIXT": {
+          "color": 6,
+          "linetype": "CONTINUOUS",
+          "lineweight": 18
         },
         "A-GRID": {
           "color": 4,
           "linetype": "CENTER",
-          "lineweight": -3
+          "lineweight": 13
         },
-        "A-GRID-IDEN": {
-          "color": 4,
+        "A-ROOM": {
+          "color": 3,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-NORTH": {
-          "color": 7,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-OPENING": {
-          "color": 6,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-ROOM-AREA": {
-          "color": 252,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-ROOM-NAME": {
-          "color": 7,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-TEXT": {
-          "color": 7,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-TITLE": {
-          "color": 7,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 18
         },
         "A-WALL": {
           "color": 7,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 50
         },
-        "A-WINDOW": {
-          "color": 4,
+        "A-WALL-HATCH": {
+          "color": 7,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 0
+        },
+        "A-WIND": {
+          "color": 5,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "C-BEAM": {
+          "color": 7,
+          "linetype": "HIDDEN",
+          "lineweight": 35
+        },
+        "C-COL": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 50
+        },
+        "C-DIMS": {
+          "color": 3,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "C-FOOT": {
+          "color": 7,
+          "linetype": "HIDDEN",
+          "lineweight": 35
+        },
+        "C-GRID": {
+          "color": 4,
+          "linetype": "CENTER",
+          "lineweight": 18
+        },
+        "C-REBAR": {
+          "color": 1,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "C-TEXT": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
         },
         "Defpoints": {
           "color": 7,
           "linetype": "Continuous",
-          "lineweight": -3
+          "lineweight": 0
         },
-        "X-SCAL-BAR": {
+        "E-CIRC": {
+          "color": 1,
+          "linetype": "DASHED",
+          "lineweight": 18
+        },
+        "E-DIMS": {
+          "color": 2,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "E-LIGHT": {
+          "color": 2,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "E-PANEL": {
+          "color": 2,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "E-POWER": {
+          "color": 5,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "E-TEXT": {
+          "color": 2,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "S-FIXT": {
+          "color": 6,
+          "linetype": "CONTINUOUS",
+          "lineweight": 18
+        },
+        "S-PIPE": {
+          "color": 5,
+          "linetype": "CONTINUOUS",
+          "lineweight": 35
+        },
+        "S-TEXT": {
+          "color": 6,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "S-VENT": {
+          "color": 4,
+          "linetype": "DASHED2",
+          "lineweight": 25
+        },
+        "X-NORT": {
           "color": 7,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 25
+        },
+        "X-SCBAR": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "X-TBLK": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 35
+        },
+        "X-VPORT": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 0
         }
       },
       "layout_entity_counts": {
         "Layout1": {
-          "LWPOLYLINE": 6,
-          "TEXT": 7
+          "INSERT": 1,
+          "LWPOLYLINE": 5,
+          "TEXT": 1,
+          "VIEWPORT": 1
         },
         "Model": {
-          "DIMENSION": 4,
-          "INSERT": 2,
-          "LINE": 17,
-          "LWPOLYLINE": 6,
-          "POINT": 3,
-          "TEXT": 14
+          "ARC": 6,
+          "CIRCLE": 22,
+          "DIMENSION": 14,
+          "LINE": 198,
+          "LWPOLYLINE": 17,
+          "POINT": 1,
+          "TEXT": 22
         }
       },
       "lwd_display": 0,
       "measurement": 1,
-      "missing_layer_definitions": [
-        "E-LITE",
-        "E-POWR",
-        "S-PIPE-CW",
-        "S-PIPE-DR"
-      ],
+      "missing_layer_definitions": [],
       "modelspace_entity_counts": {
-        "DIMENSION": 4,
-        "INSERT": 2,
-        "LINE": 17,
-        "LWPOLYLINE": 6,
-        "POINT": 3,
-        "TEXT": 14
+        "ARC": 6,
+        "CIRCLE": 22,
+        "DIMENSION": 14,
+        "LINE": 198,
+        "LWPOLYLINE": 17,
+        "POINT": 1,
+        "TEXT": 22
       },
-      "paperspace_viewport_count": 0,
-      "scale_bar_related_entity_count": 50,
+      "paperspace_viewport_count": 1,
+      "scale_bar_related_entity_count": 243,
       "scale_label_text": [
         {
-          "layer": "A-ANNO-NOTE",
+          "layer": "A-ANNO",
           "layout": "Model",
-          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:50"
-        },
-        {
-          "layer": "X-SCAL-BAR",
-          "layout": "Layout1",
-          "text": "0 1 2 3 4 5 m  SCALE 1:50"
+          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75"
         }
       ],
+      "sha256": "d42ca905742feada468b79657ecbe3758dc237e7e6efa09c35c8046ff904f58e",
       "title_block_text": [
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "FLOOR PLAN"
+          "text": "CAD-PROBE"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
           "text": "CAD Quality Probe House"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "SHEET A-01"
+          "text": "A1-01"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "SCALE 1:50"
+          "text": "FLOOR PLAN - LEVEL 1"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "FLOORS 1"
+          "text": "1:75"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "2026-07-30"
+        },
+        {
+          "layer": "X-TBLK",
           "layout": "Layout1",
           "text": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "4a9df7d9-731d-5ef2-a3e2-70d42fcc5033"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "114d5cd2-6864-5e75-9450-078b338d9354"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "preliminary"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "LOD 200"
         }
       ],
-      "title_block_text_count": 6,
-      "validator_unknown_layers": [
-        "E-LITE",
-        "E-POWR",
-        "S-PIPE-CW",
-        "S-PIPE-DR"
+      "title_block_text_count": 11,
+      "validator_unknown_layers": [],
+      "viewports": [
+        {
+          "layout": "Layout1",
+          "paper_height": 187.0,
+          "scale_ratio": 75.0,
+          "view_height": 14025.0,
+          "xdata": [
+            "VIEWPORT",
+            "scale=1:75",
+            "floor_count=1",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        }
       ],
       "xdata_by_layer": {
-        "A-ANNO-NOTE": 8,
-        "A-DOOR": 2,
-        "A-GRID": 28,
-        "A-NORTH": 8,
-        "A-ROOM-AREA": 4,
-        "A-ROOM-NAME": 8,
-        "A-TITLE": 7,
-        "A-WALL": 4,
-        "A-WINDOW": 2,
-        "E-LITE": 4,
-        "E-POWR": 4,
-        "S-PIPE-CW": 2,
-        "S-PIPE-DR": 2,
-        "X-SCAL-BAR": 6
+        "A-ANNO": 32,
+        "A-DIMS": 28,
+        "A-DOOR": 36,
+        "A-FIXT": 58,
+        "A-GRID": 36,
+        "A-ROOM": 12,
+        "A-WALL": 320,
+        "A-WIND": 30,
+        "X-NORT": 8,
+        "X-SCBAR": 6,
+        "X-TBLK": 1,
+        "X-VPORT": 1
       },
-      "xdata_entity_count": 89
+      "xdata_entity_count": 568
     },
     {
-      "dimension_count": 4,
+      "dimension_count": 12,
       "dimension_styles_used": [
         "Standard"
       ],
@@ -264,35 +564,207 @@
         {
           "dimstyle": "Standard",
           "layer": "A-DIMS",
-          "measurement": 3500.0,
-          "xdata": []
+          "measurement": 2000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-7-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
         },
         {
           "dimstyle": "Standard",
           "layer": "A-DIMS",
-          "measurement": 5000.0,
-          "xdata": []
+          "measurement": 2500.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-7-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
         },
         {
           "dimstyle": "Standard",
           "layer": "A-DIMS",
-          "measurement": 3500.0,
-          "xdata": []
+          "measurement": 4000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-8-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
         },
         {
           "dimstyle": "Standard",
           "layer": "A-DIMS",
-          "measurement": 5000.0,
-          "xdata": []
+          "measurement": 4000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-8-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 4000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-9-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 4000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-9-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 4000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-10-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 4000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-10-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 1500.0,
+          "xdata": [
+            "DIM",
+            "dim_id=room-11-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 3999.9999999999995,
+          "xdata": [
+            "DIM",
+            "dim_id=room-11-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 10000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=floor-2-overall-width",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "Standard",
+          "layer": "A-DIMS",
+          "measurement": 8000.0,
+          "xdata": [
+            "DIM",
+            "dim_id=floor-2-overall-length",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
         }
       ],
-      "dimensions_missing_dim_id_xdata": [
-        1,
-        2,
-        3,
-        4
-      ],
+      "dimensions_missing_dim_id_xdata": [],
       "dimstyles": {
+        "SCAFFOLD-DIM-DETAIL-1-20": {
+          "dimasz": 1.8,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.0,
+          "dimexo": 0.5,
+          "dimscale": 20.0,
+          "dimtxt": 1.8
+        },
+        "SCAFFOLD-DIM-ELEV-1-100": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 100.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-50": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 50.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-100": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 100.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-150": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 150.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-200": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 200.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-250": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 250.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-50": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 50.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-500": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 500.0,
+          "dimtxt": 2.5
+        },
         "Standard": {
           "dimasz": 2.5,
           "dimblk": "",
@@ -305,18 +777,18 @@
       },
       "dxfversion": "AC1024",
       "entity_layers": [
-        "A-ANNO-NOTE",
+        "A-ANNO",
         "A-DIMS",
+        "A-DOOR",
+        "A-FIXT",
         "A-GRID",
-        "A-NORTH",
-        "A-ROOM-AREA",
-        "A-ROOM-NAME",
-        "A-TEXT",
-        "A-TITLE",
+        "A-ROOM",
         "A-WALL",
-        "A-WINDOW",
-        "E-LITE",
-        "X-SCAL-BAR"
+        "A-WIND",
+        "X-NORT",
+        "X-SCBAR",
+        "X-TBLK",
+        "X-VPORT"
       ],
       "has_footing_layer": false,
       "has_roof_layer": false,
@@ -329,214 +801,376 @@
           "linetype": "Continuous",
           "lineweight": -3
         },
-        "A-ANNO-NOTE": {
+        "A-ANNO": {
           "color": 7,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 13
         },
         "A-DIMS": {
           "color": 3,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 13
         },
         "A-DOOR": {
           "color": 4,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 25
+        },
+        "A-ELEV": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 18
+        },
+        "A-FIXT": {
+          "color": 6,
+          "linetype": "CONTINUOUS",
+          "lineweight": 18
         },
         "A-GRID": {
           "color": 4,
           "linetype": "CENTER",
-          "lineweight": -3
+          "lineweight": 13
         },
-        "A-GRID-IDEN": {
-          "color": 4,
+        "A-ROOM": {
+          "color": 3,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-NORTH": {
-          "color": 7,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-OPENING": {
-          "color": 6,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-ROOM-AREA": {
-          "color": 252,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-ROOM-NAME": {
-          "color": 7,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-TEXT": {
-          "color": 7,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
-        },
-        "A-TITLE": {
-          "color": 7,
-          "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 18
         },
         "A-WALL": {
           "color": 7,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 50
         },
-        "A-WINDOW": {
-          "color": 4,
+        "A-WALL-HATCH": {
+          "color": 7,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 0
+        },
+        "A-WIND": {
+          "color": 5,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "C-BEAM": {
+          "color": 7,
+          "linetype": "HIDDEN",
+          "lineweight": 35
+        },
+        "C-COL": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 50
+        },
+        "C-DIMS": {
+          "color": 3,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "C-FOOT": {
+          "color": 7,
+          "linetype": "HIDDEN",
+          "lineweight": 35
+        },
+        "C-GRID": {
+          "color": 4,
+          "linetype": "CENTER",
+          "lineweight": 18
+        },
+        "C-REBAR": {
+          "color": 1,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "C-TEXT": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
         },
         "Defpoints": {
           "color": 7,
           "linetype": "Continuous",
-          "lineweight": -3
+          "lineweight": 0
         },
-        "X-SCAL-BAR": {
+        "E-CIRC": {
+          "color": 1,
+          "linetype": "DASHED",
+          "lineweight": 18
+        },
+        "E-DIMS": {
+          "color": 2,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "E-LIGHT": {
+          "color": 2,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "E-PANEL": {
+          "color": 2,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "E-POWER": {
+          "color": 5,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "E-TEXT": {
+          "color": 2,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "S-FIXT": {
+          "color": 6,
+          "linetype": "CONTINUOUS",
+          "lineweight": 18
+        },
+        "S-PIPE": {
+          "color": 5,
+          "linetype": "CONTINUOUS",
+          "lineweight": 35
+        },
+        "S-TEXT": {
+          "color": 6,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "S-VENT": {
+          "color": 4,
+          "linetype": "DASHED2",
+          "lineweight": 25
+        },
+        "X-NORT": {
           "color": 7,
           "linetype": "CONTINUOUS",
-          "lineweight": -3
+          "lineweight": 25
+        },
+        "X-SCBAR": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
+        "X-TBLK": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 35
+        },
+        "X-VPORT": {
+          "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 0
         }
       },
       "layout_entity_counts": {
         "Layout1": {
-          "LWPOLYLINE": 6,
-          "TEXT": 7
+          "INSERT": 1,
+          "LWPOLYLINE": 5,
+          "TEXT": 1,
+          "VIEWPORT": 1
         },
         "Model": {
-          "DIMENSION": 4,
-          "INSERT": 1,
-          "LINE": 17,
-          "LWPOLYLINE": 4,
-          "POINT": 2,
-          "TEXT": 13
+          "ARC": 4,
+          "CIRCLE": 8,
+          "DIMENSION": 12,
+          "LINE": 146,
+          "LWPOLYLINE": 17,
+          "POINT": 1,
+          "TEXT": 20
         }
       },
       "lwd_display": 0,
       "measurement": 1,
-      "missing_layer_definitions": [
-        "E-LITE"
-      ],
+      "missing_layer_definitions": [],
       "modelspace_entity_counts": {
-        "DIMENSION": 4,
-        "INSERT": 1,
-        "LINE": 17,
-        "LWPOLYLINE": 4,
-        "POINT": 2,
-        "TEXT": 13
+        "ARC": 4,
+        "CIRCLE": 8,
+        "DIMENSION": 12,
+        "LINE": 146,
+        "LWPOLYLINE": 17,
+        "POINT": 1,
+        "TEXT": 20
       },
-      "paperspace_viewport_count": 0,
-      "scale_bar_related_entity_count": 47,
+      "paperspace_viewport_count": 1,
+      "scale_bar_related_entity_count": 189,
       "scale_label_text": [
         {
-          "layer": "A-ANNO-NOTE",
+          "layer": "A-ANNO",
           "layout": "Model",
-          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:50"
-        },
-        {
-          "layer": "X-SCAL-BAR",
-          "layout": "Layout1",
-          "text": "0 1 2 3 4 5 m  SCALE 1:50"
+          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75"
         }
       ],
+      "sha256": "47ec90126c73231602de3904dcae7f41935cd5b75f95ad330e4779d384aa48e0",
       "title_block_text": [
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "FLOOR PLAN"
+          "text": "CAD-PROBE"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
           "text": "CAD Quality Probe House"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "SHEET A-01"
+          "text": "A1-02"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "SCALE 1:50"
+          "text": "FLOOR PLAN - LEVEL 2"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "FLOORS 1"
+          "text": "1:75"
         },
         {
-          "layer": "A-TITLE",
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "2026-07-30"
+        },
+        {
+          "layer": "X-TBLK",
           "layout": "Layout1",
           "text": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "4a9df7d9-731d-5ef2-a3e2-70d42fcc5033"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "114d5cd2-6864-5e75-9450-078b338d9354"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "preliminary"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "LOD 200"
         }
       ],
-      "title_block_text_count": 6,
-      "validator_unknown_layers": [
-        "E-LITE"
+      "title_block_text_count": 11,
+      "validator_unknown_layers": [],
+      "viewports": [
+        {
+          "layout": "Layout1",
+          "paper_height": 187.0,
+          "scale_ratio": 75.0,
+          "view_height": 14025.0,
+          "xdata": [
+            "VIEWPORT",
+            "scale=1:75",
+            "floor_count=1",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        }
       ],
       "xdata_by_layer": {
-        "A-ANNO-NOTE": 8,
-        "A-GRID": 28,
-        "A-NORTH": 8,
-        "A-ROOM-AREA": 4,
-        "A-ROOM-NAME": 8,
-        "A-TITLE": 7,
-        "A-WALL": 4,
-        "A-WINDOW": 2,
-        "E-LITE": 4,
-        "X-SCAL-BAR": 6
+        "A-ANNO": 28,
+        "A-DIMS": 24,
+        "A-DOOR": 24,
+        "A-FIXT": 38,
+        "A-GRID": 36,
+        "A-ROOM": 10,
+        "A-WALL": 224,
+        "A-WIND": 24,
+        "X-NORT": 8,
+        "X-SCBAR": 6,
+        "X-TBLK": 1,
+        "X-VPORT": 1
       },
-      "xdata_entity_count": 79
+      "xdata_entity_count": 424
     }
   ],
   "errors": [],
   "generation": {
     "document_code": "FLR-PLAN-DXF",
     "file_format": "zip",
-    "file_size_bytes": 15305,
+    "file_size_bytes": 35028,
     "metadata": {
+      "architectural_detail_entity_count": 48,
+      "architectural_detail_source_status": "derived_preliminary",
       "audit_tag": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
       "convention_version": "SCAFFOLD-BIM-GEOMETRY-v1.0",
       "floor_count": 2,
-      "layer_count": 14,
+      "layer_count": 32,
       "layer_names": [
         "A-WALL",
+        "A-WALL-HATCH",
         "A-DOOR",
-        "A-WINDOW",
+        "A-WIND",
+        "A-ROOM",
+        "A-DIMS",
+        "A-FIXT",
+        "A-ANNO",
+        "A-GRID",
+        "A-ELEV",
+        "E-LIGHT",
+        "E-POWER",
+        "E-CIRC",
+        "E-PANEL",
+        "E-TEXT",
+        "E-DIMS",
+        "S-PIPE",
+        "S-FIXT",
+        "S-VENT",
+        "S-TEXT",
+        "C-GRID",
+        "C-COL",
+        "C-FOOT",
+        "C-BEAM",
+        "C-REBAR",
+        "C-DIMS",
+        "C-TEXT",
+        "X-TBLK",
+        "X-NORT",
+        "X-SCBAR",
+        "X-VPORT",
+        "DEFPOINTS"
+      ],
+      "legacy_layers": [
+        "A-ANNO-NOTE",
+        "A-GRID-IDEN",
+        "A-NORTH",
         "A-OPENING",
         "A-ROOM-AREA",
         "A-ROOM-NAME",
+        "A-ROOM-TEXT",
         "A-TEXT",
-        "A-DIMS",
-        "A-GRID",
-        "A-GRID-IDEN",
-        "A-NORTH",
         "A-TITLE",
-        "A-ANNO-NOTE",
+        "A-WINDOW",
+        "X-GRID",
+        "X-NORTH",
         "X-SCAL-BAR"
       ],
-      "legacy_layers": [
-        "A-ROOM-TEXT",
-        "X-GRID",
-        "X-NORTH"
-      ],
-      "object_count": 4,
+      "object_count": 11,
       "orientation": "north",
-      "scale": "1:50",
+      "scale": "per_floor",
       "sheet_size": "A3",
       "sheet_size_mm": [
         420.0,
         297.0
       ],
-      "source_status": "verified"
+      "source_status": "preliminary"
+    },
+    "probe_scenario": {
+      "bathroom_count": 2,
+      "bedroom_count": 3,
+      "car_count": 1,
+      "floor_count": 2,
+      "layout_variant": "wet_core_left",
+      "not_live_product_data": true,
+      "purpose": "local_non_live_pipeline_audit",
+      "source_status": "derived_preliminary"
     }
   },
   "manifest": {
@@ -548,29 +1182,81 @@
     "floor_count": 2,
     "floors": [
       {
-        "bytes": 43982,
+        "architectural_detail_entity_count": 29,
+        "architectural_detail_source_status": "derived_preliminary",
+        "bytes": 174912,
+        "circulation": {
+          "component_count": 1,
+          "connected_room_count": 6,
+          "room_count": 6,
+          "status": "complete"
+        },
+        "drawing_scale": "1:75",
         "dxf_file": "dxf/floor-1.dxf",
         "floor_number": 1,
-        "sha256": "6586f3f82955faaf8f219380ea0e17cc1353de5946f91b06279f55131cb939bf",
-        "source_status": "verified"
+        "proof_hashes": {
+          "dim_label_map": "31726521a12d185ccfe52ef2cf18cb741bbda3e8f38d59531623cf4a26562e0d",
+          "dim_source_map": "d6af85538d920c36c656527d97d2595f5414f60720abfbc3582c0e8c8516af5d"
+        },
+        "proofs": {
+          "dim_label_map": "proofs/dim_label_map_floor-1.json",
+          "dim_source_map": "proofs/dim_source_map_floor-1.json"
+        },
+        "sha256": "d42ca905742feada468b79657ecbe3758dc237e7e6efa09c35c8046ff904f58e",
+        "source_status": "preliminary",
+        "source_status_by_discipline": {
+          "architecture": "preliminary",
+          "civil": "needs_data",
+          "electrical": "needs_data",
+          "sanitary": "needs_data"
+        }
       },
       {
-        "bytes": 42346,
+        "architectural_detail_entity_count": 19,
+        "architectural_detail_source_status": "derived_preliminary",
+        "bytes": 140946,
+        "circulation": {
+          "component_count": 1,
+          "connected_room_count": 5,
+          "room_count": 5,
+          "status": "complete"
+        },
+        "drawing_scale": "1:75",
         "dxf_file": "dxf/floor-2.dxf",
         "floor_number": 2,
-        "sha256": "f9331697fa79c83d286e91287e14d1dd9a0cdc2b90bf6a0259751774a24ef285",
-        "source_status": "verified"
+        "proof_hashes": {
+          "dim_label_map": "fcfe2e865b8a7531e2c23ac678012fd7f91a3dcee77c67b697058e25716c5981",
+          "dim_source_map": "d19fdb84d4e84e4bc9b986e14833f37ccff37ac12855e08693107da42ca7b607"
+        },
+        "proofs": {
+          "dim_label_map": "proofs/dim_label_map_floor-2.json",
+          "dim_source_map": "proofs/dim_source_map_floor-2.json"
+        },
+        "sha256": "47ec90126c73231602de3904dcae7f41935cd5b75f95ad330e4779d384aa48e0",
+        "source_status": "preliminary",
+        "source_status_by_discipline": {
+          "architecture": "preliminary",
+          "civil": "needs_data",
+          "electrical": "needs_data",
+          "sanitary": "needs_data"
+        }
       }
     ],
-    "generated_at": "2026-05-27T19:24:20.713596+00:00",
+    "generated_at": "2026-07-30T21:42:00.001318+00:00",
     "project_id": "7fb37a07-3acc-5d28-bb21-73f698af832f",
-    "schema": "scaffold.dxf.manifest/1",
+    "schema": "scaffold.dxf.manifest/2",
+    "spec_id": "fed67ab7-e30a-538b-8665-c125859fc23c",
     "spec_version": 1
   },
   "zip_entries": [
     "dxf/floor-1.dxf",
     "dxf/floor-2.dxf",
-    "manifest.json"
+    "manifest.json",
+    "proofs/cross_artifact_verdict.json",
+    "proofs/dim_label_map_floor-1.json",
+    "proofs/dim_label_map_floor-2.json",
+    "proofs/dim_source_map_floor-1.json",
+    "proofs/dim_source_map_floor-2.json"
   ],
   "zip_manifest_present": true
 }

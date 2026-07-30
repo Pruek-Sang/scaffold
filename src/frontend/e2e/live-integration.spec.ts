@@ -23,7 +23,11 @@ import { isSupportedExcelFormula } from "./support/excelFormula";
  * Uses writeFileSync + execFileSync to avoid ALL shell escaping issues.
  * No python3 -c, no cat heredoc, no rm -f, no shell intermediaries.
  */
-function validateDxfOrZip(bytes: Buffer, label: string): Buffer {
+function validateDxfOrZip(
+  bytes: Buffer,
+  label: string,
+  expectedLineage?: ExpectedArtifactLineage,
+): Buffer {
   if (
     bytes[0] === 0x50 &&
     bytes[1] === 0x4b &&
@@ -35,30 +39,90 @@ function validateDxfOrZip(bytes: Buffer, label: string): Buffer {
     const tmpDir = process.env.RUNNER_TEMP ?? "/tmp";
     const scriptPath = path.join(tmpDir, "scaffold_dxf_zip_validate.py");
     const script = `\
-import base64, zipfile, io, json, sys
+import base64, zipfile, io, json, sys, os, tempfile, hashlib
+import ezdxf
+
 data = base64.b64decode(sys.stdin.read().strip())
 with zipfile.ZipFile(io.BytesIO(data)) as zf:
     assert 'manifest.json' in zf.namelist(), 'Mode 1 ZIP must contain manifest.json'
     manifest = json.loads(zf.read('manifest.json'))
     assert 'floors' in manifest, 'manifest must contain floors key'
+    expected = {
+        'project_id': sys.argv[1],
+        'spec_id': sys.argv[2],
+        'design_run_id': sys.argv[3],
+    }
+    for key, value in expected.items():
+        if value:
+            assert str(manifest.get(key)) == value, (
+                f'manifest {key} mismatch: {manifest.get(key)} != {value}'
+            )
     dxf_names = sorted(n for n in zf.namelist() if n.endswith('.dxf'))
     assert len(dxf_names) >= 1, 'ZIP must contain at least one .dxf'
+    floor_entries = {
+        floor['dxf_file']: floor
+        for floor in manifest['floors']
+    }
+    assert set(floor_entries) == set(dxf_names), (
+        f'manifest DXF files {sorted(floor_entries)} != ZIP DXF files {dxf_names}'
+    )
     for name in dxf_names:
         dxf_bytes = zf.read(name)
+        floor_entry = floor_entries[name]
+        assert int(floor_entry['bytes']) == len(dxf_bytes), (
+            f'{name} byte count mismatch: {floor_entry["bytes"]} != {len(dxf_bytes)}'
+        )
+        actual_sha256 = hashlib.sha256(dxf_bytes).hexdigest()
+        assert floor_entry['sha256'] == actual_sha256, (
+            f'{name} sha256 mismatch: {floor_entry["sha256"]} != {actual_sha256}'
+        )
         text = dxf_bytes.decode('utf-8', errors='replace')
         assert 'SECTION' in text, name + ' must contain SECTION'
         assert 'ENTITIES' in text or 'TABLES' in text, name + ' must contain ENTITIES or TABLES'
         assert 'EOF' in text, name + ' must terminate with EOF'
         assert 'AC1024' in text[:500] or '0' in text[:200], name + ' header must contain AC1024 or group code 0'
+        handle, file_path = tempfile.mkstemp(suffix='.dxf')
+        try:
+            with os.fdopen(handle, 'wb') as stream:
+                stream.write(dxf_bytes)
+            document = ezdxf.readfile(file_path)
+            assert len(document.modelspace()) > 0, name + ' modelspace must contain entities'
+            assert any(
+                entity.dxftype() == 'VIEWPORT'
+                for entity in document.layout('Layout1')
+            ), name + ' Layout1 must contain a paperspace VIEWPORT'
+            xdata_values = []
+            for entity in document.modelspace():
+                if entity.has_xdata('SCAFFOLD'):
+                    xdata_values.extend(
+                        str(tag.value) for tag in entity.get_xdata('SCAFFOLD')
+                    )
+            for key, value in expected.items():
+                if value:
+                    assert f'{key}:{value}' in xdata_values, (
+                        f'{name} missing lineage {key}:{value}'
+                    )
+        finally:
+            if os.path.exists(file_path):
+                os.unlink(file_path)
     sys.stdout.buffer.write(zf.read(dxf_names[0]))
 `;
     writeFileSync(scriptPath, script, "utf8");
     try {
-      const result = execFileSync("python3", [scriptPath], {
-        input: b64,
-        timeout: 15_000,
-        maxBuffer: 50 * 1024 * 1024,
-      });
+      const result = execFileSync(
+        "python3",
+        [
+          scriptPath,
+          expectedLineage?.projectId ?? "",
+          expectedLineage?.specId ?? "",
+          expectedLineage?.designRunId ?? "",
+        ],
+        {
+          input: b64,
+          timeout: 15_000,
+          maxBuffer: 50 * 1024 * 1024,
+        },
+      );
       // execFileSync with no encoding returns Buffer
       const resultBuf = Buffer.isBuffer(result)
         ? result
@@ -78,6 +142,65 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
   }
   // Raw DXF — validate directly
   expectDxfStructureParses(bytes, label);
+  const b64 = bytes.toString("base64");
+  const tmpDir = process.env.RUNNER_TEMP ?? "/tmp";
+  const scriptPath = path.join(tmpDir, "scaffold_raw_dxf_validate.py");
+  const script = `\
+import base64, os, sys, tempfile
+import ezdxf
+
+data = base64.b64decode(sys.stdin.read().strip())
+handle, file_path = tempfile.mkstemp(suffix='.dxf')
+try:
+    with os.fdopen(handle, 'wb') as stream:
+        stream.write(data)
+    document = ezdxf.readfile(file_path)
+    assert len(document.modelspace()) > 0, 'raw DXF modelspace must contain entities'
+    assert any(
+        entity.dxftype() == 'VIEWPORT'
+        for entity in document.layout('Layout1')
+    ), 'raw DXF Layout1 must contain a paperspace VIEWPORT'
+    xdata_values = []
+    for entity in document.modelspace():
+        if entity.has_xdata('SCAFFOLD'):
+            xdata_values.extend(str(tag.value) for tag in entity.get_xdata('SCAFFOLD'))
+    expected = {
+        'project_id': sys.argv[1],
+        'spec_id': sys.argv[2],
+        'design_run_id': sys.argv[3],
+    }
+    for key, value in expected.items():
+        if value:
+            assert f'{key}:{value}' in xdata_values, (
+                f'raw DXF missing lineage {key}:{value}'
+            )
+finally:
+    if os.path.exists(file_path):
+        os.unlink(file_path)
+`;
+  writeFileSync(scriptPath, script, "utf8");
+  try {
+    execFileSync(
+      "python3",
+      [
+        scriptPath,
+        expectedLineage?.projectId ?? "",
+        expectedLineage?.specId ?? "",
+        expectedLineage?.designRunId ?? "",
+      ],
+      {
+        input: b64,
+        timeout: 15_000,
+        maxBuffer: 50 * 1024 * 1024,
+      },
+    );
+  } finally {
+    try {
+      if (existsSync(scriptPath)) unlinkSync(scriptPath);
+    } catch {
+      /* ignore cleanup error */
+    }
+  }
   return bytes;
 }
 
@@ -127,17 +250,59 @@ interface ExpectedArtifactLineage {
 }
 
 interface CanvasRoomGeometry {
+  design_run_id: string | null;
+  dimension_source: string;
+  geometry_lineage_status: string;
   length: number;
   room_id: string;
+  source_spec_id: string;
+  source_status: string;
   width: number;
   x: number;
   y: number;
 }
 
+interface CanvasWallGeometry {
+  adjacent_wall_segment_id: string | null;
+  design_run_id: string | null;
+  end_x: number;
+  end_y: number;
+  is_exterior: boolean;
+  room_id: string;
+  source: string;
+  source_spec_id: string;
+  start_x: number;
+  start_y: number;
+  status: string;
+  wall_segment_id: string;
+}
+
+interface CanvasOpeningGeometry {
+  connects_to_room_id: string | null;
+  design_run_id: string | null;
+  opening_id: string;
+  opening_subtype: string | null;
+  opening_type: string;
+  position_along_wall_m: number;
+  room_id: string;
+  source: string;
+  source_spec_id: string;
+  status: string;
+  wall_segment_id: string;
+  width_m: number;
+}
+
 interface CanvasFloorGeometry {
-  layout_source_status?: string;
-  layout_variant?: string;
+  circulation_component_count: number;
+  circulation_connected_room_count: number;
+  circulation_room_count: number;
+  circulation_status: "complete" | "incomplete" | "empty";
+  geometry_lineage_status: string;
+  layout_source_status: string;
+  layout_variant: string;
+  openings: CanvasOpeningGeometry[];
   rooms: CanvasRoomGeometry[];
+  wall_segments: CanvasWallGeometry[];
 }
 
 function expectNoCanvasRoomOverlap(floors: CanvasFloorGeometry[]): void {
@@ -154,6 +319,141 @@ function expectNoCanvasRoomOverlap(floors: CanvasFloorGeometry[]): void {
           `Canvas rooms ${room.room_id} and ${other.room_id} must not overlap`,
         ).toBe(true);
       }
+    }
+  }
+}
+
+function expectSourceDrivenArchitecturalGeometry(
+  floors: CanvasFloorGeometry[],
+  expectedSpecId: string,
+  expectedRunId: string,
+): void {
+  for (const floor of floors) {
+    if (floor.rooms.length === 0) {
+      expect(floor.wall_segments).toHaveLength(0);
+      expect(floor.openings).toHaveLength(0);
+      continue;
+    }
+    const wallIds = new Set(
+      floor.wall_segments.map((wall) => wall.wall_segment_id),
+    );
+    const wallById = new Map(
+      floor.wall_segments.map((wall) => [wall.wall_segment_id, wall]),
+    );
+    expect(floor.geometry_lineage_status).not.toBe("incomplete");
+    expect(
+      floor.circulation_status,
+      "Fresh non-empty Canvas floors must expose connected preliminary circulation",
+    ).toBe("complete");
+    expect(floor.circulation_connected_room_count).toBe(
+      floor.circulation_room_count,
+    );
+    expect(floor.circulation_component_count).toBe(1);
+    for (const room of floor.rooms) {
+      expect(room.source_spec_id).toBe(expectedSpecId);
+      expect(room.design_run_id).toBe(expectedRunId);
+      expect(room.source_status).toBeTruthy();
+      expect(room.geometry_lineage_status).not.toBe("incomplete");
+      expect([
+        "persisted_room",
+        "persisted_boundary",
+        "run_calculation",
+      ]).toContain(room.dimension_source);
+      const roomWalls = floor.wall_segments.filter(
+        (wall) => wall.room_id === room.room_id,
+      );
+      expect(
+        roomWalls.length,
+        `Canvas room ${room.room_id} must have a closed persisted wall outline`,
+      ).toBeGreaterThanOrEqual(4);
+      const endpointDegree = new Map<string, number>();
+      for (const wall of roomWalls) {
+        for (const [x, y] of [
+          [wall.start_x, wall.start_y],
+          [wall.end_x, wall.end_y],
+        ]) {
+          const key = `${x.toFixed(3)}:${y.toFixed(3)}`;
+          endpointDegree.set(key, (endpointDegree.get(key) ?? 0) + 1);
+        }
+      }
+      expect(
+        [...endpointDegree.values()].every((degree) => degree === 2),
+        `Canvas room ${room.room_id} wall endpoints must form closed topology`,
+      ).toBe(true);
+      const roomLineages = new Set(
+        roomWalls.map(
+          (wall) =>
+            `${wall.design_run_id ?? "baseline"}:${wall.source_spec_id ?? "none"}`,
+        ),
+      );
+      expect(
+        roomLineages.size,
+        `Canvas room ${room.room_id} must use one atomic wall lineage`,
+      ).toBe(1);
+    }
+    expect(
+      floor.openings.length,
+      "Canvas must expose persisted openings",
+    ).toBeGreaterThan(0);
+    const openingTypes = new Set(
+      floor.openings.map((opening) => opening.opening_type),
+    );
+    expect(
+      openingTypes.has("door"),
+      "Canonical live Canvas must include source-driven doors",
+    ).toBe(true);
+    expect(
+      openingTypes.has("window"),
+      "Canonical live Canvas must include source-driven windows",
+    ).toBe(true);
+    for (const wall of floor.wall_segments) {
+      expect(wall.source_spec_id).toBe(expectedSpecId);
+      expect(wall.design_run_id).toBe(expectedRunId);
+      expect(wall.source).toBeTruthy();
+      expect(wall.status).toBeTruthy();
+      expect(
+        Math.hypot(wall.end_x - wall.start_x, wall.end_y - wall.start_y),
+      ).toBeGreaterThan(0);
+    }
+    for (const opening of floor.openings) {
+      expect(opening.source_spec_id).toBe(expectedSpecId);
+      expect(opening.design_run_id).toBe(expectedRunId);
+      expect(wallIds.has(opening.wall_segment_id)).toBe(true);
+      const hostWall = wallById.get(opening.wall_segment_id);
+      expect(hostWall?.room_id).toBe(opening.room_id);
+      const hostLength = hostWall
+        ? Math.hypot(
+            hostWall.end_x - hostWall.start_x,
+            hostWall.end_y - hostWall.start_y,
+          )
+        : 0;
+      expect(opening.position_along_wall_m).toBeGreaterThanOrEqual(0);
+      expect(
+        opening.position_along_wall_m + opening.width_m,
+      ).toBeLessThanOrEqual(hostLength + 0.01);
+      expect(
+        `${opening.design_run_id ?? "baseline"}:${opening.source_spec_id ?? "none"}`,
+      ).toBe(
+        `${hostWall?.design_run_id ?? "baseline"}:${hostWall?.source_spec_id ?? "none"}`,
+      );
+      if (opening.opening_type === "door") {
+        expect(
+          opening.connects_to_room_id !== null ||
+            opening.opening_subtype === "entry_single_swing",
+        ).toBe(true);
+        if (opening.connects_to_room_id !== null) {
+          expect(hostWall?.adjacent_wall_segment_id).toBeTruthy();
+          const adjacentWall = hostWall?.adjacent_wall_segment_id
+            ? wallById.get(hostWall.adjacent_wall_segment_id)
+            : undefined;
+          expect(adjacentWall?.room_id).toBe(opening.connects_to_room_id);
+        }
+      }
+      if (opening.opening_type === "window") {
+        expect(hostWall?.is_exterior).toBe(true);
+      }
+      expect(opening.source).toBeTruthy();
+      expect(opening.status).toBeTruthy();
     }
   }
 }
@@ -814,7 +1114,7 @@ async function expectCanonicalArtifactParses(
   } else if (expectation.format === "XLSX") {
     await expectXlsxParses(bytes, code, testInfo, expectedLineage);
   } else if (expectation.format === "DXF") {
-    const dxfBytes = validateDxfOrZip(bytes, code);
+    const dxfBytes = validateDxfOrZip(bytes, code, expectedLineage);
     expect(
       dxfBytes.length,
       `${code} must expose at least one parseable DXF payload`,
@@ -1715,13 +2015,22 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(canvasBody.project_id).toBe(projectId);
     expect(
       canvasBody.floors.length,
-      "canvas-data must include floors",
-    ).toBeGreaterThan(0);
+      "2-floor Brief must materialize exactly two Canvas floors",
+    ).toBe(2);
+    expect(
+      canvasBody.floors.map((floor) => floor.floor_number).sort(),
+      "Canvas floor numbers must preserve the 2-floor Brief",
+    ).toEqual([1, 2]);
     expect(
       canvasBody.floors.flatMap((floor) => floor.rooms).length,
       "canvas-data must include rooms",
     ).toBeGreaterThan(0);
     expectNoCanvasRoomOverlap(canvasBody.floors);
+    expectSourceDrivenArchitecturalGeometry(
+      canvasBody.floors,
+      String(briefBody.spec_id),
+      designRunId,
+    );
     for (const floor of canvasBody.floors) {
       expect(
         floor.layout_source_status,
@@ -1734,6 +2043,46 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     await expect(page.getByTestId("canvas-workbench")).toBeVisible({
       timeout: 30_000,
     });
+    const activeFloorGeometry = canvasBody.floors[0];
+    const canvasViewport = page.getByTestId("canvas-viewport-fill");
+    await expect(canvasViewport).toHaveAttribute(
+      "data-architectural-detail",
+      "rendered",
+    );
+    await expect(canvasViewport).toHaveAttribute(
+      "data-wall-count",
+      String(activeFloorGeometry.wall_segments.length),
+    );
+    await expect(canvasViewport).toHaveAttribute(
+      "data-opening-count",
+      String(activeFloorGeometry.openings.length),
+    );
+    await expect(canvasViewport).toHaveAttribute(
+      "data-layout-variant",
+      activeFloorGeometry.layout_variant,
+    );
+    await expect(canvasViewport).toHaveAttribute(
+      "data-circulation-status",
+      activeFloorGeometry.circulation_status,
+    );
+    await expect(canvasViewport).toHaveAttribute(
+      "data-circulation-room-count",
+      String(activeFloorGeometry.circulation_room_count),
+    );
+    await expect(canvasViewport).toHaveAttribute(
+      "data-circulation-connected-room-count",
+      String(activeFloorGeometry.circulation_connected_room_count),
+    );
+    expect(
+      Number(
+        await canvasViewport.getAttribute("data-rendered-plan-detail-count"),
+      ),
+      "Canvas must render preliminary room-use detail nodes from persisted room types",
+    ).toBeGreaterThan(0);
+    await expect(canvasViewport).toHaveAttribute(
+      "data-plan-detail-source",
+      "room_type_schematic_intent",
+    );
     await attachScreenshot(page, testInfo, "canvas-live.png");
 
     const scheduleResponsePromise = page.waitForResponse(
@@ -3744,7 +4093,10 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
       const artifactProofs: (Awaited<
         ReturnType<typeof expectCanonicalArtifactParses>
-      > & { ui_preview_content_length: number })[] = [];
+      > & {
+        browser_download_filename: string;
+        ui_preview_content_length: number;
+      })[] = [];
       for (const code of CANONICAL_DOCUMENT_CODES) {
         const entry = exportByCode.get(code);
         expect(
@@ -3792,11 +4144,45 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
           uiPreviewContentLength,
           `${code} UI Preview response must advertise non-trivial content`,
         ).toBeGreaterThan(100);
-        const downloadBytes = await readBoundPreviewBlob(page, entry!.id);
+        const previewBytes = await readBoundPreviewBlob(page, entry!.id);
         expect(
-          downloadBytes.length,
+          previewBytes.length,
           `${code} exact UI Preview response must contain non-trivial bytes`,
         ).toBeGreaterThan(100);
+        const dialog = page.getByRole("dialog");
+        const browserDownloadPromise = page.waitForEvent("download", {
+          timeout: 120_000,
+        });
+        await dialog
+          .getByRole("button", { name: /^Download / })
+          .click();
+        const browserDownload = await browserDownloadPromise;
+        const browserFilename = browserDownload.suggestedFilename();
+        const previewFilename = await dialog.getAttribute(
+          "data-preview-filename",
+        );
+        expect(
+          browserFilename,
+          `${code} browser download must expose a concrete filename`,
+        ).toMatch(/\.[A-Za-z0-9]+$/);
+        expect(
+          previewFilename,
+          `${code} Preview and browser Download must expose the same canonical filename`,
+        ).toBe(browserFilename);
+        await expect(
+          dialog.getByRole("button", {
+            name: `Download ${browserFilename}`,
+          }),
+        ).toBeVisible();
+        const browserDownloadPath = testInfo.outputPath(
+          `${code}-${entry!.id}-${browserFilename}`,
+        );
+        await browserDownload.saveAs(browserDownloadPath);
+        const downloadBytes = await fs.readFile(browserDownloadPath);
+        expect(
+          sha256Hex(downloadBytes),
+          `${code} Preview Blob and browser Download must be the same export bytes`,
+        ).toBe(sha256Hex(previewBytes));
         const proof = await expectCanonicalArtifactParses(
           code,
           downloadBytes,
@@ -3809,17 +4195,18 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         );
         artifactProofs.push({
           ...proof,
+          browser_download_filename: browserFilename,
           ui_preview_content_length: uiPreviewContentLength,
         });
 
-        await expect(page.getByRole("dialog")).toBeVisible({
+        await expect(dialog).toBeVisible({
           timeout: 30_000,
         });
         await expect(
           page.getByText("This file could not be opened"),
           `${code} preview modal must not show stale/missing-file error`,
         ).toHaveCount(0);
-        await page.getByRole("button", { name: "Close" }).click();
+        await dialog.getByRole("button", { name: "Close" }).click();
         await expect(page.getByRole("dialog")).toHaveCount(0);
       }
 

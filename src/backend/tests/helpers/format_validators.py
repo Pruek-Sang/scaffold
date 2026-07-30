@@ -52,6 +52,7 @@ STANDARD_LAYERS = {
     "X-TBLK",
     "X-NORT",
     "X-SCBAR",
+    "X-VPORT",
     # Legacy aliases (transitional — still accepted during migration, but quality gate FAILs)
     "A-TITLE",
     "A-WINDOW",

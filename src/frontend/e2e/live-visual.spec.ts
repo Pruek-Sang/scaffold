@@ -137,6 +137,327 @@ async function assertCanvasViewportStable(
   return { after, before };
 }
 
+interface CanvasPixelMetrics {
+  architecturalCyanFraction: number;
+  chromaticFraction: number;
+  darkInkFraction: number;
+  lightSheetFraction: number;
+  opaqueFraction: number;
+  roomFillFraction: number;
+  samples: number;
+}
+
+interface CanvasAnchorFloor {
+  origin_x?: number;
+  origin_y?: number;
+  openings?: Array<{
+    opening_type?: string;
+    position_along_wall_m?: number;
+    wall_segment_id?: string;
+    width_m?: number;
+  }>;
+  wall_segments?: Array<{
+    end_x?: number;
+    end_y?: number;
+    start_x?: number;
+    start_y?: number;
+    wall_segment_id?: string;
+  }>;
+}
+
+async function assertGeometryPixelAnchors(
+  page: Page,
+  floor: CanvasAnchorFloor,
+): Promise<{ openingHitFraction: number; wallHitFraction: number }> {
+  const metrics = await page
+    .getByTestId("canvas-viewport-fill")
+    .evaluate((element, floorData) => {
+      const canvas = element.querySelector("canvas");
+      if (!(canvas instanceof HTMLCanvasElement)) {
+        throw new Error("Canvas scene layer is unavailable");
+      }
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) {
+        throw new Error("Canvas 2D context is unavailable");
+      }
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const cssToPixelX = canvas.width / Math.max(canvas.clientWidth, 1);
+      const cssToPixelY = canvas.height / Math.max(canvas.clientHeight, 1);
+      const stageScale = Number(element.dataset.stageScale ?? "1");
+      const stageX = Number(element.dataset.stageX ?? "0");
+      const stageY = Number(element.dataset.stageY ?? "0");
+      const originX = floorData.origin_x ?? 0;
+      const originY = floorData.origin_y ?? 0;
+      const metersToPixels = 40;
+      const planOffsetX = 50;
+      const planOffsetY = 70;
+      const walls = floorData.wall_segments ?? [];
+      const wallById = new Map(
+        walls.map((wall) => [wall.wall_segment_id, wall]),
+      );
+
+      const toCanvasPixel = (x: number, y: number) => ({
+        x:
+          (stageX +
+            stageScale * (planOffsetX + (x - originX) * metersToPixels)) *
+          cssToPixelX,
+        y:
+          (stageY +
+            stageScale * (planOffsetY + (y - originY) * metersToPixels)) *
+          cssToPixelY,
+      });
+      const hasPixelNear = (
+        center: { x: number; y: number },
+        radiusCss: number,
+        predicate: (
+          red: number,
+          green: number,
+          blue: number,
+          alpha: number,
+        ) => boolean,
+      ) => {
+        const radiusX = Math.max(Math.ceil(radiusCss * cssToPixelX), 2);
+        const radiusY = Math.max(Math.ceil(radiusCss * cssToPixelY), 2);
+        for (
+          let y = Math.floor(center.y - radiusY);
+          y <= center.y + radiusY;
+          y += 1
+        ) {
+          for (
+            let x = Math.floor(center.x - radiusX);
+            x <= center.x + radiusX;
+            x += 1
+          ) {
+            if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) {
+              continue;
+            }
+            const offset = (y * canvas.width + x) * 4;
+            if (
+              predicate(
+                image.data[offset] ?? 0,
+                image.data[offset + 1] ?? 0,
+                image.data[offset + 2] ?? 0,
+                image.data[offset + 3] ?? 0,
+              )
+            ) {
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+
+      let wallHits = 0;
+      for (const wall of walls) {
+        if (
+          wall.start_x === undefined ||
+          wall.start_y === undefined ||
+          wall.end_x === undefined ||
+          wall.end_y === undefined
+        ) {
+          continue;
+        }
+        const midpoint = toCanvasPixel(
+          (wall.start_x + wall.end_x) / 2,
+          (wall.start_y + wall.end_y) / 2,
+        );
+        if (
+          hasPixelNear(
+            midpoint,
+            4,
+            (red, green, blue, alpha) =>
+              alpha > 32 && red < 110 && green < 110 && blue < 110,
+          )
+        ) {
+          wallHits += 1;
+        }
+      }
+
+      let openingHits = 0;
+      for (const opening of floorData.openings ?? []) {
+        const wall = wallById.get(opening.wall_segment_id);
+        if (
+          !wall ||
+          wall.start_x === undefined ||
+          wall.start_y === undefined ||
+          wall.end_x === undefined ||
+          wall.end_y === undefined
+        ) {
+          continue;
+        }
+        const dx = wall.end_x - wall.start_x;
+        const dy = wall.end_y - wall.start_y;
+        const length = Math.hypot(dx, dy);
+        if (length <= 0) {
+          continue;
+        }
+        const offset =
+          (opening.position_along_wall_m ?? 0) + (opening.width_m ?? 0) / 2;
+        const midpoint = toCanvasPixel(
+          wall.start_x + (dx / length) * offset,
+          wall.start_y + (dy / length) * offset,
+        );
+        if (
+          hasPixelNear(
+            midpoint,
+            10,
+            (red, green, blue, alpha) => {
+              if (alpha <= 32) {
+                return false;
+              }
+              const expectedColors =
+                opening.opening_type === "window"
+                  ? [[14, 116, 144]]
+                  : [
+                      [154, 91, 36],
+                      [183, 121, 31],
+                    ];
+              return expectedColors.some(
+                ([expectedRed, expectedGreen, expectedBlue]) =>
+                  Math.abs(red - expectedRed) <= 28 &&
+                  Math.abs(green - expectedGreen) <= 28 &&
+                  Math.abs(blue - expectedBlue) <= 28,
+              );
+            },
+          )
+        ) {
+          openingHits += 1;
+        }
+      }
+
+      return {
+        openingHitFraction:
+          openingHits / Math.max(floorData.openings?.length ?? 0, 1),
+        wallHitFraction: wallHits / Math.max(walls.length, 1),
+      };
+    }, floor);
+
+  expect(
+    metrics.wallHitFraction,
+    "Persisted wall coordinates must produce dark pixels at their rendered anchors",
+  ).toBeGreaterThanOrEqual(0.75);
+  expect(
+    metrics.openingHitFraction,
+    "Persisted opening coordinates must produce door/window pixels at their rendered anchors",
+  ).toBeGreaterThanOrEqual(0.6);
+  return metrics;
+}
+
+async function assertArchitecturalCanvasPixels(
+  page: Page,
+): Promise<CanvasPixelMetrics> {
+  const metrics = await page
+    .getByTestId("canvas-viewport-fill")
+    .locator("canvas")
+    .first()
+    .evaluate((canvas: HTMLCanvasElement) => {
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) {
+        throw new Error("Canvas 2D context is unavailable");
+      }
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const step = Math.max(
+        1,
+        Math.floor(Math.min(canvas.width, canvas.height) / 240),
+      );
+      let samples = 0;
+      let opaque = 0;
+      let lightSheet = 0;
+      let darkInk = 0;
+      let chromatic = 0;
+      let roomFill = 0;
+      let architecturalCyan = 0;
+      const roomFillPalette = [
+        [232, 238, 245],
+        [242, 238, 230],
+        [245, 232, 226],
+        [246, 237, 206],
+        [221, 241, 242],
+        [232, 229, 242],
+        [228, 231, 235],
+      ];
+      const near = (
+        actualRed: number,
+        actualGreen: number,
+        actualBlue: number,
+        target: number[],
+        tolerance: number,
+      ) =>
+        Math.abs(actualRed - target[0]) <= tolerance &&
+        Math.abs(actualGreen - target[1]) <= tolerance &&
+        Math.abs(actualBlue - target[2]) <= tolerance;
+      for (let y = 0; y < canvas.height; y += step) {
+        for (let x = 0; x < canvas.width; x += step) {
+          const offset = (y * canvas.width + x) * 4;
+          const red = image.data[offset];
+          const green = image.data[offset + 1];
+          const blue = image.data[offset + 2];
+          const alpha = image.data[offset + 3];
+          samples += 1;
+          if (alpha < 16) {
+            continue;
+          }
+          opaque += 1;
+          if (red > 225 && green > 225 && blue > 225) {
+            lightSheet += 1;
+          }
+          if (red < 95 && green < 95 && blue < 95) {
+            darkInk += 1;
+          }
+          if (Math.max(red, green, blue) - Math.min(red, green, blue) >= 8) {
+            chromatic += 1;
+          }
+          if (
+            roomFillPalette.some((target) => near(red, green, blue, target, 5))
+          ) {
+            roomFill += 1;
+          }
+          if (
+            near(red, green, blue, [39, 130, 164], 12) ||
+            near(red, green, blue, [14, 116, 144], 12)
+          ) {
+            architecturalCyan += 1;
+          }
+        }
+      }
+      return {
+        architecturalCyanFraction: architecturalCyan / samples,
+        chromaticFraction: chromatic / samples,
+        darkInkFraction: darkInk / samples,
+        lightSheetFraction: lightSheet / samples,
+        opaqueFraction: opaque / samples,
+        roomFillFraction: roomFill / samples,
+        samples,
+      };
+    });
+
+  expect(
+    metrics.opaqueFraction,
+    "Canvas must render an opaque drawing sheet",
+  ).toBeGreaterThan(0.2);
+  expect(
+    metrics.lightSheetFraction,
+    "Canvas must visibly use a white drawing surface",
+  ).toBeGreaterThan(0.12);
+  expect(
+    metrics.darkInkFraction,
+    "Canvas must contain visible wall and annotation ink",
+  ).toBeGreaterThan(0.001);
+  expect(
+    metrics.chromaticFraction,
+    "Canvas must contain visible room and dimension colour",
+  ).toBeGreaterThan(0.004);
+  expect(
+    metrics.roomFillFraction,
+    "Canvas must render the architectural room-fill palette, not generic UI colour alone",
+  ).toBeGreaterThan(0.004);
+  expect(
+    metrics.architecturalCyanFraction,
+    "Canvas must render source dimensions or window detail in architectural cyan",
+  ).toBeGreaterThan(0.00005);
+  return metrics;
+}
+
 // ── Track 401 responses from known unauthenticated auth-probe endpoints ────
 // Only EXACT paths /api/v1/me and /api/v1/auth/refresh are allowed.
 // Suffix/child paths like /api/v1/me-extra or /api/v1/me/settings are NOT allowed.
@@ -913,9 +1234,42 @@ test.describe("SCAFFOLD visual live gate", () => {
       expect(canvasResponse.ok(), canvasResponseText).toBe(true);
       const canvasBody = JSON.parse(canvasResponseText) as {
         floors?: Array<{
+          floor_id?: string;
+          floor_name?: string;
+          circulation_component_count?: number;
+          circulation_connected_room_count?: number;
+          circulation_room_count?: number;
+          circulation_status?: "complete" | "incomplete" | "empty";
+          geometry_lineage_status?: string;
           layout_source_status?: string;
           layout_variant?: string;
-          rooms?: unknown[];
+          origin_x?: number;
+          origin_y?: number;
+          openings?: Array<{
+            design_run_id?: string | null;
+            opening_type?: string;
+            position_along_wall_m?: number;
+            source_spec_id?: string;
+            wall_segment_id?: string;
+            width_m?: number;
+          }>;
+          rooms?: Array<{
+            design_run_id?: string | null;
+            dimension_source?: string;
+            geometry_lineage_status?: string;
+            room_id?: string;
+            source_spec_id?: string;
+            source_status?: string;
+          }>;
+          wall_segments?: Array<{
+            design_run_id?: string | null;
+            end_x?: number;
+            end_y?: number;
+            source_spec_id?: string;
+            start_x?: number;
+            start_y?: number;
+            wall_segment_id?: string;
+          }>;
         }>;
         run_id?: string | null;
       };
@@ -925,13 +1279,68 @@ test.describe("SCAFFOLD visual live gate", () => {
       ).toBe(designRunBody.id);
       expect(canvasBody.floors?.length).toBeGreaterThan(0);
       for (const floor of canvasBody.floors ?? []) {
+        if ((floor.rooms?.length ?? 0) === 0) {
+          expect(floor.layout_source_status).toBe("empty");
+          expect(floor.geometry_lineage_status).toBe("empty");
+          expect(floor.circulation_status).toBe("empty");
+          expect(floor.wall_segments ?? []).toHaveLength(0);
+          expect(floor.openings ?? []).toHaveLength(0);
+          continue;
+        }
         expect(
           floor.layout_source_status,
           "Fresh live Canvas must use persisted Brief geometry",
         ).toBe("persisted_geometry");
+        expect(
+          [
+            "run_scoped",
+            "baseline_room_units",
+            "mixed_atomic_room_units",
+          ],
+          "Fresh live Canvas must expose an explicitly complete atomic geometry lineage",
+        ).toContain(floor.geometry_lineage_status);
         expect(["wet_core_left", "wet_core_right", "area_rows"]).toContain(
           floor.layout_variant,
         );
+        expect(
+          floor.circulation_status,
+          "Fresh live Canvas must expose a connected preliminary circulation baseline",
+        ).toBe("complete");
+        expect(floor.circulation_connected_room_count).toBe(
+          floor.circulation_room_count,
+        );
+        expect(floor.circulation_component_count).toBe(1);
+        for (const room of floor.rooms ?? []) {
+          expect(room.source_spec_id).toBe(briefBody.spec_id);
+          expect(room.design_run_id).toBe(designRunBody.id);
+          expect(room.source_status).toBeTruthy();
+          expect(room.geometry_lineage_status).not.toBe("incomplete");
+          expect([
+            "persisted_room",
+            "persisted_boundary",
+            "run_calculation",
+          ]).toContain(room.dimension_source);
+        }
+        const wallIds = new Set(
+          (floor.wall_segments ?? []).map((wall) => wall.wall_segment_id),
+        );
+        expect(
+          wallIds.size,
+          "Visual gate needs persisted wall geometry",
+        ).toBeGreaterThan(0);
+        expect(
+          floor.openings?.length ?? 0,
+          "Visual gate needs persisted door/window geometry",
+        ).toBeGreaterThan(0);
+        for (const wall of floor.wall_segments ?? []) {
+          expect(wall.source_spec_id).toBe(briefBody.spec_id);
+          expect(wall.design_run_id).toBe(designRunBody.id);
+        }
+        for (const opening of floor.openings ?? []) {
+          expect(wallIds.has(opening.wall_segment_id)).toBe(true);
+          expect(opening.source_spec_id).toBe(briefBody.spec_id);
+          expect(opening.design_run_id).toBe(designRunBody.id);
+        }
       }
       await page.waitForTimeout(5_000);
       await assertNoHorizontalOverflow(page);
@@ -942,20 +1351,175 @@ test.describe("SCAFFOLD visual live gate", () => {
       // - Workbench visible, canvas blank → HARD FAIL
       // - No empty state, no rendered content → HARD FAIL
       const canvasState = await assertCanvasState(page);
-      const viewportFitRatio = Number(
-        await page
-          .getByTestId("canvas-viewport-fill")
-          .getAttribute("data-fit-ratio"),
-      );
+      const originalCanvasViewport = page.viewportSize();
+      const canvasPanelBox = await page
+        .getByRole("region", { name: "2D model canvas" })
+        .boundingBox();
+      const toolsBox = await page
+        .getByRole("region", { name: "Canvas tools" })
+        .boundingBox();
+      expect(canvasPanelBox).not.toBeNull();
+      expect(toolsBox).not.toBeNull();
       expect(
-        viewportFitRatio,
-        "Generated canvas must fit the viewport; tiny top-left drawings are a visual regression",
-      ).toBeGreaterThanOrEqual(0.4);
-      const viewportStability = await assertCanvasViewportStable(page);
-      await testInfo.attach("canvas-viewport-stability.json", {
-        body: Buffer.from(JSON.stringify(viewportStability, null, 2)),
-        contentType: "application/json",
-      });
+        (canvasPanelBox?.y ?? 0) <= (toolsBox?.y ?? 0) + 1,
+        "Responsive Canvas must stay above the tool catalog in the first viewport",
+      ).toBe(true);
+
+      for (const [floorIndex, activeFloor] of (
+        canvasBody.floors ?? []
+      ).entries()) {
+        if ((activeFloor.rooms?.length ?? 0) === 0) {
+          continue;
+        }
+        await page.getByTestId(`canvas-floor-tab-${floorIndex}`).click();
+        const canvasViewport = page.getByTestId("canvas-viewport-fill");
+        await expect(canvasViewport).toHaveAttribute(
+          "data-floor-id",
+          activeFloor.floor_id ?? "",
+        );
+        await expect(canvasViewport).toHaveAttribute(
+          "data-architectural-detail",
+          "rendered",
+        );
+        await expect(canvasViewport).toHaveAttribute(
+          "data-wall-count",
+          String(activeFloor.wall_segments?.length ?? 0),
+        );
+        await expect(canvasViewport).toHaveAttribute(
+          "data-opening-count",
+          String(activeFloor.openings?.length ?? 0),
+        );
+        await expect(canvasViewport).toHaveAttribute(
+          "data-invalid-opening-count",
+          "0",
+        );
+        expect(
+          Number(
+            await canvasViewport.getAttribute("data-rendered-plan-detail-count"),
+          ),
+          `${activeFloor.floor_name ?? floorIndex} must render Brief-derived room-use plan detail`,
+        ).toBeGreaterThan(0);
+        const viewportFitRatio = Number(
+          await canvasViewport.getAttribute("data-fit-ratio"),
+        );
+        expect(
+          viewportFitRatio,
+          `Generated ${activeFloor.floor_name ?? floorIndex} must fit the viewport`,
+        ).toBeGreaterThanOrEqual(0.4);
+        expect(
+          viewportFitRatio,
+          `Generated ${activeFloor.floor_name ?? floorIndex} must not overflow the fitted viewport`,
+        ).toBeLessThanOrEqual(1.01);
+        const viewportStability = await assertCanvasViewportStable(page);
+        const fittedScale = Number(
+          await canvasViewport.getAttribute("data-stage-scale"),
+        );
+        const zoomDirection = fittedScale < 2.3 ? "in" : "out";
+        await page
+          .getByRole("button", {
+            name: zoomDirection === "in" ? "Zoom in" : "Zoom out",
+          })
+          .click();
+        const zoomedScale = expect.poll(
+          async () =>
+            Number(await canvasViewport.getAttribute("data-stage-scale")),
+          {
+            message: "Canvas zoom control must change the rendered scale",
+          },
+        );
+        if (zoomDirection === "in") {
+          await zoomedScale.toBeGreaterThan(fittedScale);
+        } else {
+          await zoomedScale.toBeLessThan(fittedScale);
+        }
+        await page.getByRole("button", { name: "Fit drawing" }).click();
+        await expect
+          .poll(
+            async () =>
+              Math.abs(
+                Number(
+                  await canvasViewport.getAttribute("data-stage-scale"),
+                ) - fittedScale,
+              ),
+            {
+              message:
+                "Fit drawing must restore the source-derived floor transform",
+            },
+          )
+          .toBeLessThan(0.002);
+        const postControlStability = await assertCanvasViewportStable(page);
+        const canvasPixelMetrics = await assertArchitecturalCanvasPixels(page);
+        const anchorMetrics = await assertGeometryPixelAnchors(
+          page,
+          activeFloor,
+        );
+        await testInfo.attach(`canvas-floor-${floorIndex}-evidence.json`, {
+          body: Buffer.from(
+            JSON.stringify(
+              {
+                anchorMetrics,
+                canvasPixelMetrics,
+                postControlStability,
+                viewportStability,
+                zoomDirection,
+              },
+              null,
+              2,
+            ),
+          ),
+          contentType: "application/json",
+        });
+        await page.screenshot({
+          animations: "disabled",
+          fullPage: false,
+          path: path.join(
+            VERDICT_DIR,
+            `screenshots/canvas-floor-${floorIndex}-${testInfo.project.name}.png`,
+          ),
+          timeout: 60_000,
+        });
+      }
+      if (originalCanvasViewport) {
+        const preResizeStability = await assertCanvasViewportStable(page);
+        const alternateViewport = {
+          height: Math.max(720, originalCanvasViewport.height),
+          width: originalCanvasViewport.width >= 900 ? 760 : 1280,
+        };
+        await page.setViewportSize(alternateViewport);
+        await assertNoHorizontalOverflow(page);
+        const alternateStability = await assertCanvasViewportStable(page);
+        expect(
+          Math.abs(
+            alternateStability.after.width -
+              preResizeStability.after.width,
+          ),
+          "Responsive proof must exercise a genuinely different Canvas width",
+        ).toBeGreaterThan(20);
+        await page.setViewportSize(originalCanvasViewport);
+        const restoredStability = await assertCanvasViewportStable(page);
+        expect(
+          Math.abs(
+            restoredStability.after.width - originalCanvasViewport.width,
+          ),
+          "Canvas width must restore with the browser viewport",
+        ).toBeLessThanOrEqual(40);
+        expect(
+          Math.abs(
+            alternateStability.after.scale - restoredStability.after.scale,
+          ),
+          "Responsive refit must change the source drawing transform",
+        ).toBeGreaterThan(0.01);
+        await testInfo.attach("canvas-responsive-refit-evidence.json", {
+          body: Buffer.from(
+            JSON.stringify(
+              { alternateStability, alternateViewport, restoredStability },
+              null,
+              2,
+            ),
+          ),
+          contentType: "application/json",
+        });
+      }
       // eslint-disable-next-line no-console
       console.log(
         `[visual-gate] Canvas state: ${canvasState.state} — ${canvasState.description}`,

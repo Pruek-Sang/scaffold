@@ -1,0 +1,281 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import CanvasViewport from "./CanvasViewport";
+import type { FloorLayoutDTO } from "./types";
+
+vi.mock("react-konva", () => {
+  const shim = (name: string) =>
+    function KonvaShim({
+      children,
+      text,
+    }: {
+      children?: ReactNode;
+      text?: string;
+    }) {
+      return createElement(
+        "div",
+        { "data-konva-node": name },
+        text ?? children,
+      );
+    };
+
+  return {
+    Group: shim("Group"),
+    Layer: shim("Layer"),
+    Line: shim("Line"),
+    Rect: shim("Rect"),
+    Stage: shim("Stage"),
+    Text: shim("Text"),
+  };
+});
+
+const SPEC_ID = "spec-1";
+const RUN_ID = "run-1";
+
+function completeFloor(): FloorLayoutDTO {
+  const wall = (
+    id: string,
+    start_x: number,
+    start_y: number,
+    end_x: number,
+    end_y: number,
+  ) => ({
+    confidence: 0.82,
+    design_run_id: RUN_ID,
+    end_x,
+    end_y,
+    height_m: 2.8,
+    is_exterior: true,
+    is_structural: false,
+    adjacent_wall_segment_id: null,
+    room_id: "room-1",
+    source: "ai",
+    source_spec_id: SPEC_ID,
+    start_x,
+    start_y,
+    status: "preliminary",
+    thickness_m: 0.15,
+    wall_segment_id: id,
+    wall_type_code: null,
+  });
+
+  return {
+    floor_id: "floor-1",
+    floor_name: "Ground Floor",
+    floor_number: 1,
+    circulation_component_count: 1,
+    circulation_connected_room_count: 1,
+    circulation_room_count: 1,
+    circulation_status: "complete",
+    geometry_lineage_status: "run_scoped",
+    layout_variant: "area_rows",
+    layout_source_status: "persisted_geometry",
+    openings: [
+      {
+        confidence: 0.8,
+        connects_to_room_id: null,
+        design_run_id: RUN_ID,
+        height_m: 2.1,
+        opening_id: "door-1",
+        opening_subtype: "entry_single_swing",
+        opening_type: "door",
+        position_along_wall_m: 1,
+        room_id: "room-1",
+        sill_height_m: 0,
+        source: "ai",
+        source_spec_id: SPEC_ID,
+        status: "preliminary",
+        swing_direction: "inward",
+        swing_side: "right",
+        wall_segment_id: "wall-1",
+        width_m: 0.9,
+      },
+    ],
+    origin_x: -2,
+    origin_y: -1,
+    rooms: [
+      {
+        area_m2: 12,
+        design_run_id: RUN_ID,
+        dimension_source: "persisted_boundary",
+        geometry_lineage_status: "run_scoped",
+        length: 3,
+        name: "Living Room",
+        room_id: "room-1",
+        room_type: "living_room",
+        source_spec_id: SPEC_ID,
+        source_status: "preliminary",
+        width: 4,
+        x: -2,
+        y: -1,
+      },
+    ],
+    total_length: 3,
+    total_width: 4,
+    wall_segments: [
+      wall("wall-1", -2, -1, 2, -1),
+      wall("wall-2", 2, -1, 2, 2),
+      wall("wall-3", 2, 2, -2, 2),
+      wall("wall-4", -2, 2, -2, -1),
+    ],
+  };
+}
+
+describe("CanvasViewport architectural contract", () => {
+  afterEach(cleanup);
+
+  it("marks complete source-driven geometry rendered and exposes zoom controls", () => {
+    const onSelectRoom = vi.fn();
+    render(
+      <CanvasViewport
+        floor={completeFloor()}
+        selectedRoomId={null}
+        onSelectRoom={onSelectRoom}
+      />,
+    );
+
+    const viewport = screen.getByTestId("canvas-viewport-fill");
+    expect(viewport).toHaveAttribute("data-architectural-detail", "rendered");
+    expect(viewport).toHaveAttribute("data-complete-room-count", "1");
+    expect(viewport).toHaveAttribute("data-invalid-opening-count", "0");
+    expect(viewport).toHaveAttribute("data-rendered-plan-detail-count", "1");
+    expect(viewport).toHaveAttribute(
+      "data-geometry-lineage-status",
+      "run_scoped",
+    );
+    expect(viewport).toHaveAttribute("data-layout-variant", "area_rows");
+    expect(viewport).toHaveAttribute("data-circulation-status", "complete");
+    expect(viewport).toHaveAttribute("data-circulation-room-count", "1");
+    expect(viewport).toHaveAttribute(
+      "data-circulation-connected-room-count",
+      "1",
+    );
+    expect(viewport).toHaveAttribute(
+      "data-circulation-component-count",
+      "1",
+    );
+
+    const initialScale = Number(viewport.getAttribute("data-stage-scale"));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(Number(viewport.getAttribute("data-stage-scale"))).toBeGreaterThan(
+      initialScale,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Fit drawing" }));
+    expect(Number(viewport.getAttribute("data-stage-scale"))).toBeCloseTo(
+      initialScale,
+      4,
+    );
+  });
+
+  it("refits when the selected floor changes even if its dimensions match", () => {
+    const firstFloor = completeFloor();
+    const { rerender } = render(
+      <CanvasViewport
+        floor={firstFloor}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+      />,
+    );
+    const viewport = screen.getByTestId("canvas-viewport-fill");
+    const fittedScale = Number(viewport.getAttribute("data-stage-scale"));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(Number(viewport.getAttribute("data-stage-scale"))).toBeGreaterThan(
+      fittedScale,
+    );
+
+    rerender(
+      <CanvasViewport
+        floor={{
+          ...completeFloor(),
+          floor_id: "floor-2",
+          floor_name: "Floor 2",
+          floor_number: 2,
+        }}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+      />,
+    );
+
+    expect(viewport).toHaveAttribute("data-floor-id", "floor-2");
+    expect(Number(viewport.getAttribute("data-stage-scale"))).toBeCloseTo(
+      fittedScale,
+      4,
+    );
+  });
+
+  it.each(["baseline_room_units", "mixed_atomic_room_units"] as const)(
+    "accepts the backend complete lineage contract %s",
+    (geometryLineageStatus) => {
+      const floor = completeFloor();
+      floor.geometry_lineage_status = geometryLineageStatus;
+
+      render(
+        <CanvasViewport
+          floor={floor}
+          selectedRoomId={null}
+          onSelectRoom={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId("canvas-viewport-fill")).toHaveAttribute(
+        "data-architectural-detail",
+        "rendered",
+      );
+    },
+  );
+
+  it("rejects a partial wall loop instead of reporting a fake rendered state", () => {
+    const floor = completeFloor();
+    floor.wall_segments = floor.wall_segments.slice(0, 3);
+
+    render(
+      <CanvasViewport
+        floor={floor}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+      />,
+    );
+
+    const viewport = screen.getByTestId("canvas-viewport-fill");
+    expect(viewport).toHaveAttribute("data-architectural-detail", "incomplete");
+    expect(viewport).toHaveAttribute("data-complete-room-count", "0");
+  });
+
+  it("rejects disconnected closed wall cycles for the same room", () => {
+    const floor = completeFloor();
+    const template = floor.wall_segments[0]!;
+    const disconnected = [
+      ["wall-5", 10, 0, 12, 0],
+      ["wall-6", 12, 0, 12, 2],
+      ["wall-7", 12, 2, 10, 2],
+      ["wall-8", 10, 2, 10, 0],
+    ] as const;
+    floor.wall_segments.push(
+      ...disconnected.map(
+        ([wall_segment_id, start_x, start_y, end_x, end_y]) => ({
+          ...template,
+          end_x,
+          end_y,
+          start_x,
+          start_y,
+          wall_segment_id,
+        }),
+      ),
+    );
+
+    render(
+      <CanvasViewport
+        floor={floor}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+      />,
+    );
+
+    const viewport = screen.getByTestId("canvas-viewport-fill");
+    expect(viewport).toHaveAttribute("data-architectural-detail", "incomplete");
+    expect(viewport).toHaveAttribute("data-complete-room-count", "0");
+  });
+});

@@ -624,11 +624,69 @@ export interface CanvasDataDTO {
       length: number;
       area_m2: number;
       room_type: string;
+      source_spec_id: string;
+      design_run_id: string | null;
+      source_status: string;
+      geometry_lineage_status: string;
+      dimension_source:
+        | "persisted_room"
+        | "persisted_boundary"
+        | "run_calculation";
+    }[];
+    wall_segments: {
+      wall_segment_id: string;
+      room_id: string;
+      start_x: number;
+      start_y: number;
+      end_x: number;
+      end_y: number;
+      thickness_m: number;
+      height_m: number;
+      wall_type_code: string | null;
+      is_exterior: boolean;
+      is_structural: boolean;
+      adjacent_wall_segment_id: string | null;
+      source: string;
+      status: string;
+      confidence: number | null;
+      source_spec_id: string;
+      design_run_id: string | null;
+    }[];
+    openings: {
+      opening_id: string;
+      wall_segment_id: string;
+      room_id: string;
+      opening_type: "door" | "window" | "opening";
+      opening_subtype: string | null;
+      width_m: number;
+      height_m: number;
+      sill_height_m: number;
+      position_along_wall_m: number;
+      swing_direction: string | null;
+      swing_side: string | null;
+      connects_to_room_id: string | null;
+      source: string;
+      status: string;
+      confidence: number | null;
+      source_spec_id: string;
+      design_run_id: string | null;
     }[];
     total_width: number;
     total_length: number;
-    layout_variant?: string;
-    layout_source_status?: string;
+    origin_x: number;
+    origin_y: number;
+    layout_variant: string;
+    layout_source_status: string;
+    geometry_lineage_status:
+      | "run_scoped"
+      | "baseline_room_units"
+      | "mixed_atomic_room_units"
+      | "incomplete"
+      | "empty";
+    circulation_status: "complete" | "incomplete" | "empty";
+    circulation_room_count: number;
+    circulation_connected_room_count: number;
+    circulation_component_count: number;
   }[];
   spec_version: number;
   run_id: string | null;

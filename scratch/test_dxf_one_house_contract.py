@@ -9,6 +9,8 @@ Contract under test:
   - Mode 1 returns one ZIP package containing one composite DXF per floor.
   - Mode 2 returns one combined DXF with floor regions separated horizontally.
   - DXF bytes must parse with ezdxf and expose SCAFFOLD lineage XDATA.
+  - Every generated floor must include closed room-boundary polygons on the
+    canonical A-ROOM layer; legacy A-ROOM-AREA entities are forbidden.
   - Preview/default geometry must not be mistaken for DB-verified construction
     source data.
 """
@@ -42,6 +44,7 @@ from app.services.generators.dxf_generator import DXFGenerator  # noqa: E402
 
 
 PROJECT_ID = uuid.UUID("20000000-0000-0000-0000-000000000010")
+SPEC_ID = uuid.UUID("20000000-0000-0000-0000-000000000015")
 DESIGN_RUN_ID = uuid.UUID("20000000-0000-0000-0000-000000000020")
 EXPORT_ID = uuid.UUID("20000000-0000-0000-0000-000000000030")
 BUILDING_ID = uuid.UUID("20000000-0000-0000-0000-000000000040")
@@ -100,6 +103,7 @@ def _generator_input(
         project_code="ONE-HOUSE",
         design_run_id=DESIGN_RUN_ID,
         spec_version=3,
+        spec_id=SPEC_ID,
         export_id=EXPORT_ID,
         spec_json={
             "version": 3,
@@ -142,7 +146,12 @@ def _assert_common_dxf_contract(doc: Any) -> None:
     assert doc.dxfversion == "AC1024"
     assert doc.header.get("$INSUNITS") == 4
     assert APPID_SCAFFOLD in {appid.dxf.name for appid in doc.appids}
-    assert list(doc.modelspace().query('LWPOLYLINE[layer=="A-ROOM-AREA"]'))
+    room_boundaries = list(doc.modelspace().query('LWPOLYLINE[layer=="A-ROOM"]'))
+    assert room_boundaries, "Expected canonical A-ROOM boundary polygons"
+    assert all(entity.closed and len(entity) >= 4 for entity in room_boundaries)
+    assert not list(
+        doc.modelspace().query('*[layer=="A-ROOM-AREA"]')
+    ), "Legacy A-ROOM-AREA entities must not be emitted"
 
 
 def test_contract_file_does_not_hide_current_claims_with_runtime_skip() -> None:
@@ -173,7 +182,9 @@ async def test_mode_1_one_house_three_floor_package_contract() -> None:
 
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
         assert manifest["project_id"] == str(PROJECT_ID)
+        assert manifest["spec_id"] == str(SPEC_ID)
         assert manifest["design_run_id"] == str(DESIGN_RUN_ID)
+        assert manifest["export_id"] == str(EXPORT_ID)
         assert manifest["building_id"] == str(BUILDING_ID)
         assert len(manifest["floors"]) == 3
 
@@ -187,7 +198,14 @@ async def test_mode_1_one_house_three_floor_package_contract() -> None:
             _assert_common_dxf_contract(doc)
             anchors = _floor_anchor_points(doc)
             assert len(anchors) == 1
-            assert f"floor:{item['floor_number']}" in _xdata_text(anchors[0])
+            anchor_xdata = _xdata_text(anchors[0])
+            assert f"floor:{item['floor_number']}" in anchor_xdata
+            assert f"project_id:{PROJECT_ID}" in anchor_xdata
+            assert f"spec_id:{SPEC_ID}" in anchor_xdata
+            assert f"design_run_id:{DESIGN_RUN_ID}" in anchor_xdata
+            assert f"export_id:{EXPORT_ID}" in anchor_xdata
+            assert item["circulation"]["status"] == "incomplete"
+            assert item["circulation"]["room_count"] == 2
 
 
 @pytest.mark.asyncio
@@ -220,9 +238,11 @@ async def test_db_verified_composition_does_not_emit_default_openings_without_so
     doc = _read_dxf(result.content)
 
     doors = list(doc.modelspace().query('INSERT[layer=="A-DOOR"]'))
-    windows = list(doc.modelspace().query('INSERT[layer=="A-WINDOW"]'))
+    windows = list(doc.modelspace().query('INSERT[layer=="A-WIND"]'))
+    legacy_windows = list(doc.modelspace().query('*[layer=="A-WINDOW"]'))
     assert not doors, "DB-verified DXF emitted door blocks even though source openings are empty"
     assert not windows, "DB-verified DXF emitted window blocks even though source openings are empty"
+    assert not legacy_windows, "Legacy A-WINDOW layer must never be emitted"
 
 
 @pytest.mark.asyncio
@@ -236,6 +256,7 @@ async def test_preview_room_list_fallback_is_labelled_needs_data_not_pass() -> N
         project_code="PREVIEW-HOUSE",
         design_run_id=DESIGN_RUN_ID,
         spec_version=3,
+        spec_id=SPEC_ID,
         export_id=EXPORT_ID,
         rooms=[
             {
@@ -259,3 +280,16 @@ async def test_preview_room_list_fallback_is_labelled_needs_data_not_pass() -> N
     assert result.metadata["floor_count"] == 1
     assert "audit_tag" in result.metadata
     assert result.metadata.get("source_status") not in {"verified", "db_verified", "pass", "construction_grade"}
+
+
+@pytest.mark.asyncio
+async def test_dxf_generation_rejects_missing_spec_or_export_lineage() -> None:
+    missing_spec = _generator_input()
+    missing_spec.spec_id = None
+    with pytest.raises(ValueError, match="spec_id is required"):
+        await DXFGenerator().generate(missing_spec)
+
+    missing_export = _generator_input()
+    missing_export.export_id = None
+    with pytest.raises(ValueError, match="export_id is required"):
+        await DXFGenerator().generate(missing_export)

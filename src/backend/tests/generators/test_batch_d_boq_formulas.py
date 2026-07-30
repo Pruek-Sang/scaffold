@@ -33,10 +33,12 @@ def _make_2floor_input():
     """2-floor input with known dimensions for BOQ/formula verification."""
     return GeneratorInput(
         project_id=uuid.uuid4(),
+        spec_id=uuid.uuid4(),
         design_run_id=uuid.uuid4(),
         project_code="TEST-BOQ",
         project_name="Batch D BOQ House",
         spec_version=2,
+        export_id=uuid.uuid4(),
         dxf_composition=DXFCompositionInput(
             building_id=uuid.uuid4(),
             profile="simple_house",
@@ -49,7 +51,7 @@ def _make_2floor_input():
                     floor_id=uuid.uuid4(), floor_number=1, level_z_mm=0.0, footprint=[],
                     rooms=[
                         {"name": "Living", "x": 0, "y": 0, "width_m": 4.0, "length_m": 5.0},
-                        {"name": "Kitchen", "x": 5000, "y": 0, "width_m": 3.0, "length_m": 3.5},
+                        {"name": "Kitchen", "x": 5.0, "y": 0, "width_m": 3.0, "length_m": 3.5},
                     ],
                     wall_segments=[], openings=[],
                 ),
@@ -105,6 +107,8 @@ class TestBOQFormulaConsistency:
             ds_map = json.loads(zf.read(floor_entry["proofs"]["dim_source_map"]))
 
             for entry in ds_map["entries"]:
+                if entry.get("entity_type") != "room":
+                    continue
                 # Find matching expected room
                 room_name = entry["entity_name"]
                 room_expected = next(
@@ -138,6 +142,8 @@ class TestBOQFormulaConsistency:
             # Group entries by room name
             room_dims: dict[str, dict[str, float]] = {}
             for entry in ds_map["entries"]:
+                if entry.get("entity_type") != "room":
+                    continue
                 name = entry["entity_name"]
                 if name not in room_dims:
                     room_dims[name] = {}
@@ -214,7 +220,7 @@ class TestSpatialConsistency:
         for floor_entry in manifest["floors"]:
             fn = floor_entry["floor_number"]
             ds_map = json.loads(zf.read(floor_entry["proofs"]["dim_source_map"]))
-            expected_entries = expected_rooms[fn] * 2  # width + length
+            expected_entries = expected_rooms[fn] * 2 + 2  # room + floor overall
             assert ds_map["dim_count"] == expected_entries, (
                 f"Floor {fn}: expected {expected_entries} dim entries, got {ds_map['dim_count']}"
             )

@@ -9,16 +9,16 @@ export default function NorthArrow({ x, y }: { x: number; y: number }) {
   return (
     <Group x={x} y={y}>
       {/* Arrow stem */}
-      <Line points={[0, size, 0, -size]} stroke="#94A3B8" strokeWidth={2} />
+      <Line points={[0, size, 0, -size]} stroke="#26313A" strokeWidth={2} />
       {/* Arrow head */}
       <Line
         points={[0, -size, -size * 0.6, -size * 0.3]}
-        stroke="#94A3B8"
+        stroke="#26313A"
         strokeWidth={2}
       />
       <Line
         points={[0, -size, size * 0.6, -size * 0.3]}
-        stroke="#94A3B8"
+        stroke="#26313A"
         strokeWidth={2}
       />
       {/* N label */}
@@ -27,14 +27,14 @@ export default function NorthArrow({ x, y }: { x: number; y: number }) {
         y={-size - 14}
         text="N"
         fontSize={11}
-        fill="#F59E0B"
+        fill="#B45309"
         fontFamily="JetBrains Mono, monospace"
         fontStyle="bold"
       />
       {/* Circle around */}
       <Line
         points={circlePoints(0, 0, size + 6, 32)}
-        stroke="#444c59"
+        stroke="#7B8790"
         strokeWidth={1}
         closed
       />

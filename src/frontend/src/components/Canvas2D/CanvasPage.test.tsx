@@ -36,7 +36,18 @@ describe("CanvasPage", () => {
           floor_id: "floor-1",
           floor_name: "Floor 1",
           floor_number: 1,
+          circulation_component_count: 0,
+          circulation_connected_room_count: 0,
+          circulation_room_count: 0,
+          circulation_status: "empty",
+          geometry_lineage_status: "empty",
+          layout_source_status: "empty",
+          layout_variant: "area_rows",
           rooms: [],
+          wall_segments: [],
+          openings: [],
+          origin_x: 0,
+          origin_y: 0,
           total_length: 10,
           total_width: 8,
         },
@@ -52,6 +63,11 @@ describe("CanvasPage", () => {
 
     expect(await screen.findByText("Route Project")).toBeInTheDocument();
     expect(screen.getByTestId("canvas-viewport")).toBeInTheDocument();
+    const activeTab = screen.getByRole("tab", { name: /Floor 1/ });
+    const tabPanel = screen.getByRole("tabpanel");
+    expect(tabPanel).toHaveAttribute("aria-labelledby", activeTab.id);
+    expect(activeTab).toHaveAttribute("aria-controls", tabPanel.id);
+    expect(tabPanel).not.toContainElement(screen.getByRole("tablist"));
     expect(fetchCanvasMock).toHaveBeenCalledWith(
       "proj-route",
       undefined,

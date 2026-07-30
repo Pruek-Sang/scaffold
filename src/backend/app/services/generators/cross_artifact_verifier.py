@@ -678,6 +678,15 @@ def cross_artifact_verify(
     checks: list[dict[str, Any]] = []
     errors: list[str] = []
     warnings: list[str] = []
+    floor_plan_pdf_names = [
+        name
+        for name in bundle
+        if name.lower().endswith(".pdf")
+        and not any(
+            excluded in name.lower()
+            for excluded in ("owner", "summary", "boq")
+        )
+    ]
 
     # Load manifest
     manifest_raw = bundle.get("manifest.json")
@@ -1129,7 +1138,35 @@ def cross_artifact_verify(
             ck_name = c.get("check", "?")
             errors.append(f"Check '{ck_name}' failed (pass=False)")
 
-    verdict = "PASS" if not errors else "FAIL"
+    if floor_plan_pdf_names:
+        checks.append(
+            {
+                "check": "floor_plan_pdf_evidence",
+                "file_count": len(floor_plan_pdf_names),
+                "pass": True,
+            }
+        )
+    else:
+        warnings.append(
+            "No floor-plan PDF is present in this DXF package; "
+            "DXF-to-PDF dimension agreement remains unverified"
+        )
+        checks.append(
+            {
+                "check": "floor_plan_pdf_evidence",
+                "file_count": 0,
+                "status": "NEEDS_EVIDENCE",
+                "pass": None,
+            }
+        )
+
+    verdict = (
+        "FAIL"
+        if errors
+        else "PASS"
+        if floor_plan_pdf_names
+        else "NEEDS_EVIDENCE"
+    )
     return {
         "verdict": verdict,
         "checks": checks,

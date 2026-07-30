@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+from types import SimpleNamespace
 from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
@@ -34,10 +35,13 @@ from app.services.generators.drawing_conventions import (
     build_audit_tag,
     coerce_uuid,
     extract_orientation,
+    floor_plan_drawing_title,
+    floor_plan_sheet_number,
     meters_to_snapped_mm,
     north_arrow_rotation_deg,
     safe_float,
     safe_int,
+    select_plan_drawing_scale,
 )
 
 logger = logging.getLogger("scaffold.generators.floor_plan_pdf")
@@ -136,7 +140,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
                 "sheet_size_mm": A3_LANDSCAPE_MM,
-                "scale": f"1:{DEFAULT_DRAWING_SCALE}",
+                "scale": "per_floor",
                 "orientation": orientation,
                 "room_name_font_size_pt": ROOM_NAME_FONT_SIZE_PT,
                 "room_area_font_size_pt": ROOM_AREA_FONT_SIZE_PT,
@@ -145,6 +149,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         )
 
     def _build_floor_layouts(self, input_data: GeneratorInput) -> list[Any]:
+        if input_data.dxf_composition and input_data.dxf_composition.floors:
+            return self._build_persisted_floor_layouts(input_data)
+
         arch_data = input_data.calc_results.get("architecture", {})
         arch_rooms = arch_data.get("rooms", []) if isinstance(arch_data, dict) else []
         area_by_name = {
@@ -201,6 +208,93 @@ class FloorPlanPDFGenerator(BaseGenerator):
             if floor["rooms"]
         ]
 
+    def _build_persisted_floor_layouts(
+        self,
+        input_data: GeneratorInput,
+    ) -> list[SimpleNamespace]:
+        """Use the immutable design-run geometry shared by Canvas and DXF."""
+        layouts: list[SimpleNamespace] = []
+        assert input_data.dxf_composition is not None
+        for floor in sorted(
+            input_data.dxf_composition.floors,
+            key=lambda item: item.floor_number,
+        ):
+            rooms: list[SimpleNamespace] = []
+            for room in floor.rooms:
+                width_m = safe_float(room.get("width_m"), 0.0)
+                length_m = safe_float(room.get("length_m"), 0.0)
+                x_m = safe_float(room.get("x"), 0.0)
+                y_m = safe_float(room.get("y"), 0.0)
+                boundary = room.get("boundary_vertices") or []
+                if boundary:
+                    xs: list[float] = []
+                    ys: list[float] = []
+                    for point in boundary:
+                        if isinstance(point, dict):
+                            xs.append(safe_float(point.get("x_m"), 0.0))
+                            ys.append(safe_float(point.get("y_m"), 0.0))
+                        elif isinstance(point, (list, tuple)) and len(point) >= 2:
+                            # DXFCompositionInput serializes boundary tuples in
+                            # millimeters, while API snapshots use x_m/y_m.
+                            xs.append(safe_float(point[0], 0.0) / 1000.0)
+                            ys.append(safe_float(point[1], 0.0) / 1000.0)
+                    if xs and ys:
+                        x_m = min(xs)
+                        y_m = min(ys)
+                        width_m = max(xs) - min(xs)
+                        length_m = max(ys) - min(ys)
+                if width_m <= 0 or length_m <= 0:
+                    raise ValueError(
+                        f"Floor {floor.floor_number} room {room.get('id')} "
+                        "requires positive persisted dimensions"
+                    )
+                room_name = str(room.get("name") or "").strip()
+                if not room_name:
+                    raise ValueError(
+                        f"Floor {floor.floor_number} contains a room without a name"
+                    )
+                rooms.append(
+                    SimpleNamespace(
+                        room_id=coerce_uuid(
+                            room.get("id") or room_name,
+                            f"floor-{floor.floor_number}:room",
+                        ),
+                        name=room_name,
+                        room_type=str(
+                            room.get("room_type")
+                            or room.get("type")
+                            or "unknown"
+                        ),
+                        x=x_m,
+                        y=y_m,
+                        width=width_m,
+                        length=length_m,
+                        area_m2=safe_float(
+                            room.get("area_m2"),
+                            width_m * length_m,
+                        ),
+                    )
+                )
+            if not rooms:
+                continue
+            min_x = min(room.x for room in rooms)
+            min_y = min(room.y for room in rooms)
+            max_x = max(room.x + room.width for room in rooms)
+            max_y = max(room.y + room.length for room in rooms)
+            layouts.append(
+                SimpleNamespace(
+                    floor_id=floor.floor_id,
+                    floor_name=f"Floor {floor.floor_number}",
+                    floor_number=floor.floor_number,
+                    rooms=rooms,
+                    min_x=min_x,
+                    min_y=min_y,
+                    total_width=max_x - min_x,
+                    total_length=max_y - min_y,
+                )
+            )
+        return layouts
+
     def _draw_empty_sheet(
         self,
         c: pdf_canvas.Canvas,
@@ -239,9 +333,15 @@ class FloorPlanPDFGenerator(BaseGenerator):
         drawing_w = drawing_right - drawing_left
         drawing_h = drawing_top - drawing_bottom
 
+        min_x_m = safe_float(getattr(floor_layout, "min_x", 0.0), 0.0)
+        min_y_m = safe_float(getattr(floor_layout, "min_y", 0.0), 0.0)
         total_w_mm = max(1.0, meters_to_snapped_mm(floor_layout.total_width))
         total_h_mm = max(1.0, meters_to_snapped_mm(floor_layout.total_length))
-        scale = DEFAULT_DRAWING_SCALE
+        scale = select_plan_drawing_scale(
+            (0.0, 0.0, total_w_mm, total_h_mm),
+            viewport_width_mm=(drawing_w / mm) - 30.0,
+            viewport_height_mm=(drawing_h / mm) - 30.0,
+        )
         paper_w = total_w_mm / scale * mm
         paper_h = total_h_mm / scale * mm
         origin_x = drawing_left + max(0.0, (drawing_w - paper_w) / 2.0)
@@ -249,7 +349,24 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         self._draw_grid(c, origin_x, origin_y, total_w_mm, total_h_mm, scale)
         for room in floor_layout.rooms:
-            self._draw_room(c, origin_x, origin_y, scale, room)
+            self._draw_room(
+                c,
+                origin_x,
+                origin_y,
+                scale,
+                room,
+                min_x_m,
+                min_y_m,
+            )
+        self._draw_overall_dimensions(
+            c,
+            origin_x,
+            origin_y,
+            paper_w,
+            paper_h,
+            total_w_mm,
+            total_h_mm,
+        )
 
         self._draw_north_arrow(c, drawing_right - 40.0 * mm, drawing_top - 38.0 * mm, orientation)
         self._draw_title_block(
@@ -260,8 +377,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
             floor_layout.floor_name,
             sheet_index,
             sheet_count,
+            scale,
         )
-        self._draw_scale_bar(c, page_size)
+        self._draw_scale_bar(c, page_size, scale)
 
         c.setFont(_pdf_font_name(), 7)
         c.setFillColorRGB(0.18, 0.18, 0.18)
@@ -318,9 +436,18 @@ class FloorPlanPDFGenerator(BaseGenerator):
             y = origin_y + (gy / scale) * mm
             c.line(origin_x, y, origin_x + (total_w_mm / scale) * mm, y)
 
-    def _draw_room(self, c: pdf_canvas.Canvas, origin_x: float, origin_y: float, scale: int, room: Any) -> None:
-        rx_mm = meters_to_snapped_mm(room.x)
-        ry_mm = meters_to_snapped_mm(room.y)
+    def _draw_room(
+        self,
+        c: pdf_canvas.Canvas,
+        origin_x: float,
+        origin_y: float,
+        scale: int,
+        room: Any,
+        min_x_m: float = 0.0,
+        min_y_m: float = 0.0,
+    ) -> None:
+        rx_mm = meters_to_snapped_mm(room.x - min_x_m)
+        ry_mm = meters_to_snapped_mm(room.y - min_y_m)
         rw_mm = max(100.0, meters_to_snapped_mm(room.width))
         rh_mm = max(100.0, meters_to_snapped_mm(room.length))
 
@@ -340,6 +467,56 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 + 5.0, room.name)
         c.setFont(_pdf_font_name(), ROOM_AREA_FONT_SIZE_PT)
         c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 - 6.0, f"{room.area_m2:.1f} m\u00b2")
+        c.setFont(_pdf_font_name(), 5.5)
+        c.drawCentredString(
+            rx + rw / 2.0,
+            ry + rh + 2.0,
+            f"{rw_mm:.0f} mm",
+        )
+        c.saveState()
+        c.translate(rx - 2.0, ry + rh / 2.0)
+        c.rotate(90)
+        c.drawCentredString(0.0, 0.0, f"{rh_mm:.0f} mm")
+        c.restoreState()
+
+    def _draw_overall_dimensions(
+        self,
+        c: pdf_canvas.Canvas,
+        origin_x: float,
+        origin_y: float,
+        paper_w: float,
+        paper_h: float,
+        width_mm: float,
+        length_mm: float,
+    ) -> None:
+        """Draw explicit overall dimensions used by the cross-artifact oracle."""
+        c.setStrokeColorRGB(0.15, 0.15, 0.15)
+        c.setFillColorRGB(0.05, 0.05, 0.05)
+        c.setLineWidth(0.4)
+        offset = 8.0 * mm
+        c.line(
+            origin_x,
+            origin_y + paper_h + offset,
+            origin_x + paper_w,
+            origin_y + paper_h + offset,
+        )
+        c.line(
+            origin_x - offset,
+            origin_y,
+            origin_x - offset,
+            origin_y + paper_h,
+        )
+        c.setFont(_pdf_font_name(), 6)
+        c.drawCentredString(
+            origin_x + paper_w / 2.0,
+            origin_y + paper_h + offset + 2.0,
+            f"{width_mm:.0f} mm",
+        )
+        c.saveState()
+        c.translate(origin_x - offset - 2.0, origin_y + paper_h / 2.0)
+        c.rotate(90)
+        c.drawCentredString(0.0, 0.0, f"{length_mm:.0f} mm")
+        c.restoreState()
 
     def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, orientation: str) -> None:
         rotation = north_arrow_rotation_deg(orientation)
@@ -370,6 +547,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         floor_name: str,
         sheet_index: int,
         sheet_count: int,
+        drawing_scale: int = DEFAULT_DRAWING_SCALE,
     ) -> None:
         page_w, _page_h = page_size
         tb_w = TITLE_BLOCK_WIDTH_MM * mm
@@ -386,15 +564,24 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c.line(tb_x, y, tb_x + tb_w, y)
 
         fields = [
-            (TITLE_BLOCK_TITLE, _pdf_font_name(bold=True), TITLE_BLOCK_FONT_SIZES_PT[0]),
+            (
+                floor_plan_drawing_title(sheet_index, sheet_count),
+                _pdf_font_name(bold=True),
+                TITLE_BLOCK_FONT_SIZES_PT[0],
+            ),
             (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[1]),
             (floor_name, _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[2]),
             (
-                f"SHEET {TITLE_BLOCK_SHEET_NO} ({sheet_index}/{sheet_count}) / DOC {self.document_code()}",
+                f"SHEET {floor_plan_sheet_number(sheet_index)} "
+                f"({sheet_index}/{sheet_count}) / DOC {self.document_code()}",
                 _pdf_font_name(),
                 TITLE_BLOCK_FONT_SIZES_PT[3],
             ),
-            (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[4]),
+            (
+                f"SCALE 1:{drawing_scale}",
+                _pdf_font_name(),
+                TITLE_BLOCK_FONT_SIZES_PT[4],
+            ),
             (audit_tag, _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[5]),
         ]
         baselines = self._title_block_row_baselines(tb_y, tb_h, len(fields))
@@ -417,7 +604,12 @@ class FloorPlanPDFGenerator(BaseGenerator):
             for index in range(row_count)
         ]
 
-    def _draw_scale_bar(self, c: pdf_canvas.Canvas, page_size: tuple[float, float]) -> None:
+    def _draw_scale_bar(
+        self,
+        c: pdf_canvas.Canvas,
+        page_size: tuple[float, float],
+        drawing_scale: int = DEFAULT_DRAWING_SCALE,
+    ) -> None:
         page_w, _page_h = page_size
         bar_w = SCALE_BAR_LENGTH_MM * mm
         bar_h = 5.0 * mm
@@ -438,5 +630,5 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.drawString(
             x,
             y - 4.0 * mm,
-            f"0 1 2 3 4 {int(SCALE_BAR_MODEL_LENGTH_M)} m  SCALE 1:{DEFAULT_DRAWING_SCALE}",
+            f"0 1 2 3 4 {int(SCALE_BAR_MODEL_LENGTH_M)} m  SCALE 1:{drawing_scale}",
         )

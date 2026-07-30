@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -99,6 +99,20 @@ async def create_design_run(
 
     Looks up the active StandardProfile. Raises if none found.
     """
+    from fastapi import HTTPException, status
+
+    spec_result = await db.execute(
+        select(ProjectSpec).where(
+            ProjectSpec.id == spec_id,
+            ProjectSpec.project_id == project_id,
+        )
+    )
+    if spec_result.scalars().first() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ProjectSpec does not belong to the requested project",
+        )
+
     # Look up active standard profile
     stmt = select(StandardProfile).where(
         StandardProfile.is_active.is_(True)  # type: ignore[attr-defined]
@@ -106,7 +120,6 @@ async def create_design_run(
     result = await db.execute(stmt)
     profile = result.scalars().first()
     if profile is None:
-        from fastapi import HTTPException, status
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="No active StandardProfile found — cannot create design run",
@@ -177,7 +190,10 @@ async def execute_design_run(
         if project is None:
             raise ValueError(f"Project {run.project_id} not found")
 
-        spec_stmt = select(ProjectSpec).where(ProjectSpec.id == run.spec_id)
+        spec_stmt = select(ProjectSpec).where(
+            ProjectSpec.id == run.spec_id,
+            ProjectSpec.project_id == run.project_id,
+        )
         spec_result = await db.execute(spec_stmt)
         spec = spec_result.scalars().first()
         if spec is None:
@@ -193,12 +209,19 @@ async def execute_design_run(
 
         rooms_stmt = (
             select(Room)
-            .where(Room.project_id == run.project_id)
+            .where(
+                Room.project_id == run.project_id,
+                Room.source_spec_id == run.spec_id,
+            )
             .order_by(Room.sort_order)
             .options(selectinload(Room.floor))
         )
         rooms_result = await db.execute(rooms_stmt)
-        rooms = rooms_result.scalars().all()
+        rooms = list(rooms_result.scalars().all())
+        if not rooms:
+            raise ValueError(
+                f"DesignRun {run.id} has no materialized rooms for spec {run.spec_id}"
+            )
 
         # ── 4. Build RuntimeHouseSpec via Wave 2 adapter ────────────────
         from app.services.runtime_spec import compile_runtime_house_spec
@@ -218,6 +241,42 @@ async def execute_design_run(
 
         runtime_snapshot = runtime_spec.model_dump(mode="json")
         runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
+
+        # Floor/Room rows are the editable latest Brief state. Bind a complete
+        # immutable copy to this run before calculations so later Brief
+        # revisions cannot silently change Canvas or document exports.
+        from app.services.architecture_snapshot import (
+            ARCHITECTURE_SNAPSHOT_KEY,
+            build_architecture_geometry_snapshot,
+            load_architecture_ancillary_geometry,
+        )
+        from app.services.geometry_selection import load_atomic_room_geometry
+
+        architecture_geometry = await load_atomic_room_geometry(
+            db,
+            project_id=run.project_id,
+            spec_id=run.spec_id,
+            design_run_id=run.id,
+            room_ids=[room.id for room in rooms],
+        )
+        ancillary_geometry = await load_architecture_ancillary_geometry(
+            db,
+            project_id=run.project_id,
+            spec_id=run.spec_id,
+        )
+        runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = (
+            build_architecture_geometry_snapshot(
+                project_id=run.project_id,
+                spec_id=run.spec_id,
+                design_run_id=run.id,
+                rooms=rooms,
+                boundaries=architecture_geometry.boundaries,
+                walls=architecture_geometry.walls,
+                openings=architecture_geometry.openings,
+                lineage_by_room=architecture_geometry.lineage_by_room,
+                ancillary_geometry=ancillary_geometry,
+            )
+        )
         run.input_snapshot = runtime_snapshot
         run.assumptions = runtime_spec.assumptions()
         await db.flush()
@@ -234,37 +293,11 @@ async def execute_design_run(
         # Materialize the same geometry-enriched calculation snapshot that
         # document generators consume.  This prevents typed DB rows and export
         # artifacts from carrying different route-length / voltage-drop bases.
-        from app.models.geometry_runtime import RoomBoundaryVertex
         from app.services.mep_geometry_enrichment import (
             enrich_mep_calculations_with_geometry,
         )
 
-        geometry_stmt = (
-            select(RoomBoundaryVertex)
-            .where(
-                and_(
-                    RoomBoundaryVertex.project_id == run.project_id,
-                    RoomBoundaryVertex.design_run_id == run.id,
-                )
-            )
-            .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
-        )
-        geometry_result = await db.execute(geometry_stmt)
-        room_boundary_vertices = list(geometry_result.scalars().all())
-        if not room_boundary_vertices:
-            fallback_stmt = (
-                select(RoomBoundaryVertex)
-                .where(
-                    and_(
-                        RoomBoundaryVertex.project_id == run.project_id,
-                        RoomBoundaryVertex.design_run_id.is_(None),
-                        RoomBoundaryVertex.source_spec_id == run.spec_id,
-                    )
-                )
-                .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
-            )
-            fallback_result = await db.execute(fallback_stmt)
-            room_boundary_vertices = list(fallback_result.scalars().all())
+        room_boundary_vertices = architecture_geometry.boundaries
         room_payload = [
             {
                 "id": str(room.id),

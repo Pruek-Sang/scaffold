@@ -21,6 +21,9 @@ from app.services.generators.base import (
 )
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.cad_quality import verify_dxf_zip_quality
+from app.services.generators.floor_plan_pdf_generator import (
+    FloorPlanPDFGenerator,
+)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -30,10 +33,12 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
     import uuid
     return GeneratorInput(
         project_id=uuid.uuid4(),
+        spec_id=uuid.uuid4(),
         design_run_id=uuid.uuid4(),
         project_code="TEST-BATCH-B",
         project_name="Batch B Test House",
         spec_version=2,
+        export_id=uuid.uuid4(),
         dxf_composition=DXFCompositionInput(
             building_id=uuid.uuid4(),  # different from design_run_id
             profile="simple_house",
@@ -49,7 +54,7 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
                     footprint=[],
                     rooms=[
                         {"name": "Living", "x": 0, "y": 0, "width_m": 4.0, "length_m": 5.0},
-                        {"name": "Bedroom", "x": 5000, "y": 0, "width_m": 3.5, "length_m": 4.0},
+                        {"name": "Bedroom", "x": 5.0, "y": 0, "width_m": 3.5, "length_m": 4.0},
                     ],
                     wall_segments=[],
                     openings=[],
@@ -171,11 +176,23 @@ class TestBatchBPositive:
 
     def test_cad_quality_oracle_passes(self) -> None:
         """CAD quality oracle must return PASS for valid output."""
-        zip_bytes = _generate_zip(_make_input())
-        result = verify_dxf_zip_quality(zip_bytes)
+        input_data = _make_input()
+        zip_bytes = _generate_zip(input_data)
+        pdf = asyncio.run(FloorPlanPDFGenerator().generate(input_data))
+        result = verify_dxf_zip_quality(
+            zip_bytes,
+            floor_plan_pdf_bytes=pdf.content,
+        )
         assert result["verdict"] == "PASS", (
             f"Oracle FAIL: {result['errors']}"
         )
+
+    def test_cad_quality_oracle_requires_paired_pdf(self) -> None:
+        """A locally valid DXF stays NEEDS_EVIDENCE without its paired PDF."""
+        zip_bytes = _generate_zip(_make_input())
+        result = verify_dxf_zip_quality(zip_bytes)
+        assert result["local_verdict"] == "PASS"
+        assert result["verdict"] == "NEEDS_EVIDENCE"
 
 
 # ── Negative tests ─────────────────────────────────────────────────────────────

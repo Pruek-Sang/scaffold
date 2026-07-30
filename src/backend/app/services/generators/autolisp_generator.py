@@ -32,6 +32,7 @@ CANONICAL_LAYERS: tuple[tuple[str, int, str], ...] = (
     ("X-NORT", 7, "CONTINUOUS"),
     ("X-TBLK", 7, "CONTINUOUS"),
     ("X-SCBAR", 7, "CONTINUOUS"),
+    ("X-VPORT", 7, "CONTINUOUS"),
 )
 
 
@@ -508,12 +509,19 @@ class AutoLISPGenerator(BaseGenerator):
             "                   (cons 6 (scaffold:linetype-or-continuous ltype)))))",
             "  (princ))",
             "",
+            "(defun scaffold:set-layer-plot (name plottable / layers layer)",
+            "  (setq layers (vla-get-Layers (vla-get-ActiveDocument (vlax-get-acad-object))))",
+            "  (setq layer (vla-Item layers name))",
+            "  (vla-put-Plottable layer plottable)",
+            "  (princ))",
+            "",
             "(defun c:SCAFFOLD-SETUP ( / )",
         ]
         for name, color, linetype in CANONICAL_LAYERS:
             lines.append(f'  (scaffold:create-layer "{name}" {color} "{linetype}")')
         lines.extend(
             [
+                '  (scaffold:set-layer-plot "X-VPORT" :vlax-false)',
                 '  (setvar "INSUNITS" 4)',
                 '  (princ "\\nSCAFFOLD layers and millimetre units ready.\\n")',
                 "  (princ))",

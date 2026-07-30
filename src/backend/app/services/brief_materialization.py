@@ -1,16 +1,17 @@
 """
 Brief Materialization Service — Wave 2 Data Contract
 =====================================================
-Async service that materialises a ``ProjectSpec`` into ``Floor`` and
-``Room`` rows in the database.
+Async service that materialises a ``ProjectSpec`` into a preliminary,
+engineer-editable residential room program and persisted geometry.
 
 Logic:
-  1. Extract ``floor_count`` and ``bedroom_count`` from ``spec_json``.
-  2. Select room layout template from ``DEFAULT_ROOM_LAYOUTS``.
+  1. Extract floor, bedroom, bathroom, and parking counts from ``spec_json``.
+  2. Build a source-driven room program and select a stable layout variant.
   3. Create ``Floor`` rows if missing (idempotent by project_id + floor_number).
-  4. Create ``Room`` rows if missing (idempotent by floor_id + room_code).
-  5. Do NOT overwrite rooms with ``status="confirmed"``.
-  6. Tag new rows: ``status="preliminary"``, ``source="ai"``,
+  4. Reconcile preliminary ``Room`` rows and remove stale preliminary output.
+  5. Preserve confirmed or engineer-owned rooms and geometry.
+  6. Persist boundaries, walls, and hosted openings for Canvas/PDF/DXF.
+  7. Tag generated rows: ``status="preliminary"``, ``source="ai"``,
      ``source_spec_id=project_spec.id``.
 
 Design:
@@ -34,7 +35,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.bim_core import Floor, Project, ProjectSpec, Room, Assumption, MissingInput
+from app.models.bim_core import (
+    Floor,
+    Project,
+    ProjectSpec,
+    Room,
+    Assumption,
+    MissingInput,
+)
 from app.models.geometry_runtime import (
     Footing,
     Opening,
@@ -48,8 +56,18 @@ from app.models.geometry_runtime import (
     WallSegment,
 )
 from app.services.calculators.layout_engine import (
+    RoomLayout,
     generate_layout,
     select_layout_variant,
+)
+from app.services.calculators.opening_layout import (
+    derive_preliminary_openings,
+    derive_wall_adjacencies,
+)
+from app.services.calculators.room_program import (
+    ROOM_DIMENSIONS_M,
+    build_residential_room_program,
+    normalize_room_dimension_overrides,
 )
 
 
@@ -69,67 +87,12 @@ class MaterializationSummary(BaseModel):
     rooms_preserved: int = Field(default=0, ge=0)
 
 
-ROOM_TYPE_DIMENSIONS: dict[str, tuple[float, float]] = {
-    "living_room": (4.0, 5.0),
-    "kitchen": (3.0, 3.0),
-    "bedroom": (4.0, 4.0),
-    "bathroom": (2.0, 2.5),
-    "dining_room": (3.0, 4.0),
-    "utility": (2.0, 2.0),
-    "parking": (5.0, 6.0),
-    "hallway": (1.5, 4.0),
-    "family_room": (4.0, 4.0),
-}
+ROOM_TYPE_DIMENSIONS = ROOM_DIMENSIONS_M
 
 
-# ── Default room layouts per floor count ────────────────────────────────────
-# Based on standard Thai residential design patterns (มยผ. ส่วนที่ 2 §1).
-DEFAULT_ROOM_LAYOUTS: dict[int, list[dict[str, Any]]] = {
-    1: [
-        {"room_code": "R01", "name": "Living Room", "room_type": "living_room", "sort_order": 1},
-        {"room_code": "R02", "name": "Kitchen", "room_type": "kitchen", "sort_order": 2},
-        {"room_code": "R03", "name": "Bedroom 1", "room_type": "bedroom", "sort_order": 3},
-        {"room_code": "R04", "name": "Bathroom 1", "room_type": "bathroom", "sort_order": 4},
-        {"room_code": "R05", "name": "Dining Room", "room_type": "dining_room", "sort_order": 5},
-        {"room_code": "R06", "name": "Utility Room", "room_type": "utility", "sort_order": 6},
-    ],
-    2: [
-        # Ground floor
-        {"room_code": "G01", "name": "Living Room", "room_type": "living_room", "sort_order": 1},
-        {"room_code": "G02", "name": "Kitchen", "room_type": "kitchen", "sort_order": 2},
-        {"room_code": "G03", "name": "Bathroom 1", "room_type": "bathroom", "sort_order": 3},
-        {"room_code": "G04", "name": "Dining Room", "room_type": "dining_room", "sort_order": 4},
-        {"room_code": "G05", "name": "Utility Room", "room_type": "utility", "sort_order": 5},
-        {"room_code": "G06", "name": "Parking", "room_type": "parking", "sort_order": 6},
-        # Second floor
-        {"room_code": "S01", "name": "Bedroom 1", "room_type": "bedroom", "sort_order": 7},
-        {"room_code": "S02", "name": "Bedroom 2", "room_type": "bedroom", "sort_order": 8},
-        {"room_code": "S03", "name": "Bedroom 3", "room_type": "bedroom", "sort_order": 9},
-        {"room_code": "S04", "name": "Bathroom 2", "room_type": "bathroom", "sort_order": 10},
-        {"room_code": "S05", "name": "Hallway", "room_type": "hallway", "sort_order": 11},
-    ],
-    3: [
-        # Ground floor
-        {"room_code": "G01", "name": "Living Room", "room_type": "living_room", "sort_order": 1},
-        {"room_code": "G02", "name": "Kitchen", "room_type": "kitchen", "sort_order": 2},
-        {"room_code": "G03", "name": "Bathroom 1", "room_type": "bathroom", "sort_order": 3},
-        {"room_code": "G04", "name": "Dining Room", "room_type": "dining_room", "sort_order": 4},
-        {"room_code": "G05", "name": "Guest Room", "room_type": "bedroom", "sort_order": 5},
-        {"room_code": "G06", "name": "Parking", "room_type": "parking", "sort_order": 6},
-        # Second floor
-        {"room_code": "S01", "name": "Bedroom 1", "room_type": "bedroom", "sort_order": 7},
-        {"room_code": "S02", "name": "Bedroom 2", "room_type": "bedroom", "sort_order": 8},
-        {"room_code": "S03", "name": "Bathroom 2", "room_type": "bathroom", "sort_order": 9},
-        {"room_code": "S04", "name": "Family Room", "room_type": "family_room", "sort_order": 10},
-        # Third floor
-        {"room_code": "T01", "name": "Bedroom 3", "room_type": "bedroom", "sort_order": 11},
-        {"room_code": "T02", "name": "Bathroom 3", "room_type": "bathroom", "sort_order": 12},
-        {"room_code": "T03", "name": "Laundry Room", "room_type": "utility", "sort_order": 13},
-    ],
-}
-
-
-def _extract_scalar(spec_json: dict[str, Any], *path: str, default: int | float | str | None = 1) -> Any:
+def _extract_scalar(
+    spec_json: dict[str, Any], *path: str, default: int | float | str | None = 1
+) -> Any:
     """Extract a scalar value from nested spec_json, handling provenanced leaf dicts.
 
     Accepts both canonical SpecCompiler format (leaf dict with ``value`` key)
@@ -155,75 +118,28 @@ def _extract_scalar(spec_json: dict[str, Any], *path: str, default: int | float 
     return default
 
 
-def _select_layout(
-    floor_count: int,
-    bedroom_count: int,
-) -> list[dict[str, Any]]:
-    """Select a room layout template based on floor and bedroom count.
-
-    Falls back to the closest matching layout. If the requested
-    floor count is not in the map, returns the 2-floor layout as
-    the most common default.
-
-    Args:
-        floor_count: Number of floors.
-        bedroom_count: Number of bedrooms (informational, not used
-            for template selection in this version).
-
-    Returns:
-        List of room dicts for the selected layout.
-    """
-    # Find closest layout: exact match or nearest lower, else nearest higher
-    available = sorted(DEFAULT_ROOM_LAYOUTS.keys())
-    if floor_count in available:
-        return DEFAULT_ROOM_LAYOUTS[floor_count]
-    # Nearest lower
-    lower = [k for k in available if k <= floor_count]
-    if lower:
-        return DEFAULT_ROOM_LAYOUTS[lower[-1]]
-    # Nearest higher (defensive — unlikely since we always have 1)
-    return DEFAULT_ROOM_LAYOUTS[available[0]]
+def _field_exists(spec_json: dict[str, Any], path: list[str]) -> bool:
+    current: Any = spec_json
+    for key in path:
+        if not isinstance(current, dict) or key not in current:
+            return False
+        current = current[key]
+    if isinstance(current, dict) and "value" in current:
+        return current["value"] is not None
+    return current is not None and not isinstance(current, dict)
 
 
-def _split_rooms_by_floor(
-    layout: list[dict[str, Any]],
-    floor_count: int,
-) -> list[list[dict[str, Any]]]:
-    """Split a flat room layout list into per-floor groups.
-
-    Uses a simple heuristic: rooms are split evenly across floors,
-    with the ground floor getting the utility/parking rooms.
-
-    Args:
-        layout: Flat list of room dicts.
-        floor_count: How many floors to split across.
-
-    Returns:
-        List of room lists, one per floor (index 0 = ground floor).
-    """
-    if floor_count <= 1:
-        return [layout]
-
-    per_floor: list[list[dict[str, Any]]] = [[] for _ in range(floor_count)]
-    # Ground floor: rooms up to index that contains "parking" or first ~40%
-    cutoff = max(1, len(layout) // 2)
-    for i, room_def in enumerate(layout):
-        if i < cutoff or room_def["room_type"] in ("parking", "living_room", "kitchen", "dining_room"):
-            per_floor[0].append(room_def)
-        else:
-            per_floor[min(1, floor_count - 1)].append(room_def)
-
-    # Distribute remaining rooms to upper floors if more than 2 floors
-    if floor_count > 2 and len(per_floor[1]) > 0:
-        upper_rooms = per_floor[1]
-        per_floor[1] = []
-        split_point = len(upper_rooms) // (floor_count - 1) + 1
-        for fi in range(1, floor_count):
-            start = (fi - 1) * split_point
-            end = start + split_point if fi < floor_count - 1 else len(upper_rooms)
-            per_floor[fi] = upper_rooms[start:end]
-
-    return per_floor
+def _coerce_first_int_field(
+    spec_json: dict[str, Any],
+    paths: list[list[str]],
+    default_val: int,
+) -> tuple[int, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read the first populated alias while recording one canonical fallback."""
+    selected = next(
+        (path for path in paths if _field_exists(spec_json, path)),
+        paths[0],
+    )
+    return _coerce_int_field(spec_json, selected, default_val)
 
 
 def _coerce_int_field(
@@ -241,17 +157,21 @@ def _coerce_int_field(
     missing_inputs = []
 
     if val is None:
-        assumptions.append({
-            "field_path": field_name,
-            "assumption_text": f"Assumed {path[-1]} is {default_val} because it was missing in the brief.",
-            "confidence": 0.5,
-            "source": "default"
-        })
-        missing_inputs.append({
-            "field_path": field_name,
-            "reason": f"Missing {path[-1]} in project spec. Using default of {default_val}.",
-            "severity": "warning"
-        })
+        assumptions.append(
+            {
+                "field_path": field_name,
+                "assumption_text": f"Assumed {path[-1]} is {default_val} because it was missing in the brief.",
+                "confidence": 0.5,
+                "source": "default",
+            }
+        )
+        missing_inputs.append(
+            {
+                "field_path": field_name,
+                "reason": f"Missing {path[-1]} in project spec. Using default of {default_val}.",
+                "severity": "warning",
+            }
+        )
         return default_val, assumptions, missing_inputs
 
     if isinstance(val, int):
@@ -265,13 +185,22 @@ def _coerce_int_field(
             return int(val_clean), assumptions, missing_inputs
 
         import re
-        m = re.match(r"^(\d+)\s*(floor|bedroom|bed|story|stories|storey|storeys)s?$", val_clean.lower())
+
+        m = re.match(
+            r"^(\d+)\s*(floor|bedroom|bed|bathroom|bath|parking|car|space|"
+            r"story|stories|storey|storeys)s?$",
+            val_clean.lower(),
+        )
         if m:
             return int(m.group(1)), assumptions, missing_inputs
 
-        raise ValueError(f"NEEDS_CLARIFICATION: Ambiguous or invalid value '{val}' for field '{field_name}'.")
+        raise ValueError(
+            f"NEEDS_CLARIFICATION: Ambiguous or invalid value '{val}' for field '{field_name}'."
+        )
 
-    raise ValueError(f"NEEDS_CLARIFICATION: Invalid type {type(val)} for field '{field_name}'.")
+    raise ValueError(
+        f"NEEDS_CLARIFICATION: Invalid type {type(val)} for field '{field_name}'."
+    )
 
 
 def _coerce_float_value(value: Any, default: float | None = None) -> float | None:
@@ -289,8 +218,12 @@ def _coerce_float_value(value: Any, default: float | None = None) -> float | Non
     return default
 
 
-def _extract_float(spec_json: dict[str, Any], *path: str, default: float | None = None) -> float | None:
-    return _coerce_float_value(_extract_scalar(spec_json, *path, default=None), default=default)
+def _extract_float(
+    spec_json: dict[str, Any], *path: str, default: float | None = None
+) -> float | None:
+    return _coerce_float_value(
+        _extract_scalar(spec_json, *path, default=None), default=default
+    )
 
 
 def _extract_slab_thickness_m(spec_json: dict[str, Any]) -> float:
@@ -305,14 +238,14 @@ def _extract_slab_thickness_m(spec_json: dict[str, Any]) -> float:
     return raw_value if raw_value <= 1.0 else raw_value / 1000.0
 
 
-def _derive_lot_dimensions(spec_json: dict[str, Any]) -> tuple[float | None, float | None, str]:
-    width_m = (
-        _extract_float(spec_json, "site", "lot_width")
-        or _extract_float(spec_json, "site", "plot_width_m")
+def _derive_lot_dimensions(
+    spec_json: dict[str, Any],
+) -> tuple[float | None, float | None, str]:
+    width_m = _extract_float(spec_json, "site", "lot_width") or _extract_float(
+        spec_json, "site", "plot_width_m"
     )
-    depth_m = (
-        _extract_float(spec_json, "site", "lot_depth")
-        or _extract_float(spec_json, "site", "plot_depth_m")
+    depth_m = _extract_float(spec_json, "site", "lot_depth") or _extract_float(
+        spec_json, "site", "plot_depth_m"
     )
     area_sqw = (
         _extract_float(spec_json, "site", "lot_area")
@@ -336,8 +269,14 @@ def _derive_lot_dimensions(spec_json: dict[str, Any]) -> tuple[float | None, flo
 async def _project_wall_extent(
     db: AsyncSession,
     project_id: uuid.UUID,
+    source_spec_id: uuid.UUID,
 ) -> tuple[float, float, float, float] | None:
-    result = await db.execute(select(WallSegment).where(WallSegment.project_id == project_id))
+    result = await db.execute(
+        select(WallSegment).where(
+            WallSegment.project_id == project_id,
+            WallSegment.source_spec_id == source_spec_id,
+        )
+    )
     walls = list(result.scalars().all())
     points: list[tuple[float, float]] = []
     for wall in walls:
@@ -350,7 +289,9 @@ async def _project_wall_extent(
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _fallback_building_extent(spec_json: dict[str, Any]) -> tuple[float, float, float, float]:
+def _fallback_building_extent(
+    spec_json: dict[str, Any],
+) -> tuple[float, float, float, float]:
     width_m, depth_m, _status = _derive_lot_dimensions(spec_json)
     front = _extract_float(spec_json, "site", "setback_front", default=3.0) or 3.0
     side = _extract_float(spec_json, "site", "setback_side", default=2.0) or 2.0
@@ -367,42 +308,72 @@ async def _ensure_site_boundary(
     project_spec: ProjectSpec,
     source_mapping_run_id: uuid.UUID | None,
 ) -> None:
-    existing = await db.execute(
-        select(SiteBoundaryVertex).where(SiteBoundaryVertex.project_id == project.id)
+    width_m, depth_m, dimension_status = _derive_lot_dimensions(
+        project_spec.spec_json or {}
     )
-    if existing.scalars().first() is not None:
-        return
-
-    width_m, depth_m, dimension_status = _derive_lot_dimensions(project_spec.spec_json or {})
     if not width_m or not depth_m:
         return
 
+    existing = await db.execute(
+        select(SiteBoundaryVertex)
+        .where(SiteBoundaryVertex.project_id == project.id)
+        .order_by(SiteBoundaryVertex.vertex_order)
+    )
+    existing_vertices = list(existing.scalars().all())
     vertices = [
         (1, 0.0, 0.0, True),
         (2, width_m, 0.0, True),
         (3, width_m, depth_m, False),
         (4, 0.0, depth_m, False),
     ]
-    for order, x_m, y_m, is_road_frontage in vertices:
-        db.add(SiteBoundaryVertex(
-            project_id=project.id,
-            vertex_order=order,
-            x_m=Decimal(str(x_m)),
-            y_m=Decimal(str(y_m)),
-            distance_to_next_m=Decimal(str(width_m if order in (1, 3) else depth_m)),
-            properties={
+    if existing_vertices:
+        by_order = {vertex.vertex_order: vertex for vertex in existing_vertices}
+        if set(by_order) != {1, 2, 3, 4}:
+            return
+        if any(
+            vertex.source != "ai" or vertex.status != "preliminary"
+            for vertex in existing_vertices
+        ):
+            return
+        for order, x_m, y_m, is_road_frontage in vertices:
+            vertex = by_order[order]
+            vertex.x_m = Decimal(str(x_m))
+            vertex.y_m = Decimal(str(y_m))
+            vertex.distance_to_next_m = Decimal(
+                str(width_m if order in (1, 3) else depth_m)
+            )
+            vertex.properties = {
                 "is_road_frontage": is_road_frontage,
                 "dimension_status": dimension_status,
                 "source_rule": "brief_materialization.site_rect",
-            },
-            source_spec_id=project_spec.id,
-            # This geometry belongs to the spec.  BriefMappingRun ids are
-            # provenance, not DesignRun ids; export loading treats NULL as the
-            # immutable spec-level fallback for a later design run.
-            design_run_id=None,
-            status="preliminary",
-            source="ai",
-        ))
+            }
+            vertex.source_spec_id = project_spec.id
+        return
+
+    for order, x_m, y_m, is_road_frontage in vertices:
+        db.add(
+            SiteBoundaryVertex(
+                project_id=project.id,
+                vertex_order=order,
+                x_m=Decimal(str(x_m)),
+                y_m=Decimal(str(y_m)),
+                distance_to_next_m=Decimal(
+                    str(width_m if order in (1, 3) else depth_m)
+                ),
+                properties={
+                    "is_road_frontage": is_road_frontage,
+                    "dimension_status": dimension_status,
+                    "source_rule": "brief_materialization.site_rect",
+                },
+                source_spec_id=project_spec.id,
+                # This geometry belongs to the spec.  BriefMappingRun ids are
+                # provenance, not DesignRun ids; export loading treats NULL as the
+                # immutable spec-level fallback for a later design run.
+                design_run_id=None,
+                status="preliminary",
+                source="ai",
+            )
+        )
 
 
 async def _ensure_section_lines(
@@ -411,12 +382,21 @@ async def _ensure_section_lines(
     project_spec: ProjectSpec,
     source_mapping_run_id: uuid.UUID | None,
 ) -> None:
-    extent = await _project_wall_extent(db, project.id) or _fallback_building_extent(project_spec.spec_json or {})
+    extent = await _project_wall_extent(
+        db, project.id, project_spec.id
+    ) or _fallback_building_extent(project_spec.spec_json or {})
     min_x, min_y, max_x, max_y = extent
     width = max(max_x - min_x, 4.0)
     depth = max(max_y - min_y, 4.0)
     lines = [
-        ("A-A", min_x, min_y + depth / 2.0, max_x, min_y + depth / 2.0, "looking_north"),
+        (
+            "A-A",
+            min_x,
+            min_y + depth / 2.0,
+            max_x,
+            min_y + depth / 2.0,
+            "looking_north",
+        ),
         ("B-B", min_x + width / 2.0, min_y, min_x + width / 2.0, max_y, "looking_east"),
     ]
     for section_id, sx, sy, ex, ey, direction in lines:
@@ -426,25 +406,43 @@ async def _ensure_section_lines(
                 SectionLineORM.section_id == section_id,
             )
         )
-        if existing.scalars().first() is not None:
+        existing_line = existing.scalars().first()
+        if existing_line is not None:
+            if (
+                existing_line.source == "ai"
+                and existing_line.status == "preliminary"
+                and existing_line.design_run_id is None
+            ):
+                existing_line.start_x_m = Decimal(str(round(sx, 4)))
+                existing_line.start_y_m = Decimal(str(round(sy, 4)))
+                existing_line.end_x_m = Decimal(str(round(ex, 4)))
+                existing_line.end_y_m = Decimal(str(round(ey, 4)))
+                existing_line.view_direction = direction
+                existing_line.properties = {
+                    "source_rule": "brief_materialization.wall_extent_section",
+                    "source_status": "preliminary",
+                }
+                existing_line.source_spec_id = project_spec.id
             continue
-        db.add(SectionLineORM(
-            project_id=project.id,
-            section_id=section_id,
-            start_x_m=Decimal(str(round(sx, 4))),
-            start_y_m=Decimal(str(round(sy, 4))),
-            end_x_m=Decimal(str(round(ex, 4))),
-            end_y_m=Decimal(str(round(ey, 4))),
-            view_direction=direction,
-            properties={
-                "source_rule": "brief_materialization.wall_extent_section",
-                "source_status": "preliminary",
-            },
-            source_spec_id=project_spec.id,
-            design_run_id=None,
-            status="preliminary",
-            source="ai",
-        ))
+        db.add(
+            SectionLineORM(
+                project_id=project.id,
+                section_id=section_id,
+                start_x_m=Decimal(str(round(sx, 4))),
+                start_y_m=Decimal(str(round(sy, 4))),
+                end_x_m=Decimal(str(round(ex, 4))),
+                end_y_m=Decimal(str(round(ey, 4))),
+                view_direction=direction,
+                properties={
+                    "source_rule": "brief_materialization.wall_extent_section",
+                    "source_status": "preliminary",
+                },
+                source_spec_id=project_spec.id,
+                design_run_id=None,
+                status="preliminary",
+                source="ai",
+            )
+        )
 
 
 async def _ensure_roof_plane(
@@ -463,17 +461,34 @@ async def _ensure_roof_plane(
     roof_plane = existing_plane.scalars().first()
 
     spec_json = project_spec.spec_json or {}
-    extent = await _project_wall_extent(db, project.id) or _fallback_building_extent(spec_json)
+    extent = await _project_wall_extent(
+        db, project.id, project_spec.id
+    ) or _fallback_building_extent(spec_json)
     min_x, min_y, max_x, max_y = extent
-    f2f = _extract_float(spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
+    f2f = (
+        _extract_float(spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
+    )
     slope = _extract_float(spec_json, "roof", "slope", default=None)
     if slope is None:
         slope = _extract_float(spec_json, "roof", "roof_slope", default=25.0) or 25.0
-    roof_type = str(_extract_scalar(spec_json, "roof", "type", default="gable_roof") or "gable_roof")
-    material = str(_extract_scalar(spec_json, "roof", "material", default="metal_sheet") or "metal_sheet")
+    roof_type = str(
+        _extract_scalar(spec_json, "roof", "type", default="gable_roof") or "gable_roof"
+    )
+    material = str(
+        _extract_scalar(spec_json, "roof", "material", default="metal_sheet")
+        or "metal_sheet"
+    )
     eave_elevation = max(float(floor_count) * f2f, f2f)
-    ridge_elevation = eave_elevation + max((max_y - min_y) / 2.0 * math.tan(math.radians(slope)), 0.6)
+    ridge_elevation = eave_elevation + max(
+        (max_y - min_y) / 2.0 * math.tan(math.radians(slope)), 0.6
+    )
 
+    roof_is_rebasable = bool(
+        roof_plane is not None
+        and roof_plane.source == "ai"
+        and roof_plane.status == "preliminary"
+        and roof_plane.design_run_id is None
+    )
     if roof_plane is None:
         roof_plane = RoofPlane(
             project_id=project.id,
@@ -501,13 +516,32 @@ async def _ensure_roof_plane(
         )
         db.add(roof_plane)
         await db.flush()
-
-    existing_vertices = await db.execute(
-        select(RoofPlaneBoundaryVertex).where(RoofPlaneBoundaryVertex.roof_plane_id == roof_plane.id)
-    )
-    if existing_vertices.scalars().first() is not None:
+        roof_is_rebasable = True
+    elif roof_is_rebasable:
+        roof_plane.roof_type_code = roof_type
+        roof_plane.slope_deg = Decimal(str(round(slope, 2)))
+        roof_plane.slope_direction_deg = Decimal("90.0")
+        roof_plane.ridge_elevation_m = Decimal(str(round(ridge_elevation, 3)))
+        roof_plane.eave_elevation_m = Decimal(str(round(eave_elevation, 3)))
+        roof_plane.material = material
+        roof_plane.properties = {
+            "drainage_type": "gutter_downspout",
+            "downspout_positions": [
+                {"x_m": round(min_x, 3), "y_m": round(min_y, 3)},
+                {"x_m": round(max_x, 3), "y_m": round(max_y, 3)},
+            ],
+            "source_rule": "brief_materialization.roof_from_building_extent",
+        }
+        roof_plane.source_spec_id = project_spec.id
+    else:
         return
 
+    existing_vertices = await db.execute(
+        select(RoofPlaneBoundaryVertex)
+        .where(RoofPlaneBoundaryVertex.roof_plane_id == roof_plane.id)
+        .order_by(RoofPlaneBoundaryVertex.vertex_order)
+    )
+    existing_vertex_rows = list(existing_vertices.scalars().all())
     overhang = float(roof_plane.overhang_m or Decimal("0.600"))
     vertices = [
         (1, min_x - overhang, min_y - overhang, eave_elevation),
@@ -515,17 +549,35 @@ async def _ensure_roof_plane(
         (3, max_x + overhang, max_y + overhang, eave_elevation),
         (4, min_x - overhang, max_y + overhang, eave_elevation),
     ]
+    if existing_vertex_rows:
+        by_order = {vertex.vertex_order: vertex for vertex in existing_vertex_rows}
+        if set(by_order) != {1, 2, 3, 4}:
+            return
+        if any(
+            vertex.source != "ai" or vertex.status != "preliminary"
+            for vertex in existing_vertex_rows
+        ):
+            return
+        for order, x_m, y_m, z_m in vertices:
+            vertex = by_order[order]
+            vertex.x_m = Decimal(str(round(x_m, 4)))
+            vertex.y_m = Decimal(str(round(y_m, 4)))
+            vertex.z_m = Decimal(str(round(z_m, 4)))
+        return
+
     for order, x_m, y_m, z_m in vertices:
-        db.add(RoofPlaneBoundaryVertex(
-            roof_plane_id=roof_plane.id,
-            project_id=project.id,
-            vertex_order=order,
-            x_m=Decimal(str(round(x_m, 4))),
-            y_m=Decimal(str(round(y_m, 4))),
-            z_m=Decimal(str(round(z_m, 4))),
-            status="preliminary",
-            source="ai",
-        ))
+        db.add(
+            RoofPlaneBoundaryVertex(
+                roof_plane_id=roof_plane.id,
+                project_id=project.id,
+                vertex_order=order,
+                x_m=Decimal(str(round(x_m, 4))),
+                y_m=Decimal(str(round(y_m, 4))),
+                z_m=Decimal(str(round(z_m, 4))),
+                status="preliminary",
+                source="ai",
+            )
+        )
 
 
 async def _ensure_foundation_sources(
@@ -541,17 +593,15 @@ async def _ensure_foundation_sources(
     structural grid, column, and footing rows to consume.
     """
     floor_result = await db.execute(
-        select(Floor)
-        .where(Floor.project_id == project.id)
-        .order_by(Floor.floor_number)
+        select(Floor).where(Floor.project_id == project.id).order_by(Floor.floor_number)
     )
     first_floor = floor_result.scalars().first()
     if first_floor is None:
         return
 
-    extent = await _project_wall_extent(db, project.id) or _fallback_building_extent(
-        project_spec.spec_json or {}
-    )
+    extent = await _project_wall_extent(
+        db, project.id, project_spec.id
+    ) or _fallback_building_extent(project_spec.spec_json or {})
     min_x, min_y, max_x, max_y = extent
     grid_specs = [
         ("A", "X", min_x),
@@ -569,7 +619,18 @@ async def _ensure_foundation_sources(
 
     for label, direction, position in grid_specs:
         key = (label, direction)
-        if key in grid_by_key:
+        existing_grid = grid_by_key.get(key)
+        if existing_grid is not None:
+            if (
+                existing_grid.source == "ai"
+                and existing_grid.status == "preliminary"
+                and existing_grid.design_run_id is None
+            ):
+                existing_grid.position_m = Decimal(str(round(position, 4)))
+                existing_grid.properties = {
+                    "source_rule": "brief_materialization.foundation_grid_from_extent",
+                }
+                existing_grid.source_spec_id = project_spec.id
             continue
         grid = StructuralGrid(
             project_id=project.id,
@@ -592,69 +653,108 @@ async def _ensure_foundation_sources(
         select(StructuralColumn).where(StructuralColumn.project_id == project.id)
     )
     columns = list(existing_column_result.scalars().all())
-    if not columns:
-        column_specs = [
-            ("C-A1", min_x, min_y, ("A", "X"), ("1", "Y")),
-            ("C-A2", min_x, max_y, ("A", "X"), ("2", "Y")),
-            ("C-B1", max_x, min_y, ("B", "X"), ("1", "Y")),
-            ("C-B2", max_x, max_y, ("B", "X"), ("2", "Y")),
-        ]
-        for label, x_m, y_m, grid_x_key, grid_y_key in column_specs:
-            grid_x = grid_by_key.get(grid_x_key)
-            grid_y = grid_by_key.get(grid_y_key)
-            column = StructuralColumn(
+    column_specs = [
+        ("C-A1", min_x, min_y, ("A", "X"), ("1", "Y")),
+        ("C-A2", min_x, max_y, ("A", "X"), ("2", "Y")),
+        ("C-B1", max_x, min_y, ("B", "X"), ("1", "Y")),
+        ("C-B2", max_x, max_y, ("B", "X"), ("2", "Y")),
+    ]
+    columns_by_label = {column.column_label: column for column in columns}
+    for label, x_m, y_m, grid_x_key, grid_y_key in column_specs:
+        existing_column = columns_by_label.get(label)
+        if existing_column is not None:
+            if (
+                existing_column.source == "ai"
+                and existing_column.status == "preliminary"
+                and existing_column.design_run_id is None
+            ):
+                grid_x = grid_by_key.get(grid_x_key)
+                grid_y = grid_by_key.get(grid_y_key)
+                existing_column.floor_id = first_floor.id
+                existing_column.grid_x_id = grid_x.id if grid_x is not None else None
+                existing_column.grid_y_id = grid_y.id if grid_y is not None else None
+                existing_column.x_m = Decimal(str(round(x_m, 4)))
+                existing_column.y_m = Decimal(str(round(y_m, 4)))
+                existing_column.source_spec_id = project_spec.id
+            continue
+
+        grid_x = grid_by_key.get(grid_x_key)
+        grid_y = grid_by_key.get(grid_y_key)
+        column = StructuralColumn(
+            project_id=project.id,
+            floor_id=first_floor.id,
+            grid_x_id=grid_x.id if grid_x is not None else None,
+            grid_y_id=grid_y.id if grid_y is not None else None,
+            x_m=Decimal(str(round(x_m, 4))),
+            y_m=Decimal(str(round(y_m, 4))),
+            column_label=label,
+            section_width_m=Decimal("0.200"),
+            section_depth_m=Decimal("0.200"),
+            section_type="rectangular",
+            height_m=Decimal("2.80"),
+            material="reinforced_concrete",
+            properties={
+                "source_rule": "brief_materialization.foundation_column_from_grid",
+            },
+            source_spec_id=project_spec.id,
+            design_run_id=None,
+            status="preliminary",
+            source="ai",
+        )
+        db.add(column)
+        await db.flush()
+        columns.append(column)
+        columns_by_label[label] = column
+
+    existing_footing_result = await db.execute(
+        select(Footing).where(Footing.project_id == project.id)
+    )
+    existing_footings = list(existing_footing_result.scalars().all())
+    footing_by_column_id = {
+        footing.column_id: footing
+        for footing in existing_footings
+        if footing.column_id is not None
+    }
+
+    for idx, column in enumerate(columns, start=1):
+        existing_footing = footing_by_column_id.get(column.id)
+        if existing_footing is not None:
+            if (
+                existing_footing.source == "ai"
+                and existing_footing.status == "preliminary"
+                and existing_footing.design_run_id is None
+            ):
+                existing_footing.x_m = Decimal(
+                    str(round(float(column.x_m) - 0.6, 4))
+                )
+                existing_footing.y_m = Decimal(
+                    str(round(float(column.y_m) - 0.6, 4))
+                )
+                existing_footing.source_spec_id = project_spec.id
+            continue
+        db.add(
+            Footing(
                 project_id=project.id,
-                floor_id=first_floor.id,
-                grid_x_id=grid_x.id if grid_x is not None else None,
-                grid_y_id=grid_y.id if grid_y is not None else None,
-                x_m=Decimal(str(round(x_m, 4))),
-                y_m=Decimal(str(round(y_m, 4))),
-                column_label=label,
-                section_width_m=Decimal("0.200"),
-                section_depth_m=Decimal("0.200"),
-                section_type="rectangular",
-                height_m=Decimal("2.80"),
+                column_id=column.id,
+                footing_type="isolated",
+                footing_type_code=f"F{idx}",
+                x_m=Decimal(str(round(float(column.x_m) - 0.6, 4))),
+                y_m=Decimal(str(round(float(column.y_m) - 0.6, 4))),
+                depth_m=Decimal("0.300"),
+                width_m=Decimal("1.200"),
+                length_m=Decimal("1.200"),
+                bearing_capacity_kpa=Decimal("150.00"),
                 material="reinforced_concrete",
                 properties={
-                    "source_rule": "brief_materialization.foundation_column_from_grid",
+                    "soil_type": "assumed_stiff_clay",
+                    "source_rule": "brief_materialization.foundation_footing_from_column",
                 },
                 source_spec_id=project_spec.id,
                 design_run_id=None,
                 status="preliminary",
                 source="ai",
             )
-            db.add(column)
-            await db.flush()
-            columns.append(column)
-
-    existing_footing_result = await db.execute(
-        select(Footing).where(Footing.project_id == project.id)
-    )
-    if existing_footing_result.scalars().first() is not None:
-        return
-
-    for idx, column in enumerate(columns, start=1):
-        db.add(Footing(
-            project_id=project.id,
-            column_id=column.id,
-            footing_type="isolated",
-            footing_type_code=f"F{idx}",
-            x_m=Decimal(str(round(float(column.x_m) - 0.6, 4))),
-            y_m=Decimal(str(round(float(column.y_m) - 0.6, 4))),
-            depth_m=Decimal("0.300"),
-            width_m=Decimal("1.200"),
-            length_m=Decimal("1.200"),
-            bearing_capacity_kpa=Decimal("150.00"),
-            material="reinforced_concrete",
-            properties={
-                "soil_type": "assumed_stiff_clay",
-                "source_rule": "brief_materialization.foundation_footing_from_column",
-            },
-            source_spec_id=project_spec.id,
-            design_run_id=None,
-            status="preliminary",
-            source="ai",
-        ))
+        )
 
 
 async def _materialize_brief_geometry(
@@ -666,7 +766,9 @@ async def _materialize_brief_geometry(
 ) -> None:
     await _ensure_site_boundary(db, project, project_spec, source_mapping_run_id)
     await _ensure_section_lines(db, project, project_spec, source_mapping_run_id)
-    await _ensure_roof_plane(db, project, project_spec, floor_count, source_mapping_run_id)
+    await _ensure_roof_plane(
+        db, project, project_spec, floor_count, source_mapping_run_id
+    )
     await _ensure_foundation_sources(db, project, project_spec, source_mapping_run_id)
 
 
@@ -693,16 +795,29 @@ async def _upsert_rectangular_room_geometry(
 
     vertex_result = await db.execute(
         select(RoomBoundaryVertex)
-        .where(RoomBoundaryVertex.room_id == room.id)
+        .where(
+            RoomBoundaryVertex.room_id == room.id,
+            RoomBoundaryVertex.design_run_id.is_(None),
+        )
         .order_by(RoomBoundaryVertex.vertex_order)
     )
     existing_vertices = list(vertex_result.scalars().all())
     wall_result = await db.execute(
         select(WallSegment)
-        .where(WallSegment.room_id == room.id)
+        .where(
+            WallSegment.room_id == room.id,
+            WallSegment.design_run_id.is_(None),
+        )
         .order_by(WallSegment.segment_order)
     )
     existing_walls = list(wall_result.scalars().all())
+    opening_result = await db.execute(
+        select(Opening).where(
+            Opening.room_id == room.id,
+            Opening.design_run_id.is_(None),
+        )
+    )
+    existing_openings = list(opening_result.scalars().all())
 
     # Geometry is one ownership unit. If either boundaries or walls were
     # confirmed by a person, leave the whole room untouched rather than
@@ -715,7 +830,12 @@ async def _upsert_rectangular_room_geometry(
         wall.status in protected_statuses or wall.source in protected_sources
         for wall in existing_walls
     )
-    if vertices_are_protected or walls_are_protected:
+    openings_are_protected = any(
+        opening.status in protected_statuses
+        or opening.source in protected_sources
+        for opening in existing_openings
+    )
+    if vertices_are_protected or walls_are_protected or openings_are_protected:
         return
     vertex_values = [
         (1, start_x, start_y),
@@ -749,8 +869,14 @@ async def _upsert_rectangular_room_geometry(
         (4, start_x, end_y, start_x, start_y, False),
     ]
     walls_by_order = {wall.segment_order: wall for wall in existing_walls}
-    wall_ids: list[uuid.UUID] = []
-    for order, wall_start_x, wall_start_y, wall_end_x, wall_end_y, exterior in wall_values:
+    for (
+        order,
+        wall_start_x,
+        wall_start_y,
+        wall_end_x,
+        wall_end_y,
+        exterior,
+    ) in wall_values:
         wall = walls_by_order.get(order)
         if wall is None:
             wall = WallSegment(
@@ -773,82 +899,179 @@ async def _upsert_rectangular_room_geometry(
         wall.is_exterior = exterior
         wall.source_spec_id = project_spec.id
         await db.flush()
-        wall_ids.append(wall.id)
+
+    # Openings are generated after every room on the floor has geometry. A
+    # per-room default cannot distinguish an internal shared edge from an
+    # exterior wall and was the source of generic/fake floor plans.
+
+
+async def _rebase_protected_room_geometry(
+    *,
+    db: AsyncSession,
+    room_id: uuid.UUID,
+    project_spec_id: uuid.UUID,
+) -> None:
+    """Bind unchanged protected geometry to the latest equivalent room spec."""
+    boundary_result = await db.execute(
+        select(RoomBoundaryVertex).where(
+            RoomBoundaryVertex.room_id == room_id,
+            RoomBoundaryVertex.design_run_id.is_(None),
+        )
+    )
+    for boundary in boundary_result.scalars().all():
+        boundary.source_spec_id = project_spec_id
+
+    wall_result = await db.execute(
+        select(WallSegment).where(
+            WallSegment.room_id == room_id,
+            WallSegment.design_run_id.is_(None),
+        )
+    )
+    for wall in wall_result.scalars().all():
+        wall.source_spec_id = project_spec_id
 
     opening_result = await db.execute(
-        select(Opening).where(Opening.room_id == room.id)
+        select(Opening).where(
+            Opening.room_id == room_id,
+            Opening.design_run_id.is_(None),
+        )
+    )
+    for opening in opening_result.scalars().all():
+        opening.source_spec_id = project_spec_id
+
+
+async def _refresh_preliminary_floor_openings(
+    *,
+    db: AsyncSession,
+    project: Project,
+    project_spec: ProjectSpec,
+    floor: Floor,
+    layout_variant: str,
+) -> None:
+    """Rebuild AI-owned openings from the complete floor topology."""
+    protected_statuses = {"confirmed", "verified"}
+    protected_sources = {"engineer", "user"}
+
+    room_result = await db.execute(
+        select(Room).where(Room.floor_id == floor.id).order_by(Room.sort_order)
+    )
+    rooms = list(room_result.scalars().all())
+    vertex_result = await db.execute(
+        select(RoomBoundaryVertex)
+        .where(
+            RoomBoundaryVertex.floor_id == floor.id,
+            RoomBoundaryVertex.design_run_id.is_(None),
+        )
+        .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
+    )
+    vertices_by_room: dict[uuid.UUID, list[RoomBoundaryVertex]] = {}
+    for vertex in vertex_result.scalars().all():
+        vertices_by_room.setdefault(vertex.room_id, []).append(vertex)
+
+    layouts: list[RoomLayout] = []
+    for room in rooms:
+        vertices = vertices_by_room.get(room.id, [])
+        if len(vertices) < 3:
+            continue
+        xs = [float(vertex.x_m) for vertex in vertices]
+        ys = [float(vertex.y_m) for vertex in vertices]
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        layouts.append(
+            RoomLayout(
+                room_id=room.id,
+                name=room.name,
+                x=min_x,
+                y=min_y,
+                width=max(max_x - min_x, 0.01),
+                length=max(max_y - min_y, 0.01),
+                area_m2=float(room.area_sqm or ((max_x - min_x) * (max_y - min_y))),
+                room_type=room.room_type,
+                floor_id=floor.id,
+            )
+        )
+
+    wall_result = await db.execute(
+        select(WallSegment)
+        .where(
+            WallSegment.floor_id == floor.id,
+            WallSegment.design_run_id.is_(None),
+        )
+        .order_by(WallSegment.room_id, WallSegment.segment_order)
+    )
+    walls = list(wall_result.scalars().all())
+    walls_by_key = {(wall.room_id, wall.segment_order): wall for wall in walls}
+    adjacencies = derive_wall_adjacencies(layouts)
+    adjacency_by_key = {
+        (adjacency.room_id, adjacency.wall_order): adjacency
+        for adjacency in adjacencies
+    }
+
+    for wall in walls:
+        if wall.status in protected_statuses or wall.source in protected_sources:
+            continue
+        adjacency = adjacency_by_key.get((wall.room_id, wall.segment_order))
+        wall.is_exterior = adjacency is None
+        adjacent_wall = (
+            walls_by_key.get(
+                (adjacency.neighbor_room_id, adjacency.neighbor_wall_order)
+            )
+            if adjacency is not None
+            else None
+        )
+        wall.adjacent_wall_segment_id = (
+            adjacent_wall.id if adjacent_wall is not None else None
+        )
+        wall.source_spec_id = project_spec.id
+
+    opening_result = await db.execute(
+        select(Opening).where(
+            Opening.floor_id == floor.id,
+            Opening.design_run_id.is_(None),
+        )
     )
     existing_openings = list(opening_result.scalars().all())
+    protected_room_ids: set[uuid.UUID] = set()
     for opening in existing_openings:
-        if opening.status not in protected_statuses and opening.source not in protected_sources:
-            opening.source_spec_id = project_spec.id
-            opening.position_along_wall_m = Decimal(
-                str(
-                    round(
-                        min(
-                            float(opening.position_along_wall_m or 0.5),
-                            max(width - float(opening.width_m or 0.9), 0.1),
-                        ),
-                        4,
-                    )
-                )
-            )
-            opening.properties = {
-                **dict(opening.properties or {}),
-                "layout_variant": layout_variant,
-                "source_status": "derived_preliminary",
-            }
-    if existing_openings:
-        return
+        if opening.status in protected_statuses or opening.source in protected_sources:
+            protected_room_ids.add(opening.room_id)
+            continue
+        await db.delete(opening)
+    await db.flush()
 
-    db.add_all(
-        [
+    for opening_spec in derive_preliminary_openings(layouts):
+        if opening_spec.room_id in protected_room_ids:
+            continue
+        host_wall = walls_by_key.get((opening_spec.room_id, opening_spec.wall_order))
+        if host_wall is None:
+            continue
+        db.add(
             Opening(
-                wall_segment_id=wall_ids[0],
-                room_id=room.id,
+                wall_segment_id=host_wall.id,
+                room_id=opening_spec.room_id,
                 project_id=project.id,
                 floor_id=floor.id,
-                opening_type="door",
-                opening_subtype="single_swing",
-                width_m=Decimal("0.900"),
-                height_m=Decimal("2.000"),
-                sill_height_m=Decimal("0.000"),
-                position_along_wall_m=Decimal(
-                    str(round(min(1.0, max(width - 0.9, 0.1)), 4))
-                ),
+                opening_type=opening_spec.opening_type,
+                opening_subtype=opening_spec.opening_subtype,
+                width_m=Decimal(str(opening_spec.width_m)),
+                height_m=Decimal(str(opening_spec.height_m)),
+                sill_height_m=Decimal(str(opening_spec.sill_height_m)),
+                position_along_wall_m=Decimal(str(opening_spec.position_along_wall_m)),
+                swing_direction=opening_spec.swing_direction,
+                swing_side=opening_spec.swing_side,
+                connects_to_room_id=opening_spec.connects_to_room_id,
                 properties={
                     "layout_variant": layout_variant,
                     "source_status": "derived_preliminary",
+                    "source_rule": opening_spec.source_rule,
                 },
-                source_spec_id=project_spec.id,
+                source_spec_id=host_wall.source_spec_id or project_spec.id,
                 design_run_id=None,
                 status="preliminary",
                 source="ai",
-            ),
-            Opening(
-                wall_segment_id=wall_ids[2],
-                room_id=room.id,
-                project_id=project.id,
-                floor_id=floor.id,
-                opening_type="window",
-                opening_subtype="sliding",
-                width_m=Decimal("1.200"),
-                height_m=Decimal("1.500"),
-                sill_height_m=Decimal("0.900"),
-                position_along_wall_m=Decimal(
-                    str(round(min(2.0, max(width - 1.2, 0.1)), 4))
-                ),
-                properties={
-                    "layout_variant": layout_variant,
-                    "source_status": "derived_preliminary",
-                },
-                source_spec_id=project_spec.id,
-                design_run_id=None,
-                status="preliminary",
-                source="ai",
-            ),
-        ]
-    )
+                confidence=Decimal("0.65"),
+            )
+        )
 
 
 async def materialize_brief_to_rooms(
@@ -877,17 +1100,48 @@ async def materialize_brief_to_rooms(
     """
     spec_json: dict[str, Any] = project_spec.spec_json or {}
 
-    # ── 1. Extract floor/bedroom count from spec_json ─────────────────────
-    floor_count, floor_assumptions, floor_missing = _coerce_int_field(spec_json, ["program", "floor_count"], default_val=1)
-    bedroom_count, bed_assumptions, bed_missing = _coerce_int_field(spec_json, ["program", "bedroom_count"], default_val=3)
-    floor_to_floor_m = _extract_float(spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
+    # ── 1. Extract the Brief-owned residential program ────────────────────
+    floor_count, floor_assumptions, floor_missing = _coerce_int_field(
+        spec_json, ["program", "floor_count"], default_val=1
+    )
+    bedroom_count, bed_assumptions, bed_missing = _coerce_int_field(
+        spec_json, ["program", "bedroom_count"], default_val=3
+    )
+    bathroom_count, bath_assumptions, bath_missing = _coerce_int_field(
+        spec_json, ["program", "bathroom_count"], default_val=2
+    )
+    car_count, car_assumptions, car_missing = _coerce_first_int_field(
+        spec_json,
+        [
+            ["program", "parking_count"],
+            ["program", "car_count"],
+            ["site", "car_count"],
+            ["site", "car_parking"],
+        ],
+        default_val=1,
+    )
+    if floor_count < 1 or bedroom_count < 1 or bathroom_count < 1 or car_count < 0:
+        raise ValueError(
+            "NEEDS_CLARIFICATION: floor, bedroom, and bathroom counts must be "
+            "positive; parking count cannot be negative."
+        )
+    floor_to_floor_m = (
+        _extract_float(spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
+    )
     slab_thickness_m = _extract_slab_thickness_m(spec_json)
 
     # Persist assumptions and missing inputs if any
-    for item in (floor_assumptions + bed_assumptions):
+    all_assumptions = (
+        floor_assumptions
+        + bed_assumptions
+        + bath_assumptions
+        + car_assumptions
+    )
+    all_missing = floor_missing + bed_missing + bath_missing + car_missing
+    for item in all_assumptions:
         stmt_exist = select(Assumption).where(
             Assumption.project_spec_id == project_spec.id,
-            Assumption.field_path == item["field_path"]
+            Assumption.field_path == item["field_path"],
         )
         res_exist = await db.execute(stmt_exist)
         if res_exist.scalars().first() is None:
@@ -897,14 +1151,14 @@ async def materialize_brief_to_rooms(
                 assumption_text=item["assumption_text"],
                 confidence=item["confidence"],
                 source=item["source"],
-                status="unknown"
+                status="unknown",
             )
             db.add(ass_obj)
-            
-    for item in (floor_missing + bed_missing):
+
+    for item in all_missing:
         mi_stmt_exist = select(MissingInput).where(
             MissingInput.project_spec_id == project_spec.id,
-            MissingInput.field_path == item["field_path"]
+            MissingInput.field_path == item["field_path"],
         )
         res_exist = await db.execute(mi_stmt_exist)
         if res_exist.scalars().first() is None:
@@ -912,26 +1166,77 @@ async def materialize_brief_to_rooms(
                 project_spec_id=project_spec.id,
                 field_path=item["field_path"],
                 reason=item["reason"],
-                severity=item["severity"]
+                severity=item["severity"],
             )
             db.add(mi_obj)
-            
+
     await db.flush()
+    if all_missing:
+        missing_fields = ", ".join(
+            sorted(str(item["field_path"]) for item in all_missing)
+        )
+        raise ValueError(
+            "NEEDS_CLARIFICATION: required residential program fields are "
+            f"missing ({missing_fields}); no default room program was persisted."
+        )
 
-    # ── 2. Select layout template ─────────────────────────────────────────
-    layout = _select_layout(floor_count, bedroom_count)
-    per_floor_rooms = _split_rooms_by_floor(layout, floor_count)
+    # ── 2. Build the room program; spatial packing remains a later step ───
+    dimension_overrides = normalize_room_dimension_overrides(
+        _extract_scalar(spec_json, "program", "room_dimensions", default=None)
+    )
+    per_floor_rooms = build_residential_room_program(
+        floor_count=floor_count,
+        bedroom_count=bedroom_count,
+        bathroom_count=bathroom_count,
+        car_count=car_count,
+        dimension_overrides=dimension_overrides,
+    )
+    for room_def in (room for floor_rooms in per_floor_rooms for room in floor_rooms):
+        if room_def["dimension_source"] != "standard_preliminary":
+            continue
+        field_path = f"program.rooms.{room_def['room_code']}.dimensions"
+        existing_assumption = await db.execute(
+            select(Assumption).where(
+                Assumption.project_spec_id == project_spec.id,
+                Assumption.field_path == field_path,
+            )
+        )
+        if existing_assumption.scalars().first() is None:
+            db.add(
+                Assumption(
+                    project_spec_id=project_spec.id,
+                    field_path=field_path,
+                    assumption_text=(
+                        f"Preliminary {room_def['room_type']} dimensions "
+                        f"{room_def['width_m']}m x {room_def['length_m']}m use "
+                        f"rule {room_def['dimension_rule']} and require engineer review."
+                    ),
+                    confidence=Decimal("0.60"),
+                    source="design_rule",
+                    status="unknown",
+                )
+            )
+    await db.flush()
     layout_variant = select_layout_variant(spec_json, project.id)
-
-    # Ensure at least one floor
-    if floor_count < 1:
-        floor_count = 1
 
     floors_created = 0
     floors_updated = 0
     rooms_created = 0
     rooms_updated = 0
     rooms_preserved = 0
+
+    existing_floor_result = await db.execute(
+        select(Floor).where(Floor.project_id == project.id)
+    )
+    for stale_floor in existing_floor_result.scalars().all():
+        if stale_floor.floor_number <= floor_count:
+            continue
+        if stale_floor.status == "confirmed":
+            raise ValueError(
+                "NEEDS_ENGINEER_RECONFIRMATION: latest Brief removes confirmed "
+                f"floor {stale_floor.floor_number}; no mixed-spec plan was persisted."
+            )
+        await db.delete(stale_floor)
 
     # ── 3. Create/ensure Floor rows ───────────────────────────────────────
     for floor_num in range(1, floor_count + 1):
@@ -979,15 +1284,32 @@ async def materialize_brief_to_rooms(
                 if changed:
                     floors_updated += 1
             else:
-                if floor.level_z_m is None:
-                    floor.level_z_m = next_level
-                if floor.z_top_m is None:
-                    floor.z_top_m = next_level
-                if floor.slab_thickness_m is None:
-                    floor.slab_thickness_m = next_slab
+                confirmed_values = (
+                    ("level_z_m", floor.level_z_m, next_level),
+                    ("z_top_m", floor.z_top_m, next_level),
+                    ("slab_thickness_m", floor.slab_thickness_m, next_slab),
+                )
+                conflicts = [
+                    field_name
+                    for field_name, current_value, next_value in confirmed_values
+                    if current_value is not None and current_value != next_value
+                ]
+                if conflicts:
+                    raise ValueError(
+                        "NEEDS_ENGINEER_RECONFIRMATION: latest Brief changes "
+                        f"confirmed floor {floor_num} fields ({', '.join(conflicts)})."
+                    )
+                floor.level_z_m = next_level
+                floor.z_top_m = next_level
+                floor.slab_thickness_m = next_slab
+                floor.source_spec_id = project_spec.id
 
         # ── 4. Create/ensure Room rows for this floor ─────────────────────
-        room_defs = per_floor_rooms[floor_num - 1] if floor_num - 1 < len(per_floor_rooms) else []
+        room_defs = (
+            per_floor_rooms[floor_num - 1]
+            if floor_num - 1 < len(per_floor_rooms)
+            else []
+        )
 
         planned_layout = generate_layout(
             [
@@ -995,15 +1317,9 @@ async def materialize_brief_to_rooms(
                     "id": uuid.uuid5(floor.id, room_def["room_code"]),
                     "name": room_def["name"],
                     "type": room_def["room_type"],
-                    "width_m": ROOM_TYPE_DIMENSIONS.get(
-                        room_def["room_type"], (4.0, 4.0)
-                    )[0],
-                    "length_m": ROOM_TYPE_DIMENSIONS.get(
-                        room_def["room_type"], (4.0, 4.0)
-                    )[1],
-                    "area_m2": math.prod(
-                        ROOM_TYPE_DIMENSIONS.get(room_def["room_type"], (4.0, 4.0))
-                    ),
+                    "width_m": room_def["width_m"],
+                    "length_m": room_def["length_m"],
+                    "area_m2": room_def["width_m"] * room_def["length_m"],
                 }
                 for room_def in room_defs
             ],
@@ -1013,24 +1329,69 @@ async def materialize_brief_to_rooms(
             variant=layout_variant,
         )
         planned_by_name = {room.name: room for room in planned_layout.rooms}
+        existing_room_result = await db.execute(
+            select(Room).where(Room.floor_id == floor.id)
+        )
+        existing_rooms = list(existing_room_result.scalars().all())
+        existing_by_code = {room.room_code: room for room in existing_rooms}
+        existing_by_identity = {
+            (room.name, room.room_type): room for room in existing_rooms
+        }
+        target_room_ids: set[uuid.UUID] = set()
 
         for room_def in room_defs:
             room_code: str = room_def["room_code"]
-
-            # Idempotent lookup
-            room_stmt = select(Room).where(
-                Room.floor_id == floor.id,
-                Room.room_code == room_code,
+            next_width = Decimal(str(room_def["width_m"]))
+            next_length = Decimal(str(room_def["length_m"]))
+            next_area = Decimal(
+                str(room_def["width_m"] * room_def["length_m"])
             )
-            room_result = await db.execute(room_stmt)
-            existing_room = room_result.scalars().first()
+            existing_room = existing_by_code.get(room_code) or existing_by_identity.get(
+                (room_def["name"], room_def["room_type"])
+            )
 
             if existing_room is not None:
                 if existing_room.status == "confirmed":
+                    conflicts = [
+                        field_name
+                        for field_name, next_value in (
+                            ("name", room_def["name"]),
+                            ("room_type", room_def["room_type"]),
+                            ("width_m", next_width),
+                            ("length_m", next_length),
+                            ("area_sqm", next_area),
+                        )
+                        if getattr(existing_room, field_name) != next_value
+                    ]
+                    if conflicts:
+                        raise ValueError(
+                            "NEEDS_ENGINEER_RECONFIRMATION: latest Brief changes "
+                            f"confirmed room {existing_room.room_code} fields "
+                            f"({', '.join(conflicts)})."
+                        )
+                    existing_room.source_spec_id = project_spec.id
+                    existing_room.source_mapping_run_id = source_mapping_run_id
+                    await _rebase_protected_room_geometry(
+                        db=db,
+                        room_id=existing_room.id,
+                        project_spec_id=project_spec.id,
+                    )
+                    target_room_ids.add(existing_room.id)
                     rooms_preserved += 1
                     continue
                 room = existing_room
                 changed = False
+                for field_name, next_value in (
+                    ("name", room_def["name"]),
+                    ("room_type", room_def["room_type"]),
+                    ("sort_order", room_def["sort_order"]),
+                    ("width_m", next_width),
+                    ("length_m", next_length),
+                    ("area_sqm", next_area),
+                ):
+                    if getattr(existing_room, field_name) != next_value:
+                        setattr(existing_room, field_name, next_value)
+                        changed = True
                 if existing_room.source_spec_id != project_spec.id:
                     existing_room.source_spec_id = project_spec.id
                     changed = True
@@ -1040,9 +1401,8 @@ async def materialize_brief_to_rooms(
                 if changed:
                     rooms_updated += 1
             else:
-                width, length = ROOM_TYPE_DIMENSIONS.get(
-                    room_def["room_type"], (4.0, 4.0)
-                )
+                width = room_def["width_m"]
+                length = room_def["length_m"]
                 room = Room(
                     floor_id=floor.id,
                     project_id=project.id,
@@ -1062,6 +1422,7 @@ async def materialize_brief_to_rooms(
                 await db.flush()
                 rooms_created += 1
 
+            target_room_ids.add(room.id)
             planned_room = planned_by_name[room_def["name"]]
             await _upsert_rectangular_room_geometry(
                 db=db,
@@ -1075,6 +1436,26 @@ async def materialize_brief_to_rooms(
                 length=planned_room.length,
                 layout_variant=layout_variant,
             )
+
+        for stale_room in existing_rooms:
+            if stale_room.id in target_room_ids:
+                continue
+            if stale_room.status == "confirmed":
+                raise ValueError(
+                    "NEEDS_ENGINEER_RECONFIRMATION: latest Brief removes "
+                    f"confirmed room {stale_room.room_code}; no mixed-spec "
+                    "plan was persisted."
+                )
+            await db.delete(stale_room)
+        await db.flush()
+
+        await _refresh_preliminary_floor_openings(
+            db=db,
+            project=project,
+            project_spec=project_spec,
+            floor=floor,
+            layout_variant=layout_variant,
+        )
 
     await db.flush()
     await _materialize_brief_geometry(

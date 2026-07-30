@@ -30,6 +30,7 @@ class DXFDeviceInput:
     z_mm: float | None = None
     label: str | None = None
     floor_number: int | None = None
+    source_status: str = "needs_data"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFDeviceInput:
@@ -42,6 +43,7 @@ class DXFDeviceInput:
             z_mm=float(data["z_mm"]) if data.get("z_mm") is not None else None,
             label=str(data["label"]) if data.get("label") is not None else None,
             floor_number=int(data["floor_number"]) if data.get("floor_number") is not None else None,
+            source_status=str(data.get("source_status") or "needs_data"),
         )
 
 

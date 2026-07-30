@@ -9,6 +9,54 @@ export interface RoomLayoutDTO {
   length: number;
   area_m2: number;
   room_type: string;
+  source_spec_id: string;
+  design_run_id: string | null;
+  source_status: string;
+  geometry_lineage_status: string;
+  dimension_source:
+    | "persisted_room"
+    | "persisted_boundary"
+    | "run_calculation";
+}
+
+export interface WallLayoutDTO {
+  wall_segment_id: string;
+  room_id: string;
+  start_x: number;
+  start_y: number;
+  end_x: number;
+  end_y: number;
+  thickness_m: number;
+  height_m: number;
+  wall_type_code: string | null;
+  is_exterior: boolean;
+  is_structural: boolean;
+  adjacent_wall_segment_id: string | null;
+  source: string;
+  status: string;
+  confidence: number | null;
+  source_spec_id: string;
+  design_run_id: string | null;
+}
+
+export interface OpeningLayoutDTO {
+  opening_id: string;
+  wall_segment_id: string;
+  room_id: string;
+  opening_type: "door" | "window" | "opening";
+  opening_subtype: string | null;
+  width_m: number;
+  height_m: number;
+  sill_height_m: number;
+  position_along_wall_m: number;
+  swing_direction: string | null;
+  swing_side: string | null;
+  connects_to_room_id: string | null;
+  source: string;
+  status: string;
+  confidence: number | null;
+  source_spec_id: string;
+  design_run_id: string | null;
 }
 
 export interface FloorLayoutDTO {
@@ -16,10 +64,24 @@ export interface FloorLayoutDTO {
   floor_name: string;
   floor_number: number;
   rooms: RoomLayoutDTO[];
+  wall_segments: WallLayoutDTO[];
+  openings: OpeningLayoutDTO[];
   total_width: number;
   total_length: number;
-  layout_variant?: string;
-  layout_source_status?: string;
+  origin_x: number;
+  origin_y: number;
+  layout_variant: string;
+  layout_source_status: string;
+  geometry_lineage_status:
+    | "run_scoped"
+    | "baseline_room_units"
+    | "mixed_atomic_room_units"
+    | "incomplete"
+    | "empty";
+  circulation_status: "complete" | "incomplete" | "empty";
+  circulation_room_count: number;
+  circulation_connected_room_count: number;
+  circulation_component_count: number;
 }
 
 export interface CanvasDataDTO {
@@ -30,22 +92,28 @@ export interface CanvasDataDTO {
   run_id: string | null;
 }
 
-/** Room type colours for the dark theme. */
+/** Light architectural fills keep room use legible without hiding wall linework. */
 export const ROOM_COLORS: Record<string, string> = {
-  living_room: "#1e293b",
-  dining: "#1e293b",
-  bedroom: "#1e3a5f",
-  master: "#1e3a5f",
-  kitchen: "#3b2413",
-  bathroom: "#1a3a3a",
-  study: "#1e293b",
-  roof: "#1a1a2e",
-  parking: "#1a1a2e",
-  stair: "#2a1a0e",
-  hallway: "#1a1a2e",
+  living_room: "#E8EEF5",
+  living: "#E8EEF5",
+  dining: "#F2EEE6",
+  dining_room: "#F2EEE6",
+  bedroom: "#F5E8E2",
+  master: "#ECDDD8",
+  master_bedroom: "#ECDDD8",
+  kitchen: "#F6EDCE",
+  bathroom: "#DDF1F2",
+  toilet: "#DDF1F2",
+  study: "#E8E5F2",
+  roof: "#E7E1DA",
+  parking: "#E4E7EB",
+  garage: "#E4E7EB",
+  stair: "#EADFD2",
+  hallway: "#F2F3F5",
+  utility: "#E8ECE9",
 };
 
-export const DEFAULT_ROOM_COLOR = "#1a1a2e";
+export const DEFAULT_ROOM_COLOR = "#EEF1F4";
 
 export function getRoomColor(roomType: string): string {
   return ROOM_COLORS[roomType] ?? DEFAULT_ROOM_COLOR;
