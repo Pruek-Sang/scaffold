@@ -1757,6 +1757,13 @@ def test_post_deploy_has_pipe_route_oracle() -> None:
         "pipe_diameter_pump_overlap",
         "slope_value_exists",
         "pipe_vector_line_density",
+        "pump_daily_demand_formula_reconciles",
+        "pump_tank_formula_and_bank_reconcile",
+        "pump_flow_units_reconcile",
+        "pump_hydraulic_power_reconciles",
+        "pump_fixture_count_matches_pipe",
+        "pump_pipe_sizes_visible_in_pipe_layout",
+        'model_hash_key="pump_calculation_model_hash"',
     ]
     for frag in oracle_fragments:
         assert frag in oracle_source, (

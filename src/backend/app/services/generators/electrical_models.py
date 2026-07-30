@@ -37,6 +37,11 @@ class ElectricalCircuitModel:
     breaker_type: str
     wire_size_mm2: float
     wire_label: str
+    ampacity_a: float | None
+    ampacity_derating_factor: float
+    ampacity_derating_source_status: str
+    effective_ampacity_a: float | None
+    wire_ampacity_status: str
     conduit_label: str
     conduit_size_mm: float
     conduit_fill_pct: float | None
@@ -47,6 +52,11 @@ class ElectricalCircuitModel:
     demand_load_va: float
     route_length_m: float | None
     voltage_drop_pct: float | None
+    voltage_drop_limit_pct: float
+    power_factor: float
+    conductor_temperature_c: float
+    reactance_ohm_per_km: float
+    voltage_drop_formula_profile: str
     rcd_type: str
     requires_rcd: bool
     floor_number: int
@@ -66,8 +76,11 @@ class ElectricalTopologyModel:
     meter_label: str
     main_breaker_a: float
     main_current_a: float
+    main_current_basis: str
     connected_load_va: float
     demand_load_va: float
+    phase_demand_totals_va: dict[str, float]
+    phase_demand_currents_a: dict[str, float]
     connected_power_kw: float | None
     demand_power_kw: float | None
     spare_capacity_pct: float
@@ -101,13 +114,18 @@ class PanelScheduleModel:
     panel_mounting: str
     main_ic_ka: float
     main_breaker_a: float
+    main_current_a: float
+    main_current_basis: str
     connected_load_va: float
     demand_load_va: float
     demand_factor: float
     phase_totals_va: dict[str, float]
     phase_currents_a: dict[str, float]
+    phase_demand_totals_va: dict[str, float]
+    phase_demand_currents_a: dict[str, float]
     circuits: list[ElectricalCircuitModel]
     load_classification: dict[str, float]
+    demand_load_classification: dict[str, float]
     source_notes: list[str] = field(default_factory=list)
 
     def to_payload(self) -> dict[str, Any]:
@@ -157,6 +175,10 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         )
         if circuit.source_status != "engineer_verified":
             source_notes.append(f"{circuit.circuit_id}: {circuit.source_status}")
+        if circuit.ampacity_derating_source_status == "needs_data":
+            source_notes.append(
+                f"{circuit.circuit_id}: cable installation derating needs engineer input"
+            )
         circuits.append(circuit)
 
     connected = round(sum(c.load_va for c in circuits), 2)
@@ -175,15 +197,64 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
             f"Demand load {demand:g} VA must be between zero and connected load {connected:g} VA."
         )
 
+    phase_totals = _phase_totals(circuits)
+    phase_currents = {
+        phase: round(load_va / voltage_ln, 2) if voltage_ln > 0 else 0.0
+        for phase, load_va in phase_totals.items()
+    }
+    phase_demand_totals = _phase_demand_totals(circuits, phase_count=phase_count)
+    phase_demand_currents = {
+        phase: round(load_va / voltage_ln, 2) if voltage_ln > 0 else 0.0
+        for phase, load_va in phase_demand_totals.items()
+    }
+    _assert_phase_source_matches(
+        electrical.get("phase_demand_totals_va"),
+        phase_demand_totals,
+        label="phase demand totals",
+    )
+    _assert_phase_source_matches(
+        electrical.get("phase_demand_currents_a"),
+        phase_demand_currents,
+        label="phase demand currents",
+    )
+
+    derived_main_current = (
+        max(phase_demand_currents.values(), default=0.0)
+        if phase_count == 3
+        else phase_demand_currents.get("L1", phase_demand_currents.get("A", 0.0))
+    )
+    expected_main_current_basis = (
+        "max_phase_demand_va_over_voltage_ln"
+        if phase_count == 3
+        else "single_phase_demand_va_over_voltage_ln"
+    )
     main_current = _to_float(electrical.get("main_current_a"), None)
     if main_current is None:
-        main_current = _current_from_load(demand, phase_count=phase_count, voltage_ln=voltage_ln, voltage_ll=voltage_ll)
-        source_notes.append("Main current derived from demand load.")
+        main_current = derived_main_current
+        source_notes.append("Main current derived from phase demand loads.")
+    elif abs(main_current - derived_main_current) > 0.05:
+        raise ElectricalModelError(
+            "Electrical main current does not reconcile with circuit phase "
+            f"demand: source={main_current:g} A, derived={derived_main_current:g} A."
+        )
+    main_current_basis = _string(
+        electrical.get("main_current_basis") or expected_main_current_basis
+    )
+    if main_current_basis != expected_main_current_basis:
+        raise ElectricalModelError(
+            f"Main current basis {main_current_basis!r} does not match "
+            f"{expected_main_current_basis!r} for {phase_count}-phase service."
+        )
 
     main_breaker = _main_breaker(electrical)
     if main_breaker <= 0:
         main_breaker, _ = select_breaker(main_current)
         source_notes.append("Main breaker derived from calculated main current.")
+    if main_breaker + 0.01 < main_current:
+        raise ElectricalModelError(
+            f"Main breaker {main_breaker:g} A is below calculated main current "
+            f"{main_current:g} A."
+        )
 
     spare_pct = _to_float(electrical.get("spare_capacity_pct"), None)
     if spare_pct is None:
@@ -195,12 +266,6 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         or rules.get("default_panel_id")
     )
     service_type = _service_type_label(phase_count, voltage_label)
-    phase_totals = _phase_totals(circuits)
-    phase_currents = {
-        phase: round(load_va / voltage_ln, 2) if voltage_ln > 0 else 0.0
-        for phase, load_va in phase_totals.items()
-    }
-
     source_status = _combine_status(c.source_status for c in circuits)
     source_notes.append(
         "Electrical defaults are frozen from the run MEP design basis."
@@ -222,8 +287,11 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         meter_label=_meter_label(electrical, rules),
         main_breaker_a=round(main_breaker, 2),
         main_current_a=round(main_current, 2),
+        main_current_basis=main_current_basis,
         connected_load_va=connected,
         demand_load_va=round(demand, 2),
+        phase_demand_totals_va=phase_demand_totals,
+        phase_demand_currents_a=phase_demand_currents,
         connected_power_kw=(round(connected_power_w / 1000.0, 3) if connected_power_w is not None else None),
         demand_power_kw=(round(demand_power_w / 1000.0, 3) if demand_power_w is not None else None),
         spare_capacity_pct=round(spare_pct, 1),
@@ -248,13 +316,21 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
             2,
         ),
         main_breaker_a=round(main_breaker, 2),
+        main_current_a=round(main_current, 2),
+        main_current_basis=main_current_basis,
         connected_load_va=connected,
         demand_load_va=round(demand, 2),
         demand_factor=round(demand_factor or 0.0, 4),
         phase_totals_va=phase_totals,
         phase_currents_a=phase_currents,
+        phase_demand_totals_va=phase_demand_totals,
+        phase_demand_currents_a=phase_demand_currents,
         circuits=circuits,
         load_classification=_load_classification(circuits),
+        demand_load_classification=_load_classification(
+            circuits,
+            use_demand=True,
+        ),
         source_notes=source_notes,
     )
     return topology, schedule
@@ -356,6 +432,22 @@ def _normalise_circuit(
     wire = _wire_size(raw)
     if wire is None:
         wire, _ampacity = select_wire_size(current)
+    ampacity = _to_float(raw.get("ampacity_a"), None)
+    derating_factor = _to_float(raw.get("ampacity_derating_factor"), 1.0)
+    if derating_factor is None or not 0 < derating_factor <= 1:
+        raise ElectricalModelError(
+            f"Circuit {circuit_id} has invalid ampacity derating factor."
+        )
+    derating_source_status = _string(
+        raw.get("ampacity_derating_source_status") or "needs_data"
+    )
+    effective_ampacity = _to_float(raw.get("effective_ampacity_a"), None)
+    if effective_ampacity is None and ampacity is not None:
+        effective_ampacity = ampacity * derating_factor
+    wire_ampacity_status = _string(
+        raw.get("wire_ampacity_status")
+        or ("NEEDS_DATA" if derating_source_status == "needs_data" else "PASS")
+    ).upper()
     conduit_material = _string(
         raw.get("conduit")
         or raw.get("conduit_type")
@@ -376,6 +468,48 @@ def _normalise_circuit(
     conduit = _string(raw.get("conduit_label") or f"{_format_number(conduit_size)} mm {conduit_material}")
     route_length = _to_float(raw.get("route_length_m"), None)
     voltage_drop = _to_float(raw.get("voltage_drop_pct"), None)
+    voltage_drop_limit = _to_float(raw.get("voltage_drop_limit_pct"), 3.0) or 3.0
+    power_factor = _to_float(
+        _first_present(raw.get("power_factor"), source_ref.get("power_factor")),
+        _to_float(rules.get("power_factor"), 1.0),
+    ) or 1.0
+    conductor_temperature_c = _to_float(
+        _first_present(
+            raw.get("conductor_temperature_c"),
+            source_ref.get("conductor_temperature_c"),
+        ),
+        _to_float(rules.get("conductor_temperature_c"), 20.0),
+    )
+    reactance_ohm_per_km = _to_float(
+        _first_present(
+            raw.get("reactance_ohm_per_km"),
+            source_ref.get("reactance_ohm_per_km"),
+        ),
+        _to_float(rules.get("voltage_drop_reactance_ohm_per_km"), 0.08),
+    )
+    voltage_drop_formula_profile = _string(
+        _first_present(
+            raw.get("voltage_drop_formula_profile"),
+            source_ref.get("voltage_drop_formula_profile"),
+            rules.get("voltage_drop_formula_profile"),
+        )
+    )
+    if not 0 < power_factor <= 1:
+        raise ElectricalModelError(
+            f"Circuit {circuit_id} has invalid power factor {power_factor:g}."
+        )
+    if conductor_temperature_c is None or not -50 <= conductor_temperature_c <= 250:
+        raise ElectricalModelError(
+            f"Circuit {circuit_id} has invalid conductor temperature."
+        )
+    if reactance_ohm_per_km is None or reactance_ohm_per_km < 0:
+        raise ElectricalModelError(
+            f"Circuit {circuit_id} has invalid conductor reactance."
+        )
+    if not voltage_drop_formula_profile:
+        raise ElectricalModelError(
+            f"Circuit {circuit_id} has no voltage-drop formula profile."
+        )
     requires_rcd = bool(raw.get("requires_rcd", False))
     rcd_type = _string(
         raw.get("rcd_type")
@@ -400,6 +534,15 @@ def _normalise_circuit(
         breaker_type="MCCB" if float(breaker) > 63 else "MCB",
         wire_size_mm2=round(float(wire), 3),
         wire_label=f"2x{_format_number(float(wire))} mm² + G 2.5 mm²",
+        ampacity_a=round(float(ampacity), 3) if ampacity is not None else None,
+        ampacity_derating_factor=round(float(derating_factor), 4),
+        ampacity_derating_source_status=derating_source_status,
+        effective_ampacity_a=(
+            round(float(effective_ampacity), 3)
+            if effective_ampacity is not None
+            else None
+        ),
+        wire_ampacity_status=wire_ampacity_status,
         conduit_label=conduit,
         conduit_size_mm=round(float(conduit_size), 2),
         conduit_fill_pct=_to_float(raw.get("conduit_fill_pct"), None),
@@ -421,6 +564,11 @@ def _normalise_circuit(
         demand_load_va=round(float(demand_load_va), 2),
         route_length_m=round(float(route_length), 2) if route_length is not None else None,
         voltage_drop_pct=round(float(voltage_drop), 3) if voltage_drop is not None else None,
+        voltage_drop_limit_pct=round(float(voltage_drop_limit), 3),
+        power_factor=round(float(power_factor), 4),
+        conductor_temperature_c=round(float(conductor_temperature_c), 1),
+        reactance_ohm_per_km=round(float(reactance_ohm_per_km), 4),
+        voltage_drop_formula_profile=voltage_drop_formula_profile,
         rcd_type=rcd_type,
         requires_rcd=requires_rcd,
         floor_number=int(_to_float(raw.get("floor_number"), 1.0) or 1),
@@ -496,11 +644,72 @@ def _phase_totals(circuits: list[ElectricalCircuitModel]) -> dict[str, float]:
     return phases if any(phases.values()) else single
 
 
-def _load_classification(circuits: list[ElectricalCircuitModel]) -> dict[str, float]:
+def _phase_demand_totals(
+    circuits: list[ElectricalCircuitModel],
+    *,
+    phase_count: int,
+) -> dict[str, float]:
+    if phase_count == 1:
+        return {
+            "L1": round(sum(circuit.demand_load_va for circuit in circuits), 2)
+        }
+
+    totals = {"A": 0.0, "B": 0.0, "C": 0.0}
+    for circuit in circuits:
+        active_phases = [
+            phase
+            for phase, connected_va in circuit.phase_columns.items()
+            if phase in totals and connected_va > 0
+        ]
+        if not active_phases:
+            raise ElectricalModelError(
+                f"Circuit {circuit.circuit_id} has no assigned phase."
+            )
+        demand_share = circuit.demand_load_va / len(active_phases)
+        for phase in active_phases:
+            totals[phase] += demand_share
+    return {phase: round(value, 2) for phase, value in totals.items()}
+
+
+def _assert_phase_source_matches(
+    raw_source: Any,
+    derived: dict[str, float],
+    *,
+    label: str,
+) -> None:
+    if raw_source in (None, "", {}):
+        return
+    if not isinstance(raw_source, dict):
+        raise ElectricalModelError(f"Electrical {label} must be an object.")
+    source = {
+        str(phase): _to_float(value, None)
+        for phase, value in raw_source.items()
+    }
+    if set(source) != set(derived) or any(value is None for value in source.values()):
+        raise ElectricalModelError(
+            f"Electrical {label} keys/values do not match derived phases."
+        )
+    mismatches = {
+        phase: (float(source[phase]), derived[phase])
+        for phase in derived
+        if abs(float(source[phase]) - derived[phase]) > 0.05
+    }
+    if mismatches:
+        raise ElectricalModelError(
+            f"Electrical {label} do not reconcile with circuits: {mismatches}."
+        )
+
+
+def _load_classification(
+    circuits: list[ElectricalCircuitModel],
+    *,
+    use_demand: bool = False,
+) -> dict[str, float]:
     buckets: dict[str, float] = {}
     for circuit in circuits:
         key = _classification(circuit.load_type, circuit.description)
-        buckets[key] = round(buckets.get(key, 0.0) + circuit.load_va, 2)
+        value = circuit.demand_load_va if use_demand else circuit.load_va
+        buckets[key] = round(buckets.get(key, 0.0) + value, 2)
     return buckets
 
 
@@ -600,6 +809,13 @@ def _to_float(value: Any, default: float | None = None) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _first_present(*values: Any) -> Any:
+    for value in values:
+        if value is not None and value != "":
+            return value
+    return None
 
 
 def _string(value: Any) -> str:

@@ -1,7 +1,7 @@
 """
 Sanitary / Plumbing Calculator
 ===============================
-Water supply and drainage calculations for Thai residential buildings.
+Residential water-supply and drainage calculations.
 
 Formulas from SCAFFOLD Formula Registry §5 + defaults from BRIEF_MODE_DEFAULTS.
 อ้างอิง: วสท. มาตรฐานประปา
@@ -9,8 +9,11 @@ Formulas from SCAFFOLD Formula Registry §5 + defaults from BRIEF_MODE_DEFAULTS.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
+from typing import Any
 
 logger = logging.getLogger("scaffold.calculators.sanitary")
 
@@ -18,29 +21,264 @@ logger = logging.getLogger("scaffold.calculators.sanitary")
 TANK_SIZES_L: list[int] = [500, 1000, 1500, 2000, 3000, 5000]
 
 # ── WSFU Table ──────────────────────────────────────────────────────────────
-# Water Supply Fixture Units (WSFU) per Thai standard
+# Private-use WSFU baseline from the versioned profile declared below.
 WSFU_TABLE: dict[str, float] = {
-    "water_closet": 4.0,
+    "water_closet": 2.5,
     "lavatory": 1.0,
     "shower": 2.0,
-    "bathtub": 2.0,
+    "bathtub": 4.0,
     "kitchen_sink": 1.5,
-    "washing_machine": 1.5,
+    "washing_machine": 4.0,
+    "dishwasher": 1.5,
     "hose_bibb": 2.5,
     "floor_drain": 0.0,
 }
 
 # ── DFU Table ───────────────────────────────────────────────────────────────
-# Drainage Fixture Units (DFU) per Thai standard
+# Private-use DFU baseline from the versioned profile declared below.
 DFU_TABLE: dict[str, float] = {
-    "water_closet": 6.0,
+    "water_closet": 3.0,
     "lavatory": 1.0,
     "shower": 2.0,
     "bathtub": 2.0,
     "kitchen_sink": 2.0,
-    "floor_drain": 0.0,
-    "washing_machine": 2.0,
+    "floor_drain": 2.0,
+    "washing_machine": 3.0,
+    "dishwasher": 2.0,
 }
+
+WSFU_PROFILE_ID = "CPC-2016-T610.3-private/1"
+DFU_PROFILE_ID = "CPC-2016-T702.1-private/1"
+WSFU_DEMAND_PROFILE_ID = "FRC-2017-P2903.6(1)-flush-tank/1"
+
+
+def _select_standard_tank_bank(required_volume_l: float) -> dict[str, Any]:
+    """Select a sufficient combination of catalog tank sizes.
+
+    The catalog contains single-tank sizes only. A required volume above the
+    largest entry must therefore become a tank bank, never an undersized
+    largest-single-tank fallback. Selection minimizes total installed capacity
+    first, then tank count, with larger units preferred for deterministic output.
+    """
+    if not math.isfinite(required_volume_l) or required_volume_l <= 0:
+        raise ValueError("Required tank volume must be a finite positive value")
+
+    sizes = sorted({int(size) for size in TANK_SIZES_L if int(size) > 0})
+    if not sizes:
+        raise ValueError("Standard tank size catalog must not be empty")
+
+    increment = sizes[0]
+    target = int(math.ceil(required_volume_l / increment) * increment)
+    best: dict[int, list[int]] = {0: []}
+    for capacity in range(increment, target + 1, increment):
+        candidates: list[list[int]] = []
+        for size in sizes:
+            previous = capacity - size
+            if previous < 0 or previous not in best:
+                continue
+            candidates.append(sorted([*best[previous], size], reverse=True))
+        if candidates:
+            best[capacity] = min(
+                candidates,
+                key=lambda units: (len(units), tuple(-unit for unit in units)),
+            )
+
+    units = best.get(target)
+    if not units:
+        raise ValueError(
+            f"Standard tank catalog cannot satisfy {required_volume_l:g} L"
+        )
+
+    installed_capacity = sum(units)
+    return {
+        "installed_capacity_l": installed_capacity,
+        "tank_unit_sizes_l": units,
+        "tank_count": len(units),
+        "selection_status": (
+            "standard_single_tank" if len(units) == 1 else "standard_tank_bank"
+        ),
+        "selection_method": "minimum_capacity_then_count",
+    }
+
+# WSFU to GPM for predominantly flush-tank systems. Lookup rounds up to
+# the next tabulated load instead of inventing an interpolation curve.
+WSFU_TO_GPM_FLUSH_TANK: dict[float, float] = {
+    1: 3.0,
+    2: 5.0,
+    3: 6.5,
+    4: 8.0,
+    5: 9.4,
+    6: 10.7,
+    7: 11.8,
+    8: 12.8,
+    9: 13.7,
+    10: 14.6,
+    11: 15.4,
+    12: 16.0,
+    13: 16.5,
+    14: 17.0,
+    15: 17.5,
+    16: 18.0,
+    17: 18.4,
+    18: 18.8,
+    19: 19.2,
+    20: 19.6,
+    25: 21.5,
+    30: 23.3,
+    35: 24.9,
+    40: 26.3,
+    45: 27.7,
+    50: 29.1,
+}
+
+
+def _profile_checksum(payload: dict[Any, Any]) -> str:
+    encoded = json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _validated_fixture_unit_table(
+    raw_table: dict[Any, Any] | None,
+    *,
+    fallback: dict[str, float],
+    table_name: str,
+) -> dict[str, float]:
+    selected = fallback if raw_table is None else raw_table
+    if not isinstance(selected, dict) or not selected:
+        raise ValueError(f"{table_name} must not be empty")
+
+    missing = sorted(set(fallback) - {str(key) for key in selected})
+    if missing:
+        raise ValueError(
+            f"{table_name} missing required fixtures: {', '.join(missing)}"
+        )
+
+    normalized: dict[str, float] = {}
+    for raw_fixture, raw_value in selected.items():
+        fixture = str(raw_fixture).strip()
+        if not fixture:
+            raise ValueError(f"{table_name} contains an empty fixture name")
+        try:
+            value = float(raw_value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"{table_name}[{fixture!r}] must be numeric"
+            ) from exc
+        if not math.isfinite(value):
+            raise ValueError(f"{table_name}[{fixture!r}] must be finite")
+        if value < 0:
+            raise ValueError(f"{table_name}[{fixture!r}] must be non-negative")
+        normalized[fixture] = value
+    return normalized
+
+
+def _validated_demand_curve(
+    raw_curve: dict[Any, Any] | None,
+) -> dict[float, float]:
+    selected = WSFU_TO_GPM_FLUSH_TANK if raw_curve is None else raw_curve
+    if not isinstance(selected, dict) or not selected:
+        raise ValueError("WSFU demand curve must not be empty")
+
+    normalized: dict[float, float] = {}
+    for raw_load, raw_flow in selected.items():
+        try:
+            load = float(raw_load)
+            flow = float(raw_flow)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("WSFU demand curve keys and values must be numeric") from exc
+        if not math.isfinite(load) or not math.isfinite(flow):
+            raise ValueError("WSFU demand curve keys and values must be finite")
+        if load <= 0 or flow <= 0:
+            raise ValueError("WSFU demand curve keys and values must be positive")
+        normalized[load] = flow
+
+    ordered = sorted(normalized.items())
+    for (_, previous_flow), (_, current_flow) in zip(ordered, ordered[1:]):
+        if current_flow < previous_flow:
+            raise ValueError("WSFU demand curve flow must be non-decreasing")
+    return dict(ordered)
+
+
+def resolve_sanitary_profiles(rules: dict[str, Any] | None) -> dict[str, Any]:
+    """Resolve and fingerprint the exact fixture/demand tables used by a run."""
+    selected_rules = rules if isinstance(rules, dict) else {}
+    wsfu_table = _validated_fixture_unit_table(
+        selected_rules.get("wsfu_fixture_units"),
+        fallback=WSFU_TABLE,
+        table_name="WSFU fixture-unit table",
+    )
+    dfu_table = _validated_fixture_unit_table(
+        selected_rules.get("dfu_fixture_units"),
+        fallback=DFU_TABLE,
+        table_name="DFU fixture-unit table",
+    )
+    demand_curve = _validated_demand_curve(
+        selected_rules.get("wsfu_demand_curve_gpm")
+    )
+
+    wsfu_profile_id = str(
+        selected_rules.get("wsfu_fixture_profile_id") or WSFU_PROFILE_ID
+    )
+    dfu_profile_id = str(
+        selected_rules.get("dfu_fixture_profile_id") or DFU_PROFILE_ID
+    )
+    demand_profile_id = str(
+        selected_rules.get("wsfu_demand_profile_id") or WSFU_DEMAND_PROFILE_ID
+    )
+    wsfu_checksum = _profile_checksum(wsfu_table)
+    dfu_checksum = _profile_checksum(dfu_table)
+    demand_checksum = _profile_checksum(demand_curve)
+
+    return {
+        "wsfu_fixture_units": wsfu_table,
+        "dfu_fixture_units": dfu_table,
+        "wsfu_demand_curve_gpm": demand_curve,
+        "wsfu_fixture_profile_id": wsfu_profile_id,
+        "dfu_fixture_profile_id": dfu_profile_id,
+        "wsfu_demand_profile_id": demand_profile_id,
+        "wsfu_fixture_checksum": wsfu_checksum,
+        "dfu_fixture_checksum": dfu_checksum,
+        "wsfu_demand_checksum": demand_checksum,
+        "wsfu_fixture_resolved_id": f"{wsfu_profile_id}#sha256:{wsfu_checksum[:16]}",
+        "dfu_fixture_resolved_id": f"{dfu_profile_id}#sha256:{dfu_checksum[:16]}",
+        "wsfu_demand_resolved_id": f"{demand_profile_id}#sha256:{demand_checksum[:16]}",
+        "jurisdiction_override_present": any(
+            key in selected_rules
+            for key in (
+                "wsfu_fixture_units",
+                "dfu_fixture_units",
+                "wsfu_demand_curve_gpm",
+            )
+        ),
+        "jurisdiction_override_complete": all(
+            key in selected_rules
+            for key in (
+                "wsfu_fixture_units",
+                "dfu_fixture_units",
+                "wsfu_demand_curve_gpm",
+            )
+        ),
+    }
+
+
+def _whole_fixture_quantity(raw_quantity: Any, *, index: int) -> int:
+    try:
+        quantity = float(raw_quantity)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"Quantity must be a finite whole number at index {index}"
+        ) from exc
+    if not math.isfinite(quantity) or quantity < 1 or not quantity.is_integer():
+        raise ValueError(
+            f"Quantity must be a finite whole number >= 1 at index {index}, "
+            f"got {raw_quantity}"
+        )
+    return int(quantity)
 
 
 def daily_water_demand(
@@ -113,27 +351,36 @@ def water_tank_size(
 
     volume_l = daily_demand_l * reserve_days * safety_factor
 
-    # Round up to nearest standard tank size
-    recommended = TANK_SIZES_L[-1]  # default to largest
-    for size in TANK_SIZES_L:
-        if size >= volume_l:
-            recommended = size
-            break
+    selection = _select_standard_tank_bank(volume_l)
 
     return {
         "volume_l": round(volume_l, 0),
-        "recommended_tank_l": recommended,
+        "recommended_tank_l": selection["installed_capacity_l"],
+        "tank_unit_sizes_l": selection["tank_unit_sizes_l"],
+        "tank_count": selection["tank_count"],
+        "selection_status": selection["selection_status"],
+        "selection_method": selection["selection_method"],
         "reserve_days": reserve_days,
+        "safety_factor": safety_factor,
     }
 
 
-def wsfu_total(fixtures: list[dict]) -> dict:
-    """Calculate total WSFU and estimate peak flow.
+def wsfu_total(
+    fixtures: list[dict],
+    *,
+    fixture_unit_table: dict[str, float] | None = None,
+    demand_curve_gpm: dict[float, float] | None = None,
+    fixture_profile_id: str = WSFU_PROFILE_ID,
+    demand_profile_id: str = WSFU_DEMAND_PROFILE_ID,
+) -> dict:
+    """Aggregate WSFU and convert it through a versioned demand table.
 
     Formula:
         total_wsfu = Σ(fixture_wsfu × quantity)
 
-    Peak flow estimation (Hunter's curve simplified):
+    Demand conversion uses a conservative ceiling lookup from the selected
+    StandardProfile table. The legacy approximations below are documentation
+    of the removed behavior only and are not executed:
         If total_wsfu <= 10:   peak_lpm ≈ total_wsfu × 3.0
         If total_wsfu <= 100:  peak_lpm ≈ total_wsfu × 1.5 + 15.0
         If total_wsfu > 100:   peak_lpm ≈ total_wsfu × 0.8 + 85.0
@@ -157,28 +404,44 @@ def wsfu_total(fixtures: list[dict]) -> dict:
     if not fixtures:
         raise ValueError("Fixtures list must not be empty")
 
+    unit_table = _validated_fixture_unit_table(
+        fixture_unit_table,
+        fallback=WSFU_TABLE,
+        table_name="WSFU fixture-unit table",
+    )
+    curve = _validated_demand_curve(demand_curve_gpm)
     total_wsfu = 0.0
+    fixture_count = 0
     for i, f in enumerate(fixtures):
         fixture_name = f.get("fixture", "")
-        quantity = f.get("quantity", 0)
-        if fixture_name not in WSFU_TABLE:
+        quantity = _whole_fixture_quantity(f.get("quantity", 0), index=i)
+        if fixture_name not in unit_table:
             raise ValueError(f"Unknown fixture '{fixture_name}' at index {i}")
-        if quantity < 1:
-            raise ValueError(f"Quantity must be >= 1 at index {i}, got {quantity}")
-        total_wsfu += WSFU_TABLE[fixture_name] * quantity
+        total_wsfu += float(unit_table[fixture_name]) * quantity
+        fixture_count += quantity
 
-    # Simplified Hunter's curve for peak flow estimation
-    if total_wsfu <= 10.0:
-        peak_flow_lpm = total_wsfu * 3.0
-    elif total_wsfu <= 100.0:
-        peak_flow_lpm = total_wsfu * 1.5 + 15.0
-    else:
-        peak_flow_lpm = total_wsfu * 0.8 + 85.0
+    normalised_curve = sorted(curve.items())
+    demand_gpm = next(
+        (gpm for load, gpm in normalised_curve if load >= total_wsfu),
+        None,
+    )
+    if demand_gpm is None:
+        raise ValueError(
+            f"Total WSFU {total_wsfu:g} exceeds demand profile "
+            f"{demand_profile_id!r}; provide a governing StandardProfile table"
+        )
+    peak_flow_lpm = demand_gpm * 3.785411784
 
     return {
         "total_wsfu": round(total_wsfu, 1),
         "peak_flow_lpm": round(peak_flow_lpm, 1),
-        "fixture_count": len(fixtures),
+        "calculation_peak_flow_lpm": peak_flow_lpm,
+        "peak_flow_gpm": round(demand_gpm, 2),
+        "fixture_count": fixture_count,
+        "fixture_profile_id": fixture_profile_id,
+        "demand_profile_id": demand_profile_id,
+        "demand_lookup_method": "ceiling_table",
+        "flow_conversion": "L/min = US_gpm * 3.785411784",
     }
 
 
@@ -336,7 +599,11 @@ def pump_power(
     return rho * g * flow_m3_s * head_m / efficiency
 
 
-def dfu_total(fixtures: list[dict]) -> float:
+def dfu_total(
+    fixtures: list[dict],
+    *,
+    fixture_unit_table: dict[str, float] | None = None,
+) -> float:
     """Calculate total Drainage Fixture Units (DFU).
 
     Formula:
@@ -358,15 +625,18 @@ def dfu_total(fixtures: list[dict]) -> float:
     if not fixtures:
         raise ValueError("Fixtures list must not be empty")
 
+    unit_table = _validated_fixture_unit_table(
+        fixture_unit_table,
+        fallback=DFU_TABLE,
+        table_name="DFU fixture-unit table",
+    )
     total = 0.0
     for i, f in enumerate(fixtures):
         fixture_name = f.get("fixture", "")
-        quantity = f.get("quantity", 0)
-        if fixture_name not in DFU_TABLE:
+        quantity = _whole_fixture_quantity(f.get("quantity", 0), index=i)
+        if fixture_name not in unit_table:
             raise ValueError(f"Unknown fixture '{fixture_name}' at index {i}")
-        if quantity < 1:
-            raise ValueError(f"Quantity must be >= 1 at index {i}, got {quantity}")
-        total += DFU_TABLE[fixture_name] * quantity
+        total += float(unit_table[fixture_name]) * quantity
 
     return total
 
@@ -451,16 +721,17 @@ def septic_tank_size(
 
     volume_l = daily_demand_l * retention_days + sludge_allowance_l
 
-    # Round up to nearest standard tank size
-    recommended = TANK_SIZES_L[-1]
-    for size in TANK_SIZES_L:
-        if size >= volume_l:
-            recommended = size
-            break
+    selection = _select_standard_tank_bank(volume_l)
 
     return {
         "volume_l": round(volume_l, 0),
-        "recommended_size_l": recommended,
+        "recommended_size_l": selection["installed_capacity_l"],
+        "tank_unit_sizes_l": selection["tank_unit_sizes_l"],
+        "tank_count": selection["tank_count"],
+        "selection_status": selection["selection_status"],
+        "selection_method": selection["selection_method"],
+        "retention_days": retention_days,
+        "sludge_allowance_l": sludge_allowance_l,
     }
 
 

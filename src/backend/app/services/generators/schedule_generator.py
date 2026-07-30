@@ -212,6 +212,41 @@ class ScheduleGenerator(BaseGenerator):
                 2,
                 json.dumps(panel_model.phase_totals_va, sort_keys=True),
             )
+            _write_text_cell(ws_meta, 12, 1, "phase_demand_totals_va")
+            _write_text_cell(
+                ws_meta,
+                12,
+                2,
+                json.dumps(
+                    panel_model.phase_demand_totals_va,
+                    sort_keys=True,
+                ),
+            )
+            _write_text_cell(ws_meta, 13, 1, "phase_demand_currents_a")
+            _write_text_cell(
+                ws_meta,
+                13,
+                2,
+                json.dumps(
+                    panel_model.phase_demand_currents_a,
+                    sort_keys=True,
+                ),
+            )
+            _write_text_cell(ws_meta, 14, 1, "main_current_a")
+            _write_numeric_cell(
+                ws_meta,
+                14,
+                2,
+                panel_model.main_current_a,
+                "0.00",
+            )
+            _write_text_cell(ws_meta, 15, 1, "main_current_basis")
+            _write_text_cell(
+                ws_meta,
+                15,
+                2,
+                panel_model.main_current_basis,
+            )
             self._write_load_schedule_model(ws, panel_model, header, input_data)
             self._write_load_schedule_supporting_sheets(wb, panel_model, input_data)
 
@@ -238,6 +273,14 @@ class ScheduleGenerator(BaseGenerator):
                     "voltage_ln": panel_model.voltage_ln,
                     "phase_totals_va": dict(panel_model.phase_totals_va),
                     "phase_currents_a": dict(panel_model.phase_currents_a),
+                    "phase_demand_totals_va": dict(
+                        panel_model.phase_demand_totals_va
+                    ),
+                    "phase_demand_currents_a": dict(
+                        panel_model.phase_demand_currents_a
+                    ),
+                    "main_current_a": panel_model.main_current_a,
+                    "main_current_basis": panel_model.main_current_basis,
                     "main_breaker_a": panel_model.main_breaker_a,
                     "panel_id": panel_model.panel_id,
                     "circuit_ids": [c.circuit_id for c in panel_model.circuits],
@@ -660,7 +703,15 @@ class ScheduleGenerator(BaseGenerator):
         for label, value in sorted(model.load_classification.items()):
             _write_text_cell(ws, class_row, 1, label, font=BODY_FONT, border=THIN_BORDER)
             _write_numeric_cell(ws, class_row, 4, value, "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, class_row, 6, value * model.demand_factor, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+            _write_numeric_cell(
+                ws,
+                class_row,
+                6,
+                model.demand_load_classification.get(label, 0.0),
+                "#,##0.00",
+                font=BODY_FONT,
+                border=THIN_BORDER,
+            )
             class_row += 1
         _write_text_cell(ws, class_start + 1, 9, "CONNECTED LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
         _write_numeric_cell(ws, class_start + 1, 11, model.connected_load_va, "#,##0", font=TOTAL_FONT, border=THIN_BORDER)
@@ -668,6 +719,8 @@ class ScheduleGenerator(BaseGenerator):
         _write_numeric_cell(ws, class_start + 2, 11, model.demand_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
         _write_text_cell(ws, class_start + 3, 9, "MAIN BREAKER:", font=TOTAL_FONT, border=THIN_BORDER)
         _write_numeric_cell(ws, class_start + 3, 11, model.main_breaker_a, "#,##0", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_text_cell(ws, class_start + 4, 9, "MAX PHASE DEMAND CURRENT:", font=TOTAL_FONT, border=THIN_BORDER)
+        _write_numeric_cell(ws, class_start + 4, 11, model.main_current_a, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
         self._format_load_schedule_columns(ws, [26, 8, 6, 7, 16, 14, 10, 10, 10, 10, 10, 10, 7, 6, 8, 26])
 
     def _write_panel_header_block(
@@ -767,6 +820,7 @@ class ScheduleGenerator(BaseGenerator):
                 "Circuit ID", "Floor", "Room IDs", "Description", "Connected VA",
                 "Demand Factor", "Demand VA", "Phase", "Current A", "Breaker Rating A",
                 "Wire Size (mm²)", "Conduit Size (mm)", "A Demand VA", "B Demand VA", "C Demand VA",
+                "Load Classification",
             ],
         )
         for row_index, circuit in enumerate(model.circuits, start=4):
@@ -786,9 +840,31 @@ class ScheduleGenerator(BaseGenerator):
                     circuit.breaker_a,
                     circuit.wire_size_mm2,
                     circuit.conduit_size_mm,
-                    circuit.demand_load_va * circuit.phase_columns.get("A", 0.0) / circuit.load_va,
-                    circuit.demand_load_va * circuit.phase_columns.get("B", 0.0) / circuit.load_va,
-                    circuit.demand_load_va * circuit.phase_columns.get("C", 0.0) / circuit.load_va,
+                    (
+                        circuit.demand_load_va
+                        if circuit.phase == "A"
+                        else circuit.demand_load_va / 3.0
+                        if circuit.phase == "ABC"
+                        else 0.0
+                    ),
+                    (
+                        circuit.demand_load_va
+                        if circuit.phase == "B"
+                        else circuit.demand_load_va / 3.0
+                        if circuit.phase == "ABC"
+                        else 0.0
+                    ),
+                    (
+                        circuit.demand_load_va
+                        if circuit.phase == "C"
+                        else circuit.demand_load_va / 3.0
+                        if circuit.phase == "ABC"
+                        else 0.0
+                    ),
+                    _load_classification_label(
+                        circuit.load_type,
+                        circuit.description,
+                    ),
                 ],
             )
         total_row = len(model.circuits) + 5
@@ -813,24 +889,73 @@ class ScheduleGenerator(BaseGenerator):
             values = demand_rows.setdefault(label, [0.0, 0.0])
             values[0] += circuit.load_va
             values[1] += circuit.demand_load_va
-        for row_index, (label, values) in enumerate(sorted(demand_rows.items()), start=4):
-            connected, demand_va = values
-            factor = demand_va / connected if connected else 0.0
-            self._write_schedule_row(demand, row_index, [label, connected, factor, demand_va, "PanelScheduleModel"])
+        source_last_row = len(model.circuits) + 3
+        for row_index, (label, _values) in enumerate(sorted(demand_rows.items()), start=4):
+            self._write_schedule_row(
+                demand,
+                row_index,
+                [
+                    label,
+                    (
+                        f'=SUMIF(\'PER-ROOM-LOAD\'!$P$4:$P${source_last_row},'
+                        f'A{row_index},\'PER-ROOM-LOAD\'!$E$4:$E${source_last_row})'
+                    ),
+                    f"=IF(B{row_index}=0,0,D{row_index}/B{row_index})",
+                    (
+                        f'=SUMIF(\'PER-ROOM-LOAD\'!$P$4:$P${source_last_row},'
+                        f'A{row_index},\'PER-ROOM-LOAD\'!$G$4:$G${source_last_row})'
+                    ),
+                    "Formula from PER-ROOM-LOAD",
+                ],
+            )
         demand_total = len(demand_rows) + 5
         _write_text_cell(demand, demand_total, 1, "TOTAL", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_numeric_cell(demand, demand_total, 2, model.connected_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_numeric_cell(demand, demand_total, 4, model.demand_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
+        demand_last_row = demand_total - 2
+        demand_connected_total = demand.cell(row=demand_total, column=2)
+        demand_connected_total.value = f"=SUM(B4:B{demand_last_row})"
+        demand_connected_total.number_format = "#,##0.00"
+        demand_connected_total.font = TOTAL_FONT
+        demand_connected_total.border = THIN_BORDER
+        demand_load_total = demand.cell(row=demand_total, column=4)
+        demand_load_total.value = f"=SUM(D4:D{demand_last_row})"
+        demand_load_total.number_format = "#,##0.00"
+        demand_load_total.font = TOTAL_FONT
+        demand_load_total.border = THIN_BORDER
 
         vd = wb.create_sheet("VD-DETAIL")
         self._prepare_support_sheet(
             vd,
             "Voltage Drop Detail",
-            ["Circuit ID", "Description", "Route Length m", "Current A", "Wire mm2", "VD %", "Limit %", "Status"],
+            [
+                "Circuit ID",
+                "Description",
+                "Route Length m",
+                "Current A",
+                "Power Factor",
+                "Wire mm2",
+                "Base Ampacity A",
+                "Derating Factor",
+                "Effective Ampacity A",
+                "Ampacity Status",
+                "Conductor Temp C",
+                "Reactance ohm/km",
+                "VD %",
+                "Limit %",
+                "Status",
+                "Formula Profile",
+            ],
         )
         for row_index, circuit in enumerate(model.circuits, start=4):
-            status = "PASS" if circuit.voltage_drop_pct is not None and circuit.voltage_drop_pct <= 3.0 else "NEEDS_DATA"
-            if circuit.voltage_drop_pct is not None and circuit.voltage_drop_pct > 3.0:
+            status = (
+                "PASS"
+                if circuit.voltage_drop_pct is not None
+                and circuit.voltage_drop_pct <= circuit.voltage_drop_limit_pct
+                else "NEEDS_DATA"
+            )
+            if (
+                circuit.voltage_drop_pct is not None
+                and circuit.voltage_drop_pct > circuit.voltage_drop_limit_pct
+            ):
                 status = "FAIL"
             self._write_schedule_row(
                 vd,
@@ -840,10 +965,26 @@ class ScheduleGenerator(BaseGenerator):
                     circuit.description,
                     circuit.route_length_m if circuit.route_length_m is not None else "NEEDS_DATA",
                     circuit.current_a,
+                    circuit.power_factor,
                     circuit.wire_size_mm2,
+                    (
+                        circuit.ampacity_a
+                        if circuit.ampacity_a is not None
+                        else "NEEDS_DATA"
+                    ),
+                    circuit.ampacity_derating_factor,
+                    (
+                        circuit.effective_ampacity_a
+                        if circuit.effective_ampacity_a is not None
+                        else "NEEDS_DATA"
+                    ),
+                    circuit.wire_ampacity_status,
+                    circuit.conductor_temperature_c,
+                    circuit.reactance_ohm_per_km,
                     circuit.voltage_drop_pct if circuit.voltage_drop_pct is not None else "NEEDS_DATA",
-                    3.0,
+                    circuit.voltage_drop_limit_pct,
                     status,
+                    circuit.voltage_drop_formula_profile,
                 ],
             )
 
@@ -855,17 +996,85 @@ class ScheduleGenerator(BaseGenerator):
         )
         measured_vd = [c.voltage_drop_pct for c in model.circuits if c.voltage_drop_pct is not None]
         missing_vd = [c.circuit_id for c in model.circuits if c.voltage_drop_pct is None]
+        failing_vd = [
+            c.circuit_id
+            for c in model.circuits
+            if c.voltage_drop_pct is not None
+            and c.voltage_drop_pct > c.voltage_drop_limit_pct
+        ]
         max_vd = max(measured_vd, default=0.0)
+        vd_limits = sorted({c.voltage_drop_limit_pct for c in model.circuits})
         wet_missing = [c.circuit_id for c in model.circuits if c.load_type in {"water_heater", "receptacle", "ev_charger"} and not c.requires_rcd]
-        phase_values = list(model.phase_totals_va.values())
+        derating_missing = [
+            c.circuit_id
+            for c in model.circuits
+            if c.ampacity_derating_source_status == "needs_data"
+        ]
+        derating_failures = [
+            c.circuit_id
+            for c in model.circuits
+            if c.wire_ampacity_status == "FAIL"
+        ]
+        derating_result = (
+            "FAIL"
+            if derating_failures
+            else "NEEDS_DATA"
+            if derating_missing
+            else "PASS"
+        )
+        derating_evidence = []
+        if derating_missing:
+            derating_evidence.append(
+                f"missing installation factor={','.join(derating_missing)}"
+            )
+        if derating_failures:
+            derating_evidence.append(
+                f"insufficient effective ampacity={','.join(derating_failures)}"
+            )
+        if not derating_evidence:
+            derating_evidence.append("all circuits use sourced derating factors")
+        phase_values = list(model.phase_demand_totals_va.values())
         phase_average = sum(phase_values) / len(phase_values) if phase_values else 0.0
         imbalance = ((max(phase_values) - min(phase_values)) / phase_average * 100.0) if len(phase_values) == 3 and phase_average else 0.0
-        vd_result = "NEEDS_DATA" if missing_vd else "PASS" if max_vd <= 3.0 else "FAIL"
+        vd_result = "NEEDS_DATA" if missing_vd else "FAIL" if failing_vd else "PASS"
+        vd_evidence_parts: list[str] = []
+        if missing_vd:
+            vd_evidence_parts.append(f"missing={','.join(missing_vd)}")
+        if failing_vd:
+            vd_evidence_parts.append(f"over_limit={','.join(failing_vd)}")
+        if not vd_evidence_parts:
+            vd_evidence_parts.append("all circuit rows within own limit")
         checks = [
             ("Demand does not exceed connected load", "PASS" if model.demand_load_va <= model.connected_load_va else "FAIL", model.demand_load_va, model.connected_load_va, "model totals"),
-            ("Branch voltage drop", vd_result, max_vd if measured_vd else "NEEDS_DATA", "<= 3%", ", ".join(missing_vd) or "VD-DETAIL"),
+            (
+                "Branch voltage drop",
+                vd_result,
+                max_vd if measured_vd else "NEEDS_DATA",
+                ", ".join(f"<= {value:g}%" for value in vd_limits),
+                "; ".join(vd_evidence_parts),
+            ),
+            (
+                "Cable ampacity after installation derating",
+                derating_result,
+                min(
+                    (
+                        c.effective_ampacity_a
+                        for c in model.circuits
+                        if c.effective_ampacity_a is not None
+                    ),
+                    default="NEEDS_DATA",
+                ),
+                "sourced ambient/grouping/installation factor",
+                "; ".join(derating_evidence),
+            ),
             ("Wet/socket/EV RCD protection", "PASS" if not wet_missing else "FAIL", len(wet_missing), "0 unprotected", ", ".join(wet_missing) or "all protected"),
-            ("Three-phase balance", "PASS" if model.phase_count != 3 or imbalance <= 15.0 else "FAIL", imbalance, "<= 15%", json.dumps(model.phase_totals_va)),
+            (
+                "Three-phase demand balance",
+                "PASS" if model.phase_count != 3 or imbalance <= 15.0 else "FAIL",
+                imbalance,
+                "<= 15%",
+                json.dumps(model.phase_demand_totals_va),
+            ),
         ]
         for row_index, (rule, result, measured, limit, evidence) in enumerate(checks, start=4):
             self._write_schedule_row(compliance, row_index, [rule, result, measured, limit, evidence])
@@ -883,6 +1092,8 @@ class ScheduleGenerator(BaseGenerator):
             for column in range(2, sheet.max_column + 1):
                 sheet.column_dimensions[get_column_letter(column)].width = 18
         per_room.column_dimensions["D"].width = 34
+        per_room.column_dimensions["P"].width = 22
+        vd.column_dimensions["P"].width = 34
         compliance.column_dimensions["A"].width = 38
         compliance.column_dimensions["E"].width = 34
 

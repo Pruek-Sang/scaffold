@@ -114,8 +114,16 @@ class SLDGenerator(BaseGenerator):
                 "circuit_count": len(topology.circuits),
                 "branch_count": len(topology.circuits),
                 "main_breaker_a": topology.main_breaker_a,
+                "main_current_a": topology.main_current_a,
+                "main_current_basis": topology.main_current_basis,
                 "total_demand_va": topology.demand_load_va,
                 "connected_load_va": topology.connected_load_va,
+                "phase_demand_totals_va": dict(
+                    topology.phase_demand_totals_va
+                ),
+                "phase_demand_currents_a": dict(
+                    topology.phase_demand_currents_a
+                ),
                 "demand_power_kw": topology.demand_power_kw,
                 "connected_power_kw": topology.connected_power_kw,
                 "service_type": topology.service_type,

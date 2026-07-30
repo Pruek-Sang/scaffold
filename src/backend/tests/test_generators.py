@@ -16,6 +16,7 @@ import json
 import re
 import uuid
 import zipfile
+from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any
 
@@ -771,6 +772,28 @@ class TestPumpCalcGenerator:
         assert result.content[:4] == b"%PDF"
         assert "pump_head_m" in result.metadata
 
+    @pytest.mark.asyncio
+    async def test_rejects_pump_power_that_does_not_match_source_formula(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        tampered = deepcopy(sample_input)
+        tampered.calc_results["sanitary"]["pump_power_w"] = 750.0
+
+        with pytest.raises(ValueError, match="pump power"):
+            await PumpCalcGenerator().generate(tampered)
+
+    @pytest.mark.asyncio
+    async def test_rejects_missing_pump_basis_instead_of_using_defaults(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        incomplete = deepcopy(sample_input)
+        incomplete.calc_results["sanitary"].pop("pump_basis")
+
+        with pytest.raises(ValueError, match="pump_basis"):
+            await PumpCalcGenerator().generate(incomplete)
+
 
 # ── Test: SLD Generator ───────────────────────────────────────────────────
 
@@ -1123,6 +1146,107 @@ class TestDXFGenerator:
         ]
         assert any("BATHROOM DRAIN DN50 PVC S=1%" in label for label in labels)
         assert any("VENT TO ROOF DN50 PVC" in label for label in labels)
+
+    @pytest.mark.asyncio
+    async def test_renders_source_driven_sanitary_routes_with_xdata(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """Canonical DXF carries the same route semantics as PIPE-LAYOUT."""
+        floor_id = sample_input.rooms[0]["floor_id"]
+        route_specs = [
+            ("supply", 20.0, None, "Fixture supply", "FX-01"),
+            ("drain", 50.0, 2.0, "Fixture drain", "FX-01"),
+            ("vent", 50.0, None, "Vent to roof", "FX-01"),
+        ]
+        routes = [
+            DXFRouteInput(
+                route_id=uuid.uuid4(),
+                source_route_id=f"SAN-ROUTE-{index:02d}",
+                route_type=route_type,
+                diameter_mm=diameter,
+                slope_percent=slope,
+                vertices=[
+                    {"x_mm": 500.0, "y_mm": 500.0},
+                    {"x_mm": 1500.0, "y_mm": 500.0},
+                    {"x_mm": 1500.0, "y_mm": 1800.0},
+                ],
+                floor_number=1,
+                label=label,
+                fixture_id=fixture_id,
+                source_status="derived_preliminary",
+                source_ref={
+                    "source_table": "bim.plumbing_segments",
+                    "source_id": f"source-{index}",
+                    "source_model_hash": "sanitary-model-sha256",
+                },
+            )
+            for index, (
+                route_type,
+                diameter,
+                slope,
+                label,
+                fixture_id,
+            ) in enumerate(route_specs, start=1)
+        ]
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="canonical",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=sample_input.rooms,
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+            routes=routes,
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        document = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        modelspace = document.modelspace()
+        pipe_routes = list(modelspace.query('LWPOLYLINE[layer=="S-PIPE"]'))
+        vent_routes = list(modelspace.query('LWPOLYLINE[layer=="S-VENT"]'))
+        labels = [
+            entity.dxf.text
+            for entity in modelspace.query('TEXT[layer=="S-TEXT"]')
+        ]
+
+        assert len(pipe_routes) == 2
+        assert len(vent_routes) == 1
+        upper_labels = [label.upper() for label in labels]
+        assert any("FIXTURE SUPPLY DN20" in label for label in upper_labels)
+        assert any("FIXTURE DRAIN DN50 S=2%" in label for label in upper_labels)
+        assert any("VENT TO ROOF DN50" in label for label in upper_labels)
+        semantic_route_ids: set[str] = set()
+        persisted_route_ids: set[str] = set()
+        for entity in [*pipe_routes, *vent_routes]:
+            xdata = [str(value) for _code, value in entity.get_xdata("SCAFFOLD")]
+            semantic_route_ids.update(
+                value.removeprefix("route_id=")
+                for value in xdata
+                if value.startswith("route_id=")
+            )
+            persisted_route_ids.update(
+                value.removeprefix("persisted_route_id=")
+                for value in xdata
+                if value.startswith("persisted_route_id=")
+            )
+            assert "source_status=derived_preliminary" in xdata
+            assert "source_model_hash=sanitary-model-sha256" in xdata
+        assert semantic_route_ids == {
+            "SAN-ROUTE-01",
+            "SAN-ROUTE-02",
+            "SAN-ROUTE-03",
+        }
+        assert persisted_route_ids == {str(route.route_id) for route in routes}
 
 
 # ── Test: Source-driven DXF geometry ──────────────────────────────────────

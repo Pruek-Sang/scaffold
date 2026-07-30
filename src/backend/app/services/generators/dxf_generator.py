@@ -1184,7 +1184,7 @@ class SanitaryContributor:
                 route_floor = route.get("floor_number")
             if route_floor != floor_number and route_floor is not None:
                 continue
-            
+
             route_type = str(
                 getattr(route, "route_type", "")
                 if hasattr(route, "route_type")
@@ -1195,25 +1195,36 @@ class SanitaryContributor:
                 if hasattr(route, "route_id")
                 else route.get("route_id", "")
             )
+            raw_source_route_id = (
+                getattr(route, "source_route_id", "")
+                if hasattr(route, "source_route_id")
+                else route.get("source_route_id", "")
+            )
+            source_route_id = (
+                str(raw_source_route_id) if raw_source_route_id else route_id
+            )
             vertices = list(
                 getattr(route, "vertices", [])
                 if hasattr(route, "vertices")
                 else route.get("vertices", [])
             )
-            diameter_mm = float(
-                getattr(route, "diameter_mm", 0.0)
+            raw_diameter_mm = (
+                getattr(route, "diameter_mm", None)
                 if hasattr(route, "diameter_mm")
-                else route.get("diameter_mm", 0.0)
+                else route.get("diameter_mm")
+            )
+            diameter_mm = (
+                float(raw_diameter_mm) if raw_diameter_mm is not None else None
             )
             slope_percent = (
                 getattr(route, "slope_percent", None)
                 if hasattr(route, "slope_percent")
                 else route.get("slope_percent")
             )
-            source_status = str(
-                getattr(route, "source_status", "needs_data")
+            source_status = (
+                getattr(route, "source_status", None)
                 if hasattr(route, "source_status")
-                else route.get("source_status", "needs_data")
+                else route.get("source_status")
             )
             material = str(
                 getattr(route, "material", "")
@@ -1225,13 +1236,30 @@ class SanitaryContributor:
                 if hasattr(route, "label")
                 else route.get("label")
             )
+            fixture_id = (
+                getattr(route, "fixture_id", None)
+                if hasattr(route, "fixture_id")
+                else route.get("fixture_id")
+            )
+            source_ref = (
+                getattr(route, "source_ref", {})
+                if hasattr(route, "source_ref")
+                else route.get("source_ref", {})
+            )
+            source_ref = source_ref if isinstance(source_ref, dict) else {}
+            source_model_hash = str(source_ref.get("source_model_hash") or "")
 
             layer = "S-VENT" if "vent" in route_type.lower() else "S-PIPE"
             xdata = xdata_strings(
                 "ROUTE",
-                f"route_id={route_id}",
+                f"route_id={source_route_id}",
+                f"persisted_route_id={route_id}",
                 f"type={route_type}",
-                f"source_status={source_status}",
+                f"diameter_mm={diameter_mm}",
+                f"slope_percent={slope_percent}",
+                f"fixture_id={fixture_id or ''}",
+                f"source_status={source_status or 'needs_data'}",
+                f"source_model_hash={source_model_hash}",
                 audit_tag,
             )
 
@@ -1253,19 +1281,19 @@ class SanitaryContributor:
                 line.set_xdata(APPID_SCAFFOLD, xdata)
                 label_parts = [
                     str(route_label or route_type).upper(),
-                    f"DN{diameter_mm:g}",
+                    f"DN{diameter_mm:g}" if diameter_mm is not None else "",
                 ]
                 if material:
                     label_parts.append(material.upper())
                 if slope_percent is not None:
                     label_parts.append(f"S={float(slope_percent):g}%")
                 midpoint = points[len(points) // 2]
-                label = msp.add_text(
-                    " ".join(label_parts),
+                text = msp.add_text(
+                    " ".join(part for part in label_parts if part),
                     dxfattribs={"layer": "S-TEXT", "height": 100},
                 )
-                label.set_placement(Vec2(midpoint[0] + 100, midpoint[1] + 100))
-                label.set_xdata(APPID_SCAFFOLD, xdata)
+                text.set_placement(Vec2(midpoint[0] + 100, midpoint[1] + 100))
+                text.set_xdata(APPID_SCAFFOLD, xdata)
 
 
 class DXFGenerator(BaseGenerator):

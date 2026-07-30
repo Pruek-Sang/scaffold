@@ -7,6 +7,10 @@ import json
 from copy import deepcopy
 from typing import Any
 
+from app.services.calculators.constants import AMPACITY_TABLE, RESISTANCE_TABLE
+from app.services.calculators.sanitary import resolve_sanitary_profiles
+from app.services.calculators.voltage_drop import resolve_voltage_drop_profile
+
 
 MEP_DESIGN_BASIS_SCHEMA = "scaffold.mep_design_basis/1"
 MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
@@ -15,6 +19,9 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
         "voltage_ll": 400.0,
         "default_phase_count": 1,
         "power_factor": 0.85,
+        "conductor_temperature_c": 70.0,
+        "voltage_drop_reactance_ohm_per_km": 0.08,
+        "voltage_drop_formula_profile": "schneider-eig-steady-load-rx/1",
         "outlet_unit_load_va": 180.0,
         "lights_per_sqm": 0.15,
         "watt_per_point": 12.0,
@@ -41,6 +48,9 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
         "earth_resistance_ohm": 5.0,
     },
     "sanitary": {
+        "wsfu_fixture_profile_id": "CPC-2016-T610.3-private/1",
+        "dfu_fixture_profile_id": "CPC-2016-T702.1-private/1",
+        "wsfu_demand_profile_id": "FRC-2017-P2903.6(1)-flush-tank/1",
         "demand_per_person_l_day": 200.0,
         "reserve_days": 1.0,
         "waste_diameter_mm": 50,
@@ -104,6 +114,18 @@ def sanitary_slope_for_diameter(rules: dict[str, Any], diameter_mm: int) -> str:
 
 def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
     """Extract the immutable MEP inputs from a RuntimeHouseSpec snapshot."""
+    electrical_rules = effective_mep_rules(runtime_snapshot, "electrical")
+    sanitary_rules = effective_mep_rules(runtime_snapshot, "sanitary")
+    electrical_profile = resolve_voltage_drop_profile(electrical_rules)
+    sanitary_profile = resolve_sanitary_profiles(sanitary_rules)
+    electrical_profile["resistance_table_ohm_per_km"] = deepcopy(
+        RESISTANCE_TABLE
+    )
+    electrical_profile["ampacity_table_a"] = deepcopy(AMPACITY_TABLE)
+    electrical_profile["ampacity_table_checksum"] = _hash_payload(
+        AMPACITY_TABLE
+    )
+
     basis: dict[str, Any] = {
         "schema": MEP_DESIGN_BASIS_SCHEMA,
         "program": {
@@ -125,8 +147,12 @@ def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
         "ev": deepcopy(runtime_snapshot.get("ev", {})),
         "standard_profile": deepcopy(runtime_snapshot.get("standard_profile", {})),
         "effective_rules": {
-            discipline: effective_mep_rules(runtime_snapshot, discipline)
-            for discipline in ("electrical", "sanitary")
+            "electrical": electrical_rules,
+            "sanitary": sanitary_rules,
+        },
+        "calculation_profiles": {
+            "electrical": electrical_profile,
+            "sanitary": sanitary_profile,
         },
     }
     basis["design_basis_hash"] = hash_mep_design_basis(basis)
@@ -138,6 +164,17 @@ def hash_mep_design_basis(basis: dict[str, Any]) -> str:
     stable.pop("design_basis_hash", None)
     encoded = json.dumps(
         stable,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _hash_payload(payload: Any) -> str:
+    encoded = json.dumps(
+        payload,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),

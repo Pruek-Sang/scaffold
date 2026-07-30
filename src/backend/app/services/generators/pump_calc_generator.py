@@ -1,24 +1,8 @@
-"""
-Pump Calculation PDF Generator
-================================
-Generates a PDF with sanitary/plumbing pump calculations:
-  - Daily water demand
-  - Tank sizing
-  - Pump head calculation
-  - Pump power
-  - Pipe sizing summary
-  - Thai standard references: วสท. ประปา
-
-อ้างอิง:
-  - วสท. มาตรฐานระบบประปาภายในอาคาร
-  - สมรรถนะปั๊มน้ำตามมาตรฐาน วสท.
-"""
+"""Render the source-validated pump and water-supply calculation PDF."""
 
 from __future__ import annotations
 
 import io
-import logging
-import math
 from typing import Any
 
 from reportlab.lib import colors
@@ -41,19 +25,21 @@ from app.services.generators.base import (
     GeneratorResult,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pump_calculation_model import (
+    PumpCalculationModel,
+    build_pump_calculation_model,
+)
 
-logger = logging.getLogger("scaffold.generators.pump_calc")
 
-GOLD = colors.HexColor("#111827")
-PANEL_BG2 = colors.white
-TEXT_COLOR = colors.HexColor("#111827")
+TEXT = colors.HexColor("#111827")
 TEXT_SOFT = colors.HexColor("#374151")
-LINE_COLOR = colors.HexColor("#D1D5DB")
-HEADER_BG = colors.HexColor("#F3F4F6")
+HEADER_BG = colors.HexColor("#E5E7EB")
+LINE = colors.HexColor("#9CA3AF")
+WHITE = colors.white
 
 
 class PumpCalcGenerator(BaseGenerator):
-    """Generate pump calculation PDF."""
+    """Render PUMP-CALC from a reconciled calculation model."""
 
     def document_code(self) -> str:
         return "PUMP-CALC"
@@ -65,297 +51,416 @@ class PumpCalcGenerator(BaseGenerator):
         return "pdf"
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
-        """Generate pump calculation PDF."""
+        model = build_pump_calculation_model(input_data)
+        payload = model.to_payload()
         buf = io.BytesIO()
-
-        is_prelim = self.is_preliminary(input_data.spec_json)
-
-        def _prelim_watermark(canvas: Any, _doc: Any) -> None:
-            if is_prelim:
-                canvas.saveState()
-                canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
-                canvas.setFont(get_pdf_font_name(bold=True), 72)
-                pw, ph = landscape(A3)
-                canvas.translate(pw / 2, ph / 2)
-                canvas.rotate(45)
-                canvas.drawCentredString(0, 0, "PRELIMINARY")
-                canvas.restoreState()
+        is_preliminary = self.is_preliminary(input_data.spec_json)
 
         doc = SimpleDocTemplate(
-            buf, pagesize=landscape(A3),
-            topMargin=20 * mm, bottomMargin=20 * mm,
-            leftMargin=20 * mm, rightMargin=20 * mm,
+            buf,
+            pagesize=landscape(A3),
+            topMargin=16 * mm,
+            bottomMargin=16 * mm,
+            leftMargin=18 * mm,
+            rightMargin=18 * mm,
+            title=f"Pump Calculation - {input_data.project_code}",
+            author="SCAFFOLD",
+            creator="SCAFFOLD",
         )
-
         styles = self._build_styles()
         story: list[Any] = []
-
-        # ── Title ────────────────────────────────────────────────────────
-        story.append(Paragraph("SCAFFOLD — Pump & Water Supply Calculation", styles["title"]))
-        story.append(Paragraph(
-            f"Project: {input_data.project_name} — {input_data.project_code}",
-            styles["subtitle"],
-        ))
-        story.append(Spacer(1, 8 * mm))
-
-        sanitary_data = input_data.calc_results.get("sanitary", {})
-
-        # Helper: safely extract numeric value from possibly-nested spec data
-        def _num(val: Any, default: float = 0.0) -> float:
-            if val is None:
-                return default
-            if isinstance(val, (int, float)):
-                return float(val)
-            if isinstance(val, dict):
-                val = val.get("value", val.get("amount", val.get("total", default)))
-            try:
-                return float(val)
-            except (TypeError, ValueError):
-                return default
-
-        # Default values
-        occupants = int(_num(input_data.spec_json.get("occupants", 4), 4))
-        daily_demand = 0.0
-        tank_size = 0.0
-        pump_power = 0.0
-
-        if isinstance(sanitary_data, dict):
-            daily_demand = _num(sanitary_data.get("daily_demand_l", 0))
-            tank_info = sanitary_data.get("tank", {})
-            if isinstance(tank_info, dict):
-                tank_raw = tank_info.get("required_l", tank_info.get("tank_size_l", 0))
-                tank_size = _num(tank_raw)
-            pump_power = _num(sanitary_data.get("pump_power_w", 0))
-
-        # ── 1. Daily Water Demand ───────────────────────────────────────
-        story.append(Paragraph("1. Daily Water Demand (ความต้องการน้ำในแต่ละวัน)", styles["h1"]))
-        story.append(Paragraph(
-            "อ้างอิง: วสท. มาตรฐานระบบประปาภายในอาคาร §4.2",
-            styles["ref"],
-        ))
-
-        if daily_demand <= 0:
-            # Calculate from occupants (200 L/person/day standard)
-            daily_demand = occupants * 200.0
-            # Add room-based fixtures
-            for room in input_data.rooms:
-                rtype = room.get("type", "")
-                if rtype == "bathroom":
-                    daily_demand += 100.0
-                elif rtype == "kitchen":
-                    daily_demand += 50.0
-
-        demand_data: list[list[str]] = [
-            ["Parameter", "Value", "Unit", "Reference"],
-            ["Occupants", str(occupants), "persons", "Owner input"],
-            ["Consumption Rate", "200", "L/person/day", "วสท. §4.2 ตาราง 1"],
-            ["Total Daily Demand", f"{daily_demand:.0f}", "L/day", "Calculated"],
-        ]
-        demand_table = Table(demand_data, colWidths=[50 * mm, 40 * mm, 30 * mm, 50 * mm])
-        demand_table.setStyle(self._table_style())
-        story.append(demand_table)
-
-        # ── 2. Tank Sizing ──────────────────────────────────────────────
+        self._append_title(story, styles, input_data, payload["model_hash"])
+        self._append_demand_and_tank(story, styles, model)
         story.append(PageBreak())
-        story.append(Paragraph("2. Water Tank Sizing (ขนาดถังเก็บน้ำ)", styles["h1"]))
-        story.append(Paragraph(
-            "อ้างอิง: วสท. มาตรฐานระบบประปาภายในอาคาร §5.2",
-            styles["ref"],
-        ))
-
-        if tank_size <= 0:
-            tank_size = daily_demand * 1.5  # 1.5-day storage
-
-        tank_data: list[list[str]] = [
-            ["Parameter", "Value", "Unit"],
-            ["Daily Demand", f"{daily_demand:.0f}", "L/day"],
-            ["Storage Factor", "1.5", "days"],
-            ["Required Tank Size", f"{tank_size:.0f}", "L"],
-            ["Recommended Tank", f"{math.ceil(tank_size / 500) * 500:.0f}", "L (rounded up to 500L increment)"],
-        ]
-        tank_table = Table(tank_data, colWidths=[50 * mm, 60 * mm, 50 * mm])
-        tank_table.setStyle(self._table_style())
-        story.append(tank_table)
-
-        # ── 3. Pump Head Calculation ────────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("3. Pump Head Calculation (คำนวณเฮดปั๊ม)", styles["h1"]))
-        story.append(Paragraph(
-            "อ้างอิง: วสท. สมรรถนะปั๊มน้ำ, Darcy-Weisbach equation",
-            styles["ref"],
-        ))
-
-        # Typical values for a 2-story house
-        def _safe_floor(r: dict) -> int:
-            val = r.get("floor_number", 1)
-            if isinstance(val, dict):
-                val = val.get("value", val.get("number", 1))
-            try:
-                return max(int(val), 1)
-            except (TypeError, ValueError):
-                return 1
-
-        building_height_m = 3.5 * max(
-            max(_safe_floor(r) for r in input_data.rooms) if input_data.rooms else 2,
-            2,
+        self._append_fixture_and_pump(story, styles, model)
+        self._append_pipe_basis(story, styles, model)
+        story.append(Spacer(1, 7 * mm))
+        story.append(
+            Paragraph(
+                "PRELIMINARY ENGINEERING BASIS: final route losses, pressure "
+                "requirements, pump curve selection, and manufacturer checks "
+                "require engineer review.",
+                styles["notice"],
+            )
         )
-        static_head = building_height_m + 5.0  # +5m for roof tank elevation
-        friction_loss = static_head * 0.15  # ~15% friction
-        pump_head = static_head + friction_loss
 
-        head_data: list[list[str]] = [
-            ["Parameter", "Value", "Unit"],
-            ["Building Height", f"{building_height_m:.1f}", "m"],
-            ["Static Head", f"{static_head:.1f}", "m"],
-            ["Friction Loss (15%)", f"{friction_loss:.1f}", "m"],
-            ["Total Pump Head", f"{pump_head:.1f}", "m"],
-        ]
-        head_table = Table(head_data, colWidths=[50 * mm, 50 * mm, 50 * mm])
-        head_table.setStyle(self._table_style())
-        story.append(head_table)
+        def _decorate(canvas: Any, _doc: Any) -> None:
+            self._draw_footer(
+                canvas,
+                input_data=input_data,
+                model_hash=str(payload["model_hash"]),
+                is_preliminary=is_preliminary,
+            )
 
-        # ── 4. Pump Power ───────────────────────────────────────────────
-        story.append(Spacer(1, 8 * mm))
-        story.append(Paragraph("4. Pump Power (กำลังปั๊ม)", styles["h1"]))
-
-        # Flow: 20% of daily demand per hour peak
-        flow_m3_s = (daily_demand * 0.2) / 3600.0
-        efficiency = 0.65  # typical
-        if pump_power <= 0:
-            # P = ρ × g × Q × H / η
-            rho = 1000  # kg/m³
-            g = 9.81  # m/s²
-            pump_power = rho * g * flow_m3_s * pump_head / efficiency
-
-        power_data: list[list[str]] = [
-            ["Parameter", "Value", "Unit"],
-            ["Peak Flow Rate", f"{flow_m3_s * 3600 * 1000:.1f}", "L/h"],
-            ["Total Head", f"{pump_head:.1f}", "m"],
-            ["Pump Efficiency", "65", "%"],
-            ["Calculated Power", f"{pump_power:.0f}", "W"],
-            ["Recommended Power", f"{math.ceil(pump_power / 100) * 100:.0f}", "W"],
-        ]
-        power_table = Table(power_data, colWidths=[50 * mm, 50 * mm, 50 * mm])
-        power_table.setStyle(self._table_style())
-        story.append(power_table)
-
-        # ── 5. Pump Capacity & Flow Units ──────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("5. Pump Capacity & Flow (สมรรถนะปั๊มและอัตราการไหล)", styles["h1"]))
-        story.append(Paragraph(
-            "อ้างอิง: วสท. §4.3, ตาราง WSFU สำหรับอาคารพักอาศัย",
-            styles["ref"],
-        ))
-
-        # Calculate pump capacity from real data
-        if isinstance(sanitary_data, dict):
-            pump_capacity_lpm = _num(sanitary_data.get("pump_capacity_lpm", 0))
-            pump_capacity_gpm = _num(sanitary_data.get("pump_capacity_gpm", 0))
-            wsfu = _num(sanitary_data.get("wsfu_total", 0))
-        else:
-            pump_capacity_lpm = 0
-            pump_capacity_gpm = 0
-            wsfu = 0
-
-        # Fallback: derive capacity from daily demand
-        if pump_capacity_lpm <= 0 and daily_demand > 0:
-            pump_capacity_lpm = daily_demand * 0.2 / 60.0  # 20% peak per hour → L/min
-            pump_capacity_gpm = pump_capacity_lpm * 0.264172
-            wsfu = int(pump_capacity_lpm / 1.5) if pump_capacity_lpm > 0 else 0
-
-        capacity_data: list[list[str]] = [
-            ["Parameter", "Value", "Unit", "Reference"],
-            ["Pump Capacity", f"{pump_capacity_lpm:.1f}", "L/min (LPM)", "Calculated from demand"],
-            ["Pump Capacity", f"{pump_capacity_gpm:.1f}", "GPM", "Imperial equivalent"],
-            ["Water Supply Fixture Units", str(wsfu), "WSFU", "วสท. §4.3 ตาราง 2"],
-            ["Flow Rate (peak)", f"{pump_capacity_lpm * 0.06:.1f}", "m³/h", "Peak hour demand"],
-            ["Capacity per Occupant", f"{pump_capacity_lpm / max(occupants, 1):.1f}", "L/min/person", "Per occupant"],
-        ]
-        cap_table = Table(capacity_data, colWidths=[45 * mm, 30 * mm, 35 * mm, 60 * mm])
-        cap_table.setStyle(self._table_style())
-        story.append(cap_table)
-        story.append(Spacer(1, 6 * mm))
-
-        # ── 6. Pipe Sizing Summary ──────────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("6. Pipe Sizing Summary (ขนาดท่อ)", styles["h1"]))
-        story.append(Paragraph(
-            "อ้างอิง: วสท. §6.2, ตารางขนาดท่อสำหรับอาคารพักอาศัย",
-            styles["ref"],
-        ))
-
-        pipe_data: list[list[str]] = [
-            ["Section", "Flow (L/min)", "Velocity (m/s)", "Pipe Size (mm)", "Material"],
-            ["Main Supply", f"{flow_m3_s * 60 * 1000:.1f}", "1.5", "25 (1\")", "PVC Class 13.5"],
-            ["Riser", f"{flow_m3_s * 60 * 1000 * 0.7:.1f}", "1.2", "20 (3/4\")", "PVC Class 13.5"],
-            ["Branch", f"{flow_m3_s * 60 * 1000 * 0.3:.1f}", "1.0", "15 (1/2\")", "PVC Class 13.5"],
-        ]
-        pipe_table = Table(pipe_data, colWidths=[35 * mm, 30 * mm, 30 * mm, 35 * mm, 40 * mm])
-        pipe_table.setStyle(self._table_style())
-        story.append(pipe_table)
-
-        # ── Disclaimer ──────────────────────────────────────────────────
-        story.append(Spacer(1, 20 * mm))
-        story.append(Paragraph(self.get_disclaimer(), styles["small"]))
-        story.append(Paragraph(
-            "การคำนวณระบบประปาเบื้องต้น — ต้องตรวจสอบโดยวิศวกรโยธาหรือวิศวกรสุขาภิบาล",
-            styles["small"],
-        ))
-
-        doc.build(story, onFirstPage=_prelim_watermark, onLaterPages=_prelim_watermark)
-        buf.seek(0)
+        doc.build(story, onFirstPage=_decorate, onLaterPages=_decorate)
         content = buf.getvalue()
-
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
-            file_format="pdf",
+            file_format=self.file_format(),
             content=content,
             file_size_bytes=len(content),
             metadata={
-                "daily_demand_l": round(daily_demand, 0),
-                "tank_size_l": round(tank_size, 0),
-                "pump_head_m": round(pump_head, 1),
-                "pump_power_w": round(pump_power, 0),
+                "source_model_hash": payload["model_hash"],
+                "pump_calculation_model_hash": payload["model_hash"],
+                "source_model_schema": model.schema,
+                "source_status": model.source_status,
+                "daily_demand_l": model.daily_demand_l,
+                "occupants": model.occupants,
+                "demand_l_per_person_day": model.demand_l_per_person_day,
+                "special_demand_l": model.special_demand_l,
+                "daily_demand_formula": model.daily_demand_formula,
+                "tank_required_l": model.tank_required_l,
+                "tank_installed_l": model.tank_installed_l,
+                "tank_unit_sizes_l": model.tank_unit_sizes_l,
+                "tank_reserve_days": model.tank_reserve_days,
+                "tank_safety_factor": model.tank_safety_factor,
+                "tank_selection_status": model.tank_selection_status,
+                "total_wsfu": model.total_wsfu,
+                "total_dfu": model.total_dfu,
+                "fixture_count": model.fixture_count,
+                "peak_flow_lpm": model.peak_flow_lpm,
+                "calculation_peak_flow_lpm": model.calculation_peak_flow_lpm,
+                "peak_flow_gpm": model.peak_flow_gpm,
+                "pump_flow_m3_s": model.pump_flow_m3_s,
+                "pump_head_m": model.pump_head_m,
+                "pump_efficiency": model.pump_efficiency,
+                "fluid_density_kg_m3": model.fluid_density_kg_m3,
+                "gravity_m_s2": model.gravity_m_s2,
+                "pump_power_w": model.pump_power_w,
+                "pump_power_formula": model.pump_power_formula,
+                "pipe_sizes_mm": model.pipe_sizes_mm,
+                "minimum_slope": model.minimum_slope,
+                "fixture_profile_id": model.fixture_profile_id,
+                "demand_profile_id": model.demand_profile_id,
+                "engineer_review_required": model.engineer_review_required,
+                "renderer_calculation_policy": "display_only",
             },
         )
 
-    def _build_styles(self) -> dict[str, ParagraphStyle]:
+    def _append_title(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        input_data: GeneratorInput,
+        model_hash: str,
+    ) -> None:
+        story.extend(
+            [
+                Paragraph(
+                    "PUMP & WATER SUPPLY CALCULATION",
+                    styles["title"],
+                ),
+                Paragraph(
+                    f"Project: {input_data.project_name} | "
+                    f"Code: {input_data.project_code} | "
+                    f"Spec v{input_data.spec_version}",
+                    styles["subtitle"],
+                ),
+                Paragraph(
+                    f"Design run: {input_data.design_run_id} | "
+                    f"Model: {model_hash[:16]}",
+                    styles["audit"],
+                ),
+                Spacer(1, 5 * mm),
+            ]
+        )
+
+    def _append_demand_and_tank(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        model: PumpCalculationModel,
+    ) -> None:
+        story.append(Paragraph("1. Daily Water Demand", styles["heading"]))
+        story.append(
+            self._table(
+                [
+                    ["Input / Result", "Value", "Unit", "Trace / Formula"],
+                    ["Occupants", model.occupants, "person", "Runtime brief/spec"],
+                    [
+                        "Demand rate",
+                        self._number(model.demand_l_per_person_day),
+                        "L/person/day",
+                        "Frozen sanitary profile",
+                    ],
+                    [
+                        "Special demand",
+                        self._number(model.special_demand_l),
+                        "L/day",
+                        "Runtime brief/spec",
+                    ],
+                    [
+                        "Total daily demand",
+                        self._number(model.daily_demand_l),
+                        "L/day",
+                        model.daily_demand_formula,
+                    ],
+                ],
+                [58, 34, 38, 116],
+            )
+        )
+        story.append(Spacer(1, 5 * mm))
+        story.append(Paragraph("2. Water Tank Sizing", styles["heading"]))
+        story.append(
+            self._table(
+                [
+                    ["Input / Result", "Value", "Unit", "Trace / Formula"],
+                    [
+                        "Reserve period",
+                        self._number(model.tank_reserve_days),
+                        "day",
+                        "Frozen sanitary profile",
+                    ],
+                    [
+                        "Safety factor",
+                        self._number(model.tank_safety_factor),
+                        "ratio",
+                        "Frozen sanitary profile",
+                    ],
+                    [
+                        "Required storage",
+                        self._number(model.tank_required_l),
+                        "L",
+                        "Q_day x reserve days x safety factor",
+                    ],
+                    [
+                        "Installed tank bank",
+                        self._number(model.tank_installed_l),
+                        "L",
+                        " + ".join(str(value) for value in model.tank_unit_sizes_l),
+                    ],
+                    [
+                        "Selection status",
+                        model.tank_selection_status,
+                        "-",
+                        "Minimum sufficient catalog capacity, then unit count",
+                    ],
+                ],
+                [58, 54, 30, 104],
+            )
+        )
+
+    def _append_fixture_and_pump(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        model: PumpCalculationModel,
+    ) -> None:
+        story.append(Paragraph("3. Fixture Units and Peak Flow", styles["heading"]))
+        story.append(
+            self._table(
+                [
+                    ["Parameter", "Value", "Unit", "Source"],
+                    ["Fixture count", model.fixture_count, "fixture", "Sanitary ledger"],
+                    ["Total WSFU", self._number(model.total_wsfu), "WSFU", model.fixture_profile_id],
+                    ["Total DFU", self._number(model.total_dfu), "DFU", "Fixture schedule rows"],
+                    [
+                        "Peak flow (display)",
+                        self._number(model.peak_flow_lpm),
+                        "LPM",
+                        model.demand_profile_id,
+                    ],
+                    [
+                        "Peak flow (calculation)",
+                        f"{model.calculation_peak_flow_lpm:.8f}",
+                        "L/min",
+                        "Unrounded demand-table conversion",
+                    ],
+                    [
+                        "Peak flow",
+                        self._number(model.peak_flow_gpm),
+                        "GPM",
+                        "L/min = US_gpm x 3.785411784",
+                    ],
+                ],
+                [58, 46, 32, 110],
+            )
+        )
+        story.append(Spacer(1, 5 * mm))
+        story.append(Paragraph("4. Pump Hydraulic Power", styles["heading"]))
+        story.append(
+            self._table(
+                [
+                    ["Input / Result", "Value", "Unit", "Formula / Source"],
+                    [
+                        "Calculation flow",
+                        f"{model.pump_flow_m3_s:.10f}",
+                        "m³/s",
+                        "Exact L/min / 60,000",
+                    ],
+                    ["Total head", self._number(model.pump_head_m), "m", "Runtime design basis"],
+                    [
+                        "Hydraulic efficiency",
+                        self._number(model.pump_efficiency),
+                        "ratio",
+                        "Runtime design basis",
+                    ],
+                    [
+                        "Water density",
+                        self._number(model.fluid_density_kg_m3),
+                        "kg/m³",
+                        "Calculation basis",
+                    ],
+                    [
+                        "Gravity",
+                        self._number(model.gravity_m_s2),
+                        "m/s²",
+                        "Calculation basis",
+                    ],
+                    [
+                        "Calculated input power",
+                        self._number(model.pump_power_w),
+                        "W",
+                        model.pump_power_formula,
+                    ],
+                ],
+                [58, 48, 32, 108],
+            )
+        )
+
+    def _append_pipe_basis(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        model: PumpCalculationModel,
+    ) -> None:
+        story.append(Spacer(1, 5 * mm))
+        story.append(Paragraph("5. Pipe and Route Design Basis", styles["heading"]))
+        story.append(
+            self._table(
+                [
+                    ["System", "Nominal diameter", "Unit", "Status"],
+                    [
+                        "Main supply",
+                        self._number(model.pipe_sizes_mm["supply"]),
+                        "mm",
+                        "Preliminary profile / verify pressure and velocity",
+                    ],
+                    [
+                        "Waste branch",
+                        self._number(model.pipe_sizes_mm["waste"]),
+                        "mm",
+                        f"Minimum slope {model.minimum_slope}",
+                    ],
+                    [
+                        "Soil stack",
+                        self._number(model.pipe_sizes_mm["soil"]),
+                        "mm",
+                        f"Minimum slope {model.minimum_slope}",
+                    ],
+                    [
+                        "Vent",
+                        self._number(model.pipe_sizes_mm["vent"]),
+                        "mm",
+                        "Coordinate with sanitary route model",
+                    ],
+                ],
+                [60, 48, 30, 108],
+            )
+        )
+
+    def _draw_footer(
+        self,
+        canvas: Any,
+        *,
+        input_data: GeneratorInput,
+        model_hash: str,
+        is_preliminary: bool,
+    ) -> None:
+        width, height = landscape(A3)
+        canvas.saveState()
+        canvas.setFillColor(TEXT_SOFT)
+        canvas.setFont(get_pdf_font_name(), 7)
+        canvas.drawString(
+            18 * mm,
+            8 * mm,
+            f"PUMP-CALC | {input_data.project_code} | "
+            f"Run {input_data.design_run_id} | Model {model_hash[:16]}",
+        )
+        canvas.drawRightString(width - 18 * mm, 8 * mm, f"Page {canvas.getPageNumber()}")
+        if is_preliminary:
+            canvas.setFillColorRGB(0.45, 0.45, 0.45, alpha=0.10)
+            canvas.setFont(get_pdf_font_name(bold=True), 64)
+            canvas.translate(width / 2, height / 2)
+            canvas.rotate(45)
+            canvas.drawCentredString(0, 0, "PRELIMINARY")
+        canvas.restoreState()
+
+    @staticmethod
+    def _number(value: float) -> str:
+        return f"{value:,.4f}".rstrip("0").rstrip(".")
+
+    def _table(
+        self,
+        rows: list[list[Any]],
+        widths_mm: list[int],
+    ) -> Table:
+        table = Table(
+            rows,
+            colWidths=[width * mm for width in widths_mm],
+            repeatRows=1,
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
+                    ("TEXTCOLOR", (0, 0), (-1, -1), TEXT),
+                    ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
+                    ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name()),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+                    ("GRID", (0, 0), (-1, -1), 0.5, LINE),
+                    ("BACKGROUND", (0, 1), (-1, -1), WHITE),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("ALIGN", (1, 1), (2, -1), "RIGHT"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ]
+            )
+        )
+        return table
+
+    @staticmethod
+    def _build_styles() -> dict[str, ParagraphStyle]:
         return {
             "title": ParagraphStyle(
-                "Title", fontName=get_pdf_font_name(bold=True), fontSize=24,
-                textColor=GOLD, alignment=TA_CENTER, spaceAfter=4 * mm,
+                "PumpTitle",
+                fontName=get_pdf_font_name(bold=True),
+                fontSize=20,
+                textColor=TEXT,
+                alignment=TA_CENTER,
+                spaceAfter=2 * mm,
             ),
             "subtitle": ParagraphStyle(
-                "Subtitle", fontName=get_pdf_font_name(), fontSize=11,
-                textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=6 * mm,
+                "PumpSubtitle",
+                fontName=get_pdf_font_name(),
+                fontSize=10,
+                textColor=TEXT,
+                alignment=TA_CENTER,
+                spaceAfter=1 * mm,
             ),
-            "h1": ParagraphStyle(
-                "H1", fontName=get_pdf_font_name(bold=True), fontSize=16,
-                textColor=GOLD, spaceBefore=6 * mm, spaceAfter=3 * mm,
+            "audit": ParagraphStyle(
+                "PumpAudit",
+                fontName=get_pdf_font_name(),
+                fontSize=7,
+                textColor=TEXT_SOFT,
+                alignment=TA_CENTER,
             ),
-            "ref": ParagraphStyle(
-                "Ref", fontName=get_pdf_font_name(), fontSize=8,
-                textColor=TEXT_SOFT, spaceAfter=2 * mm,
+            "heading": ParagraphStyle(
+                "PumpHeading",
+                fontName=get_pdf_font_name(bold=True),
+                fontSize=13,
+                textColor=TEXT,
+                spaceBefore=2 * mm,
+                spaceAfter=2 * mm,
             ),
-            "small": ParagraphStyle(
-                "Small", fontName=get_pdf_font_name(), fontSize=8,
-                textColor=TEXT_SOFT, spaceAfter=1 * mm, leading=11,
+            "notice": ParagraphStyle(
+                "PumpNotice",
+                fontName=get_pdf_font_name(bold=True),
+                fontSize=8,
+                textColor=TEXT,
+                leading=11,
             ),
         }
-
-    def _table_style(self) -> TableStyle:
-        return TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-            ("TEXTCOLOR", (0, 0), (-1, 0), TEXT_COLOR),
-            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
-            ("FONTSIZE", (0, 0), (-1, 0), 9),
-            ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
-            ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-            ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name()),
-            ("FONTSIZE", (0, 1), (-1, -1), 9),
-            ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-            ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ])

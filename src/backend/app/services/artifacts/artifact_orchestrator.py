@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from app.services.artifacts.artifact_bundle import ArtifactBundle
@@ -26,6 +27,14 @@ from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
 
 logger = logging.getLogger("scaffold.artifacts.orchestrator")
+
+
+@dataclass(frozen=True)
+class _GenerationAttempt:
+    document_code: str
+    result: GeneratorResult | None
+    error_type: str = ""
+    error_message: str = ""
 
 
 class ArtifactOrchestrator:
@@ -92,6 +101,7 @@ class ArtifactOrchestrator:
             "cair_brief_hash": cair.brief_hash,
             "cair_ir_version": cair.ir_version,
             "generator_results": {},
+            "generation_failures": {},
         }
 
         # Run all generators concurrently
@@ -105,24 +115,34 @@ class ArtifactOrchestrator:
 
         for result in results:
             if isinstance(result, Exception):
-                # Already logged in _safe_generate
+                gen_metadata["generation_failures"]["ORCHESTRATOR"] = {
+                    "error_type": type(result).__name__,
+                    "message": str(result),
+                }
                 continue
-            if not isinstance(result, GeneratorResult):
+            if not isinstance(result, _GenerationAttempt):
                 logger.warning(
                     "Unexpected result type %s: %s",
                     type(result).__name__,
                     result,
                 )
                 continue
+            if result.result is None:
+                gen_metadata["generation_failures"][result.document_code] = {
+                    "error_type": result.error_type,
+                    "message": result.error_message,
+                }
+                continue
 
-            doc_code = result.document_code
-            fmt = result.file_format
-            content = result.content
+            generated = result.result
+            doc_code = generated.document_code
+            fmt = generated.file_format
+            content = generated.content
 
             gen_metadata["generator_results"][doc_code] = {
                 "file_format": fmt,
-                "file_size_bytes": result.file_size_bytes,
-                "metadata": result.metadata,
+                "file_size_bytes": generated.file_size_bytes,
+                "metadata": generated.metadata,
             }
 
             if fmt == "dxf":
@@ -178,18 +198,23 @@ class ArtifactOrchestrator:
         doc_code: str,
         generator: Any,
         generator_input: GeneratorInput,
-    ) -> GeneratorResult | None:
-        """Run a generator and return its result, or None on failure.
+    ) -> _GenerationAttempt:
+        """Run one generator and preserve a structured failure verdict.
 
         Exceptions are caught and logged — failure of one generator does
         not stop the rest.
         """
         try:
             result: GeneratorResult = await generator.generate(generator_input)  # type: ignore[assignment]
-            return result
-        except Exception:
+            return _GenerationAttempt(document_code=doc_code, result=result)
+        except Exception as exc:
             logger.exception(
                 "Generator '%s' failed — skipping",
                 doc_code,
             )
-            return None
+            return _GenerationAttempt(
+                document_code=doc_code,
+                result=None,
+                error_type=type(exc).__name__,
+                error_message=str(exc),
+            )

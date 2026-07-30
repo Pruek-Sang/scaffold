@@ -23,6 +23,7 @@ from app.services.calculators.sanitary import (
     pump_total_head,
     rainwater_flow,
     septic_tank_size,
+    resolve_sanitary_profiles,
     water_tank_size,
     wsfu_total,
 )
@@ -59,9 +60,14 @@ class TestWaterTankSize:
         assert result["recommended_tank_l"] == 1000
 
     def test_large_demand_rounds_up(self) -> None:
-        """Very high demand rounds to largest tank."""
+        """Demand above one catalog tank uses a sufficient tank bank."""
         result = water_tank_size(5000.0)
-        assert result["recommended_tank_l"] == TANK_SIZES_L[-1]
+        assert result["volume_l"] == 6000
+        assert result["recommended_tank_l"] >= result["volume_l"]
+        assert result["recommended_tank_l"] == sum(result["tank_unit_sizes_l"])
+        assert result["tank_unit_sizes_l"] == [5000, 1000]
+        assert result["tank_count"] == 2
+        assert result["selection_status"] == "standard_tank_bank"
 
     def test_invalid_demand_raises(self) -> None:
         """Zero demand raises."""
@@ -75,7 +81,8 @@ class TestWSFUTotal:
     def test_one_water_closet(self) -> None:
         """1 WC × 4.0 = 4.0 WSFU."""
         result = wsfu_total([{"fixture": "water_closet", "quantity": 1}])
-        assert result["total_wsfu"] == 4.0
+        assert result["total_wsfu"] == 2.5
+        assert result["peak_flow_gpm"] == 6.5
 
     def test_full_bathroom(self) -> None:
         """WC + lav + shower = 4 + 1 + 2 = 7 WSFU."""
@@ -84,12 +91,31 @@ class TestWSFUTotal:
             {"fixture": "lavatory", "quantity": 1},
             {"fixture": "shower", "quantity": 1},
         ])
-        assert result["total_wsfu"] == 7.0
+        assert result["total_wsfu"] == 5.5
+        assert result["peak_flow_gpm"] == 10.7
+        assert result["calculation_peak_flow_lpm"] == pytest.approx(
+            10.7 * 3.785411784
+        )
+        assert result["peak_flow_lpm"] == round(
+            result["calculation_peak_flow_lpm"], 1
+        )
 
     def test_peak_flow_small(self) -> None:
         """WSFU <= 10 → peak = WSFU × 3."""
         result = wsfu_total([{"fixture": "lavatory", "quantity": 3}])
-        assert result["peak_flow_lpm"] == pytest.approx(9.0)
+        assert result["total_wsfu"] == 3.0
+        assert result["peak_flow_gpm"] == 6.5
+        assert result["peak_flow_lpm"] == pytest.approx(24.6, abs=0.1)
+        assert result["demand_lookup_method"] == "ceiling_table"
+
+    def test_demand_table_ceiling_is_conservative(self) -> None:
+        result = wsfu_total([{"fixture": "water_closet", "quantity": 1}])
+        assert result["total_wsfu"] == 2.5
+        assert result["peak_flow_gpm"] == 6.5
+
+    def test_demand_above_profile_range_fails_closed(self) -> None:
+        with pytest.raises(ValueError, match="exceeds demand profile"):
+            wsfu_total([{"fixture": "washing_machine", "quantity": 13}])
 
     def test_empty_list_raises(self) -> None:
         """Empty list raises."""
@@ -100,6 +126,64 @@ class TestWSFUTotal:
         """Unknown fixture raises."""
         with pytest.raises(ValueError, match="Unknown fixture"):
             wsfu_total([{"fixture": "nonexistent", "quantity": 1}])
+
+    @pytest.mark.parametrize("quantity", [1.5, math.nan, math.inf])
+    def test_quantity_must_be_a_finite_whole_number(self, quantity: float) -> None:
+        with pytest.raises(ValueError, match="whole number"):
+            wsfu_total([{"fixture": "lavatory", "quantity": quantity}])
+
+    def test_explicit_empty_fixture_table_fails_closed(self) -> None:
+        with pytest.raises(ValueError, match="must not be empty"):
+            wsfu_total(
+                [{"fixture": "lavatory", "quantity": 1}],
+                fixture_unit_table={},
+            )
+
+    def test_non_monotonic_demand_curve_fails_closed(self) -> None:
+        with pytest.raises(ValueError, match="non-decreasing"):
+            wsfu_total(
+                [{"fixture": "lavatory", "quantity": 1}],
+                demand_curve_gpm={1.0: 5.0, 2.0: 4.0},
+            )
+
+    def test_non_finite_fixture_unit_fails_closed(self) -> None:
+        custom = dict(WSFU_TABLE)
+        custom["lavatory"] = math.nan
+        with pytest.raises(ValueError, match="finite"):
+            wsfu_total(
+                [{"fixture": "lavatory", "quantity": 1}],
+                fixture_unit_table=custom,
+            )
+
+    def test_custom_profiles_require_complete_fixture_tables(self) -> None:
+        with pytest.raises(ValueError, match="missing required fixtures"):
+            resolve_sanitary_profiles(
+                {
+                    "wsfu_fixture_profile_id": "custom-wsfu/1",
+                    "wsfu_fixture_units": {"lavatory": 1.0},
+                }
+            )
+
+    def test_custom_profile_fingerprint_changes_with_values(self) -> None:
+        first_table = dict(WSFU_TABLE)
+        second_table = dict(WSFU_TABLE)
+        second_table["lavatory"] = 1.25
+
+        first = resolve_sanitary_profiles(
+            {
+                "wsfu_fixture_profile_id": "custom-wsfu/1",
+                "wsfu_fixture_units": first_table,
+            }
+        )
+        second = resolve_sanitary_profiles(
+            {
+                "wsfu_fixture_profile_id": "custom-wsfu/1",
+                "wsfu_fixture_units": second_table,
+            }
+        )
+
+        assert first["wsfu_fixture_checksum"] != second["wsfu_fixture_checksum"]
+        assert first["wsfu_fixture_resolved_id"] != second["wsfu_fixture_resolved_id"]
 
 
 class TestPipeVelocity:
@@ -184,7 +268,7 @@ class TestDFUTotal:
 
     def test_one_wc(self) -> None:
         """1 WC = 6 DFU."""
-        assert dfu_total([{"fixture": "water_closet", "quantity": 1}]) == 6.0
+        assert dfu_total([{"fixture": "water_closet", "quantity": 1}]) == 3.0
 
     def test_full_bathroom(self) -> None:
         """WC + lav + shower = 6 + 1 + 2 = 9 DFU."""
@@ -192,7 +276,7 @@ class TestDFUTotal:
             {"fixture": "water_closet", "quantity": 1},
             {"fixture": "lavatory", "quantity": 1},
             {"fixture": "shower", "quantity": 1},
-        ]) == 9.0
+        ]) == 6.0
 
     def test_empty_list_raises(self) -> None:
         """Empty list raises."""
@@ -229,6 +313,16 @@ class TestSepticTankSize:
         assert result["volume_l"] == pytest.approx(1400.0, rel=1e-2)
         # 1400 → next standard up = 1500
         assert result["recommended_size_l"] >= 1400
+
+    def test_large_volume_uses_sufficient_standard_tank_bank(self) -> None:
+        result = septic_tank_size(4000.0)
+
+        assert result["volume_l"] == 6200
+        assert result["recommended_size_l"] >= result["volume_l"]
+        assert result["recommended_size_l"] == sum(result["tank_unit_sizes_l"])
+        assert result["tank_unit_sizes_l"] == [5000, 1500]
+        assert result["tank_count"] == 2
+        assert result["selection_status"] == "standard_tank_bank"
 
     def test_zero_demand_raises(self) -> None:
         """Zero demand raises."""

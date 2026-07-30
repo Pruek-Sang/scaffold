@@ -80,10 +80,7 @@ class TestSelectConduit:
         with pytest.raises(ValueError, match="No valid wire sizes"):
             select_conduit([99.0, 100.0])
 
-    def test_partial_unknown_sizes_ok(self) -> None:
-        """Some known sizes still work; unknown ones are skipped."""
-        conduit_size, fill_pct, within = select_conduit([2.5, 99.0])
-        # Only 2.5 (11.5mm²) counts. 11.5/113*100 = 10.2% → 16mm
-        assert conduit_size == 16.0
-        assert fill_pct == pytest.approx(10.18, rel=1e-2)
-        assert within is True
+    def test_partial_unknown_sizes_fail_closed(self) -> None:
+        """Every conductor must be represented in the fill calculation."""
+        with pytest.raises(ValueError, match="missing from WIRE_INSULATED_AREA"):
+            select_conduit([2.5, 99.0])

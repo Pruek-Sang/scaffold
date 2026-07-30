@@ -1728,6 +1728,7 @@ class TestPDFExport:
         headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline["spec_id"]
 
         try:
             gen = _generate_export(headers, dr_id, doc_code)
@@ -2127,7 +2128,16 @@ class TestLSPExport:
         assert f"Design Run ID: {dr_id}" in text, (
             "AutoLISP missing exact design-run lineage"
         )
+        assert f"Spec ID: {spec_id}" in text, (
+            "AutoLISP missing exact spec lineage"
+        )
         assert "Geometry Sources:" in text, "AutoLISP missing geometry source trace"
+        assert "AutoCAD Runtime Status: NOT_EXECUTED" in text, (
+            "AutoLISP must not imply AutoCAD runtime validation"
+        )
+        assert "Validation Scope: static_lsp_and_source_lineage" in text, (
+            "AutoLISP must disclose the exact validation scope"
+        )
         assert "Units: millimeters" in text, "AutoLISP must declare millimetre units"
         assert "SCAFFOLD-DRAW" in text and "SCAFFOLD-DIM" in text, (
             "AutoLISP missing required engineer helper commands"
@@ -2138,6 +2148,15 @@ class TestLSPExport:
         )
         assert metadata.get("canonical_cad_output") == "FLR-PLAN-DXF", (
             "AUTOLISP must identify FLR-PLAN-DXF as its canonical CAD output"
+        )
+        assert metadata.get("spec_id") == str(spec_id), (
+            "AUTOLISP metadata must identify the exact source spec"
+        )
+        assert metadata.get("autocad_runtime_status") == "NOT_EXECUTED", (
+            "AUTOLISP static proof must not masquerade as AutoCAD runtime proof"
+        )
+        assert metadata.get("validation_scope") == "static_lsp_and_source_lineage", (
+            "AUTOLISP metadata must disclose its static validation scope"
         )
         assert metadata.get("drawing_units") == "millimeters", (
             "AUTOLISP metadata must use millimetres"

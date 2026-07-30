@@ -439,28 +439,31 @@ def _map_dxf_composition(
 
     # 3. Routes
     routes = []
-    route_vertices_by_id: dict[Any, list[Any]] = {}
-    for route_vertex in geom_data.get("route_vertices", []):
-        route_vertices_by_id.setdefault(route_vertex.pipe_route_id, []).append(
-            route_vertex
-        )
+    linked_segment_ids: set[str] = set()
+    route_vertices_by_id: dict[str, list[Any]] = {}
+    for vertex in geom_data.get("route_vertices", []):
+        route_vertices_by_id.setdefault(str(vertex.pipe_route_id), []).append(vertex)
     for pipe in geom_data.get("pipe_routes", []):
         f_num_pipe: int = int(floor_num_map.get(pipe.floor_id, 1))
-        persisted_vertices = sorted(
-            route_vertices_by_id.get(pipe.id, []),
+        properties = dict(getattr(pipe, "properties", {}) or {})
+        linked_segment_id = getattr(pipe, "plumbing_segment_id", None)
+        if linked_segment_id is not None:
+            linked_segment_ids.add(str(linked_segment_id))
+        route_vertices = sorted(
+            route_vertices_by_id.get(str(pipe.id), []),
             key=lambda vertex: int(vertex.vertex_order),
         )
-        route_vertices = [
+        vertices = [
             {
-                "role": str(vertex.role),
+                "role": str(getattr(vertex, "role", "") or "turn"),
                 "x_mm": float(vertex.x_m) * 1000.0,
                 "y_mm": float(vertex.y_m) * 1000.0,
-                "z_mm": float(vertex.z_m) * 1000.0,
+                "z_mm": float(vertex.z_m or 0.0) * 1000.0,
             }
-            for vertex in persisted_vertices
+            for vertex in route_vertices
         ]
-        if len(route_vertices) < 2:
-            route_vertices = [
+        if len(vertices) < 2:
+            vertices = [
                 {
                     "role": "start",
                     "x_mm": float(pipe.start_x_m) * 1000.0,
@@ -477,57 +480,79 @@ def _map_dxf_composition(
         routes.append(
             DXFRouteInput(
                 route_id=pipe.id,
+                source_route_id=str(
+                    properties.get("segment_id") or pipe.id
+                ),
                 route_type=pipe.route_type,
                 diameter_mm=float(pipe.diameter_mm),
                 slope_percent=float(pipe.slope_percent) if pipe.slope_percent is not None else None,
-                vertices=route_vertices,
-                floor_number=f_num_pipe,
                 material=getattr(pipe, "material", None),
-                source_status=str(getattr(pipe, "status", None) or "preliminary"),
+                vertices=vertices,
+                floor_number=f_num_pipe,
+                label=str(
+                    properties.get("label")
+                    or properties.get("segment_id")
+                    or pipe.route_type
+                ),
+                fixture_id=(
+                    str(properties["fixture_id"])
+                    if properties.get("fixture_id") is not None
+                    else None
+                ),
+                source_status=str(
+                    getattr(pipe, "status", None)
+                    or getattr(pipe, "source", None)
+                    or "needs_data"
+                ),
+                source_ref={
+                    "source_table": "bim.pipe_routes",
+                    "source_id": str(pipe.id),
+                    "source_field": "route_type/geometry/diameter/slope",
+                    "source_model_hash": (
+                        properties.get("lineage", {}).get("source_model_hash")
+                        if isinstance(properties.get("lineage"), dict)
+                        else None
+                    ),
+                },
             )
         )
 
-    # Phase 27G preliminary sanitary routing is persisted as PlumbingSegment.
-    # Supplement only floor/system pairs that do not already have an
-    # engineer-authored PipeRoute, so a partial route set cannot suppress the
-    # remaining calculated sanitary systems.
-    authored_route_keys = {
-        (route.floor_number, str(route.route_type).lower()) for route in routes
-    }
+    # The source-driven route model is persisted as plumbing_segments. Include
+    # those polylines when no explicit PipeRoute row owns the segment so the
+    # PIPE-LAYOUT PDF and canonical DXF consume the same calculated route.
     for segment in geom_data.get("plumbing_segments", []):
-        floor_number = int(floor_num_map.get(segment.floor_id, 1))
-        route_key = (floor_number, str(segment.segment_type).lower())
-        if route_key in authored_route_keys:
+        if str(segment.id) in linked_segment_ids:
             continue
-        properties = dict(getattr(segment, "properties", None) or {})
-        raw_points = properties.get("points", [])
+        properties = dict(getattr(segment, "properties", {}) or {})
+        raw_points = properties.get("points")
+        if not isinstance(raw_points, list) or len(raw_points) < 2:
+            continue
         vertices = [
             {
-                "role": (
-                    "start"
-                    if index == 0
-                    else "end"
-                    if index == len(raw_points) - 1
-                    else "turn"
-                ),
+                "role": "turn",
                 "x_mm": float(point["x_m"]) * 1000.0,
                 "y_mm": float(point["y_m"]) * 1000.0,
-                "z_mm": 0.0,
+                "z_mm": float(point.get("z_m", 0.0)) * 1000.0,
             }
-            for index, point in enumerate(raw_points)
+            for point in raw_points
             if isinstance(point, dict)
             and point.get("x_m") is not None
             and point.get("y_m") is not None
         ]
         if len(vertices) < 2:
-            logger.warning(
-                "Skipping plumbing segment %s without a drawable route",
-                segment.id,
-            )
             continue
+        raw_floor_number = properties.get("floor_number")
+        floor_number = (
+            int(raw_floor_number)
+            if raw_floor_number is not None
+            else int(floor_num_map.get(segment.floor_id, 1))
+        )
         routes.append(
             DXFRouteInput(
                 route_id=segment.id,
+                source_route_id=str(
+                    properties.get("segment_id") or segment.id
+                ),
                 route_type=str(segment.segment_type),
                 diameter_mm=float(segment.diameter_mm),
                 slope_percent=(
@@ -537,16 +562,30 @@ def _map_dxf_composition(
                 ),
                 vertices=vertices,
                 floor_number=floor_number,
-                material=str(segment.pipe_material),
-                source_status=str(segment.source_status),
-                label=(
-                    str(properties["label"])
-                    if properties.get("label") is not None
+                material=str(getattr(segment, "pipe_material", "") or "") or None,
+                label=str(
+                    properties.get("label")
+                    or properties.get("segment_id")
+                    or segment.segment_type
+                ),
+                fixture_id=(
+                    str(properties["fixture_id"])
+                    if properties.get("fixture_id") is not None
                     else None
                 ),
+                source_status=str(segment.source_status),
+                source_ref={
+                    "source_table": "bim.plumbing_segments",
+                    "source_id": str(segment.id),
+                    "source_field": "segment_type/properties.points/diameter/slope",
+                    "source_model_hash": (
+                        properties.get("lineage", {}).get("source_model_hash")
+                        if isinstance(properties.get("lineage"), dict)
+                        else None
+                    ),
+                },
             )
         )
-        authored_route_keys.add(route_key)
 
     # 4. Site boundary
     site_verts = []
@@ -1097,6 +1136,7 @@ def _phase27_quality_metadata(
         generator_metadata.get("topology_model_hash")
         or generator_metadata.get("panel_schedule_model_hash")
         or generator_metadata.get("route_model_hash")
+        or generator_metadata.get("pump_calculation_model_hash")
         or generator_input.house_ledger.get("ledger_hash")
     )
     return {

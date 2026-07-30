@@ -78,6 +78,12 @@ def enrich_mep_calculations_with_geometry(
         wire_source_status = (
             str(raw_wire_source_status) if raw_wire_source_status else "needs_data"
         )
+        ampacity_derating_factor = float(
+            circuit.get("ampacity_derating_factor", 1.0) or 1.0
+        )
+        derating_source_status = str(
+            circuit.get("ampacity_derating_source_status") or "needs_data"
+        )
         wire_result = resolve_route_wire_sizing(
             current,
             length_m=route_length,
@@ -90,14 +96,27 @@ def enrich_mep_calculations_with_geometry(
             phases=3 if is_three_phase else 1,
             system_voltage=voltage_ll if is_three_phase else voltage_ln,
             continuous=str(circuit.get("type") or "").lower() == "lighting",
+            power_factor=float(circuit.get("power_factor", 1.0) or 1.0),
+            reactance_ohm_per_km=float(
+                circuit.get("reactance_ohm_per_km", 0.08) or 0.08
+            ),
+            conductor_temperature_c=float(
+                circuit.get("conductor_temperature_c", 20.0) or 20.0
+            ),
+            ampacity_derating_factor=ampacity_derating_factor,
         )
         wire_size = wire_result.wire_size_mm2
         circuit["wire_mm2"] = wire_size
         circuit["wire_source_status"] = wire_source_status
         circuit["wire_ampacity_status"] = (
-            "PASS" if wire_result.ampacity_within_limit else "FAIL"
+            "FAIL"
+            if not wire_result.ampacity_within_limit
+            else "NEEDS_DATA"
+            if derating_source_status == "needs_data"
+            else "PASS"
         )
         circuit["ampacity_a"] = wire_result.ampacity_a
+        circuit["effective_ampacity_a"] = wire_result.effective_ampacity_a
         ground_wire = min(max(wire_size, 1.5), 16.0)
         conduit_size, fill_pct, conduit_within_limit = select_conduit(
             [wire_size, wire_size, ground_wire]
@@ -127,8 +146,21 @@ def enrich_mep_calculations_with_geometry(
                 "panel_basis": "derived_service_corner",
                 "wire_source_status": wire_source_status,
                 "wire_sizing_basis": wire_result.sizing_basis,
+                "ampacity_derating_factor": ampacity_derating_factor,
+                "ampacity_derating_source_status": derating_source_status,
                 "route_source_status": "derived_preliminary",
                 "voltage_drop_source_status": "calculated",
+                "voltage_drop_formula_profile": circuit.get(
+                    "voltage_drop_formula_profile",
+                    "schneider-eig-steady-load-rx/1",
+                ),
+                "power_factor": circuit.get("power_factor", 1.0),
+                "conductor_temperature_c": circuit.get(
+                    "conductor_temperature_c", 20.0
+                ),
+                "reactance_ohm_per_km": circuit.get(
+                    "reactance_ohm_per_km", 0.08
+                ),
             }
         )
         circuit["source_ref"] = source_ref

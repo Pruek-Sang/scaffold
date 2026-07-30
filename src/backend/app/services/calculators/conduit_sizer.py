@@ -57,9 +57,15 @@ def select_conduit(wire_sizes_mm2: list[float]) -> tuple[float, float, bool]:
             total_wire_area += area
 
     if unresolved:
-        logger.warning(
-            "Wire sizes %s not in WIRE_INSULATED_AREA — skipping them",
-            unresolved,
+        prefix = (
+            "No valid wire sizes; "
+            if len(unresolved) == len(wire_sizes_mm2)
+            else ""
+        )
+        raise ValueError(
+            prefix
+            + "wire sizes are missing from WIRE_INSULATED_AREA: "
+            + ", ".join(f"{size:g}" for size in unresolved)
         )
 
     if total_wire_area <= 0.0:

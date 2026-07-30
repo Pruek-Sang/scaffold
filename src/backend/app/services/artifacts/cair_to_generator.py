@@ -51,6 +51,7 @@ from app.services.artifacts.cair_schema import (
     Wall,
 )
 from app.services.artifacts.deterministic import deterministic_uuid
+from app.services.calculators.sanitary import resolve_sanitary_profiles
 from app.services.generators.base import GeneratorInput
 
 # ---------------------------------------------------------------------------
@@ -655,84 +656,102 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
     main_current_a = total_demand_w / 220.0  # single-phase assumption
     main_breaker_a = _standard_breaker_a(main_current_a * 1.25)
 
-    # Sanitary fixtures
+    # Sanitary fixtures and equipment. CAIR component rows are inventory
+    # sources, not a license to invent demand, storage, or pump calculations.
     components_by_discipline = cair.component_ir.by_discipline
     plumb_components = components_by_discipline.get("plumb", [])
+    sanitary_profiles = resolve_sanitary_profiles(None)
+    wsfu_table = sanitary_profiles["wsfu_fixture_units"]
+    dfu_table = sanitary_profiles["dfu_fixture_units"]
+    room_type_by_id = {
+        room.room_id: room.room_type.lower()
+        for floor in cair.spatial_ir.floors
+        for room in floor.rooms
+    }
     sanitary_fixtures: list[dict[str, Any]] = []
+    sanitary_equipment: list[dict[str, Any]] = []
+
+    def _canonical_fixture_type(object_type: str, room_id: str) -> str | None:
+        raw = object_type.strip().lower()
+        aliases = {
+            "water_closet": "water_closet",
+            "toilet": "water_closet",
+            "wash_basin": "lavatory",
+            "lavatory": "lavatory",
+            "shower": "shower",
+            "bathtub": "bathtub",
+            "kitchen_sink": "kitchen_sink",
+            "floor_drain": "floor_drain",
+            "washing_machine": "washing_machine",
+            "dishwasher": "dishwasher",
+            "hose_bibb": "hose_bibb",
+        }
+        if raw == "sink":
+            room_type = room_type_by_id.get(room_id, "")
+            return "kitchen_sink" if "kitchen" in room_type else "lavatory"
+        return aliases.get(raw)
+
     for comp in plumb_components:
-        sanitary_fixtures.append({
+        fixture_type = _canonical_fixture_type(comp.object_type, comp.room_id)
+        source_status = (
+            "user_provided"
+            if comp.source.lower() in {"user", "user_provided", "verified"}
+            else "derived_preliminary"
+        )
+        source_ref = {
+            "source_table": "cair.component_ir",
+            "source_id": comp.component_id,
+            "source_field": "object_type,room_id,quantity",
+            "source_status": source_status,
+            "component_source": comp.source,
+            "catalog_item_id": comp.catalog_item_id,
+        }
+        if fixture_type is not None:
+            if comp.quantity <= 0:
+                raise ValueError(
+                    f"CAIR sanitary fixture {comp.component_id} has "
+                    f"non-positive quantity {comp.quantity}"
+                )
+            for instance in range(comp.quantity):
+                fixture_id = (
+                    comp.component_id
+                    if comp.quantity == 1
+                    else f"{comp.component_id}-{instance + 1:02d}"
+                )
+                sanitary_fixtures.append(
+                    {
+                        "fixture_id": fixture_id,
+                        "fixture_type": fixture_type,
+                        "object_type": comp.object_type,
+                        "room_id": comp.room_id,
+                        "quantity": 1,
+                        "description": comp.description,
+                        "wsfu": wsfu_table[fixture_type],
+                        "dfu": dfu_table[fixture_type],
+                        "source_ref": source_ref,
+                    }
+                )
+            continue
+        sanitary_equipment.append({
             "component_id": comp.component_id,
             "object_type": comp.object_type,
             "room_id": comp.room_id,
             "quantity": comp.quantity,
             "description": comp.description,
+            "catalog_item_id": comp.catalog_item_id,
+            "source_ref": source_ref,
         })
 
-    # Determine if pump is required (bathroom fixtures exist)
+    # An explicit CAIR pump row proves equipment inventory only. Pump sizing
+    # still needs occupants, head, efficiency, and a demand profile.
     pump_required = any(
-        comp.object_type in ("water_closet", "wash_basin", "shower")
+        comp.object_type == "water_pump"
         for comp in plumb_components
     )
 
-    # -- Sanitary derived fields --------------------------------------------
-    # DFU (Drainage Fixture Unit) lookup by object_type.
-    # Non-fixture plumbing components (pump, tank, heater) are assigned 0 DFU.
-    _DFU_TABLE: dict[str, float] = {
-        "water_closet": 4.0,
-        "toilet": 4.0,
-        "wash_basin": 1.0,
-        "sink": 1.0,
-        "shower": 2.0,
-        "kitchen_sink": 2.0,
-        "urinal": 2.0,
-        "floor_drain": 1.0,
-        "water_heater": 0.0,
-        "water_pump": 0.0,
-        "water_tank": 0.0,
-    }
-    # WSFU (Water Supply Fixture Unit) lookup by object_type.
-    # Non-fixture plumbing components get 0 WSFU.
-    _WSFU_TABLE: dict[str, float] = {
-        "water_closet": 3.0,
-        "toilet": 3.0,
-        "wash_basin": 1.0,
-        "sink": 1.0,
-        "shower": 2.0,
-        "kitchen_sink": 2.0,
-        "urinal": 3.0,
-        "water_heater": 2.0,
-        "floor_drain": 0.0,
-        "water_pump": 0.0,
-        "water_tank": 0.0,
-    }
-
-    # Count plumbing fixtures excluding non-fixture items (pump, tank, heater for count)
-    fixture_objects = {"water_closet", "toilet", "wash_basin", "sink", "shower",
-                        "kitchen_sink", "urinal", "floor_drain"}
-    fixture_count = sum(
-        comp.quantity for comp in plumb_components
-        if comp.object_type in fixture_objects
-    )
-    dfu_total = sum(
-        comp.quantity * _DFU_TABLE.get(comp.object_type, 0.0)
-        for comp in plumb_components
-    )
-    wsfu_total = sum(
-        comp.quantity * _WSFU_TABLE.get(comp.object_type, 0.0)
-        for comp in plumb_components
-    )
-    daily_demand_l = fixture_count * 150.0  # approximate per Thai standard
-    # Find water_tank component for capacity
-    tank_capacity_l = 0.0
-    for comp in plumb_components:
-        if "tank" in comp.object_type.lower():
-            # Try to parse catalog_item_id or description for capacity hint
-            if comp.quantity > 0:
-                tank_capacity_l = daily_demand_l * 1.5  # 1.5x daily as buffer
-            break
-    if tank_capacity_l == 0.0 and fixture_count > 0:
-        tank_capacity_l = daily_demand_l * 1.5
-    sanitary_pump_power_w = 750.0  # default 1HP pump
+    fixture_count = len(sanitary_fixtures)
+    dfu_total = sum(float(row["dfu"]) for row in sanitary_fixtures)
+    wsfu_total = sum(float(row["wsfu"]) for row in sanitary_fixtures)
 
     # Civil engineering
     eng = cair.engineering_ir
@@ -787,15 +806,35 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
         },
         "sanitary": {
             "fixtures": sanitary_fixtures,
+            "equipment": sanitary_equipment,
             "pump_required": pump_required,
             "fixture_count": fixture_count,
             "dfu_total": round(dfu_total, 2),
-            "daily_demand_l": round(daily_demand_l, 2),
-            "tank": {
-                "capacity_l": round(tank_capacity_l, 2),
+            "wsfu": {
+                "total_wsfu": round(wsfu_total, 2),
+                "fixture_count": fixture_count,
+                "fixture_profile_id": sanitary_profiles[
+                    "wsfu_fixture_resolved_id"
+                ],
+                "demand_profile_id": sanitary_profiles[
+                    "wsfu_demand_resolved_id"
+                ],
+                "fixture_profile_checksum": sanitary_profiles[
+                    "wsfu_fixture_checksum"
+                ],
             },
-            "pump_power_w": sanitary_pump_power_w,
-            "wsfu": round(wsfu_total, 2),
+            "source_status": "derived_preliminary",
+            "calculation_readiness": {
+                "pipe_layout": "ready_preliminary",
+                "fixture_schedule": "ready_preliminary",
+                "pump_calc": "needs_data",
+                "missing_fields": [
+                    "occupants",
+                    "demand_l_per_person_day",
+                    "pump_head_m",
+                    "pump_efficiency",
+                ],
+            },
         },
         "civil": {
             "concrete_grade": eng.concrete_grade,
@@ -854,6 +893,12 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
         "lod_level": 100,  # default preliminary LOD
     }
 
+    house_ledger = {
+        "schema_version": "scaffold.house_source_ledger/1",
+        "architecture": {"rooms": rooms},
+        "sanitary": calc_results["sanitary"],
+    }
+
     return GeneratorInput(
         project_id=project_id,
         project_name=project_name,
@@ -867,4 +912,5 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
         has_solar=has_solar,
         has_ev=has_ev,
         spec_json=spec_json,
+        house_ledger=house_ledger,
     )

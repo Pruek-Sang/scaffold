@@ -10,6 +10,7 @@ MCB ratings follow standard Thai practice: 6, 10, 16, 20, 25, 32, 40, 50, 63 A.
 from __future__ import annotations
 
 import logging
+import math
 
 from app.services.calculators.constants import MCB_RATINGS
 
@@ -39,17 +40,14 @@ def select_breaker(
         - utilization_pct: Load current as a percentage of MCB rating
           (indicates how fully loaded the breaker is).
 
-    Notes:
-        If the adjusted current exceeds the largest MCB rating (63 A),
-        the largest rating is returned with a warning logged. Utilization
-        > 100% in this case indicates an unsafe condition — engineer
-        review is required.
-
     Raises:
-        ValueError: If load_current_a is negative.
+        ValueError: If the load is invalid or no standard MCB in the table
+            can carry the adjusted current.
 
     อ้างอิง: วสท. 2001-56 §4.6 (continuous load)
     """
+    if not math.isfinite(load_current_a):
+        raise ValueError("Load current must be finite")
     if load_current_a < 0:
         raise ValueError("Load current must be non-negative")
     if load_current_a == 0.0:
@@ -74,13 +72,8 @@ def select_breaker(
             )
             return (rating, utilization)
 
-    # Exceeds largest rating — return largest with utilization > 100%
     largest = MCB_RATINGS[-1]
-    utilization = (load_current_a / largest) * 100.0
-    logger.warning(
-        "Load current %s A exceeds largest MCB %s A (utilization=%.1f%%)",
-        load_current_a,
-        largest,
-        utilization,
+    raise ValueError(
+        "No standard MCB satisfies the adjusted load current "
+        f"{adjusted:g} A; largest table rating is {largest:g} A"
     )
-    return (largest, utilization)

@@ -29,9 +29,11 @@ from app.services.exports import (
     _export_content_integrity_error,
     _load_child_geometry_rows,
     _load_geometry_rows,
+    _map_dxf_composition,
     _phase27_quality_metadata,
 )
 from app.services.generators.base import GeneratorInput
+from app.services.generators.autolisp_generator import AutoLISPGenerator
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.schedule_generator import ScheduleGenerator
 from app.services.generators.sanitary_route_model import (
@@ -97,6 +99,176 @@ def test_runtime_spec_preserves_mep_design_basis_and_room_lineage() -> None:
     assert payload["rooms"][0]["floor_number"] == 1
 
 
+def test_dxf_composition_uses_materialized_sanitary_route_points_and_lineage() -> None:
+    """The canonical CAD route must come from the persisted route-model edge."""
+    project_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    room_id = uuid.uuid4()
+    segment_id = uuid.uuid4()
+    rooms = [
+        {
+            "id": room_id,
+            "name": "Bathroom",
+            "type": "bathroom",
+            "floor_id": floor_id,
+            "floor_number": 1,
+            "width_m": 2.5,
+            "length_m": 3.0,
+        }
+    ]
+    segment = SimpleNamespace(
+        id=segment_id,
+        floor_id=floor_id,
+        segment_type="drain",
+        diameter_mm=50.0,
+        slope_percent=2.0,
+        source_status="derived_preliminary",
+        properties={
+            "segment_id": "DRAIN-01",
+            "label": "Lavatory DN50 1:50 -> stack",
+            "fixture_id": "FX-BATH-LAV-01",
+            "floor_number": 1,
+            "points": [
+                {"x_m": 0.5, "y_m": 0.5},
+                {"x_m": 1.5, "y_m": 0.5},
+                {"x_m": 1.5, "y_m": 2.5},
+            ],
+            "lineage": {"source_model_hash": "sanitary-route-sha256"},
+        },
+    )
+    design_run = SimpleNamespace(
+        project_id=project_id,
+        input_snapshot={"profile": "canonical"},
+    )
+
+    composition = _map_dxf_composition(
+        design_run,
+        SimpleNamespace(id=project_id),
+        rooms,
+        {"plumbing_segments": [segment]},
+    )
+
+    assert len(composition.routes) == 1
+    route = composition.routes[0]
+    assert route.route_id == segment_id
+    assert route.source_route_id == "DRAIN-01"
+    assert route.route_type == "drain"
+    assert route.diameter_mm == 50.0
+    assert route.slope_percent == 2.0
+    assert route.fixture_id == "FX-BATH-LAV-01"
+    assert route.source_status == "derived_preliminary"
+    assert route.source_ref["source_model_hash"] == "sanitary-route-sha256"
+    assert [(point["x_mm"], point["y_mm"]) for point in route.vertices] == [
+        (500.0, 500.0),
+        (1500.0, 500.0),
+        (1500.0, 2500.0),
+    ]
+
+
+def test_house_ledger_merges_explicit_routes_with_unlinked_semantic_segments() -> None:
+    """A partial route table must not hide valid unlinked model segments."""
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    explicit_route_id = uuid.uuid4()
+    linked_segment_id = uuid.uuid4()
+    unlinked_segment_id = uuid.uuid4()
+    explicit_route = SimpleNamespace(
+        id=explicit_route_id,
+        plumbing_segment_id=linked_segment_id,
+        route_type="drain",
+        room_id="bath-1",
+        floor_id="floor-1",
+        start_x_m=0.5,
+        start_y_m=0.5,
+        start_z_m=0.0,
+        end_x_m=2.0,
+        end_y_m=0.5,
+        end_z_m=0.0,
+        diameter_mm=50.0,
+        material="uPVC",
+        slope_percent=2.0,
+        status="derived_preliminary",
+        source="derived_preliminary",
+        properties={
+            "segment_id": "DRAIN-EXPLICIT",
+            "fixture_id": "FX-LAV-01",
+            "lineage": {"source_model_hash": "explicit-model-sha256"},
+        },
+    )
+    linked_segment = SimpleNamespace(
+        id=linked_segment_id,
+        segment_type="drain",
+        room_id="bath-1",
+        floor_id="floor-1",
+        diameter_mm=50.0,
+        pipe_material="uPVC",
+        slope_percent=2.0,
+        source_status="derived_preliminary",
+        flow_basis={},
+        properties={
+            "segment_id": "DRAIN-LINKED",
+            "points": [{"x_m": 0.5, "y_m": 0.5}, {"x_m": 2.0, "y_m": 0.5}],
+        },
+    )
+    unlinked_segment = SimpleNamespace(
+        id=unlinked_segment_id,
+        segment_type="vent",
+        room_id="bath-1",
+        floor_id="floor-1",
+        diameter_mm=50.0,
+        pipe_material="uPVC",
+        slope_percent=None,
+        source_status="derived_preliminary",
+        flow_basis={"direction": "to roof"},
+        properties={
+            "segment_id": "VENT-UNLINKED",
+            "fixture_id": "FX-LAV-01",
+            "points": [{"x_m": 2.0, "y_m": 0.5}, {"x_m": 2.0, "y_m": 3.0}],
+            "lineage": {"source_model_hash": "unlinked-model-sha256"},
+        },
+    )
+
+    ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="Partial persisted route house",
+        project_code="P27G-MERGE",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=[
+            {
+                "id": "bath-1",
+                "name": "Bathroom",
+                "type": "bathroom",
+                "floor_number": 1,
+                "width": 2.5,
+                "length": 3.0,
+            }
+        ],
+        calc_results={"electrical": {}, "sanitary": {}},
+        boq_items=[],
+        spec_json={"floors": 1},
+        geom_data={
+            "pipe_routes": [explicit_route],
+            "plumbing_segments": [linked_segment, unlinked_segment],
+        },
+    )
+
+    routes = ledger["sanitary"]["pipe_routes"]
+    assert {route["route_id"] for route in routes} == {
+        str(explicit_route_id),
+        "VENT-UNLINKED",
+    }
+    by_id = {route["route_id"]: route for route in routes}
+    assert (
+        by_id[str(explicit_route_id)]["source_ref"]["source_model_hash"]
+        == "explicit-model-sha256"
+    )
+    assert (
+        by_id["VENT-UNLINKED"]["source_ref"]["source_model_hash"]
+        == "unlinked-model-sha256"
+    )
+
+
 @pytest.mark.asyncio
 async def test_calculator_materializes_complete_residential_mep_inventory() -> None:
     spec = {
@@ -142,6 +314,12 @@ async def test_calculator_materializes_complete_residential_mep_inventory() -> N
     )
     assert all(
         row["source_status"] in {"calculated", "profile_default", "derived_preliminary", "needs_data"}
+        for row in electrical["circuits"]
+    )
+    assert electrical["installation_derating_status"] == "NEEDS_DATA"
+    assert electrical["engineer_review_required"] is True
+    assert all(
+        row["wire_ampacity_status"] == "NEEDS_DATA"
         for row in electrical["circuits"]
     )
     assert all(row["voltage_drop_status"] == "NEEDS_DATA" for row in electrical["circuits"])
@@ -216,6 +394,153 @@ async def test_three_phase_calculation_preserves_explicit_branch_phases() -> Non
 
 
 @pytest.mark.asyncio
+async def test_unbalanced_three_phase_main_current_uses_max_demand_phase() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": [],
+            "electrical": {
+                "supply": {"voltage": 230, "line_voltage": 400, "phases": 3},
+                "loads": [
+                    {
+                        "circuit_id": "C-A",
+                        "name": "Large phase A load",
+                        "power_w": 6900,
+                        "power_factor": 1.0,
+                        "demand_factor": 1.0,
+                        "phase": "A",
+                        "ampacity_derating_factor": 1.0,
+                    },
+                    {
+                        "circuit_id": "C-B",
+                        "name": "Phase B load",
+                        "power_w": 2300,
+                        "power_factor": 1.0,
+                        "demand_factor": 1.0,
+                        "phase": "B",
+                        "ampacity_derating_factor": 1.0,
+                    },
+                    {
+                        "circuit_id": "C-C",
+                        "name": "Phase C load",
+                        "power_w": 2300,
+                        "power_factor": 1.0,
+                        "demand_factor": 1.0,
+                        "phase": "C",
+                        "ampacity_derating_factor": 1.0,
+                    },
+                ],
+            },
+        }
+    )
+
+    electrical = result.electrical
+    assert electrical["phase_demand_totals_va"] == {
+        "A": 6900.0,
+        "B": 2300.0,
+        "C": 2300.0,
+    }
+    assert electrical["phase_demand_currents_a"] == {
+        "A": 30.0,
+        "B": 10.0,
+        "C": 10.0,
+    }
+    assert electrical["main_current_a"] == 30.0
+    assert electrical["main_current_basis"] == "max_phase_demand_va_over_voltage_ln"
+
+    generator_input = _generator_input(
+        rooms=[],
+        electrical=electrical,
+        sanitary=result.sanitary,
+    )
+    load_schedule = await ScheduleGenerator("LOAD-SCHEDULE").generate(
+        generator_input
+    )
+    sld = await SLDGenerator().generate(generator_input)
+    for generated in (load_schedule, sld):
+        assert generated.metadata["phase_demand_totals_va"] == {
+            "A": 6900.0,
+            "B": 2300.0,
+            "C": 2300.0,
+        }
+        assert generated.metadata["phase_demand_currents_a"] == {
+            "A": 30.0,
+            "B": 10.0,
+            "C": 10.0,
+        }
+        assert generated.metadata["main_current_a"] == 30.0
+        assert (
+            generated.metadata["main_current_basis"]
+            == "max_phase_demand_va_over_voltage_ln"
+        )
+
+    workbook = openpyxl.load_workbook(
+        io.BytesIO(load_schedule.content),
+        data_only=False,
+    )
+    metadata_rows = {
+        str(row[0].value): row[1].value
+        for row in workbook["metadata"].iter_rows(min_col=1, max_col=2)
+        if row[0].value
+    }
+    assert metadata_rows["main_current_basis"] == (
+        "max_phase_demand_va_over_voltage_ln"
+    )
+    assert metadata_rows["main_current_a"] == 30.0
+
+
+@pytest.mark.asyncio
+async def test_pump_power_uses_unrounded_wsfu_flow_basis() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": [
+                {
+                    "id": "bath-1",
+                    "name": "Bathroom",
+                    "type": "bathroom",
+                    "floor_number": 1,
+                    "width": 2.5,
+                    "length": 3.0,
+                }
+            ],
+            "sanitary": {
+                "storage": {
+                    "pump_head_m": 20.0,
+                    "pump_efficiency": 0.70,
+                }
+            },
+        }
+    )
+
+    sanitary = result.sanitary
+    exact_flow_lpm = sanitary["wsfu"]["calculation_peak_flow_lpm"]
+    expected_power_w = (
+        1000.0
+        * 9.81
+        * (exact_flow_lpm / 60_000.0)
+        * sanitary["pump_basis"]["head_m"]
+        / sanitary["pump_basis"]["efficiency"]
+    )
+
+    assert sanitary["pump_basis"]["calculation_peak_flow_lpm"] == pytest.approx(
+        exact_flow_lpm
+    )
+    assert sanitary["pump_basis"]["flow_m3_s"] == pytest.approx(
+        exact_flow_lpm / 60_000.0
+    )
+    assert sanitary["pump_power_w"] == pytest.approx(
+        round(expected_power_w, 1)
+    )
+    assert (
+        sanitary["pump_basis"]["hydraulic_power_formula"]
+        == "P_W=rho_kg_m3*g_m_s2*Q_m3_s*H_m/eta"
+    )
+
+
+@pytest.mark.asyncio
 async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
     """A run profile must drive fallback engineering values instead of renderer constants."""
     result = await calculate_house(
@@ -241,6 +566,7 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
                         "demand_factor_general": 0.75,
                         "demand_factor_lighting": 0.95,
                         "heater_power_kw": 4.5,
+                        "ampacity_derating_factor": 0.7,
                     },
                     "sanitary": {
                         "demand_per_person_l_day": 175,
@@ -268,6 +594,12 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
     assert result.electrical["voltage_ln"] == 240
     heater = next(row for row in result.electrical["circuits"] if row["type"] == "water_heater")
     assert heater["power_w"] == 4500
+    assert heater["ampacity_derating_factor"] == 0.7
+    assert heater["ampacity_derating_source_status"] == "profile_default"
+    assert heater["effective_ampacity_a"] == pytest.approx(
+        heater["ampacity_a"] * 0.7
+    )
+    assert result.electrical["installation_derating_status"] == "PASS"
     receptacle = next(row for row in result.electrical["circuits"] if row["type"] == "receptacle")
     assert receptacle["connected_load_va"] % 250 == 0
     assert result.sanitary["daily_demand_l"] == 350
@@ -284,6 +616,123 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
         },
         "source_status": "profile_default",
     }
+
+
+@pytest.mark.asyncio
+async def test_explicit_electrical_quantity_drives_connected_and_demand_totals() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 0,
+            "rooms": [
+                {
+                    "id": "living-1",
+                    "name": "Living",
+                    "type": "living_room",
+                    "floor_number": 1,
+                    "width": 4.0,
+                    "length": 5.0,
+                }
+            ],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "circuit_id": "AC-GROUP-01",
+                        "name": "Three identical AC units",
+                        "type": "air_conditioner",
+                        "power_w": 1200,
+                        "power_factor": 0.8,
+                        "quantity": 3,
+                        "demand_factor": 0.75,
+                        "ampacity_derating_factor": 1.0,
+                        "route_length_m": 10,
+                    }
+                ],
+            },
+        }
+    )
+
+    assert len(result.electrical["circuits"]) == 1
+    circuit = result.electrical["circuits"][0]
+    assert circuit["quantity"] == 3
+    assert circuit["unit_power_w"] == 1200
+    assert circuit["unit_connected_load_va"] == 1500
+    assert circuit["power_w"] == 3600
+    assert circuit["connected_load_va"] == 4500
+    assert circuit["demand_load_va"] == 3375
+    assert result.electrical["total_connected_w"] == 3600
+    assert result.electrical["total_connected_va"] == 4500
+    assert result.electrical["total_demand_va"] == 3375
+
+
+@pytest.mark.asyncio
+async def test_explicit_system_load_types_suppress_cross_discipline_duplicates() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 4,
+            "has_ev": True,
+            "rooms": [
+                {
+                    "id": "living-1",
+                    "name": "Living",
+                    "type": "living_room",
+                    "floor_number": 1,
+                    "width": 4.0,
+                    "length": 5.0,
+                },
+                {
+                    "id": "bath-1",
+                    "name": "Bathroom",
+                    "type": "bathroom",
+                    "floor_number": 1,
+                    "width": 2.0,
+                    "length": 3.0,
+                },
+            ],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "circuit_id": "AC-01",
+                        "name": "Owner AC",
+                        "type": "air_conditioner",
+                        "power_w": 1800,
+                        "ampacity_derating_factor": 1.0,
+                    },
+                    {
+                        "circuit_id": "PUMP-01",
+                        "name": "Owner pump",
+                        "type": "pump",
+                        "power_w": 400,
+                        "ampacity_derating_factor": 1.0,
+                    },
+                    {
+                        "circuit_id": "EV-01",
+                        "name": "Owner EV charger",
+                        "type": "ev_charger",
+                        "power_w": 7000,
+                        "ampacity_derating_factor": 1.0,
+                    },
+                ],
+            },
+        }
+    )
+
+    types = [row["type"] for row in result.electrical["circuits"]]
+    assert types.count("air_conditioner") == 1
+    assert types.count("pump") == 1
+    assert types.count("ev_charger") == 1
+    assert result.electrical["suppressed_derived_types"] == [
+        "air_conditioner",
+        "ev_charger",
+        "pump",
+    ]
+    assert (
+        result.electrical["load_inventory_policy"]
+        == "explicit_type_overrides_cross_discipline_derived"
+    )
 
 
 def test_sanitary_slope_resolver_uses_profile_thresholds_without_renderer_logic() -> None:
@@ -895,6 +1344,15 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
             "ev": {"charger_power_kw": 7.0},
             "rooms": rooms,
             "electrical": {"supply": {"voltage": 230, "line_voltage": 400, "phases": 3}},
+            "standard_profile": {
+                "id": "phase27g-raster-proof",
+                "version": "1",
+                "rules": {
+                    "electrical": {
+                        "ampacity_derating_factor": 0.8,
+                    }
+                },
+            },
         }
     )
     vertices = []
@@ -1235,6 +1693,122 @@ def test_mep_design_basis_hash_changes_with_brief_mep_input() -> None:
         "100": "1:100",
         "150": "1:100",
     }
+
+
+def test_mep_design_basis_hash_covers_formula_and_reference_table_fingerprints() -> None:
+    basis = build_mep_design_basis(
+        {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": [],
+            "electrical": {},
+            "sanitary": {},
+        }
+    )
+
+    profiles = basis["calculation_profiles"]
+    electrical = profiles["electrical"]
+    sanitary = profiles["sanitary"]
+    assert electrical["voltage_drop_formula_profile"] == (
+        "schneider-eig-steady-load-rx/1"
+    )
+    assert len(electrical["resistance_table_checksum"]) == 64
+    assert len(electrical["ampacity_table_checksum"]) == 64
+    assert len(sanitary["wsfu_fixture_checksum"]) == 64
+    assert len(sanitary["dfu_fixture_checksum"]) == 64
+    assert len(sanitary["wsfu_demand_checksum"]) == 64
+
+
+@pytest.mark.asyncio
+async def test_electrical_rejects_inconsistent_power_apparent_power_and_pf() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": [],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "name": "Contradictory load",
+                        "power_w": 1000,
+                        "connected_load_va": 1000,
+                        "power_factor": 0.5,
+                    }
+                ],
+            },
+        }
+    )
+
+    assert result.discipline_results["electrical"] == "error"
+    assert any(
+        "inconsistent power_w, connected_load_va, and power_factor" in row["error"]
+        for row in result.errors
+        if row["discipline"] == "electrical"
+    )
+
+
+@pytest.mark.asyncio
+async def test_electrical_preserves_valid_zero_reactance_and_zero_celsius() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": [],
+            "standard_profile": {
+                "rules": {
+                    "electrical": {
+                        "conductor_temperature_c": 0.0,
+                        "voltage_drop_reactance_ohm_per_km": 0.0,
+                    }
+                }
+            },
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "loads": [
+                    {
+                        "name": "Known route",
+                        "power_w": 1000,
+                        "power_factor": 1.0,
+                        "route_length_m": 10,
+                    }
+                ],
+            },
+        }
+    )
+
+    assert result.discipline_results["electrical"] == "ok"
+    circuit = result.electrical["circuits"][0]
+    assert circuit["conductor_temperature_c"] == 0.0
+    assert circuit["reactance_ohm_per_km"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_electrical_rejects_unimplemented_formula_profile() -> None:
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": [],
+            "standard_profile": {
+                "rules": {
+                    "electrical": {
+                        "voltage_drop_formula_profile": "invented-profile/99",
+                    }
+                }
+            },
+            "electrical": {
+                "loads": [{"name": "Load", "power_w": 1000}],
+            },
+        }
+    )
+
+    assert result.discipline_results["electrical"] == "error"
+    assert any(
+        "Unsupported voltage_drop_formula_profile" in row["error"]
+        for row in result.errors
+        if row["discipline"] == "electrical"
+    )
 
 
 def test_export_integrity_requires_source_model_hash_for_phase27g_documents() -> None:
@@ -1620,6 +2194,7 @@ async def test_direct_calculation_upsizes_derived_wire_for_voltage_drop() -> Non
                         "power_w": 5750,
                         "connected_load_va": 5750,
                         "route_length_m": 32.5,
+                        "ampacity_derating_factor": 1.0,
                     }
                 ],
             },
@@ -1632,6 +2207,7 @@ async def test_direct_calculation_upsizes_derived_wire_for_voltage_drop() -> Non
     assert circuit["wire_mm2"] == 6.0
     assert circuit["wire_source_status"] == "derived_preliminary"
     assert circuit["wire_ampacity_status"] == "PASS"
+    assert circuit["ampacity_derating_source_status"] == "user_provided"
     assert circuit["voltage_drop_status"] == "PASS"
     assert circuit["source_ref"]["wire_sizing_basis"] == "ampacity_and_voltage_drop"
 
@@ -1656,6 +2232,7 @@ async def test_direct_calculation_recomputes_stale_oversized_derived_wire() -> N
                         "wire_source_status": "derived_preliminary",
                         "route_length_m": 32.5,
                         "route_source_status": "derived_preliminary",
+                        "ampacity_derating_factor": 1.0,
                     }
                 ],
             },
@@ -1671,6 +2248,7 @@ async def test_direct_calculation_recomputes_stale_oversized_derived_wire() -> N
     assert circuit["wire_source_status"] == "derived_preliminary"
     assert circuit["route_source_status"] == "derived_preliminary"
     assert circuit["wire_ampacity_status"] == "PASS"
+    assert circuit["ampacity_derating_source_status"] == "user_provided"
     assert circuit["voltage_drop_status"] == "PASS"
     assert circuit["source_ref"]["wire_sizing_basis"] == "ampacity_and_voltage_drop"
 
@@ -1834,6 +2412,159 @@ async def test_one_phase_230v_schedule_is_not_parsed_as_three_phase() -> None:
     assert snapshot["main_row_ids"] == expected_ids
     assert snapshot["main_connected_by_id"] == pytest.approx(expected_loads)
     assert snapshot["main_phase_totals"] == {"A": 0.0, "B": 0.0, "C": 0.0}
+
+
+@pytest.mark.asyncio
+async def test_ab_brief_mutation_changes_every_mep_handoff_model() -> None:
+    """Different house briefs must produce different source-driven deliverables."""
+    raw_rooms_a = [
+        {"id": "living-1", "name": "Living", "type": "living_room", "floor_number": 1, "width": 4.0, "length": 5.0},
+        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.2, "length": 2.8},
+        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 3.5},
+    ]
+    raw_rooms_b = [
+        *raw_rooms_a,
+        {"id": "bed-1", "name": "Bedroom 1", "type": "bedroom", "floor_number": 2, "width": 3.8, "length": 4.0},
+        {"id": "bed-2", "name": "Bedroom 2", "type": "bedroom", "floor_number": 2, "width": 3.5, "length": 3.8},
+        {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.4, "length": 3.0},
+    ]
+
+    def with_room_source(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+        return [
+            {
+                **row,
+                "source_ref": {
+                    "source_table": "bim.rooms",
+                    "source_id": str(row["id"]),
+                    "source_field": "width_m,length_m",
+                    "source_status": "user_provided",
+                },
+            }
+            for row in rows
+        ]
+
+    rooms_a = with_room_source(raw_rooms_a)
+    rooms_b = with_room_source(raw_rooms_b)
+    calculated_a = await calculate_house(
+        {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": rooms_a,
+            "electrical": {"supply": {"voltage": 230, "phases": 1}},
+        }
+    )
+    calculated_b = await calculate_house(
+        {
+            "floors": 2,
+            "occupants": 5,
+            "rooms": rooms_b,
+            "has_solar": True,
+            "electrical": {
+                "supply": {
+                    "voltage": 230,
+                    "line_voltage": 400,
+                    "phases": 3,
+                }
+            },
+        }
+    )
+    lineage = {
+        "project_id": uuid.uuid4(),
+        "spec_id": uuid.uuid4(),
+        "design_run_id": uuid.uuid4(),
+        "project_name": "A/B mutation house",
+        "project_code": "P27G-AB",
+        "spec_version": 1,
+    }
+    input_a = replace(
+        _generator_input(
+            rooms=rooms_a,
+            electrical=calculated_a.electrical,
+            sanitary=calculated_a.sanitary,
+        ),
+        **lineage,
+        has_solar=False,
+    )
+    input_b = replace(
+        _generator_input(
+            rooms=rooms_b,
+            electrical=calculated_b.electrical,
+            sanitary=calculated_b.sanitary,
+        ),
+        **lineage,
+        has_solar=True,
+    )
+
+    async def generate(input_data: GeneratorInput) -> dict[str, object]:
+        return {
+            "sld": await SLDGenerator().generate(input_data),
+            "load": await ScheduleGenerator("LOAD-SCHEDULE").generate(input_data),
+            "pipe": await PipeLayoutGenerator().generate(input_data),
+            "lsp": await AutoLISPGenerator().generate(input_data),
+        }
+
+    output_a = await generate(input_a)
+    output_b = await generate(input_b)
+    sld_a = output_a["sld"]
+    sld_b = output_b["sld"]
+    load_a = output_a["load"]
+    load_b = output_b["load"]
+    pipe_a = output_a["pipe"]
+    pipe_b = output_b["pipe"]
+    lsp_a = output_a["lsp"]
+    lsp_b = output_b["lsp"]
+
+    assert sld_a.metadata["service_type"].startswith("1ph")
+    assert sld_b.metadata["service_type"].startswith("3ph")
+    assert sld_b.metadata["circuit_count"] > sld_a.metadata["circuit_count"]
+    assert (
+        sld_a.metadata["connected_load_va"]
+        == calculated_a.electrical["total_connected_va"]
+    )
+    assert (
+        sld_b.metadata["connected_load_va"]
+        == calculated_b.electrical["total_connected_va"]
+    )
+    assert (
+        sld_a.metadata["topology_model_hash"]
+        != sld_b.metadata["topology_model_hash"]
+    )
+
+    snapshot_a = _load_schedule_snapshot(load_a.content)
+    snapshot_b = _load_schedule_snapshot(load_b.content)
+    assert snapshot_a["service_type"].startswith("1PH")
+    assert snapshot_b["service_type"].startswith("3PH")
+    assert load_a.metadata["circuit_ids"] == sld_a.metadata["circuit_ids"]
+    assert load_b.metadata["circuit_ids"] == sld_b.metadata["circuit_ids"]
+    assert (
+        load_a.metadata["connected_load_va"]
+        == calculated_a.electrical["total_connected_va"]
+    )
+    assert (
+        load_b.metadata["connected_load_va"]
+        == calculated_b.electrical["total_connected_va"]
+    )
+    assert (
+        load_a.metadata["panel_schedule_model_hash"]
+        != load_b.metadata["panel_schedule_model_hash"]
+    )
+
+    assert pipe_b.metadata["fixture_count"] > pipe_a.metadata["fixture_count"]
+    assert (
+        pipe_b.metadata["route_segment_count"]
+        > pipe_a.metadata["route_segment_count"]
+    )
+    assert pipe_a.metadata["route_model_hash"] != pipe_b.metadata["route_model_hash"]
+    assert pipe_a.metadata["route_validation"]["is_complete"] is True
+    assert pipe_b.metadata["route_validation"]["is_complete"] is True
+
+    assert lsp_a.metadata["floor_count"] == 1
+    assert lsp_b.metadata["floor_count"] == 2
+    assert lsp_b.metadata["room_count"] > lsp_a.metadata["room_count"]
+    for key in ("sld", "load", "pipe", "lsp"):
+        assert sha256(output_a[key].content).hexdigest() != sha256(
+            output_b[key].content
+        ).hexdigest()
 
 
 @pytest.mark.asyncio

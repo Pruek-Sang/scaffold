@@ -58,11 +58,15 @@ class TestSelectBreaker:
 
     # ── Overflow ─────────────────────────────────────────────────────
 
-    def test_overflow_selects_largest(self) -> None:
-        """100 A → largest MCB (63 A), utilization > 100%."""
-        rating, utilization = select_breaker(100.0)
-        assert rating == 63.0
-        assert utilization == pytest.approx(158.73, rel=1e-2)
+    def test_overflow_fails_closed(self) -> None:
+        """A load beyond the table must not return an undersized MCB."""
+        with pytest.raises(ValueError, match="No standard MCB"):
+            select_breaker(100.0)
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    def test_non_finite_current_fails_closed(self, value: float) -> None:
+        with pytest.raises(ValueError, match="finite"):
+            select_breaker(value)
 
     # ── Input validation ─────────────────────────────────────────────
 
