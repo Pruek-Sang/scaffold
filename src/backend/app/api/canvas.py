@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -23,7 +25,7 @@ from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.admin import User
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
-from app.models.geometry_runtime import Opening, WallSegment
+from app.models.geometry_runtime import Opening, RoomBoundaryVertex, WallSegment
 from app.models.run_results import CalcResult, DesignRun
 from app.security.project_access import (
     AccessPolicy,
@@ -198,6 +200,8 @@ async def get_canvas_data(
                 ),
             )
 
+    floors: list[Floor | SimpleNamespace]
+    rooms: list[Room | SimpleNamespace]
     if run_geometry_snapshot is not None:
         floors = list(run_geometry_snapshot.floors)
         rooms = list(run_geometry_snapshot.rooms)
@@ -262,6 +266,9 @@ async def get_canvas_data(
             calc_rooms = arch_rooms
 
     # ── 6. Merge DB rooms with calc results and build floor layouts ──────
+    boundary_rows: Sequence[RoomBoundaryVertex | SimpleNamespace]
+    wall_rows: Sequence[WallSegment | SimpleNamespace]
+    opening_rows: Sequence[Opening | SimpleNamespace]
     if run_geometry_snapshot is not None:
         boundary_rows = run_geometry_snapshot.boundaries
         wall_rows = run_geometry_snapshot.walls
@@ -285,10 +292,14 @@ async def get_canvas_data(
             (float(vertex.x_m), float(vertex.y_m))
         )
 
-    walls_by_floor: dict[uuid.UUID, list[WallSegment]] = {f.id: [] for f in floors}
+    walls_by_floor: dict[uuid.UUID, list[WallSegment | SimpleNamespace]] = {
+        f.id: [] for f in floors
+    }
     for wall in wall_rows:
         walls_by_floor.setdefault(wall.floor_id, []).append(wall)
-    openings_by_floor: dict[uuid.UUID, list[Opening]] = {f.id: [] for f in floors}
+    openings_by_floor: dict[uuid.UUID, list[Opening | SimpleNamespace]] = {
+        f.id: [] for f in floors
+    }
     for opening in opening_rows:
         openings_by_floor.setdefault(opening.floor_id, []).append(opening)
     layout_variant = select_layout_variant(
