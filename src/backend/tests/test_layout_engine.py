@@ -143,18 +143,14 @@ class TestGenerateLayout:
     def test_gap_between_rows(self) -> None:
         """Rooms on different rows should have ROW_GAP_M spacing.
 
-        Note: row height = max(room_height_in_row) + ROOM_GAP_M.
-        Next row y = prev_row_y + prev_row_height + ROW_GAP_M.
-        With A at row 0 (length=9, height=9+0.2=9.2):
-          B at row 1: y = 0 + 9.2 + 0.2 = 9.4
+        The baseline uses shared wall centrelines, so both gap constants are
+        currently zero and the next row remains connected to the prior row.
         """
         rooms = [
             _make_room("A", 9.0, 9.0, area_m2=81.0),
             _make_room("B", 9.0, 9.0, area_m2=81.0),  # starts new row
         ]
         layout = generate_layout(rooms, self.FLOOR_ID, self.FLOOR_NAME, self.FLOOR_NUMBER)
-        # Room A at row 0, length=9. row_height = 9 + ROOM_GAP = 9.2
-        # Room B y = 0 + row_height + ROW_GAP = 9.2 + 0.2 = 9.4
         expected_y = layout.rooms[0].length + ROOM_GAP_M + ROW_GAP_M
         assert abs(layout.rooms[1].y - expected_y) < 0.01, (
             f"Room B y={layout.rooms[1].y} expected {expected_y}"

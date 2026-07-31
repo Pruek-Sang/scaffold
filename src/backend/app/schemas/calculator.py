@@ -43,6 +43,16 @@ class VoltageDropRequest(BaseModel):
     wire_size_mm2: float = Field(..., gt=0, description="Wire cross-section in mm²")
     phases: int = Field(default=1, ge=1, le=3, description="Number of phases (1 or 3)")
     system_voltage: float = Field(default=220.0, gt=0, description="Nominal system voltage in volts")
+    power_factor: float = Field(default=1.0, gt=0, le=1, description="Load power factor")
+    reactance_ohm_per_km: float = Field(
+        default=0.08, ge=0, description="Conductor reactance in ohm/km"
+    )
+    conductor_temperature_c: float = Field(
+        default=20.0,
+        ge=-50,
+        le=250,
+        description="Operating conductor temperature in Celsius",
+    )
 
 
 class VoltageDropResponse(BaseModel):

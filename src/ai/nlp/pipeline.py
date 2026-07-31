@@ -96,6 +96,7 @@ _TIER3_EXTRACTABLE_FIELDS: set[str] = {
     "style_profile",
     "lifestyle_profile",
     "kitchen_profile",
+    "layout_variant",
 }
 
 
@@ -471,6 +472,7 @@ def _merge_tier3(
         "occupant_count": ("program", "occupant_count"),
         "parking_count": ("program", "parking_count"),
         "budget_million_thb": ("program", "budget_million_thb"),
+        "layout_variant": ("program", "layout_variant"),
     }
 
     # Numeric fields that should be coerced through _as_number()

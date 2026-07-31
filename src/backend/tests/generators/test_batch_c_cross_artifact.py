@@ -23,15 +23,20 @@ from app.services.generators.base import (
 )
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.cad_quality import verify_dxf_zip_quality
+from app.services.generators.floor_plan_pdf_generator import (
+    FloorPlanPDFGenerator,
+)
 
 
 def _make_2floor_input() -> GeneratorInput:
     return GeneratorInput(
         project_id=uuid.uuid4(),
+        spec_id=uuid.uuid4(),
         design_run_id=uuid.uuid4(),
         project_code="TEST-BATCH-C",
         project_name="Batch C Test House",
         spec_version=2,
+        export_id=uuid.uuid4(),
         dxf_composition=DXFCompositionInput(
             building_id=uuid.uuid4(),
             profile="simple_house",
@@ -44,7 +49,7 @@ def _make_2floor_input() -> GeneratorInput:
                     floor_id=uuid.uuid4(), floor_number=1, level_z_mm=0.0, footprint=[],
                     rooms=[
                         {"name": "Living", "x": 0, "y": 0, "width_m": 4.0, "length_m": 5.0},
-                        {"name": "Kitchen", "x": 5000, "y": 0, "width_m": 3.0, "length_m": 3.5},
+                        {"name": "Kitchen", "x": 5.0, "y": 0, "width_m": 3.0, "length_m": 3.5},
                     ],
                     wall_segments=[], openings=[],
                 ),
@@ -146,9 +151,14 @@ class TestCrossArtifactIntegrity:
 
     def test_oracle_full_pass_on_valid_output(self) -> None:
         """Full oracle pass on multi-floor output."""
+        input_data = _make_2floor_input()
         gen = DXFGenerator()
-        result = asyncio.run(gen.generate(_make_2floor_input()))
-        report = verify_dxf_zip_quality(result.content)
+        result = asyncio.run(gen.generate(input_data))
+        pdf = asyncio.run(FloorPlanPDFGenerator().generate(input_data))
+        report = verify_dxf_zip_quality(
+            result.content,
+            floor_plan_pdf_bytes=pdf.content,
+        )
         assert report["verdict"] == "PASS", f"Oracle FAIL: {report['errors']}"
 
 

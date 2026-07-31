@@ -12,8 +12,18 @@ import math
 import os
 import tempfile
 import zipfile
-from io import BytesIO
-from typing import Any
+from io import BytesIO, StringIO
+from typing import Any, cast
+
+from app.services.generators.cross_artifact_verifier import cross_artifact_verify
+from app.services.generators.drawing_conventions import (
+    CANONICAL_LAYER_BY_NAME,
+    LEGACY_LAYER_NAMES,
+    SCALE_BAR_MODEL_LENGTH_M,
+    SCALE_BAR_SEGMENTS,
+    floor_plan_drawing_title,
+    floor_plan_sheet_number,
+)
 
 APPID_SCAFFOLD = "SCAFFOLD"
 SOURCE_STATUS_VALUES = {"verified", "preliminary", "needs_data"}
@@ -28,6 +38,19 @@ def _extract_dim_id_from_xdata(entity: Any) -> str | None:
     for tag in xdata:
         value = getattr(tag, "value", None)
         if isinstance(value, str) and value.startswith("dim_id="):
+            return value.split("=", 1)[1]
+    return None
+
+
+def _extract_xdata_value(entity: Any, key: str) -> str | None:
+    try:
+        xdata = entity.get_xdata(APPID_SCAFFOLD)
+    except Exception:
+        return None
+    prefix = f"{key}="
+    for tag in xdata:
+        value = getattr(tag, "value", None)
+        if isinstance(value, str) and value.startswith(prefix):
             return value.split("=", 1)[1]
     return None
 
@@ -74,7 +97,405 @@ def _read_dxf_dimension_measurements(
     return measurements, errors
 
 
-def verify_dxf_zip_quality(zip_bytes: bytes) -> dict[str, Any]:
+def _check_floor_dxf_contract(
+    dxf_bytes: bytes,
+    floor_entry: dict[str, Any],
+    floor_count: int,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Inspect the delivered DXF, including its paper-space sheet contract."""
+    try:
+        import ezdxf
+        from ezdxf import bbox
+    except ImportError:
+        return [], ["ezdxf is required for strict DXF contract verification"]
+
+    floor_number = int(floor_entry.get("floor_number", 1))
+    checks: list[dict[str, Any]] = []
+    errors: list[str] = []
+    try:
+        doc = ezdxf.read(StringIO(dxf_bytes.decode("utf-8", errors="strict")))
+    except (UnicodeDecodeError, TypeError):
+        # ezdxf.read expects a text stream; keep the byte-to-file path as the
+        # compatibility fallback for files containing non-ASCII metadata.
+        with tempfile.NamedTemporaryFile(suffix=".dxf", delete=False) as tmp:
+            tmp.write(dxf_bytes)
+            tmp_path = tmp.name
+        try:
+            doc = ezdxf.readfile(tmp_path)
+        except Exception as exc:
+            return [], [f"Floor {floor_number}: strict DXF parse failed: {exc}"]
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+    except Exception as exc:
+        return [], [f"Floor {floor_number}: strict DXF parse failed: {exc}"]
+
+    version_ok = doc.dxfversion >= "AC1024"
+    units_ok = doc.header.get("$INSUNITS") == 4
+    checks.extend(
+        [
+            {
+                "check": "dxf_version",
+                "floor": floor_number,
+                "value": doc.dxfversion,
+                "pass": version_ok,
+            },
+            {
+                "check": "dxf_units_mm",
+                "floor": floor_number,
+                "value": doc.header.get("$INSUNITS"),
+                "pass": units_ok,
+            },
+        ]
+    )
+    if not version_ok:
+        errors.append(f"Floor {floor_number}: DXF version must be AC1024 or newer")
+    if not units_ok:
+        errors.append(f"Floor {floor_number}: DXF $INSUNITS must be 4 (millimeters)")
+
+    for name, spec in CANONICAL_LAYER_BY_NAME.items():
+        lookup_name = "Defpoints" if name == "DEFPOINTS" else name
+        try:
+            layer = doc.layers.get(lookup_name)
+        except Exception:
+            errors.append(f"Floor {floor_number}: canonical layer '{name}' missing")
+            continue
+        actual_lineweight = int(layer.dxf.get("lineweight", 0))
+        lineweight_ok = actual_lineweight == spec.lineweight
+        checks.append(
+            {
+                "check": "canonical_layer_lineweight",
+                "floor": floor_number,
+                "layer": name,
+                "expected": spec.lineweight,
+                "actual": actual_lineweight,
+                "pass": lineweight_ok,
+            }
+        )
+        if not lineweight_ok:
+            errors.append(
+                f"Floor {floor_number}: layer {name} lineweight "
+                f"{actual_lineweight} != {spec.lineweight}"
+            )
+
+    try:
+        viewport_layer = doc.layers.get("X-VPORT")
+        viewport_nonplot = int(viewport_layer.dxf.get("plot", 1)) == 0
+    except Exception:
+        viewport_nonplot = False
+    checks.append(
+        {
+            "check": "viewport_layer_nonplot",
+            "floor": floor_number,
+            "pass": viewport_nonplot,
+        }
+    )
+    if not viewport_nonplot:
+        errors.append(f"Floor {floor_number}: X-VPORT must be non-plot")
+
+    allowed_layers = set(CANONICAL_LAYER_BY_NAME)
+    model_layers = {
+        str(getattr(entity.dxf, "layer", ""))
+        for entity in doc.modelspace()
+    }
+    invalid_model_layers = sorted(
+        layer
+        for layer in model_layers
+        if layer in LEGACY_LAYER_NAMES
+        or layer in {"0", "DEFPOINTS", "Defpoints"}
+        or layer not in allowed_layers
+    )
+    checks.append(
+        {
+            "check": "modelspace_canonical_layers",
+            "floor": floor_number,
+            "invalid_layers": invalid_model_layers,
+            "pass": not invalid_model_layers,
+        }
+    )
+    if invalid_model_layers:
+        errors.append(
+            f"Floor {floor_number}: invalid modelspace layers {invalid_model_layers}"
+        )
+
+    sanitary_entities = [
+        entity
+        for entity in doc.modelspace()
+        if str(getattr(entity.dxf, "layer", "")) in {"S-PIPE", "S-VENT"}
+    ]
+    invalid_pipe_semantics: list[dict[str, str | None]] = []
+    for entity in sanitary_entities:
+        layer_name = str(entity.dxf.layer)
+        pipe_type = _extract_xdata_value(entity, "pipe_type")
+        type_ok = (
+            pipe_type in {"CW", "HW", "DR"}
+            if layer_name == "S-PIPE"
+            else pipe_type == "VT"
+        )
+        if not type_ok:
+            invalid_pipe_semantics.append(
+                {
+                    "handle": str(entity.dxf.get("handle", "")),
+                    "layer": layer_name,
+                    "pipe_type": pipe_type,
+                }
+            )
+    checks.append(
+        {
+            "check": "sanitary_pipe_type_xdata",
+            "floor": floor_number,
+            "entity_count": len(sanitary_entities),
+            "invalid": invalid_pipe_semantics,
+            "pass": not invalid_pipe_semantics,
+        }
+    )
+    if invalid_pipe_semantics:
+        errors.append(
+            f"Floor {floor_number}: sanitary routes must carry canonical "
+            f"pipe_type XDATA: {invalid_pipe_semantics}"
+        )
+
+    undefined_dimstyles = sorted(
+        {
+            str(entity.dxf.dimstyle)
+            for entity in doc.modelspace().query("DIMENSION")
+            if str(entity.dxf.dimstyle) not in doc.dimstyles
+        }
+    )
+    checks.append(
+        {
+            "check": "dimension_styles_resolve",
+            "floor": floor_number,
+            "undefined": undefined_dimstyles,
+            "pass": not undefined_dimstyles,
+        }
+    )
+    if undefined_dimstyles:
+        errors.append(
+            f"Floor {floor_number}: undefined DIMSTYLE references {undefined_dimstyles}"
+        )
+
+    try:
+        layout = doc.layout("Layout1")
+    except Exception:
+        return checks, errors + [f"Floor {floor_number}: Layout1 missing"]
+
+    viewports = [
+        entity
+        for entity in layout
+        if entity.dxftype() == "VIEWPORT"
+        and int(entity.dxf.get("status", 0)) > 0
+    ]
+    valid_viewports = [
+        viewport
+        for viewport in viewports
+        if str(viewport.dxf.get("layer", "")) == "X-VPORT"
+    ]
+    checks.append(
+        {
+            "check": "active_paperspace_viewport",
+            "floor": floor_number,
+            "count": len(valid_viewports),
+            "pass": len(valid_viewports) == 1,
+        }
+    )
+    if len(valid_viewports) != 1:
+        errors.append(
+            f"Floor {floor_number}: expected one active Layout1 viewport on X-VPORT, "
+            f"found {len(valid_viewports)}"
+        )
+
+    expected_scale_text = str(floor_entry.get("drawing_scale", ""))
+    try:
+        expected_scale = int(expected_scale_text.split(":", 1)[1])
+    except (IndexError, TypeError, ValueError):
+        expected_scale = 0
+        errors.append(
+            f"Floor {floor_number}: invalid manifest drawing_scale={expected_scale_text!r}"
+        )
+
+    if len(valid_viewports) == 1 and expected_scale > 0:
+        viewport = valid_viewports[0]
+        actual_scale = float(viewport.dxf.view_height) / float(viewport.dxf.height)
+        viewport_scale_ok = math.isclose(
+            actual_scale,
+            float(expected_scale),
+            rel_tol=0.0,
+            abs_tol=1e-6,
+        )
+        checks.append(
+            {
+                "check": "viewport_scale",
+                "floor": floor_number,
+                "expected": expected_scale,
+                "actual": actual_scale,
+                "pass": viewport_scale_ok,
+            }
+        )
+        if not viewport_scale_ok:
+            errors.append(
+                f"Floor {floor_number}: viewport scale 1:{actual_scale:g} "
+                f"!= manifest 1:{expected_scale}"
+            )
+
+        model_extents = bbox.extents(doc.modelspace(), fast=True)
+        if model_extents.has_data:
+            center = viewport.dxf.view_center_point
+            half_height = float(viewport.dxf.view_height) / 2.0
+            half_width = half_height * (
+                float(viewport.dxf.width) / float(viewport.dxf.height)
+            )
+            tolerance = 1.0
+            viewport_fit = (
+                float(model_extents.extmin.x) >= float(center.x) - half_width - tolerance
+                and float(model_extents.extmax.x) <= float(center.x) + half_width + tolerance
+                and float(model_extents.extmin.y) >= float(center.y) - half_height - tolerance
+                and float(model_extents.extmax.y) <= float(center.y) + half_height + tolerance
+            )
+            checks.append(
+                {
+                    "check": "modelspace_fits_viewport",
+                    "floor": floor_number,
+                    "model_bbox": [
+                        float(model_extents.extmin.x),
+                        float(model_extents.extmin.y),
+                        float(model_extents.extmax.x),
+                        float(model_extents.extmax.y),
+                    ],
+                    "pass": viewport_fit,
+                }
+            )
+            if not viewport_fit:
+                errors.append(
+                    f"Floor {floor_number}: modelspace extents exceed Layout1 viewport"
+                )
+
+    title_blocks = list(layout.query('INSERT[name=="SCAFFOLD-TITLEBLOCK"]'))
+    title_attrs: dict[str, str] = {}
+    if len(title_blocks) == 1:
+        title_attrs = {
+            str(attribute.dxf.tag): str(attribute.dxf.text)
+            for attribute in title_blocks[0].attribs
+        }
+    expected_title = floor_plan_drawing_title(floor_number, floor_count)
+    expected_sheet = floor_plan_sheet_number(floor_number)
+    title_attribute_heights = {
+        str(attribute.dxf.tag): float(attribute.dxf.height)
+        for attribute in title_blocks[0].attribs
+    } if len(title_blocks) == 1 else {}
+    title_text_height_ok = (
+        bool(title_attribute_heights)
+        and all(height >= 2.5 for height in title_attribute_heights.values())
+    )
+    title_ok = (
+        len(title_blocks) == 1
+        and title_attrs.get("SHEET_NUMBER") == expected_sheet
+        and title_attrs.get("DRAWING_TITLE") == expected_title
+        and title_attrs.get("SCALE") == expected_scale_text
+        and bool(title_attrs.get("DESIGN_RUN_ID"))
+        and bool(title_attrs.get("EXPORT_ID"))
+        and title_text_height_ok
+    )
+    checks.append(
+        {
+            "check": "floor_title_block",
+            "floor": floor_number,
+            "sheet": title_attrs.get("SHEET_NUMBER"),
+            "title": title_attrs.get("DRAWING_TITLE"),
+            "minimum_text_height_mm": (
+                min(title_attribute_heights.values())
+                if title_attribute_heights
+                else None
+            ),
+            "pass": title_ok,
+        }
+    )
+    if not title_ok:
+        errors.append(
+            f"Floor {floor_number}: title block must identify "
+            f"{expected_sheet} / {expected_title} / {expected_scale_text}"
+        )
+
+    scale_bar_entities = [
+        entity
+        for entity in layout
+        if str(entity.dxf.get("layer", "")) == "X-SCBAR"
+    ]
+    scale_bar_segments = [
+        entity
+        for entity in scale_bar_entities
+        if entity.dxftype() == "LWPOLYLINE"
+    ]
+    scale_bar_labels = [
+        entity
+        for entity in scale_bar_entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+    ]
+    scale_denominator = int(expected_scale_text.split(":", 1)[1])
+    expected_bar_width_mm = (
+        SCALE_BAR_MODEL_LENGTH_M * 1000.0 / scale_denominator
+    )
+    segment_extents: list[tuple[float, float]] = []
+    for segment in scale_bar_segments:
+        xs = [
+            float(point[0])
+            for point in cast(Any, segment).get_points("xy")
+        ]
+        if xs:
+            segment_extents.append((min(xs), max(xs)))
+    measured_bar_width_mm = (
+        max(extent[1] for extent in segment_extents)
+        - min(extent[0] for extent in segment_extents)
+        if segment_extents
+        else 0.0
+    )
+    label_text = " ".join(
+        str(
+            entity.dxf.text
+            if entity.dxftype() == "TEXT"
+            else cast(Any, entity).text
+        )
+        for entity in scale_bar_labels
+    )
+    scale_bar_ok = (
+        len(scale_bar_segments) == SCALE_BAR_SEGMENTS
+        and math.isclose(
+            measured_bar_width_mm,
+            expected_bar_width_mm,
+            rel_tol=0.01,
+        )
+        and f"{int(SCALE_BAR_MODEL_LENGTH_M)} m" in label_text
+        and expected_scale_text in label_text
+    )
+    checks.append(
+        {
+            "check": "paperspace_scale_bar",
+            "floor": floor_number,
+            "entity_count": len(scale_bar_entities),
+            "segment_count": len(scale_bar_segments),
+            "measured_width_mm": measured_bar_width_mm,
+            "expected_width_mm": expected_bar_width_mm,
+            "label": label_text,
+            "pass": scale_bar_ok,
+        }
+    )
+    if not scale_bar_ok:
+        errors.append(
+            f"Floor {floor_number}: paper-space scale bar must contain "
+            f"{SCALE_BAR_SEGMENTS} segments measuring "
+            f"{expected_bar_width_mm:.3f} mm (+/-1%) and a matching label"
+        )
+
+    return checks, errors
+
+
+def verify_dxf_zip_quality(
+    zip_bytes: bytes,
+    *,
+    floor_plan_pdf_bytes: bytes | None = None,
+) -> dict[str, Any]:
     """Verify a DXF ZIP package against the Phase 24 CAD quality contract."""
     checks: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -85,12 +506,21 @@ def verify_dxf_zip_quality(zip_bytes: bytes) -> dict[str, Any]:
         return {"verdict": "FAIL", "checks": [], "errors": ["Not a valid ZIP file"]}
 
     names = zf.namelist()
+    bundle = {name: zf.read(name) for name in names}
 
     if "manifest.json" not in names:
         zf.close()
         return {"verdict": "FAIL", "checks": [], "errors": ["manifest.json missing from ZIP"]}
 
-    manifest = json.loads(zf.read("manifest.json"))
+    try:
+        manifest = json.loads(bundle["manifest.json"])
+    except (json.JSONDecodeError, TypeError) as exc:
+        zf.close()
+        return {
+            "verdict": "FAIL",
+            "checks": [],
+            "errors": [f"manifest.json is invalid: {exc}"],
+        }
 
     schema = manifest.get("schema", "")
     if not schema.startswith("scaffold.dxf.manifest/"):
@@ -142,7 +572,7 @@ def verify_dxf_zip_quality(zip_bytes: bytes) -> dict[str, Any]:
             checks.append({"check": "dxf_file_exists", "floor": fn, "pass": False})
         else:
             checks.append({"check": "dxf_file_exists", "floor": fn, "pass": True})
-            dxf_bytes = zf.read(dxf_path)
+            dxf_bytes = bundle[dxf_path]
             expected_dxf_sha = floor.get("sha256", "")
             if expected_dxf_sha:
                 actual_dxf_sha = hashlib.sha256(dxf_bytes).hexdigest()
@@ -159,6 +589,13 @@ def verify_dxf_zip_quality(zip_bytes: bytes) -> dict[str, Any]:
                 "dim_count": len(dxf_measurements),
                 "pass": bool(dxf_measurements) and not dxf_errors,
             })
+            floor_checks, floor_errors = _check_floor_dxf_contract(
+                dxf_bytes,
+                floor,
+                int(manifest.get("floor_count") or len(manifest.get("floors", []))),
+            )
+            checks.extend(floor_checks)
+            errors.extend(floor_errors)
 
         if not proofs:
             errors.append(f"Floor {fn}: missing proofs object")
@@ -180,7 +617,7 @@ def verify_dxf_zip_quality(zip_bytes: bytes) -> dict[str, Any]:
 
         checks.append({"check": "dim_source_map_exists", "floor": fn, "pass": True})
 
-        ds_map_bytes = zf.read(ds_map_path)
+        ds_map_bytes = bundle[ds_map_path]
         actual_sha = hashlib.sha256(ds_map_bytes).hexdigest()
         expected_sha = proof_hashes.get("dim_source_map", "")
         hash_ok = actual_sha == expected_sha
@@ -258,5 +695,37 @@ def verify_dxf_zip_quality(zip_bytes: bytes) -> dict[str, Any]:
             checks.append({"check": "source_status_by_discipline", "floor": fn, "pass": True})
 
     zf.close()
-    verdict = "PASS" if not errors else "FAIL"
-    return {"verdict": verdict, "checks": checks, "errors": errors}
+
+    local_errors = list(errors)
+    if floor_plan_pdf_bytes is not None:
+        bundle["evidence/floor-plan.pdf"] = floor_plan_pdf_bytes
+    cross_report = cross_artifact_verify(bundle)
+    checks.append(
+        {
+            "check": "cross_artifact_floor_plan_pdf",
+            "verdict": cross_report.get("verdict"),
+            "pass": cross_report.get("verdict") == "PASS",
+        }
+    )
+
+    if errors:
+        verdict = "FAIL"
+    elif cross_report.get("verdict") == "FAIL":
+        verdict = "FAIL"
+        errors.extend(
+            f"Cross-artifact: {message}"
+            for message in cross_report.get("errors", [])
+        )
+    elif cross_report.get("verdict") == "PASS":
+        verdict = "PASS"
+    else:
+        verdict = "NEEDS_EVIDENCE"
+
+    return {
+        "verdict": verdict,
+        "local_verdict": "PASS" if not local_errors else "FAIL",
+        "checks": checks,
+        "errors": errors,
+        "warnings": cross_report.get("warnings", []),
+        "cross_artifact": cross_report,
+    }

@@ -66,6 +66,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
                     "Demand Factor", "Demand VA", "Phase", "Current A",
                     "Breaker Rating A", "Wire Size (mm²)", "Conduit Size (mm)",
                     "A Demand VA", "B Demand VA", "C Demand VA",
+                    "Load Classification",
                 ]],
             },
             "DEMAND-CALC": {
@@ -78,8 +79,11 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
             "VD-DETAIL": {
                 "row": 3,
                 "alternatives": [[
-                    "Circuit ID", "Description", "Route Length m", "Current A", "Wire mm2",
-                    "VD %", "Limit %", "Status",
+                    "Circuit ID", "Description", "Route Length m", "Current A",
+                    "Power Factor", "Wire mm2", "Base Ampacity A",
+                    "Derating Factor", "Effective Ampacity A", "Ampacity Status",
+                    "Conductor Temp C", "Reactance ohm/km", "VD %", "Limit %",
+                    "Status", "Formula Profile",
                 ]],
             },
             "COMPLIANCE": {
@@ -91,7 +95,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
             "LOAD-SCHEDULE": ["VA", "mm\u00b2"],
             "PER-ROOM-LOAD": ["VA", "mm\u00b2", "mm"],
             "DEMAND-CALC": ["VA"],
-            "VD-DETAIL": ["m", "A", "mm2", "%"],
+            "VD-DETAIL": ["m", "A", "mm2", "ohm/km", "%"],
             "COMPLIANCE": [],
         },
     },

@@ -50,6 +50,7 @@ def drawing_input() -> GeneratorInput:
         project_name="Batch A Test House",
         project_code="BATCH-A",
         design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000020"),
+        spec_id=uuid.UUID("10000000-0000-0000-0000-000000000021"),
         spec_version=3,
         export_id=uuid.UUID("10000000-0000-0000-0000-000000000030"),
         rooms=[
@@ -151,6 +152,9 @@ async def test_scaffold_dimstyles_defined(
     doc = _load_dxf(result.content)
 
     expected_defs = CompositeAssembler.SCAFFOLD_DIMSTYLE_DEFS
+    assert expected_defs["SCAFFOLD-DIM-PLAN-1-75"]["dimscale"] == 75
+    assert expected_defs["SCAFFOLD-DIM-PLAN-1-100"]["dimtxt"] == 2.5
+    assert expected_defs["SCAFFOLD-DIM-PLAN-1-100"]["dimasz"] == 2.5
 
     for dim_name, expected_attrs in expected_defs.items():
         try:
@@ -478,7 +482,7 @@ async def test_negative_missing_title_field_detected(
     field_defs = [
         ("PROJECT_CODE", "BATCH-A"),
         ("PROJECT_NAME", "Test House"),
-        ("SHEET_NUMBER", "A-01"),
+        ("SHEET_NUMBER", "A1-01"),
         ("DRAWING_TITLE", "FLOOR PLAN"),
         ("SCALE", "1:50"),
         ("DATE", "2026-05-28"),
@@ -508,7 +512,7 @@ async def test_negative_missing_title_field_detected(
     block_ref.add_auto_attribs({
         "PROJECT_CODE": "BATCH-A",
         "PROJECT_NAME": "Test House",
-        "SHEET_NUMBER": "A-01",
+        "SHEET_NUMBER": "A1-01",
         "DRAWING_TITLE": "FLOOR PLAN",
         "SCALE": "1:50",
         "DATE": "2026-05-28",
@@ -585,3 +589,9 @@ async def test_defpoints_layer_handling(
     assert "Defpoints" not in all_entity_layers, (
         "No entity should be on Defpoints (auto-created) layer"
     )
+    viewport_layer = doc.layers.get("X-VPORT")
+    assert viewport_layer.dxf.plot == 0, "Paper-space viewport frames must not plot"
+    assert any(
+        entity.dxftype() == "VIEWPORT" and entity.dxf.layer == "X-VPORT"
+        for entity in doc.layout("Layout1")
+    ), "Layout1 viewport must use the canonical non-plot X-VPORT layer"

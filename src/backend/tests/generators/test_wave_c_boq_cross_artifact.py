@@ -15,8 +15,6 @@ import math
 import uuid
 import zipfile
 
-import openpyxl
-
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFFloorInput,
@@ -24,7 +22,6 @@ from app.services.generators.base import (
 )
 from app.services.generators.boq_generator import BOQGenerator
 from app.services.generators.cross_artifact_verifier import (
-    compare_boq_rows,
     cross_artifact_verify,
     extract_boq_pdf_text,
     extract_boq_xlsx_rows,
@@ -44,6 +41,7 @@ def _make_boq_input() -> GeneratorInput:
         project_code="TEST-WAVE-C",
         project_name="Wave C Test House",
         spec_version=2,
+        export_id=uuid.uuid4(),
         boq_items=[
             {
                 "discipline": "architecture",
@@ -118,8 +116,8 @@ def _make_boq_input() -> GeneratorInput:
                     footprint=[],
                     rooms=[
                         {"name": "Living", "x": 0, "y": 0, "width_m": 6.0, "length_m": 5.0},
-                        {"name": "Kitchen", "x": 6000, "y": 0, "width_m": 4.0, "length_m": 4.0},
-                        {"name": "Master BR", "x": 0, "y": 5000, "width_m": 5.0, "length_m": 6.0},
+                        {"name": "Kitchen", "x": 6.0, "y": 0, "width_m": 4.0, "length_m": 4.0},
+                        {"name": "Master BR", "x": 0, "y": 5.0, "width_m": 5.0, "length_m": 6.0},
                     ],
                     wall_segments=[],
                     openings=[],
@@ -579,14 +577,15 @@ class TestC3FourWayDrift:
 class TestC4CrossArtifactConsistency:
     """Full cross-artifact verifier: PASS on valid, FAIL on drift."""
 
-    def test_cross_artifact_verdict_passes_on_valid_output(self) -> None:
-        """Full cross-artifact verifier runs on valid output and returns PASS."""
+    def test_cross_artifact_verdict_needs_pdf_on_valid_dxf_output(self) -> None:
+        """A valid DXF-only package cannot claim cross-artifact PASS."""
         inp = _make_boq_input()
         gen = DXFGenerator()
         result = asyncio.run(gen.generate(inp))
         report = cross_artifact_verify(result.content)
-        assert report["verdict"] == "PASS", (
-            f"Cross-artifact verifier FAIL on valid output: {report['errors'][:3]}"
+        assert report["verdict"] == "NEEDS_EVIDENCE", (
+            "DXF-only cross-artifact verification must remain NEEDS_EVIDENCE: "
+            f"{report['errors'][:3]}"
         )
 
     def test_cross_artifact_verdict_fails_on_drift(self) -> None:
@@ -688,8 +687,8 @@ class TestNegativeRegressionR6:
         with zipfile.ZipFile(buf, "r") as zf:
             bundle = {n: zf.read(n) for n in zf.namelist()}
 
-        # Valid bundle should PASS
+        # Valid DXF-only bundle still needs the real floor-plan PDF.
         report = cross_artifact_verify(bundle, skip_verdict_proof_check=True)
-        assert report["verdict"] == "PASS", (
-            f"Valid bundle should PASS: {report['errors'][:3]}"
+        assert report["verdict"] == "NEEDS_EVIDENCE", (
+            f"DXF-only bundle should need PDF evidence: {report['errors'][:3]}"
         )

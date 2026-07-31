@@ -24,14 +24,49 @@ SHEET_MARGIN_MM = 10.0
 
 TITLE_BLOCK_WIDTH_MM = 180.0
 TITLE_BLOCK_HEIGHT_MM = 80.0
-TITLE_BLOCK_SHEET_NO = "A-01"
-TITLE_BLOCK_TITLE = "FLOOR PLAN"
+TITLE_BLOCK_SHEET_NO = "A1-01"
+TITLE_BLOCK_TITLE = "FLOOR PLAN - LEVEL 1"
 
 SCALE_BAR_LENGTH_MM = 100.0
 SCALE_BAR_SEGMENTS = 5
 SCALE_BAR_MODEL_LENGTH_M = 5.0
 
 APPID_SCAFFOLD = "SCAFFOLD"
+
+
+def floor_plan_sheet_number(floor_number: int) -> str:
+    """Return the canonical architecture plan sheet identifier."""
+    return f"A1-{max(int(floor_number), 1):02d}"
+
+
+def floor_plan_drawing_title(floor_number: int, floor_count: int = 1) -> str:
+    """Return a floor-specific title, or a combined multi-level title."""
+    if floor_count > 1 and floor_number <= 0:
+        return f"FLOOR PLANS - {floor_count} LEVELS"
+    return f"FLOOR PLAN - LEVEL {max(int(floor_number), 1)}"
+
+
+def select_plan_drawing_scale(
+    bounds: tuple[float, float, float, float],
+    *,
+    viewport_width_mm: float,
+    viewport_height_mm: float,
+) -> int:
+    """Select the smallest supported architectural scale that fits a viewport."""
+    min_x, min_y, max_x, max_y = bounds
+    model_width = max(max_x - min_x, 1.0)
+    model_height = max(max_y - min_y, 1.0)
+    required = max(
+        model_width / viewport_width_mm,
+        model_height / viewport_height_mm,
+    ) * 1.05
+    for scale in (50, 75, 100, 150, 200, 250, 500):
+        if scale >= required:
+            return scale
+    raise ValueError(
+        f"Drawing bounds {model_width:.0f} x {model_height:.0f} mm "
+        "do not fit the supported sheet scales"
+    )
 
 
 @dataclass(frozen=True)
@@ -85,6 +120,7 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("X-TBLK",       7, "CONTINUOUS", "Title block frame + ATTRIB",                 35),
     LayerSpec("X-NORT",       7, "CONTINUOUS", "North arrow",                                25),
     LayerSpec("X-SCBAR",      7, "CONTINUOUS", "Scale bar",                                  25),
+    LayerSpec("X-VPORT",      7, "CONTINUOUS", "Paper-space viewport frames (non-plot)",       0),
     # ── Non-plot ────────────────────────────────────────────────────────
     LayerSpec("DEFPOINTS",    7, "CONTINUOUS", "Audit XDATA marker points",                   0),
 )

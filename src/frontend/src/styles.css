@@ -1114,7 +1114,20 @@ p {
 .canvas-grid-layout {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr) 280px;
+  grid-template-areas: "tools canvas properties";
   gap: 12px;
+}
+
+.canvas-grid-layout > .tool-panel {
+  grid-area: tools;
+}
+
+.canvas-grid-layout > .canvas-panel {
+  grid-area: canvas;
+}
+
+.canvas-grid-layout > .property-panel {
+  grid-area: properties;
 }
 
 .tool-panel,
@@ -2170,6 +2183,10 @@ p {
 
   .canvas-grid-layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "canvas"
+      "tools"
+      "properties";
   }
 
   .tool-panel {
@@ -3090,9 +3107,87 @@ p {
 }
 
 .canvas-viewport-fill {
+  position: relative;
   width: 100%;
   height: 100%;
   min-height: 0;
+}
+
+.canvas-viewport-toolbar {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid rgba(105, 117, 126, 0.58);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 14px rgba(8, 10, 13, 0.2);
+}
+
+.canvas-viewport-toolbar button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 0;
+  border-right: 1px solid rgba(105, 117, 126, 0.24);
+  background: transparent;
+  color: #17212b;
+  cursor: pointer;
+}
+
+.canvas-viewport-toolbar button:last-child {
+  border-right: 0;
+}
+
+.canvas-viewport-toolbar button:hover {
+  background: #eaf4f5;
+}
+
+.canvas-viewport-toolbar button:focus-visible {
+  outline: 2px solid #0b8fa1;
+  outline-offset: -3px;
+}
+
+.canvas-room-navigator {
+  position: absolute;
+  z-index: 3;
+  top: 54px;
+  right: 10px;
+  display: flex;
+  max-width: min(320px, calc(100% - 20px));
+  gap: 4px;
+  overflow-x: auto;
+  border: 1px solid rgba(105, 117, 126, 0.48);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.94);
+  padding: 4px;
+  box-shadow: 0 4px 14px rgba(8, 10, 13, 0.16);
+}
+
+.canvas-room-navigator button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  border: 1px solid #cbd5dc;
+  border-radius: 5px;
+  background: #f6f9fa;
+  color: #17212b;
+  padding: 5px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.canvas-room-navigator button[aria-pressed="true"] {
+  border-color: #b45d08;
+  background: #fff0d8;
+  color: #713b05;
+}
+
+.canvas-room-navigator button:focus-visible {
+  outline: 2px solid #0b8fa1;
+  outline-offset: 1px;
 }
 
 .documents-browser {
@@ -3300,6 +3395,120 @@ p {
   font-family: var(--font-mono);
   font-size: 12px;
   white-space: pre-wrap;
+}
+
+.dxf-package-preview {
+  display: grid;
+  gap: 12px;
+  color: var(--text);
+}
+
+.dxf-package-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  background: #ffffff;
+}
+
+.dxf-package-summary > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  border-right: 1px solid var(--line);
+  padding: 10px;
+}
+
+.dxf-package-summary > div:last-child {
+  border-right: 0;
+}
+
+.dxf-package-summary span,
+.dxf-floor-list dt {
+  color: #52616e;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.dxf-package-summary strong,
+.dxf-package-audit {
+  overflow-wrap: anywhere;
+  color: #111827;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.dxf-package-audit {
+  margin: 0;
+  border-left: 3px solid #0f766e;
+  background: #ecfdf5;
+  padding: 8px 10px;
+}
+
+.dxf-floor-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.dxf-floor-list article {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  padding: 12px;
+}
+
+.dxf-floor-list article header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 0;
+  padding: 0;
+}
+
+.dxf-floor-list article header div {
+  display: flex;
+  gap: 8px;
+}
+
+.dxf-floor-list article header small {
+  color: #0f766e;
+  font-family: var(--font-mono);
+}
+
+.dxf-floor-list dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+
+.dxf-floor-list dl div {
+  display: grid;
+  gap: 3px;
+}
+
+.dxf-floor-list dd {
+  margin: 0;
+  color: #111827;
+  font-family: var(--font-mono);
+}
+
+.dxf-floor-list p {
+  margin: 0;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .dxf-package-summary,
+  .dxf-floor-list dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dxf-package-summary > div:nth-child(2) {
+    border-right: 0;
+  }
 }
 
 .xlsx-preview-table {

@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import type { FloorLayoutDTO } from "./types";
 
 interface FloorTabBarProps {
@@ -15,8 +17,18 @@ export default function FloorTabBar({
   activeFloorIndex,
   onSelectFloor,
 }: FloorTabBarProps) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const moveFocus = (index: number, direction: -1 | 1) => {
+    const nextIndex = (index + direction + floors.length) % floors.length;
+    onSelectFloor(nextIndex);
+    tabRefs.current[nextIndex]?.focus();
+  };
+
   return (
     <div
+      role="tablist"
+      aria-label="Building floors"
       style={{
         display: "flex",
         gap: "4px",
@@ -29,9 +41,39 @@ export default function FloorTabBar({
         const isActive = index === activeFloorIndex;
         return (
           <button
+            ref={(element) => {
+              tabRefs.current[index] = element;
+            }}
             key={floor.floor_id}
             type="button"
+            role="tab"
+            aria-selected={isActive}
+            aria-controls="canvas-floor-panel"
+            id={`canvas-floor-tab-${index}`}
+            tabIndex={isActive ? 0 : -1}
+            data-testid={`canvas-floor-tab-${index}`}
             onClick={() => onSelectFloor(index)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+                event.preventDefault();
+                moveFocus(index, -1);
+              } else if (
+                event.key === "ArrowRight" ||
+                event.key === "ArrowDown"
+              ) {
+                event.preventDefault();
+                moveFocus(index, 1);
+              } else if (event.key === "Home") {
+                event.preventDefault();
+                onSelectFloor(0);
+                tabRefs.current[0]?.focus();
+              } else if (event.key === "End") {
+                event.preventDefault();
+                const lastIndex = floors.length - 1;
+                onSelectFloor(lastIndex);
+                tabRefs.current[lastIndex]?.focus();
+              }
+            }}
             style={{
               display: "flex",
               alignItems: "center",

@@ -6,6 +6,8 @@ import uuid
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
+
 from app.services.exports import _build_generator_input, _map_dxf_composition
 
 
@@ -42,6 +44,8 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
             _floor_number=1,
             _floor_name="Ground Floor",
             _floor_status="preliminary",
+            _floor_source_spec_id=spec_id,
+            source_spec_id=spec_id,
             status="preliminary",
         )
     ]
@@ -148,13 +152,147 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
     assert gen_input.house_manifest["spec_id"] == str(spec_id)
 
 
+def test_dxf_composition_preserves_room_wall_and_opening_geometry() -> None:
+    project_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    room_id = uuid.uuid4()
+    wall_id = uuid.uuid4()
+    opening_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
+    design_run = SimpleNamespace(
+        id=run_id,
+        project_id=project_id,
+        spec_id=spec_id,
+        input_snapshot={"profile": "simple_house"},
+    )
+    project = SimpleNamespace(id=project_id, name="Geometry House", code="GH")
+    rooms = [
+        {
+            "id": room_id,
+            "name": "Living Room",
+            "type": "living_room",
+            "floor_id": floor_id,
+            "floor_number": 1,
+            "width_m": 99.0,
+            "length_m": 99.0,
+            "area_m2": 9801.0,
+            "source_spec_id": spec_id,
+            "floor_source_spec_id": spec_id,
+            "source_status": "preliminary",
+        }
+    ]
+    boundary_rows = [
+        SimpleNamespace(
+            room_id=room_id,
+            vertex_order=index,
+            x_m=Decimal(str(x_m)),
+            y_m=Decimal(str(y_m)),
+            status="preliminary",
+        )
+        for index, (x_m, y_m) in enumerate(
+            [(1.2, 0.8), (5.2, 0.8), (5.2, 3.8), (1.2, 3.8)],
+            start=1,
+        )
+    ]
+    wall = SimpleNamespace(
+        id=wall_id,
+        room_id=room_id,
+        floor_id=floor_id,
+        segment_order=1,
+        start_x_m=Decimal("1.2"),
+        start_y_m=Decimal("0.8"),
+        end_x_m=Decimal("5.2"),
+        end_y_m=Decimal("0.8"),
+        thickness_m=Decimal("0.15"),
+        height_m=Decimal("2.8"),
+        wall_type_code="W-EXT-150",
+        is_exterior=True,
+        is_structural=False,
+        adjacent_wall_segment_id=None,
+        source_spec_id=spec_id,
+        design_run_id=run_id,
+        status="preliminary",
+        source="brief_materialization",
+    )
+    opening = SimpleNamespace(
+        id=opening_id,
+        room_id=room_id,
+        floor_id=floor_id,
+        opening_type="door",
+        opening_subtype="single_swing",
+        width_m=Decimal("0.9"),
+        height_m=Decimal("2.0"),
+        sill_height_m=Decimal("0.0"),
+        wall_segment_id=wall_id,
+        position_along_wall_m=Decimal("1.0"),
+        swing_direction="inward",
+        swing_side="left",
+        connects_to_room_id=None,
+        source_spec_id=spec_id,
+        design_run_id=run_id,
+        status="preliminary",
+        source="brief_materialization",
+        properties={"derived": True},
+    )
+
+    composition = _map_dxf_composition(
+        design_run,
+        project,
+        rooms,
+        {
+            "room_boundary_vertices": boundary_rows,
+            "wall_segments": [wall],
+            "openings": [opening],
+            "electrical_device_placements": [],
+            "plumbing_fixture_placements": [],
+            "pipe_routes": [],
+        },
+    )
+
+    floor = composition.floors[0]
+    room = floor.rooms[0]
+    assert room["boundary_vertices"] == [
+        (1200.0, 800.0),
+        (5200.0, 800.0),
+        (5200.0, 3800.0),
+        (1200.0, 3800.0),
+    ]
+    assert room["x"] == pytest.approx(1.2)
+    assert room["y"] == pytest.approx(0.8)
+    assert room["width_m"] == pytest.approx(4.0)
+    assert room["length_m"] == pytest.approx(3.0)
+    assert room["area_m2"] == pytest.approx(12.0)
+
+    mapped_wall = floor.wall_segments[0]
+    assert mapped_wall["id"] == wall_id
+    assert mapped_wall["room_id"] == room_id
+    assert mapped_wall["wall_type_code"] == "W-EXT-150"
+    assert mapped_wall["source_spec_id"] == spec_id
+    assert mapped_wall["design_run_id"] == run_id
+    assert mapped_wall["start_x_mm"] == pytest.approx(1200.0)
+    assert mapped_wall["end_x_mm"] == pytest.approx(5200.0)
+
+    mapped_opening = floor.openings[0]
+    assert mapped_opening["id"] == opening_id
+    assert mapped_opening["room_id"] == room_id
+    assert mapped_opening["host_wall_segment_id"] == wall_id
+    assert mapped_opening["position_along_wall_mm"] == pytest.approx(1000.0)
+    assert mapped_opening["width_mm"] == pytest.approx(900.0)
+    assert mapped_opening["swing_direction"] == "inward"
+    assert mapped_opening["source_spec_id"] == spec_id
+    assert mapped_opening["design_run_id"] == run_id
+
+
 def test_dxf_composition_uses_calculated_plumbing_segments_when_routes_absent() -> None:
     project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
     floor_id = uuid.uuid4()
     segment_id = uuid.uuid4()
     design_run = SimpleNamespace(
         id=uuid.uuid4(),
         project_id=project_id,
+        spec_id=spec_id,
         input_snapshot={"profile": "simple_house"},
     )
     project = SimpleNamespace(id=project_id, name="Route Source", code="RS")
@@ -167,6 +305,9 @@ def test_dxf_composition_uses_calculated_plumbing_segments_when_routes_absent() 
             "floor_number": 1,
             "width_m": 2.4,
             "length_m": 3.0,
+            "source_spec_id": spec_id,
+            "floor_source_spec_id": spec_id,
+            "source_status": "preliminary",
         }
     ]
     segment = SimpleNamespace(
@@ -216,6 +357,99 @@ def test_dxf_composition_uses_calculated_plumbing_segments_when_routes_absent() 
     assert route.vertices[2]["x_mm"] == 1500.0
 
 
+def test_dxf_composition_preserves_all_persisted_route_vertices() -> None:
+    project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    route_id = uuid.uuid4()
+    design_run = SimpleNamespace(
+        id=uuid.uuid4(),
+        project_id=project_id,
+        spec_id=spec_id,
+        input_snapshot={"profile": "simple_house"},
+    )
+    project = SimpleNamespace(id=project_id, name="Route Vertices", code="RV")
+    rooms = [
+        {
+            "id": uuid.uuid4(),
+            "name": "Bathroom",
+            "type": "bathroom",
+            "floor_id": floor_id,
+            "floor_number": 1,
+            "width_m": 2.4,
+            "length_m": 3.0,
+            "source_spec_id": spec_id,
+            "floor_source_spec_id": spec_id,
+            "source_status": "preliminary",
+        }
+    ]
+    route = SimpleNamespace(
+        id=route_id,
+        floor_id=floor_id,
+        route_type="drain",
+        diameter_mm=Decimal("100"),
+        slope_percent=Decimal("1"),
+        start_x_m=Decimal("99"),
+        start_y_m=Decimal("99"),
+        start_z_m=Decimal("0"),
+        end_x_m=Decimal("100"),
+        end_y_m=Decimal("100"),
+        end_z_m=Decimal("0"),
+        material="PVC",
+        status="engineer_verified",
+    )
+    vertices = [
+        SimpleNamespace(
+            pipe_route_id=route_id,
+            vertex_order=index,
+            role=role,
+            x_m=Decimal(str(x_m)),
+            y_m=Decimal(str(y_m)),
+            z_m=Decimal("0"),
+        )
+        for index, (role, x_m, y_m) in enumerate(
+            [
+                ("start", 1.0, 1.0),
+                ("turn", 1.0, 2.0),
+                ("turn", 2.0, 2.0),
+                ("end", 2.0, 3.0),
+            ],
+            start=1,
+        )
+    ]
+
+    composition = _map_dxf_composition(
+        design_run,
+        project,
+        rooms,
+        {
+            "room_boundary_vertices": [],
+            "wall_segments": [],
+            "openings": [],
+            "electrical_device_placements": [],
+            "plumbing_fixture_placements": [],
+            "pipe_routes": [route],
+            "route_vertices": vertices,
+            "plumbing_segments": [],
+        },
+    )
+
+    mapped = composition.routes[0]
+    assert [point["role"] for point in mapped.vertices] == [
+        "start",
+        "turn",
+        "turn",
+        "end",
+    ]
+    assert [(point["x_mm"], point["y_mm"]) for point in mapped.vertices] == [
+        (1000.0, 1000.0),
+        (1000.0, 2000.0),
+        (2000.0, 2000.0),
+        (2000.0, 3000.0),
+    ]
+    assert mapped.source_status == "engineer_verified"
+
+
 def test_build_generator_input_maps_c4_structural_source_data() -> None:
     project_id = uuid.uuid4()
     spec_id = uuid.uuid4()
@@ -244,6 +478,8 @@ def test_build_generator_input_maps_c4_structural_source_data() -> None:
             _floor_number=1,
             _floor_name="Ground Floor",
             _floor_status="preliminary",
+            _floor_source_spec_id=spec_id,
+            source_spec_id=spec_id,
             status="preliminary",
         )
     ]

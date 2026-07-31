@@ -7,8 +7,11 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping, Sequence
 
 MAX_ROW_WIDTH_M: float = 10.0
-ROOM_GAP_M: float = 0.2
-ROW_GAP_M: float = 0.2
+# Preliminary rooms share wall centrelines. A synthetic gap made the Canvas
+# look like disconnected boxes and prevented the DXF wall de-duplicator from
+# recognizing common walls.
+ROOM_GAP_M: float = 0.0
+ROW_GAP_M: float = 0.0
 
 LayoutVariant = Literal["area_rows", "wet_core_left", "wet_core_right"]
 SUPPORTED_LAYOUT_VARIANTS: tuple[LayoutVariant, ...] = (

@@ -191,6 +191,7 @@ class TestSpecCompilerEmptyMapping:
         arch = spec.get("architecture", {})
         assert arch["wall.thickness_interior"]["value"] == 100
         assert arch["wall.thickness_interior"]["source"] == "system_default"
+
         assert arch["wall.thickness_interior"]["unit"] == "mm"
         assert arch["wall.thickness_interior"]["standard"] == "วสท. 1008-38 §3.1"
 
@@ -220,6 +221,28 @@ class TestSpecCompilerEmptyMapping:
         # Site section should pick up default for land_area_sqw
         site = spec.get("site", {})
         assert site["land_area_sqw"]["value"] == 50
+
+    def test_layout_variant_survives_compilation(
+        self,
+        compiler: SpecCompiler,
+    ) -> None:
+        spec = compiler.compile(
+            {
+                "program": {
+                    "floor_count": 1,
+                    "layout_variant": "wet_core_right",
+                },
+                "site": {},
+                "catalog": {},
+            },
+            {"overall": 0.9},
+        )
+
+        assert spec["program"]["layout_variant"] == {
+            "value": "wet_core_right",
+            "source": "user",
+            "confidence": 0.9,
+        }
 
     def test_empty_mapping_has_no_missing_in_default_sections(self, compiler: SpecCompiler) -> None:
         mapping: dict[str, Any] = {"program": {}, "site": {}, "catalog": {}}

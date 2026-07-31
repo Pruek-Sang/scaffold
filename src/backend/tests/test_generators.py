@@ -12,8 +12,11 @@ Tests verify that:
 from __future__ import annotations
 
 import io
+import json
 import re
 import uuid
+import zipfile
+from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any
 
@@ -27,6 +30,7 @@ from reportlab.lib.units import mm
 from app.services.exports import _build_generator_input
 from app.services.generators.base import (
     DXFCompositionInput,
+    DXFDeviceInput,
     DXFFloorInput,
     DXFRouteInput,
     GeneratorInput,
@@ -120,20 +124,27 @@ def sample_input() -> GeneratorInput:
         design_run_id=uuid.uuid4(),
         spec_version=1,
         spec_id=spec_id,
+        export_id=uuid.uuid4(),
         rooms=[
             {"id": living_id, "name": "Living", "width_m": 5.0, "length_m": 6.0,
              "type": "living_room", "area_m2": 30.0,
              "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1,
+             "source_spec_id": spec_id, "floor_source_spec_id": spec_id,
+             "source_status": "user_provided",
              "source_ref": {"source_table": "bim.rooms", "source_id": str(living_id),
                             "source_field": "program", "source_status": "user_provided"}},
             {"id": master_id, "name": "Master", "width_m": 4.0, "length_m": 5.0,
              "type": "master", "area_m2": 20.0,
              "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1,
+             "source_spec_id": spec_id, "floor_source_spec_id": spec_id,
+             "source_status": "user_provided",
              "source_ref": {"source_table": "bim.rooms", "source_id": str(master_id),
                             "source_field": "program", "source_status": "user_provided"}},
             {"id": bathroom_id, "name": "Bathroom", "width_m": 2.5, "length_m": 3.0,
              "type": "bathroom", "area_m2": 7.5,
              "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1,
+             "source_spec_id": spec_id, "floor_source_spec_id": spec_id,
+             "source_status": "user_provided",
              "source_ref": {"source_table": "bim.rooms", "source_id": str(bathroom_id),
                             "source_field": "program", "source_status": "user_provided"}},
         ],
@@ -162,12 +173,61 @@ def sample_input() -> GeneratorInput:
                 "spare_capacity_pct": 35,
             },
             "sanitary": {
+                "source_status": "derived_preliminary",
                 "daily_demand_l": 800,
-                "tank": {"required_l": 1200, "tank_size_l": 1500},
-                "pump_power_w": 250,
-                "wsfu": {"water_closet": 3, "lavatory": 2, "total_wsfu": 5},
+                "demand_basis": {
+                    "occupants": 4,
+                    "demand_l_per_person_day": 200,
+                    "special_demand_l": 0,
+                    "formula": "Q_day_L=occupants*demand_L_per_person_day+special_demand_L",
+                    "source_status": "calculated",
+                },
+                "tank": {
+                    "volume_l": 960,
+                    "recommended_tank_l": 1000,
+                    "tank_unit_sizes_l": [1000],
+                    "tank_count": 1,
+                    "selection_status": "standard_single_tank",
+                    "selection_method": "minimum_capacity_then_count",
+                    "reserve_days": 1.0,
+                    "safety_factor": 1.2,
+                },
+                "pump_power_w": 189.2,
+                "pump_basis": {
+                    "peak_flow_lpm": 40.5,
+                    "calculation_peak_flow_lpm": 40.5039060888,
+                    "flow_m3_s": 0.00067506510148,
+                    "head_m": 20.0,
+                    "efficiency": 0.70,
+                    "fluid_density_kg_m3": 1000.0,
+                    "gravity_m_s2": 9.81,
+                    "hydraulic_power_formula": "P_W=rho_kg_m3*g_m_s2*Q_m3_s*H_m/eta",
+                    "flow_input_precision": "unrounded_wsfu_demand_table_conversion",
+                    "source_status": "calculated_from_preliminary_inputs",
+                    "flow_formula_profile": "FRC-2017-P2903.6(1)-flush-tank/1",
+                    "fixture_profile_id": "CPC-2016-T610.3-private/1",
+                    "engineer_review_required": True,
+                },
+                "wsfu": {
+                    "total_wsfu": 5.5,
+                    "peak_flow_lpm": 40.5,
+                    "calculation_peak_flow_lpm": 40.5039060888,
+                    "peak_flow_gpm": 10.7,
+                    "fixture_count": 4,
+                    "fixture_profile_id": "CPC-2016-T610.3-private/1",
+                    "demand_profile_id": "FRC-2017-P2903.6(1)-flush-tank/1",
+                    "demand_lookup_method": "ceiling_table",
+                },
                 "fixture_count": 4,
                 "dfu_total": 8.0,
+                "route_constraints": {
+                    "soil_diameter_mm": 100,
+                    "waste_diameter_mm": 50,
+                    "vent_diameter_mm": 50,
+                    "supply_diameter_mm": 20,
+                    "minimum_slope": "1:50",
+                    "source_status": "profile_default",
+                },
                 "fixtures": [
                     {
                         "fixture_id": "FX-BATH-WC-01",
@@ -175,8 +235,8 @@ def sample_input() -> GeneratorInput:
                         "room_name": "Bathroom",
                         "fixture_type": "water_closet",
                         "quantity": 1,
-                        "wsfu": 3.0,
-                        "dfu": 4.0,
+                        "wsfu": 2.5,
+                        "dfu": 3.0,
                         "source_status": "calculated",
                     },
                     {
@@ -185,7 +245,7 @@ def sample_input() -> GeneratorInput:
                         "room_name": "Bathroom",
                         "fixture_type": "lavatory",
                         "quantity": 1,
-                        "wsfu": 2.0,
+                        "wsfu": 1.0,
                         "dfu": 1.0,
                         "source_status": "calculated",
                     },
@@ -206,7 +266,7 @@ def sample_input() -> GeneratorInput:
                         "fixture_type": "floor_drain",
                         "quantity": 1,
                         "wsfu": 0.0,
-                        "dfu": 1.0,
+                        "dfu": 2.0,
                         "source_status": "calculated",
                     },
                 ],
@@ -576,8 +636,8 @@ class TestScheduleGenerator:
         sample_input.calc_results["electrical"] = {
             "service_type": "3ph-400/230v",
             "panel_id": "MDB-1",
-            "main_breaker_a": 100,
-            "main_current_a": 46.0,
+            "main_breaker_a": 20,
+            "main_current_a": 15.65,
             "total_demand_w": 9600,
             "demand_factor": 0.8,
             "circuits": [
@@ -761,6 +821,28 @@ class TestPumpCalcGenerator:
         assert result.content[:4] == b"%PDF"
         assert "pump_head_m" in result.metadata
 
+    @pytest.mark.asyncio
+    async def test_rejects_pump_power_that_does_not_match_source_formula(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        tampered = deepcopy(sample_input)
+        tampered.calc_results["sanitary"]["pump_power_w"] = 750.0
+
+        with pytest.raises(ValueError, match="pump power"):
+            await PumpCalcGenerator().generate(tampered)
+
+    @pytest.mark.asyncio
+    async def test_rejects_missing_pump_basis_instead_of_using_defaults(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        incomplete = deepcopy(sample_input)
+        incomplete.calc_results["sanitary"].pop("pump_basis")
+
+        with pytest.raises(ValueError, match="pump_basis"):
+            await PumpCalcGenerator().generate(incomplete)
+
 
 # ── Test: SLD Generator ───────────────────────────────────────────────────
 
@@ -861,8 +943,11 @@ class TestFloorPlanPDFGenerator:
 
         text = _pdf_text(result.content).lower()
         assert "floor plan" in text
-        assert "sheet a-01" in text
-        assert "scale 1:50" in text
+        assert "sheet a1-01" in text
+        drawing_scales = result.metadata["drawing_scales"]
+        assert drawing_scales
+        assert all(scale in {50, 75, 100, 150, 200, 250, 500} for scale in drawing_scales)
+        assert f"scale 1:{drawing_scales[0]}" in text
 
 
 # ── Test: DXF Generator ──────────────────────────────────────────────────
@@ -883,6 +968,222 @@ class TestDXFGenerator:
         # DXF starts with a comment or section
         content_str = result.content.decode("latin-1")
         assert "SECTION" in content_str or "0" in content_str
+
+    @pytest.mark.asyncio
+    async def test_floor_plan_pdf_and_dxf_share_scale_sheet_and_dimensions(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        """Paired floor-plan exports must reconcile against one source model."""
+        floor_id = uuid.uuid4()
+        room_id = uuid.uuid4()
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="architectural_baseline",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": room_id,
+                            "name": "Living Room",
+                            "type": "living_room",
+                            "boundary_vertices": [
+                                (0.0, 0.0),
+                                (6000.0, 0.0),
+                                (6000.0, 8000.0),
+                                (0.0, 8000.0),
+                            ],
+                            "width_m": 6.0,
+                            "length_m": 8.0,
+                            "area_m2": 48.0,
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+            devices=[],
+            routes=[],
+        )
+
+        pdf_result = await FloorPlanPDFGenerator().generate(sample_input)
+        dxf_result = await DXFGenerator().generate(sample_input)
+        pdf_text = _pdf_text(pdf_result.content).lower()
+        document = ezdxf.read(
+            io.StringIO(dxf_result.content.decode("utf-8"))
+        )
+        dimensions = list(document.modelspace().query("DIMENSION"))
+        dxf_dimensions: dict[str, float] = {}
+        for dimension in dimensions:
+            for tag in dimension.get_xdata("SCAFFOLD"):
+                value = str(tag.value)
+                if value.startswith("dim_id="):
+                    dxf_dimensions[value.removeprefix("dim_id=")] = float(
+                        dimension.get_measurement()
+                    )
+
+        assert dxf_result.metadata["scale"] == (
+            f"1:{pdf_result.metadata['drawing_scales'][0]}"
+        )
+        assert dxf_dimensions["room-1-width"] == pytest.approx(6000.0)
+        assert dxf_dimensions["room-1-length"] == pytest.approx(8000.0)
+        assert all(
+            dimension.dxf.dimstyle.startswith("SCAFFOLD-DIM-")
+            for dimension in dimensions
+        )
+
+        assert "sheet a1-01" in pdf_text
+        assert "6000 mm" in pdf_text
+        assert "8000 mm" in pdf_text
+
+    @pytest.mark.asyncio
+    async def test_multifloor_package_has_lineage_scale_viewports_and_discipline_status(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        floor_ids = [uuid.uuid4(), uuid.uuid4()]
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="architectural_baseline",
+            floor_count=2,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=floor_number,
+                    level_z_mm=float((floor_number - 1) * 3000),
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": uuid.uuid4(),
+                            "name": f"Room F{floor_number}",
+                            "type": "living_room",
+                            "boundary_vertices": [
+                                (0.0, 0.0),
+                                (6000.0, 0.0),
+                                (6000.0, 8000.0),
+                                (0.0, 8000.0),
+                            ],
+                            "width_m": 6.0,
+                            "length_m": 8.0,
+                            "area_m2": 48.0,
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+                for floor_number, floor_id in enumerate(floor_ids, start=1)
+            ],
+            devices=[
+                DXFDeviceInput(
+                    id=uuid.uuid4(),
+                    device_type="light",
+                    mounting="ceiling",
+                    x_mm=2000.0,
+                    y_mm=2000.0,
+                    floor_number=1,
+                    source_status="derived_preliminary",
+                )
+            ],
+            routes=[
+                DXFRouteInput(
+                    route_id=uuid.uuid4(),
+                    route_type="drain",
+                    diameter_mm=100.0,
+                    slope_percent=1.0,
+                    vertices=[
+                        {"role": "start", "x_mm": 1000.0, "y_mm": 1000.0},
+                        {"role": "end", "x_mm": 5000.0, "y_mm": 1000.0},
+                    ],
+                    floor_number=2,
+                    source_status="engineer_verified",
+                )
+            ],
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+
+        assert result.file_format == "zip"
+        with zipfile.ZipFile(io.BytesIO(result.content)) as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            assert manifest["project_id"] == str(sample_input.project_id)
+            assert manifest["spec_id"] == str(sample_input.spec_id)
+            assert manifest["design_run_id"] == str(sample_input.design_run_id)
+            assert manifest["floor_count"] == 2
+            assert manifest["floors"][0]["source_status_by_discipline"] == {
+                "architecture": "preliminary",
+                "electrical": "preliminary",
+                "sanitary": "needs_data",
+                "civil": "needs_data",
+            }
+            assert manifest["floors"][1]["source_status_by_discipline"] == {
+                "architecture": "preliminary",
+                "electrical": "needs_data",
+                "sanitary": "verified",
+                "civil": "needs_data",
+            }
+
+            for floor_manifest in manifest["floors"]:
+                dxf_text = bundle.read(floor_manifest["dxf_file"]).decode(
+                    "utf-8"
+                )
+                document = ezdxf.read(io.StringIO(dxf_text))
+                layout = document.layout("Layout1")
+                lineage_values = [
+                    str(tag.value)
+                    for entity in document.modelspace()
+                    if entity.has_xdata("SCAFFOLD")
+                    for tag in entity.get_xdata("SCAFFOLD")
+                ]
+                assert (
+                    f"project_id:{sample_input.project_id}" in lineage_values
+                )
+                assert f"spec_id:{sample_input.spec_id}" in lineage_values
+                assert (
+                    f"design_run_id:{sample_input.design_run_id}"
+                    in lineage_values
+                )
+                viewports = [
+                    entity
+                    for entity in layout
+                    if entity.dxftype() == "VIEWPORT"
+                    and entity.has_xdata("SCAFFOLD")
+                ]
+                assert len(viewports) == 1
+                viewport = viewports[0]
+                assert float(viewport.dxf.width) >= 400.0
+                assert float(viewport.dxf.center.y) > 100.0
+                assert (
+                    float(viewport.dxf.center.y)
+                    - (float(viewport.dxf.height) / 2.0)
+                    >= 100.0
+                )
+                viewport_xdata = " ".join(
+                    str(tag.value)
+                    for tag in viewport.get_xdata("SCAFFOLD")
+                )
+                assert (
+                    f"scale={floor_manifest['drawing_scale']}"
+                    in viewport_xdata
+                )
+                title_block = next(
+                    entity
+                    for entity in layout.query('INSERT[layer=="X-TBLK"]')
+                )
+                attributes = {
+                    attribute.dxf.tag: attribute.dxf.text
+                    for attribute in title_block.attribs
+                }
+                assert attributes["SCALE"] == floor_manifest["drawing_scale"]
 
     @pytest.mark.asyncio
     async def test_renders_sanitary_route_semantics_and_trace_labels(
@@ -972,6 +1273,473 @@ class TestDXFGenerator:
         ]
         assert any("BATHROOM DRAIN DN50 PVC S=1%" in label for label in labels)
         assert any("VENT TO ROOF DN50 PVC" in label for label in labels)
+
+    @pytest.mark.asyncio
+    async def test_renders_source_driven_sanitary_routes_with_xdata(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """Canonical DXF carries the same route semantics as PIPE-LAYOUT."""
+        floor_id = sample_input.rooms[0]["floor_id"]
+        route_specs = [
+            ("supply", 20.0, None, "Fixture supply", "FX-01"),
+            ("drain", 50.0, 2.0, "Fixture drain", "FX-01"),
+            ("vent", 50.0, None, "Vent to roof", "FX-01"),
+        ]
+        routes = [
+            DXFRouteInput(
+                route_id=uuid.uuid4(),
+                source_route_id=f"SAN-ROUTE-{index:02d}",
+                route_type=route_type,
+                diameter_mm=diameter,
+                slope_percent=slope,
+                vertices=[
+                    {"x_mm": 500.0, "y_mm": 500.0},
+                    {"x_mm": 1500.0, "y_mm": 500.0},
+                    {"x_mm": 1500.0, "y_mm": 1800.0},
+                ],
+                floor_number=1,
+                label=label,
+                fixture_id=fixture_id,
+                source_status="derived_preliminary",
+                source_ref={
+                    "source_table": "bim.plumbing_segments",
+                    "source_id": f"source-{index}",
+                    "source_model_hash": "sanitary-model-sha256",
+                },
+            )
+            for index, (
+                route_type,
+                diameter,
+                slope,
+                label,
+                fixture_id,
+            ) in enumerate(route_specs, start=1)
+        ]
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="canonical",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=sample_input.rooms,
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+            routes=routes,
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        document = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        modelspace = document.modelspace()
+        pipe_routes = list(modelspace.query('LWPOLYLINE[layer=="S-PIPE"]'))
+        vent_routes = list(modelspace.query('LWPOLYLINE[layer=="S-VENT"]'))
+        labels = [
+            entity.dxf.text
+            for entity in modelspace.query('TEXT[layer=="S-TEXT"]')
+        ]
+
+        assert len(pipe_routes) == 2
+        assert len(vent_routes) == 1
+        upper_labels = [label.upper() for label in labels]
+        assert any("FIXTURE SUPPLY DN20" in label for label in upper_labels)
+        assert any("FIXTURE DRAIN DN50 S=2%" in label for label in upper_labels)
+        assert any("VENT TO ROOF DN50" in label for label in upper_labels)
+        semantic_route_ids: set[str] = set()
+        persisted_route_ids: set[str] = set()
+        for entity in [*pipe_routes, *vent_routes]:
+            xdata = [str(value) for _code, value in entity.get_xdata("SCAFFOLD")]
+            semantic_route_ids.update(
+                value.removeprefix("route_id=")
+                for value in xdata
+                if value.startswith("route_id=")
+            )
+            persisted_route_ids.update(
+                value.removeprefix("persisted_route_id=")
+                for value in xdata
+                if value.startswith("persisted_route_id=")
+            )
+            assert "source_status=derived_preliminary" in xdata
+            assert "source_model_hash=sanitary-model-sha256" in xdata
+        assert semantic_route_ids == {
+            "SAN-ROUTE-01",
+            "SAN-ROUTE-02",
+            "SAN-ROUTE-03",
+        }
+        assert persisted_route_ids == {str(route.route_id) for route in routes}
+
+
+# ── Test: Source-driven DXF geometry ──────────────────────────────────────
+
+
+class TestDXFArchitecturalBaseline:
+    @pytest.mark.asyncio
+    async def test_room_types_drive_editable_preliminary_plan_symbols(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """CAD details vary with Brief-derived room types without becoming quantity data."""
+        floor_id = uuid.uuid4()
+        room_types = [
+            "bedroom",
+            "bathroom",
+            "kitchen",
+            "living_room",
+            "parking",
+        ]
+        rooms = []
+        for index, room_type in enumerate(room_types):
+            room_id = uuid.uuid4()
+            x_mm = float(index * 3500)
+            rooms.append(
+                {
+                    "id": room_id,
+                    "name": room_type.replace("_", " ").title(),
+                    "type": room_type,
+                    "boundary_vertices": [
+                        (x_mm, 0.0),
+                        (x_mm + 3200.0, 0.0),
+                        (x_mm + 3200.0, 4200.0),
+                        (x_mm, 4200.0),
+                    ],
+                    "width_m": 3.2,
+                    "length_m": 4.2,
+                    "area_m2": 13.44,
+                }
+            )
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="architectural_baseline",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=rooms,
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        detail_entities = list(doc.modelspace().query('*[layer=="A-FIXT"]'))
+
+        assert result.metadata["architectural_detail_entity_count"] == len(
+            detail_entities
+        )
+        assert len(detail_entities) >= 20
+        assert all(
+            "source_status=derived_preliminary"
+            in " ".join(str(tag.value) for tag in entity.get_xdata("SCAFFOLD"))
+            for entity in detail_entities
+        )
+        assert all(
+            "quantity_source=false"
+            in " ".join(str(tag.value) for tag in entity.get_xdata("SCAFFOLD"))
+            for entity in detail_entities
+        )
+
+    @pytest.mark.asyncio
+    async def test_room_labels_are_width_aware_ascii_safe_and_source_driven(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        floor_id = uuid.uuid4()
+        bathroom_id = uuid.uuid4()
+        hallway_id = uuid.uuid4()
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="architectural_baseline",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": bathroom_id,
+                            "name": "Bathroom 2",
+                            "type": "bathroom",
+                            "boundary_vertices": [
+                                (0.0, 0.0),
+                                (1500.0, 0.0),
+                                (1500.0, 2500.0),
+                                (0.0, 2500.0),
+                            ],
+                            "area_m2": 3.75,
+                        },
+                        {
+                            "id": hallway_id,
+                            "name": "Hallway Floor 2",
+                            "type": "hallway",
+                            "boundary_vertices": [
+                                (1500.0, 0.0),
+                                (3000.0, 0.0),
+                                (3000.0, 4000.0),
+                                (1500.0, 4000.0),
+                            ],
+                            "area_m2": 6.0,
+                        },
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        labels = [
+            entity.dxf.text
+            for entity in doc.modelspace().query('TEXT[layer=="A-ANNO"]')
+        ]
+
+        assert "Bathroom 2" in labels
+        assert "Hall 2" in labels
+        assert "3.8 m2" in labels
+        assert "6.0 m2" in labels
+        assert all("\u00b2" not in label for label in labels)
+        assert len(doc.modelspace().query('TEXT[layer=="A-ROOM"]')) == 0
+
+
+class TestDXFSourceGeometry:
+    @pytest.mark.asyncio
+    async def test_renders_persisted_room_walls_and_hosted_openings(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        floor_id = uuid.uuid4()
+        room_id = uuid.uuid4()
+        wall_ids = [uuid.uuid4() for _ in range(4)]
+        door_id = uuid.uuid4()
+        window_id = uuid.uuid4()
+        wall_rows = [
+            {
+                "id": wall_ids[0],
+                "room_id": room_id,
+                "start_x_mm": 1200.0,
+                "start_y_mm": 800.0,
+                "end_x_mm": 5200.0,
+                "end_y_mm": 800.0,
+                "thickness_mm": 150.0,
+                "status": "preliminary",
+            },
+            {
+                "id": wall_ids[1],
+                "room_id": room_id,
+                "start_x_mm": 5200.0,
+                "start_y_mm": 800.0,
+                "end_x_mm": 5200.0,
+                "end_y_mm": 3800.0,
+                "thickness_mm": 150.0,
+                "status": "preliminary",
+            },
+            {
+                "id": wall_ids[2],
+                "room_id": room_id,
+                "start_x_mm": 5200.0,
+                "start_y_mm": 3800.0,
+                "end_x_mm": 1200.0,
+                "end_y_mm": 3800.0,
+                "thickness_mm": 150.0,
+                "status": "preliminary",
+            },
+            {
+                "id": wall_ids[3],
+                "room_id": room_id,
+                "start_x_mm": 1200.0,
+                "start_y_mm": 3800.0,
+                "end_x_mm": 1200.0,
+                "end_y_mm": 800.0,
+                "thickness_mm": 150.0,
+                "status": "preliminary",
+            },
+        ]
+        opening_rows = [
+            {
+                "id": door_id,
+                "room_id": room_id,
+                "opening_type": "door",
+                "host_wall_segment_id": wall_ids[0],
+                "position_along_wall_mm": 1000.0,
+                "width_mm": 900.0,
+                "swing_direction": "inward",
+                "swing_side": "left",
+                "status": "preliminary",
+            },
+            {
+                "id": window_id,
+                "room_id": room_id,
+                "opening_type": "window",
+                "host_wall_segment_id": wall_ids[1],
+                "position_along_wall_mm": 700.0,
+                "width_mm": 1200.0,
+                "status": "preliminary",
+            },
+        ]
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="canonical",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": room_id,
+                            "name": "Living Room",
+                            "type": "living_room",
+                            "width_m": 4.0,
+                            "length_m": 3.0,
+                            "area_m2": 12.0,
+                            "boundary_vertices": [
+                                (1200.0, 800.0),
+                                (5200.0, 800.0),
+                                (5200.0, 3800.0),
+                                (1200.0, 3800.0),
+                            ],
+                        }
+                    ],
+                    wall_segments=wall_rows,
+                    openings=opening_rows,
+                )
+            ],
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        modelspace = doc.modelspace()
+
+        room_polylines = list(modelspace.query('LWPOLYLINE[layer=="A-ROOM"]'))
+        assert len(room_polylines) == 1
+        assert list(room_polylines[0].get_points("xy")) == pytest.approx(
+            [
+                (1200.0, 800.0),
+                (5200.0, 800.0),
+                (5200.0, 3800.0),
+                (1200.0, 3800.0),
+            ]
+        )
+
+        def xdata_text(entity: Any) -> str:
+            return " ".join(
+                str(tag.value) for tag in entity.get_xdata("SCAFFOLD")
+            )
+
+        wall_xdata = {
+            xdata_text(entity)
+            for entity in modelspace.query('LINE[layer=="A-WALL"]')
+        }
+        assert all(
+            any(f"wall_id={wall_id}" in text for text in wall_xdata)
+            for wall_id in wall_ids
+        )
+        door_entities = list(modelspace.query('*[layer=="A-DOOR"]'))
+        window_entities = list(modelspace.query('*[layer=="A-WIND"]'))
+        assert len(door_entities) == 3
+        assert len(window_entities) == 3
+        assert all(f"opening_id={door_id}" in xdata_text(entity) for entity in door_entities)
+        assert all(
+            f"host_wall_id={wall_ids[0]}" in xdata_text(entity)
+            for entity in door_entities
+        )
+        assert all(
+            f"opening_id={window_id}" in xdata_text(entity)
+            for entity in window_entities
+        )
+        assert all(
+            f"host_wall_id={wall_ids[1]}" in xdata_text(entity)
+            for entity in window_entities
+        )
+
+        threshold = next(
+            entity
+            for entity in door_entities
+            if entity.dxftype() == "LINE"
+            and entity.dxf.start.y == pytest.approx(entity.dxf.end.y)
+        )
+        assert threshold.dxf.start.y == pytest.approx(800.0)
+        assert sorted((threshold.dxf.start.x, threshold.dxf.end.x)) == pytest.approx(
+            [2200.0, 3100.0]
+        )
+        assert all(
+            entity.dxf.start.x == pytest.approx(entity.dxf.end.x)
+            for entity in window_entities
+        )
+        assert any(
+            entity.dxf.start.x == pytest.approx(5200.0)
+            for entity in window_entities
+        )
+
+    @pytest.mark.asyncio
+    async def test_does_not_invent_openings_when_source_has_none(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        floor_id = uuid.uuid4()
+        room_id = uuid.uuid4()
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="canonical",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": room_id,
+                            "name": "Unopened Room",
+                            "type": "storage",
+                            "width_m": 3.0,
+                            "length_m": 3.0,
+                            "area_m2": 9.0,
+                            "boundary_vertices": [
+                                (0.0, 0.0),
+                                (3000.0, 0.0),
+                                (3000.0, 3000.0),
+                                (0.0, 3000.0),
+                            ],
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        modelspace = doc.modelspace()
+
+        assert len(modelspace.query('*[layer=="A-DOOR"]')) == 0
+        assert len(modelspace.query('*[layer=="A-WIND"]')) == 0
 
 
 # ── Test: Pipe Layout Generator ───────────────────────────────────────────

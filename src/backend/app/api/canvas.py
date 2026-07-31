@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -23,7 +25,7 @@ from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.admin import User
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
-from app.models.geometry_runtime import RoomBoundaryVertex
+from app.models.geometry_runtime import Opening, RoomBoundaryVertex, WallSegment
 from app.models.run_results import CalcResult, DesignRun
 from app.security.project_access import (
     AccessPolicy,
@@ -32,17 +34,44 @@ from app.security.project_access import (
 from app.schemas.canvas import (
     CanvasDataDTO,
     FloorLayoutDTO,
+    OpeningLayoutDTO,
     RoomLayoutDTO,
+    WallLayoutDTO,
 )
 from app.services.calculators.layout_engine import (
     generate_layout,
     generate_layout_from_boundaries,
     select_layout_variant,
 )
+from app.services.calculators.opening_layout import (
+    evaluate_circulation_connections,
+)
+from app.services.architecture_snapshot import (
+    ArchitectureGeometrySnapshot,
+    load_architecture_geometry_snapshot,
+)
+from app.services.geometry_selection import load_atomic_room_geometry
 
 logger = logging.getLogger("scaffold.api.canvas")
 
 router = APIRouter(tags=["Canvas"])
+
+
+def _required_geometry_source_spec_id(
+    source_spec_id: uuid.UUID | None,
+    *,
+    entity_kind: str,
+    entity_id: uuid.UUID,
+) -> uuid.UUID:
+    if source_spec_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Canvas {entity_kind} {entity_id} has no source_spec_id; "
+                "regenerate geometry from the active brief before previewing it"
+            ),
+        )
+    return source_spec_id
 
 
 @router.get(
@@ -71,32 +100,9 @@ async def get_canvas_data(
     project_id = project.id
 
     # ── 2. Load floors ───────────────────────────────────────────────────
-    floors_stmt = (
-        select(Floor)
-        .where(Floor.project_id == project_id)
-        .order_by(Floor.floor_number)
-    )
-    floors_result = await db.execute(floors_stmt)
-    floors = floors_result.scalars().all()
-
-    if not floors:
-        return CanvasDataDTO(
-            project_id=project.id,
-            project_name=project.name,
-            floors=[],
-            spec_version=1,
-            run_id=None,
-        )
+    # Floor/room inventory is loaded only after the requested spec is selected.
 
     # ── 3. Load rooms ────────────────────────────────────────────────────
-    rooms_stmt = (
-        select(Room)
-        .where(Room.project_id == project_id)
-        .order_by(Room.sort_order)
-    )
-    rooms_result = await db.execute(rooms_stmt)
-    rooms = rooms_result.scalars().all()
-
     # ── 4. Determine target design run ───────────────────────────────────
     target_run: DesignRun | None = None
     spec_version: int = 1
@@ -114,10 +120,26 @@ async def get_canvas_data(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"DesignRun {run_id} not found",
             )
+        if target_run.status != "completed":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"DesignRun {run_id} is {target_run.status}; "
+                    "Canvas requires a completed run"
+                ),
+            )
         spec_result = await db.execute(
-            select(ProjectSpec).where(ProjectSpec.id == target_run.spec_id)
+            select(ProjectSpec).where(
+                ProjectSpec.id == target_run.spec_id,
+                ProjectSpec.project_id == project_id,
+            )
         )
         selected_spec = spec_result.scalars().first()
+        if selected_spec is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"DesignRun {run_id} has no resolvable project spec",
+            )
     else:
         # Get latest completed design run for the current latest spec.  A spec
         # revision must not leave Canvas showing a stale completed run.
@@ -146,15 +168,79 @@ async def get_canvas_data(
             )
             target_run = latest_result.scalars().first()
 
+    if selected_spec is None:
+        return CanvasDataDTO(
+            project_id=project.id,
+            project_name=project.name,
+            floors=[],
+            spec_version=spec_version,
+            run_id=target_run.id if target_run is not None else None,
+        )
+
+    run_geometry_snapshot: ArchitectureGeometrySnapshot | None = None
+    if target_run is not None:
+        try:
+            run_geometry_snapshot = load_architecture_geometry_snapshot(
+                target_run.input_snapshot,
+                project_id=project_id,
+                spec_id=selected_spec.id,
+                design_run_id=target_run.id,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Design-run architecture snapshot is invalid: {exc}",
+            ) from exc
+        if run_geometry_snapshot is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Design run has no immutable architecture snapshot; "
+                    "create a new design run from the active Brief"
+                ),
+            )
+
+    floors: list[Floor | SimpleNamespace]
+    rooms: list[Room | SimpleNamespace]
+    if run_geometry_snapshot is not None:
+        floors = list(run_geometry_snapshot.floors)
+        rooms = list(run_geometry_snapshot.rooms)
+    else:
+        floors_result = await db.execute(
+            select(Floor)
+            .where(
+                Floor.project_id == project_id,
+                Floor.source_spec_id == selected_spec.id,
+            )
+            .order_by(Floor.floor_number)
+        )
+        floors = list(floors_result.scalars().all())
+        rooms_result = await db.execute(
+            select(Room)
+            .where(
+                Room.project_id == project_id,
+                Room.source_spec_id == selected_spec.id,
+            )
+            .order_by(Room.sort_order)
+        )
+        rooms = list(rooms_result.scalars().all())
+
+    if not floors:
+        return CanvasDataDTO(
+            project_id=project.id,
+            project_name=project.name,
+            floors=[],
+            spec_version=selected_spec.version,
+            run_id=target_run.id if target_run is not None else None,
+        )
+
     # ── 5. Load calc results (architecture discipline) for area data ─────
     calc_area_map: dict[str, float] = {}  # room name → area_m2
     calc_rooms: list[dict[str, Any]] = []
 
     if target_run is not None:
         # Determine spec_version from the run's spec
-        spec_stmt = select(ProjectSpec).where(
-            ProjectSpec.id == target_run.spec_id
-        )
+        spec_stmt = select(ProjectSpec).where(ProjectSpec.id == target_run.spec_id)
         spec_result = await db.execute(spec_stmt)
         spec_orm = spec_result.scalars().first()
         if spec_orm is not None:
@@ -180,29 +266,42 @@ async def get_canvas_data(
             calc_rooms = arch_rooms
 
     # ── 6. Merge DB rooms with calc results and build floor layouts ──────
-    boundary_rows: list[RoomBoundaryVertex] = []
-    if target_run is not None:
-        run_boundary_result = await db.execute(
-            select(RoomBoundaryVertex)
-            .where(RoomBoundaryVertex.project_id == project_id)
-            .where(RoomBoundaryVertex.design_run_id == target_run.id)
-            .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
+    boundary_rows: Sequence[RoomBoundaryVertex | SimpleNamespace]
+    wall_rows: Sequence[WallSegment | SimpleNamespace]
+    opening_rows: Sequence[Opening | SimpleNamespace]
+    if run_geometry_snapshot is not None:
+        boundary_rows = run_geometry_snapshot.boundaries
+        wall_rows = run_geometry_snapshot.walls
+        opening_rows = run_geometry_snapshot.openings
+        lineage_by_room = run_geometry_snapshot.lineage_by_room
+    else:
+        geometry_selection = await load_atomic_room_geometry(
+            db,
+            project_id=project_id,
+            spec_id=selected_spec.id,
+            design_run_id=target_run.id if target_run is not None else None,
+            room_ids=[room.id for room in rooms],
         )
-        boundary_rows = list(run_boundary_result.scalars().all())
-    if not boundary_rows and selected_spec is not None:
-        spec_boundary_result = await db.execute(
-            select(RoomBoundaryVertex)
-            .where(RoomBoundaryVertex.project_id == project_id)
-            .where(RoomBoundaryVertex.design_run_id.is_(None))
-            .where(RoomBoundaryVertex.source_spec_id == selected_spec.id)
-            .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
-        )
-        boundary_rows = list(spec_boundary_result.scalars().all())
+        boundary_rows = geometry_selection.boundaries
+        wall_rows = geometry_selection.walls
+        opening_rows = geometry_selection.openings
+        lineage_by_room = geometry_selection.lineage_by_room
     boundaries_by_room: dict[str, list[tuple[float, float]]] = {}
     for vertex in boundary_rows:
         boundaries_by_room.setdefault(str(vertex.room_id), []).append(
             (float(vertex.x_m), float(vertex.y_m))
         )
+
+    walls_by_floor: dict[uuid.UUID, list[WallSegment | SimpleNamespace]] = {
+        f.id: [] for f in floors
+    }
+    for wall in wall_rows:
+        walls_by_floor.setdefault(wall.floor_id, []).append(wall)
+    openings_by_floor: dict[uuid.UUID, list[Opening | SimpleNamespace]] = {
+        f.id: [] for f in floors
+    }
+    for opening in opening_rows:
+        openings_by_floor.setdefault(opening.floor_id, []).append(opening)
     layout_variant = select_layout_variant(
         selected_spec.spec_json if selected_spec is not None else {},
         project_id,
@@ -211,37 +310,70 @@ async def get_canvas_data(
     floor_layouts: list[FloorLayoutDTO] = []
 
     # Build a lookup: floor_id → list of room dicts
-    floor_rooms_map: dict[uuid.UUID, list[dict[str, Any]]] = {
-        f.id: [] for f in floors
-    }
+    floor_rooms_map: dict[uuid.UUID, list[dict[str, Any]]] = {f.id: [] for f in floors}
 
     for room in rooms:
-        # Prefer calc area if available, else use DB geometry
-        db_width = float(room.width_m) if room.width_m else 3.0
-        db_length = float(room.length_m) if room.length_m else 4.0
-        db_area = float(room.area_sqm) if room.area_sqm else (db_width * db_length)
+        width_m = float(room.width_m) if room.width_m is not None else 0.0
+        length_m = float(room.length_m) if room.length_m is not None else 0.0
+        area_m2 = float(room.area_sqm) if room.area_sqm is not None else 0.0
+        dimension_source = "persisted_room"
 
-        # Try to find calc area by name match
-        calc_area = calc_area_map.get(room.name, db_area)
-
-        # Try to find width_m/length_m from calc rooms
+        # Run calculations may refine the materialized dimensions, but the
+        # renderer never manufactures dimensions when both sources are absent.
         for cr in calc_rooms:
             if cr.get("name") == room.name:
                 calc_w = float(cr.get("width_m", 0.0))
                 calc_l = float(cr.get("length_m", 0.0))
                 if calc_w > 0:
-                    db_width = calc_w
+                    width_m = calc_w
                 if calc_l > 0:
-                    db_length = calc_l
+                    length_m = calc_l
+                if calc_w > 0 or calc_l > 0:
+                    dimension_source = "run_calculation"
                 break
+
+        boundary_points = boundaries_by_room.get(str(room.id), [])
+        if (width_m <= 0 or length_m <= 0) and len(boundary_points) >= 3:
+            xs = [point[0] for point in boundary_points]
+            ys = [point[1] for point in boundary_points]
+            width_m = max(xs) - min(xs)
+            length_m = max(ys) - min(ys)
+            signed_area = sum(
+                (x1 * y2) - (x2 * y1)
+                for (x1, y1), (x2, y2) in zip(
+                    boundary_points,
+                    boundary_points[1:] + boundary_points[:1],
+                    strict=True,
+                )
+            ) / 2.0
+            area_m2 = abs(signed_area)
+            dimension_source = "persisted_boundary"
+
+        if width_m <= 0 or length_m <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Room {room.id} ({room.name}) has no positive source "
+                    "dimensions or persisted boundary for this spec"
+                ),
+            )
+
+        calc_area = calc_area_map.get(room.name, 0.0)
+        if calc_area > 0:
+            area_m2 = calc_area
+        elif area_m2 <= 0:
+            area_m2 = width_m * length_m
 
         room_dict: dict[str, Any] = {
             "id": room.id,
             "name": room.name,
-            "width_m": round(db_width, 2),
-            "length_m": round(db_length, 2),
-            "area_m2": round(calc_area, 2),
+            "width_m": round(width_m, 2),
+            "length_m": round(length_m, 2),
+            "area_m2": round(area_m2, 2),
             "type": room.room_type,
+            "source_spec_id": room.source_spec_id,
+            "source_status": room.status,
+            "dimension_source": dimension_source,
         }
 
         if room.floor_id in floor_rooms_map:
@@ -252,6 +384,16 @@ async def get_canvas_data(
     # Generate layout for each floor
     for floor in floors:
         floor_rooms = floor_rooms_map.get(floor.id, [])
+        floor_openings = openings_by_floor.get(floor.id, [])
+        circulation = evaluate_circulation_connections(
+            [room["id"] for room in floor_rooms],
+            [
+                (opening.room_id, opening.connects_to_room_id)
+                for opening in floor_openings
+                if opening.opening_type == "door"
+                and opening.connects_to_room_id is not None
+            ],
+        )
 
         if not floor_rooms:
             # Empty floor — still emit a layout with 0 rooms
@@ -261,10 +403,21 @@ async def get_canvas_data(
                     floor_name=floor.name,
                     floor_number=floor.floor_number,
                     rooms=[],
+                    wall_segments=[],
+                    openings=[],
                     total_width=0.0,
                     total_length=0.0,
+                    origin_x=0.0,
+                    origin_y=0.0,
                     layout_variant=layout_variant,
-                    layout_source_status="persisted_geometry",
+                    layout_source_status="empty",
+                    geometry_lineage_status="empty",
+                    circulation_status=circulation.status,
+                    circulation_room_count=circulation.room_count,
+                    circulation_connected_room_count=(
+                        circulation.connected_room_count
+                    ),
+                    circulation_component_count=circulation.component_count,
                 )
             )
             continue
@@ -296,6 +449,23 @@ async def get_canvas_data(
                 variant=layout_variant,
             )
 
+        floor_lineages = {
+            lineage_by_room.get(room["id"], "incomplete") for room in floor_rooms
+        }
+        if floor_lineages == {"run_snapshot"}:
+            floor_lineage_status = "run_snapshot"
+        elif floor_lineages == {"run_scoped"}:
+            floor_lineage_status = "run_scoped"
+        elif floor_lineages == {"baseline_room_unit"}:
+            floor_lineage_status = "baseline_room_units"
+        elif "incomplete" in floor_lineages:
+            floor_lineage_status = "incomplete"
+        else:
+            floor_lineage_status = "mixed_atomic_room_units"
+        origin_x = min((room.x for room in floor_layout.rooms), default=0.0)
+        origin_y = min((room.y for room in floor_layout.rooms), default=0.0)
+        source_room_by_id = {room["id"]: room for room in floor_rooms}
+
         floor_layouts.append(
             FloorLayoutDTO(
                 floor_id=floor_layout.floor_id,
@@ -311,13 +481,95 @@ async def get_canvas_data(
                         length=r.length,
                         area_m2=r.area_m2,
                         room_type=r.room_type,
+                        source_spec_id=source_room_by_id[r.room_id][
+                            "source_spec_id"
+                        ],
+                        design_run_id=(
+                            target_run.id if target_run is not None else None
+                        ),
+                        source_status=source_room_by_id[r.room_id][
+                            "source_status"
+                        ],
+                        geometry_lineage_status=lineage_by_room.get(
+                            r.room_id, "incomplete"
+                        ),
+                        dimension_source=source_room_by_id[r.room_id][
+                            "dimension_source"
+                        ],
                     )
                     for r in floor_layout.rooms
                 ],
+                wall_segments=[
+                    WallLayoutDTO(
+                        wall_segment_id=wall.id,
+                        room_id=wall.room_id,
+                        start_x=float(wall.start_x_m),
+                        start_y=float(wall.start_y_m),
+                        end_x=float(wall.end_x_m),
+                        end_y=float(wall.end_y_m),
+                        thickness_m=float(wall.thickness_m),
+                        height_m=float(wall.height_m),
+                        wall_type_code=wall.wall_type_code,
+                        is_exterior=wall.is_exterior,
+                        is_structural=wall.is_structural,
+                        adjacent_wall_segment_id=wall.adjacent_wall_segment_id,
+                        source=wall.source,
+                        status=wall.status,
+                        confidence=(
+                            float(wall.confidence)
+                            if wall.confidence is not None
+                            else None
+                        ),
+                        source_spec_id=_required_geometry_source_spec_id(
+                            wall.source_spec_id,
+                            entity_kind="wall",
+                            entity_id=wall.id,
+                        ),
+                        design_run_id=wall.design_run_id,
+                    )
+                    for wall in walls_by_floor.get(floor.id, [])
+                ],
+                openings=[
+                    OpeningLayoutDTO(
+                        opening_id=opening.id,
+                        wall_segment_id=opening.wall_segment_id,
+                        room_id=opening.room_id,
+                        opening_type=opening.opening_type,
+                        opening_subtype=opening.opening_subtype,
+                        width_m=float(opening.width_m),
+                        height_m=float(opening.height_m),
+                        sill_height_m=float(opening.sill_height_m),
+                        position_along_wall_m=float(opening.position_along_wall_m),
+                        swing_direction=opening.swing_direction,
+                        swing_side=opening.swing_side,
+                        connects_to_room_id=opening.connects_to_room_id,
+                        source=opening.source,
+                        status=opening.status,
+                        confidence=(
+                            float(opening.confidence)
+                            if opening.confidence is not None
+                            else None
+                        ),
+                        source_spec_id=_required_geometry_source_spec_id(
+                            opening.source_spec_id,
+                            entity_kind="opening",
+                            entity_id=opening.id,
+                        ),
+                        design_run_id=opening.design_run_id,
+                    )
+                    for opening in floor_openings
+                ],
                 total_width=floor_layout.total_width,
                 total_length=floor_layout.total_length,
+                origin_x=round(origin_x, 4),
+                origin_y=round(origin_y, 4),
                 layout_variant=floor_layout.layout_variant,
                 layout_source_status=floor_layout.source_status,
+                geometry_lineage_status=floor_lineage_status,
+                circulation_status=circulation.status,
+                circulation_room_count=circulation.room_count,
+                circulation_connected_room_count=circulation.connected_room_count,
+                circulation_component_count=circulation.component_count,
             )
         )
 

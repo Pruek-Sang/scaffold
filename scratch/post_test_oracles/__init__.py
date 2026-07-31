@@ -1551,6 +1551,16 @@ def run_pipe_route_oracle(
         sha256=pipe_sha,
         model_hash_key="route_model_hash",
     )
+    _add_export_lineage_assertions(
+        evidence,
+        metadata=pump_metadata,
+        doc_code="PUMP-CALC",
+        project_id=project_id,
+        design_run_id=design_run_id,
+        export_id=pump_export_id,
+        sha256=pump_sha,
+        model_hash_key="pump_calculation_model_hash",
+    )
 
     # A1: Required pipe system labels
     pipe_labels = ["supply", "drain", "vent", "riser", "slope", "pipe"]
@@ -1680,6 +1690,148 @@ def run_pipe_route_oracle(
         f"Pipe diameters: {sorted(pipe_diameters)[:10]}, "
         f"overlap with PUMP-CALC numbers: {len(diameter_overlap)}. "
         "If pipe diameters exist, some should appear in PUMP-CALC.",
+    )
+
+    # A6: Recompute every PUMP-CALC equation from deployed export metadata.
+    pump_values = {
+        key: _as_float(pump_metadata.get(key))
+        for key in (
+            "daily_demand_l",
+            "occupants",
+            "demand_l_per_person_day",
+            "special_demand_l",
+            "tank_required_l",
+            "tank_installed_l",
+            "tank_reserve_days",
+            "tank_safety_factor",
+            "calculation_peak_flow_lpm",
+            "peak_flow_gpm",
+            "pump_flow_m3_s",
+            "pump_head_m",
+            "pump_efficiency",
+            "fluid_density_kg_m3",
+            "gravity_m_s2",
+            "pump_power_w",
+            "fixture_count",
+        )
+    }
+    raw_tank_units = pump_metadata.get("tank_unit_sizes_l")
+    tank_units = (
+        [_as_float(value) for value in raw_tank_units]
+        if isinstance(raw_tank_units, list)
+        else []
+    )
+    tank_units = [value for value in tank_units if value is not None]
+    evidence["extracted_values"]["pump_formula_inputs"] = {
+        **pump_values,
+        "tank_unit_sizes_l": tank_units,
+        "daily_demand_formula": pump_metadata.get("daily_demand_formula"),
+        "pump_power_formula": pump_metadata.get("pump_power_formula"),
+        "tank_selection_status": pump_metadata.get("tank_selection_status"),
+        "pipe_sizes_mm": pump_metadata.get("pipe_sizes_mm"),
+    }
+    required_pump_values_present = all(
+        value is not None for value in pump_values.values()
+    )
+    _add_assertion(
+        evidence,
+        "pump_formula_inputs_complete",
+        required_pump_values_present and bool(tank_units),
+        f"pump_values={pump_values}, tank_units={tank_units}",
+    )
+
+    if required_pump_values_present:
+        occupants = pump_values["occupants"] or 0.0
+        demand_rate = pump_values["demand_l_per_person_day"] or 0.0
+        special_demand = pump_values["special_demand_l"] or 0.0
+        daily_demand = pump_values["daily_demand_l"] or 0.0
+        reserve_days = pump_values["tank_reserve_days"] or 0.0
+        safety_factor = pump_values["tank_safety_factor"] or 0.0
+        tank_required = pump_values["tank_required_l"] or 0.0
+        tank_installed = pump_values["tank_installed_l"] or 0.0
+        exact_flow_lpm = pump_values["calculation_peak_flow_lpm"] or 0.0
+        peak_flow_gpm = pump_values["peak_flow_gpm"] or 0.0
+        flow_m3_s = pump_values["pump_flow_m3_s"] or 0.0
+        head_m = pump_values["pump_head_m"] or 0.0
+        efficiency = pump_values["pump_efficiency"] or 0.0
+        density = pump_values["fluid_density_kg_m3"] or 0.0
+        gravity = pump_values["gravity_m_s2"] or 0.0
+        pump_power = pump_values["pump_power_w"] or 0.0
+
+        expected_daily = occupants * demand_rate + special_demand
+        expected_tank = daily_demand * reserve_days * safety_factor
+        expected_flow_lpm = peak_flow_gpm * 3.785411784
+        expected_flow_m3_s = exact_flow_lpm / 60_000.0
+        expected_power = (
+            density * gravity * flow_m3_s * head_m / efficiency
+            if efficiency > 0
+            else 0.0
+        )
+        evidence["extracted_values"]["pump_formula_recalculation"] = {
+            "expected_daily_demand_l": expected_daily,
+            "expected_tank_required_l": expected_tank,
+            "expected_flow_lpm": expected_flow_lpm,
+            "expected_flow_m3_s": expected_flow_m3_s,
+            "expected_pump_power_w": expected_power,
+        }
+        _add_assertion(
+            evidence,
+            "pump_daily_demand_formula_reconciles",
+            pump_metadata.get("daily_demand_formula")
+            == "Q_day_L=occupants*demand_L_per_person_day+special_demand_L"
+            and abs(daily_demand - expected_daily) <= 0.05,
+            f"source={daily_demand}, recalculated={expected_daily}",
+        )
+        _add_assertion(
+            evidence,
+            "pump_tank_formula_and_bank_reconcile",
+            abs(tank_required - expected_tank) <= 0.05
+            and abs(tank_installed - sum(tank_units)) <= 0.05
+            and tank_installed + 0.01 >= tank_required
+            and bool(str(pump_metadata.get("tank_selection_status") or "")),
+            f"required={tank_required}, recalculated={expected_tank}, "
+            f"installed={tank_installed}, bank={tank_units}",
+        )
+        _add_assertion(
+            evidence,
+            "pump_flow_units_reconcile",
+            abs(exact_flow_lpm - expected_flow_lpm) <= 0.03
+            and abs(flow_m3_s - expected_flow_m3_s) <= 1e-10,
+            f"LPM={exact_flow_lpm}/{expected_flow_lpm}, "
+            f"m3_s={flow_m3_s}/{expected_flow_m3_s}",
+        )
+        _add_assertion(
+            evidence,
+            "pump_hydraulic_power_reconciles",
+            pump_metadata.get("pump_power_formula")
+            == "P_W=rho_kg_m3*g_m_s2*Q_m3_s*H_m/eta"
+            and abs(pump_power - expected_power) <= 0.15,
+            f"source={pump_power}, recalculated={expected_power}",
+        )
+        _add_assertion(
+            evidence,
+            "pump_fixture_count_matches_pipe",
+            int(round(pump_values["fixture_count"] or 0.0)) == fixture_count,
+            f"PUMP fixture_count={pump_values['fixture_count']}, "
+            f"PIPE fixture_count={fixture_count}",
+        )
+
+    pump_pipe_sizes = pump_metadata.get("pipe_sizes_mm")
+    pump_pipe_sizes = (
+        {
+            str(key): float(value)
+            for key, value in pump_pipe_sizes.items()
+            if _as_float(value) is not None
+        }
+        if isinstance(pump_pipe_sizes, dict)
+        else {}
+    )
+    _add_assertion(
+        evidence,
+        "pump_pipe_sizes_visible_in_pipe_layout",
+        len(pump_pipe_sizes) >= 4
+        and set(pump_pipe_sizes.values()).issubset(pipe_diameters),
+        f"PUMP pipe_sizes={pump_pipe_sizes}, PIPE diameters={sorted(pipe_diameters)}",
     )
 
     return _finalise_verdict(evidence)

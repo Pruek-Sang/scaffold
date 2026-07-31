@@ -1728,6 +1728,7 @@ class TestPDFExport:
         headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline["spec_id"]
 
         try:
             gen = _generate_export(headers, dr_id, doc_code)
@@ -2127,7 +2128,16 @@ class TestLSPExport:
         assert f"Design Run ID: {dr_id}" in text, (
             "AutoLISP missing exact design-run lineage"
         )
+        assert f"Spec ID: {spec_id}" in text, (
+            "AutoLISP missing exact spec lineage"
+        )
         assert "Geometry Sources:" in text, "AutoLISP missing geometry source trace"
+        assert "AutoCAD Runtime Status: NOT_EXECUTED" in text, (
+            "AutoLISP must not imply AutoCAD runtime validation"
+        )
+        assert "Validation Scope: static_lsp_and_source_lineage" in text, (
+            "AutoLISP must disclose the exact validation scope"
+        )
         assert "Units: millimeters" in text, "AutoLISP must declare millimetre units"
         assert "SCAFFOLD-DRAW" in text and "SCAFFOLD-DIM" in text, (
             "AutoLISP missing required engineer helper commands"
@@ -2138,6 +2148,15 @@ class TestLSPExport:
         )
         assert metadata.get("canonical_cad_output") == "FLR-PLAN-DXF", (
             "AUTOLISP must identify FLR-PLAN-DXF as its canonical CAD output"
+        )
+        assert metadata.get("spec_id") == str(spec_id), (
+            "AUTOLISP metadata must identify the exact source spec"
+        )
+        assert metadata.get("autocad_runtime_status") == "NOT_EXECUTED", (
+            "AUTOLISP static proof must not masquerade as AutoCAD runtime proof"
+        )
+        assert metadata.get("validation_scope") == "static_lsp_and_source_lineage", (
+            "AUTOLISP metadata must disclose its static validation scope"
         )
         assert metadata.get("drawing_units") == "millimeters", (
             "AUTOLISP metadata must use millimetres"
@@ -3250,8 +3269,9 @@ class TestCADQualityLive:
     ) -> None:
         """PT-CAD-QC-001: Run cad_quality oracle against live FLR-PLAN-DXF.
 
-        Downloads the real FLR-PLAN-DXF ZIP, runs verify_dxf_zip_quality(),
-        saves all extracted artifacts, records coverage.
+        Downloads the real FLR-PLAN-DXF ZIP and FLR-PLAN-PDF from the same
+        design run, runs verify_dxf_zip_quality() with both byte streams,
+        saves all extracted artifacts, and records coverage.
 
         Per HARDENING §9 row 14:
           - post-deploy CAD quality job + verdict.json gate
@@ -3271,8 +3291,11 @@ class TestCADQualityLive:
         headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline["spec_id"]
 
-        # Generate + download FLR-PLAN-DXF (reuses existing pipeline)
+        # Generate and download both canonical floor-plan artifacts. The paired
+        # oracle prevents a locally valid DXF from passing while the user-facing
+        # PDF describes a different house or design run.
         gen = _generate_export(headers, dr_id, "FLR-PLAN-DXF")
         export_id = gen.get("id", "")
         assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
@@ -3282,7 +3305,48 @@ class TestCADQualityLive:
         body: bytes = dl.content
         assert len(body) > 100, f"DXF body too small: {len(body)} bytes"
 
-        lineage = {"project_id": pid, "design_run_id": dr_id, "export_id": export_id}
+        pdf_gen = _generate_export(headers, dr_id, "FLR-PLAN-PDF")
+        pdf_export_id = pdf_gen.get("id", "")
+        assert pdf_export_id, (
+            f"Floor Plan PDF generation missing 'id': {list(pdf_gen.keys())}"
+        )
+        pdf_dl = _download_export(headers, pdf_export_id)
+        assert pdf_dl.status_code == 200, (
+            f"Floor Plan PDF download: HTTP {pdf_dl.status_code}"
+        )
+        floor_plan_pdf: bytes = pdf_dl.content
+        assert floor_plan_pdf.startswith(b"%PDF-"), "Floor Plan PDF signature missing"
+        assert len(floor_plan_pdf) > 1_000, (
+            f"Floor Plan PDF body too small: {len(floor_plan_pdf)} bytes"
+        )
+        validate_document_semantics(floor_plan_pdf, "FLR-PLAN-PDF")
+
+        expected_lineage = {
+            "project_id": str(pid),
+            "spec_id": str(spec_id),
+            "design_run_id": str(dr_id),
+        }
+        for artifact_name, export_record in (
+            ("FLR-PLAN-DXF", gen),
+            ("FLR-PLAN-PDF", pdf_gen),
+        ):
+            manifest = (
+                export_record.get("metadata", {}).get("house_manifest", {})
+            )
+            assert manifest, f"{artifact_name} export metadata has no house_manifest"
+            for lineage_key, expected_value in expected_lineage.items():
+                assert str(manifest.get(lineage_key, "")) == expected_value, (
+                    f"{artifact_name} {lineage_key} lineage mismatch: "
+                    f"expected {expected_value}, got {manifest.get(lineage_key)!r}"
+                )
+
+        lineage = {
+            **expected_lineage,
+            "dxf_export_id": export_id,
+            "floor_plan_pdf_export_id": pdf_export_id,
+            "dxf_sha256": _sha256(body),
+            "floor_plan_pdf_sha256": _sha256(floor_plan_pdf),
+        }
 
         # Only run CAD quality oracle on ZIP output (multi-floor)
         if body[:4] != b"PK\x03\x04":
@@ -3314,13 +3378,18 @@ class TestCADQualityLive:
         names = zf.namelist()
 
         # Run oracle
-        report = verify_dxf_zip_quality(body)
+        report = verify_dxf_zip_quality(
+            body,
+            floor_plan_pdf_bytes=floor_plan_pdf,
+        )
 
         # ── Save extracted artifacts for upload ────────────────────
         artifact_evidence = {
             "zip_byte_size": len(body),
             "zip_sha256": _sha256(body),
             "zip_contents": sorted(names),
+            "floor_plan_pdf_byte_size": len(floor_plan_pdf),
+            "floor_plan_pdf_sha256": _sha256(floor_plan_pdf),
             "lineage": lineage,
         }
 
@@ -3374,6 +3443,8 @@ class TestCADQualityLive:
             "verdict": report["verdict"],
             "checks": report["checks"],
             "errors": report["errors"],
+            "warnings": report.get("warnings", []),
+            "cross_artifact": report.get("cross_artifact", {}),
             "lineage": lineage,
         })
 
@@ -3391,6 +3462,10 @@ class TestCADQualityLive:
                 "FLR-PLAN-DXF-CAD-QC", "DXF-ZIP", len(body),
                 _sha256(body), lineage, "PASS",
             )
+            _record_artifact(
+                "FLR-PLAN-PDF-CAD-QC", "PDF", len(floor_plan_pdf),
+                _sha256(floor_plan_pdf), lineage, "PASS",
+            )
         else:
             error_summary = "; ".join(report["errors"][:5])
             _record_coverage(
@@ -3402,8 +3477,16 @@ class TestCADQualityLive:
                 "FLR-PLAN-DXF-CAD-QC", "DXF-ZIP", len(body),
                 _sha256(body), lineage, "FAIL",
             )
+            _record_artifact(
+                "FLR-PLAN-PDF-CAD-QC", "PDF", len(floor_plan_pdf),
+                _sha256(floor_plan_pdf), lineage, "FAIL",
+            )
 
-        _record_lineage({**lineage, "action": "cad_quality_gate", "doc_code": "FLR-PLAN-DXF-CAD-QC"})
+        _record_lineage({
+            **lineage,
+            "action": "paired_floor_plan_cad_quality_gate",
+            "doc_codes": ["FLR-PLAN-DXF", "FLR-PLAN-PDF"],
+        })
 
         # ── Assert oracle PASS (this makes it a gate, not just a monitor) ──
         assert report["verdict"] == "PASS", (

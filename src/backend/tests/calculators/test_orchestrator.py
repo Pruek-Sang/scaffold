@@ -114,6 +114,10 @@ class TestOrchestrator:
         assert elec["total_demand_w"] > 0
         assert len(elec["circuits"]) >= 7  # 7 loads + EV charger + AC circuits + pump
         assert elec["main_breaker_a"] > 0
+        assert (
+            elec["main_breaker_profile_id"]
+            == "elec_panel_main_breaker@SCAFFOLD_CALCULATION_ENGINE_SPEC-3.4"
+        )
         assert "warnings" in elec
 
         # Check a specific circuit
@@ -448,23 +452,37 @@ class TestOrchestrator:
     @pytest.mark.asyncio
     async def test_cross_discipline_hvac_to_electrical(self) -> None:
         """HVAC AC circuits flow into electrical."""
-        result = await calculate_house(_make_house_spec())
+        spec = _make_house_spec()
+        spec["electrical"]["loads"] = [
+            row
+            for row in spec["electrical"]["loads"]
+            if row["type"] != "air_conditioner"
+        ]
+        result = await calculate_house(spec)
         elec = result.electrical
         hvac = result.hvac
 
         # Electrical should have AC circuits derived from HVAC results
-        ac_circuits = [c for c in elec["circuits"] if "AC" in c["name"]]
-        assert len(ac_circuits) >= len(hvac["ac_rooms"])
+        ac_circuits = [
+            c for c in elec["circuits"] if c["type"] == "air_conditioner"
+        ]
+        assert len(ac_circuits) == len(hvac["ac_rooms"])
+        assert all(c["source_status"] == "calculated" for c in ac_circuits)
 
     @pytest.mark.asyncio
     async def test_cross_discipline_sanitary_to_electrical(self) -> None:
         """Sanitary pump power flows into electrical circuits."""
-        result = await calculate_house(_make_house_spec())
+        spec = _make_house_spec()
+        spec["electrical"]["loads"] = [
+            row for row in spec["electrical"]["loads"] if row["type"] != "pump"
+        ]
+        result = await calculate_house(spec)
         elec = result.electrical
 
         # Should have water pump circuit
-        pump_circuits = [c for c in elec["circuits"] if "Water Pump" in c["name"]]
-        assert len(pump_circuits) >= 1
+        pump_circuits = [c for c in elec["circuits"] if c["type"] == "pump"]
+        assert len(pump_circuits) == 1
+        assert pump_circuits[0]["source_status"] == "calculated"
         assert pump_circuits[0]["power_w"] > 0
 
     @pytest.mark.asyncio

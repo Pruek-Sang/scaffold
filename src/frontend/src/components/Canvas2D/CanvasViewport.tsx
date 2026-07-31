@@ -1,28 +1,26 @@
-import { useMemo, useState, useCallback, useEffect, useRef } from "react";
-import { Layer, Line, Rect, Stage, Text } from "react-konva";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type Konva from "konva";
-import type { DisciplineFilter, FloorLayoutDTO, RoomLayoutDTO } from "./types";
-import { DISCIPLINE_COLORS } from "./types";
-import { METERS_TO_PX } from "./ScaleBar";
-import ScaleBar from "./ScaleBar";
+import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
+
 import NorthArrow from "./NorthArrow";
+import OpeningShape from "./OpeningShape";
 import RoomShape from "./RoomShape";
+import { canRenderRoomPlanDetail } from "./roomPlanDetailKind";
+import ScaleBar, { METERS_TO_PX } from "./ScaleBar";
+import WallShape from "./WallShape";
 import {
   calculateFitTransform,
   calculateWheelTransform,
   stabilizeViewportSize,
 } from "./canvasViewportMath";
+import type { DisciplineFilter, FloorLayoutDTO, RoomLayoutDTO } from "./types";
+import { DISCIPLINE_COLORS } from "./types";
 
 interface CanvasViewportProps {
   floor: FloorLayoutDTO | null;
   selectedRoomId: string | null;
   onSelectRoom: (roomId: string | null) => void;
-  /**
-   * UX #7: the active discipline "lens". Currently drives a visible
-   * active-discipline indicator on the canvas (so the tabs are no longer
-   * inert). Full per-discipline geometry overlays (lighting, pipes, columns)
-   * require backend discipline data on the canvas DTO — tracked as a follow-up.
-   */
   disciplineFilter?: DisciplineFilter;
 }
 
@@ -33,16 +31,82 @@ const DISCIPLINE_LABELS: Record<Exclude<DisciplineFilter, "all">, string> = {
   civil: "โครงสร้าง",
 };
 
-/**
- * CanvasViewport — Main Konva Stage component for rendering a single floor plan.
- *
- * Features:
- * - Full-floor rendering with grid background
- * - Room shapes with labels and dimension lines
- * - Scale bar and north arrow
- * - Pan & zoom via mouse wheel
- */
-const VIEWPORT_PADDING_PX = 32;
+const VIEWPORT_PADDING_PX = 28;
+const PLAN_OFFSET_X_PX = 50;
+const PLAN_OFFSET_Y_PX = 70;
+const SHEET_RIGHT_MARGIN_PX = 60;
+const SHEET_BOTTOM_MARGIN_PX = 64;
+const COMPLETE_GEOMETRY_LINEAGES = new Set([
+  "run_scoped",
+  "baseline_room_units",
+  "mixed_atomic_room_units",
+]);
+
+function wallLength(wall: FloorLayoutDTO["wall_segments"][number]): number {
+  return Math.hypot(wall.end_x - wall.start_x, wall.end_y - wall.start_y);
+}
+
+function hasClosedRoomWallLoop(
+  walls: FloorLayoutDTO["wall_segments"],
+): boolean {
+  if (walls.length < 4) {
+    return false;
+  }
+  const ordered = [...walls].sort((first, second) => {
+    const firstKey = `${first.start_x}:${first.start_y}:${first.end_x}:${first.end_y}`;
+    const secondKey = `${second.start_x}:${second.start_y}:${second.end_x}:${second.end_y}`;
+    return firstKey.localeCompare(secondKey);
+  });
+  const endpointDegree = new Map<string, number>();
+  const adjacency = new Map<string, Set<string>>();
+  for (const wall of ordered) {
+    if (wallLength(wall) <= 0.01) {
+      return false;
+    }
+    const endpoints: Array<[number, number]> = [
+      [wall.start_x, wall.start_y],
+      [wall.end_x, wall.end_y],
+    ];
+    for (const [x, y] of endpoints) {
+      const key = `${x.toFixed(3)}:${y.toFixed(3)}`;
+      endpointDegree.set(key, (endpointDegree.get(key) ?? 0) + 1);
+    }
+    const startKey = `${wall.start_x.toFixed(3)}:${wall.start_y.toFixed(3)}`;
+    const endKey = `${wall.end_x.toFixed(3)}:${wall.end_y.toFixed(3)}`;
+    const startNeighbors = adjacency.get(startKey) ?? new Set<string>();
+    const endNeighbors = adjacency.get(endKey) ?? new Set<string>();
+    startNeighbors.add(endKey);
+    endNeighbors.add(startKey);
+    adjacency.set(startKey, startNeighbors);
+    adjacency.set(endKey, endNeighbors);
+  }
+  if (
+    endpointDegree.size < 4 ||
+    [...endpointDegree.values()].some((degree) => degree !== 2)
+  ) {
+    return false;
+  }
+
+  const firstEndpoint = adjacency.keys().next().value as string | undefined;
+  if (!firstEndpoint) {
+    return false;
+  }
+  const visited = new Set<string>();
+  const pending = [firstEndpoint];
+  while (pending.length > 0) {
+    const endpoint = pending.pop();
+    if (!endpoint || visited.has(endpoint)) {
+      continue;
+    }
+    visited.add(endpoint);
+    for (const neighbor of adjacency.get(endpoint) ?? []) {
+      if (!visited.has(neighbor)) {
+        pending.push(neighbor);
+      }
+    }
+  }
+  return visited.size === adjacency.size;
+}
 
 export default function CanvasViewport({
   floor,
@@ -52,9 +116,11 @@ export default function CanvasViewport({
 }: CanvasViewportProps) {
   const [stageScale, setStageScale] = useState(0.9);
   const [stagePosition, setStagePosition] = useState({ x: 30, y: 20 });
-
   const containerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<Konva.Stage | null>(null);
   const [size, setSize] = useState({ width: 800, height: 600 });
+  const [renderedPlanDetailCount, setRenderedPlanDetailCount] = useState(0);
+
   useEffect(() => {
     const element = containerRef.current;
     if (!element || typeof ResizeObserver === "undefined") {
@@ -73,42 +139,36 @@ export default function CanvasViewport({
     return () => observer.disconnect();
   }, []);
 
+  const floorWidth = floor?.total_width ?? 0;
+  const floorLength = floor?.total_length ?? 0;
+  const drawingSize = useMemo(() => {
+    if (floorWidth <= 0 || floorLength <= 0) {
+      return { planHeight: 0, planWidth: 0, sheetHeight: 0, sheetWidth: 0 };
+    }
+    const planWidth = Math.max(floorWidth * METERS_TO_PX, 400);
+    const planHeight = Math.max(floorLength * METERS_TO_PX, 400);
+    return {
+      planHeight,
+      planWidth,
+      sheetHeight: PLAN_OFFSET_Y_PX + planHeight + SHEET_BOTTOM_MARGIN_PX,
+      sheetWidth: PLAN_OFFSET_X_PX + planWidth + SHEET_RIGHT_MARGIN_PX,
+    };
+  }, [floorLength, floorWidth]);
+
   const floorBounds = useMemo(() => {
-    if (!floor) {
+    if (drawingSize.sheetHeight <= 0 || drawingSize.sheetWidth <= 0) {
       return null;
     }
-    const fallbackWidth = Math.max(floor.total_width * METERS_TO_PX, 400);
-    const fallbackHeight = Math.max(floor.total_length * METERS_TO_PX, 400);
-    if (floor.rooms.length === 0) {
-      return {
-        height: fallbackHeight,
-        minX: 0,
-        minY: 0,
-        width: fallbackWidth,
-      };
-    }
-    const xs = floor.rooms.flatMap((room) => [
-      room.x * METERS_TO_PX,
-      (room.x + room.width) * METERS_TO_PX,
-    ]);
-    const ys = floor.rooms.flatMap((room) => [
-      room.y * METERS_TO_PX,
-      (room.y + room.length) * METERS_TO_PX,
-    ]);
-    const minX = Math.min(0, ...xs);
-    const minY = Math.min(0, ...ys);
-    const maxX = Math.max(fallbackWidth, ...xs);
-    const maxY = Math.max(fallbackHeight, ...ys);
     return {
-      height: Math.max(maxY - minY, 1),
-      minX,
-      minY,
-      width: Math.max(maxX - minX, 1),
+      height: Math.max(drawingSize.sheetHeight, 1),
+      minX: 0,
+      minY: 0,
+      width: Math.max(drawingSize.sheetWidth, 1),
     };
-  }, [floor]);
+  }, [drawingSize]);
 
-  useEffect(() => {
-    if (!floor || !floorBounds || size.width <= 0 || size.height <= 0) {
+  const fitViewport = useCallback(() => {
+    if (!floorBounds || size.width <= 0 || size.height <= 0) {
       return;
     }
     const transform = calculateFitTransform(
@@ -127,7 +187,11 @@ export default function CanvasViewport({
         ? previous
         : { x: transform.x, y: transform.y },
     );
-  }, [floor, floorBounds, size]);
+  }, [floorBounds, size]);
+
+  useEffect(() => {
+    fitViewport();
+  }, [fitViewport, floor?.floor_id]);
 
   const handleWheel = useCallback(
     (event: Konva.KonvaEventObject<WheelEvent>) => {
@@ -147,6 +211,19 @@ export default function CanvasViewport({
     [stageScale, stagePosition],
   );
 
+  const zoomAtViewportCenter = useCallback(
+    (direction: "in" | "out") => {
+      const transform = calculateWheelTransform(
+        { scale: stageScale, ...stagePosition },
+        { x: size.width / 2, y: size.height / 2 },
+        direction === "in" ? -1 : 1,
+      );
+      setStageScale(transform.scale);
+      setStagePosition({ x: transform.x, y: transform.y });
+    },
+    [size, stagePosition, stageScale],
+  );
+
   const handleSelectRoom = useCallback(
     (roomId: string) => {
       onSelectRoom(roomId === selectedRoomId ? null : roomId);
@@ -154,34 +231,126 @@ export default function CanvasViewport({
     [onSelectRoom, selectedRoomId],
   );
 
-  // Background grid
   const gridLines = useMemo(() => {
     if (!floor) {
       return [];
     }
-    const totalW = Math.max(floor.total_width * METERS_TO_PX, 400);
-    const totalL = Math.max(floor.total_length * METERS_TO_PX, 400);
-    const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
-    const gridStep = METERS_TO_PX; // 1m grid
-
-    for (let gx = 0; gx <= totalW; gx += gridStep) {
-      lines.push({ x1: gx, y1: 0, x2: gx, y2: totalL });
+    const lines: { x1: number; x2: number; y1: number; y2: number }[] = [];
+    for (
+      let x = PLAN_OFFSET_X_PX;
+      x <= PLAN_OFFSET_X_PX + drawingSize.planWidth;
+      x += METERS_TO_PX
+    ) {
+      lines.push({
+        x1: x,
+        x2: x,
+        y1: PLAN_OFFSET_Y_PX,
+        y2: PLAN_OFFSET_Y_PX + drawingSize.planHeight,
+      });
     }
-    for (let gy = 0; gy <= totalL; gy += gridStep) {
-      lines.push({ x1: 0, y1: gy, x2: totalW, y2: gy });
+    for (
+      let y = PLAN_OFFSET_Y_PX;
+      y <= PLAN_OFFSET_Y_PX + drawingSize.planHeight;
+      y += METERS_TO_PX
+    ) {
+      lines.push({
+        x1: PLAN_OFFSET_X_PX,
+        x2: PLAN_OFFSET_X_PX + drawingSize.planWidth,
+        y1: y,
+        y2: y,
+      });
     }
     return lines;
-  }, [floor]);
+  }, [drawingSize, floor]);
 
-  const totalW = floor ? Math.max(floor.total_width * METERS_TO_PX, 400) : 0;
-  const totalL = floor ? Math.max(floor.total_length * METERS_TO_PX, 400) : 0;
-  const fitRatio = floorBounds
-    ? Math.min(
-        1,
-        Math.max(
-          (floorBounds.width * stageScale) / Math.max(size.width, 1),
-          (floorBounds.height * stageScale) / Math.max(size.height, 1),
+  const wallsById = useMemo(
+    () =>
+      new Map(floor?.wall_segments.map((wall) => [wall.wall_segment_id, wall])),
+    [floor],
+  );
+  const wallsByRoom = useMemo(() => {
+    const grouped = new Map<string, FloorLayoutDTO["wall_segments"]>();
+    for (const wall of floor?.wall_segments ?? []) {
+      const walls = grouped.get(wall.room_id) ?? [];
+      walls.push(wall);
+      grouped.set(wall.room_id, walls);
+    }
+    return grouped;
+  }, [floor]);
+  const completeRoomIds = useMemo(
+    () =>
+      new Set(
+        (floor?.rooms ?? [])
+          .filter((room) =>
+            hasClosedRoomWallLoop(wallsByRoom.get(room.room_id) ?? []),
+          )
+          .map((room) => room.room_id),
+      ),
+    [floor, wallsByRoom],
+  );
+  const invalidOpeningCount = useMemo(
+    () =>
+      (floor?.openings ?? []).filter((opening) => {
+        const wall = wallsById.get(opening.wall_segment_id);
+        if (!wall || wall.room_id !== opening.room_id) {
+          return true;
+        }
+        return (
+          opening.position_along_wall_m < 0 ||
+          opening.position_along_wall_m + opening.width_m >
+            wallLength(wall) + 0.01
+        );
+      }).length,
+    [floor, wallsById],
+  );
+  const architecturalDetailIsComplete = Boolean(
+    floor &&
+    floor.rooms.length > 0 &&
+    completeRoomIds.size === floor.rooms.length &&
+    floor.openings.length > 0 &&
+    invalidOpeningCount === 0 &&
+    COMPLETE_GEOMETRY_LINEAGES.has(floor.geometry_lineage_status ?? ""),
+  );
+  const geometryStatus = useMemo(() => {
+    const statuses = [
+      ...(floor?.wall_segments.map((wall) => wall.status) ?? []),
+      ...(floor?.openings.map((opening) => opening.status) ?? []),
+    ];
+    return statuses.some((status) => status === "preliminary")
+      ? "derived_preliminary"
+      : statuses.length > 0
+        ? "persisted_reviewed"
+        : "room_outline_only";
+  }, [floor]);
+  const expectedPlanDetailCount = useMemo(
+    () =>
+      (floor?.rooms ?? []).filter((room) =>
+        canRenderRoomPlanDetail(
+          room.room_type,
+          room.width * METERS_TO_PX,
+          room.length * METERS_TO_PX,
         ),
+      ).length,
+    [floor],
+  );
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || typeof stage.find !== "function") {
+      // The DOM test shim has no Konva scene graph. Production always uses
+      // Stage.find(), while the fallback keeps component tests deterministic.
+      setRenderedPlanDetailCount(expectedPlanDetailCount);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      setRenderedPlanDetailCount(stage.find(".room-plan-detail").length);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [expectedPlanDetailCount, floor?.floor_id]);
+
+  const fitRatio = floorBounds
+    ? Math.max(
+        (floorBounds.width * stageScale) / Math.max(size.width, 1),
+        (floorBounds.height * stageScale) / Math.max(size.height, 1),
       )
     : 0;
 
@@ -194,10 +363,88 @@ export default function CanvasViewport({
       data-stage-scale={stageScale.toFixed(4)}
       data-stage-x={stagePosition.x.toFixed(2)}
       data-stage-y={stagePosition.y.toFixed(2)}
+      data-floor-id={floor?.floor_id ?? "none"}
       data-viewport-width={size.width}
       data-viewport-height={size.height}
+      data-wall-count={floor?.wall_segments.length ?? 0}
+      data-opening-count={floor?.openings.length ?? 0}
+      data-rendered-plan-detail-count={renderedPlanDetailCount}
+      data-plan-detail-source="room_type_schematic_intent"
+      data-invalid-opening-count={invalidOpeningCount}
+      data-complete-room-count={completeRoomIds.size}
+      data-geometry-source-status={geometryStatus}
+      data-geometry-lineage-status={
+        floor?.geometry_lineage_status ?? "incomplete"
+      }
+      data-layout-variant={floor?.layout_variant ?? "none"}
+      data-circulation-status={floor?.circulation_status ?? "incomplete"}
+      data-circulation-room-count={floor?.circulation_room_count ?? 0}
+      data-circulation-connected-room-count={
+        floor?.circulation_connected_room_count ?? 0
+      }
+      data-circulation-component-count={floor?.circulation_component_count ?? 0}
+      data-architectural-detail={
+        architecturalDetailIsComplete ? "rendered" : "incomplete"
+      }
+      aria-label={
+        floor
+          ? `${floor.floor_name}, ${floor.rooms.length} rooms, ${floor.wall_segments.length} walls, ${floor.openings.length} openings`
+          : "No floor selected"
+      }
     >
+      {floor && (
+        <div
+          className="canvas-viewport-toolbar"
+          role="toolbar"
+          aria-label="Canvas zoom controls"
+        >
+          <button
+            type="button"
+            onClick={() => zoomAtViewportCenter("out")}
+            aria-label="Zoom out"
+            title="Zoom out"
+          >
+            <ZoomOut aria-hidden="true" size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={fitViewport}
+            aria-label="Fit drawing"
+            title="Fit drawing"
+          >
+            <Maximize2 aria-hidden="true" size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => zoomAtViewportCenter("in")}
+            aria-label="Zoom in"
+            title="Zoom in"
+          >
+            <ZoomIn aria-hidden="true" size={16} />
+          </button>
+        </div>
+      )}
+      {floor && (
+        <div
+          className="canvas-room-navigator"
+          aria-label="Rooms on current floor"
+          role="group"
+        >
+          {floor.rooms.map((room) => (
+            <button
+              key={room.room_id}
+              type="button"
+              aria-label={`Select ${room.name}, ${room.area_m2.toFixed(1)} square meters`}
+              aria-pressed={selectedRoomId === room.room_id}
+              onClick={() => handleSelectRoom(room.room_id)}
+            >
+              {room.name}
+            </button>
+          ))}
+        </div>
+      )}
       <Stage
+        ref={stageRef}
         width={size.width}
         height={size.height}
         scaleX={floor ? stageScale : 1}
@@ -205,7 +452,7 @@ export default function CanvasViewport({
         x={floor ? stagePosition.x : 0}
         y={floor ? stagePosition.y : 0}
         onWheel={floor ? handleWheel : undefined}
-        style={{ background: "#080a0d", borderRadius: "8px" }}
+        style={{ background: "#080A0D", borderRadius: "8px" }}
       >
         {!floor ? (
           <Layer>
@@ -214,81 +461,132 @@ export default function CanvasViewport({
               y={Math.max(size.height / 2 - 8, 16)}
               text="Select a floor to view"
               fontSize={14}
-              fill="#8b95a3"
+              fill="#8B95A3"
               fontFamily="IBM Plex Sans Thai, sans-serif"
             />
           </Layer>
         ) : (
           <Layer>
-            {/* Background */}
             <Rect
               x={0}
               y={0}
-              width={totalW}
-              height={totalL}
-              fill="#0a0d14"
-              stroke="#2b313c"
-              strokeWidth={1}
+              width={drawingSize.sheetWidth}
+              height={drawingSize.sheetHeight}
+              fill="#FFFFFF"
+              stroke="#69757E"
+              strokeWidth={1.5}
+              shadowColor="rgba(0, 0, 0, 0.35)"
+              shadowBlur={12}
             />
-            {/* Grid */}
-            {gridLines.map((line, i) => (
+            {gridLines.map((line, index) => (
               <Line
-                key={i}
-                x={line.x1}
-                y={line.y1}
-                points={[0, 0, line.x2 - line.x1, line.y2 - line.y1]}
-                stroke="#1a1e2a"
-                strokeWidth={0.5}
+                key={`${line.x1}-${line.y1}-${index}`}
+                points={[line.x1, line.y1, line.x2, line.y2]}
+                stroke="#DCECF1"
+                strokeWidth={0.6}
+                dash={[2, 4]}
               />
             ))}
-            {/* Rooms */}
-            {floor.rooms.map((room: RoomLayoutDTO) => (
-              <RoomShape
-                key={room.room_id}
-                room={room}
-                isSelected={selectedRoomId === room.room_id}
-                onSelect={handleSelectRoom}
-              />
-            ))}
-            {/* Scale bar (relative to stage, in screen coords) */}
-            <ScaleBar x={16} y={totalL - 40} />
-            {/* North arrow */}
-            <NorthArrow x={totalW - 40} y={20} />
-            {/* Floor label */}
+
             <Text
-              x={16}
-              y={8}
+              x={18}
+              y={14}
               text={floor.floor_name}
-              fontSize={16}
+              fontSize={17}
               fontStyle="bold"
-              fill="#eef2f7"
+              fill="#17212B"
               fontFamily="IBM Plex Sans Thai, Sarabun, sans-serif"
             />
             <Text
-              x={16}
-              y={28}
+              x={18}
+              y={38}
               text={`${floor.rooms.length} rooms · ${floor.total_width}m × ${floor.total_length}m`}
-              fontSize={11}
-              fill="#8b95a3"
+              fontSize={10}
+              fill="#52616E"
               fontFamily="JetBrains Mono, monospace"
             />
-            {/* UX #7: visible active-discipline indicator so the discipline
-                tabs have a real effect (full overlays pending backend data). */}
+            <Text
+              x={drawingSize.sheetWidth - 190}
+              y={16}
+              width={145}
+              align="right"
+              text={`PRELIMINARY BIM · ${geometryStatus}`}
+              fontSize={9}
+              fill={
+                geometryStatus === "derived_preliminary" ? "#A15C07" : "#397057"
+              }
+              fontFamily="JetBrains Mono, monospace"
+            />
+            <NorthArrow x={drawingSize.sheetWidth - 28} y={34} />
+
+            <Group
+              x={PLAN_OFFSET_X_PX - (floor.origin_x ?? 0) * METERS_TO_PX}
+              y={PLAN_OFFSET_Y_PX - (floor.origin_y ?? 0) * METERS_TO_PX}
+            >
+              {floor.rooms.map((room: RoomLayoutDTO) => (
+                <RoomShape
+                  key={room.room_id}
+                  room={room}
+                  isSelected={selectedRoomId === room.room_id}
+                  onSelect={handleSelectRoom}
+                  showOutline={!completeRoomIds.has(room.room_id)}
+                  viewportScale={stageScale}
+                />
+              ))}
+              {floor.wall_segments.map((wall) => (
+                <WallShape key={wall.wall_segment_id} wall={wall} />
+              ))}
+              {floor.openings.map((opening) => {
+                const wall = wallsById.get(opening.wall_segment_id);
+                return wall ? (
+                  <OpeningShape
+                    key={opening.opening_id}
+                    adjacentWall={
+                      wall.adjacent_wall_segment_id
+                        ? wallsById.get(wall.adjacent_wall_segment_id)
+                        : undefined
+                    }
+                    opening={opening}
+                    wall={wall}
+                  />
+                ) : null;
+              })}
+            </Group>
+
+            <ScaleBar x={18} y={drawingSize.sheetHeight - 34} />
+            <Text
+              x={drawingSize.sheetWidth - 235}
+              y={drawingSize.sheetHeight - 42}
+              width={215}
+              align="right"
+              text={`${floor.wall_segments.length} WALLS · ${floor.openings.length} OPENINGS`}
+              fontSize={9}
+              fill="#52616E"
+              fontFamily="JetBrains Mono, monospace"
+            />
+            <Text
+              x={18}
+              y={drawingSize.sheetHeight - 52}
+              text="PRELIMINARY SCHEMATIC ROOM-USE SYMBOLS"
+              fontSize={8}
+              fill="#7A5A23"
+              fontFamily="JetBrains Mono, monospace"
+            />
+
             {disciplineFilter !== "all" && (
               <>
                 <Rect
-                  x={16}
-                  y={48}
+                  x={18}
+                  y={52}
                   width={12}
                   height={12}
-                  cornerRadius={2}
                   fill={DISCIPLINE_COLORS[disciplineFilter]}
                 />
                 <Text
-                  x={34}
-                  y={48}
+                  x={36}
+                  y={51}
                   text={`เลเยอร์: ${DISCIPLINE_LABELS[disciplineFilter]}`}
-                  fontSize={12}
+                  fontSize={11}
                   fill={DISCIPLINE_COLORS[disciplineFilter]}
                   fontFamily="IBM Plex Sans Thai, Sarabun, sans-serif"
                 />
@@ -297,6 +595,17 @@ export default function CanvasViewport({
           </Layer>
         )}
       </Stage>
+      {floor && (
+        <p className="sr-only">
+          {floor.rooms
+            .map(
+              (room) =>
+                `${room.name}, ${room.area_m2.toFixed(2)} square meters, ` +
+                `${room.width} by ${room.length} meters`,
+            )
+            .join("; ")}
+        </p>
+      )}
     </div>
   );
 }

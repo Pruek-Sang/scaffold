@@ -1,57 +1,97 @@
 {
   "extracted": [
     {
-      "bytes": 43982,
-      "path": "D:\\Linux_Work\\SCAFFOLD\\scratch\\cad-quality-current-state\\artifacts\\dxf\\floor-1.dxf",
-      "sha256": "7bc51514385ba7edb1edbcef25903ca8b3a1c49d34cdb3900eade2d5f65ee71a",
+      "bytes": 173444,
+      "path": "D:\\Linux_Work\\SCAFFOLD_canvas_detail\\scratch\\cad-quality-current-state\\artifacts\\dxf\\floor-1.dxf",
+      "sha256": "0eb7f858b09e51b2b23fbf32f1e6e4d7423bc4ee01bb67b428b82123c934ce3a",
       "zip_entry": "dxf/floor-1.dxf"
     },
     {
-      "bytes": 42346,
-      "path": "D:\\Linux_Work\\SCAFFOLD\\scratch\\cad-quality-current-state\\artifacts\\dxf\\floor-2.dxf",
-      "sha256": "b51d486a57822d5e5030e890ea435ce7a9d74f4d2a8c8364af60946930f17fc8",
+      "bytes": 139680,
+      "path": "D:\\Linux_Work\\SCAFFOLD_canvas_detail\\scratch\\cad-quality-current-state\\artifacts\\dxf\\floor-2.dxf",
+      "sha256": "16f7a646fdb74553689b394ab1377230ebbb865dec4fd5720e11408c12bb8142",
       "zip_entry": "dxf/floor-2.dxf"
     }
   ],
   "generation": {
     "document_code": "FLR-PLAN-DXF",
     "file_format": "zip",
-    "file_size_bytes": 15299,
+    "file_size_bytes": 34640,
     "metadata": {
+      "architectural_detail_entity_count": 48,
+      "architectural_detail_source_status": "derived_preliminary",
       "audit_tag": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
       "convention_version": "SCAFFOLD-BIM-GEOMETRY-v1.0",
       "floor_count": 2,
-      "layer_count": 14,
+      "layer_count": 32,
       "layer_names": [
         "A-WALL",
+        "A-WALL-HATCH",
         "A-DOOR",
-        "A-WINDOW",
+        "A-WIND",
+        "A-ROOM",
+        "A-DIMS",
+        "A-FIXT",
+        "A-ANNO",
+        "A-GRID",
+        "A-ELEV",
+        "E-LIGHT",
+        "E-POWER",
+        "E-CIRC",
+        "E-PANEL",
+        "E-TEXT",
+        "E-DIMS",
+        "S-PIPE",
+        "S-FIXT",
+        "S-VENT",
+        "S-TEXT",
+        "C-GRID",
+        "C-COL",
+        "C-FOOT",
+        "C-BEAM",
+        "C-REBAR",
+        "C-DIMS",
+        "C-TEXT",
+        "X-TBLK",
+        "X-NORT",
+        "X-SCBAR",
+        "X-VPORT",
+        "DEFPOINTS"
+      ],
+      "legacy_layers": [
+        "A-ANNO-NOTE",
+        "A-GRID-IDEN",
+        "A-NORTH",
         "A-OPENING",
         "A-ROOM-AREA",
         "A-ROOM-NAME",
+        "A-ROOM-TEXT",
         "A-TEXT",
-        "A-DIMS",
-        "A-GRID",
-        "A-GRID-IDEN",
-        "A-NORTH",
         "A-TITLE",
-        "A-ANNO-NOTE",
+        "A-WINDOW",
+        "X-GRID",
+        "X-NORTH",
         "X-SCAL-BAR"
       ],
-      "legacy_layers": [
-        "A-ROOM-TEXT",
-        "X-GRID",
-        "X-NORTH"
-      ],
-      "object_count": 4,
+      "object_count": 11,
       "orientation": "north",
-      "scale": "1:50",
+      "scale": "per_floor",
       "sheet_size": "A3",
       "sheet_size_mm": [
         420.0,
         297.0
       ],
-      "source_status": "verified"
+      "source_status": "preliminary"
+    },
+    "probe_scenario": {
+      "bathroom_count": 2,
+      "bedroom_count": 3,
+      "car_count": 1,
+      "floor_count": 2,
+      "layout_variant": "wet_core_left",
+      "not_live_product_data": true,
+      "purpose": "local_non_live_pipeline_audit",
+      "source_status": "derived_preliminary"
     }
   },
   "manifest": {
@@ -63,33 +103,85 @@
     "floor_count": 2,
     "floors": [
       {
-        "bytes": 43982,
+        "architectural_detail_entity_count": 29,
+        "architectural_detail_source_status": "derived_preliminary",
+        "bytes": 173444,
+        "circulation": {
+          "component_count": 1,
+          "connected_room_count": 6,
+          "room_count": 6,
+          "status": "complete"
+        },
+        "drawing_scale": "1:75",
         "dxf_file": "dxf/floor-1.dxf",
         "floor_number": 1,
-        "sha256": "7bc51514385ba7edb1edbcef25903ca8b3a1c49d34cdb3900eade2d5f65ee71a",
-        "source_status": "verified"
+        "proof_hashes": {
+          "dim_label_map": "31726521a12d185ccfe52ef2cf18cb741bbda3e8f38d59531623cf4a26562e0d",
+          "dim_source_map": "d6af85538d920c36c656527d97d2595f5414f60720abfbc3582c0e8c8516af5d"
+        },
+        "proofs": {
+          "dim_label_map": "proofs/dim_label_map_floor-1.json",
+          "dim_source_map": "proofs/dim_source_map_floor-1.json"
+        },
+        "sha256": "0eb7f858b09e51b2b23fbf32f1e6e4d7423bc4ee01bb67b428b82123c934ce3a",
+        "source_status": "preliminary",
+        "source_status_by_discipline": {
+          "architecture": "preliminary",
+          "civil": "needs_data",
+          "electrical": "needs_data",
+          "sanitary": "needs_data"
+        }
       },
       {
-        "bytes": 42346,
+        "architectural_detail_entity_count": 19,
+        "architectural_detail_source_status": "derived_preliminary",
+        "bytes": 139680,
+        "circulation": {
+          "component_count": 1,
+          "connected_room_count": 5,
+          "room_count": 5,
+          "status": "complete"
+        },
+        "drawing_scale": "1:75",
         "dxf_file": "dxf/floor-2.dxf",
         "floor_number": 2,
-        "sha256": "b51d486a57822d5e5030e890ea435ce7a9d74f4d2a8c8364af60946930f17fc8",
-        "source_status": "verified"
+        "proof_hashes": {
+          "dim_label_map": "fcfe2e865b8a7531e2c23ac678012fd7f91a3dcee77c67b697058e25716c5981",
+          "dim_source_map": "d19fdb84d4e84e4bc9b986e14833f37ccff37ac12855e08693107da42ca7b607"
+        },
+        "proofs": {
+          "dim_label_map": "proofs/dim_label_map_floor-2.json",
+          "dim_source_map": "proofs/dim_source_map_floor-2.json"
+        },
+        "sha256": "16f7a646fdb74553689b394ab1377230ebbb865dec4fd5720e11408c12bb8142",
+        "source_status": "preliminary",
+        "source_status_by_discipline": {
+          "architecture": "preliminary",
+          "civil": "needs_data",
+          "electrical": "needs_data",
+          "sanitary": "needs_data"
+        }
       }
     ],
-    "generated_at": "2026-05-27T19:40:03.598545+00:00",
+    "generated_at": "2026-07-30T22:46:37.103261+00:00",
     "project_id": "7fb37a07-3acc-5d28-bb21-73f698af832f",
-    "schema": "scaffold.dxf.manifest/1",
+    "schema": "scaffold.dxf.manifest/2",
+    "spec_id": "fed67ab7-e30a-538b-8665-c125859fc23c",
     "spec_version": 1
   },
-  "manifest_path": "D:\\Linux_Work\\SCAFFOLD\\scratch\\cad-quality-current-state\\artifacts\\manifest.json",
-  "manifest_sha256": "c3dcefe473ca432eb4bf38fe1ff5cacb30d77703d09974879386a9ac7251289e",
+  "manifest_path": "D:\\Linux_Work\\SCAFFOLD_canvas_detail\\scratch\\cad-quality-current-state\\artifacts\\manifest.json",
+  "manifest_sha256": "ac7b982d40c3349cd4d86fc8c554afb4e9f68277fabacaf83129a26c88b84d52",
   "schema": "scaffold.cad_quality_probe_artifacts/1",
   "zip_entries": [
     "dxf/floor-1.dxf",
     "dxf/floor-2.dxf",
-    "manifest.json"
+    "manifest.json",
+    "proofs/cross_artifact_verdict.json",
+    "proofs/dim_label_map_floor-1.json",
+    "proofs/dim_label_map_floor-2.json",
+    "proofs/dim_source_map_floor-1.json",
+    "proofs/dim_source_map_floor-2.json"
   ],
-  "zip_path": "D:\\Linux_Work\\SCAFFOLD\\scratch\\cad-quality-current-state\\artifacts\\probe-flr-plan-dxf.zip",
-  "zip_sha256": "3f282995194c4edd94fc7aa02b45f1d0277054859862b16a43e12998fd5332d5"
+  "zip_path": "D:\\Linux_Work\\SCAFFOLD_canvas_detail\\scratch\\cad-quality-current-state\\artifacts\\probe-flr-plan-dxf.zip",
+  "zip_sha256": "b3d0233443dba61186a96339a716f238224eb87ff343a79fc4cd94fc3c53ae1e"
 }

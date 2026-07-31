@@ -62,6 +62,7 @@ from app.services.generators import (
     ReceptaclePlanGenerator,
     LoadCombinationGenerator,
 )
+from app.services.generators.drawing_conventions import safe_float
 from app.services.design_runs import get_calc_results_for_run
 from app.services.document_quality_contracts import (
     contract_payload_for_document,
@@ -75,6 +76,9 @@ from app.services.house_source_ledger import (
     export_file_hash,
     summarize_house_source_ledger,
 )
+from app.services.architecture_snapshot import (
+    load_architecture_geometry_snapshot,
+)
 
 logger = logging.getLogger("scaffold.services.exports")
 
@@ -87,7 +91,7 @@ async def _load_geometry_rows(
     design_run: DesignRun,
     *order_by: Any,
 ) -> list[Any]:
-    """Load immutable run geometry, falling back to spec rows only if absent."""
+    """Load only geometry materialized for this exact design run."""
     run_stmt = select(model).where(
         and_(
             model.project_id == design_run.project_id,
@@ -97,21 +101,7 @@ async def _load_geometry_rows(
     if order_by:
         run_stmt = run_stmt.order_by(*order_by)
     run_result = await db.execute(run_stmt)
-    rows = list(run_result.scalars().all())
-    if rows:
-        return rows
-
-    fallback_stmt = select(model).where(
-        and_(
-            model.project_id == design_run.project_id,
-            model.design_run_id.is_(None),
-            model.source_spec_id == design_run.spec_id,
-        )
-    )
-    if order_by:
-        fallback_stmt = fallback_stmt.order_by(*order_by)
-    fallback_result = await db.execute(fallback_stmt)
-    return list(fallback_result.scalars().all())
+    return list(run_result.scalars().all())
 
 
 async def _load_child_geometry_rows(
@@ -285,80 +275,40 @@ def _map_dxf_composition(
     )
     import uuid
 
-    if not geom_data:
-        floor_entries = []
-        floor_ids = set()
-        for r in rooms:
-            f_id = r.get("floor_id")
-            if f_id and f_id not in floor_ids:
-                floor_ids.add(f_id)
-                floor_entries.append(
-                    DXFFloorInput(
-                        floor_id=f_id if isinstance(f_id, uuid.UUID) else uuid.UUID(str(f_id)),
-                        floor_number=r.get("floor_number", 1),
-                        level_z_mm=float((r.get("floor_number", 1) - 1) * 3000.0),
-                        footprint=[],
-                        rooms=[],
-                        wall_segments=[],
-                        openings=[]
-                    )
-                )
-        if not floor_entries:
-            floor_entries.append(
-                DXFFloorInput(
-                    floor_id=uuid.uuid4(),
-                    floor_number=1,
-                    level_z_mm=0.0,
-                    footprint=[],
-                    rooms=[],
-                    wall_segments=[],
-                    openings=[]
-                )
-            )
-        return DXFCompositionInput(
-            building_id=design_run.project_id,
-            profile="simple_house",
-            floor_count=len(floor_entries),
-            stair_shaft=None,
-            riser_zones=[],
-            source_status="needs_data",
-            floors=floor_entries,
-            devices=[],
-            routes=[],
-            site_boundary=None,
-            roof=None,
-            footings=None
-        )
+    geom_data = geom_data or {}
 
     # 1. Map floors
     floor_map: dict[uuid.UUID, dict[str, Any]] = {}
     for r in rooms:
+        if str(r.get("source_spec_id")) != str(design_run.spec_id):
+            raise ValueError(
+                f"Room {r.get('id')} is outside DesignRun {design_run.id} spec lineage"
+            )
+        if str(r.get("floor_source_spec_id")) != str(design_run.spec_id):
+            raise ValueError(
+                f"Floor for room {r.get('id')} is outside DesignRun {design_run.id} spec lineage"
+            )
         floor_number: int = int(r.get("floor_number", 1))
         f_id_raw = r.get("floor_id")
         if not f_id_raw:
-            f_id = uuid.uuid4()
-        else:
-            f_id = f_id_raw if isinstance(f_id_raw, uuid.UUID) else uuid.UUID(str(f_id_raw))
+            raise ValueError(
+                f"Room {r.get('id')} has no floor_id for DXF composition"
+            )
+        f_id = f_id_raw if isinstance(f_id_raw, uuid.UUID) else uuid.UUID(str(f_id_raw))
         floor_map.setdefault(f_id, {
             "floor_id": f_id,
             "floor_number": floor_number,
-            "level_z_mm": float((floor_number - 1) * 3000.0),
+            "level_z_mm": float(
+                r.get("_floor_level_z_m")
+                if r.get("_floor_level_z_m") is not None
+                else (floor_number - 1) * 3.0
+            )
+            * 1000.0,
             "rooms": [],
             "wall_segments": [],
             "openings": []
         })
         floor_map[f_id]["rooms"].append(r)
-
-    if not floor_map:
-        f_id = uuid.uuid4()
-        floor_map[f_id] = {
-            "floor_id": f_id,
-            "floor_number": 1,
-            "level_z_mm": 0.0,
-            "rooms": [],
-            "wall_segments": [],
-            "openings": []
-        }
 
     # Group room boundary vertices
     room_verts_map: dict[Any, list[dict[str, Any]]] = {}
@@ -376,7 +326,23 @@ def _map_dxf_composition(
             r_id = r.get("id")
             if r_id in room_verts_map:
                 verts = sorted(room_verts_map[r_id], key=lambda x: x["order"])
-                r["boundary_vertices"] = [(v["x_mm"], v["y_mm"]) for v in verts]
+                boundary_vertices = [(v["x_mm"], v["y_mm"]) for v in verts]
+                r["boundary_vertices"] = boundary_vertices
+                xs = [point[0] for point in boundary_vertices]
+                ys = [point[1] for point in boundary_vertices]
+                r["x"] = min(xs) / 1000.0
+                r["y"] = min(ys) / 1000.0
+                r["width_m"] = (max(xs) - min(xs)) / 1000.0
+                r["length_m"] = (max(ys) - min(ys)) / 1000.0
+                signed_area_mm2 = sum(
+                    (x1 * y2) - (x2 * y1)
+                    for (x1, y1), (x2, y2) in zip(
+                        boundary_vertices,
+                        boundary_vertices[1:] + boundary_vertices[:1],
+                        strict=True,
+                    )
+                ) / 2.0
+                r["area_m2"] = abs(signed_area_mm2) / 1_000_000.0
                 r["source_ref"] = {
                     "source_table": "bim.room_boundary_vertices",
                     "source_id": str(r_id),
@@ -391,11 +357,25 @@ def _map_dxf_composition(
         if wall.floor_id in floor_map:
             floor_map[wall.floor_id]["wall_segments"].append({
                 "id": wall.id,
+                "room_id": getattr(wall, "room_id", None),
+                "floor_id": wall.floor_id,
+                "segment_order": int(getattr(wall, "segment_order", 0)),
                 "start_x_mm": float(wall.start_x_m) * 1000.0,
                 "start_y_mm": float(wall.start_y_m) * 1000.0,
                 "end_x_mm": float(wall.end_x_m) * 1000.0,
                 "end_y_mm": float(wall.end_y_m) * 1000.0,
                 "thickness_mm": float(wall.thickness_m) * 1000.0 if wall.thickness_m else 200.0,
+                "height_mm": float(wall.height_m) * 1000.0,
+                "wall_type_code": getattr(wall, "wall_type_code", None),
+                "is_exterior": bool(wall.is_exterior),
+                "is_structural": bool(getattr(wall, "is_structural", False)),
+                "adjacent_wall_segment_id": getattr(
+                    wall, "adjacent_wall_segment_id", None
+                ),
+                "source_spec_id": getattr(wall, "source_spec_id", None),
+                "design_run_id": getattr(wall, "design_run_id", None),
+                "status": getattr(wall, "status", "needs_data"),
+                "source": getattr(wall, "source", "unknown"),
             })
 
     # Map openings
@@ -403,11 +383,24 @@ def _map_dxf_composition(
         if op.floor_id in floor_map:
             floor_map[op.floor_id]["openings"].append({
                 "id": op.id,
+                "room_id": getattr(op, "room_id", None),
+                "floor_id": op.floor_id,
                 "opening_type": op.opening_type,
+                "opening_subtype": getattr(op, "opening_subtype", None),
                 "width_mm": float(op.width_m) * 1000.0,
                 "height_mm": float(op.height_m) * 1000.0,
+                "sill_height_mm": float(getattr(op, "sill_height_m", 0.0))
+                * 1000.0,
                 "host_wall_segment_id": op.wall_segment_id,
-                "position_along_wall_mm": float(op.position_along_wall_m) * 1000.0 if op.position_along_wall_m else 0.0,
+                "position_along_wall_mm": float(op.position_along_wall_m) * 1000.0,
+                "swing_direction": getattr(op, "swing_direction", None),
+                "swing_side": getattr(op, "swing_side", None),
+                "connects_to_room_id": getattr(op, "connects_to_room_id", None),
+                "source_spec_id": getattr(op, "source_spec_id", None),
+                "design_run_id": getattr(op, "design_run_id", None),
+                "status": getattr(op, "status", "needs_data"),
+                "source": getattr(op, "source", "unknown"),
+                "properties": dict(getattr(op, "properties", None) or {}),
             })
 
     floors_input = []
@@ -440,81 +433,169 @@ def _map_dxf_composition(
                 z_mm=float(dev.z_m) * 1000.0 if dev.z_m is not None else None,
                 label=dev.label,
                 floor_number=f_num,
+                source_status=str(getattr(dev, "status", None) or "needs_data"),
             )
         )
 
     # 3. Routes
     routes = []
+    linked_segment_ids: set[str] = set()
+    route_vertices_by_id: dict[str, list[Any]] = {}
+    for vertex in geom_data.get("route_vertices", []):
+        route_vertices_by_id.setdefault(str(vertex.pipe_route_id), []).append(vertex)
     for pipe in geom_data.get("pipe_routes", []):
         f_num_pipe: int = int(floor_num_map.get(pipe.floor_id, 1))
+        properties = dict(getattr(pipe, "properties", {}) or {})
+        linked_segment_id = getattr(pipe, "plumbing_segment_id", None)
+        if linked_segment_id is not None:
+            linked_segment_ids.add(str(linked_segment_id))
+        route_vertices = sorted(
+            route_vertices_by_id.get(str(pipe.id), []),
+            key=lambda vertex: int(vertex.vertex_order),
+        )
+        vertices = [
+            {
+                "role": str(getattr(vertex, "role", "") or "turn"),
+                "x_mm": float(vertex.x_m) * 1000.0,
+                "y_mm": float(vertex.y_m) * 1000.0,
+                "z_mm": float(vertex.z_m or 0.0) * 1000.0,
+            }
+            for vertex in route_vertices
+        ]
+        if len(vertices) < 2:
+            vertices = [
+                {
+                    "role": "start",
+                    "x_mm": float(pipe.start_x_m) * 1000.0,
+                    "y_mm": float(pipe.start_y_m) * 1000.0,
+                    "z_mm": float(pipe.start_z_m) * 1000.0,
+                },
+                {
+                    "role": "end",
+                    "x_mm": float(pipe.end_x_m) * 1000.0,
+                    "y_mm": float(pipe.end_y_m) * 1000.0,
+                    "z_mm": float(pipe.end_z_m) * 1000.0,
+                },
+            ]
         routes.append(
             DXFRouteInput(
                 route_id=pipe.id,
+                source_route_id=str(
+                    properties.get("segment_id") or pipe.id
+                ),
                 route_type=pipe.route_type,
                 diameter_mm=float(pipe.diameter_mm),
                 slope_percent=float(pipe.slope_percent) if pipe.slope_percent is not None else None,
-                vertices=[
-                    {"role": "start", "x_mm": float(pipe.start_x_m) * 1000.0, "y_mm": float(pipe.start_y_m) * 1000.0, "z_mm": float(pipe.start_z_m) * 1000.0},
-                    {"role": "end", "x_mm": float(pipe.end_x_m) * 1000.0, "y_mm": float(pipe.end_y_m) * 1000.0, "z_mm": float(pipe.end_z_m) * 1000.0}
-                ],
-                floor_number=f_num_pipe,
                 material=getattr(pipe, "material", None),
-                source_status=str(getattr(pipe, "status", None) or "preliminary"),
+                vertices=vertices,
+                floor_number=f_num_pipe,
+                label=str(
+                    properties.get("label")
+                    or properties.get("segment_id")
+                    or pipe.route_type
+                ),
+                fixture_id=(
+                    str(properties["fixture_id"])
+                    if properties.get("fixture_id") is not None
+                    else None
+                ),
+                source_status=str(
+                    getattr(pipe, "status", None)
+                    or getattr(pipe, "source", None)
+                    or "needs_data"
+                ),
+                source_ref={
+                    "source_table": "bim.pipe_routes",
+                    "source_id": str(pipe.id),
+                    "source_field": "route_type/geometry/diameter/slope",
+                    "source_model_hash": (
+                        properties.get("lineage", {}).get("source_model_hash")
+                        if isinstance(properties.get("lineage"), dict)
+                        else None
+                    ),
+                },
             )
         )
 
-    # Phase 27G preliminary sanitary routing is persisted as PlumbingSegment.
-    # Prefer engineer-authored PipeRoute rows when present; otherwise project
-    # the calculated model into the canonical DXF instead of dropping it.
-    if not routes:
-        for segment in geom_data.get("plumbing_segments", []):
-            properties = dict(getattr(segment, "properties", None) or {})
-            raw_points = properties.get("points", [])
-            vertices = [
-                {
-                    "role": (
-                        "start"
-                        if index == 0
-                        else "end"
-                        if index == len(raw_points) - 1
-                        else "turn"
-                    ),
-                    "x_mm": float(point["x_m"]) * 1000.0,
-                    "y_mm": float(point["y_m"]) * 1000.0,
-                    "z_mm": 0.0,
-                }
-                for index, point in enumerate(raw_points)
-                if isinstance(point, dict)
-                and point.get("x_m") is not None
-                and point.get("y_m") is not None
-            ]
-            if len(vertices) < 2:
-                logger.warning(
-                    "Skipping plumbing segment %s without a drawable route",
-                    segment.id,
-                )
-                continue
-            routes.append(
-                DXFRouteInput(
-                    route_id=segment.id,
-                    route_type=str(segment.segment_type),
-                    diameter_mm=float(segment.diameter_mm),
-                    slope_percent=(
-                        float(segment.slope_percent)
-                        if segment.slope_percent is not None
+    # The source-driven route model is persisted as plumbing_segments. Include
+    # those polylines when no explicit PipeRoute row owns the segment so the
+    # PIPE-LAYOUT PDF and canonical DXF consume the same calculated route.
+    for segment in geom_data.get("plumbing_segments", []):
+        if str(segment.id) in linked_segment_ids:
+            continue
+        properties = dict(getattr(segment, "properties", {}) or {})
+        raw_points = properties.get("points")
+        if not isinstance(raw_points, list) or len(raw_points) < 2:
+            continue
+        valid_points = [
+            point
+            for point in raw_points
+            if isinstance(point, dict)
+            and point.get("x_m") is not None
+            and point.get("y_m") is not None
+        ]
+        vertices = [
+            {
+                "role": (
+                    "start"
+                    if index == 0
+                    else "end"
+                    if index == len(valid_points) - 1
+                    else "turn"
+                ),
+                "x_mm": float(point["x_m"]) * 1000.0,
+                "y_mm": float(point["y_m"]) * 1000.0,
+                "z_mm": float(point.get("z_m", 0.0)) * 1000.0,
+            }
+            for index, point in enumerate(valid_points)
+        ]
+        if len(vertices) < 2:
+            continue
+        raw_floor_number = properties.get("floor_number")
+        floor_number = (
+            int(raw_floor_number)
+            if raw_floor_number is not None
+            else int(floor_num_map.get(segment.floor_id, 1))
+        )
+        routes.append(
+            DXFRouteInput(
+                route_id=segment.id,
+                source_route_id=str(
+                    properties.get("segment_id") or segment.id
+                ),
+                route_type=str(segment.segment_type),
+                diameter_mm=float(segment.diameter_mm),
+                slope_percent=(
+                    float(segment.slope_percent)
+                    if segment.slope_percent is not None
+                    else None
+                ),
+                vertices=vertices,
+                floor_number=floor_number,
+                material=str(getattr(segment, "pipe_material", "") or "") or None,
+                label=str(
+                    properties.get("label")
+                    or properties.get("segment_id")
+                    or segment.segment_type
+                ),
+                fixture_id=(
+                    str(properties["fixture_id"])
+                    if properties.get("fixture_id") is not None
+                    else None
+                ),
+                source_status=str(segment.source_status),
+                source_ref={
+                    "source_table": "bim.plumbing_segments",
+                    "source_id": str(segment.id),
+                    "source_field": "segment_type/properties.points/diameter/slope",
+                    "source_model_hash": (
+                        properties.get("lineage", {}).get("source_model_hash")
+                        if isinstance(properties.get("lineage"), dict)
                         else None
                     ),
-                    vertices=vertices,
-                    floor_number=int(floor_num_map.get(segment.floor_id, 1)),
-                    material=str(segment.pipe_material),
-                    source_status=str(segment.source_status),
-                    label=(
-                        str(properties["label"])
-                        if properties.get("label") is not None
-                        else None
-                    ),
-                )
+                },
             )
+        )
 
     # 4. Site boundary
     site_verts = []
@@ -548,14 +629,27 @@ def _map_dxf_composition(
     # 6. Footings
     footings_list = []
     for ft in geom_data.get("footings", []):
+        properties = dict(getattr(ft, "properties", None) or {})
+
+        def footing_dimension_mm(attribute: str) -> float:
+            direct_value = getattr(ft, attribute, None)
+            property_value = properties.get(attribute)
+            raw_value = (
+                direct_value if direct_value is not None else property_value
+            )
+            return float(raw_value) * 1000.0 if raw_value is not None else 0.0
+
         footings_list.append({
             "id": ft.id,
             "footing_type": ft.footing_type,
             "column_id": ft.column_id,
             "wall_segment_id": ft.wall_segment_id,
-            "width_mm": float(ft.properties.get("width_m", 1.0)) * 1000.0 if ft.properties else 1000.0,
-            "length_mm": float(ft.properties.get("length_m", 1.0)) * 1000.0 if ft.properties else 1000.0,
-            "depth_mm": float(ft.properties.get("depth_m", 0.5)) * 1000.0 if ft.properties else 500.0,
+            "width_mm": footing_dimension_mm("width_m"),
+            "length_mm": footing_dimension_mm("length_m"),
+            "depth_mm": footing_dimension_mm("depth_m"),
+            "source_status": str(
+                getattr(ft, "status", None) or "needs_data"
+            ),
         })
     footings = DXFFootingInput(footings=footings_list) if footings_list else None
 
@@ -601,97 +695,10 @@ def _map_dxf_composition(
     )
 
 
-def _compute_export_source_status(
-    document_code: str | None,
-    geo: Any,
-) -> str:
-    """Compute source_status based on per-document geometry requirements.
-
-    Returns:
-        "verified" — all required data groups for this doc_code have ≥1 row.
-        "preliminary" — some data present but requirements not fully met.
-        "needs_data" — geo is None or empty.
-    """
-    if geo is None:
-        return "needs_data"
-
-    # Map per-document requirements
-    requirements: dict[str, list[str]] = {
-        "A6": ["section_lines", "floors", "exterior_walls"],
-        "A7": ["roof_planes", "roof_boundary_vertices"],
-        "C4": ["footings", "structural_grids", "bearing_capacity"],
-        "X3": ["site_boundary_vertices", "setback_rules"],
-        "A2": ["exterior_walls", "floors", "openings"],
-        "E3": ["rooms", "room_boundary_vertices"],
-        "E4": ["rooms", "walls"],
-    }
-
-    if document_code is not None and document_code in requirements:
-        checks: dict[str, bool] = {}
-        for req in requirements[document_code]:
-            if req == "section_lines":
-                checks["section_lines"] = len(geo.section_lines) > 0
-            elif req == "floors":
-                checks["floors"] = len(geo.floors) > 0
-            elif req == "exterior_walls":
-                checks["exterior_walls"] = len([w for w in geo.walls if w.is_exterior]) > 0
-            elif req == "roof_planes":
-                checks["roof_planes"] = len(geo.roof_planes) > 0
-            elif req == "roof_boundary_vertices":
-                checks["roof_boundary_vertices"] = any(
-                    len(rp.boundary_vertices) > 0 for rp in geo.roof_planes
-                )
-            elif req == "footings":
-                checks["footings"] = len(geo.footings) > 0
-            elif req == "structural_grids":
-                checks["structural_grids"] = len(geo.structural_grids) > 0
-            elif req == "bearing_capacity":
-                checks["bearing_capacity"] = any(
-                    ft.bearing_capacity_kpa > 0 for ft in geo.footings
-                )
-            elif req == "site_boundary_vertices":
-                checks["site_boundary_vertices"] = len(geo.site_boundary) > 0
-            elif req == "setback_rules":
-                checks["setback_rules"] = True  # always has default values
-            elif req == "openings":
-                checks["openings"] = len(geo.openings) > 0
-            elif req == "rooms":
-                # Rooms are in input_data, not geo — stub via geometry presence
-                checks["rooms"] = len(geo.walls) > 0 or len(geo.room_boundary_vertices) > 0
-            elif req == "room_boundary_vertices":
-                checks["room_boundary_vertices"] = len(geo.room_boundary_vertices) > 0
-            elif req == "walls":
-                checks["walls"] = len(geo.walls) > 0
-        if all(checks.values()):
-            return "verified"
-        if any(checks.values()):
-            return "preliminary"
-        return "needs_data"
-
-    # Fallback for uncatalogued doc_codes
-    has_any = any([
-        len(geo.walls) > 0,
-        len(geo.floors) > 0,
-        len(geo.footings) > 0,
-        len(geo.roof_planes) > 0,
-        len(geo.section_lines) > 0,
-        len(geo.site_boundary) > 0,
-    ])
-    return "verified" if has_any else "needs_data"
-
-
 def _source_value(value: Any, default: Any = None) -> Any:
     if isinstance(value, dict) and "value" in value:
         return value["value"]
     return value if value is not None else default
-
-
-def _float_source(value: Any, default: float) -> float:
-    raw = _source_value(value, default)
-    try:
-        return float(raw)
-    except (TypeError, ValueError):
-        return default
 
 
 def _loaded_geometry_source_status(geom_data: dict[str, Any]) -> str:
@@ -701,7 +708,7 @@ def _loaded_geometry_source_status(geom_data: dict[str, Any]) -> str:
             continue
         for row in rows:
             rows_with_status.append(row)
-    return aggregate_geometry_source_status(rows_with_status)
+    return str(aggregate_geometry_source_status(rows_with_status))
 
 
 def _loaded_geometry_statuses_by_table(
@@ -715,13 +722,6 @@ def _loaded_geometry_statuses_by_table(
     }
 
 
-def _setback_value(spec_json: dict[str, Any], key: str, default: float) -> float:
-    site = spec_json.get("site", {})
-    if not isinstance(site, dict):
-        return default
-    return _float_source(site.get(key), default)
-
-
 def _geometry_payload_from_loaded_rows(
     rooms_list: list[dict[str, Any]],
     spec_json: dict[str, Any],
@@ -732,15 +732,26 @@ def _geometry_payload_from_loaded_rows(
     floors_by_number: dict[int, dict[str, Any]] = {}
     for room in rooms_list:
         floor_number = int(room.get("floor_number", 1) or 1)
+        floor_level_z_m = safe_float(
+            room.get("_floor_level_z_m"),
+            (floor_number - 1) * 3.0,
+        )
         floors_by_number.setdefault(
             floor_number,
             {
                 "floor_number": floor_number,
                 "name": room.get("floor_name") or f"Floor {floor_number}",
                 "properties": {
-                    "z_top_mm": float(floor_number - 1) * 3000.0,
-                    "z_bottom_mm": (float(floor_number - 1) * 3000.0) - 150.0,
-                    "slab_thickness_mm": 150.0,
+                    "z_top_mm": floor_level_z_m * 1000.0,
+                    "z_bottom_mm": (
+                        floor_level_z_m
+                        - safe_float(room.get("_floor_slab_thickness_m"), 0.0)
+                    )
+                    * 1000.0,
+                    "slab_thickness_mm": float(
+                        room.get("_floor_slab_thickness_m") or 0.0
+                    )
+                    * 1000.0,
                 },
             },
         )
@@ -847,7 +858,7 @@ def _geometry_payload_from_loaded_rows(
                 "width_m": float(f.width_m),
                 "length_m": float(f.length_m),
                 "depth_m": float(f.depth_m),
-                "bearing_capacity_kpa": float(f.bearing_capacity_kpa or 150.0),
+                "bearing_capacity_kpa": float(f.bearing_capacity_kpa or 0.0),
                 "properties": f.properties or {},
             }
             for f in geom_data.get("footings", [])
@@ -864,25 +875,71 @@ def _geometry_payload_from_loaded_rows(
             for gb in geom_data.get("grade_beams", [])
         ],
     }
+    site = spec_json.get("site", {})
+    setback_rules: dict[str, float] = {}
+    if isinstance(site, dict):
+        for source_key, target_key in (
+            ("setback_front", "front_m"),
+            ("setback_rear", "rear_m"),
+            ("setback_side", "left_m"),
+            ("setback_side", "right_m"),
+        ):
+            value = _extract_optional_float(site.get(source_key))
+            if value is not None:
+                setback_rules[target_key] = value
+    road_frontage = [
+        {
+            "start_vertex_index": int(vertex.properties["start_vertex_index"]),
+            "end_vertex_index": int(vertex.properties["end_vertex_index"]),
+            "road_name": str(vertex.properties["road_name"]),
+            "road_width_m": float(vertex.properties["road_width_m"]),
+        }
+        for vertex in geom_data.get("site_boundary_vertices", [])
+        if isinstance(getattr(vertex, "properties", None), dict)
+        and all(
+            key in vertex.properties
+            for key in (
+                "start_vertex_index",
+                "end_vertex_index",
+                "road_name",
+                "road_width_m",
+            )
+        )
+    ]
     payload["project"] = {
         "properties": {
-            "setback_rules": {
-                "front_m": _setback_value(spec_json, "setback_front", 3.0),
-                "rear_m": _setback_value(spec_json, "setback_rear", 2.0),
-                "left_m": _setback_value(spec_json, "setback_side", 2.0),
-                "right_m": _setback_value(spec_json, "setback_side", 2.0),
-            },
-            "road_frontage": [
-                {
-                    "start_vertex_index": 0,
-                    "end_vertex_index": 1,
-                    "road_name": "Public Road",
-                    "road_width_m": 8.0,
-                }
-            ],
+            "setback_rules": setback_rules,
+            "road_frontage": road_frontage,
         }
     }
     return payload
+
+
+def _extract_optional_float(value: Any) -> float | None:
+    raw = _source_value(value)
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _room_program_source_status(room: Any, has_dimensions: bool) -> str:
+    source = str(getattr(room, "source", "") or "").lower()
+    status = str(getattr(room, "status", "") or "").lower()
+    if not has_dimensions:
+        return "needs_data"
+    if status in {"verified", "approved", "accepted"}:
+        return "engineer_verified"
+    if source in {"user", "owner", "engineer"}:
+        return "user_provided"
+    if source in {"ai", "derived", "system"} or status in {
+        "preliminary",
+        "draft",
+    }:
+        return "derived_preliminary"
+    return "needs_data"
 
 
 def _build_generator_input(
@@ -944,14 +1001,26 @@ def _build_generator_input(
                 or f"Floor {getattr(r, '_floor_number', 1) or 1}"
             ),
             "floor_number": int(getattr(r, "_floor_number", 1) or 1),
+            "source_spec_id": r.source_spec_id,
+            "floor_source_spec_id": getattr(r, "_floor_source_spec_id", None),
+            "source_status": r.status,
+            "_floor_level_z_m": (
+                float(getattr(r, "_floor_level_z_m"))
+                if getattr(r, "_floor_level_z_m", None) is not None
+                else None
+            ),
+            "_floor_slab_thickness_m": (
+                float(getattr(r, "_floor_slab_thickness_m"))
+                if getattr(r, "_floor_slab_thickness_m", None) is not None
+                else None
+            ),
             "source_ref": {
                 "source_table": "bim.rooms",
                 "source_id": room_id,
                 "source_field": "program",
-                "source_status": (
-                    "user_provided"
-                    if width_m is not None and length_m is not None
-                    else "needs_data"
+                "source_status": _room_program_source_status(
+                    r,
+                    width_m is not None and length_m is not None,
                 ),
             },
         })
@@ -1077,6 +1146,7 @@ def _phase27_quality_metadata(
         generator_metadata.get("topology_model_hash")
         or generator_metadata.get("panel_schedule_model_hash")
         or generator_metadata.get("route_model_hash")
+        or generator_metadata.get("pump_calculation_model_hash")
         or generator_input.house_ledger.get("ledger_hash")
     )
     return {
@@ -1112,7 +1182,7 @@ class ExportService:
         Returns:
             Tuple of (design_run, project, rooms_with_floors, calc_results, boq_items, geom_data).
         """
-        from app.models.bim_core import Floor, Project, Room
+        from app.models.bim_core import Project
 
         # Load design run
         stmt = select(DesignRun).where(DesignRun.id == design_run_id)
@@ -1120,6 +1190,11 @@ class ExportService:
         design_run = result.scalars().first()
         if design_run is None:
             raise ValueError(f"DesignRun {design_run_id} not found")
+        if design_run.status != "completed":
+            raise ValueError(
+                f"DesignRun {design_run.id} is {design_run.status}; "
+                "exports require a completed run"
+            )
 
         # Load project
         project_stmt = select(Project).where(Project.id == design_run.project_id)
@@ -1127,33 +1202,47 @@ class ExportService:
         project = project_result.scalars().first()
         if project is None:
             raise ValueError(f"Project {design_run.project_id} not found")
+        if design_run.spec_id is None:
+            raise ValueError(
+                f"DesignRun {design_run.id} has no spec_id; source lineage cannot be verified"
+            )
 
-        # Load rooms with floors
-        rooms_stmt = (
-            select(Room)
-            .where(Room.project_id == design_run.project_id)
-            .order_by(Room.sort_order)
-        )
-        rooms_result = await db.execute(rooms_stmt)
-        rooms = rooms_result.scalars().all()
+        # Exports are reproducible run artifacts. Mutable spec rows are never a
+        # fallback for a completed run.
+        try:
+            run_geometry_snapshot = load_architecture_geometry_snapshot(
+                design_run.input_snapshot,
+                project_id=design_run.project_id,
+                spec_id=design_run.spec_id,
+                design_run_id=design_run.id,
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"DesignRun {design_run.id} has invalid architecture snapshot: {exc}"
+            ) from exc
+        if run_geometry_snapshot is None:
+            raise ValueError(
+                f"DesignRun {design_run.id} has no immutable architecture snapshot; "
+                "create a new design run before generating exports"
+            )
 
-        # Load floors
-        floors_stmt = (
-            select(Floor)
-            .where(Floor.project_id == design_run.project_id)
-            .order_by(Floor.floor_number)
-        )
-        floors_result = await db.execute(floors_stmt)
-        floors = floors_result.scalars().all()
+        rooms = list(run_geometry_snapshot.rooms)
+        floors = list(run_geometry_snapshot.floors)
 
         # Enrich rooms with floor info
         floor_map = {f.id: f for f in floors}
         for r in rooms:
-            if r.floor_id in floor_map:
-                floor = floor_map[r.floor_id]
-                r._floor_name = floor.name  # type: ignore[attr-defined]
-                r._floor_number = floor.floor_number  # type: ignore[attr-defined]
-                r._floor_status = floor.status  # type: ignore[attr-defined]
+            if r.floor_id not in floor_map:
+                raise ValueError(
+                    f"Room {r.id} references a floor outside design-run spec {design_run.spec_id}"
+                )
+            floor = floor_map[r.floor_id]
+            r._floor_name = floor.name  # type: ignore[attr-defined]
+            r._floor_number = floor.floor_number  # type: ignore[attr-defined]
+            r._floor_status = floor.status  # type: ignore[attr-defined]
+            r._floor_level_z_m = floor.level_z_m  # type: ignore[attr-defined]
+            r._floor_slab_thickness_m = floor.slab_thickness_m  # type: ignore[attr-defined]
+            r._floor_source_spec_id = floor.source_spec_id  # type: ignore[attr-defined]
 
         # Load calc results and BOQ (eagerly load quantity_traces)
         calc_results = await get_calc_results_for_run(db, design_run_id)
@@ -1170,22 +1259,9 @@ class ExportService:
 
         # Load all geometry/layout tables for DXF Composition
         from app.models.geometry_runtime import (
-            RoomBoundaryVertex,
-            WallSegment,
-            Opening as GeometryOpening,
             ElectricalDevicePlacement,
             PlumbingFixturePlacement,
             PipeRoute,
-            SiteBoundaryVertex,
-            RoofPlane,
-            RoofPlaneBoundaryVertex,
-            StructuralGrid,
-            StructuralColumn,
-            Footing,
-            GradeBeamORM,
-            SectionLineORM,
-            StairShaft,
-            RiserZone,
             RouteVertex,
         )
 
@@ -1210,84 +1286,39 @@ class ExportService:
             "route_vertices": [],
         }
 
-        try:
-            from app.models.discipline import PlumbingSegment
+        geom_data["room_boundary_vertices"] = run_geometry_snapshot.boundaries
+        geom_data["wall_segments"] = run_geometry_snapshot.walls
+        geom_data["openings"] = run_geometry_snapshot.openings
+        for key, rows in run_geometry_snapshot.ancillary_geometry.items():
+            geom_data[key] = list(rows)
 
-            geom_data["room_boundary_vertices"] = await _load_geometry_rows(
-                db,
-                RoomBoundaryVertex,
-                design_run,
-                RoomBoundaryVertex.room_id,
-                RoomBoundaryVertex.vertex_order,
-            )
-            geom_data["wall_segments"] = await _load_geometry_rows(
-                db, WallSegment, design_run
-            )
-            geom_data["openings"] = await _load_geometry_rows(
-                db, GeometryOpening, design_run
-            )
-            geom_data["electrical_device_placements"] = await _load_geometry_rows(
-                db, ElectricalDevicePlacement, design_run
-            )
-            geom_data["plumbing_fixture_placements"] = await _load_geometry_rows(
-                db, PlumbingFixturePlacement, design_run
-            )
-            geom_data["pipe_routes"] = await _load_geometry_rows(
-                db, PipeRoute, design_run
-            )
+        from app.models.discipline import PlumbingSegment
 
-            res_ps = await db.execute(
-                select(PlumbingSegment).where(
-                    PlumbingSegment.design_run_id == design_run.id
-                )
-            )
-            geom_data["plumbing_segments"] = list(res_ps.scalars().all())
+        geom_data["electrical_device_placements"] = await _load_geometry_rows(
+            db, ElectricalDevicePlacement, design_run
+        )
+        geom_data["plumbing_fixture_placements"] = await _load_geometry_rows(
+            db, PlumbingFixturePlacement, design_run
+        )
+        geom_data["pipe_routes"] = await _load_geometry_rows(
+            db, PipeRoute, design_run
+        )
 
-            geom_data["site_boundary_vertices"] = await _load_geometry_rows(
-                db, SiteBoundaryVertex, design_run, SiteBoundaryVertex.vertex_order
+        res_ps = await db.execute(
+            select(PlumbingSegment).where(
+                PlumbingSegment.design_run_id == design_run.id
             )
-            geom_data["roof_planes"] = await _load_geometry_rows(
-                db, RoofPlane, design_run
-            )
-            geom_data["roof_plane_boundary_vertices"] = await _load_child_geometry_rows(
-                db,
-                RoofPlaneBoundaryVertex,
-                RoofPlaneBoundaryVertex.roof_plane_id,
-                geom_data["roof_planes"],
-                RoofPlaneBoundaryVertex.roof_plane_id,
-                RoofPlaneBoundaryVertex.vertex_order,
-            )
-            geom_data["structural_grids"] = await _load_geometry_rows(
-                db, StructuralGrid, design_run
-            )
-            geom_data["columns"] = await _load_geometry_rows(
-                db, StructuralColumn, design_run
-            )
-            geom_data["footings"] = await _load_geometry_rows(
-                db, Footing, design_run
-            )
-            geom_data["grade_beams"] = await _load_geometry_rows(
-                db, GradeBeamORM, design_run
-            )
-            geom_data["section_lines"] = await _load_geometry_rows(
-                db, SectionLineORM, design_run
-            )
-            geom_data["stair_shafts"] = await _load_geometry_rows(
-                db, StairShaft, design_run
-            )
-            geom_data["riser_zones"] = await _load_geometry_rows(
-                db, RiserZone, design_run
-            )
-            geom_data["route_vertices"] = await _load_child_geometry_rows(
-                db,
-                RouteVertex,
-                RouteVertex.pipe_route_id,
-                geom_data["pipe_routes"],
-                RouteVertex.pipe_route_id,
-                RouteVertex.vertex_order,
-            )
-        except Exception as e:
-            logger.warning("Error loading geometry data for DXF composition: %s", e)
+        )
+        geom_data["plumbing_segments"] = list(res_ps.scalars().all())
+
+        geom_data["route_vertices"] = await _load_child_geometry_rows(
+            db,
+            RouteVertex,
+            RouteVertex.pipe_route_id,
+            geom_data["pipe_routes"],
+            RouteVertex.pipe_route_id,
+            RouteVertex.vertex_order,
+        )
 
         return design_run, project, rooms, calc_results, boq_items, geom_data
 

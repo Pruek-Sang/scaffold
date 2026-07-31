@@ -1,0 +1,444 @@
+"""Source-driven pump and water-supply calculation model.
+
+The model validates calculator outputs before a PDF renderer sees them.
+It does not select engineering defaults or synthesize missing values.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import asdict, dataclass, field
+from hashlib import sha256
+from typing import Any
+
+from app.services.generators.base import GeneratorInput
+
+
+class PumpCalculationModelError(ValueError):
+    """Raised when PUMP-CALC cannot be generated from traceable source data."""
+
+
+@dataclass(frozen=True)
+class PumpCalculationModel:
+    schema: str
+    source_status: str
+    daily_demand_l: float
+    occupants: int
+    demand_l_per_person_day: float
+    special_demand_l: float
+    daily_demand_formula: str
+    tank_required_l: float
+    tank_installed_l: float
+    tank_unit_sizes_l: list[int]
+    tank_reserve_days: float
+    tank_safety_factor: float
+    tank_selection_status: str
+    total_wsfu: float
+    total_dfu: float
+    fixture_count: int
+    peak_flow_lpm: float
+    calculation_peak_flow_lpm: float
+    peak_flow_gpm: float
+    pump_flow_m3_s: float
+    pump_head_m: float
+    pump_efficiency: float
+    fluid_density_kg_m3: float
+    gravity_m_s2: float
+    pump_power_w: float
+    pump_power_formula: str
+    fixture_profile_id: str
+    demand_profile_id: str
+    pipe_sizes_mm: dict[str, float]
+    minimum_slope: str
+    engineer_review_required: bool
+    source_notes: list[str] = field(default_factory=list)
+
+    def to_payload(self) -> dict[str, Any]:
+        payload = asdict(self)
+        encoded = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        payload["model_hash"] = sha256(encoded).hexdigest()
+        return payload
+
+
+SCHEMA_PUMP_CALCULATION = "scaffold.pump_calculation_model/1"
+EXPECTED_DAILY_DEMAND_FORMULA = (
+    "Q_day_L=occupants*demand_L_per_person_day+special_demand_L"
+)
+EXPECTED_PUMP_POWER_FORMULA = (
+    "P_W=rho_kg_m3*g_m_s2*Q_m3_s*H_m/eta"
+)
+
+
+def build_pump_calculation_model(
+    input_data: GeneratorInput,
+) -> PumpCalculationModel:
+    sanitary = _sanitary_source(input_data)
+    demand_basis = _required_dict(sanitary, "demand_basis")
+    tank = _required_dict(sanitary, "tank")
+    wsfu = _required_dict(sanitary, "wsfu")
+    pump_basis = _required_dict(sanitary, "pump_basis")
+    route_constraints = _required_dict(sanitary, "route_constraints")
+
+    occupants = _positive_int(demand_basis.get("occupants"), "occupants")
+    demand_rate = _positive_float(
+        demand_basis.get("demand_l_per_person_day"),
+        "demand_l_per_person_day",
+    )
+    special_demand = _non_negative_float(
+        demand_basis.get("special_demand_l"),
+        "special_demand_l",
+    )
+    daily_formula = str(demand_basis.get("formula") or "")
+    if daily_formula != EXPECTED_DAILY_DEMAND_FORMULA:
+        raise PumpCalculationModelError(
+            "sanitary.demand_basis formula is missing or unsupported"
+        )
+    daily_demand = _positive_float(
+        sanitary.get("daily_demand_l"),
+        "daily_demand_l",
+    )
+    expected_daily_demand = occupants * demand_rate + special_demand
+    _assert_close(
+        daily_demand,
+        expected_daily_demand,
+        label="daily water demand",
+        absolute_tolerance=0.05,
+    )
+
+    tank_required = _positive_float(tank.get("volume_l"), "tank.volume_l")
+    tank_reserve_days = _positive_float(
+        tank.get("reserve_days"),
+        "tank.reserve_days",
+    )
+    tank_safety_factor = _positive_float(
+        tank.get("safety_factor"),
+        "tank.safety_factor",
+    )
+    _assert_close(
+        tank_required,
+        daily_demand * tank_reserve_days * tank_safety_factor,
+        label="required water tank volume",
+        absolute_tolerance=0.05,
+    )
+    tank_installed = _positive_float(
+        tank.get("recommended_tank_l"),
+        "tank.recommended_tank_l",
+    )
+    raw_units = tank.get("tank_unit_sizes_l")
+    if not isinstance(raw_units, list) or not raw_units:
+        raise PumpCalculationModelError(
+            "sanitary.tank.tank_unit_sizes_l must contain selected catalog units"
+        )
+    tank_units = [
+        _positive_int(value, f"tank_unit_sizes_l[{index}]")
+        for index, value in enumerate(raw_units)
+    ]
+    if sum(tank_units) != round(tank_installed):
+        raise PumpCalculationModelError(
+            "sanitary tank bank units do not equal installed capacity"
+        )
+    if tank_installed + 0.01 < tank_required:
+        raise PumpCalculationModelError(
+            "sanitary installed tank capacity is below required volume"
+        )
+    tank_selection_status = str(tank.get("selection_status") or "")
+    if not tank_selection_status:
+        raise PumpCalculationModelError(
+            "sanitary.tank.selection_status is required"
+        )
+
+    total_wsfu = _non_negative_float(wsfu.get("total_wsfu"), "wsfu.total_wsfu")
+    total_dfu = _non_negative_float(sanitary.get("dfu_total"), "dfu_total")
+    fixture_count = _positive_int(
+        sanitary.get("fixture_count"),
+        "fixture_count",
+    )
+    wsfu_fixture_count = _positive_int(
+        wsfu.get("fixture_count"),
+        "wsfu.fixture_count",
+    )
+    if wsfu_fixture_count != fixture_count:
+        raise PumpCalculationModelError(
+            "sanitary fixture count does not match WSFU fixture count"
+        )
+    fixtures = sanitary.get("fixtures")
+    if not isinstance(fixtures, list) or not fixtures:
+        raise PumpCalculationModelError(
+            "sanitary.fixtures is required for fixture-unit reconciliation"
+        )
+    fixture_quantity = 0
+    fixture_wsfu = 0.0
+    fixture_dfu = 0.0
+    for index, fixture in enumerate(fixtures):
+        if not isinstance(fixture, dict):
+            raise PumpCalculationModelError(
+                f"sanitary.fixtures[{index}] must be an object"
+            )
+        quantity = _positive_int(
+            fixture.get("quantity", 1),
+            f"fixtures[{index}].quantity",
+        )
+        fixture_quantity += quantity
+        fixture_wsfu += quantity * _non_negative_float(
+            fixture.get("wsfu"),
+            f"fixtures[{index}].wsfu",
+        )
+        fixture_dfu += quantity * _non_negative_float(
+            fixture.get("dfu"),
+            f"fixtures[{index}].dfu",
+        )
+    if fixture_quantity != fixture_count:
+        raise PumpCalculationModelError(
+            "sanitary fixture rows do not match fixture_count"
+        )
+    _assert_close(
+        total_wsfu,
+        fixture_wsfu,
+        label="fixture WSFU total",
+        absolute_tolerance=0.05,
+    )
+    _assert_close(
+        total_dfu,
+        fixture_dfu,
+        label="fixture DFU total",
+        absolute_tolerance=0.05,
+    )
+    peak_flow_lpm = _positive_float(
+        wsfu.get("peak_flow_lpm"),
+        "wsfu.peak_flow_lpm",
+    )
+    exact_flow_lpm = _positive_float(
+        wsfu.get("calculation_peak_flow_lpm"),
+        "wsfu.calculation_peak_flow_lpm",
+    )
+    peak_flow_gpm = _positive_float(
+        wsfu.get("peak_flow_gpm"),
+        "wsfu.peak_flow_gpm",
+    )
+    _assert_close(
+        peak_flow_lpm,
+        round(exact_flow_lpm, 1),
+        label="display peak flow",
+        absolute_tolerance=0.05,
+    )
+    _assert_close(
+        exact_flow_lpm,
+        peak_flow_gpm * 3.785411784,
+        label="WSFU flow unit conversion",
+        absolute_tolerance=0.03,
+    )
+    pump_exact_flow_lpm = _positive_float(
+        pump_basis.get("calculation_peak_flow_lpm"),
+        "pump_basis.calculation_peak_flow_lpm",
+    )
+    _assert_close(
+        pump_exact_flow_lpm,
+        exact_flow_lpm,
+        label="pump and WSFU flow basis",
+        absolute_tolerance=1e-8,
+    )
+
+    flow_m3_s = _positive_float(
+        pump_basis.get("flow_m3_s"),
+        "pump_basis.flow_m3_s",
+    )
+    _assert_close(
+        flow_m3_s,
+        exact_flow_lpm / 60_000.0,
+        label="pump flow unit conversion",
+        absolute_tolerance=1e-10,
+    )
+    head_m = _positive_float(pump_basis.get("head_m"), "pump_basis.head_m")
+    efficiency = _positive_float(
+        pump_basis.get("efficiency"),
+        "pump_basis.efficiency",
+    )
+    if efficiency > 1.0:
+        raise PumpCalculationModelError(
+            "pump_basis.efficiency must be a ratio in (0, 1]"
+        )
+    density = _positive_float(
+        pump_basis.get("fluid_density_kg_m3"),
+        "pump_basis.fluid_density_kg_m3",
+    )
+    gravity = _positive_float(
+        pump_basis.get("gravity_m_s2"),
+        "pump_basis.gravity_m_s2",
+    )
+    pump_formula = str(pump_basis.get("hydraulic_power_formula") or "")
+    if pump_formula != EXPECTED_PUMP_POWER_FORMULA:
+        raise PumpCalculationModelError(
+            "sanitary.pump_basis hydraulic power formula is missing or unsupported"
+        )
+    pump_power = _positive_float(
+        sanitary.get("pump_power_w"),
+        "pump_power_w",
+    )
+    expected_pump_power = density * gravity * flow_m3_s * head_m / efficiency
+    _assert_close(
+        pump_power,
+        expected_pump_power,
+        label="pump power",
+        absolute_tolerance=0.15,
+    )
+
+    pipe_sizes = {
+        "supply": _positive_float(
+            route_constraints.get("supply_diameter_mm"),
+            "route_constraints.supply_diameter_mm",
+        ),
+        "waste": _positive_float(
+            route_constraints.get("waste_diameter_mm"),
+            "route_constraints.waste_diameter_mm",
+        ),
+        "soil": _positive_float(
+            route_constraints.get("soil_diameter_mm"),
+            "route_constraints.soil_diameter_mm",
+        ),
+        "vent": _positive_float(
+            route_constraints.get("vent_diameter_mm"),
+            "route_constraints.vent_diameter_mm",
+        ),
+    }
+    minimum_slope = str(route_constraints.get("minimum_slope") or "")
+    if not minimum_slope:
+        raise PumpCalculationModelError(
+            "sanitary.route_constraints.minimum_slope is required"
+        )
+
+    fixture_profile_id = str(
+        wsfu.get("fixture_profile_id")
+        or pump_basis.get("fixture_profile_id")
+        or ""
+    )
+    demand_profile_id = str(
+        wsfu.get("demand_profile_id")
+        or pump_basis.get("flow_formula_profile")
+        or ""
+    )
+    if not fixture_profile_id or not demand_profile_id:
+        raise PumpCalculationModelError(
+            "sanitary WSFU fixture and demand profile IDs are required"
+        )
+
+    source_status = str(sanitary.get("source_status") or "needs_data")
+    if source_status.lower() in {"needs_data", "mock", "fixture", "unknown"}:
+        raise PumpCalculationModelError(
+            f"sanitary source_status={source_status!r} cannot support PUMP-CALC"
+        )
+    return PumpCalculationModel(
+        schema=SCHEMA_PUMP_CALCULATION,
+        source_status=source_status,
+        daily_demand_l=round(daily_demand, 2),
+        occupants=occupants,
+        demand_l_per_person_day=round(demand_rate, 2),
+        special_demand_l=round(special_demand, 2),
+        daily_demand_formula=daily_formula,
+        tank_required_l=round(tank_required, 2),
+        tank_installed_l=round(tank_installed, 2),
+        tank_unit_sizes_l=tank_units,
+        tank_reserve_days=tank_reserve_days,
+        tank_safety_factor=tank_safety_factor,
+        tank_selection_status=tank_selection_status,
+        total_wsfu=round(total_wsfu, 2),
+        total_dfu=round(total_dfu, 2),
+        fixture_count=fixture_count,
+        peak_flow_lpm=round(peak_flow_lpm, 1),
+        calculation_peak_flow_lpm=exact_flow_lpm,
+        peak_flow_gpm=round(peak_flow_gpm, 2),
+        pump_flow_m3_s=flow_m3_s,
+        pump_head_m=round(head_m, 2),
+        pump_efficiency=round(efficiency, 4),
+        fluid_density_kg_m3=round(density, 2),
+        gravity_m_s2=round(gravity, 5),
+        pump_power_w=round(pump_power, 1),
+        pump_power_formula=pump_formula,
+        fixture_profile_id=fixture_profile_id,
+        demand_profile_id=demand_profile_id,
+        pipe_sizes_mm=pipe_sizes,
+        minimum_slope=minimum_slope,
+        engineer_review_required=bool(
+            pump_basis.get("engineer_review_required", True)
+        ),
+        source_notes=[
+            "Values are calculator/ledger outputs; the PDF renderer performs no sizing.",
+            "Pipe velocities and final pump selection require route and manufacturer data.",
+        ],
+    )
+
+
+def _sanitary_source(input_data: GeneratorInput) -> dict[str, Any]:
+    raw_calc = input_data.calc_results.get("sanitary")
+    calc = raw_calc if isinstance(raw_calc, dict) else {}
+    ledger = (
+        input_data.house_ledger.get("sanitary")
+        if isinstance(input_data.house_ledger, dict)
+        else None
+    )
+    merged = dict(calc)
+    if isinstance(ledger, dict):
+        for key, value in ledger.items():
+            if value not in (None, "", [], {}):
+                merged[key] = value
+    if not merged:
+        raise PumpCalculationModelError(
+            "PUMP-CALC requires sanitary calculator or ledger source data"
+        )
+    return merged
+
+
+def _required_dict(source: dict[str, Any], key: str) -> dict[str, Any]:
+    value = source.get(key)
+    if not isinstance(value, dict) or not value:
+        raise PumpCalculationModelError(f"sanitary.{key} is required")
+    return value
+
+
+def _positive_float(value: Any, label: str) -> float:
+    parsed = _finite_float(value, label)
+    if parsed <= 0:
+        raise PumpCalculationModelError(f"{label} must be positive")
+    return parsed
+
+
+def _non_negative_float(value: Any, label: str) -> float:
+    parsed = _finite_float(value, label)
+    if parsed < 0:
+        raise PumpCalculationModelError(f"{label} must be non-negative")
+    return parsed
+
+
+def _positive_int(value: Any, label: str) -> int:
+    parsed = _finite_float(value, label)
+    if parsed <= 0 or not parsed.is_integer():
+        raise PumpCalculationModelError(f"{label} must be a positive integer")
+    return int(parsed)
+
+
+def _finite_float(value: Any, label: str) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise PumpCalculationModelError(f"{label} must be numeric") from exc
+    if not math.isfinite(parsed):
+        raise PumpCalculationModelError(f"{label} must be finite")
+    return parsed
+
+
+def _assert_close(
+    actual: float,
+    expected: float,
+    *,
+    label: str,
+    absolute_tolerance: float,
+) -> None:
+    if abs(actual - expected) > absolute_tolerance:
+        raise PumpCalculationModelError(
+            f"{label} does not reconcile: source={actual:g}, "
+            f"recomputed={expected:g}"
+        )

@@ -119,13 +119,10 @@ class TestSelectWireSize:
 
     # ── Overflow — load exceeds largest wire ─────────────────────────
 
-    def test_overflow_returns_largest(self) -> None:
-        """300 A → largest wire (120 mm², ampacity 245 A)."""
-        largest = max(AMPACITY_TABLE.keys())
-        largest_amp = AMPACITY_TABLE[largest]
-        size, ampacity = select_wire_size(300.0)
-        assert size == largest
-        assert ampacity == largest_amp
+    def test_overflow_fails_closed(self) -> None:
+        """A load beyond the table must not return an undersized conductor."""
+        with pytest.raises(ValueError, match="No standard conductor"):
+            select_wire_size(300.0)
 
     # ── Input validation ─────────────────────────────────────────────
 
@@ -155,6 +152,25 @@ class TestSelectWireSize:
         size_explicit, amp_explicit = select_wire_size(15.0, continuous=False)
         assert size_default == size_explicit
         assert amp_default == amp_explicit
+
+    def test_derating_factor_selects_larger_conductor(self) -> None:
+        """A sourced installation factor must affect the actual selection."""
+        size, ampacity = select_wire_size(
+            15.0,
+            ampacity_derating_factor=0.70,
+        )
+
+        assert size == 4.0
+        assert ampacity == 27.0
+        assert ampacity * 0.70 >= 15.0
+
+    @pytest.mark.parametrize("factor", [0.0, -0.1, 1.01, float("nan")])
+    def test_invalid_derating_factor_fails_closed(self, factor: float) -> None:
+        with pytest.raises(
+            ValueError,
+            match="ampacity_derating_factor",
+        ):
+            select_wire_size(15.0, ampacity_derating_factor=factor)
 
 
 def test_routed_wire_selection_fails_when_ampacity_table_has_no_compliant_size() -> None:

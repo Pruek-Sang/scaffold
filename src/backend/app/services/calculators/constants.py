@@ -73,6 +73,23 @@ CONDUIT_INTERNAL_AREA: dict[float, float] = {
 # วสท. 2001-56 — Standard molded-case circuit breaker ratings
 MCB_RATINGS: list[float] = [6.0, 10.0, 16.0, 20.0, 25.0, 32.0, 40.0, 50.0, 63.0]
 
+# Main/service breakers use the wider residential MCCB range. Keep this
+# separate so an oversized branch circuit still fails closed at 63 A.
+SERVICE_BREAKER_RATINGS: list[float] = [
+    16.0,
+    20.0,
+    25.0,
+    32.0,
+    40.0,
+    50.0,
+    63.0,
+    80.0,
+    100.0,
+    125.0,
+    160.0,
+]
+SERVICE_BREAKER_PROFILE_ID = "elec_panel_main_breaker@SCAFFOLD_CALCULATION_ENGINE_SPEC-3.4"
+
 # ── Voltage Drop Limits (%) ───────────────────────────────────────────────
 # วสท. 2001-56 §3.2.2
 VD_BRANCH_LIMIT_PCT: float = 3.0   # Branch circuit

@@ -30,6 +30,7 @@ class DXFDeviceInput:
     z_mm: float | None = None
     label: str | None = None
     floor_number: int | None = None
+    source_status: str = "needs_data"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFDeviceInput:
@@ -42,6 +43,7 @@ class DXFDeviceInput:
             z_mm=float(data["z_mm"]) if data.get("z_mm") is not None else None,
             label=str(data["label"]) if data.get("label") is not None else None,
             floor_number=int(data["floor_number"]) if data.get("floor_number") is not None else None,
+            source_status=str(data.get("source_status") or "needs_data"),
         )
 
 
@@ -52,10 +54,13 @@ class DXFRouteInput:
     diameter_mm: float
     slope_percent: float | None
     vertices: list[dict[str, Any]]
+    source_route_id: str | None = None
     floor_number: int | None = None
     material: str | None = None
-    source_status: str = "needs_data"
     label: str | None = None
+    fixture_id: str | None = None
+    source_status: str = "needs_data"
+    source_ref: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFRouteInput:
@@ -65,10 +70,13 @@ class DXFRouteInput:
             diameter_mm=float(data["diameter_mm"]),
             slope_percent=float(data["slope_percent"]) if data.get("slope_percent") is not None else None,
             vertices=list(data.get("vertices", [])),
+            source_route_id=str(data.get("source_route_id") or data["route_id"]),
             floor_number=int(data["floor_number"]) if data.get("floor_number") is not None else None,
             material=str(data["material"]) if data.get("material") is not None else None,
-            source_status=str(data.get("source_status") or "needs_data"),
             label=str(data["label"]) if data.get("label") is not None else None,
+            fixture_id=str(data["fixture_id"]) if data.get("fixture_id") is not None else None,
+            source_status=str(data.get("source_status") or "needs_data"),
+            source_ref=dict(data.get("source_ref", {})),
         )
 
 

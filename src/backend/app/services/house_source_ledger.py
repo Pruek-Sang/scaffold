@@ -402,6 +402,19 @@ def _build_electrical_ledger(calc_results: dict[str, Any], spec_json: dict[str, 
                     or circuit.get("mcb_a")
                 ),
                 "wire": circuit.get("wire") or circuit.get("wire_size") or circuit.get("cable_size") or circuit.get("wire_mm2"),
+                "ampacity_a": _to_float(circuit.get("ampacity_a")),
+                "ampacity_derating_factor": _to_float(
+                    circuit.get("ampacity_derating_factor")
+                ),
+                "ampacity_derating_source_status": _stringify(
+                    circuit.get("ampacity_derating_source_status") or "needs_data"
+                ),
+                "effective_ampacity_a": _to_float(
+                    circuit.get("effective_ampacity_a")
+                ),
+                "wire_ampacity_status": _stringify(
+                    circuit.get("wire_ampacity_status") or "needs_data"
+                ),
                 "conduit": circuit.get("conduit") or circuit.get("conduit_size"),
                 "load_type": _stringify(circuit.get("type") or circuit.get("load_type") or ""),
                 "power_w": _to_float(circuit.get("power_w")),
@@ -512,8 +525,13 @@ def _build_sanitary_ledger(
 
     vertices_by_route = _route_vertices_by_route(geom_data)
     normalized_routes: list[dict[str, Any]] = []
+    linked_segment_ids: set[str] = set()
+    seen_route_ids: set[str] = set()
     for index, route in enumerate(_geom_list(geom_data, "pipe_routes"), start=1):
         route_id = _row_id(route, f"PR-{index:02d}")
+        linked_segment_id = _row_get(route, "plumbing_segment_id")
+        if linked_segment_id is not None:
+            linked_segment_ids.add(_stringify(linked_segment_id))
         properties = dict(_row_get(route, "properties", {}) or {})
         points: list[dict[str, float | str]] = []
         for vertex in vertices_by_route.get(route_id, []):
@@ -540,6 +558,16 @@ def _build_sanitary_ledger(
                     "role": "end",
                 },
             ]
+        source_ref = _geom_source_ref(
+            table="bim.pipe_routes",
+            row=route,
+            field="route_type/points/diameter/slope",
+        )
+        lineage = properties.get("lineage")
+        if isinstance(lineage, dict) and lineage.get("source_model_hash"):
+            source_ref["source_model_hash"] = _stringify(
+                lineage["source_model_hash"]
+            )
         normalized_routes.append(
             {
                 "route_id": route_id,
@@ -560,49 +588,57 @@ def _build_sanitary_ledger(
                 "start_floor_number": properties.get("start_floor_number"),
                 "end_floor_number": properties.get("end_floor_number"),
                 "properties": properties,
-                "source_ref": _geom_source_ref(
-                    table="bim.pipe_routes",
-                    row=route,
-                    field="route_type/points/diameter/slope",
-                ),
+                "source_ref": source_ref,
             }
         )
-    if not normalized_routes:
-        for index, segment in enumerate(_geom_list(geom_data, "plumbing_segments"), start=1):
-            properties = dict(_row_get(segment, "properties", {}) or {})
-            flow_basis = dict(_row_get(segment, "flow_basis", {}) or {})
-            raw_points = properties.get("points")
-            points = list(raw_points) if isinstance(raw_points, list) else []
-            route_id = _stringify(properties.get("segment_id") or _row_id(segment, f"PS-{index:02d}"))
-            normalized_routes.append(
-                {
-                    "route_id": route_id,
-                    "route_type": _stringify(_row_get(segment, "segment_type", "")),
-                    "room_id": _stringify(_row_get(segment, "room_id", "")),
-                    "floor_id": _stringify(_row_get(segment, "floor_id", "")),
-                    "fixture_id": _stringify(properties.get("fixture_id") or ""),
-                    "floor_number": properties.get("floor_number"),
-                    "start_floor_number": properties.get("start_floor_number"),
-                    "end_floor_number": properties.get("end_floor_number"),
-                    "direction_label": _stringify(
-                        flow_basis.get("direction")
-                        or properties.get("direction_label")
-                        or properties.get("direction")
-                        or ""
-                    ),
-                    "points": points,
-                    "diameter_mm": _to_float(_row_get(segment, "diameter_mm")),
-                    "material": _stringify(_row_get(segment, "pipe_material", "")),
-                    "slope_percent": _to_float(_row_get(segment, "slope_percent")),
-                    "properties": properties,
-                    "source_ref": LedgerSourceRef(
-                        "bim.plumbing_segments",
-                        _row_id(segment),
-                        "segment_type/points/diameter/slope",
-                        _stringify(_row_get(segment, "source_status", "needs_data")),
-                    ).to_payload(),
-                }
+        seen_route_ids.add(route_id)
+    for index, segment in enumerate(_geom_list(geom_data, "plumbing_segments"), start=1):
+        persisted_segment_id = _row_id(segment, f"PS-{index:02d}")
+        if persisted_segment_id in linked_segment_ids:
+            continue
+        properties = dict(_row_get(segment, "properties", {}) or {})
+        flow_basis = dict(_row_get(segment, "flow_basis", {}) or {})
+        raw_points = properties.get("points")
+        points = list(raw_points) if isinstance(raw_points, list) else []
+        route_id = _stringify(properties.get("segment_id") or persisted_segment_id)
+        if route_id in seen_route_ids:
+            continue
+        source_ref = LedgerSourceRef(
+            "bim.plumbing_segments",
+            persisted_segment_id,
+            "segment_type/points/diameter/slope",
+            _stringify(_row_get(segment, "source_status", "needs_data")),
+        ).to_payload()
+        lineage = properties.get("lineage")
+        if isinstance(lineage, dict) and lineage.get("source_model_hash"):
+            source_ref["source_model_hash"] = _stringify(
+                lineage["source_model_hash"]
             )
+        normalized_routes.append(
+            {
+                "route_id": route_id,
+                "route_type": _stringify(_row_get(segment, "segment_type", "")),
+                "room_id": _stringify(_row_get(segment, "room_id", "")),
+                "floor_id": _stringify(_row_get(segment, "floor_id", "")),
+                "fixture_id": _stringify(properties.get("fixture_id") or ""),
+                "floor_number": properties.get("floor_number"),
+                "start_floor_number": properties.get("start_floor_number"),
+                "end_floor_number": properties.get("end_floor_number"),
+                "direction_label": _stringify(
+                    flow_basis.get("direction")
+                    or properties.get("direction_label")
+                    or properties.get("direction")
+                    or ""
+                ),
+                "points": points,
+                "diameter_mm": _to_float(_row_get(segment, "diameter_mm")),
+                "material": _stringify(_row_get(segment, "pipe_material", "")),
+                "slope_percent": _to_float(_row_get(segment, "slope_percent")),
+                "properties": properties,
+                "source_ref": source_ref,
+            }
+        )
+        seen_route_ids.add(route_id)
     if not normalized_routes:
         normalized_routes.extend(routes)
 

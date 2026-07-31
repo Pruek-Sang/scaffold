@@ -352,18 +352,24 @@ class TestCairToGeneratorInput:
         assert "pump_required" in san
 
     def test_sanitary_derived_fields(self, generator_input: Any) -> None:
-        """Sanitary section has fixture_count, dfu_total, daily_demand_l."""
+        """CAIR preserves fixtures but refuses unsupported pump calculations."""
         san = generator_input.calc_results["sanitary"]
         assert "fixture_count" in san
         assert "dfu_total" in san
-        assert "daily_demand_l" in san
-        assert "tank" in san
-        assert "capacity_l" in san["tank"]
-        assert "pump_power_w" in san
         assert "wsfu" in san
         assert san["fixture_count"] > 0
         assert san["dfu_total"] > 0
-        assert san["daily_demand_l"] > 0
+        assert san["wsfu"]["total_wsfu"] > 0
+        assert san["wsfu"]["fixture_count"] == san["fixture_count"]
+        assert san["calculation_readiness"]["pump_calc"] == "needs_data"
+        assert "occupants" in san["calculation_readiness"]["missing_fields"]
+        assert "daily_demand_l" not in san
+        assert "tank" not in san
+        assert "pump_power_w" not in san
+        assert all(row["quantity"] == 1 for row in san["fixtures"])
+        assert len({row["fixture_id"] for row in san["fixtures"]}) == san[
+            "fixture_count"
+        ]
 
     def test_calc_results_civil(self, generator_input: Any) -> None:
         calc = generator_input.calc_results
@@ -456,7 +462,7 @@ class TestArtifactOrchestrator:
 
         import openpyxl
 
-        assert len(bundle.xlsx_bytes) >= 8
+        assert len(bundle.xlsx_bytes) >= 7
         for doc_code, content in bundle.xlsx_bytes.items():
             assert len(content) > 0, f"{doc_code} is empty"
             assert content[:2] == b"PK", f"{doc_code} does not start with PK zip header"
@@ -496,7 +502,6 @@ class TestArtifactOrchestrator:
 
     def test_all_expected_xlsx_docs(self, bundle: ArtifactBundle) -> None:
         expected = {
-            "LOAD-SCHEDULE",
             "FIXTURE-SCHEDULE",
             "REBAR-SCHEDULE",
             "BOQ-ARCH",
@@ -512,15 +517,31 @@ class TestArtifactOrchestrator:
     def test_all_expected_pdf_docs(self, bundle: ArtifactBundle) -> None:
         expected = {
             "FLR-PLAN-PDF",
-            "SLD",
             "STR-CALC",
-            "PUMP-CALC",
             "PIPE-LAYOUT",
             "OWNER-SUMMARY",
         }
         actual = set(bundle.pdf_bytes.keys())
         missing = expected - actual
         assert not missing, f"Missing PDF artifacts: {missing}"
+        assert "PUMP-CALC" not in actual
+        failure = bundle.metadata["generation_failures"]["PUMP-CALC"]
+        assert failure["error_type"] == "PumpCalculationModelError"
+        assert "demand_basis" in failure["message"]
+
+    def test_inconsistent_cair_engineering_sources_fail_closed(
+        self,
+        bundle: ArtifactBundle,
+    ) -> None:
+        """Do not render SLD/schedule when main and circuit demand disagree."""
+        failures = bundle.metadata["generation_failures"]
+        for document_code in ("SLD", "LOAD-SCHEDULE"):
+            assert document_code not in bundle.all_artifacts
+            assert failures[document_code]["error_type"] == "ElectricalModelError"
+            message = failures[document_code]["message"]
+            assert "does not reconcile with circuit phase demand" in message
+            assert "source=62.5 A" in message
+            assert "derived=101.53 A" in message
 
     def test_render_sync_in_async_context(self, cair: CanonicalArtifactIR) -> None:
         """render_sync() works when called from inside an async context."""

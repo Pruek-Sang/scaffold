@@ -25,11 +25,19 @@ class RouteWireSizingResult:
 
     wire_size_mm2: float
     ampacity_a: float
+    ampacity_derating_factor: float
+    effective_ampacity_a: float
     ampacity_within_limit: bool
     voltage_drop_pct: float
     voltage_drop_within_limit: bool
     voltage_drop_limit_pct: float
     sizing_basis: str
+
+
+def _require_finite(**values: float) -> None:
+    for field, value in values.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{field} must be finite")
 
 # ── Load Current Calculation ──────────────────────────────────────────────
 
@@ -62,6 +70,7 @@ def calculate_load_current(
 
     อ้างอิง: วสท. 2001-56
     """
+    _require_finite(power_w=power_w, voltage=voltage, pf=pf)
     if voltage <= 0:
         raise ValueError("Voltage must be positive")
     if pf <= 0 or pf > 1:
@@ -83,6 +92,7 @@ def calculate_load_current(
 def select_wire_size(
     load_current_a: float,
     continuous: bool = False,
+    ampacity_derating_factor: float = 1.0,
 ) -> tuple[float, float]:
     """Select the smallest wire whose ampacity meets or exceeds the load current.
 
@@ -100,19 +110,20 @@ def select_wire_size(
     Returns:
         Tuple of (wire_size_mm2, ampacity_a).
 
-    Notes:
-        If the adjusted current exceeds the largest wire ampacity in the
-        table, the largest wire is returned with a warning logged. This is
-        an unsafe condition — engineer review is required to specify
-        custom busbar or multiple parallel conductors.
-
     Raises:
-        ValueError: If load_current_a is negative.
+        ValueError: If the input is invalid or the standard conductor table
+            cannot satisfy the adjusted load current.
 
     อ้างอิง: มอก. 11 Table 2; วสท. 2001-56 §4.6 (continuous load)
     """
+    _require_finite(
+        load_current_a=load_current_a,
+        ampacity_derating_factor=ampacity_derating_factor,
+    )
     if load_current_a < 0:
         raise ValueError("Load current must be non-negative")
+    if not 0 < ampacity_derating_factor <= 1:
+        raise ValueError("ampacity_derating_factor must be in (0, 1]")
 
     adjusted = load_current_a * 1.25 if continuous else load_current_a
     logger.debug(
@@ -123,7 +134,7 @@ def select_wire_size(
     )
 
     for size_mm2 in sorted(AMPACITY_TABLE.keys()):
-        if AMPACITY_TABLE[size_mm2] >= adjusted:
+        if AMPACITY_TABLE[size_mm2] * ampacity_derating_factor >= adjusted:
             logger.debug(
                 "Selected wire %s mm² (ampacity=%s A) for load=%s A",
                 size_mm2,
@@ -132,15 +143,12 @@ def select_wire_size(
             )
             return (size_mm2, AMPACITY_TABLE[size_mm2])
 
-    # Exceeds largest wire in table — return largest with warning
-    largest = max(AMPACITY_TABLE.keys())
-    logger.warning(
-        "Load current %s A exceeds largest wire %s mm² (ampacity=%s A)",
-        load_current_a,
-        largest,
-        AMPACITY_TABLE[largest],
+    largest = max(AMPACITY_TABLE)
+    raise ValueError(
+        "No standard conductor satisfies the adjusted load current "
+        f"{adjusted:g} A; largest table entry is {largest:g} mm2 with "
+        f"{AMPACITY_TABLE[largest]:g} A base ampacity"
     )
-    return (largest, AMPACITY_TABLE[largest])
 
 
 def select_wire_size_for_voltage_drop(
@@ -151,6 +159,10 @@ def select_wire_size_for_voltage_drop(
     phases: int = 1,
     system_voltage: float = 220.0,
     continuous: bool = False,
+    power_factor: float = 1.0,
+    reactance_ohm_per_km: float = 0.08,
+    conductor_temperature_c: float = 20.0,
+    ampacity_derating_factor: float = 1.0,
 ) -> tuple[float, float, float, bool]:
     """Select the smallest standard conductor that passes ampacity and branch VD.
 
@@ -158,18 +170,45 @@ def select_wire_size_for_voltage_drop(
     standard conductors are evaluated in ascending order until the calculated
     branch voltage drop is within the standard limit.
     """
+    finite_values = {
+        "load_current_a": load_current_a,
+        "length_m": length_m,
+        "system_voltage": system_voltage,
+        "power_factor": power_factor,
+        "reactance_ohm_per_km": reactance_ohm_per_km,
+        "conductor_temperature_c": conductor_temperature_c,
+        "ampacity_derating_factor": ampacity_derating_factor,
+    }
+    if minimum_wire_size_mm2 is not None:
+        finite_values["minimum_wire_size_mm2"] = minimum_wire_size_mm2
+    _require_finite(**finite_values)
     if length_m < 0:
         raise ValueError("Length must be non-negative")
     if minimum_wire_size_mm2 is not None and minimum_wire_size_mm2 <= 0:
         raise ValueError("minimum_wire_size_mm2 must be positive")
+    if not 0 < ampacity_derating_factor <= 1:
+        raise ValueError("ampacity_derating_factor must be in (0, 1]")
 
-    ampacity_wire, _ampacity = select_wire_size(load_current_a, continuous=continuous)
+    try:
+        ampacity_wire, _ampacity = select_wire_size(
+            load_current_a,
+            continuous=continuous,
+            ampacity_derating_factor=ampacity_derating_factor,
+        )
+    except ValueError as exc:
+        raise ValueError(
+            "No standard conductor satisfies the adjusted branch-circuit "
+            f"ampacity: {exc}"
+        ) from exc
     lower_bound = max(ampacity_wire, minimum_wire_size_mm2 or 0.0)
     adjusted_current = load_current_a * 1.25 if continuous else load_current_a
     candidates = [
         size
         for size in sorted(AMPACITY_TABLE)
-        if size >= lower_bound and AMPACITY_TABLE[size] >= adjusted_current
+        if (
+            size >= lower_bound
+            and AMPACITY_TABLE[size] * ampacity_derating_factor >= adjusted_current
+        )
     ]
     if not candidates:
         raise ValueError(
@@ -183,6 +222,9 @@ def select_wire_size_for_voltage_drop(
             wire_size,
             phases=phases,
             system_voltage=system_voltage,
+            power_factor=power_factor,
+            reactance_ohm_per_km=reactance_ohm_per_km,
+            conductor_temperature_c=conductor_temperature_c,
         )
         result = (
             wire_size,
@@ -207,6 +249,10 @@ def resolve_route_wire_sizing(
     phases: int = 1,
     system_voltage: float = 220.0,
     continuous: bool = False,
+    power_factor: float = 1.0,
+    reactance_ohm_per_km: float = 0.08,
+    conductor_temperature_c: float = 20.0,
+    ampacity_derating_factor: float = 1.0,
 ) -> RouteWireSizingResult:
     """Resolve a routed conductor without overwriting an engineer-provided size.
 
@@ -214,6 +260,18 @@ def resolve_route_wire_sizing(
     ampacity or voltage-drop result. Derived sizes are increased through the
     standard conductor table until both ampacity and voltage drop pass.
     """
+    finite_values = {
+        "load_current_a": load_current_a,
+        "length_m": length_m,
+        "system_voltage": system_voltage,
+        "power_factor": power_factor,
+        "reactance_ohm_per_km": reactance_ohm_per_km,
+        "conductor_temperature_c": conductor_temperature_c,
+        "ampacity_derating_factor": ampacity_derating_factor,
+    }
+    if requested_wire_size_mm2 is not None:
+        finite_values["requested_wire_size_mm2"] = requested_wire_size_mm2
+    _require_finite(**finite_values)
     if load_current_a < 0:
         raise ValueError("Load current must be non-negative")
     if length_m < 0:
@@ -226,6 +284,8 @@ def resolve_route_wire_sizing(
         "profile_default",
     }:
         raise ValueError(f"Unsupported wire_source_status={wire_source_status!r}")
+    if not 0 < ampacity_derating_factor <= 1:
+        raise ValueError("ampacity_derating_factor must be in (0, 1]")
     preserve_requested_wire = wire_source_status in {"user_provided", "needs_data"}
     if preserve_requested_wire:
         if requested_wire_size_mm2 is None:
@@ -235,17 +295,23 @@ def resolve_route_wire_sizing(
             raise ValueError(f"Wire size {wire_size:g} mm2 is not a supported standard size")
         adjusted_current = load_current_a * 1.25 if continuous else load_current_a
         ampacity = AMPACITY_TABLE[wire_size]
+        effective_ampacity = ampacity * ampacity_derating_factor
         _drop_v, drop_pct, within_limit, limit_pct = calculate_voltage_drop(
             load_current_a,
             length_m,
             wire_size,
             phases=phases,
             system_voltage=system_voltage,
+            power_factor=power_factor,
+            reactance_ohm_per_km=reactance_ohm_per_km,
+            conductor_temperature_c=conductor_temperature_c,
         )
         return RouteWireSizingResult(
             wire_size_mm2=wire_size,
             ampacity_a=ampacity,
-            ampacity_within_limit=ampacity >= adjusted_current,
+            ampacity_derating_factor=ampacity_derating_factor,
+            effective_ampacity_a=round(effective_ampacity, 3),
+            ampacity_within_limit=effective_ampacity >= adjusted_current,
             voltage_drop_pct=round(drop_pct, 3),
             voltage_drop_within_limit=within_limit,
             voltage_drop_limit_pct=limit_pct,
@@ -263,6 +329,10 @@ def resolve_route_wire_sizing(
         phases=phases,
         system_voltage=system_voltage,
         continuous=continuous,
+        power_factor=power_factor,
+        reactance_ohm_per_km=reactance_ohm_per_km,
+        conductor_temperature_c=conductor_temperature_c,
+        ampacity_derating_factor=ampacity_derating_factor,
     )
     adjusted_current = load_current_a * 1.25 if continuous else load_current_a
     _drop_v, verified_drop_pct, verified_within_limit, limit_pct = calculate_voltage_drop(
@@ -271,11 +341,21 @@ def resolve_route_wire_sizing(
         wire_size,
         phases=phases,
         system_voltage=system_voltage,
+        power_factor=power_factor,
+        reactance_ohm_per_km=reactance_ohm_per_km,
+        conductor_temperature_c=conductor_temperature_c,
     )
     return RouteWireSizingResult(
         wire_size_mm2=wire_size,
         ampacity_a=ampacity,
-        ampacity_within_limit=ampacity >= adjusted_current,
+        ampacity_derating_factor=ampacity_derating_factor,
+        effective_ampacity_a=round(
+            ampacity * ampacity_derating_factor,
+            3,
+        ),
+        ampacity_within_limit=(
+            ampacity * ampacity_derating_factor >= adjusted_current
+        ),
         voltage_drop_pct=round(verified_drop_pct, 3),
         voltage_drop_within_limit=verified_within_limit,
         voltage_drop_limit_pct=limit_pct,

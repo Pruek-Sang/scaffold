@@ -123,6 +123,9 @@ async def voltage_drop(payload: VoltageDropRequest) -> VoltageDropResponse:
             wire_size_mm2=payload.wire_size_mm2,
             phases=payload.phases,
             system_voltage=payload.system_voltage,
+            power_factor=payload.power_factor,
+            reactance_ohm_per_km=payload.reactance_ohm_per_km,
+            conductor_temperature_c=payload.conductor_temperature_c,
         )
 
         return VoltageDropResponse(

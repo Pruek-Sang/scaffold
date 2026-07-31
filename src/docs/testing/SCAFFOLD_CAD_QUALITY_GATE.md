@@ -411,16 +411,16 @@ A-GRID           4      CENTER        13 (0.13mm)  light (grid centerlines)
 E-LITE           2      CONTINUOUS    25 (0.25mm)  medium
 E-POWR           5      CONTINUOUS    25 (0.25mm)  medium
 E-CIRC           1      DASHED        18 (0.18mm)  light (circuit lines)
-S-PIPE-CW        5      CONTINUOUS    35 (0.35mm)  medium-heavy (pipe visibility)
-S-PIPE-DR        6      DASHED        35 (0.35mm)  medium-heavy
-S-PIPE-VT        4      DASHED2       25 (0.25mm)  medium
+S-PIPE           5      CONTINUOUS    35 (0.35mm)  medium-heavy; CW/HW/DR by pipe_type XDATA
+S-VENT           4      DASHED2       25 (0.25mm)  vent stacks / risers
 S-FIXT           6      CONTINUOUS    18 (0.18mm)  light
+S-TEXT           6      CONTINUOUS    13 (0.13mm)  pipe labels
 X-TBLK           7      CONTINUOUS    35 (0.35mm)  medium-heavy (frame)
 X-NORT           7      CONTINUOUS    25 (0.25mm)  medium
 DEFPOINTS        7      CONTINUOUS    0 (no plot)  non-plot
 
 HIERARCHY RULE (rationale):
-   walls (0.50) > pipes (0.35) ≈ title frame (0.35) > openings/devices (0.25)
+   walls (0.50) > pipes (0.35) ≈ title frame (0.35) > openings/devices/vents (0.25)
    > grid/circuits/labels (0.18) > dims/annotations (0.13)
    Walls MUST be heavier than dimensions (readability).
 
@@ -486,7 +486,7 @@ REQUIRED:
 
 MUST:
    - One scale bar entity per paperspace layout.
-   - Layer: X-TBLK (or A-ANNO).
+   - Layer: X-SCBAR (locked by `SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md` Part B).
    - Geometry: a row of N segments (N = 5), each labeled at the boundary.
    - Total bar length in MODELSPACE mm divided by viewport scale =
      labeled total length (e.g., "0  1  2  3  4  5 m" at scale 1:50 →

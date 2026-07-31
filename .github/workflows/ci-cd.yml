@@ -1466,7 +1466,7 @@ jobs:
           npm ci
 
       - name: Install live XLSX parser
-        run: python -m pip install openpyxl
+        run: python -m pip install openpyxl ezdxf
 
       - name: Verify Chromium launches in Playwright container
         working-directory: src/frontend

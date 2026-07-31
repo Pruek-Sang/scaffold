@@ -35,6 +35,7 @@ def drawing_input() -> GeneratorInput:
         project_name="Scenario A House",
         project_code="SCN-A",
         design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000020"),
+        spec_id=uuid.UUID("10000000-0000-0000-0000-000000000021"),
         spec_version=3,
         export_id=uuid.UUID("10000000-0000-0000-0000-000000000030"),
         rooms=[
@@ -140,9 +141,11 @@ async def test_dxf_room_polygons_are_unique_and_snapped(
     msp = doc.modelspace()
 
     room_areas = list(msp.query('LWPOLYLINE[layer=="A-ROOM"]'))
-    room_names = list(msp.query('TEXT[layer=="A-ROOM"]'))
+    room_annotations = list(msp.query('TEXT[layer=="A-ROOM"]'))
     assert len(room_areas) == 2
-    assert len(room_names) >= 4
+    annotation_text = {entity.dxf.text for entity in room_annotations}
+    assert {"Living", "Bedroom"}.issubset(annotation_text)
+    assert {"21.4 m2", "11.9 m2"}.issubset(annotation_text)
 
     for polyline in room_areas:
         assert polyline.closed

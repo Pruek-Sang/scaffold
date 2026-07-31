@@ -1,6 +1,7 @@
 {
-  "schema": "scaffold.dxf.manifest/1",
+  "schema": "scaffold.dxf.manifest/2",
   "project_id": "7fb37a07-3acc-5d28-bb21-73f698af832f",
+  "spec_id": "fed67ab7-e30a-538b-8665-c125859fc23c",
   "spec_version": 1,
   "design_run_id": "4a9df7d9-731d-5ef2-a3e2-70d42fcc5033",
   "building_id": "f8a7999a-e7b6-5d1d-8f9b-4637a8859b0b",
@@ -8,21 +9,67 @@
   "audit_tag": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
   "floor_count": 2,
   "composition_mode": "per_floor",
-  "generated_at": "2026-05-27T19:40:03.598545+00:00",
+  "generated_at": "2026-07-30T22:46:37.103261+00:00",
   "floors": [
     {
       "floor_number": 1,
       "dxf_file": "dxf/floor-1.dxf",
-      "sha256": "7bc51514385ba7edb1edbcef25903ca8b3a1c49d34cdb3900eade2d5f65ee71a",
-      "bytes": 43982,
-      "source_status": "verified"
+      "sha256": "0eb7f858b09e51b2b23fbf32f1e6e4d7423bc4ee01bb67b428b82123c934ce3a",
+      "bytes": 173444,
+      "source_status": "preliminary",
+      "drawing_scale": "1:75",
+      "architectural_detail_entity_count": 29,
+      "architectural_detail_source_status": "derived_preliminary",
+      "circulation": {
+        "status": "complete",
+        "room_count": 6,
+        "connected_room_count": 6,
+        "component_count": 1
+      },
+      "source_status_by_discipline": {
+        "architecture": "preliminary",
+        "electrical": "needs_data",
+        "sanitary": "needs_data",
+        "civil": "needs_data"
+      },
+      "proofs": {
+        "dim_source_map": "proofs/dim_source_map_floor-1.json",
+        "dim_label_map": "proofs/dim_label_map_floor-1.json"
+      },
+      "proof_hashes": {
+        "dim_source_map": "d6af85538d920c36c656527d97d2595f5414f60720abfbc3582c0e8c8516af5d",
+        "dim_label_map": "31726521a12d185ccfe52ef2cf18cb741bbda3e8f38d59531623cf4a26562e0d"
+      }
     },
     {
       "floor_number": 2,
       "dxf_file": "dxf/floor-2.dxf",
-      "sha256": "b51d486a57822d5e5030e890ea435ce7a9d74f4d2a8c8364af60946930f17fc8",
-      "bytes": 42346,
-      "source_status": "verified"
+      "sha256": "16f7a646fdb74553689b394ab1377230ebbb865dec4fd5720e11408c12bb8142",
+      "bytes": 139680,
+      "source_status": "preliminary",
+      "drawing_scale": "1:75",
+      "architectural_detail_entity_count": 19,
+      "architectural_detail_source_status": "derived_preliminary",
+      "circulation": {
+        "status": "complete",
+        "room_count": 5,
+        "connected_room_count": 5,
+        "component_count": 1
+      },
+      "source_status_by_discipline": {
+        "architecture": "preliminary",
+        "electrical": "needs_data",
+        "sanitary": "needs_data",
+        "civil": "needs_data"
+      },
+      "proofs": {
+        "dim_source_map": "proofs/dim_source_map_floor-2.json",
+        "dim_label_map": "proofs/dim_label_map_floor-2.json"
+      },
+      "proof_hashes": {
+        "dim_source_map": "d19fdb84d4e84e4bc9b986e14833f37ccff37ac12855e08693107da42ca7b607",
+        "dim_label_map": "fcfe2e865b8a7531e2c23ac678012fd7f91a3dcee77c67b697058e25716c5981"
+      }
     }
   ]
 }

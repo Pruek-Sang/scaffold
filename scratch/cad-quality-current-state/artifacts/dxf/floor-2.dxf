@@ -489,7 +489,7 @@ $SKPOLY
   9
 $TDCREATE
  40
-2461189.1111458335
+2461253.2407060186
   9
 $TDUCREATE
  40
@@ -497,7 +497,7 @@ $TDUCREATE
   9
 $TDUPDATE
  40
-2461189.1111458335
+2461253.2407060186
   9
 $TDUUPDATE
  40
@@ -549,7 +549,7 @@ $SPLINESEGS
   9
 $HANDSEED
   5
-C8
+20E
   9
 $SURFTAB1
  70
@@ -929,11 +929,11 @@ $PSTYLEMODE
   9
 $FINGERPRINTGUID
   2
-{5D40AC81-0170-4809-9AF8-54A7EDCDE3AD}
+{AD74A03C-9D3B-48D6-A1BF-87446674E0F3}
   9
 $VERSIONGUID
   2
-{1703D425-7324-44CB-BEA2-EA37A6E35338}
+{7371F1EC-BBEA-468B-8327-A764D295AB32}
   9
 $EXTNAMES
 290
@@ -1469,7 +1469,7 @@ LTYPE
 100
 AcDbSymbolTable
  70
-4
+7
   0
 LTYPE
   5
@@ -1555,25 +1555,75 @@ Center ____ _ ____
  72
 65
  73
-4
+0
  40
-2.0
- 49
-1.25
- 74
+0.0
+  0
+LTYPE
+  5
+31
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+  2
+DASHED
+ 70
 0
- 49
--0.25
- 74
+  3
+Dashed __ __ __ __ __
+ 72
+65
+ 73
 0
- 49
-0.25
- 74
+ 40
+0.0
+  0
+LTYPE
+  5
+32
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+  2
+DASHED2
+ 70
 0
- 49
--0.25
- 74
+  3
+Dashed (2x) __ __ __ __
+ 72
+65
+ 73
 0
+ 40
+0.0
+  0
+LTYPE
+  5
+33
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+  2
+HIDDEN
+ 70
+0
+  3
+Hidden __ __ __ __ __
+ 72
+65
+ 73
+0
+ 40
+0.0
   0
 ENDTAB
   0
@@ -1587,7 +1637,7 @@ LAYER
 100
 AcDbSymbolTable
  70
-15
+33
   0
 LAYER
   5
@@ -1615,7 +1665,39 @@ Continuous
   0
 LAYER
   5
-31
+28
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+Defpoints
+ 70
+0
+ 62
+7
+  6
+Continuous
+290
+0
+370
+0
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Audit XDATA marker points
+  0
+LAYER
+  5
+34
 330
 1
 100
@@ -1631,7 +1713,7 @@ A-WALL
   6
 CONTINUOUS
 370
--3
+50
 390
 13
 347
@@ -1641,11 +1723,41 @@ AcAecLayerStandard
 1000
 
 1000
-Architecture wall and room outline
+Walls (heaviest)
   0
 LAYER
   5
-33
+36
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+A-WALL-HATCH
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+370
+0
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Wall poché hatch (fill)
+  0
+LAYER
+  5
+37
 330
 1
 100
@@ -1661,7 +1773,7 @@ A-DOOR
   6
 CONTINUOUS
 370
--3
+25
 390
 13
 347
@@ -1671,127 +1783,7 @@ AcAecLayerStandard
 1000
 
 1000
-Door blocks and swing arcs
-  0
-LAYER
-  5
-34
-330
-1
-100
-AcDbSymbolTableRecord
-100
-AcDbLayerTableRecord
-  2
-A-WINDOW
- 70
-0
- 62
-4
-  6
-CONTINUOUS
-370
--3
-390
-13
-347
-21
-1001
-AcAecLayerStandard
-1000
-
-1000
-Window blocks
-  0
-LAYER
-  5
-35
-330
-1
-100
-AcDbSymbolTableRecord
-100
-AcDbLayerTableRecord
-  2
-A-OPENING
- 70
-0
- 62
-6
-  6
-CONTINUOUS
-370
--3
-390
-13
-347
-21
-1001
-AcAecLayerStandard
-1000
-
-1000
-Openings without door/window
-  0
-LAYER
-  5
-36
-330
-1
-100
-AcDbSymbolTableRecord
-100
-AcDbLayerTableRecord
-  2
-A-ROOM-AREA
- 70
-0
- 62
-252
-  6
-CONTINUOUS
-370
--3
-390
-13
-347
-21
-1001
-AcAecLayerStandard
-1000
-
-1000
-Closed room boundary polygon
-  0
-LAYER
-  5
-37
-330
-1
-100
-AcDbSymbolTableRecord
-100
-AcDbLayerTableRecord
-  2
-A-ROOM-NAME
- 70
-0
- 62
-7
-  6
-CONTINUOUS
-370
--3
-390
-13
-347
-21
-1001
-AcAecLayerStandard
-1000
-
-1000
-Room name and area text
+Doors + swing arcs
   0
 LAYER
   5
@@ -1803,15 +1795,15 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-A-TEXT
+A-WIND
  70
 0
  62
-7
+5
   6
 CONTINUOUS
 370
--3
+25
 390
 13
 347
@@ -1821,11 +1813,41 @@ AcAecLayerStandard
 1000
 
 1000
-General architectural text
+Windows
   0
 LAYER
   5
 39
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+A-ROOM
+ 70
+0
+ 62
+3
+  6
+CONTINUOUS
+370
+18
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Room labels/area polygons
+  0
+LAYER
+  5
+3A
 330
 1
 100
@@ -1841,7 +1863,7 @@ A-DIMS
   6
 CONTINUOUS
 370
--3
+13
 390
 13
 347
@@ -1855,7 +1877,67 @@ Architecture dimensions
   0
 LAYER
   5
-3A
+3B
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+A-FIXT
+ 70
+0
+ 62
+6
+  6
+CONTINUOUS
+370
+18
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Fixtures (WC, sink, etc.)
+  0
+LAYER
+  5
+3C
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+A-ANNO
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+370
+13
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Notes/legend/NEEDS_DATA markers
+  0
+LAYER
+  5
+3D
 330
 1
 100
@@ -1871,7 +1953,7 @@ A-GRID
   6
 CENTER
 370
--3
+13
 390
 13
 347
@@ -1881,97 +1963,7 @@ AcAecLayerStandard
 1000
 
 1000
-Column grid lines and labels
-  0
-LAYER
-  5
-3B
-330
-1
-100
-AcDbSymbolTableRecord
-100
-AcDbLayerTableRecord
-  2
-A-GRID-IDEN
- 70
-0
- 62
-4
-  6
-CONTINUOUS
-370
--3
-390
-13
-347
-21
-1001
-AcAecLayerStandard
-1000
-
-1000
-Grid bubbles and identifiers
-  0
-LAYER
-  5
-3C
-330
-1
-100
-AcDbSymbolTableRecord
-100
-AcDbLayerTableRecord
-  2
-A-NORTH
- 70
-0
- 62
-7
-  6
-CONTINUOUS
-370
--3
-390
-13
-347
-21
-1001
-AcAecLayerStandard
-1000
-
-1000
-North arrow and label
-  0
-LAYER
-  5
-3D
-330
-1
-100
-AcDbSymbolTableRecord
-100
-AcDbLayerTableRecord
-  2
-A-TITLE
- 70
-0
- 62
-7
-  6
-CONTINUOUS
-370
--3
-390
-13
-347
-21
-1001
-AcAecLayerStandard
-1000
-
-1000
-Title block and sheet metadata
+Structural grid lines
   0
 LAYER
   5
@@ -1983,7 +1975,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-A-ANNO-NOTE
+A-ELEV
  70
 0
  62
@@ -1991,7 +1983,7 @@ A-ANNO-NOTE
   6
 CONTINUOUS
 370
--3
+18
 390
 13
 347
@@ -2001,7 +1993,7 @@ AcAecLayerStandard
 1000
 
 1000
-Drawing title and notes
+Elevation markers
   0
 LAYER
   5
@@ -2013,15 +2005,15 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-X-SCAL-BAR
+E-LIGHT
  70
 0
  62
-7
+2
   6
 CONTINUOUS
 370
--3
+25
 390
 13
 347
@@ -2031,7 +2023,609 @@ AcAecLayerStandard
 1000
 
 1000
-Paper-space scale bar
+Light fixtures
+  0
+LAYER
+  5
+40
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+E-POWER
+ 70
+0
+ 62
+5
+  6
+CONTINUOUS
+370
+25
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Receptacles / outlets
+  0
+LAYER
+  5
+41
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+E-CIRC
+ 70
+0
+ 62
+1
+  6
+DASHED
+370
+18
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Circuit / home-run lines
+  0
+LAYER
+  5
+42
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+E-PANEL
+ 70
+0
+ 62
+2
+  6
+CONTINUOUS
+370
+25
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Panelboard symbols
+  0
+LAYER
+  5
+43
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+E-TEXT
+ 70
+0
+ 62
+2
+  6
+CONTINUOUS
+370
+13
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Electrical text/labels
+  0
+LAYER
+  5
+44
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+E-DIMS
+ 70
+0
+ 62
+2
+  6
+CONTINUOUS
+370
+13
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Electrical dims (rare)
+  0
+LAYER
+  5
+45
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+S-PIPE
+ 70
+0
+ 62
+5
+  6
+CONTINUOUS
+370
+35
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+All pipe runs (CW/HW/DR/VT differentiated by entity attribute)
+  0
+LAYER
+  5
+46
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+S-FIXT
+ 70
+0
+ 62
+6
+  6
+CONTINUOUS
+370
+18
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Plumbing fixtures
+  0
+LAYER
+  5
+47
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+S-VENT
+ 70
+0
+ 62
+4
+  6
+DASHED2
+370
+25
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Vent stacks / risers
+  0
+LAYER
+  5
+48
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+S-TEXT
+ 70
+0
+ 62
+6
+  6
+CONTINUOUS
+370
+13
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Pipe labels (Ø, slope)
+  0
+LAYER
+  5
+49
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+C-GRID
+ 70
+0
+ 62
+4
+  6
+CENTER
+370
+18
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Structural grid lines
+  0
+LAYER
+  5
+4A
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+C-COL
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+370
+50
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Columns (heavy like walls)
+  0
+LAYER
+  5
+4B
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+C-FOOT
+ 70
+0
+ 62
+7
+  6
+HIDDEN
+370
+35
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Footings (below grade)
+  0
+LAYER
+  5
+4C
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+C-BEAM
+ 70
+0
+ 62
+7
+  6
+HIDDEN
+370
+35
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Beams (overhead, hidden in plan)
+  0
+LAYER
+  5
+4D
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+C-REBAR
+ 70
+0
+ 62
+1
+  6
+CONTINUOUS
+370
+25
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Rebar callouts
+  0
+LAYER
+  5
+4E
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+C-DIMS
+ 70
+0
+ 62
+3
+  6
+CONTINUOUS
+370
+13
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Structural dimensions
+  0
+LAYER
+  5
+4F
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+C-TEXT
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+370
+13
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Column/footing/beam IDs
+  0
+LAYER
+  5
+50
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+X-TBLK
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+370
+35
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Title block frame + ATTRIB
+  0
+LAYER
+  5
+51
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+X-NORT
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+370
+25
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+North arrow
+  0
+LAYER
+  5
+52
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+X-SCBAR
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+370
+25
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Scale bar
+  0
+LAYER
+  5
+53
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+X-VPORT
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+290
+0
+370
+0
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Paper-space viewport frames (non-plot)
   0
 ENDTAB
   0
@@ -2147,7 +2741,7 @@ SCAFFOLD
   0
 APPID
   5
-32
+35
 330
 3
 100
@@ -2161,7 +2755,7 @@ AcAecLayerStandard
   0
 APPID
   5
-C5
+20B
 330
 3
 100
@@ -2175,7 +2769,7 @@ HATCHBACKGROUNDCOLOR
   0
 APPID
   5
-C6
+20C
 330
 3
 100
@@ -2199,7 +2793,7 @@ DIMSTYLE
 100
 AcDbSymbolTable
  70
-1
+11
 100
 AcDbDimStyleTable
   0
@@ -2339,6 +2933,1382 @@ Standard
 372
 -2
   0
+DIMSTYLE
+105
+54
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-PLAN-1-50
+ 70
+0
+ 40
+50.0
+ 41
+2.5
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+342
+55
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+59
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-PLAN-1-75
+ 70
+0
+ 40
+75.0
+ 41
+2.5
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+342
+55
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+5A
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-PLAN-1-100
+ 70
+0
+ 40
+100.0
+ 41
+2.5
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+342
+55
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+5B
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-PLAN-1-150
+ 70
+0
+ 40
+150.0
+ 41
+2.5
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+342
+55
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+5C
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-PLAN-1-200
+ 70
+0
+ 40
+200.0
+ 41
+2.5
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+342
+55
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+5D
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-PLAN-1-250
+ 70
+0
+ 40
+250.0
+ 41
+2.5
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+342
+55
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+5E
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-PLAN-1-500
+ 70
+0
+ 40
+500.0
+ 41
+2.5
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+342
+55
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+5F
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-ELEV-1-50
+ 70
+0
+ 40
+50.0
+ 41
+3.0
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+60
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-ELEV-1-100
+ 70
+0
+ 40
+100.0
+ 41
+3.0
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+61
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+SCAFFOLD-DIM-DETAIL-1-20
+ 70
+0
+ 40
+20.0
+ 41
+1.8
+ 42
+0.5
+ 43
+3.75
+ 44
+1.0
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+1.8
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+342
+55
+371
+-2
+372
+-2
+  0
 ENDTAB
   0
 TABLE
@@ -2351,7 +4321,7 @@ BLOCK_RECORD
 100
 AcDbSymbolTable
  70
-9
+18
   0
 BLOCK_RECORD
   5
@@ -2395,7 +4365,27 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-40
+55
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+_OBLIQUE
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+62
 330
 9
 100
@@ -2415,7 +4405,7 @@ DOOR
   0
 BLOCK_RECORD
   5
-46
+68
 330
 9
 100
@@ -2435,7 +4425,27 @@ WINDOW
   0
 BLOCK_RECORD
   5
-61
+70
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+SCAFFOLD-TITLEBLOCK
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+10C
 330
 9
 100
@@ -2455,27 +4465,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-66
-330
-9
-100
-AcDbSymbolTableRecord
-100
-AcDbBlockTableRecord
-  2
-_CLOSEDFILLED
-340
-0
- 70
-0
-280
-1
-281
-0
-  0
-BLOCK_RECORD
-  5
-75
+11B
 330
 9
 100
@@ -2495,7 +4485,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-8B
+131
 330
 9
 100
@@ -2515,7 +4505,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-9B
+140
 330
 9
 100
@@ -2524,6 +4514,166 @@ AcDbSymbolTableRecord
 AcDbBlockTableRecord
   2
 *D4
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+156
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*D5
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+165
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*D6
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+17B
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*D7
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+18A
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*D8
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+19C
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*D9
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+1AB
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*D10
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+1BA
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*D11
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+1C9
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*D12
 340
 0
  70
@@ -2619,9 +4769,75 @@ AcDbBlockEnd
   0
 BLOCK
   5
-41
+56
 330
-40
+55
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+_OBLIQUE
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+_OBLIQUE
+  1
+
+  0
+LINE
+  5
+58
+330
+55
+100
+AcDbEntity
+  8
+0
+  6
+BYBLOCK
+ 62
+0
+100
+AcDbLine
+ 10
+-0.5
+ 20
+-0.5
+ 30
+0.0
+ 11
+0.5
+ 21
+0.5
+ 31
+0.0
+  0
+ENDBLK
+  5
+57
+330
+55
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+63
+330
+62
 100
 AcDbEntity
   8
@@ -2645,9 +4861,9 @@ DOOR
   0
 LINE
   5
-43
+65
 330
-40
+62
 100
 AcDbEntity
   8
@@ -2669,9 +4885,9 @@ AcDbLine
   0
 LINE
   5
-44
+66
 330
-40
+62
 100
 AcDbEntity
   8
@@ -2693,9 +4909,9 @@ AcDbLine
   0
 ARC
   5
-45
+67
 330
-40
+62
 100
 AcDbEntity
   8
@@ -2719,205 +4935,47 @@ AcDbArc
   0
 ENDBLK
   5
-42
-330
-40
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-47
-330
-46
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-WINDOW
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-WINDOW
-  1
-
-  0
-LINE
-  5
-49
-330
-46
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
--300.0
- 20
-0.0
- 30
-0.0
- 11
-300.0
- 21
-0.0
- 31
-0.0
-  0
-LINE
-  5
-4A
-330
-46
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
--300.0
- 20
-0.0
- 30
-0.0
- 11
--300.0
- 21
-100.0
- 31
-0.0
-  0
-LINE
-  5
-4B
-330
-46
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
--300.0
- 20
-100.0
- 30
-0.0
- 11
-300.0
- 21
-100.0
- 31
-0.0
-  0
-LINE
-  5
-4C
-330
-46
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
-300.0
- 20
-100.0
- 30
-0.0
- 11
-300.0
- 21
-0.0
- 31
-0.0
-  0
-LINE
-  5
-4D
-330
-46
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
--300.0
- 20
-50.0
- 30
-0.0
- 11
-300.0
- 21
-50.0
- 31
-0.0
-  0
-ENDBLK
-  5
-48
-330
-46
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-62
-330
-61
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-*D1
- 70
-1
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-*D1
-  1
-
-  0
-LINE
-  5
 64
 330
-61
+62
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+69
+330
+68
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+WINDOW
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+WINDOW
+  1
+
+  0
+LINE
+  5
+6B
+330
+68
 100
 AcDbEntity
   8
@@ -2925,97 +4983,71 @@ AcDbEntity
 100
 AcDbLine
  10
-0.0
+-300.0
  20
-5000.0
+0.0
  30
 0.0
  11
-0.0
+300.0
  21
-10300.0
+0.0
  31
 0.0
   0
 LINE
-  5
-65
-330
-61
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
-3500.0
- 20
-5000.0
- 30
-0.0
- 11
-3500.0
- 21
-10300.0
- 31
-0.0
-  0
-INSERT
-  5
-6A
-330
-61
-100
-AcDbEntity
-  8
-A-DIMS
-100
-AcDbBlockReference
-  2
-_CLOSEDFILLED
- 10
-0.0
- 20
-10300.0
- 30
-0.0
- 41
-0.25
- 42
-0.25
- 50
-180.0
-  0
-INSERT
   5
 6C
 330
-61
+68
 100
 AcDbEntity
   8
-A-DIMS
+0
 100
-AcDbBlockReference
-  2
-_CLOSEDFILLED
+AcDbLine
  10
-3500.0
+-300.0
  20
-10300.0
+0.0
  30
 0.0
- 41
-0.25
- 42
-0.25
+ 11
+-300.0
+ 21
+100.0
+ 31
+0.0
+  0
+LINE
+  5
+6D
+330
+68
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+-300.0
+ 20
+100.0
+ 30
+0.0
+ 11
+300.0
+ 21
+100.0
+ 31
+0.0
   0
 LINE
   5
 6E
 330
-61
+68
 100
 AcDbEntity
   8
@@ -3023,15 +5055,15 @@ AcDbEntity
 100
 AcDbLine
  10
-0.25
+300.0
  20
-10300.0
+100.0
  30
 0.0
  11
-1748.0
+300.0
  21
-10300.0
+0.0
  31
 0.0
   0
@@ -3039,7 +5071,7 @@ LINE
   5
 6F
 330
-61
+68
 100
 AcDbEntity
   8
@@ -3047,445 +5079,423 @@ AcDbEntity
 100
 AcDbLine
  10
-1752.0
+-300.0
  20
-10300.0
+50.0
  30
 0.0
  11
-3499.75
+300.0
  21
-10300.0
+50.0
  31
 0.0
   0
-MTEXT
+ENDBLK
   5
-70
+6A
 330
-61
+68
 100
 AcDbEntity
   8
-A-DIMS
+0
 100
-AcDbMText
- 10
-1750.0
- 20
-10300.0
- 30
-0.0
- 40
-1.0
- 71
-5
-  1
-3500
+AcDbBlockEnd
   0
-POINT
+BLOCK
   5
 71
 330
-61
+70
 100
 AcDbEntity
   8
-Defpoints
+0
 100
-AcDbPoint
+AcDbBlockBegin
+  2
+SCAFFOLD-TITLEBLOCK
+ 70
+2
  10
 0.0
  20
-10300.0
+0.0
  30
 0.0
+  3
+SCAFFOLD-TITLEBLOCK
+  1
+
   0
-POINT
-  5
-72
-330
-61
-100
-AcDbEntity
-  8
-Defpoints
-100
-AcDbPoint
- 10
-0.0
- 20
-5000.0
- 30
-0.0
-  0
-POINT
+LWPOLYLINE
   5
 73
 330
-61
+70
 100
 AcDbEntity
   8
-Defpoints
+X-TBLK
 100
-AcDbPoint
- 10
-3500.0
- 20
-5000.0
- 30
-0.0
-  0
-ENDBLK
-  5
-63
-330
-61
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-67
-330
-66
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-_CLOSEDFILLED
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-_CLOSEDFILLED
-  1
-
-  0
-SOLID
-  5
-69
-330
-66
-100
-AcDbEntity
-  8
-0
-  6
-BYBLOCK
- 62
-0
-100
-AcDbTrace
- 10
--1.0
- 20
-0.16439898372402537
- 30
-0.0
- 11
-0.0
- 21
-0.0
- 31
-0.0
- 12
--1.0
- 22
--0.16439898372402537
- 32
-0.0
- 13
--1.0
- 23
--0.16439898372402537
- 33
-0.0
-  0
-ENDBLK
-  5
-68
-330
-66
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-76
-330
-75
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-*D2
+AcDbPolyline
+ 90
+4
  70
 1
  10
 0.0
  20
 0.0
- 30
+ 10
+180.0
+ 20
 0.0
-  3
-*D2
-  1
-
-  0
-LINE
-  5
-78
-330
-75
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
+ 10
+180.0
+ 20
+80.0
  10
 0.0
  20
-0.0
- 30
-0.0
- 11
--3800.0
- 21
-0.0
- 31
-0.0
+80.0
   0
-LINE
+ATTDEF
   5
-79
+74
 330
-75
+70
 100
 AcDbEntity
   8
-0
+X-TBLK
 100
-AcDbLine
+AcDbText
  10
-0.0
+8.0
  20
-5000.0
- 30
-0.0
- 11
--3800.0
- 21
-5000.0
- 31
-0.0
-  0
-INSERT
-  5
-7A
-330
-75
-100
-AcDbEntity
-  8
-A-DIMS
-100
-AcDbBlockReference
-  2
-_CLOSEDFILLED
- 10
--3800.0
- 20
-0.0
- 30
-0.0
- 41
-0.25
- 42
-0.25
- 50
-270.0
-  0
-INSERT
-  5
-7C
-330
-75
-100
-AcDbEntity
-  8
-A-DIMS
-100
-AcDbBlockReference
-  2
-_CLOSEDFILLED
- 10
--3800.0
- 20
-5000.0
- 30
-0.0
- 41
-0.25
- 42
-0.25
- 50
-90.0
-  0
-LINE
-  5
-7E
-330
-75
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
--3800.0
- 20
-0.25
- 30
-0.0
- 11
--3800.0
- 21
-2498.0
- 31
-0.0
-  0
-LINE
-  5
-7F
-330
-75
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
--3800.0
- 20
-2502.0
- 30
-0.0
- 11
--3800.0
- 21
-4999.75
- 31
-0.0
-  0
-MTEXT
-  5
-80
-330
-75
-100
-AcDbEntity
-  8
-A-DIMS
-100
-AcDbMText
- 10
--3800.0
- 20
-2500.0
+67.0
  30
 0.0
  40
-1.0
- 71
-5
+3.0
   1
-5000
- 50
-90.0
+
+100
+AcDbAttributeDefinition
+  3
+Project Code?
+  2
+PROJECT_CODE
+ 70
+0
   0
-POINT
+ATTDEF
   5
-81
-330
 75
+330
+70
 100
 AcDbEntity
   8
-Defpoints
+X-TBLK
 100
-AcDbPoint
+AcDbText
  10
--3800.0
+8.0
  20
-0.0
+60.0
  30
 0.0
+ 40
+3.5
+  1
+
+100
+AcDbAttributeDefinition
+  3
+Project Name?
+  2
+PROJECT_NAME
+ 70
+0
   0
-POINT
+ATTDEF
   5
-82
+76
 330
-75
+70
 100
 AcDbEntity
   8
-Defpoints
+X-TBLK
 100
-AcDbPoint
+AcDbText
  10
-0.0
+8.0
  20
-0.0
+53.0
  30
 0.0
-  0
-POINT
-  5
-83
-330
-75
+ 40
+3.0
+  1
+
 100
-AcDbEntity
-  8
-Defpoints
-100
-AcDbPoint
- 10
-0.0
- 20
-5000.0
- 30
-0.0
+AcDbAttributeDefinition
+  3
+Sheet Number?
+  2
+SHEET_NUMBER
+ 70
+0
   0
-ENDBLK
+ATTDEF
   5
 77
 330
-75
+70
+100
+AcDbEntity
+  8
+X-TBLK
+100
+AcDbText
+ 10
+8.0
+ 20
+46.0
+ 30
+0.0
+ 40
+3.5
+  1
+
+100
+AcDbAttributeDefinition
+  3
+Drawing Title?
+  2
+DRAWING_TITLE
+ 70
+0
+  0
+ATTDEF
+  5
+78
+330
+70
+100
+AcDbEntity
+  8
+X-TBLK
+100
+AcDbText
+ 10
+8.0
+ 20
+39.0
+ 30
+0.0
+ 40
+3.0
+  1
+
+100
+AcDbAttributeDefinition
+  3
+Drawing Scale?
+  2
+SCALE
+ 70
+0
+  0
+ATTDEF
+  5
+79
+330
+70
+100
+AcDbEntity
+  8
+X-TBLK
+100
+AcDbText
+ 10
+8.0
+ 20
+32.0
+ 30
+0.0
+ 40
+3.0
+  1
+
+100
+AcDbAttributeDefinition
+  3
+Date?
+  2
+DATE
+ 70
+0
+  0
+ATTDEF
+  5
+7A
+330
+70
+100
+AcDbEntity
+  8
+X-TBLK
+100
+AcDbText
+ 10
+8.0
+ 20
+25.0
+ 30
+0.0
+ 40
+2.0
+  1
+
+100
+AcDbAttributeDefinition
+  3
+Audit Tag?
+  2
+AUDIT_TAG
+ 70
+0
+  0
+ATTDEF
+  5
+7B
+330
+70
+100
+AcDbEntity
+  8
+X-TBLK
+100
+AcDbText
+ 10
+8.0
+ 20
+19.0
+ 30
+0.0
+ 40
+2.0
+  1
+
+100
+AcDbAttributeDefinition
+  3
+Design Run ID?
+  2
+DESIGN_RUN_ID
+ 70
+0
+  0
+ATTDEF
+  5
+7C
+330
+70
+100
+AcDbEntity
+  8
+X-TBLK
+100
+AcDbText
+ 10
+8.0
+ 20
+13.0
+ 30
+0.0
+ 40
+2.0
+  1
+
+100
+AcDbAttributeDefinition
+  3
+Export ID?
+  2
+EXPORT_ID
+ 70
+0
+  0
+ATTDEF
+  5
+7D
+330
+70
+100
+AcDbEntity
+  8
+X-TBLK
+100
+AcDbText
+ 10
+8.0
+ 20
+7.0
+ 30
+0.0
+ 40
+2.0
+  1
+
+100
+AcDbAttributeDefinition
+  3
+Source Status?
+  2
+SOURCE_STATUS
+ 70
+0
+  0
+ATTDEF
+  5
+7E
+330
+70
+100
+AcDbEntity
+  8
+X-TBLK
+100
+AcDbText
+ 10
+100.0
+ 20
+67.0
+ 30
+0.0
+ 40
+3.0
+  1
+
+100
+AcDbAttributeDefinition
+  3
+LOD Status?
+  2
+LOD_STATUS
+ 70
+0
+  0
+ENDBLK
+  5
+72
+330
+70
 100
 AcDbEntity
   8
@@ -3495,9 +5505,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-8C
+10D
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3505,7 +5515,7 @@ AcDbEntity
 100
 AcDbBlockBegin
   2
-*D3
+*D1
  70
 1
  10
@@ -3515,15 +5525,15 @@ AcDbBlockBegin
  30
 0.0
   3
-*D3
+*D1
   1
 
   0
 LINE
   5
-8E
+10F
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3531,23 +5541,23 @@ AcDbEntity
 100
 AcDbLine
  10
-3500.0
+0.0
  20
-5000.0
+2546.875
  30
 0.0
  11
-3500.0
+0.0
  21
-10300.0
+2893.75
  31
 0.0
   0
 LINE
   5
-8F
+110
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3555,23 +5565,23 @@ AcDbEntity
 100
 AcDbLine
  10
-7000.0
+2000.0
  20
-5000.0
+2546.875
  30
 0.0
  11
-7000.0
+2000.0
  21
-10300.0
+2893.75
  31
 0.0
   0
 INSERT
   5
-90
+111
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3579,25 +5589,25 @@ A-DIMS
 100
 AcDbBlockReference
   2
-_CLOSEDFILLED
+_OBLIQUE
  10
-3500.0
+0.0
  20
-10300.0
+2800.0
  30
 0.0
  41
-0.25
+187.5
  42
-0.25
+187.5
  50
 180.0
   0
 INSERT
   5
-92
+113
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3605,23 +5615,23 @@ A-DIMS
 100
 AcDbBlockReference
   2
-_CLOSEDFILLED
+_OBLIQUE
  10
-7000.0
+2000.0
  20
-10300.0
+2800.0
  30
 0.0
  41
-0.25
+187.5
  42
-0.25
+187.5
   0
 LINE
   5
-94
+115
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3629,47 +5639,23 @@ AcDbEntity
 100
 AcDbLine
  10
-3500.25
+0.0
  20
-10300.0
+2800.0
  30
 0.0
  11
-5248.0
+2000.0
  21
-10300.0
- 31
-0.0
-  0
-LINE
-  5
-95
-330
-8B
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
-5252.0
- 20
-10300.0
- 30
-0.0
- 11
-6999.75
- 21
-10300.0
+2800.0
  31
 0.0
   0
 MTEXT
   5
-96
+116
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3677,23 +5663,23 @@ A-DIMS
 100
 AcDbMText
  10
-5250.0
+1000.0
  20
-10300.0
+2940.625
  30
 0.0
  40
-1.0
+187.5
  71
 5
   1
-3500
+2000
   0
 POINT
   5
-97
+117
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3701,17 +5687,17 @@ Defpoints
 100
 AcDbPoint
  10
-3500.0
+0.0
  20
-10300.0
+2800.0
  30
 0.0
   0
 POINT
   5
-98
+118
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3719,17 +5705,17 @@ Defpoints
 100
 AcDbPoint
  10
-3500.0
+0.0
  20
-5000.0
+2500.0
  30
 0.0
   0
 POINT
   5
-99
+119
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3737,17 +5723,17 @@ Defpoints
 100
 AcDbPoint
  10
-7000.0
+2000.0
  20
-5000.0
+2500.0
  30
 0.0
   0
 ENDBLK
   5
-8D
+10E
 330
-8B
+10C
 100
 AcDbEntity
   8
@@ -3757,9 +5743,489 @@ AcDbBlockEnd
   0
 BLOCK
   5
-9C
+11C
 330
-9B
+11B
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D2
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D2
+  1
+
+  0
+LINE
+  5
+11E
+330
+11B
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+-46.875
+ 20
+0.0
+ 30
+0.0
+ 11
+-393.75
+ 21
+0.0
+ 31
+0.0
+  0
+LINE
+  5
+11F
+330
+11B
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+-46.875
+ 20
+2500.0
+ 30
+0.0
+ 11
+-393.75
+ 21
+2500.0
+ 31
+0.0
+  0
+INSERT
+  5
+120
+330
+11B
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+-300.0
+ 20
+0.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+270.0
+  0
+INSERT
+  5
+122
+330
+11B
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+-300.0
+ 20
+2500.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+90.0
+  0
+LINE
+  5
+124
+330
+11B
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+-300.0
+ 20
+0.0
+ 30
+0.0
+ 11
+-300.0
+ 21
+2500.0
+ 31
+0.0
+  0
+MTEXT
+  5
+125
+330
+11B
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+-440.625
+ 20
+1250.0
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+2500
+ 50
+90.0
+  0
+POINT
+  5
+126
+330
+11B
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+-300.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+127
+330
+11B
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+128
+330
+11B
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+0.0
+ 20
+2500.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+11D
+330
+11B
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+132
+330
+131
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D3
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D3
+  1
+
+  0
+LINE
+  5
+134
+330
+131
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+2000.0
+ 20
+4046.875
+ 30
+0.0
+ 11
+2000.0
+ 21
+4393.75
+ 31
+0.0
+  0
+LINE
+  5
+135
+330
+131
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+6000.0
+ 20
+4046.875
+ 30
+0.0
+ 11
+6000.0
+ 21
+4393.75
+ 31
+0.0
+  0
+INSERT
+  5
+136
+330
+131
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+2000.0
+ 20
+4300.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+180.0
+  0
+INSERT
+  5
+138
+330
+131
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+6000.0
+ 20
+4300.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+  0
+LINE
+  5
+13A
+330
+131
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+2000.0
+ 20
+4300.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+4300.0
+ 31
+0.0
+  0
+MTEXT
+  5
+13B
+330
+131
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+4000.0
+ 20
+4440.625
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+4000
+  0
+POINT
+  5
+13C
+330
+131
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+2000.0
+ 20
+4300.0
+ 30
+0.0
+  0
+POINT
+  5
+13D
+330
+131
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+2000.0
+ 20
+4000.0
+ 30
+0.0
+  0
+POINT
+  5
+13E
+330
+131
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+6000.0
+ 20
+4000.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+133
+330
+131
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+141
+330
+140
 100
 AcDbEntity
   8
@@ -3783,9 +6249,9 @@ AcDbBlockBegin
   0
 LINE
   5
-9E
+143
 330
-9B
+140
 100
 AcDbEntity
   8
@@ -3793,13 +6259,13 @@ AcDbEntity
 100
 AcDbLine
  10
-3500.0
+1953.125
  20
 0.0
  30
 0.0
  11
--300.0
+1606.25
  21
 0.0
  31
@@ -3807,9 +6273,9 @@ AcDbLine
   0
 LINE
   5
-9F
+144
 330
-9B
+140
 100
 AcDbEntity
   8
@@ -3817,23 +6283,23 @@ AcDbEntity
 100
 AcDbLine
  10
-3500.0
+1953.125
  20
-5000.0
+4000.0
  30
 0.0
  11
--300.0
+1606.25
  21
-5000.0
+4000.0
  31
 0.0
   0
 INSERT
   5
-A0
+145
 330
-9B
+140
 100
 AcDbEntity
   8
@@ -3841,25 +6307,25 @@ A-DIMS
 100
 AcDbBlockReference
   2
-_CLOSEDFILLED
+_OBLIQUE
  10
--300.0
+1700.0
  20
 0.0
  30
 0.0
  41
-0.25
+187.5
  42
-0.25
+187.5
  50
 270.0
   0
 INSERT
   5
-A2
+147
 330
-9B
+140
 100
 AcDbEntity
   8
@@ -3867,25 +6333,25 @@ A-DIMS
 100
 AcDbBlockReference
   2
-_CLOSEDFILLED
+_OBLIQUE
  10
--300.0
+1700.0
  20
-5000.0
+4000.0
  30
 0.0
  41
-0.25
+187.5
  42
-0.25
+187.5
  50
 90.0
   0
 LINE
   5
-A4
+149
 330
-9B
+140
 100
 AcDbEntity
   8
@@ -3893,47 +6359,23 @@ AcDbEntity
 100
 AcDbLine
  10
--300.0
+1700.0
  20
-0.25
+0.0
  30
 0.0
  11
--300.0
+1700.0
  21
-2498.0
- 31
-0.0
-  0
-LINE
-  5
-A5
-330
-9B
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
--300.0
- 20
-2502.0
- 30
-0.0
- 11
--300.0
- 21
-4999.75
+4000.0
  31
 0.0
   0
 MTEXT
   5
-A6
+14A
 330
-9B
+140
 100
 AcDbEntity
   8
@@ -3941,25 +6383,985 @@ A-DIMS
 100
 AcDbMText
  10
--300.0
+1559.375
  20
-2500.0
+2000.0
  30
 0.0
  40
-1.0
+187.5
  71
 5
   1
-5000
+4000
  50
 90.0
   0
 POINT
   5
-A7
+14B
 330
-9B
+140
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+1700.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+14C
+330
+140
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+2000.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+14D
+330
+140
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+2000.0
+ 20
+4000.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+142
+330
+140
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+157
+330
+156
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D5
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D5
+  1
+
+  0
+LINE
+  5
+159
+330
+156
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+6000.0
+ 20
+4046.875
+ 30
+0.0
+ 11
+6000.0
+ 21
+4393.75
+ 31
+0.0
+  0
+LINE
+  5
+15A
+330
+156
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+10000.0
+ 20
+4046.875
+ 30
+0.0
+ 11
+10000.0
+ 21
+4393.75
+ 31
+0.0
+  0
+INSERT
+  5
+15B
+330
+156
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+6000.0
+ 20
+4300.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+180.0
+  0
+INSERT
+  5
+15D
+330
+156
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+10000.0
+ 20
+4300.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+  0
+LINE
+  5
+15F
+330
+156
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+6000.0
+ 20
+4300.0
+ 30
+0.0
+ 11
+10000.0
+ 21
+4300.0
+ 31
+0.0
+  0
+MTEXT
+  5
+160
+330
+156
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+8000.0
+ 20
+4440.625
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+4000
+  0
+POINT
+  5
+161
+330
+156
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+6000.0
+ 20
+4300.0
+ 30
+0.0
+  0
+POINT
+  5
+162
+330
+156
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+6000.0
+ 20
+4000.0
+ 30
+0.0
+  0
+POINT
+  5
+163
+330
+156
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+10000.0
+ 20
+4000.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+158
+330
+156
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+166
+330
+165
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D6
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D6
+  1
+
+  0
+LINE
+  5
+168
+330
+165
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+5953.125
+ 20
+0.0
+ 30
+0.0
+ 11
+5606.25
+ 21
+0.0
+ 31
+0.0
+  0
+LINE
+  5
+169
+330
+165
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+5953.125
+ 20
+4000.0
+ 30
+0.0
+ 11
+5606.25
+ 21
+4000.0
+ 31
+0.0
+  0
+INSERT
+  5
+16A
+330
+165
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+5700.0
+ 20
+0.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+270.0
+  0
+INSERT
+  5
+16C
+330
+165
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+5700.0
+ 20
+4000.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+90.0
+  0
+LINE
+  5
+16E
+330
+165
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+5700.0
+ 20
+0.0
+ 30
+0.0
+ 11
+5700.0
+ 21
+4000.0
+ 31
+0.0
+  0
+MTEXT
+  5
+16F
+330
+165
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+5559.375
+ 20
+2000.0
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+4000
+ 50
+90.0
+  0
+POINT
+  5
+170
+330
+165
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+5700.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+171
+330
+165
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+6000.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+172
+330
+165
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+6000.0
+ 20
+4000.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+167
+330
+165
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+17C
+330
+17B
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D7
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D7
+  1
+
+  0
+LINE
+  5
+17E
+330
+17B
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+0.0
+ 20
+8046.875
+ 30
+0.0
+ 11
+0.0
+ 21
+8393.75
+ 31
+0.0
+  0
+LINE
+  5
+17F
+330
+17B
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+4000.0
+ 20
+8046.875
+ 30
+0.0
+ 11
+4000.0
+ 21
+8393.75
+ 31
+0.0
+  0
+INSERT
+  5
+180
+330
+17B
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+0.0
+ 20
+8300.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+180.0
+  0
+INSERT
+  5
+182
+330
+17B
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+4000.0
+ 20
+8300.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+  0
+LINE
+  5
+184
+330
+17B
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+0.0
+ 20
+8300.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+8300.0
+ 31
+0.0
+  0
+MTEXT
+  5
+185
+330
+17B
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+2000.0
+ 20
+8440.625
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+4000
+  0
+POINT
+  5
+186
+330
+17B
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+0.0
+ 20
+8300.0
+ 30
+0.0
+  0
+POINT
+  5
+187
+330
+17B
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+0.0
+ 20
+8000.0
+ 30
+0.0
+  0
+POINT
+  5
+188
+330
+17B
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+4000.0
+ 20
+8000.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+17D
+330
+17B
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+18B
+330
+18A
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D8
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D8
+  1
+
+  0
+LINE
+  5
+18D
+330
+18A
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+-46.875
+ 20
+4000.0
+ 30
+0.0
+ 11
+-393.75
+ 21
+4000.0
+ 31
+0.0
+  0
+LINE
+  5
+18E
+330
+18A
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+-46.875
+ 20
+8000.0
+ 30
+0.0
+ 11
+-393.75
+ 21
+8000.0
+ 31
+0.0
+  0
+INSERT
+  5
+18F
+330
+18A
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+-300.0
+ 20
+4000.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+270.0
+  0
+INSERT
+  5
+191
+330
+18A
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+-300.0
+ 20
+8000.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+90.0
+  0
+LINE
+  5
+193
+330
+18A
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+-300.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+-300.0
+ 21
+8000.0
+ 31
+0.0
+  0
+MTEXT
+  5
+194
+330
+18A
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+-440.625
+ 20
+6000.0
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+4000
+ 50
+90.0
+  0
+POINT
+  5
+195
+330
+18A
 100
 AcDbEntity
   8
@@ -3969,15 +7371,15 @@ AcDbPoint
  10
 -300.0
  20
-0.0
+4000.0
  30
 0.0
   0
 POINT
   5
-A8
+196
 330
-9B
+18A
 100
 AcDbEntity
   8
@@ -3985,17 +7387,17 @@ Defpoints
 100
 AcDbPoint
  10
-3500.0
- 20
 0.0
+ 20
+4000.0
  30
 0.0
   0
 POINT
   5
-A9
+197
 330
-9B
+18A
 100
 AcDbEntity
   8
@@ -4003,17 +7405,977 @@ Defpoints
 100
 AcDbPoint
  10
-3500.0
+0.0
  20
-5000.0
+8000.0
  30
 0.0
   0
 ENDBLK
   5
-9D
+18C
 330
-9B
+18A
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+19D
+330
+19C
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D9
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D9
+  1
+
+  0
+LINE
+  5
+19F
+330
+19C
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+4000.0
+ 20
+8046.875
+ 30
+0.0
+ 11
+4000.0
+ 21
+8393.75
+ 31
+0.0
+  0
+LINE
+  5
+1A0
+330
+19C
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+5500.0
+ 20
+8046.875
+ 30
+0.0
+ 11
+5500.0
+ 21
+8393.75
+ 31
+0.0
+  0
+INSERT
+  5
+1A1
+330
+19C
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+4000.0
+ 20
+8300.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+180.0
+  0
+INSERT
+  5
+1A3
+330
+19C
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+5500.0
+ 20
+8300.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+  0
+LINE
+  5
+1A5
+330
+19C
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+4000.0
+ 20
+8300.0
+ 30
+0.0
+ 11
+5500.0
+ 21
+8300.0
+ 31
+0.0
+  0
+MTEXT
+  5
+1A6
+330
+19C
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+4750.0
+ 20
+8440.625
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+1500
+  0
+POINT
+  5
+1A7
+330
+19C
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+4000.0
+ 20
+8300.0
+ 30
+0.0
+  0
+POINT
+  5
+1A8
+330
+19C
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+4000.0
+ 20
+8000.0
+ 30
+0.0
+  0
+POINT
+  5
+1A9
+330
+19C
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+5500.0
+ 20
+8000.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+19E
+330
+19C
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+1AC
+330
+1AB
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D10
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D10
+  1
+
+  0
+LINE
+  5
+1AE
+330
+1AB
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+3953.125
+ 20
+4000.0
+ 30
+0.0
+ 11
+3606.25
+ 21
+4000.0
+ 31
+0.0
+  0
+LINE
+  5
+1AF
+330
+1AB
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+3953.125
+ 20
+8000.0
+ 30
+0.0
+ 11
+3606.25
+ 21
+8000.0
+ 31
+0.0
+  0
+INSERT
+  5
+1B0
+330
+1AB
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+3700.0
+ 20
+4000.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+270.0
+  0
+INSERT
+  5
+1B2
+330
+1AB
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+3700.0
+ 20
+8000.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+90.0
+  0
+LINE
+  5
+1B4
+330
+1AB
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+3700.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+3700.0
+ 21
+8000.0
+ 31
+0.0
+  0
+MTEXT
+  5
+1B5
+330
+1AB
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+3559.375
+ 20
+6000.0
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+4000
+ 50
+90.0
+  0
+POINT
+  5
+1B6
+330
+1AB
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+3700.0
+ 20
+4000.0
+ 30
+0.0
+  0
+POINT
+  5
+1B7
+330
+1AB
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+4000.0
+ 20
+4000.0
+ 30
+0.0
+  0
+POINT
+  5
+1B8
+330
+1AB
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+4000.0
+ 20
+8000.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+1AD
+330
+1AB
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+1BB
+330
+1BA
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D11
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D11
+  1
+
+  0
+LINE
+  5
+1BD
+330
+1BA
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+0.0
+ 20
+8046.875
+ 30
+0.0
+ 11
+0.0
+ 21
+8993.75
+ 31
+0.0
+  0
+LINE
+  5
+1BE
+330
+1BA
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+10000.0
+ 20
+8046.875
+ 30
+0.0
+ 11
+10000.0
+ 21
+8993.75
+ 31
+0.0
+  0
+INSERT
+  5
+1BF
+330
+1BA
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+0.0
+ 20
+8900.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+180.0
+  0
+INSERT
+  5
+1C1
+330
+1BA
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+10000.0
+ 20
+8900.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+  0
+LINE
+  5
+1C3
+330
+1BA
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+0.0
+ 20
+8900.0
+ 30
+0.0
+ 11
+10000.0
+ 21
+8900.0
+ 31
+0.0
+  0
+MTEXT
+  5
+1C4
+330
+1BA
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+5000.0
+ 20
+9040.625
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+10000
+  0
+POINT
+  5
+1C5
+330
+1BA
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+0.0
+ 20
+8900.0
+ 30
+0.0
+  0
+POINT
+  5
+1C6
+330
+1BA
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+0.0
+ 20
+8000.0
+ 30
+0.0
+  0
+POINT
+  5
+1C7
+330
+1BA
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+10000.0
+ 20
+8000.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+1BC
+330
+1BA
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+1CA
+330
+1C9
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*D12
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*D12
+  1
+
+  0
+LINE
+  5
+1CC
+330
+1C9
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+46.875
+ 20
+0.0
+ 30
+0.0
+ 11
+993.75
+ 21
+0.0
+ 31
+0.0
+  0
+LINE
+  5
+1CD
+330
+1C9
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+46.875
+ 20
+8000.0
+ 30
+0.0
+ 11
+993.75
+ 21
+8000.0
+ 31
+0.0
+  0
+INSERT
+  5
+1CE
+330
+1C9
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+900.0
+ 20
+0.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+270.0
+  0
+INSERT
+  5
+1D0
+330
+1C9
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbBlockReference
+  2
+_OBLIQUE
+ 10
+900.0
+ 20
+8000.0
+ 30
+0.0
+ 41
+187.5
+ 42
+187.5
+ 50
+90.0
+  0
+LINE
+  5
+1D2
+330
+1C9
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+900.0
+ 20
+0.0
+ 30
+0.0
+ 11
+900.0
+ 21
+8000.0
+ 31
+0.0
+  0
+MTEXT
+  5
+1D3
+330
+1C9
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbMText
+ 10
+759.375
+ 20
+4000.0
+ 30
+0.0
+ 40
+187.5
+ 71
+5
+  1
+8000
+ 50
+90.0
+  0
+POINT
+  5
+1D4
+330
+1C9
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+900.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+1D5
+330
+1C9
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+1D6
+330
+1C9
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+0.0
+ 20
+8000.0
+ 30
+0.0
+  0
+ENDBLK
+  5
+1CB
+330
+1C9
 100
 AcDbEntity
   8
@@ -4029,7 +8391,7 @@ ENTITIES
   0
 LINE
   5
-4E
+7F
 330
 17
 100
@@ -4041,13 +8403,13 @@ AcDbLine
  10
 0.0
  20
-0.0
+-500.0
  30
 0.0
  11
 0.0
  21
-5000.0
+8500.0
  31
 0.0
 1001
@@ -4055,11 +8417,83 @@ SCAFFOLD
 1000
 GRID
 1000
+axis=A
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+CIRCLE
+  5
+80
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbCircle
+ 10
+0.0
+ 20
+8500.0
+ 30
+0.0
+ 40
+120.0
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=A
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+81
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbText
+ 10
+0.0
+ 20
+8500.0
+ 30
+0.0
+ 40
+150.0
+  1
+A
+ 72
+1
+ 11
+0.0
+ 21
+8500.0
+ 31
+0.0
+100
+AcDbText
+ 73
+2
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=A
+1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 LINE
   5
-4F
+82
 330
 17
 100
@@ -4069,15 +8503,219 @@ A-GRID
 100
 AcDbLine
  10
-1000.0
+5000.0
+ 20
+-500.0
+ 30
+0.0
+ 11
+5000.0
+ 21
+8500.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=B
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+CIRCLE
+  5
+83
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbCircle
+ 10
+5000.0
+ 20
+8500.0
+ 30
+0.0
+ 40
+120.0
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=B
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+84
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbText
+ 10
+5000.0
+ 20
+8500.0
+ 30
+0.0
+ 40
+150.0
+  1
+B
+ 72
+1
+ 11
+5000.0
+ 21
+8500.0
+ 31
+0.0
+100
+AcDbText
+ 73
+2
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=B
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+85
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbLine
+ 10
+10000.0
+ 20
+-500.0
+ 30
+0.0
+ 11
+10000.0
+ 21
+8500.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=C
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+CIRCLE
+  5
+86
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbCircle
+ 10
+10000.0
+ 20
+8500.0
+ 30
+0.0
+ 40
+120.0
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=C
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+87
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbText
+ 10
+10000.0
+ 20
+8500.0
+ 30
+0.0
+ 40
+150.0
+  1
+C
+ 72
+1
+ 11
+10000.0
+ 21
+8500.0
+ 31
+0.0
+100
+AcDbText
+ 73
+2
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=C
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+88
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbLine
+ 10
+-500.0
  20
 0.0
  30
 0.0
  11
-1000.0
+10500.0
  21
-5000.0
+0.0
  31
 0.0
 1001
@@ -4085,11 +8723,13 @@ SCAFFOLD
 1000
 GRID
 1000
+axis=1
+1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
-LINE
+CIRCLE
   5
-50
+89
 330
 17
 100
@@ -4097,29 +8737,27 @@ AcDbEntity
   8
 A-GRID
 100
-AcDbLine
+AcDbCircle
  10
-2000.0
+-500.0
  20
 0.0
  30
 0.0
- 11
-2000.0
- 21
-5000.0
- 31
-0.0
+ 40
+120.0
 1001
 SCAFFOLD
 1000
 GRID
 1000
+axis=1
+1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
-LINE
+TEXT
   5
-51
+8A
 330
 17
 100
@@ -4127,29 +8765,41 @@ AcDbEntity
   8
 A-GRID
 100
-AcDbLine
+AcDbText
  10
-3000.0
+-500.0
  20
 0.0
  30
 0.0
+ 40
+150.0
+  1
+1
+ 72
+1
  11
-3000.0
+-500.0
  21
-5000.0
+0.0
  31
 0.0
+100
+AcDbText
+ 73
+2
 1001
 SCAFFOLD
 1000
 GRID
 1000
+axis=1
+1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 LINE
   5
-52
+8B
 330
 17
 100
@@ -4159,253 +8809,13 @@ A-GRID
 100
 AcDbLine
  10
+-500.0
+ 20
 4000.0
- 20
-0.0
  30
 0.0
  11
-4000.0
- 21
-5000.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-GRID
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-53
-330
-17
-100
-AcDbEntity
-  8
-A-GRID
-100
-AcDbLine
- 10
-5000.0
- 20
-0.0
- 30
-0.0
- 11
-5000.0
- 21
-5000.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-GRID
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-54
-330
-17
-100
-AcDbEntity
-  8
-A-GRID
-100
-AcDbLine
- 10
-6000.0
- 20
-0.0
- 30
-0.0
- 11
-6000.0
- 21
-5000.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-GRID
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-55
-330
-17
-100
-AcDbEntity
-  8
-A-GRID
-100
-AcDbLine
- 10
-7000.0
- 20
-0.0
- 30
-0.0
- 11
-7000.0
- 21
-5000.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-GRID
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-56
-330
-17
-100
-AcDbEntity
-  8
-A-GRID
-100
-AcDbLine
- 10
-0.0
- 20
-0.0
- 30
-0.0
- 11
-7000.0
- 21
-0.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-GRID
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-57
-330
-17
-100
-AcDbEntity
-  8
-A-GRID
-100
-AcDbLine
- 10
-0.0
- 20
-1000.0
- 30
-0.0
- 11
-7000.0
- 21
-1000.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-GRID
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-58
-330
-17
-100
-AcDbEntity
-  8
-A-GRID
-100
-AcDbLine
- 10
-0.0
- 20
-2000.0
- 30
-0.0
- 11
-7000.0
- 21
-2000.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-GRID
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-59
-330
-17
-100
-AcDbEntity
-  8
-A-GRID
-100
-AcDbLine
- 10
-0.0
- 20
-3000.0
- 30
-0.0
- 11
-7000.0
- 21
-3000.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-GRID
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-5A
-330
-17
-100
-AcDbEntity
-  8
-A-GRID
-100
-AcDbLine
- 10
-0.0
- 20
-4000.0
- 30
-0.0
- 11
-7000.0
+10500.0
  21
 4000.0
  31
@@ -4415,11 +8825,83 @@ SCAFFOLD
 1000
 GRID
 1000
+axis=2
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+CIRCLE
+  5
+8C
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbCircle
+ 10
+-500.0
+ 20
+4000.0
+ 30
+0.0
+ 40
+120.0
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=2
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+8D
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbText
+ 10
+-500.0
+ 20
+4000.0
+ 30
+0.0
+ 40
+150.0
+  1
+2
+ 72
+1
+ 11
+-500.0
+ 21
+4000.0
+ 31
+0.0
+100
+AcDbText
+ 73
+2
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=2
+1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 LINE
   5
-5B
+8E
 330
 17
 100
@@ -4429,15 +8911,15 @@ A-GRID
 100
 AcDbLine
  10
-0.0
+-500.0
  20
-5000.0
+8000.0
  30
 0.0
  11
-7000.0
+10500.0
  21
-5000.0
+8000.0
  31
 0.0
 1001
@@ -4445,11 +8927,83 @@ SCAFFOLD
 1000
 GRID
 1000
+axis=3
+1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
-LWPOLYLINE
+CIRCLE
   5
-5C
+8F
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbCircle
+ 10
+-500.0
+ 20
+8000.0
+ 30
+0.0
+ 40
+120.0
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=3
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+90
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
+AcDbText
+ 10
+-500.0
+ 20
+8000.0
+ 30
+0.0
+ 40
+150.0
+  1
+3
+ 72
+1
+ 11
+-500.0
+ 21
+8000.0
+ 31
+0.0
+100
+AcDbText
+ 73
+2
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=3
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+91
 330
 17
 100
@@ -4457,51 +9011,4261 @@ AcDbEntity
   8
 A-WALL
 100
-AcDbPolyline
- 90
-4
- 70
-1
+AcDbLine
  10
 0.0
  20
+75.0
+ 30
 0.0
- 10
-3500.0
- 20
+ 11
+2000.0
+ 21
+75.0
+ 31
 0.0
- 10
-3500.0
- 20
-5000.0
- 10
-0.0
- 20
-5000.0
 1001
 SCAFFOLD
 1000
-ROOM
+WALL
 1000
-object-3
+wall_id=13a350a1-8355-5019-97b3-bd24d60b5afa
 1000
-room_id=9ca4db9f-905d-5782-b34d-7630f65fb5b3
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
 1000
-name=Bedroom 2
+adjacent_wall_id=
 1000
-type=bedroom
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+92
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2000.0
+ 20
+75.0
+ 30
+0.0
+ 11
+2000.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=13a350a1-8355-5019-97b3-bd24d60b5afa
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+93
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2000.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=13a350a1-8355-5019-97b3-bd24d60b5afa
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+94
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+0.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+0.0
+ 21
+75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=13a350a1-8355-5019-97b3-bd24d60b5afa
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+95
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1925.0
+ 20
+0.0
+ 30
+0.0
+ 11
+1925.0
+ 21
+800.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+96
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1925.0
+ 20
+800.0
+ 30
+0.0
+ 11
+2075.0
+ 21
+800.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+97
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2075.0
+ 20
+800.0
+ 30
+0.0
+ 11
+2075.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+98
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2075.0
+ 20
+0.0
+ 30
+0.0
+ 11
+1925.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+99
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1925.0
+ 20
+1700.0
+ 30
+0.0
+ 11
+1925.0
+ 21
+2500.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+9A
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1925.0
+ 20
+2500.0
+ 30
+0.0
+ 11
+2075.0
+ 21
+2500.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+9B
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2075.0
+ 20
+2500.0
+ 30
+0.0
+ 11
+2075.0
+ 21
+1700.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+9C
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2075.0
+ 20
+1700.0
+ 30
+0.0
+ 11
+1925.0
+ 21
+1700.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+9D
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2000.0
+ 20
+2425.0
+ 30
+0.0
+ 11
+0.0
+ 21
+2425.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+9E
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+0.0
+ 20
+2425.0
+ 30
+0.0
+ 11
+0.0
+ 21
+2575.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+9F
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+0.0
+ 20
+2575.0
+ 30
+0.0
+ 11
+2000.0
+ 21
+2575.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A0
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2000.0
+ 20
+2575.0
+ 30
+0.0
+ 11
+2000.0
+ 21
+2425.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A1
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+75.0
+ 20
+2500.0
+ 30
+0.0
+ 11
+75.0
+ 21
+1550.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A2
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+75.0
+ 20
+1550.0
+ 30
+0.0
+ 11
+-75.0
+ 21
+1550.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A3
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+-75.0
+ 20
+1550.0
+ 30
+0.0
+ 11
+-75.0
+ 21
+2500.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A4
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+-75.0
+ 20
+2500.0
+ 30
+0.0
+ 11
+75.0
+ 21
+2500.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A5
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+75.0
+ 20
+950.0
+ 30
+0.0
+ 11
+75.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A6
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+75.0
+ 20
+0.0
+ 30
+0.0
+ 11
+-75.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A7
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+-75.0
+ 20
+0.0
+ 30
+0.0
+ 11
+-75.0
+ 21
+950.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A8
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+-75.0
+ 20
+950.0
+ 30
+0.0
+ 11
+75.0
+ 21
+950.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+A9
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2000.0
+ 20
+75.0
+ 30
+0.0
+ 11
+3400.0
+ 21
+75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+AA
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+3400.0
+ 20
+75.0
+ 30
+0.0
+ 11
+3400.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+AB
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+3400.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+2000.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+AC
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2000.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+2000.0
+ 21
+75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+AD
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4600.0
+ 20
+75.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+AE
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6000.0
+ 20
+75.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+AF
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6000.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+4600.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B0
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4600.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+4600.0
+ 21
+75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B1
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5925.0
+ 20
+0.0
+ 30
+0.0
+ 11
+5925.0
+ 21
+1550.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B2
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5925.0
+ 20
+1550.0
+ 30
+0.0
+ 11
+6075.0
+ 21
+1550.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B3
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6075.0
+ 20
+1550.0
+ 30
+0.0
+ 11
+6075.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B4
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6075.0
+ 20
+0.0
+ 30
+0.0
+ 11
+5925.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B5
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5925.0
+ 20
+2450.0
+ 30
+0.0
+ 11
+5925.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B6
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5925.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+6075.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B7
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6075.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+6075.0
+ 21
+2450.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B8
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6075.0
+ 20
+2450.0
+ 30
+0.0
+ 11
+5925.0
+ 21
+2450.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B9
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6000.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+5200.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+BA
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5200.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+5200.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+BB
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5200.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+BC
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6000.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+BD
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4300.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+2000.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+BE
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2000.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+2000.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+BF
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2000.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+4300.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C0
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4300.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+4300.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C1
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2075.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+2075.0
+ 21
+1700.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C2
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2075.0
+ 20
+1700.0
+ 30
+0.0
+ 11
+1925.0
+ 21
+1700.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C3
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1925.0
+ 20
+1700.0
+ 30
+0.0
+ 11
+1925.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C4
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1925.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+2075.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C5
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2075.0
+ 20
+800.0
+ 30
+0.0
+ 11
+2075.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C6
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2075.0
+ 20
+0.0
+ 30
+0.0
+ 11
+1925.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C7
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1925.0
+ 20
+0.0
+ 30
+0.0
+ 11
+1925.0
+ 21
+800.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C8
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1925.0
+ 20
+800.0
+ 30
+0.0
+ 11
+2075.0
+ 21
+800.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C9
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6000.0
+ 20
+75.0
+ 30
+0.0
+ 11
+7400.0
+ 21
+75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+CA
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+7400.0
+ 20
+75.0
+ 30
+0.0
+ 11
+7400.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+CB
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+7400.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+CC
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6000.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+CD
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+8600.0
+ 20
+75.0
+ 30
+0.0
+ 11
+10000.0
+ 21
+75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+CE
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+10000.0
+ 20
+75.0
+ 30
+0.0
+ 11
+10000.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+CF
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+10000.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+8600.0
+ 21
+-75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D0
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+8600.0
+ 20
+-75.0
+ 30
+0.0
+ 11
+8600.0
+ 21
+75.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D1
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+9925.0
+ 20
+0.0
+ 30
+0.0
+ 11
+9925.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D2
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+9925.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+10075.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D3
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+10075.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+10075.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D4
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+10075.0
+ 20
+0.0
+ 30
+0.0
+ 11
+9925.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D5
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+10000.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D6
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6000.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D7
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+6000.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+10000.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D8
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+10000.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+10000.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D9
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+0.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=f879813a-699a-5202-8e68-d431767d8783
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+DA
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4000.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=f879813a-699a-5202-8e68-d431767d8783
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+DB
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4000.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+0.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=f879813a-699a-5202-8e68-d431767d8783
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+DC
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+0.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+0.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=f879813a-699a-5202-8e68-d431767d8783
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+DD
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+3925.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+3925.0
+ 21
+5550.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+DE
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+3925.0
+ 20
+5550.0
+ 30
+0.0
+ 11
+4075.0
+ 21
+5550.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+DF
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4075.0
+ 20
+5550.0
+ 30
+0.0
+ 11
+4075.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E0
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4075.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+3925.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E1
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+3925.0
+ 20
+6450.0
+ 30
+0.0
+ 11
+3925.0
+ 21
+8000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E2
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+3925.0
+ 20
+8000.0
+ 30
+0.0
+ 11
+4075.0
+ 21
+8000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E3
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4075.0
+ 20
+8000.0
+ 30
+0.0
+ 11
+4075.0
+ 21
+6450.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E4
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4075.0
+ 20
+6450.0
+ 30
+0.0
+ 11
+3925.0
+ 21
+6450.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E5
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4000.0
+ 20
+7925.0
+ 30
+0.0
+ 11
+2600.0
+ 21
+7925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E6
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2600.0
+ 20
+7925.0
+ 30
+0.0
+ 11
+2600.0
+ 21
+8075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E7
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2600.0
+ 20
+8075.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+8075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E8
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4000.0
+ 20
+8075.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+7925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+E9
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1400.0
+ 20
+7925.0
+ 30
+0.0
+ 11
+0.0
+ 21
+7925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+EA
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+0.0
+ 20
+7925.0
+ 30
+0.0
+ 11
+0.0
+ 21
+8075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+EB
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+0.0
+ 20
+8075.0
+ 30
+0.0
+ 11
+1400.0
+ 21
+8075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+EC
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+1400.0
+ 20
+8075.0
+ 30
+0.0
+ 11
+1400.0
+ 21
+7925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+ED
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+75.0
+ 20
+8000.0
+ 30
+0.0
+ 11
+75.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=fdbf8830-64d3-531e-b911-865d4c1c8aff
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+EE
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+75.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+-75.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=fdbf8830-64d3-531e-b911-865d4c1c8aff
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+EF
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+-75.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+-75.0
+ 21
+8000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=fdbf8830-64d3-531e-b911-865d4c1c8aff
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F0
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+-75.0
+ 20
+8000.0
+ 30
+0.0
+ 11
+75.0
+ 21
+8000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=fdbf8830-64d3-531e-b911-865d4c1c8aff
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F1
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4000.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+4300.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F2
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4300.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+4300.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F3
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4300.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F4
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4000.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F5
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5200.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+5500.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F6
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5500.0
+ 20
+4075.0
+ 30
+0.0
+ 11
+5500.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F7
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5500.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+5200.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F8
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5200.0
+ 20
+3925.0
+ 30
+0.0
+ 11
+5200.0
+ 21
+4075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F9
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5425.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+5425.0
+ 21
+8000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+FA
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5425.0
+ 20
+8000.0
+ 30
+0.0
+ 11
+5575.0
+ 21
+8000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+FB
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5575.0
+ 20
+8000.0
+ 30
+0.0
+ 11
+5575.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+FC
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5575.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+5425.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+FD
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5500.0
+ 20
+7925.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+7925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+FE
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4000.0
+ 20
+7925.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+8075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+FF
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4000.0
+ 20
+8075.0
+ 30
+0.0
+ 11
+5500.0
+ 21
+8075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+100
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5500.0
+ 20
+8075.0
+ 30
+0.0
+ 11
+5500.0
+ 21
+7925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
 1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 LWPOLYLINE
   5
-5D
+101
 330
 17
 100
 AcDbEntity
   8
-A-ROOM-AREA
+A-ROOM
 100
 AcDbPolyline
  90
@@ -4513,59 +13277,57 @@ AcDbPolyline
  20
 0.0
  10
-3500.0
+2000.0
  20
 0.0
  10
-3500.0
+2000.0
  20
-5000.0
+2500.0
  10
 0.0
  20
-5000.0
+2500.0
 1001
 SCAFFOLD
 1000
 ROOM
 1000
-object-3
+object-7
 1000
-room_id=9ca4db9f-905d-5782-b34d-7630f65fb5b3
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
 1000
-name=Bedroom 2
+name=Bathroom 2
 1000
-type=bedroom
+type=bathroom
 1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 TEXT
   5
-5E
+102
 330
 17
 100
 AcDbEntity
   8
-A-ROOM-NAME
+A-ANNO
 100
 AcDbText
  10
-1750.0
+140.0
  20
-2650.0
+2280.0
  30
 0.0
  40
-250.0
+150.0
   1
-BEDROOM
- 72
-1
+Bathroom 2
  11
-1750.0
+140.0
  21
-2650.0
+2280.0
  31
 0.0
 100
@@ -4575,43 +13337,41 @@ SCAFFOLD
 1000
 ROOM
 1000
-object-3
+object-7
 1000
-room_id=9ca4db9f-905d-5782-b34d-7630f65fb5b3
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
 1000
-name=Bedroom 2
+name=Bathroom 2
 1000
-type=bedroom
+type=bathroom
 1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 TEXT
   5
-5F
+103
 330
 17
 100
 AcDbEntity
   8
-A-ROOM-NAME
+A-ANNO
 100
 AcDbText
  10
-1750.0
+140.0
  20
-2350.0
+2100.0
  30
 0.0
  40
-180.0
+108.0
   1
-17.5 m²
- 72
-1
+5.0 m2
  11
-1750.0
+140.0
  21
-2350.0
+2100.0
  31
 0.0
 100
@@ -4621,19 +13381,301 @@ SCAFFOLD
 1000
 ROOM
 1000
-object-3
+object-7
 1000
-room_id=9ca4db9f-905d-5782-b34d-7630f65fb5b3
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
 1000
-name=Bedroom 2
+name=Bathroom 2
 1000
-type=bedroom
+type=bathroom
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+CIRCLE
+  5
+104
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbCircle
+ 10
+529.6
+ 20
+770.4000000000001
+ 30
+0.0
+ 40
+168.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+room_type=bathroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+105
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+349.6
+ 20
+950.4000000000001
+ 10
+709.6
+ 20
+950.4000000000001
+ 10
+709.6
+ 20
+1170.4
+ 10
+349.6
+ 20
+1170.4
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+room_type=bathroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+106
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+1268.8
+ 20
+160.0
+ 10
+1840.0
+ 20
+160.0
+ 10
+1840.0
+ 20
+731.2
+ 10
+1268.8
+ 20
+731.2
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+room_type=bathroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+107
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbLine
+ 10
+1268.8
+ 20
+160.0
+ 30
+0.0
+ 11
+1840.0
+ 21
+731.2
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+room_type=bathroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+108
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbLine
+ 10
+1840.0
+ 20
+160.0
+ 30
+0.0
+ 11
+1268.8
+ 21
+731.2
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+room_type=bathroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+109
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+1336.0
+ 20
+1947.6
+ 10
+1840.0
+ 20
+1947.6
+ 10
+1840.0
+ 20
+2340.0
+ 10
+1336.0
+ 20
+2340.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+room_type=bathroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+CIRCLE
+  5
+10A
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbCircle
+ 10
+1588.0
+ 20
+2143.7999999999997
+ 30
+0.0
+ 40
+86.32799999999999
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+room_type=bathroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
 1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 DIMENSION
   5
-60
+10B
 330
 17
 100
@@ -4647,17 +13689,17 @@ AcDbDimension
   2
 *D1
   3
-Standard
+SCAFFOLD-DIM-PLAN-1-75
  10
 0.0
  20
-10300.0
+2800.0
  30
 0.0
  11
-1750.0
+1000.0
  21
-10300.0
+2940.625
  31
 0.0
  70
@@ -4671,23 +13713,31 @@ AcDbAlignedDimension
  13
 0.0
  23
-5000.0
+2500.0
  33
 0.0
  14
-3500.0
+2000.0
  24
-5000.0
+2500.0
  34
 0.0
  50
 0.0
 100
 AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-7-width
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 DIMENSION
   5
-74
+11A
 330
 17
 100
@@ -4701,17 +13751,17 @@ AcDbDimension
   2
 *D2
   3
-Standard
+SCAFFOLD-DIM-PLAN-1-75
  10
--3800.0
+-300.0
  20
 0.0
  30
 0.0
  11
--3800.0
+-440.625
  21
-2500.0
+1250.0
  31
 0.0
  70
@@ -4731,87 +13781,31 @@ AcDbAlignedDimension
  14
 0.0
  24
-5000.0
+2500.0
  34
 0.0
  50
 90.0
 100
 AcDbRotatedDimension
-  0
-TEXT
-  5
-84
-330
-17
-100
-AcDbEntity
-  8
-A-TEXT
-100
-AcDbText
- 10
-1750.0
- 20
-5380.0
- 30
-0.0
- 40
-180.0
-  1
-3.50 m
- 72
-1
- 11
-1750.0
- 21
-5380.0
- 31
-0.0
-100
-AcDbText
-  0
-TEXT
-  5
-85
-330
-17
-100
-AcDbEntity
-  8
-A-TEXT
-100
-AcDbText
- 10
-3950.0
- 20
-2500.0
- 30
-0.0
- 40
-180.0
-  1
-5.00 m
- 72
-1
- 11
-3950.0
- 21
-2500.0
- 31
-0.0
-100
-AcDbText
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-7-length
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 LWPOLYLINE
   5
-86
+129
 330
 17
 100
 AcDbEntity
   8
-A-WALL
+A-ROOM
 100
 AcDbPolyline
  90
@@ -4819,31 +13813,119 @@ AcDbPolyline
  70
 1
  10
-3500.0
+2000.0
  20
 0.0
  10
-7000.0
+6000.0
  20
 0.0
  10
-7000.0
+6000.0
  20
-5000.0
+4000.0
  10
-3500.0
+2000.0
  20
-5000.0
+4000.0
 1001
 SCAFFOLD
 1000
 ROOM
 1000
-object-4
+object-8
 1000
-room_id=efb78b11-9eb4-553f-9552-6167f7bf1cf1
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
 1000
-name=Bedroom 3
+name=Bedroom 1
+1000
+type=bedroom
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+12A
+330
+17
+100
+AcDbEntity
+  8
+A-ANNO
+100
+AcDbText
+ 10
+2240.0
+ 20
+3680.0
+ 30
+0.0
+ 40
+210.0
+  1
+Bedroom 1
+ 11
+2240.0
+ 21
+3680.0
+ 31
+0.0
+100
+AcDbText
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-8
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+name=Bedroom 1
+1000
+type=bedroom
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+12B
+330
+17
+100
+AcDbEntity
+  8
+A-ANNO
+100
+AcDbText
+ 10
+2240.0
+ 20
+3428.0
+ 30
+0.0
+ 40
+151.2
+  1
+16.0 m2
+ 11
+2240.0
+ 21
+3428.0
+ 31
+0.0
+100
+AcDbText
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-8
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+name=Bedroom 1
 1000
 type=bedroom
 1000
@@ -4851,13 +13933,13 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-87
+12C
 330
 17
 100
 AcDbEntity
   8
-A-ROOM-AREA
+A-FIXT
 100
 AcDbPolyline
  90
@@ -4865,131 +13947,169 @@ AcDbPolyline
  70
 1
  10
-3500.0
+3100.0
  20
-0.0
+950.0
  10
-7000.0
+4900.0
  20
-0.0
+950.0
  10
-7000.0
+4900.0
  20
-5000.0
+3050.0
  10
-3500.0
+3100.0
  20
-5000.0
+3050.0
 1001
 SCAFFOLD
 1000
-ROOM
+ARCH_DETAIL
 1000
-object-4
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
 1000
-room_id=efb78b11-9eb4-553f-9552-6167f7bf1cf1
+room_type=bedroom
 1000
-name=Bedroom 3
+source_status=derived_preliminary
 1000
-type=bedroom
+quantity_source=false
 1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
-TEXT
+LINE
   5
-88
+12D
 330
 17
 100
 AcDbEntity
   8
-A-ROOM-NAME
+A-FIXT
 100
-AcDbText
+AcDbLine
  10
-5250.0
+3100.0
  20
-2650.0
+3050.0
  30
 0.0
- 40
-250.0
-  1
-BEDROOM
- 72
-1
  11
-5250.0
+4900.0
  21
-2650.0
+3050.0
  31
 0.0
-100
-AcDbText
 1001
 SCAFFOLD
 1000
-ROOM
+ARCH_DETAIL
 1000
-object-4
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
 1000
-room_id=efb78b11-9eb4-553f-9552-6167f7bf1cf1
+room_type=bedroom
 1000
-name=Bedroom 3
+source_status=derived_preliminary
 1000
-type=bedroom
+quantity_source=false
 1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
-TEXT
+LWPOLYLINE
   5
-89
+12E
 330
 17
 100
 AcDbEntity
   8
-A-ROOM-NAME
+A-FIXT
 100
-AcDbText
- 10
-5250.0
- 20
-2350.0
- 30
-0.0
- 40
-180.0
-  1
-17.5 m²
- 72
+AcDbPolyline
+ 90
+4
+ 70
 1
- 11
-5250.0
- 21
-2350.0
- 31
-0.0
-100
-AcDbText
+ 10
+3244.0
+ 20
+2546.0
+ 10
+3928.0
+ 20
+2546.0
+ 10
+3928.0
+ 20
+2906.0
+ 10
+3244.0
+ 20
+2906.0
 1001
 SCAFFOLD
 1000
-ROOM
+ARCH_DETAIL
 1000
-object-4
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
 1000
-room_id=efb78b11-9eb4-553f-9552-6167f7bf1cf1
+room_type=bedroom
 1000
-name=Bedroom 3
+source_status=derived_preliminary
 1000
-type=bedroom
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+12F
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+4072.0
+ 20
+2546.0
+ 10
+4756.0
+ 20
+2546.0
+ 10
+4756.0
+ 20
+2906.0
+ 10
+4072.0
+ 20
+2906.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+room_type=bedroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
 1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 DIMENSION
   5
-8A
+130
 330
 17
 100
@@ -5003,17 +14123,17 @@ AcDbDimension
   2
 *D3
   3
-Standard
+SCAFFOLD-DIM-PLAN-1-75
  10
-3500.0
+2000.0
  20
-10300.0
+4300.0
  30
 0.0
  11
-5250.0
+4000.0
  21
-10300.0
+4440.625
  31
 0.0
  70
@@ -5025,25 +14145,33 @@ Standard
 100
 AcDbAlignedDimension
  13
-3500.0
+2000.0
  23
-5000.0
+4000.0
  33
 0.0
  14
-7000.0
+6000.0
  24
-5000.0
+4000.0
  34
 0.0
  50
 0.0
 100
 AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-8-width
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 DIMENSION
   5
-9A
+13F
 330
 17
 100
@@ -5057,17 +14185,17 @@ AcDbDimension
   2
 *D4
   3
-Standard
+SCAFFOLD-DIM-PLAN-1-75
  10
--300.0
+1700.0
  20
 0.0
  30
 0.0
  11
--300.0
+1559.375
  21
-2500.0
+2000.0
  31
 0.0
  70
@@ -5079,203 +14207,2221 @@ Standard
 100
 AcDbAlignedDimension
  13
-3500.0
+2000.0
  23
 0.0
  33
 0.0
  14
-3500.0
+2000.0
  24
-5000.0
+4000.0
  34
 0.0
  50
 90.0
 100
 AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-8-length
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
-TEXT
+LWPOLYLINE
   5
-AA
+14E
 330
 17
 100
 AcDbEntity
   8
-A-TEXT
+A-ROOM
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+6000.0
+ 20
+0.0
+ 10
+10000.0
+ 20
+0.0
+ 10
+10000.0
+ 20
+4000.0
+ 10
+6000.0
+ 20
+4000.0
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-9
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+name=Bedroom 2
+1000
+type=bedroom
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+14F
+330
+17
+100
+AcDbEntity
+  8
+A-ANNO
 100
 AcDbText
  10
-5250.0
+6240.0
  20
-5380.0
+3680.0
  30
 0.0
  40
-180.0
+210.0
   1
-3.50 m
- 72
-1
+Bedroom 2
  11
-5250.0
+6240.0
  21
-5380.0
+3680.0
  31
 0.0
 100
 AcDbText
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-9
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+name=Bedroom 2
+1000
+type=bedroom
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 TEXT
   5
-AB
+150
 330
 17
 100
 AcDbEntity
   8
-A-TEXT
+A-ANNO
 100
 AcDbText
  10
-7450.0
+6240.0
  20
-2500.0
+3428.0
  30
 0.0
  40
-180.0
+151.2
   1
-5.00 m
- 72
-1
+16.0 m2
  11
-7450.0
+6240.0
  21
-2500.0
+3428.0
  31
 0.0
 100
 AcDbText
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-9
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+name=Bedroom 2
+1000
+type=bedroom
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
-INSERT
+LWPOLYLINE
   5
-AC
+151
 330
 17
 100
 AcDbEntity
   8
-A-WINDOW
+A-FIXT
 100
-AcDbBlockReference
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+7100.0
+ 20
+950.0
+ 10
+8900.0
+ 20
+950.0
+ 10
+8900.0
+ 20
+3050.0
+ 10
+7100.0
+ 20
+3050.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+room_type=bedroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+152
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbLine
+ 10
+7100.0
+ 20
+3050.0
+ 30
+0.0
+ 11
+8900.0
+ 21
+3050.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+room_type=bedroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+153
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+7244.0
+ 20
+2546.0
+ 10
+7928.0
+ 20
+2546.0
+ 10
+7928.0
+ 20
+2906.0
+ 10
+7244.0
+ 20
+2906.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+room_type=bedroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+154
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+8072.0
+ 20
+2546.0
+ 10
+8756.0
+ 20
+2546.0
+ 10
+8756.0
+ 20
+2906.0
+ 10
+8072.0
+ 20
+2906.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+room_type=bedroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+DIMENSION
+  5
+155
+330
+17
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbDimension
+280
+0
   2
-WINDOW
+*D5
+  3
+SCAFFOLD-DIM-PLAN-1-75
  10
-3000.0
+6000.0
+ 20
+4300.0
+ 30
+0.0
+ 11
+8000.0
+ 21
+4440.625
+ 31
+0.0
+ 70
+32
+ 71
+5
+  1
+<>
+100
+AcDbAlignedDimension
+ 13
+6000.0
+ 23
+4000.0
+ 33
+0.0
+ 14
+10000.0
+ 24
+4000.0
+ 34
+0.0
+ 50
+0.0
+100
+AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-9-width
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+DIMENSION
+  5
+164
+330
+17
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbDimension
+280
+0
+  2
+*D6
+  3
+SCAFFOLD-DIM-PLAN-1-75
+ 10
+5700.0
  20
 0.0
  30
+0.0
+ 11
+5559.375
+ 21
+2000.0
+ 31
+0.0
+ 70
+32
+ 71
+5
+  1
+<>
+100
+AcDbAlignedDimension
+ 13
+6000.0
+ 23
+0.0
+ 33
+0.0
+ 14
+6000.0
+ 24
+4000.0
+ 34
+0.0
+ 50
+90.0
+100
+AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-9-length
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+173
+330
+17
+100
+AcDbEntity
+  8
+A-ROOM
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+0.0
+ 20
+4000.0
+ 10
+4000.0
+ 20
+4000.0
+ 10
+4000.0
+ 20
+8000.0
+ 10
+0.0
+ 20
+8000.0
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-10
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+name=Bedroom 3
+1000
+type=bedroom
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+174
+330
+17
+100
+AcDbEntity
+  8
+A-ANNO
+100
+AcDbText
+ 10
+240.0
+ 20
+7680.0
+ 30
+0.0
+ 40
+210.0
+  1
+Bedroom 3
+ 11
+240.0
+ 21
+7680.0
+ 31
+0.0
+100
+AcDbText
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-10
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+name=Bedroom 3
+1000
+type=bedroom
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+175
+330
+17
+100
+AcDbEntity
+  8
+A-ANNO
+100
+AcDbText
+ 10
+240.0
+ 20
+7428.0
+ 30
+0.0
+ 40
+151.2
+  1
+16.0 m2
+ 11
+240.0
+ 21
+7428.0
+ 31
+0.0
+100
+AcDbText
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-10
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+name=Bedroom 3
+1000
+type=bedroom
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+176
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+1100.0
+ 20
+4950.0
+ 10
+2900.0
+ 20
+4950.0
+ 10
+2900.0
+ 20
+7050.0
+ 10
+1100.0
+ 20
+7050.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+room_type=bedroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+177
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbLine
+ 10
+1100.0
+ 20
+7050.0
+ 30
+0.0
+ 11
+2900.0
+ 21
+7050.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+room_type=bedroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+178
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+1244.0
+ 20
+6546.0
+ 10
+1928.0
+ 20
+6546.0
+ 10
+1928.0
+ 20
+6906.0
+ 10
+1244.0
+ 20
+6906.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+room_type=bedroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+179
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+2072.0
+ 20
+6546.0
+ 10
+2756.0
+ 20
+6546.0
+ 10
+2756.0
+ 20
+6906.0
+ 10
+2072.0
+ 20
+6906.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+room_type=bedroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+DIMENSION
+  5
+17A
+330
+17
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbDimension
+280
+0
+  2
+*D7
+  3
+SCAFFOLD-DIM-PLAN-1-75
+ 10
+0.0
+ 20
+8300.0
+ 30
+0.0
+ 11
+2000.0
+ 21
+8440.625
+ 31
+0.0
+ 70
+32
+ 71
+5
+  1
+<>
+100
+AcDbAlignedDimension
+ 13
+0.0
+ 23
+8000.0
+ 33
+0.0
+ 14
+4000.0
+ 24
+8000.0
+ 34
+0.0
+ 50
+0.0
+100
+AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-10-width
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+DIMENSION
+  5
+189
+330
+17
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbDimension
+280
+0
+  2
+*D8
+  3
+SCAFFOLD-DIM-PLAN-1-75
+ 10
+-300.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+-440.625
+ 21
+6000.0
+ 31
+0.0
+ 70
+32
+ 71
+5
+  1
+<>
+100
+AcDbAlignedDimension
+ 13
+0.0
+ 23
+4000.0
+ 33
+0.0
+ 14
+0.0
+ 24
+8000.0
+ 34
+0.0
+ 50
+90.0
+100
+AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-10-length
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+198
+330
+17
+100
+AcDbEntity
+  8
+A-ROOM
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+4000.0
+ 20
+4000.0
+ 10
+5500.0
+ 20
+4000.0
+ 10
+5500.0
+ 20
+8000.0
+ 10
+4000.0
+ 20
+8000.0
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-11
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+name=Hallway Floor 2
+1000
+type=hallway
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+199
+330
+17
+100
+AcDbEntity
+  8
+A-ANNO
+100
+AcDbText
+ 10
+4140.0
+ 20
+7680.0
+ 30
+0.0
+ 40
+150.0
+  1
+Hall 2
+ 11
+4140.0
+ 21
+7680.0
+ 31
+0.0
+100
+AcDbText
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-11
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+name=Hallway Floor 2
+1000
+type=hallway
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+19A
+330
+17
+100
+AcDbEntity
+  8
+A-ANNO
+100
+AcDbText
+ 10
+4140.0
+ 20
+7500.0
+ 30
+0.0
+ 40
+108.0
+  1
+6.0 m2
+ 11
+4140.0
+ 21
+7500.0
+ 31
+0.0
+100
+AcDbText
+1001
+SCAFFOLD
+1000
+ROOM
+1000
+object-11
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+name=Hallway Floor 2
+1000
+type=hallway
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+DIMENSION
+  5
+19B
+330
+17
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbDimension
+280
+0
+  2
+*D9
+  3
+SCAFFOLD-DIM-PLAN-1-75
+ 10
+4000.0
+ 20
+8300.0
+ 30
+0.0
+ 11
+4750.0
+ 21
+8440.625
+ 31
+0.0
+ 70
+32
+ 71
+5
+  1
+<>
+100
+AcDbAlignedDimension
+ 13
+4000.0
+ 23
+8000.0
+ 33
+0.0
+ 14
+5500.0
+ 24
+8000.0
+ 34
+0.0
+ 50
+0.0
+100
+AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-11-width
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+DIMENSION
+  5
+1AA
+330
+17
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbDimension
+280
+0
+  2
+*D10
+  3
+SCAFFOLD-DIM-PLAN-1-75
+ 10
+3700.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+3559.375
+ 21
+6000.0
+ 31
+0.0
+ 70
+32
+ 71
+5
+  1
+<>
+100
+AcDbAlignedDimension
+ 13
+4000.0
+ 23
+4000.0
+ 33
+0.0
+ 14
+4000.0
+ 24
+8000.0
+ 34
+0.0
+ 50
+90.0
+100
+AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=room-11-length
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+DIMENSION
+  5
+1B9
+330
+17
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbDimension
+280
+0
+  2
+*D11
+  3
+SCAFFOLD-DIM-PLAN-1-75
+ 10
+0.0
+ 20
+8900.0
+ 30
+0.0
+ 11
+5000.0
+ 21
+9040.625
+ 31
+0.0
+ 70
+32
+ 71
+5
+  1
+<>
+100
+AcDbAlignedDimension
+ 13
+0.0
+ 23
+8000.0
+ 33
+0.0
+ 14
+10000.0
+ 24
+8000.0
+ 34
+0.0
+ 50
+0.0
+100
+AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=floor-2-overall-width
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+DIMENSION
+  5
+1C8
+330
+17
+100
+AcDbEntity
+  8
+A-DIMS
+100
+AcDbDimension
+280
+0
+  2
+*D12
+  3
+SCAFFOLD-DIM-PLAN-1-75
+ 10
+900.0
+ 20
+0.0
+ 30
+0.0
+ 11
+759.375
+ 21
+4000.0
+ 31
+0.0
+ 70
+32
+ 71
+5
+  1
+<>
+100
+AcDbAlignedDimension
+ 13
+0.0
+ 23
+0.0
+ 33
+0.0
+ 14
+0.0
+ 24
+8000.0
+ 34
+0.0
+ 50
+90.0
+100
+AcDbRotatedDimension
+1001
+SCAFFOLD
+1000
+DIM
+1000
+dim_id=floor-2-overall-length
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1D7
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbLine
+ 10
+4000.0
+ 20
+6450.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+5550.0
+ 31
 0.0
 1001
 SCAFFOLD
 1000
 OPENING
 1000
-opening_id=cda13054-848d-5f0e-878d-d7a991be31d5
+opening_id=98a6ab7d-f243-55ce-be2f-9c7305a388e9
 1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-POINT
-  5
-AE
-330
-17
-100
-AcDbEntity
-  8
-E-LITE
-100
-AcDbPoint
- 10
-2400.0
- 20
-1800.0
- 30
-0.0
-1001
-SCAFFOLD
+host_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
 1000
-DEVICE
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
 1000
-device_id=cf22b162-31d5-54a5-83f8-1d2fcc90c675
-1000
-type=ceiling_light
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-TEXT
-  5
-AF
-330
-17
-100
-AcDbEntity
-  8
-E-LITE
-100
-AcDbText
- 10
-2500.0
- 20
-1900.0
- 30
-0.0
- 40
-100.0
-  1
-L2
- 11
-2500.0
- 21
-1900.0
- 31
-0.0
-100
-AcDbText
-1001
-SCAFFOLD
-1000
-DEVICE
-1000
-device_id=cf22b162-31d5-54a5-83f8-1d2fcc90c675
-1000
-type=ceiling_light
+source_status=preliminary
 1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 LINE
   5
-B0
+1D8
 330
 17
 100
 AcDbEntity
   8
-A-NORTH
+A-DOOR
 100
 AcDbLine
  10
-5800.0
+4000.0
  20
-3800.0
+6450.0
  30
 0.0
  11
-5800.0
+4900.0
  21
+6450.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=98a6ab7d-f243-55ce-be2f-9c7305a388e9
+1000
+host_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+ARC
+  5
+1D9
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbCircle
+ 10
+4000.0
+ 20
+6450.0
+ 30
+0.0
+ 40
+900.0
+100
+AcDbArc
+ 50
+270.0
+ 51
+360.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=98a6ab7d-f243-55ce-be2f-9c7305a388e9
+1000
+host_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1DA
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbLine
+ 10
+5200.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+4300.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=32e9d14a-ccc3-5a3a-9b1e-fcdcce9251c5
+1000
+host_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1DB
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbLine
+ 10
+5200.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+5200.0
+ 21
+3100.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=32e9d14a-ccc3-5a3a-9b1e-fcdcce9251c5
+1000
+host_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+ARC
+  5
+1DC
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbCircle
+ 10
+5200.0
+ 20
+4000.0
+ 30
+0.0
+ 40
+900.0
+100
+AcDbArc
+ 50
+180.0
+ 51
+270.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=32e9d14a-ccc3-5a3a-9b1e-fcdcce9251c5
+1000
+host_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1DD
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbLine
+ 10
+6000.0
+ 20
+1550.0
+ 30
+0.0
+ 11
+6000.0
+ 21
+2450.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=db13951c-a614-555e-9243-bc929a27777f
+1000
+host_wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1DE
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbLine
+ 10
+6000.0
+ 20
+1550.0
+ 30
+0.0
+ 11
+5100.0
+ 21
+1550.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=db13951c-a614-555e-9243-bc929a27777f
+1000
+host_wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+ARC
+  5
+1DF
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbCircle
+ 10
+6000.0
+ 20
+1550.0
+ 30
+0.0
+ 40
+900.0
+100
+AcDbArc
+ 50
+90.0
+ 51
+180.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=db13951c-a614-555e-9243-bc929a27777f
+1000
+host_wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1E0
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbLine
+ 10
+2000.0
+ 20
+1700.0
+ 30
+0.0
+ 11
+2000.0
+ 21
+800.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=746413e4-ac2a-56a6-bbaf-e010a23f0707
+1000
+host_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1E1
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbLine
+ 10
+2000.0
+ 20
+1700.0
+ 30
+0.0
+ 11
+2900.0
+ 21
+1700.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=746413e4-ac2a-56a6-bbaf-e010a23f0707
+1000
+host_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+ARC
+  5
+1E2
+330
+17
+100
+AcDbEntity
+  8
+A-DOOR
+100
+AcDbCircle
+ 10
+2000.0
+ 20
+1700.0
+ 30
+0.0
+ 40
+900.0
+100
+AcDbArc
+ 50
+270.0
+ 51
+360.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=746413e4-ac2a-56a6-bbaf-e010a23f0707
+1000
+host_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1E3
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+-50.0
+ 20
+1550.0
+ 30
+0.0
+ 11
+-50.0
+ 21
+950.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=8c38f4fd-57b5-5299-b4c8-2813a393afae
+1000
+host_wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1E4
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+0.0
+ 20
+1550.0
+ 30
+0.0
+ 11
+0.0
+ 21
+950.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=8c38f4fd-57b5-5299-b4c8-2813a393afae
+1000
+host_wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1E5
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+50.0
+ 20
+1550.0
+ 30
+0.0
+ 11
+50.0
+ 21
+950.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=8c38f4fd-57b5-5299-b4c8-2813a393afae
+1000
+host_wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1E6
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+3400.0
+ 20
+-50.0
+ 30
+0.0
+ 11
 4600.0
+ 21
+-50.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=c06a09f9-09ac-5d27-aebf-77bb3f732f43
+1000
+host_wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1E7
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+3400.0
+ 20
+0.0
+ 30
+0.0
+ 11
+4600.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=c06a09f9-09ac-5d27-aebf-77bb3f732f43
+1000
+host_wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1E8
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+3400.0
+ 20
+50.0
+ 30
+0.0
+ 11
+4600.0
+ 21
+50.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=c06a09f9-09ac-5d27-aebf-77bb3f732f43
+1000
+host_wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1E9
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+7400.0
+ 20
+-50.0
+ 30
+0.0
+ 11
+8600.0
+ 21
+-50.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=5df9919a-73f3-5cfd-8a84-c7d1bd178262
+1000
+host_wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1EA
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+7400.0
+ 20
+0.0
+ 30
+0.0
+ 11
+8600.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=5df9919a-73f3-5cfd-8a84-c7d1bd178262
+1000
+host_wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1EB
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+7400.0
+ 20
+50.0
+ 30
+0.0
+ 11
+8600.0
+ 21
+50.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=5df9919a-73f3-5cfd-8a84-c7d1bd178262
+1000
+host_wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1EC
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+2600.0
+ 20
+8050.0
+ 30
+0.0
+ 11
+1400.0
+ 21
+8050.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=a93c8041-f44a-51b9-b35f-a2f6d5256950
+1000
+host_wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1ED
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+2600.0
+ 20
+8000.0
+ 30
+0.0
+ 11
+1400.0
+ 21
+8000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=a93c8041-f44a-51b9-b35f-a2f6d5256950
+1000
+host_wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1EE
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+2600.0
+ 20
+7950.0
+ 30
+0.0
+ 11
+1400.0
+ 21
+7950.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=a93c8041-f44a-51b9-b35f-a2f6d5256950
+1000
+host_wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1EF
+330
+17
+100
+AcDbEntity
+  8
+X-NORT
+100
+AcDbLine
+ 10
+11200.0
+ 20
+6800.0
+ 30
+0.0
+ 11
+11200.0
+ 21
+7600.0
  31
 0.0
 1001
@@ -5289,25 +16435,25 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-B1
+1F0
 330
 17
 100
 AcDbEntity
   8
-A-NORTH
+X-NORT
 100
 AcDbLine
  10
-5800.0
+11200.0
  20
-4600.0
+7600.0
  30
 0.0
  11
-5660.0
+11060.0
  21
-4357.512886940357
+7357.512886940357
  31
 0.0
 1001
@@ -5319,25 +16465,25 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-B2
+1F1
 330
 17
 100
 AcDbEntity
   8
-A-NORTH
+X-NORT
 100
 AcDbLine
  10
-5800.0
+11200.0
  20
-4600.0
+7600.0
  30
 0.0
  11
-5940.0
+11340.0
  21
-4357.512886940357
+7357.512886940357
  31
 0.0
 1001
@@ -5349,19 +16495,19 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-B3
+1F2
 330
 17
 100
 AcDbEntity
   8
-A-NORTH
+X-NORT
 100
 AcDbText
  10
-5800.0
+11200.0
  20
-4850.0
+7850.0
  30
 0.0
  40
@@ -5371,9 +16517,9 @@ N
  72
 1
  11
-5800.0
+11200.0
  21
-4850.0
+7850.0
  31
 0.0
 100
@@ -5387,19 +16533,19 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-B4
+1F3
 330
 17
 100
 AcDbEntity
   8
-A-ANNO-NOTE
+A-ANNO
 100
 AcDbText
  10
 0.0
  20
-5700.0
+8700.0
  30
 0.0
  40
@@ -5409,7 +16555,7 @@ Floor 2 - origin at bottom-left building footprint
  11
 0.0
  21
-5700.0
+8700.0
  31
 0.0
 100
@@ -5423,29 +16569,29 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-B5
+1F4
 330
 17
 100
 AcDbEntity
   8
-A-ANNO-NOTE
+A-ANNO
 100
 AcDbText
  10
 0.0
  20
-6050.0
+9050.0
  30
 0.0
  40
 220.0
   1
-SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:50
+SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75
  11
 0.0
  21
-6050.0
+9050.0
  31
 0.0
 100
@@ -5459,19 +16605,19 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-B6
+1F5
 330
 17
 100
 AcDbEntity
   8
-A-ANNO-NOTE
+A-ANNO
 100
 AcDbText
  10
 0.0
  20
-6400.0
+9400.0
  30
 0.0
  40
@@ -5481,7 +16627,7 @@ PRELIMINARY - pending engineer sign-off
  11
 0.0
  21
-6400.0
+9400.0
  31
 0.0
 100
@@ -5495,13 +16641,13 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 POINT
   5
-C4
+20A
 330
 17
 100
 AcDbEntity
   8
-A-ANNO-NOTE
+A-ANNO
 100
 AcDbPoint
  10
@@ -5517,13 +16663,17 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
 1000
 floor:2
 1000
-building:4a9df7d9-731d-5ef2-a3e2-70d42fcc5033
+project_id:7fb37a07-3acc-5d28-bb21-73f698af832f
+1000
+spec_id:fed67ab7-e30a-538b-8665-c125859fc23c
+1000
+design_run_id:4a9df7d9-731d-5ef2-a3e2-70d42fcc5033
 1000
 export_id:114d5cd2-6864-5e75-9450-078b338d9354
   0
-LWPOLYLINE
+VIEWPORT
   5
-B7
+1F6
 330
 1B
 100
@@ -5531,29 +16681,133 @@ AcDbEntity
  67
 1
   8
-A-TITLE
+X-VPORT
 100
-AcDbPolyline
+AcDbViewport
+ 10
+210.0
+ 20
+193.5
+ 30
+0.0
+ 40
+400.0
+ 41
+187.0
+ 68
+2
+ 69
+3
+ 12
+5550.0
+ 22
+4500.0
+ 13
+0.0
+ 23
+0.0
+ 14
+10.0
+ 24
+10.0
+ 15
+10.0
+ 25
+10.0
+ 16
+0.0
+ 26
+0.0
+ 36
+1.0
+ 17
+0.0
+ 27
+0.0
+ 37
+0.0
+ 42
+50.0
+ 43
+0.0
+ 44
+0.0
+ 45
+14025.0
+ 50
+0.0
+ 51
+0.0
+ 72
+100
  90
-4
- 70
+0
+  1
+
+281
+0
+ 71
+0
+ 74
+0
+110
+0.0
+120
+0.0
+130
+0.0
+111
+1.0
+121
+0.0
+131
+0.0
+112
+0.0
+122
+1.0
+132
+0.0
+ 79
+0
+146
+0.0
+282
+0
+1001
+SCAFFOLD
+1000
+VIEWPORT
+1000
+scale=1:75
+1000
+floor_count=1
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+INSERT
+  5
+1F7
+330
+1B
+100
+AcDbEntity
+ 67
 1
+  8
+X-TBLK
+100
+AcDbBlockReference
+ 66
+1
+  2
+SCAFFOLD-TITLEBLOCK
  10
 230.0
  20
 10.0
- 10
-410.0
- 20
-10.0
- 10
-410.0
- 20
-90.0
- 10
-230.0
- 20
-90.0
+ 30
+0.0
 1001
 SCAFFOLD
 1000
@@ -5561,9 +16815,9 @@ TITLE_BLOCK
 1000
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
-TEXT
+ATTRIB
   5
-B8
+1F9
 330
 1B
 100
@@ -5571,451 +16825,631 @@ AcDbEntity
  67
 1
   8
-A-TITLE
+X-TBLK
 100
 AcDbText
  10
-235.0
+238.0
  20
-80.0
- 30
-0.0
- 40
-7.0
-  1
-FLOOR PLAN
- 11
-235.0
- 21
-80.0
- 31
-0.0
-100
-AcDbText
-1001
-SCAFFOLD
-1000
-TITLE_TEXT
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-TEXT
-  5
-B9
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-A-TITLE
-100
-AcDbText
- 10
-235.0
- 20
-70.0
- 30
-0.0
- 40
-4.0
-  1
-CAD Quality Probe House
- 11
-235.0
- 21
-70.0
- 31
-0.0
-100
-AcDbText
-1001
-SCAFFOLD
-1000
-TITLE_TEXT
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-TEXT
-  5
-BA
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-A-TITLE
-100
-AcDbText
- 10
-235.0
- 20
-60.0
- 30
-0.0
- 40
-4.0
-  1
-SHEET A-01
- 11
-235.0
- 21
-60.0
- 31
-0.0
-100
-AcDbText
-1001
-SCAFFOLD
-1000
-TITLE_TEXT
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-TEXT
-  5
-BB
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-A-TITLE
-100
-AcDbText
- 10
-235.0
- 20
-50.0
- 30
-0.0
- 40
-3.5
-  1
-SCALE 1:50
- 11
-235.0
- 21
-50.0
- 31
-0.0
-100
-AcDbText
-1001
-SCAFFOLD
-1000
-TITLE_TEXT
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-TEXT
-  5
-BC
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-A-TITLE
-100
-AcDbText
- 10
-235.0
- 20
-40.0
- 30
-0.0
- 40
-3.5
-  1
-FLOORS 1
- 11
-235.0
- 21
-40.0
- 31
-0.0
-100
-AcDbText
-1001
-SCAFFOLD
-1000
-TITLE_TEXT
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-TEXT
-  5
-BD
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-A-TITLE
-100
-AcDbText
- 10
-235.0
- 20
-30.0
- 30
-0.0
- 40
-2.3
-  1
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
- 11
-235.0
- 21
-30.0
- 31
-0.0
-100
-AcDbText
-1001
-SCAFFOLD
-1000
-TITLE_TEXT
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LWPOLYLINE
-  5
-BE
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-X-SCAL-BAR
-100
-AcDbPolyline
- 90
-4
- 70
-1
- 10
-230.0
- 20
-100.0
- 10
-250.0
- 20
-100.0
- 10
-250.0
- 20
-105.0
- 10
-230.0
- 20
-105.0
-1001
-SCAFFOLD
-1000
-SCALE_BAR
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LWPOLYLINE
-  5
-BF
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-X-SCAL-BAR
-100
-AcDbPolyline
- 90
-4
- 70
-1
- 10
-250.0
- 20
-100.0
- 10
-270.0
- 20
-100.0
- 10
-270.0
- 20
-105.0
- 10
-250.0
- 20
-105.0
-1001
-SCAFFOLD
-1000
-SCALE_BAR
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LWPOLYLINE
-  5
-C0
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-X-SCAL-BAR
-100
-AcDbPolyline
- 90
-4
- 70
-1
- 10
-270.0
- 20
-100.0
- 10
-290.0
- 20
-100.0
- 10
-290.0
- 20
-105.0
- 10
-270.0
- 20
-105.0
-1001
-SCAFFOLD
-1000
-SCALE_BAR
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LWPOLYLINE
-  5
-C1
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-X-SCAL-BAR
-100
-AcDbPolyline
- 90
-4
- 70
-1
- 10
-290.0
- 20
-100.0
- 10
-310.0
- 20
-100.0
- 10
-310.0
- 20
-105.0
- 10
-290.0
- 20
-105.0
-1001
-SCAFFOLD
-1000
-SCALE_BAR
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LWPOLYLINE
-  5
-C2
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-X-SCAL-BAR
-100
-AcDbPolyline
- 90
-4
- 70
-1
- 10
-310.0
- 20
-100.0
- 10
-330.0
- 20
-100.0
- 10
-330.0
- 20
-105.0
- 10
-310.0
- 20
-105.0
-1001
-SCAFFOLD
-1000
-SCALE_BAR
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-TEXT
-  5
-C3
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-X-SCAL-BAR
-100
-AcDbText
- 10
-230.0
- 20
-95.0
+77.0
  30
 0.0
  40
 3.0
   1
-0 1 2 3 4 5 m  SCALE 1:50
+CAD-PROBE
  11
-230.0
+238.0
  21
-95.0
+77.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+PROJECT_CODE
+ 70
+0
+  0
+ATTRIB
+  5
+1FA
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
+70.0
+ 30
+0.0
+ 40
+3.5
+  1
+CAD Quality Probe House
+ 11
+238.0
+ 21
+70.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+PROJECT_NAME
+ 70
+0
+  0
+ATTRIB
+  5
+1FB
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
+63.0
+ 30
+0.0
+ 40
+3.0
+  1
+A1-02
+ 11
+238.0
+ 21
+63.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+SHEET_NUMBER
+ 70
+0
+  0
+ATTRIB
+  5
+1FC
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
+56.0
+ 30
+0.0
+ 40
+3.5
+  1
+FLOOR PLAN - LEVEL 2
+ 11
+238.0
+ 21
+56.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+DRAWING_TITLE
+ 70
+0
+  0
+ATTRIB
+  5
+1FD
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
+49.0
+ 30
+0.0
+ 40
+3.0
+  1
+1:75
+ 11
+238.0
+ 21
+49.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+SCALE
+ 70
+0
+  0
+ATTRIB
+  5
+1FE
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
+42.0
+ 30
+0.0
+ 40
+3.0
+  1
+2026-07-30
+ 11
+238.0
+ 21
+42.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+DATE
+ 70
+0
+  0
+ATTRIB
+  5
+1FF
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
+35.0
+ 30
+0.0
+ 40
+2.0
+  1
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+ 11
+238.0
+ 21
+35.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+AUDIT_TAG
+ 70
+0
+  0
+ATTRIB
+  5
+200
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
+29.0
+ 30
+0.0
+ 40
+2.0
+  1
+4a9df7d9-731d-5ef2-a3e2-70d42fcc5033
+ 11
+238.0
+ 21
+29.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+DESIGN_RUN_ID
+ 70
+0
+  0
+ATTRIB
+  5
+201
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
+23.0
+ 30
+0.0
+ 40
+2.0
+  1
+114d5cd2-6864-5e75-9450-078b338d9354
+ 11
+238.0
+ 21
+23.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+EXPORT_ID
+ 70
+0
+  0
+ATTRIB
+  5
+202
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
+17.0
+ 30
+0.0
+ 40
+2.0
+  1
+preliminary
+ 11
+238.0
+ 21
+17.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+SOURCE_STATUS
+ 70
+0
+  0
+ATTRIB
+  5
+203
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+330.0
+ 20
+77.0
+ 30
+0.0
+ 40
+3.0
+  1
+LOD 200
+ 11
+330.0
+ 21
+77.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+LOD_STATUS
+ 70
+0
+  0
+SEQEND
+  5
+1F8
+330
+1F7
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+  0
+LWPOLYLINE
+  5
+204
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-SCBAR
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+10.0
+ 20
+20.0
+ 10
+23.333333333333336
+ 20
+20.0
+ 10
+23.333333333333336
+ 20
+25.0
+ 10
+10.0
+ 20
+25.0
+1001
+SCAFFOLD
+1000
+SCALE_BAR
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+205
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-SCBAR
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+23.333333333333336
+ 20
+20.0
+ 10
+36.66666666666667
+ 20
+20.0
+ 10
+36.66666666666667
+ 20
+25.0
+ 10
+23.333333333333336
+ 20
+25.0
+1001
+SCAFFOLD
+1000
+SCALE_BAR
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+206
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-SCBAR
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+36.66666666666667
+ 20
+20.0
+ 10
+50.0
+ 20
+20.0
+ 10
+50.0
+ 20
+25.0
+ 10
+36.66666666666667
+ 20
+25.0
+1001
+SCAFFOLD
+1000
+SCALE_BAR
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+207
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-SCBAR
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+50.0
+ 20
+20.0
+ 10
+63.333333333333336
+ 20
+20.0
+ 10
+63.333333333333336
+ 20
+25.0
+ 10
+50.0
+ 20
+25.0
+1001
+SCAFFOLD
+1000
+SCALE_BAR
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+208
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-SCBAR
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+63.333333333333336
+ 20
+20.0
+ 10
+76.66666666666667
+ 20
+20.0
+ 10
+76.66666666666667
+ 20
+25.0
+ 10
+63.333333333333336
+ 20
+25.0
+1001
+SCAFFOLD
+1000
+SCALE_BAR
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+209
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-SCBAR
+100
+AcDbText
+ 10
+10.0
+ 20
+15.0
+ 30
+0.0
+ 40
+3.0
+  1
+0 1 2 3 4 5 m  SCALE 1:75
+ 11
+10.0
+ 21
+15.0
  31
 0.0
 100
@@ -7017,7 +18451,7 @@ CREATED_BY_EZDXF
   3
 WRITTEN_BY_EZDXF
 350
-C7
+20D
   0
 DICTIONARYVAR
   5
@@ -7029,11 +18463,11 @@ DictionaryVariables
 280
 0
   1
-1.4.3 @ 2026-05-27T19:40:03.576024+00:00
+1.4.3 @ 2026-07-30T22:46:37.043646+00:00
   0
 DICTIONARYVAR
   5
-C7
+20D
 330
 2D
 100
@@ -7041,7 +18475,7 @@ DictionaryVariables
 280
 0
   1
-1.4.3 @ 2026-05-27T19:40:03.586539+00:00
+1.4.3 @ 2026-07-30T22:46:37.069223+00:00
   0
 ENDSEC
   0

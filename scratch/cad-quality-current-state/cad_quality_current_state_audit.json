@@ -9,58 +9,58 @@
     "Status": "PASS_CURRENT_SHALLOW"
   },
   {
-    "Code exists": "Partial: drawing_conventions.py has A/* and X-SCAL-BAR only; generator emits E-LITE/E-POWR/S-PIPE-CW/S-PIPE-DR without layer registration.",
+    "Code exists": "Yes locally: drawing_conventions.py registers architecture, electrical, sanitary, civil, and title/scale layers used by the generator.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:857",
-    "Fix owner": "Wave 1: canonical layer table + validator/doc alignment.",
-    "Live/post-deploy proof exists": "Shallow: live file-open checks layers only for generated artifact; it may not exercise E/S entities.",
-    "Parser test exists": "Partial: validators check layer membership but currently use older E-LIGHT/E-POWER/S-PIPE names.",
+    "Fix owner": "Promote the same canonical-layer parser to blocking post-deploy CAD quality.",
+    "Live/post-deploy proof exists": "Not proven for the deployed artifact in this audit.",
+    "Parser test exists": "Reality probe validator_unknown_layers is empty for every floor: True.",
     "Requirement": "Canonical layers",
-    "Status": "FAIL_CONTRACT_RISK"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "Partial: add_anchor writes SCAFFOLD XDATA per floor; many entities have XDATA but dimensions do not carry dim_id.",
+    "Code exists": "Yes locally: generated walls, openings, rooms, annotations, MEP entities, and DIMENSION entities carry SCAFFOLD XDATA.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:858",
-    "Fix owner": "Wave 2: XDATA schema and parser completeness.",
-    "Live/post-deploy proof exists": "No exact live row verdict.",
-    "Parser test exists": "Local tests check XDATA existence, not per-floor completeness.",
+    "Fix owner": "Promote per-floor XDATA and dim_id completeness to blocking post-deploy CAD quality.",
+    "Live/post-deploy proof exists": "No exact deployed per-floor XDATA verdict yet.",
+    "Parser test exists": "Reality probe finds XDATA and no dimensions missing dim_id on every floor: True.",
     "Requirement": "Audit XDATA per floor",
-    "Status": "PARTIAL_LOCAL_ONLY"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "Partial: mode_1 ZIP writes manifest.json with sha256 and floor list.",
+    "Code exists": "Yes locally: manifest includes project/spec/run/export lineage plus per-floor SHA-256.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:859",
-    "Fix owner": "Wave 3: cad_quality manifest checks.",
-    "Live/post-deploy proof exists": "Shallow manifest presence only.",
-    "Parser test exists": "Partial: live file-open checks manifest presence, not full lineage/hash contract.",
+    "Fix owner": "Run the promoted validator against the deployed UI download.",
+    "Live/post-deploy proof exists": "The live validator contains the same lineage/hash checks; deployed execution is still required.",
+    "Parser test exists": "Reality probe re-hashes every floor and rejects missing lineage: True.",
     "Requirement": "Manifest lineage",
-    "Status": "PARTIAL_SHALLOW"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "No in export mapping: exports.py:378 sets building_id = design_run.id.",
+    "Code exists": "Yes locally: export mapping uses project/building identity independently from design_run_id.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:860",
-    "Fix owner": "Wave 2/3: export mapping must use real building row id; parser must compare.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No manifest comparison guard.",
+    "Fix owner": "Promote the comparison to the deployed CAD verdict.",
+    "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+    "Parser test exists": "Reality probe compares manifest building_id and design_run_id: True.",
     "Requirement": "Building != Run id",
-    "Status": "FAIL_CONTRACT"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "Partial: manifest records supplied floor numbers; generator does not enforce contiguous numbering.",
+    "Code exists": "Yes for generated per-floor packages: manifest preserves sorted floor numbers.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:861",
-    "Fix owner": "Wave 3: manifest verifier.",
-    "Live/post-deploy proof exists": "No exact row verdict.",
-    "Parser test exists": "No exact manifest floors[] contiguous guard.",
+    "Fix owner": "Run the same guard on the live downloaded ZIP.",
+    "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+    "Parser test exists": "Reality probe validates floors exactly 1..N: True.",
     "Requirement": "Floor 1..N contiguous",
-    "Status": "NEEDS_TEST_PROMOTION"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "No real viewport scale proof; title/label says 1:50.",
+    "Code exists": "Yes locally: each Layout1 owns one paperspace viewport and a matching title-block scale.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:862",
-    "Fix owner": "Wave 3/4: cad_quality scale parser + generator viewport or explicit scale proof.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No viewport ratio parser.",
+    "Fix owner": "Run the same parser on the live downloaded ZIP.",
+    "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+    "Parser test exists": "Reality probe computes view_height/paper_height and compares viewport XDATA: True.",
     "Requirement": "Scale viewport == label",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_ONLY"
   },
   {
     "Code exists": "Partial: _draw_scale_bar creates graphics and label.",
@@ -81,76 +81,76 @@
     "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "No: no dim_source_map.json and dimensions have no dim_id XDATA.",
+    "Code exists": "Yes locally: ZIP contains per-floor dim_source_map and dimensions carry matching dim_id XDATA.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:865",
-    "Fix owner": "Wave 2: dim_source_map + dim_id XDATA.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No.",
+    "Fix owner": "Run the same tolerance comparison against the live downloaded ZIP.",
+    "Live/post-deploy proof exists": "No deployed source-map tolerance verdict yet.",
+    "Parser test exists": "Reality probe confirms per-floor proof paths/hashes and complete dimension IDs: True.",
     "Requirement": "Dim value within tolerance",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "No locked SCAFFOLD-DIM-* styles; dimensions use default style.",
+    "Code exists": "Yes locally: generator bootstraps SCAFFOLD-DIM plan/elevation/detail styles.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:866",
-    "Fix owner": "Wave 1: DIMSTYLE bootstrap.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No.",
+    "Fix owner": "Promote DIMSTYLE attribute checks to post-deploy CAD quality.",
+    "Live/post-deploy proof exists": "No deployed DIMSTYLE verdict yet.",
+    "Parser test exists": "Reality probe parses each floor's scale-specific SCAFFOLD-DIM-PLAN style and confirms it is used: True.",
     "Requirement": "DIMSTYLE locked",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "No DIMBLK lock.",
+    "Code exists": "Yes locally: plan/detail styles use OBLIQUE and elevation styles use AutoCAD CLOSEDFILLED default.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:867",
-    "Fix owner": "Wave 1: DIMSTYLE terminator lock.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No.",
+    "Fix owner": "Promote parsed DIMBLK checks to post-deploy CAD quality.",
+    "Live/post-deploy proof exists": "No deployed arrow-style verdict yet.",
+    "Parser test exists": "Reality probe parses DIMBLK values from generated styles: True.",
     "Requirement": "Arrows OBLIQUE/CLOSEDFILLED",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "No: LayerSpec has name/color/linetype/description only; _ensure_layers does not set lineweight.",
+    "Code exists": "Yes locally: LayerSpec carries hundredths-mm lineweight and generator writes it to DXF layer records.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:868",
-    "Fix owner": "Wave 1: LayerSpec lineweight + parser.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No.",
+    "Fix owner": "Promote full canonical lineweight table comparison to post-deploy CAD quality.",
+    "Live/post-deploy proof exists": "No deployed lineweight verdict yet.",
+    "Parser test exists": "Reality probe confirms representative A-WALL=50, A-DIMS=13, X-TBLK=35: True.",
     "Requirement": "Lineweight per layer",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "Partial: A-TITLE frame and 6 text rows only; no X-TBLK, no 10 ATTRIB/MTEXT fields.",
+    "Code exists": "Yes locally: X-TBLK block reference exposes project, sheet, scale, date, run/export lineage, status, and LOD attributes.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:869",
-    "Fix owner": "Wave 1: title block schema.",
-    "Live/post-deploy proof exists": "No field-level live verdict.",
-    "Parser test exists": "Presence-only local tests.",
+    "Fix owner": "Promote title-block field/schema checks to post-deploy CAD quality.",
+    "Live/post-deploy proof exists": "No field-level deployed verdict yet.",
+    "Parser test exists": "Reality probe extracts at least 10 title-block values from every floor: True.",
     "Requirement": "Title block 10 fields",
-    "Status": "PARTIAL_SHALLOW"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "Partial: manifest floors include source_status; title block does not expose it and export mapping marks verified if any geometry exists.",
+    "Code exists": "Yes locally: manifest records floor and per-discipline source status without upgrading absent MEP data.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:870",
-    "Fix owner": "Wave 3: per-discipline source status validation.",
-    "Live/post-deploy proof exists": "No CAD row verdict.",
-    "Parser test exists": "Partial metadata/source status checks exist outside CAD quality.",
+    "Fix owner": "Run the same enum guard on the live downloaded ZIP.",
+    "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+    "Parser test exists": "Reality probe validates the allowed enum for every floor and discipline: True.",
     "Requirement": "source_status enum",
-    "Status": "PARTIAL_RISK"
+    "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "No cross-artifact join.",
+    "Code exists": "Yes locally: Floor Plan PDF publishes per-floor drawing_scales and DXF publishes the same scale in metadata, DIMSTYLE, viewport, and title block.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:871",
-    "Fix owner": "Wave 5: cross-artifact verifier.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No pypdf+ezdxf scale comparison.",
+    "Fix owner": "Promote the paired scale comparison to the deployed export gate.",
+    "Live/post-deploy proof exists": "No paired deployed PDF/DXF scale verdict yet.",
+    "Parser test exists": "Paired pypdf+ezdxf test compares PDF metadata/text with the generated DXF scale: True.",
     "Requirement": "PDF<->DXF scale match",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_TEST_ONLY"
   },
   {
-    "Code exists": "No dim_id shared key.",
+    "Code exists": "Yes locally: PDF emits source dimensions in millimetres and DXF dimensions carry shared dim_id XDATA.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:872",
-    "Fix owner": "Wave 5, after Wave 2.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No.",
+    "Fix owner": "Promote the paired dimension comparison to the deployed export gate.",
+    "Live/post-deploy proof exists": "No paired deployed PDF/DXF dimension verdict yet.",
+    "Parser test exists": "Paired test checks 6000/8000 mm PDF labels against DXF room-1-width/room-1-length measurements: True.",
     "Requirement": "PDF<->DXF dim agree",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_TEST_ONLY"
   },
   {
     "Code exists": "Existing PDF font/text generation varies by document.",
@@ -207,13 +207,13 @@
     "Status": "NEEDS_IMPLEMENTATION"
   },
   {
-    "Code exists": "No layout DIMSCALE/annotative decision enforced.",
+    "Code exists": "Yes locally: fixed-scale DIMSTYLE is selected from the per-floor drawing scale.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:879",
-    "Fix owner": "Wave 1 plus Claude decision on fixed-scale vs annotative.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No.",
+    "Fix owner": "Run the same DIMSTYLE guard on the live downloaded ZIP.",
+    "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+    "Parser test exists": "Reality probe compares DIMSTYLE.dimscale with the manifest drawing scale: True.",
     "Requirement": "DIMSCALE per layout",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_ONLY"
   },
   {
     "Code exists": "Separate Visual Live Gate exists outside CAD quality scope.",

@@ -32,6 +32,7 @@ CANONICAL_LAYERS: tuple[tuple[str, int, str], ...] = (
     ("X-NORT", 7, "CONTINUOUS"),
     ("X-TBLK", 7, "CONTINUOUS"),
     ("X-SCBAR", 7, "CONTINUOUS"),
+    ("X-VPORT", 7, "CONTINUOUS"),
 )
 
 
@@ -459,6 +460,9 @@ class AutoLISPGenerator(BaseGenerator):
             metadata={
                 "role": "cad_helper",
                 "canonical_cad_output": "FLR-PLAN-DXF",
+                "spec_id": str(input_data.spec_id or ""),
+                "autocad_runtime_status": "NOT_EXECUTED",
+                "validation_scope": "static_lsp_and_source_lineage",
                 "room_count": len(rooms),
                 "floor_count": len({room.floor_number for room in rooms}),
                 "layer_count": len(CANONICAL_LAYERS),
@@ -482,10 +486,13 @@ class AutoLISPGenerator(BaseGenerator):
             f";; Project Code: {_lisp_string(input_data.project_code)}",
             f";; Project ID: {input_data.project_id}",
             f";; Design Run ID: {input_data.design_run_id}",
+            f";; Spec ID: {input_data.spec_id or ''}",
             f";; Spec Version: {input_data.spec_version}",
             f";; Export ID: {input_data.export_id or 'pending'}",
             f";; Geometry Sources: {', '.join(source_paths)}",
             f";; Source Statuses: {', '.join(statuses)}",
+            ";; AutoCAD Runtime Status: NOT_EXECUTED",
+            ";; Validation Scope: static_lsp_and_source_lineage",
             ";; Units: millimeters",
             ";; ============================================================",
             "(vl-load-com)",
@@ -508,12 +515,19 @@ class AutoLISPGenerator(BaseGenerator):
             "                   (cons 6 (scaffold:linetype-or-continuous ltype)))))",
             "  (princ))",
             "",
+            "(defun scaffold:set-layer-plot (name plottable / layers layer)",
+            "  (setq layers (vla-get-Layers (vla-get-ActiveDocument (vlax-get-acad-object))))",
+            "  (setq layer (vla-Item layers name))",
+            "  (vla-put-Plottable layer plottable)",
+            "  (princ))",
+            "",
             "(defun c:SCAFFOLD-SETUP ( / )",
         ]
         for name, color, linetype in CANONICAL_LAYERS:
             lines.append(f'  (scaffold:create-layer "{name}" {color} "{linetype}")')
         lines.extend(
             [
+                '  (scaffold:set-layer-plot "X-VPORT" :vlax-false)',
                 '  (setvar "INSUNITS" 4)',
                 '  (princ "\\nSCAFFOLD layers and millimetre units ready.\\n")',
                 "  (princ))",

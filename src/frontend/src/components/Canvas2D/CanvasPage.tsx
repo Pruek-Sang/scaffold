@@ -120,13 +120,19 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
           activeFloorIndex={activeFloorIndex}
           onSelectFloor={handleSelectFloor}
         />
-        <div className="canvas-stage-frame">
-          <CanvasViewport
-            floor={activeFloor}
-            selectedRoomId={selectedRoomId}
-            onSelectRoom={handleSelectRoom}
-            disciplineFilter={disciplineFilter}
-          />
+        <div
+          id="canvas-floor-panel"
+          role="tabpanel"
+          aria-labelledby={`canvas-floor-tab-${activeFloorIndex}`}
+        >
+          <div className="canvas-stage-frame">
+            <CanvasViewport
+              floor={activeFloor}
+              selectedRoomId={selectedRoomId}
+              onSelectRoom={handleSelectRoom}
+              disciplineFilter={disciplineFilter}
+            />
+          </div>
         </div>
       </section>
 

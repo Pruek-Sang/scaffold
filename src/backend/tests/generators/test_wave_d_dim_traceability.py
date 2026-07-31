@@ -11,7 +11,6 @@ D6: Live Gate Compatibility
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import io
 import json
 import math
@@ -20,6 +19,7 @@ import re
 import tempfile
 import uuid
 import zipfile
+from typing import Any
 
 from app.services.generators.base import (
     DXFCompositionInput,
@@ -30,14 +30,13 @@ from app.services.generators.cross_artifact_verifier import (
     cross_artifact_verify,
 )
 from app.services.generators.dim_label_map_emit import (
-    build_dim_label_map,
-    extract_pdf_dimension_labels,
     parse_dim_label_map,
 )
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.cad_quality import verify_dxf_zip_quality
-
-import openpyxl
+from app.services.generators.floor_plan_pdf_generator import (
+    FloorPlanPDFGenerator,
+)
 
 
 def _make_input() -> GeneratorInput:
@@ -45,10 +44,12 @@ def _make_input() -> GeneratorInput:
     design_run_id = uuid.uuid4()
     return GeneratorInput(
         project_id=uuid.uuid4(),
+        spec_id=uuid.uuid4(),
         design_run_id=design_run_id,
         project_code="TEST-WAVE-D",
         project_name="Wave D Traceability Test",
         spec_version=2,
+        export_id=uuid.uuid4(),
         boq_items=[
             {
                 "discipline": "architecture",
@@ -95,7 +96,7 @@ def _make_input() -> GeneratorInput:
                     footprint=[],
                     rooms=[
                         {"name": "Room A", "x": 0, "y": 0, "width_m": 5.0, "length_m": 4.0},
-                        {"name": "Room B", "x": 5000, "y": 0, "width_m": 4.0, "length_m": 5.0},
+                        {"name": "Room B", "x": 5.0, "y": 0, "width_m": 4.0, "length_m": 5.0},
                     ],
                     wall_segments=[],
                     openings=[],
@@ -189,7 +190,10 @@ class TestD1DimSourceMapSchema:
         zip_bytes, manifest = _generate_zip()
         zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
 
-        dim_id_pattern = re.compile(r"^room-\d+-(width|length)$")
+        dim_id_pattern = re.compile(
+            r"^(?:room-\d+-(?:width|length)|"
+            r"floor-\d+-overall-(?:width|length))$"
+        )
         for entry in manifest["floors"]:
             ds_map_path = entry["proofs"]["dim_source_map"]
             ds_map = json.loads(zf.read(ds_map_path))
@@ -197,7 +201,8 @@ class TestD1DimSourceMapSchema:
                 dim_id = e.get("dim_id", "")
                 assert dim_id_pattern.match(dim_id), (
                     f"dim_id '{dim_id}' does not match expected pattern "
-                    f"'room-<N>-(width|length)'"
+                    f"'room-<N>-(width|length)' or "
+                    f"'floor-<N>-overall-(width|length)'"
                 )
 
         zf.close()
@@ -467,8 +472,12 @@ class TestD6LiveGateCompatibility:
         # Use default source_status="preliminary" to avoid verified reject
         gen = DXFGenerator()
         result = asyncio.run(gen.generate(inp))
+        pdf = asyncio.run(FloorPlanPDFGenerator().generate(inp))
 
-        report = verify_dxf_zip_quality(result.content)
+        report = verify_dxf_zip_quality(
+            result.content,
+            floor_plan_pdf_bytes=pdf.content,
+        )
         # verify_dxf_zip_quality must PASS on valid output.
         # If it fails, log all errors for diagnosis.
         assert report["verdict"] == "PASS", (

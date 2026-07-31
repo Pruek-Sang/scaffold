@@ -24,6 +24,74 @@ class RoomLayoutDTO(BaseModel):
     length: float = Field(..., description="Length in meters")
     area_m2: float = Field(..., description="Calculated area in m²")
     room_type: str = Field(..., description="Room type classification")
+    source_spec_id: uuid.UUID = Field(
+        ..., description="Project spec that owns this room program row"
+    )
+    design_run_id: uuid.UUID | None = Field(
+        default=None, description="Design run used for run-scoped dimensions"
+    )
+    source_status: str = Field(..., description="Room review/source status")
+    geometry_lineage_status: str = Field(
+        ..., description="Atomic geometry selection verdict for this room"
+    )
+    dimension_source: str = Field(
+        ...,
+        description="persisted_room, persisted_boundary, or run_calculation",
+    )
+
+
+class WallLayoutDTO(BaseModel):
+    """A persisted wall segment projected onto the Canvas floor plan."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    wall_segment_id: uuid.UUID = Field(..., description="Wall segment UUID")
+    room_id: uuid.UUID = Field(..., description="Owning room UUID")
+    start_x: float = Field(..., description="Start X in meters")
+    start_y: float = Field(..., description="Start Y in meters")
+    end_x: float = Field(..., description="End X in meters")
+    end_y: float = Field(..., description="End Y in meters")
+    thickness_m: float = Field(..., description="Wall thickness in meters")
+    height_m: float = Field(..., description="Wall height in meters")
+    wall_type_code: str | None = Field(default=None)
+    is_exterior: bool = Field(default=False)
+    is_structural: bool = Field(default=False)
+    adjacent_wall_segment_id: uuid.UUID | None = Field(default=None)
+    source: str = Field(..., description="Source classification")
+    status: str = Field(..., description="Geometry review status")
+    confidence: float | None = Field(default=None)
+    source_spec_id: uuid.UUID = Field(
+        ..., description="Project spec that owns this wall segment"
+    )
+    design_run_id: uuid.UUID | None = Field(default=None)
+
+
+class OpeningLayoutDTO(BaseModel):
+    """A persisted door or window placed along a Canvas wall segment."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    opening_id: uuid.UUID = Field(..., description="Opening UUID")
+    wall_segment_id: uuid.UUID = Field(..., description="Host wall segment UUID")
+    room_id: uuid.UUID = Field(..., description="Owning room UUID")
+    opening_type: str = Field(..., description="door, window, or opening")
+    opening_subtype: str | None = Field(default=None)
+    width_m: float = Field(..., description="Opening width in meters")
+    height_m: float = Field(..., description="Opening height in meters")
+    sill_height_m: float = Field(..., description="Sill height in meters")
+    position_along_wall_m: float = Field(
+        ..., description="Opening start offset from the wall start in meters"
+    )
+    swing_direction: str | None = Field(default=None)
+    swing_side: str | None = Field(default=None)
+    connects_to_room_id: uuid.UUID | None = Field(default=None)
+    source: str = Field(..., description="Source classification")
+    status: str = Field(..., description="Geometry review status")
+    confidence: float | None = Field(default=None)
+    source_spec_id: uuid.UUID = Field(
+        ..., description="Project spec that owns this opening"
+    )
+    design_run_id: uuid.UUID | None = Field(default=None)
 
 
 class FloorLayoutDTO(BaseModel):
@@ -37,11 +105,23 @@ class FloorLayoutDTO(BaseModel):
     rooms: list[RoomLayoutDTO] = Field(
         default_factory=list, description="Positioned rooms on this floor"
     )
+    wall_segments: list[WallLayoutDTO] = Field(
+        default_factory=list, description="Persisted wall segments on this floor"
+    )
+    openings: list[OpeningLayoutDTO] = Field(
+        default_factory=list, description="Persisted doors and windows on this floor"
+    )
     total_width: float = Field(
         ..., description="Total floor width in meters (bounding box)"
     )
     total_length: float = Field(
         ..., description="Total floor length in meters (bounding box)"
+    )
+    origin_x: float = Field(
+        default=0.0, description="Minimum persisted X used to normalize the viewport"
+    )
+    origin_y: float = Field(
+        default=0.0, description="Minimum persisted Y used to normalize the viewport"
     )
     layout_variant: str = Field(
         default="area_rows", description="Deterministic room arrangement variant"
@@ -50,6 +130,17 @@ class FloorLayoutDTO(BaseModel):
         default="derived_preliminary",
         description="Whether positions came from persisted geometry or a fallback",
     )
+    geometry_lineage_status: str = Field(
+        default="incomplete",
+        description="Per-room atomic geometry lineage selection verdict",
+    )
+    circulation_status: str = Field(
+        default="incomplete",
+        description="Whether persisted door connections reach every room",
+    )
+    circulation_room_count: int = Field(default=0, ge=0)
+    circulation_connected_room_count: int = Field(default=0, ge=0)
+    circulation_component_count: int = Field(default=0, ge=0)
 
 
 class FloorLayoutListDTO(BaseModel):

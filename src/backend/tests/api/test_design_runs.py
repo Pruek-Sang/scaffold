@@ -19,12 +19,14 @@ NOTE: Full integration tests with real DB require fixtures from conftest.py.
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.run_results import DesignRun
+from app.services.architecture_snapshot import ANCILLARY_GEOMETRY_FIELDS
 from app.services.design_runs import (
     create_design_run,
     execute_design_run,
@@ -33,6 +35,7 @@ from app.services.design_runs import (
     get_design_run,
     list_design_runs,
 )
+from app.services.geometry_selection import AtomicRoomGeometrySelection
 
 # Override global seed_roles fixture — these tests use mocked sessions
 @pytest.fixture(autouse=True)
@@ -73,6 +76,115 @@ def sample_price_book_id() -> uuid.UUID:
     return uuid.uuid4()
 
 
+def _scalar_result(
+    *,
+    first: object | None = None,
+    all_items: list[object] | None = None,
+) -> MagicMock:
+    return MagicMock(
+        scalars=MagicMock(
+            return_value=MagicMock(
+                first=MagicMock(return_value=first),
+                all=MagicMock(return_value=[] if all_items is None else all_items),
+            )
+        )
+    )
+
+
+def _room_geometry_fixture(
+    *,
+    project_id: uuid.UUID,
+    spec_id: uuid.UUID,
+) -> tuple[SimpleNamespace, AtomicRoomGeometrySelection]:
+    floor_id = uuid.uuid4()
+    room_id = uuid.uuid4()
+    floor = SimpleNamespace(
+        id=floor_id,
+        project_id=project_id,
+        floor_number=1,
+        name="Ground Floor",
+        area_sqm=20.0,
+        level_z_m=0.0,
+        z_top_m=3.0,
+        slab_thickness_m=0.125,
+        status="preliminary",
+        source_spec_id=spec_id,
+    )
+    room = SimpleNamespace(
+        id=room_id,
+        project_id=project_id,
+        floor_id=floor_id,
+        floor=floor,
+        room_code="GF-LIVING-01",
+        name="Living Room",
+        name_th=None,
+        room_type="living_room",
+        area_sqm=20.0,
+        width_m=4.0,
+        length_m=5.0,
+        sort_order=0,
+        status="preliminary",
+        source="ai",
+        confidence=0.82,
+        source_spec_id=spec_id,
+    )
+    coordinates = [(0.0, 0.0), (4.0, 0.0), (4.0, 5.0), (0.0, 5.0)]
+    boundaries = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            room_id=room_id,
+            project_id=project_id,
+            floor_id=floor_id,
+            vertex_order=index,
+            x_m=x_m,
+            y_m=y_m,
+            is_arc_midpoint=False,
+            source_spec_id=spec_id,
+            design_run_id=None,
+            status="preliminary",
+            source="ai",
+            confidence=0.82,
+        )
+        for index, (x_m, y_m) in enumerate(coordinates)
+    ]
+    walls = []
+    for index, (start, end) in enumerate(
+        zip(coordinates, coordinates[1:] + coordinates[:1], strict=True)
+    ):
+        walls.append(
+            SimpleNamespace(
+                id=uuid.uuid4(),
+                room_id=room_id,
+                project_id=project_id,
+                floor_id=floor_id,
+                segment_order=index,
+                start_x_m=start[0],
+                start_y_m=start[1],
+                end_x_m=end[0],
+                end_y_m=end[1],
+                thickness_m=0.15,
+                height_m=3.0,
+                wall_type_code="A-WALL-EXT",
+                is_exterior=True,
+                is_structural=False,
+                adjacent_wall_segment_id=None,
+                finish_interior=None,
+                finish_exterior=None,
+                source_spec_id=spec_id,
+                design_run_id=None,
+                status="preliminary",
+                source="ai",
+                confidence=0.82,
+            )
+        )
+    return room, AtomicRoomGeometrySelection(
+        boundaries=boundaries,
+        walls=walls,
+        openings=[],
+        lineage_by_room={room_id: "baseline_room_unit"},
+    )
+
+
 # ── Service: create_design_run ──────────────────────────────────────────
 
 
@@ -93,11 +205,14 @@ class TestCreateDesignRun:
         mock_profile.name = "WST 2001-56"
         mock_profile.is_active = True
 
-        fake_db.execute = AsyncMock(return_value=MagicMock(
-            scalars=MagicMock(return_value=MagicMock(
-                first=MagicMock(return_value=mock_profile)
-            ))
-        ))
+        mock_spec = SimpleNamespace(
+            id=sample_spec_id,
+            project_id=sample_project_id,
+        )
+        fake_db.execute = AsyncMock(side_effect=[
+            _scalar_result(first=mock_spec),
+            _scalar_result(first=mock_profile),
+        ])
 
         # Mock commit + refresh
         fake_db.commit = AsyncMock()
@@ -131,11 +246,14 @@ class TestCreateDesignRun:
         mock_profile.id = uuid.uuid4()
         mock_profile.is_active = True
 
-        fake_db.execute = AsyncMock(return_value=MagicMock(
-            scalars=MagicMock(return_value=MagicMock(
-                first=MagicMock(return_value=mock_profile)
-            ))
-        ))
+        mock_spec = SimpleNamespace(
+            id=sample_spec_id,
+            project_id=sample_project_id,
+        )
+        fake_db.execute = AsyncMock(side_effect=[
+            _scalar_result(first=mock_spec),
+            _scalar_result(first=mock_profile),
+        ])
         fake_db.commit = AsyncMock()
         fake_db.refresh = AsyncMock()
 
@@ -157,11 +275,14 @@ class TestCreateDesignRun:
         sample_user_id: uuid.UUID,
     ) -> None:
         """No active StandardProfile raises HTTPException 409."""
-        fake_db.execute = AsyncMock(return_value=MagicMock(
-            scalars=MagicMock(return_value=MagicMock(
-                first=MagicMock(return_value=None)
-            ))
-        ))
+        mock_spec = SimpleNamespace(
+            id=sample_spec_id,
+            project_id=sample_project_id,
+        )
+        fake_db.execute = AsyncMock(side_effect=[
+            _scalar_result(first=mock_spec),
+            _scalar_result(first=None),
+        ])
 
         from fastapi import HTTPException
 
@@ -175,6 +296,29 @@ class TestCreateDesignRun:
 
         assert exc_info.value.status_code == 409
         assert "StandardProfile" in exc_info.value.detail
+
+    async def test_create_run_rejects_spec_from_another_project(
+        self,
+        fake_db: AsyncMock,
+        sample_project_id: uuid.UUID,
+        sample_spec_id: uuid.UUID,
+        sample_user_id: uuid.UUID,
+    ) -> None:
+        """A design run cannot bind a spec outside the requested project."""
+        fake_db.execute = AsyncMock(return_value=_scalar_result(first=None))
+
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as exc_info:
+            await create_design_run(
+                db=fake_db,
+                project_id=sample_project_id,
+                spec_id=sample_spec_id,
+                user_id=sample_user_id,
+            )
+
+        assert exc_info.value.status_code == 404
+        assert "does not belong" in exc_info.value.detail
 
 
 # ── Service: get_design_run / list_design_runs ──────────────────────────
@@ -291,19 +435,10 @@ class TestExecuteDesignRun:
         mock_profile.rules_json = {}
 
         # ── Mock Room ─────────────────────────────────────────────────
-        from unittest.mock import PropertyMock
-
-        mock_room = MagicMock()
-        mock_room.id = uuid.uuid4()
-        mock_room.floor_id = uuid.uuid4()
-        mock_room.name = "Living Room"
-        mock_room.name_th = None
-        mock_room.width_m = 4.0
-        mock_room.length_m = 5.0
-        mock_room.room_type = "living_room"
-        mock_room.sort_order = 0
-        mock_room.area_sqm = 20.0
-        type(mock_room).floor = PropertyMock(return_value=MagicMock(floor_number=1))
+        mock_room, architecture_geometry = _room_geometry_fixture(
+            project_id=project_id,
+            spec_id=spec_id,
+        )
 
         # ── Sequential DB execute responses ───────────────────────────
         # execute_design_run calls db.execute in this order:
@@ -397,7 +532,20 @@ class TestExecuteDesignRun:
         mock_calc_house.return_value = calc_result
 
         # ── Execute ───────────────────────────────────────────────────
-        result = await execute_design_run(fake_db, run_id)
+        empty_ancillary = {key: [] for key in ANCILLARY_GEOMETRY_FIELDS}
+        with (
+            patch(
+                "app.services.geometry_selection.load_atomic_room_geometry",
+                new_callable=AsyncMock,
+                return_value=architecture_geometry,
+            ),
+            patch(
+                "app.services.architecture_snapshot.load_architecture_ancillary_geometry",
+                new_callable=AsyncMock,
+                return_value=empty_ancillary,
+            ),
+        ):
+            result = await execute_design_run(fake_db, run_id)
 
         # ── Verify ────────────────────────────────────────────────────
         assert result.status == "completed"
@@ -446,19 +594,10 @@ class TestExecuteDesignRun:
         mock_profile.rules_json = {}
 
         # ── Mock Room ─────────────────────────────────────────────────
-        from unittest.mock import PropertyMock
-
-        mock_room = MagicMock()
-        mock_room.id = uuid.uuid4()
-        mock_room.floor_id = uuid.uuid4()
-        mock_room.name = "Living Room"
-        mock_room.name_th = None
-        mock_room.width_m = 4.0
-        mock_room.length_m = 5.0
-        mock_room.room_type = "living_room"
-        mock_room.sort_order = 0
-        mock_room.area_sqm = 20.0
-        type(mock_room).floor = PropertyMock(return_value=MagicMock(floor_number=1))
+        mock_room, architecture_geometry = _room_geometry_fixture(
+            project_id=project_id,
+            spec_id=spec_id,
+        )
 
         call_count = 0
 
@@ -521,7 +660,20 @@ class TestExecuteDesignRun:
         # Calculator raises ValueError AFTER DB queries succeed
         mock_calc_house.side_effect = ValueError("Mock calculator failure")
 
-        with pytest.raises(ValueError, match="Mock calculator failure"):
+        empty_ancillary = {key: [] for key in ANCILLARY_GEOMETRY_FIELDS}
+        with (
+            patch(
+                "app.services.geometry_selection.load_atomic_room_geometry",
+                new_callable=AsyncMock,
+                return_value=architecture_geometry,
+            ),
+            patch(
+                "app.services.architecture_snapshot.load_architecture_ancillary_geometry",
+                new_callable=AsyncMock,
+                return_value=empty_ancillary,
+            ),
+            pytest.raises(ValueError, match="Mock calculator failure"),
+        ):
             await execute_design_run(fake_db, run_id)
 
         assert mock_run.status == "failed"

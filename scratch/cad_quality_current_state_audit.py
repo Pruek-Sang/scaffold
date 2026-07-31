@@ -8,13 +8,13 @@ ezdxf, and writes audit reports under scratch/cad-quality-current-state/.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import json
 import re
 import sys
 import zipfile
-from collections import Counter, defaultdict
-from dataclasses import asdict
+from collections import Counter
 from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_DNS, UUID, uuid5
@@ -62,6 +62,17 @@ def dxf_text(entity: Any) -> str:
         return ""
 
 
+def insert_attribute_text(entity: Any) -> list[str]:
+    """Return visible attribute values carried by an INSERT entity."""
+    if entity.dxftype() != "INSERT":
+        return []
+    return [
+        str(attrib.dxf.text)
+        for attrib in getattr(entity, "attribs", [])
+        if str(getattr(attrib.dxf, "text", "")).strip()
+    ]
+
+
 def layer_info(doc: Any) -> dict[str, dict[str, Any]]:
     info: dict[str, dict[str, Any]] = {}
     for layer in doc.layers:
@@ -102,6 +113,7 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
     model_text: list[dict[str, str]] = []
     paper_text: list[dict[str, str]] = []
     dimensions: list[dict[str, Any]] = []
+    viewports: list[dict[str, Any]] = []
     xdata_total = 0
     xdata_by_layer: Counter[str] = Counter()
 
@@ -116,6 +128,11 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
             xdata_by_layer[layer] += 1
         if dxftype in {"TEXT", "MTEXT"}:
             model_text.append({"layer": layer, "text": dxf_text(entity)})
+        elif dxftype == "INSERT":
+            model_text.extend(
+                {"layer": layer, "text": text}
+                for text in insert_attribute_text(entity)
+            )
         if dxftype == "DIMENSION":
             try:
                 measurement = float(entity.get_measurement())
@@ -144,6 +161,29 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
                 xdata_by_layer[layer] += 1
             if dxftype in {"TEXT", "MTEXT"}:
                 paper_text.append({"layout": layout_name, "layer": layer, "text": dxf_text(entity)})
+            elif dxftype == "INSERT":
+                paper_text.extend(
+                    {"layout": layout_name, "layer": layer, "text": text}
+                    for text in insert_attribute_text(entity)
+                )
+            elif dxftype == "VIEWPORT":
+                paper_height = float(getattr(entity.dxf, "height", 0.0) or 0.0)
+                view_height = float(
+                    getattr(entity.dxf, "view_height", 0.0) or 0.0
+                )
+                viewports.append(
+                    {
+                        "layout": layout_name,
+                        "paper_height": paper_height,
+                        "view_height": view_height,
+                        "scale_ratio": (
+                            view_height / paper_height
+                            if paper_height > 0.0
+                            else None
+                        ),
+                        "xdata": xdata,
+                    }
+                )
         layout_counts[layout_name] = counts
 
     title_text = [
@@ -169,6 +209,7 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
 
     return {
         "label": label,
+        "sha256": hashlib.sha256(content).hexdigest(),
         "dxfversion": doc.dxfversion,
         "insunits": doc.header.get("$INSUNITS"),
         "measurement": doc.header.get("$MEASUREMENT"),
@@ -192,6 +233,7 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
         "paperspace_viewport_count": sum(
             counts.get("VIEWPORT", 0) for counts in layout_counts.values()
         ),
+        "viewports": viewports,
         "scale_bar_related_entity_count": scale_bar_entities,
         "has_site_boundary_layer": any(layer.startswith("X-SITE") for layer in entity_layers),
         "has_roof_layer": any(layer.startswith("X-ROOF") or layer.startswith("A-ROOF") for layer in entity_layers),
@@ -200,132 +242,196 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
 
 
 def build_probe_input() -> Any:
+    from app.services.calculators.layout_engine import generate_layout
+    from app.services.calculators.opening_layout import (
+        derive_preliminary_openings,
+        derive_wall_adjacencies,
+    )
+    from app.services.calculators.room_program import (
+        build_residential_room_program,
+    )
     from app.services.generators.base import (
         DXFCompositionInput,
-        DXFDeviceInput,
         DXFFloorInput,
-        DXFFootingInput,
-        DXFRouteInput,
-        DXFRoofInput,
-        DXFSiteBoundaryInput,
         GeneratorInput,
     )
 
-    floors = [
-        DXFFloorInput(
-            floor_id=stable_uuid("floor-1"),
-            floor_number=1,
-            level_z_mm=0.0,
-            footprint=[(0, 0), (7000, 0), (7000, 5000), (0, 5000)],
-            rooms=[
-                {
-                    "id": str(stable_uuid("f1-living")),
-                    "name": "Living",
-                    "room_type": "living",
-                    "x": 0.0,
-                    "y": 0.0,
-                    "width_m": 4.0,
-                    "length_m": 5.0,
-                    "area_m2": 20.0,
-                },
-                {
-                    "id": str(stable_uuid("f1-bedroom")),
-                    "name": "Bedroom",
-                    "room_type": "bedroom",
-                    "x": 4.0,
-                    "y": 0.0,
-                    "width_m": 3.0,
-                    "length_m": 5.0,
-                    "area_m2": 15.0,
-                },
-            ],
-            wall_segments=[],
-            openings=[
-                {
-                    "id": str(stable_uuid("f1-door")),
-                    "opening_type": "DOOR",
-                    "position_along_wall_mm": 1200.0,
-                },
-                {
-                    "id": str(stable_uuid("f1-window")),
-                    "opening_type": "WINDOW",
-                    "position_along_wall_mm": 4200.0,
-                },
-            ],
-        ),
-        DXFFloorInput(
-            floor_id=stable_uuid("floor-2"),
-            floor_number=2,
-            level_z_mm=3000.0,
-            footprint=[(0, 0), (7000, 0), (7000, 5000), (0, 5000)],
-            rooms=[
-                {
-                    "id": str(stable_uuid("f2-bedroom-1")),
-                    "name": "Bedroom 2",
-                    "room_type": "bedroom",
-                    "x": 0.0,
-                    "y": 0.0,
-                    "width_m": 3.5,
-                    "length_m": 5.0,
-                    "area_m2": 17.5,
-                },
-                {
-                    "id": str(stable_uuid("f2-bedroom-2")),
-                    "name": "Bedroom 3",
-                    "room_type": "bedroom",
-                    "x": 3.5,
-                    "y": 0.0,
-                    "width_m": 3.5,
-                    "length_m": 5.0,
-                    "area_m2": 17.5,
-                },
-            ],
-            wall_segments=[],
-            openings=[
-                {
-                    "id": str(stable_uuid("f2-window")),
-                    "opening_type": "WINDOW",
-                    "position_along_wall_mm": 3000.0,
+    scenario = {
+        "floor_count": 2,
+        "bedroom_count": 3,
+        "bathroom_count": 2,
+        "car_count": 1,
+        "layout_variant": "wet_core_left",
+    }
+    program = build_residential_room_program(
+        floor_count=scenario["floor_count"],
+        bedroom_count=scenario["bedroom_count"],
+        bathroom_count=scenario["bathroom_count"],
+        car_count=scenario["car_count"],
+    )
+    floors: list[DXFFloorInput] = []
+    all_rooms: list[dict[str, Any]] = []
+
+    for floor_number, floor_program in enumerate(program, start=1):
+        floor_id = stable_uuid(f"floor-{floor_number}")
+        source_rooms = [
+            {
+                "id": str(stable_uuid(room["room_code"])),
+                "name": room["name"],
+                "type": room["room_type"],
+                "width_m": room["width_m"],
+                "length_m": room["length_m"],
+                "area_m2": room["width_m"] * room["length_m"],
+            }
+            for room in floor_program
+        ]
+        layout = generate_layout(
+            source_rooms,
+            floor_id,
+            f"Floor {floor_number}",
+            floor_number,
+            variant=scenario["layout_variant"],
+        )
+
+        floor_rooms: list[dict[str, Any]] = []
+        wall_by_key: dict[tuple[UUID, int], dict[str, Any]] = {}
+        for room in layout.rooms:
+            points_m = (
+                (room.x, room.y),
+                (room.x + room.width, room.y),
+                (room.x + room.width, room.y + room.length),
+                (room.x, room.y + room.length),
+            )
+            boundary_vertices = [
+                (round(x * 1000.0, 3), round(y * 1000.0, 3))
+                for x, y in points_m
+            ]
+            floor_room = {
+                "id": str(room.room_id),
+                "name": room.name,
+                "room_type": room.room_type,
+                "type": room.room_type,
+                "floor_id": str(floor_id),
+                "floor_number": floor_number,
+                "x": room.x,
+                "y": room.y,
+                "width_m": room.width,
+                "length_m": room.length,
+                "area_m2": room.area_m2,
+                "boundary_vertices": boundary_vertices,
+                "source_status": "derived_preliminary",
+            }
+            floor_rooms.append(floor_room)
+            all_rooms.append(floor_room.copy())
+
+            for wall_order, (start, end) in enumerate(
+                zip(points_m, points_m[1:] + points_m[:1], strict=True),
+                start=1,
+            ):
+                wall = {
+                    "id": str(
+                        stable_uuid(
+                            f"floor-{floor_number}:{room.room_id}:wall-{wall_order}"
+                        )
+                    ),
+                    "room_id": str(room.room_id),
+                    "segment_order": wall_order,
+                    "start_x_mm": round(start[0] * 1000.0, 3),
+                    "start_y_mm": round(start[1] * 1000.0, 3),
+                    "end_x_mm": round(end[0] * 1000.0, 3),
+                    "end_y_mm": round(end[1] * 1000.0, 3),
+                    "thickness_mm": 150.0,
+                    "height_mm": 2800.0,
+                    "is_exterior": True,
+                    "is_structural": False,
+                    "status": "preliminary",
+                    "source_status": "derived_preliminary",
                 }
-            ],
-        ),
-    ]
-    devices = [
-        DXFDeviceInput(stable_uuid("f1-light"), "ceiling_light", "ceiling", 1800.0, 1800.0, label="L1", floor_number=1),
-        DXFDeviceInput(stable_uuid("f1-power"), "power_receptacle", "wall", 5500.0, 600.0, label="P1", floor_number=1),
-        DXFDeviceInput(stable_uuid("f2-light"), "ceiling_light", "ceiling", 2400.0, 1800.0, label="L2", floor_number=2),
-    ]
-    routes = [
-        DXFRouteInput(
-            route_id=stable_uuid("f1-cold-water"),
-            route_type="cold_water",
-            diameter_mm=20.0,
-            slope_percent=None,
-            vertices=[{"x_mm": 500.0, "y_mm": 4500.0}, {"x_mm": 6500.0, "y_mm": 4500.0}],
-            floor_number=1,
-        ),
-        DXFRouteInput(
-            route_id=stable_uuid("f1-drain"),
-            route_type="drainage",
-            diameter_mm=100.0,
-            slope_percent=1.0,
-            vertices=[{"x_mm": 1000.0, "y_mm": 4200.0}, {"x_mm": 6000.0, "y_mm": 4200.0}],
-            floor_number=1,
-        ),
-    ]
+                wall_by_key[(room.room_id, wall_order)] = wall
+
+        # Derive shared-wall ownership from the same placed room geometry used
+        # by Canvas and openings; the audit never writes fake adjacencies.
+        for adjacency in derive_wall_adjacencies(layout.rooms):
+            wall = wall_by_key[(adjacency.room_id, adjacency.wall_order)]
+            neighbor = wall_by_key[
+                (adjacency.neighbor_room_id, adjacency.neighbor_wall_order)
+            ]
+            wall["is_exterior"] = False
+            wall["adjacent_wall_segment_id"] = neighbor["id"]
+
+        openings: list[dict[str, Any]] = []
+        for opening_index, opening in enumerate(
+            derive_preliminary_openings(layout.rooms),
+            start=1,
+        ):
+            host_wall = wall_by_key[(opening.room_id, opening.wall_order)]
+            openings.append(
+                {
+                    "id": str(
+                        stable_uuid(
+                            "floor-"
+                            f"{floor_number}:opening-{opening_index}:"
+                            f"{opening.room_id}:{opening.wall_order}:"
+                            f"{opening.opening_type}"
+                        )
+                    ),
+                    "room_id": str(opening.room_id),
+                    "opening_type": opening.opening_type,
+                    "opening_subtype": opening.opening_subtype,
+                    "width_mm": round(opening.width_m * 1000.0, 3),
+                    "height_mm": round(opening.height_m * 1000.0, 3),
+                    "sill_height_mm": round(opening.sill_height_m * 1000.0, 3),
+                    "host_wall_segment_id": host_wall["id"],
+                    "position_along_wall_mm": round(
+                        opening.position_along_wall_m * 1000.0,
+                        3,
+                    ),
+                    "connects_to_room_id": (
+                        str(opening.connects_to_room_id)
+                        if opening.connects_to_room_id is not None
+                        else None
+                    ),
+                    "swing_direction": opening.swing_direction,
+                    "swing_side": opening.swing_side,
+                    "status": "preliminary",
+                    "source_status": "derived_preliminary",
+                    "source_rule": opening.source_rule,
+                }
+            )
+
+        max_x_mm = max(
+            (vertex[0] for room in floor_rooms for vertex in room["boundary_vertices"]),
+            default=0.0,
+        )
+        max_y_mm = max(
+            (vertex[1] for room in floor_rooms for vertex in room["boundary_vertices"]),
+            default=0.0,
+        )
+        floors.append(
+            DXFFloorInput(
+                floor_id=floor_id,
+                floor_number=floor_number,
+                level_z_mm=float((floor_number - 1) * 3000),
+                footprint=[
+                    (0.0, 0.0),
+                    (max_x_mm, 0.0),
+                    (max_x_mm, max_y_mm),
+                    (0.0, max_y_mm),
+                ],
+                rooms=floor_rooms,
+                wall_segments=list(wall_by_key.values()),
+                openings=openings,
+            )
+        )
+
     composition = DXFCompositionInput(
         building_id=stable_uuid("building-001"),
-        profile="one_house_probe",
-        floor_count=2,
+        profile="brief_pipeline_baseline_probe",
+        floor_count=scenario["floor_count"],
         stair_shaft=None,
         riser_zones=[],
-        source_status="verified",
+        source_status="preliminary",
         floors=floors,
-        devices=devices,
-        routes=routes,
-        site_boundary=DXFSiteBoundaryInput(vertices=[(0, 0), (16000, 0), (16000, 12000), (0, 12000)]),
-        roof=DXFRoofInput(planes=[{"id": str(stable_uuid("roof-main")), "slope_percent": 30.0}]),
-        footings=DXFFootingInput(footings=[{"id": str(stable_uuid("footing-f1")), "x_mm": 0, "y_mm": 0}]),
     )
     return GeneratorInput(
         project_id=stable_uuid("project"),
@@ -333,14 +439,31 @@ def build_probe_input() -> Any:
         project_code="CAD-PROBE",
         design_run_id=stable_uuid("design-run"),
         spec_version=1,
+        spec_id=stable_uuid("spec"),
         export_id=stable_uuid("export"),
-        rooms=[],
+        rooms=all_rooms,
         calc_results={},
         spec_json={
-            "floor_count": 2,
+            "floor_count": scenario["floor_count"],
+            "bedroom_count": scenario["bedroom_count"],
+            "bathroom_count": scenario["bathroom_count"],
+            "car_count": scenario["car_count"],
             "orientation": "north",
             "dxf_composition_mode": "mode_1",
             "lod_level": 200,
+            "program": {
+                "floor_count": {"value": scenario["floor_count"]},
+                "bedroom_count": {"value": scenario["bedroom_count"]},
+                "bathroom_count": {"value": scenario["bathroom_count"]},
+                "car_count": {"value": scenario["car_count"]},
+                "layout_variant": {"value": scenario["layout_variant"]},
+            },
+            "probe_scenario": {
+                **scenario,
+                "purpose": "local_non_live_pipeline_audit",
+                "source_status": "derived_preliminary",
+                "not_live_product_data": True,
+            },
         },
         dxf_composition=composition,
     )
@@ -350,12 +473,14 @@ async def generate_probe_package() -> dict[str, Any]:
     sys.path.insert(0, str(ROOT / "src/backend"))
     from app.services.generators.dxf_generator import DXFGenerator
 
-    result = await DXFGenerator().generate(build_probe_input())
+    input_data = build_probe_input()
+    result = await DXFGenerator().generate(input_data)
     return {
         "document_code": result.document_code,
         "file_format": result.file_format,
         "file_size_bytes": result.file_size_bytes,
         "metadata": result.metadata,
+        "probe_scenario": input_data.spec_json["probe_scenario"],
         "content": result.content,
     }
 
@@ -384,8 +509,116 @@ def run_probe(validator_layers: set[str]) -> dict[str, Any]:
     return package
 
 
-def make_matrix() -> list[dict[str, str]]:
+def make_matrix(probe: dict[str, Any]) -> list[dict[str, str]]:
     doc = "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md"
+    generator_tests = read_text(ROOT / "src/backend/tests/test_generators.py")
+    paired_floor_plan_test_exists = (
+        "test_floor_plan_pdf_and_dxf_share_scale_sheet_and_dimensions"
+        in generator_tests
+    )
+    dxf_files = probe.get("dxf_files", [])
+    manifest = probe.get("manifest") or {}
+    manifest_floors = manifest.get("floors", [])
+    dxf_by_label = {
+        item.get("label"): item
+        for item in dxf_files
+    }
+    canonical_layers_ok = bool(dxf_files) and all(
+        not item.get("validator_unknown_layers") for item in dxf_files
+    )
+    dimension_ids_ok = bool(dxf_files) and all(
+        item.get("dimension_count", 0) >= 4
+        and not item.get("dimensions_missing_dim_id_xdata")
+        for item in dxf_files
+    )
+    manifest_lineage_ok = bool(manifest_floors) and all(
+        str(manifest.get(key) or "").lower() not in {"", "none"}
+        for key in ("project_id", "spec_id", "design_run_id", "export_id")
+    ) and all(
+        dxf_by_label.get(floor.get("dxf_file"), {}).get("sha256")
+        == floor.get("sha256")
+        for floor in manifest_floors
+    )
+    building_lineage_ok = (
+        bool(manifest.get("building_id"))
+        and manifest.get("building_id") != manifest.get("design_run_id")
+    )
+    floor_numbers = [
+        int(floor.get("floor_number", 0))
+        for floor in manifest_floors
+    ]
+    contiguous_floors_ok = floor_numbers == list(
+        range(1, len(floor_numbers) + 1)
+    )
+
+    def floor_scale(floor: dict[str, Any]) -> int | None:
+        raw = str(floor.get("drawing_scale") or "")
+        if ":" not in raw:
+            return None
+        try:
+            return int(raw.split(":", 1)[1])
+        except ValueError:
+            return None
+
+    viewport_scale_ok = bool(manifest_floors) and all(
+        (scale := floor_scale(floor)) is not None
+        and len(
+            dxf_by_label.get(floor.get("dxf_file"), {}).get("viewports", [])
+        ) == 1
+        and abs(
+            float(
+                dxf_by_label[floor["dxf_file"]]["viewports"][0][
+                    "scale_ratio"
+                ]
+            )
+            - scale
+        )
+        <= 1e-6
+        and f"scale=1:{scale}"
+        in dxf_by_label[floor["dxf_file"]]["viewports"][0].get("xdata", [])
+        for floor in manifest_floors
+    )
+    dimstyles_ok = bool(manifest_floors) and all(
+        (scale := floor_scale(floor)) is not None
+        and (
+            style_name := f"SCAFFOLD-DIM-PLAN-1-{scale}"
+        )
+        in dxf_by_label.get(floor.get("dxf_file"), {}).get("dimstyles", {})
+        and abs(
+            float(
+                dxf_by_label[floor["dxf_file"]]["dimstyles"][style_name][
+                    "dimscale"
+                ]
+            )
+            - scale
+        )
+        <= 1e-6
+        for floor in manifest_floors
+    )
+    lineweights_ok = bool(dxf_files) and all(
+        item.get("layers", {}).get("A-WALL", {}).get("lineweight") == 50
+        and item.get("layers", {}).get("A-DIMS", {}).get("lineweight") == 13
+        and item.get("layers", {}).get("X-TBLK", {}).get("lineweight") == 35
+        for item in dxf_files
+    )
+    title_blocks_ok = bool(dxf_files) and all(
+        item.get("title_block_text_count", 0) >= 10 for item in dxf_files
+    )
+    floor_proofs_ok = bool(manifest.get("floors")) and all(
+        floor.get("proofs", {}).get("dim_source_map")
+        and floor.get("proof_hashes", {}).get("dim_source_map")
+        for floor in manifest.get("floors", [])
+    )
+    allowed_source_statuses = {"verified", "preliminary", "needs_data"}
+    source_status_ok = bool(manifest_floors) and all(
+        floor.get("source_status") in allowed_source_statuses
+        and floor.get("source_status_by_discipline")
+        and all(
+            status in allowed_source_statuses
+            for status in floor["source_status_by_discipline"].values()
+        )
+        for floor in manifest_floors
+    )
     return [
         {
             "Requirement": "AC1024 / mm",
@@ -399,56 +632,56 @@ def make_matrix() -> list[dict[str, str]]:
         {
             "Requirement": "Canonical layers",
             "Doc row": f"{doc}:857",
-            "Code exists": "Partial: drawing_conventions.py has A/* and X-SCAL-BAR only; generator emits E-LITE/E-POWR/S-PIPE-CW/S-PIPE-DR without layer registration.",
-            "Parser test exists": "Partial: validators check layer membership but currently use older E-LIGHT/E-POWER/S-PIPE names.",
-            "Live/post-deploy proof exists": "Shallow: live file-open checks layers only for generated artifact; it may not exercise E/S entities.",
-            "Status": "FAIL_CONTRACT_RISK",
-            "Fix owner": "Wave 1: canonical layer table + validator/doc alignment.",
+            "Code exists": "Yes locally: drawing_conventions.py registers architecture, electrical, sanitary, civil, and title/scale layers used by the generator.",
+            "Parser test exists": f"Reality probe validator_unknown_layers is empty for every floor: {canonical_layers_ok}.",
+            "Live/post-deploy proof exists": "Not proven for the deployed artifact in this audit.",
+            "Status": "LOCAL_ONLY" if canonical_layers_ok else "FAIL_CONTRACT_RISK",
+            "Fix owner": "Promote the same canonical-layer parser to blocking post-deploy CAD quality.",
         },
         {
             "Requirement": "Audit XDATA per floor",
             "Doc row": f"{doc}:858",
-            "Code exists": "Partial: add_anchor writes SCAFFOLD XDATA per floor; many entities have XDATA but dimensions do not carry dim_id.",
-            "Parser test exists": "Local tests check XDATA existence, not per-floor completeness.",
-            "Live/post-deploy proof exists": "No exact live row verdict.",
-            "Status": "PARTIAL_LOCAL_ONLY",
-            "Fix owner": "Wave 2: XDATA schema and parser completeness.",
+            "Code exists": "Yes locally: generated walls, openings, rooms, annotations, MEP entities, and DIMENSION entities carry SCAFFOLD XDATA.",
+            "Parser test exists": f"Reality probe finds XDATA and no dimensions missing dim_id on every floor: {dimension_ids_ok}.",
+            "Live/post-deploy proof exists": "No exact deployed per-floor XDATA verdict yet.",
+            "Status": "LOCAL_ONLY" if dimension_ids_ok else "PARTIAL_LOCAL_ONLY",
+            "Fix owner": "Promote per-floor XDATA and dim_id completeness to blocking post-deploy CAD quality.",
         },
         {
             "Requirement": "Manifest lineage",
             "Doc row": f"{doc}:859",
-            "Code exists": "Partial: mode_1 ZIP writes manifest.json with sha256 and floor list.",
-            "Parser test exists": "Partial: live file-open checks manifest presence, not full lineage/hash contract.",
-            "Live/post-deploy proof exists": "Shallow manifest presence only.",
-            "Status": "PARTIAL_SHALLOW",
-            "Fix owner": "Wave 3: cad_quality manifest checks.",
+            "Code exists": "Yes locally: manifest includes project/spec/run/export lineage plus per-floor SHA-256.",
+            "Parser test exists": f"Reality probe re-hashes every floor and rejects missing lineage: {manifest_lineage_ok}.",
+            "Live/post-deploy proof exists": "The live validator contains the same lineage/hash checks; deployed execution is still required.",
+            "Status": "LOCAL_ONLY" if manifest_lineage_ok else "FAIL_CONTRACT",
+            "Fix owner": "Run the promoted validator against the deployed UI download.",
         },
         {
             "Requirement": "Building != Run id",
             "Doc row": f"{doc}:860",
-            "Code exists": "No in export mapping: exports.py:378 sets building_id = design_run.id.",
-            "Parser test exists": "No manifest comparison guard.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "FAIL_CONTRACT",
-            "Fix owner": "Wave 2/3: export mapping must use real building row id; parser must compare.",
+            "Code exists": "Yes locally: export mapping uses project/building identity independently from design_run_id.",
+            "Parser test exists": f"Reality probe compares manifest building_id and design_run_id: {building_lineage_ok}.",
+            "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+            "Status": "LOCAL_ONLY" if building_lineage_ok else "FAIL_CONTRACT",
+            "Fix owner": "Promote the comparison to the deployed CAD verdict.",
         },
         {
             "Requirement": "Floor 1..N contiguous",
             "Doc row": f"{doc}:861",
-            "Code exists": "Partial: manifest records supplied floor numbers; generator does not enforce contiguous numbering.",
-            "Parser test exists": "No exact manifest floors[] contiguous guard.",
-            "Live/post-deploy proof exists": "No exact row verdict.",
-            "Status": "NEEDS_TEST_PROMOTION",
-            "Fix owner": "Wave 3: manifest verifier.",
+            "Code exists": "Yes for generated per-floor packages: manifest preserves sorted floor numbers.",
+            "Parser test exists": f"Reality probe validates floors exactly 1..N: {contiguous_floors_ok}.",
+            "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+            "Status": "LOCAL_ONLY" if contiguous_floors_ok else "FAIL_CONTRACT",
+            "Fix owner": "Run the same guard on the live downloaded ZIP.",
         },
         {
             "Requirement": "Scale viewport == label",
             "Doc row": f"{doc}:862",
-            "Code exists": "No real viewport scale proof; title/label says 1:50.",
-            "Parser test exists": "No viewport ratio parser.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 3/4: cad_quality scale parser + generator viewport or explicit scale proof.",
+            "Code exists": "Yes locally: each Layout1 owns one paperspace viewport and a matching title-block scale.",
+            "Parser test exists": f"Reality probe computes view_height/paper_height and compares viewport XDATA: {viewport_scale_ok}.",
+            "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+            "Status": "LOCAL_ONLY" if viewport_scale_ok else "FAIL_CONTRACT",
+            "Fix owner": "Run the same parser on the live downloaded ZIP.",
         },
         {
             "Requirement": "Scale bar matches",
@@ -471,74 +704,74 @@ def make_matrix() -> list[dict[str, str]]:
         {
             "Requirement": "Dim value within tolerance",
             "Doc row": f"{doc}:865",
-            "Code exists": "No: no dim_source_map.json and dimensions have no dim_id XDATA.",
-            "Parser test exists": "No.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 2: dim_source_map + dim_id XDATA.",
+            "Code exists": "Yes locally: ZIP contains per-floor dim_source_map and dimensions carry matching dim_id XDATA.",
+            "Parser test exists": f"Reality probe confirms per-floor proof paths/hashes and complete dimension IDs: {floor_proofs_ok and dimension_ids_ok}.",
+            "Live/post-deploy proof exists": "No deployed source-map tolerance verdict yet.",
+            "Status": "LOCAL_ONLY" if floor_proofs_ok and dimension_ids_ok else "NEEDS_IMPLEMENTATION",
+            "Fix owner": "Run the same tolerance comparison against the live downloaded ZIP.",
         },
         {
             "Requirement": "DIMSTYLE locked",
             "Doc row": f"{doc}:866",
-            "Code exists": "No locked SCAFFOLD-DIM-* styles; dimensions use default style.",
-            "Parser test exists": "No.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 1: DIMSTYLE bootstrap.",
+            "Code exists": "Yes locally: generator bootstraps SCAFFOLD-DIM plan/elevation/detail styles.",
+            "Parser test exists": f"Reality probe parses each floor's scale-specific SCAFFOLD-DIM-PLAN style and confirms it is used: {dimstyles_ok}.",
+            "Live/post-deploy proof exists": "No deployed DIMSTYLE verdict yet.",
+            "Status": "LOCAL_ONLY" if dimstyles_ok else "NEEDS_IMPLEMENTATION",
+            "Fix owner": "Promote DIMSTYLE attribute checks to post-deploy CAD quality.",
         },
         {
             "Requirement": "Arrows OBLIQUE/CLOSEDFILLED",
             "Doc row": f"{doc}:867",
-            "Code exists": "No DIMBLK lock.",
-            "Parser test exists": "No.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 1: DIMSTYLE terminator lock.",
+            "Code exists": "Yes locally: plan/detail styles use OBLIQUE and elevation styles use AutoCAD CLOSEDFILLED default.",
+            "Parser test exists": f"Reality probe parses DIMBLK values from generated styles: {dimstyles_ok}.",
+            "Live/post-deploy proof exists": "No deployed arrow-style verdict yet.",
+            "Status": "LOCAL_ONLY" if dimstyles_ok else "NEEDS_IMPLEMENTATION",
+            "Fix owner": "Promote parsed DIMBLK checks to post-deploy CAD quality.",
         },
         {
             "Requirement": "Lineweight per layer",
             "Doc row": f"{doc}:868",
-            "Code exists": "No: LayerSpec has name/color/linetype/description only; _ensure_layers does not set lineweight.",
-            "Parser test exists": "No.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 1: LayerSpec lineweight + parser.",
+            "Code exists": "Yes locally: LayerSpec carries hundredths-mm lineweight and generator writes it to DXF layer records.",
+            "Parser test exists": f"Reality probe confirms representative A-WALL=50, A-DIMS=13, X-TBLK=35: {lineweights_ok}.",
+            "Live/post-deploy proof exists": "No deployed lineweight verdict yet.",
+            "Status": "LOCAL_ONLY" if lineweights_ok else "NEEDS_IMPLEMENTATION",
+            "Fix owner": "Promote full canonical lineweight table comparison to post-deploy CAD quality.",
         },
         {
             "Requirement": "Title block 10 fields",
             "Doc row": f"{doc}:869",
-            "Code exists": "Partial: A-TITLE frame and 6 text rows only; no X-TBLK, no 10 ATTRIB/MTEXT fields.",
-            "Parser test exists": "Presence-only local tests.",
-            "Live/post-deploy proof exists": "No field-level live verdict.",
-            "Status": "PARTIAL_SHALLOW",
-            "Fix owner": "Wave 1: title block schema.",
+            "Code exists": "Yes locally: X-TBLK block reference exposes project, sheet, scale, date, run/export lineage, status, and LOD attributes.",
+            "Parser test exists": f"Reality probe extracts at least 10 title-block values from every floor: {title_blocks_ok}.",
+            "Live/post-deploy proof exists": "No field-level deployed verdict yet.",
+            "Status": "LOCAL_ONLY" if title_blocks_ok else "PARTIAL_SHALLOW",
+            "Fix owner": "Promote title-block field/schema checks to post-deploy CAD quality.",
         },
         {
             "Requirement": "source_status enum",
             "Doc row": f"{doc}:870",
-            "Code exists": "Partial: manifest floors include source_status; title block does not expose it and export mapping marks verified if any geometry exists.",
-            "Parser test exists": "Partial metadata/source status checks exist outside CAD quality.",
-            "Live/post-deploy proof exists": "No CAD row verdict.",
-            "Status": "PARTIAL_RISK",
-            "Fix owner": "Wave 3: per-discipline source status validation.",
+            "Code exists": "Yes locally: manifest records floor and per-discipline source status without upgrading absent MEP data.",
+            "Parser test exists": f"Reality probe validates the allowed enum for every floor and discipline: {source_status_ok}.",
+            "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+            "Status": "LOCAL_ONLY" if source_status_ok else "FAIL_CONTRACT",
+            "Fix owner": "Run the same enum guard on the live downloaded ZIP.",
         },
         {
             "Requirement": "PDF<->DXF scale match",
             "Doc row": f"{doc}:871",
-            "Code exists": "No cross-artifact join.",
-            "Parser test exists": "No pypdf+ezdxf scale comparison.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 5: cross-artifact verifier.",
+            "Code exists": "Yes locally: Floor Plan PDF publishes per-floor drawing_scales and DXF publishes the same scale in metadata, DIMSTYLE, viewport, and title block.",
+            "Parser test exists": f"Paired pypdf+ezdxf test compares PDF metadata/text with the generated DXF scale: {paired_floor_plan_test_exists}.",
+            "Live/post-deploy proof exists": "No paired deployed PDF/DXF scale verdict yet.",
+            "Status": "LOCAL_TEST_ONLY" if paired_floor_plan_test_exists else "NEEDS_IMPLEMENTATION",
+            "Fix owner": "Promote the paired scale comparison to the deployed export gate.",
         },
         {
             "Requirement": "PDF<->DXF dim agree",
             "Doc row": f"{doc}:872",
-            "Code exists": "No dim_id shared key.",
-            "Parser test exists": "No.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 5, after Wave 2.",
+            "Code exists": "Yes locally: PDF emits source dimensions in millimetres and DXF dimensions carry shared dim_id XDATA.",
+            "Parser test exists": f"Paired test checks 6000/8000 mm PDF labels against DXF room-1-width/room-1-length measurements: {paired_floor_plan_test_exists}.",
+            "Live/post-deploy proof exists": "No paired deployed PDF/DXF dimension verdict yet.",
+            "Status": "LOCAL_TEST_ONLY" if paired_floor_plan_test_exists else "NEEDS_IMPLEMENTATION",
+            "Fix owner": "Promote the paired dimension comparison to the deployed export gate.",
         },
         {
             "Requirement": "No mojibake (PDF)",
@@ -597,11 +830,11 @@ def make_matrix() -> list[dict[str, str]]:
         {
             "Requirement": "DIMSCALE per layout",
             "Doc row": f"{doc}:879",
-            "Code exists": "No layout DIMSCALE/annotative decision enforced.",
-            "Parser test exists": "No.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 1 plus Claude decision on fixed-scale vs annotative.",
+            "Code exists": "Yes locally: fixed-scale DIMSTYLE is selected from the per-floor drawing scale.",
+            "Parser test exists": f"Reality probe compares DIMSTYLE.dimscale with the manifest drawing scale: {dimstyles_ok}.",
+            "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
+            "Status": "LOCAL_ONLY" if dimstyles_ok else "FAIL_CONTRACT",
+            "Fix owner": "Run the same DIMSTYLE guard on the live downloaded ZIP.",
         },
         {
             "Requirement": "Visual gate clean",
@@ -651,6 +884,10 @@ def make_layer_mismatch_report(canonical_layers: set[str], validator_layers: set
 
 def write_json(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+
+
+def write_markdown(path: Path, lines: list[str]) -> None:
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
 
 def markdown_table(rows: list[dict[str, Any]], columns: list[str]) -> str:
@@ -710,20 +947,22 @@ def write_audit_md(matrix: list[dict[str, str]], probe: dict[str, Any]) -> None:
             "Detailed probe JSON/MD is written next to this report.",
         ]
     )
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_markdown(path, lines)
 
 
 def write_probe_md(probe: dict[str, Any]) -> None:
     lines = [
         "# CAD One-House Reality Probe",
         "",
-        "Probe input: deterministic two-floor one-house DXF composition with rooms, openings, electrical devices, sanitary routes, site boundary, roof, and footings.",
+        "Probe input: an explicitly non-live two-floor residential Brief scenario passed through the production room-program, layout, adjacency, opening, and DXF pipeline.",
+        "The probe contains only source-driven architectural rooms, walls, doors, windows, and derived preliminary plan details. It does not invent MEP routes, site, roof, or footing source data.",
         "Purpose: show what the current DXF generator actually emits before Phase 24 CAD Quality implementation.",
         "",
         "## Package",
         "",
         f"- file_format: `{probe.get('generation', {}).get('file_format')}`",
         f"- file_size_bytes: `{probe.get('generation', {}).get('file_size_bytes')}`",
+        f"- probe_scenario: `{json.dumps(probe.get('generation', {}).get('probe_scenario', {}), ensure_ascii=False)}`",
         f"- zip_manifest_present: `{probe.get('zip_manifest_present')}`",
         f"- zip_entries: `{', '.join(probe.get('zip_entries', []))}`",
         "",
@@ -772,7 +1011,7 @@ def write_probe_md(probe: dict[str, Any]) -> None:
                 "",
             ]
         )
-    (OUT_DIR / "cad_one_house_reality_probe.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_markdown(OUT_DIR / "cad_one_house_reality_probe.md", lines)
 
 
 def write_layer_mismatch_md(rows: list[dict[str, Any]]) -> None:
@@ -798,7 +1037,7 @@ def write_layer_mismatch_md(rows: list[dict[str, Any]]) -> None:
         "",
         "Canonical decision needed: Claude should lock E/S/C/X layer names once, then Cipher should update generator, conventions, validators, and CAD quality parser together.",
     ]
-    (OUT_DIR / "layer_naming_mismatch.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_markdown(OUT_DIR / "layer_naming_mismatch.md", lines)
 
 
 def write_test_gap_md() -> None:
@@ -834,7 +1073,7 @@ def write_test_gap_md() -> None:
         "",
         "Verdict: current tests are useful regression nets, but the post-deploy path is still shallow for CAD quality. The parser should be promoted into a shared `cad_quality.py` used by both local semantic tests and live file-open/post-deploy.",
     ]
-    (OUT_DIR / "test_coverage_gap_audit.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_markdown(OUT_DIR / "test_coverage_gap_audit.md", lines)
 
 
 def write_cipher_checklist_md() -> None:
@@ -895,7 +1134,7 @@ def write_cipher_checklist_md() -> None:
         "- Artifacts and run IDs.",
         "- Final status: PASS_WITH_EVIDENCE only if post-deploy CAD quality is blocking and green.",
     ]
-    (OUT_DIR / "cipher_implementation_checklist.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_markdown(OUT_DIR / "cipher_implementation_checklist.md", lines)
 
 
 def main() -> int:
@@ -904,7 +1143,7 @@ def main() -> int:
     validator_layers = parse_string_set(ROOT / "src/backend/tests/helpers/format_validators.py", "STANDARD_LAYERS")
     canonical_layers = parse_canonical_layers()
     probe = run_probe(validator_layers)
-    matrix = make_matrix()
+    matrix = make_matrix(probe)
     layer_rows = make_layer_mismatch_report(canonical_layers, validator_layers, probe)
 
     write_json(OUT_DIR / "cad_one_house_reality_probe.json", probe)

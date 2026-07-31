@@ -10,7 +10,11 @@ This is the "test of tests" — ensuring our acceptance tests actually prove som
 from __future__ import annotations
 
 import ast
+import base64
+import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -958,11 +962,23 @@ def test_live_visual_gate_drives_generated_model_flow() -> None:
         "/design-runs",
         "Visual gate canvas-data must use the UI-created design run",
         "data-fit-ratio",
-        "tiny top-left drawings are a visual regression",
+        "Generated ${activeFloor.floor_name ?? floorIndex} must fit the viewport",
+        "String(activeFloor.wall_segments?.length ?? 0)",
+        "String(activeFloor.openings?.length ?? 0)",
         "assertCanvasViewportStable",
         "Canvas height must stop growing",
         "Canvas must not drift vertically",
-        "canvas-viewport-stability.json",
+        "assertArchitecturalCanvasPixels",
+        "assertGeometryPixelAnchors",
+        "Persisted wall coordinates must produce dark pixels",
+        "Persisted opening coordinates must produce door/window pixels",
+        "Canvas must visibly use a white drawing surface",
+        "roomFillFraction",
+        "architecturalCyanFraction",
+        "data-architectural-detail",
+        "data-invalid-opening-count",
+        "canvas-floor-${floorIndex}-evidence.json",
+        "canvas-floor-tab-${floorIndex}",
         "Fresh live Canvas must use persisted Brief geometry",
         "Documents page must use the UI-created design run",
         "Generate all",
@@ -976,8 +992,16 @@ def test_live_visual_gate_drives_generated_model_flow() -> None:
     live_e2e_source = _read_file(LIVE_E2E_FILE)
     for fragment in [
         "expectNoCanvasRoomOverlap",
+        "expectSourceDrivenArchitecturalGeometry",
         "Canvas must render persisted Brief geometry",
         "Canvas rooms ${room.room_id} and ${other.room_id} must not overlap",
+        "data-wall-count",
+        "data-opening-count",
+        "geometry_lineage_status",
+        "opening.connects_to_room_id !== null",
+        "hostWall?.adjacent_wall_segment_id",
+        "adjacentWall?.room_id",
+        "hostWall?.is_exterior",
     ]:
         assert fragment in live_e2e_source, (
             f"live E2E canvas geometry proof is missing: {fragment}"
@@ -1047,6 +1071,21 @@ def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:
         "This file could not be opened",
         "archiveLiveTestProject",
         "pure-ui-full-documents-journey",
+        "expectDxfArchitectureMatchesCanvas",
+        "pure-ui-canvas-dxf-architecture-oracle.json",
+        '"coordinate_contract": "absolute_canvas_origin_mm"',
+        '"absolute_translation_negative_control_mm": 100.0',
+        '"absolute_translation_rejected": translation_rejected',
+        'if (code === "FLR-PLAN-DXF")',
+        "ui_generated: true",
+        "ui_previewed: true",
+        "ui_downloaded: true",
+        "preview_sha256: sha256Hex(previewBytes)",
+        "browser_download_sha256: sha256Hex(downloadBytes)",
+        'layer in {"A-DOOR", "A-WIND"}',
+        'layer == "A-WALL"',
+        "opening ids differ",
+        "unique wall ids differ",
         'verdict: "PASS"',
         "G1 happy path: design run request must carry spec_id from the generated brief spec",
         "designRunRequestBody.spec_id",
@@ -1090,6 +1129,70 @@ def test_frontend_documents_catalog_matches_canonical_backend_documents() -> Non
         assert code in frontend_catalog, (
             "Documents page catalog must expose every backend canonical document "
             f"code; missing {code}"
+        )
+
+
+def test_live_dxf_zip_validator_executes_against_the_tracked_probe(
+    tmp_path: Path,
+) -> None:
+    """Compile and execute the exact Python validator embedded in live E2E.
+
+    Source-fragment assertions alone missed an indentation regression that would
+    have stopped the deployed journey before any DXF was parsed.
+    """
+    source = _read_file(LIVE_E2E_FILE)
+    marker = "const script = `\\\n"
+    start = source.index(marker) + len(marker)
+    end = source.index("\n`;", start)
+    script = source[start:end]
+    compile(script, "live-integration-dxf-validator.py", "exec")
+
+    artifacts = (
+        REPO_ROOT / "scratch" / "cad-quality-current-state" / "artifacts"
+    )
+    archive = (artifacts / "probe-flr-plan-dxf.zip").read_bytes()
+    manifest = json.loads((artifacts / "manifest.json").read_text(encoding="utf-8"))
+    script_path = tmp_path / "live-integration-dxf-validator.py"
+    script_path.write_text(script, encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            manifest["project_id"],
+            manifest["spec_id"],
+            manifest["design_run_id"],
+        ],
+        input=base64.b64encode(archive),
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
+    assert b"SECTION" in result.stdout[:500]
+
+
+def test_live_cad_quality_gate_requires_paired_floor_plan_pdf() -> None:
+    """A live DXF cannot PASS without its same-run readable PDF counterpart."""
+    source = _read_file(
+        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
+    )
+    required_fragments = [
+        '_generate_export(headers, dr_id, "FLR-PLAN-DXF")',
+        '_generate_export(headers, dr_id, "FLR-PLAN-PDF")',
+        'validate_document_semantics(floor_plan_pdf, "FLR-PLAN-PDF")',
+        '"project_id": str(pid)',
+        '"spec_id": str(spec_id)',
+        '"design_run_id": str(dr_id)',
+        "floor_plan_pdf_bytes=floor_plan_pdf",
+        '"floor_plan_pdf_export_id": pdf_export_id',
+        '"floor_plan_pdf_sha256": _sha256(floor_plan_pdf)',
+        '"doc_codes": ["FLR-PLAN-DXF", "FLR-PLAN-PDF"]',
+    ]
+    for fragment in required_fragments:
+        assert fragment in source, (
+            "Live CAD quality gate is missing paired-artifact proof: "
+            f"{fragment}"
         )
 
 
@@ -1669,6 +1772,13 @@ def test_post_deploy_has_pipe_route_oracle() -> None:
         "pipe_diameter_pump_overlap",
         "slope_value_exists",
         "pipe_vector_line_density",
+        "pump_daily_demand_formula_reconciles",
+        "pump_tank_formula_and_bank_reconcile",
+        "pump_flow_units_reconcile",
+        "pump_hydraulic_power_reconciles",
+        "pump_fixture_count_matches_pipe",
+        "pump_pipe_sizes_visible_in_pipe_layout",
+        'model_hash_key="pump_calculation_model_hash"',
     ]
     for frag in oracle_fragments:
         assert frag in oracle_source, (
@@ -2034,12 +2144,7 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
     )
     integration_source = _read_file(LIVE_E2E_FILE)
     documents_test_source = _read_file(
-        REPO_ROOT
-        / "src"
-        / "frontend"
-        / "src"
-        / "components"
-        / "DocumentsPage.test.tsx"
+        REPO_ROOT / "src" / "frontend" / "src" / "components" / "DocumentsPage.test.tsx"
     )
     backend_source = _read_file(REPO_ROOT / "src" / "backend" / "main.py")
     workflow_source = _read_file(REPO_ROOT / ".github" / "workflows" / "ci-cd.yml")
@@ -2134,7 +2239,10 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         "Both visual tests must write FAIL before risky work begins; the third "
         "occurrence is the helper definition."
     )
-    assert "SCAFFOLD_VISUAL_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}" in workflow_source
+    assert (
+        "SCAFFOLD_VISUAL_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}"
+        in workflow_source
+    )
     for nginx_config in [nginx_cloudrun_source, nginx_source]:
         assert "location ~* \\.mjs$" in nginx_config
         assert "default_type application/javascript;" in nginx_config
@@ -2176,16 +2284,19 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         "the visible preview, never an intercepted Playwright response body."
     )
     assert "downloadResponse.body()" not in integration_source
-    for exact_call in [
+    for fragment in [
         "const uiDownloadBytes = await readBoundPreviewBlob(page, uiExportId);",
-        "const downloadBytes = await readBoundPreviewBlob(page, entry!.id);",
+        "const previewBytes = await readBoundPreviewBlob(page, entry!.id);",
+        'page.waitForEvent("download"',
+        "await browserDownload.saveAs(browserDownloadPath);",
+        "const downloadBytes = await fs.readFile(browserDownloadPath);",
+        "sha256Hex(downloadBytes)",
+        "sha256Hex(previewBytes)",
     ]:
-        assert integration_source.count(exact_call) == 1, (
-            "The pure-UI live journey must parse the exact preview Blob at its "
-            f"two canonical call sites: {exact_call}"
+        assert fragment in integration_source, (
+            "The pure-UI live journey must bind the Preview Blob to the actual "
+            f"browser download and parse those downloaded bytes: {fragment}"
         )
-    assert integration_source.count("readBoundPreviewBlob(") == 3
-    assert visual_source.count("readBoundPreviewBlob(") == 3
     for source in [visual_source, integration_source]:
         for fragment in [
             "readBoundPreviewBlob(",
@@ -2214,9 +2325,12 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         "objectUrl = URL.createObjectURL(download.blob)"
     )
     assert modal_source.index("await download.blob.text()") < object_url_index
-    assert modal_source.index(
-        "nextPreview.xlsxPreview = await readXlsxPreview(download.blob)"
-    ) < object_url_index
+    assert (
+        modal_source.index(
+            "nextPreview.xlsxPreview = await readXlsxPreview(download.blob)"
+        )
+        < object_url_index
+    )
     assert modal_source.count("URL.revokeObjectURL(objectUrl)") >= 3, (
         "Object URLs must be revoked for unmount-before-ready, exceptions after "
         "allocation, and normal preview-state cleanup."
@@ -2272,7 +2386,10 @@ def test_xlsx_generators_preserve_project_spec_run_lineage() -> None:
     assert '"spec_id": _stringify(spec_id)' in ledger_source
     for generator_source in (schedule_source, boq_source):
         assert "lineage = required_generator_lineage(input_data)" in generator_source
-        assert "for row, (key, value) in enumerate(lineage.items(), start=2)" in generator_source
+        assert (
+            "for row, (key, value) in enumerate(lineage.items(), start=2)"
+            in generator_source
+        )
         assert "**lineage" in generator_source
 
 

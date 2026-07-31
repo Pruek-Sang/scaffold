@@ -14,7 +14,7 @@ import uuid
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import BriefMappingRun, Floor, Project, ProjectSpec, Room
@@ -67,7 +67,9 @@ async def test_project(test_session: AsyncSession) -> Project:
 
 
 @pytest_asyncio.fixture
-async def test_spec_2floor(test_session: AsyncSession, test_project: Project) -> ProjectSpec:
+async def test_spec_2floor(
+    test_session: AsyncSession, test_project: Project
+) -> ProjectSpec:
     """Create a 2-floor ProjectSpec."""
     spec = ProjectSpec(
         id=uuid.uuid4(),
@@ -82,8 +84,13 @@ async def test_spec_2floor(test_session: AsyncSession, test_project: Project) ->
                 "bathroom_count": {"value": 2, "source": "user", "confidence": 1.0},
             },
             "site": {
+                "car_count": {"value": 1, "source": "user", "confidence": 1.0},
                 "area_sqw": {"value": 80, "source": "user", "confidence": 1.0},
-                "front_orientation": {"value": "south", "source": "user", "confidence": 1.0},
+                "front_orientation": {
+                    "value": "south",
+                    "source": "user",
+                    "confidence": 1.0,
+                },
             },
         },
         source_type="brief_mode",
@@ -96,7 +103,9 @@ async def test_spec_2floor(test_session: AsyncSession, test_project: Project) ->
 
 
 @pytest_asyncio.fixture
-async def test_spec_1floor(test_session: AsyncSession, test_project: Project) -> ProjectSpec:
+async def test_spec_1floor(
+    test_session: AsyncSession, test_project: Project
+) -> ProjectSpec:
     """Create a 1-floor ProjectSpec."""
     spec = ProjectSpec(
         id=uuid.uuid4(),
@@ -111,8 +120,13 @@ async def test_spec_1floor(test_session: AsyncSession, test_project: Project) ->
                 "bathroom_count": {"value": 1, "source": "user", "confidence": 1.0},
             },
             "site": {
+                "car_count": {"value": 0, "source": "user", "confidence": 1.0},
                 "area_sqw": {"value": 50, "source": "user", "confidence": 1.0},
-                "front_orientation": {"value": "north", "source": "user", "confidence": 1.0},
+                "front_orientation": {
+                    "value": "north",
+                    "source": "user",
+                    "confidence": 1.0,
+                },
             },
         },
         source_type="brief_mode",
@@ -130,7 +144,12 @@ async def test_spec_1floor(test_session: AsyncSession, test_project: Project) ->
 class TestBriefMaterialization:
     """Suite: materialize_brief_to_rooms() behaviour."""
 
-    async def test_creates_floors(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
+    async def test_creates_floors(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_2floor: ProjectSpec,
+    ) -> None:
         """Should create 2 Floor rows for a 2-floor spec."""
         summary = await materialize_brief_to_rooms(
             db=test_session,
@@ -161,7 +180,12 @@ class TestBriefMaterialization:
         assert floors[1].name == "Floor 2"
         assert floors[1].status == "preliminary"
 
-    async def test_creates_rooms(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
+    async def test_creates_rooms(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_2floor: ProjectSpec,
+    ) -> None:
         """Should create Room rows for each floor."""
         summary = await materialize_brief_to_rooms(
             db=test_session,
@@ -195,25 +219,83 @@ class TestBriefMaterialization:
         assert "living_room" in room_types
         assert "bedroom" in room_types
         assert "bathroom" in room_types
+        assert sum(room.room_type == "bedroom" for room in rooms) == 3
+        assert sum(room.room_type == "bathroom" for room in rooms) == 2
+        assert sum(room.room_type == "parking" for room in rooms) == 1
 
         # Verify geometry elements
         # Room boundaries
-        stmt_rbv = select(RoomBoundaryVertex).where(RoomBoundaryVertex.project_id == test_project.id)
+        stmt_rbv = select(RoomBoundaryVertex).where(
+            RoomBoundaryVertex.project_id == test_project.id
+        )
         res_rbv = await test_session.execute(stmt_rbv)
         vertices = res_rbv.scalars().all()
-        assert len(vertices) == len(rooms) * 4 # 4 vertices per room
+        assert len(vertices) == len(rooms) * 4  # 4 vertices per room
 
         # Wall segments
         stmt_ws = select(WallSegment).where(WallSegment.project_id == test_project.id)
         res_ws = await test_session.execute(stmt_ws)
         walls = res_ws.scalars().all()
-        assert len(walls) == len(rooms) * 4 # 4 wall segments per room
+        assert len(walls) == len(rooms) * 4  # 4 wall segments per room
 
         # Openings
         stmt_op = select(Opening).where(Opening.project_id == test_project.id)
         res_op = await test_session.execute(stmt_op)
         openings = res_op.scalars().all()
-        assert len(openings) == len(rooms) * 2 # 1 door and 1 window per room
+        assert openings
+        doors = [opening for opening in openings if opening.opening_type == "door"]
+        windows = [opening for opening in openings if opening.opening_type == "window"]
+        assert doors
+        assert windows
+        wall_by_id = {wall.id: wall for wall in walls}
+        assert all(opening.wall_segment_id in wall_by_id for opening in openings)
+        assert all(
+            opening.connects_to_room_id is not None
+            or opening.opening_subtype == "entry_single_swing"
+            for opening in doors
+        )
+        assert all(wall_by_id[window.wall_segment_id].is_exterior for window in windows)
+        assert all(
+            opening.properties.get("source_rule", "").startswith("brief_room_topology")
+            for opening in openings
+        )
+
+    async def test_room_program_changes_with_brief_counts_without_stale_rows(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_1floor: ProjectSpec,
+    ) -> None:
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_1floor,
+        )
+        first_result = await test_session.execute(
+            select(Room).where(Room.project_id == test_project.id)
+        )
+        first_rooms = list(first_result.scalars().all())
+        assert sum(room.room_type == "bedroom" for room in first_rooms) == 2
+        assert sum(room.room_type == "bathroom" for room in first_rooms) == 1
+        assert not any(room.room_type == "parking" for room in first_rooms)
+
+        test_spec_1floor.spec_json["program"]["bedroom_count"]["value"] = 4
+        test_spec_1floor.spec_json["program"]["bathroom_count"]["value"] = 2
+        test_spec_1floor.spec_json["site"]["car_count"]["value"] = 2
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_1floor,
+        )
+        second_result = await test_session.execute(
+            select(Room).where(Room.project_id == test_project.id)
+        )
+        second_rooms = list(second_result.scalars().all())
+        assert sum(room.room_type == "bedroom" for room in second_rooms) == 4
+        assert sum(room.room_type == "bathroom" for room in second_rooms) == 2
+        parking = [room for room in second_rooms if room.room_type == "parking"]
+        assert len(parking) == 1
+        assert float(parking[0].width_m) == 6.0
 
     async def test_layout_variant_moves_preliminary_rooms_without_overlap(
         self,
@@ -284,7 +366,9 @@ class TestBriefMaterialization:
             )
 
         assert left_by_room.keys() == right_by_room.keys()
-        assert any(left_by_room[room_id] != right_by_room[room_id] for room_id in left_by_room)
+        assert any(
+            left_by_room[room_id] != right_by_room[room_id] for room_id in left_by_room
+        )
         rectangles = []
         for points in right_by_room.values():
             xs = [point[0] for point in points]
@@ -389,8 +473,9 @@ class TestBriefMaterialization:
         assert float(roof_planes[0].slope_deg) > 0
 
         roof_vertex_result = await test_session.execute(
-            select(RoofPlaneBoundaryVertex)
-            .where(RoofPlaneBoundaryVertex.project_id == test_project.id)
+            select(RoofPlaneBoundaryVertex).where(
+                RoofPlaneBoundaryVertex.project_id == test_project.id
+            )
         )
         assert len(roof_vertex_result.scalars().all()) == 4
 
@@ -412,7 +497,9 @@ class TestBriefMaterialization:
         assert {grid.axis_direction for grid in grids} == {"X", "Y"}
 
         column_result = await test_session.execute(
-            select(StructuralColumn).where(StructuralColumn.project_id == test_project.id)
+            select(StructuralColumn).where(
+                StructuralColumn.project_id == test_project.id
+            )
         )
         columns = column_result.scalars().all()
         assert len(columns) == 4
@@ -469,7 +556,12 @@ class TestBriefMaterialization:
             assert all(row.source_spec_id == test_spec_2floor.id for row in rows)
             assert all(row.design_run_id is None for row in rows)
 
-    async def test_idempotent(self, test_session: AsyncSession, test_project: Project, test_spec_2floor: ProjectSpec) -> None:
+    async def test_idempotent(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_2floor: ProjectSpec,
+    ) -> None:
         """Re-running materialization should not create duplicates."""
         # First run
         first = await materialize_brief_to_rooms(
@@ -493,10 +585,7 @@ class TestBriefMaterialization:
         assert second.rooms_preserved == 0
 
         # Total floors should still be 2
-        stmt = (
-            select(Floor)
-            .where(Floor.project_id == test_project.id)
-        )
+        stmt = select(Floor).where(Floor.project_id == test_project.id)
         result = await test_session.execute(stmt)
         assert len(result.scalars().all()) == first.floors_created
 
@@ -579,9 +668,22 @@ class TestBriefMaterialization:
         assert len(floors_v2) == len(floors_v1)
         assert all(floor.source_spec_id == spec_v2.id for floor in floors_v2)
         assert all(
-            float(floor.slab_thickness_m) == pytest.approx(0.125)
-            for floor in floors_v2
+            float(floor.slab_thickness_m) == pytest.approx(0.125) for floor in floors_v2
         )
+        for model in (
+            SiteBoundaryVertex,
+            SectionLineORM,
+            RoofPlane,
+            StructuralGrid,
+            StructuralColumn,
+            Footing,
+        ):
+            geometry_result = await test_session.execute(
+                select(model).where(model.project_id == test_project.id)
+            )
+            geometry_rows = list(geometry_result.scalars().all())
+            assert geometry_rows, model.__name__
+            assert all(row.source_spec_id == spec_v2.id for row in geometry_rows)
 
     async def test_does_not_overwrite_confirmed_rooms(
         self,
@@ -599,11 +701,7 @@ class TestBriefMaterialization:
         )
 
         # Manually set one room to "confirmed"
-        stmt = (
-            select(Room)
-            .where(Room.project_id == test_project.id)
-            .limit(1)
-        )
+        stmt = select(Room).where(Room.project_id == test_project.id).limit(1)
         result = await test_session.execute(stmt)
         confirmed_room = result.scalars().first()
         assert confirmed_room is not None
@@ -626,7 +724,11 @@ class TestBriefMaterialization:
                 },
                 "site": {
                     "area_sqw": {"value": 100, "source": "user", "confidence": 1.0},
-                    "front_orientation": {"value": "east", "source": "user", "confidence": 1.0},
+                    "front_orientation": {
+                        "value": "east",
+                        "source": "user",
+                        "confidence": 1.0,
+                    },
                 },
             },
             source_type="brief_mode",
@@ -671,14 +773,70 @@ class TestBriefMaterialization:
         assert summary.floors_created == 1
         assert summary.rooms_created > 0
 
-        stmt = (
-            select(Floor)
-            .where(Floor.project_id == test_project.id)
-        )
+        stmt = select(Floor).where(Floor.project_id == test_project.id)
         result = await test_session.execute(stmt)
         floors = result.scalars().all()
         assert len(floors) == 1
         assert floors[0].floor_number == 1
+
+    async def test_legacy_program_car_parking_preserves_source_value(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+    ) -> None:
+        """Legacy canonical briefs must retain their sourced parking count."""
+        from app.models.bim_core import Assumption, MissingInput
+
+        spec = ProjectSpec(
+            id=uuid.uuid4(),
+            project_id=test_project.id,
+            version=3,
+            status="draft",
+            lod_level=100,
+            spec_json={
+                "program": {
+                    "floor_count": {"value": 1, "source": "user"},
+                    "bedroom_count": {"value": 2, "source": "user"},
+                    "bathroom_count": {"value": 1, "source": "user"},
+                    "car_parking": {"value": 2, "source": "user"},
+                }
+            },
+            source_type="brief_mode",
+            created_by=test_project.owner_id,
+            is_latest=True,
+        )
+        test_session.add(spec)
+        await test_session.flush()
+
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=spec,
+        )
+
+        parking_result = await test_session.execute(
+            select(Room).where(
+                Room.project_id == test_project.id,
+                Room.source_spec_id == spec.id,
+                Room.room_type == "parking",
+            )
+        )
+        parking = parking_result.scalars().one()
+        assert float(parking.width_m) == pytest.approx(6.0)
+        assert float(parking.length_m) == pytest.approx(5.5)
+
+        assumption_count = await test_session.scalar(
+            select(func.count())
+            .select_from(Assumption)
+            .where(Assumption.project_spec_id == spec.id)
+        )
+        missing_count = await test_session.scalar(
+            select(func.count())
+            .select_from(MissingInput)
+            .where(MissingInput.project_spec_id == spec.id)
+        )
+        assert assumption_count == 0
+        assert missing_count == 0
 
     async def test_numeric_coercion_and_validation(
         self,
@@ -699,6 +857,8 @@ class TestBriefMaterialization:
                 "program": {
                     "floor_count": {"value": "2 floors", "source": "user"},
                     "bedroom_count": {"value": "3 bedrooms", "source": "user"},
+                    "bathroom_count": {"value": "2 bathrooms", "source": "user"},
+                    "parking_count": {"value": "1 car", "source": "user"},
                 }
             },
             source_type="brief_mode",
@@ -741,14 +901,15 @@ class TestBriefMaterialization:
                 project_spec=spec_invalid,
             )
 
-        # Case 3: Missing fields uses defaults and records Assumption & MissingInput
+        # Case 3: Missing required fields are recorded, then materialization
+        # fails instead of persisting a default house program.
         spec_missing = ProjectSpec(
             id=uuid.uuid4(),
             project_id=test_project.id,
             version=5,
             status="draft",
             lod_level=100,
-            spec_json={}, # missing program keys
+            spec_json={},  # missing program keys
             source_type="brief_mode",
             created_by=test_project.owner_id,
             is_latest=True,
@@ -756,20 +917,27 @@ class TestBriefMaterialization:
         test_session.add(spec_missing)
         await test_session.flush()
 
-        await materialize_brief_to_rooms(
-            db=test_session,
-            project=test_project,
-            project_spec=spec_missing,
-        )
+        with pytest.raises(ValueError, match="NEEDS_CLARIFICATION"):
+            await materialize_brief_to_rooms(
+                db=test_session,
+                project=test_project,
+                project_spec=spec_missing,
+            )
         # Check assumptions/missing inputs database records.
-        stmt_ass = select(Assumption).where(Assumption.project_spec_id == spec_missing.id)
+        stmt_ass = select(Assumption).where(
+            Assumption.project_spec_id == spec_missing.id
+        )
         res_ass = await test_session.execute(stmt_ass)
         assumptions = res_ass.scalars().all()
-        assert len(assumptions) == 2
+        assert len(assumptions) == 4
         assert any(a.field_path == "program.floor_count" for a in assumptions)
         assert any(a.field_path == "program.bedroom_count" for a in assumptions)
+        assert any(a.field_path == "program.bathroom_count" for a in assumptions)
+        assert any(a.field_path == "program.parking_count" for a in assumptions)
 
-        stmt_mi = select(MissingInput).where(MissingInput.project_spec_id == spec_missing.id)
+        stmt_mi = select(MissingInput).where(
+            MissingInput.project_spec_id == spec_missing.id
+        )
         res_mi = await test_session.execute(stmt_mi)
         missing_inputs = res_mi.scalars().all()
-        assert len(missing_inputs) == 2
+        assert len(missing_inputs) == 4

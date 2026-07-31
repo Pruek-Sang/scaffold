@@ -182,11 +182,30 @@ def _nested(data: dict[str, Any], *path: str, default: Any = None) -> Any:
     return current
 
 
-def _room_area(room: dict[str, Any]) -> float:
+def _room_area(room: dict[str, Any]) -> float | None:
     area = room.get("area_m2")
     if area is not None:
-        return max(float(area), 1.0)
-    return max(float(room.get("width", 3.0)) * float(room.get("length", 4.0)), 1.0)
+        parsed_area = float(area)
+        return parsed_area if math.isfinite(parsed_area) and parsed_area > 0 else None
+    dimensions = room.get("dimensions")
+    dimensions = dimensions if isinstance(dimensions, dict) else {}
+    width = room.get("width_m", room.get("width", dimensions.get("width_m")))
+    length = room.get(
+        "length_m",
+        room.get("length", dimensions.get("length_m")),
+    )
+    if width is None or length is None:
+        return None
+    parsed_width = float(width)
+    parsed_length = float(length)
+    if (
+        not math.isfinite(parsed_width)
+        or not math.isfinite(parsed_length)
+        or parsed_width <= 0
+        or parsed_length <= 0
+    ):
+        return None
+    return parsed_width * parsed_length
 
 
 def _room_floor(room: dict[str, Any]) -> int:
@@ -194,14 +213,24 @@ def _room_floor(room: dict[str, Any]) -> int:
 
 
 def _room_key(room: dict[str, Any]) -> str:
-    return str(room.get("type") or room.get("room_type") or "general").lower()
+    room_type = str(
+        room.get("type") or room.get("room_type") or "general"
+    ).strip().lower()
+    return {
+        "living": "living_room",
+        "dining": "dining_room",
+        "utility": "utility_room",
+    }.get(room_type, room_type)
 
 
 def _profile_rules(spec: dict[str, Any], discipline: str) -> dict[str, Any]:
     """Return effective rules from the same source included in the basis hash."""
     from app.services.mep_design_basis import effective_mep_rules
 
-    return effective_mep_rules(spec, discipline)
+    rules = effective_mep_rules(spec, discipline)
+    if not isinstance(rules, dict):
+        raise TypeError(f"{discipline} MEP rules must be a mapping")
+    return rules
 
 
 def _derived_residential_loads(spec: dict[str, Any], elec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -227,13 +256,17 @@ def _derived_residential_loads(spec: dict[str, Any], elec: dict[str, Any]) -> li
         floor = _room_floor(room)
         room_id = str(room.get("id") or room.get("name") or f"room-{len(floor_lights) + 1}")
         area = _room_area(room)
-        light_count = max(1, math.ceil(area * lights_per_sqm))
-        previous_count, previous_w, previous_rooms = floor_lights.get(floor, (0, 0.0, []))
-        floor_lights[floor] = (
-            previous_count + light_count,
-            previous_w + light_count * light_w,
-            [*previous_rooms, room_id],
-        )
+        if area is not None:
+            light_count = max(1, math.ceil(area * lights_per_sqm))
+            previous_count, previous_w, previous_rooms = floor_lights.get(
+                floor,
+                (0, 0.0, []),
+            )
+            floor_lights[floor] = (
+                previous_count + light_count,
+                previous_w + light_count * light_w,
+                [*previous_rooms, room_id],
+            )
 
         key = _room_key(room)
         if "bed" in key or "master" in key:
@@ -263,6 +296,11 @@ def _derived_residential_loads(spec: dict[str, Any], elec: dict[str, Any]) -> li
                 "floor_number": floor,
                 "room_ids": room_ids,
                 "source_status": "derived_preliminary",
+                "source_ref": {
+                    "source_table": "bim.project_specs",
+                    "source_field": "rooms[*].area_m2|width_m|length_m",
+                    "calculation": "lighting_points_from_room_area",
+                },
             })
     for floor, (count, room_ids) in sorted(floor_outlets.items()):
         circuit_count = max(math.ceil(count / max_outlets), 1)
@@ -277,7 +315,13 @@ def _derived_residential_loads(spec: dict[str, Any], elec: dict[str, Any]) -> li
                 "floor_number": floor,
                 "room_ids": room_ids,
                 "requires_rcd": True,
-                "source_status": "derived_preliminary",
+                "source_status": "profile_default",
+                "source_ref": {
+                    "source_table": "bim.project_specs",
+                    "source_field": "rooms[*].type",
+                    "profile_field": "electrical.outlets",
+                    "calculation": "receptacle_count_from_room_type",
+                },
             })
 
     heater_kw = float(
@@ -298,15 +342,27 @@ def _derived_residential_loads(spec: dict[str, Any], elec: dict[str, Any]) -> li
             "room_ids": [room_id],
             "requires_rcd": True,
             "source_status": "profile_default",
+            "source_ref": {
+                "source_table": "bim.project_specs",
+                "source_field": "rooms[*].type",
+                "profile_field": "electrical.hot_water.heater_power_kw",
+            },
         })
     return loads
 
 
 def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult) -> dict[str, Any]:
     """Calculate an inspectable residential circuit inventory for E1/E2."""
-    from app.services.calculators.breaker_sizer import select_breaker
-    from app.services.calculators.constants import AMPACITY_TABLE
+    from app.services.calculators.breaker_sizer import (
+        select_breaker,
+        select_main_breaker,
+    )
+    from app.services.calculators.constants import (
+        AMPACITY_TABLE,
+        SERVICE_BREAKER_PROFILE_ID,
+    )
     from app.services.calculators.conduit_sizer import select_conduit
+    from app.services.calculators.voltage_drop import resolve_voltage_drop_profile
     from app.services.calculators.wire_sizer import (
         resolve_route_wire_sizing,
         select_wire_size,
@@ -350,10 +406,44 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
     pf_default = float(pf_default_raw)
     if not math.isfinite(pf_default) or not 0 < pf_default <= 1:
         raise ValueError(f"Electrical design basis has invalid power_factor={pf_default}")
+    voltage_drop_profile = resolve_voltage_drop_profile(profile)
+    conductor_temperature_c = float(
+        voltage_drop_profile["conductor_temperature_c"]
+    )
+    reactance_ohm_per_km = float(
+        voltage_drop_profile["reactance_ohm_per_km"]
+    )
+    voltage_drop_formula_profile = str(
+        voltage_drop_profile["voltage_drop_formula_profile"]
+    )
 
-    explicit = [dict(item) for item in elec.get("loads", []) if isinstance(item, dict)]
+    explicit = []
+    for source_index, item in enumerate(elec.get("loads", [])):
+        if not isinstance(item, dict):
+            continue
+        normalized = dict(item)
+        normalized.setdefault(
+            "source_ref",
+            {
+                "source_table": "bim.project_specs",
+                "source_field": f"electrical.loads[{source_index}]",
+            },
+        )
+        explicit.append(normalized)
+    explicit_types = {
+        str(item.get("type") or "general").strip().lower()
+        for item in explicit
+    }
+    suppressed_derived_types: set[str] = set()
     loads = explicit or _derived_residential_loads(spec, elec)
-    for ac in pass1_result.hvac.get("ac_rooms", []):
+    derived_ac_rooms = pass1_result.hvac.get("ac_rooms", [])
+    if derived_ac_rooms and "air_conditioner" in explicit_types:
+        suppressed_derived_types.add("air_conditioner")
+    for ac in (
+        []
+        if "air_conditioner" in explicit_types
+        else derived_ac_rooms
+    ):
         circuit_load = ac.get("circuit_load", {})
         power = float(circuit_load.get("power_w", 0.0) or 0.0)
         if power > 0:
@@ -366,9 +456,16 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
                 "floor_number": int(ac.get("floor_number", 1) or 1),
                 "room_ids": [str(ac["room_id"])] if ac.get("room_id") else [],
                 "source_status": "calculated",
+                "source_ref": {
+                    "source_table": "bim.calc_results",
+                    "source_field": "hvac.ac_rooms[*].circuit_load",
+                },
             })
     pump_w = float(pass1_result.sanitary.get("pump_power_w", 0.0) or 0.0)
-    if pump_w > 0:
+    explicit_pump = bool({"pump", "water_pump"} & explicit_types)
+    if pump_w > 0 and explicit_pump:
+        suppressed_derived_types.add("pump")
+    if pump_w > 0 and not explicit_pump:
         loads.append({
             "name": "Water Pump",
             "type": "pump",
@@ -377,9 +474,18 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             "demand_factor": 1.0,
             "requires_rcd": True,
             "source_status": "calculated",
+            "source_ref": {
+                "source_table": "bim.calc_results",
+                "source_field": "sanitary.pump_power_w",
+            },
         })
     ev = spec.get("ev", {}) if isinstance(spec.get("ev"), dict) else {}
-    if spec.get("has_ev", False):
+    explicit_ev = bool(
+        {"ev_charger", "electric_vehicle_charger"} & explicit_types
+    )
+    if spec.get("has_ev", False) and explicit_ev:
+        suppressed_derived_types.add("ev_charger")
+    if spec.get("has_ev", False) and not explicit_ev:
         ev_w = float(ev.get("charger_power_kw", profile.get("ev_charger_power_kw", 7.0)) or 7.0) * 1000.0
         loads.append({
             "name": "EV Charger",
@@ -391,32 +497,94 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             "phase": "3PH" if phase_count == 3 else "L1",
             "requires_rcd": True,
             "source_status": "user_provided",
+            "source_ref": {
+                "source_table": "bim.project_specs",
+                "source_field": "has_ev|ev.charger_power_kw",
+            },
         })
 
     circuits: list[dict[str, Any]] = []
     for index, load in enumerate(loads, start=1):
         load_name = str(load.get("name") or f"Circuit {index}")
-        power_w = float(load.get("power_w", 0.0) or 0.0)
-        if not math.isfinite(power_w) or power_w < 0:
-            raise ValueError(f"Electrical load {load_name!r} has negative power_w={power_w}")
-        load_pf_raw = load.get("power_factor")
-        load_pf = pf_default if load_pf_raw is None or load_pf_raw == "" else float(load_pf_raw)
-        if not math.isfinite(load_pf) or not 0 < load_pf <= 1:
-            raise ValueError(f"Electrical load {load_name!r} has invalid power_factor={load_pf}")
-        connected_va_raw = load.get("connected_load_va")
-        connected_va = (
-            power_w / load_pf
-            if connected_va_raw is None or connected_va_raw == ""
-            else float(connected_va_raw)
-        )
-        if not math.isfinite(connected_va) or connected_va < 0:
+        quantity_raw = load.get("quantity", 1)
+        if isinstance(quantity_raw, bool):
             raise ValueError(
-                f"Electrical load {load_name!r} has negative connected_load_va={connected_va}"
+                f"Electrical load {load_name!r} has invalid quantity={quantity_raw!r}"
             )
-        if power_w > 0 and connected_va == 0:
+        quantity_float = float(quantity_raw)
+        if (
+            not math.isfinite(quantity_float)
+            or quantity_float < 1
+            or not quantity_float.is_integer()
+        ):
+            raise ValueError(
+                f"Electrical load {load_name!r} has invalid quantity={quantity_raw!r}"
+            )
+        quantity = int(quantity_float)
+        unit_power_w = float(load.get("power_w", 0.0) or 0.0)
+        if not math.isfinite(unit_power_w) or unit_power_w < 0:
+            raise ValueError(
+                f"Electrical load {load_name!r} has negative power_w={unit_power_w}"
+            )
+        load_pf_raw = load.get("power_factor")
+        has_explicit_pf = load_pf_raw is not None and load_pf_raw != ""
+        connected_va_raw = load.get("connected_load_va")
+        has_explicit_va = connected_va_raw is not None and connected_va_raw != ""
+        if connected_va_raw is not None and connected_va_raw != "":
+            unit_connected_va = float(connected_va_raw)
+        elif unit_power_w == 0:
+            unit_connected_va = 0.0
+        else:
+            unit_connected_va = unit_power_w / pf_default
+        inferred_pf = (
+            unit_power_w / unit_connected_va
+            if not has_explicit_pf
+            and has_explicit_va
+            and unit_power_w > 0
+            and unit_connected_va > 0
+            else None
+        )
+        if load_pf_raw is not None and load_pf_raw != "":
+            load_pf = float(load_pf_raw)
+        elif inferred_pf is not None:
+            load_pf = inferred_pf
+        else:
+            load_pf = pf_default
+        if not math.isfinite(load_pf) or not 0 < load_pf <= 1:
+            raise ValueError(
+                f"Electrical load {load_name!r} has invalid power_factor={load_pf}"
+            )
+        if not has_explicit_va and unit_power_w > 0:
+            unit_connected_va = unit_power_w / load_pf
+        if not math.isfinite(unit_connected_va) or unit_connected_va < 0:
+            raise ValueError(
+                f"Electrical load {load_name!r} has negative connected_load_va="
+                f"{unit_connected_va}"
+            )
+        expected_unit_power_w = unit_connected_va * load_pf
+        if (
+            unit_power_w > 0
+            and unit_connected_va > 0
+            and not math.isclose(
+                unit_power_w,
+                expected_unit_power_w,
+                rel_tol=0.01,
+                abs_tol=1.0,
+            )
+        ):
+            raise ValueError(
+                f"Electrical load {load_name!r} has inconsistent power_w, "
+                "connected_load_va, and power_factor: "
+                f"{unit_power_w:g} W != {unit_connected_va:g} VA x {load_pf:g}"
+            )
+        if unit_power_w == 0 and unit_connected_va > 0:
+            unit_power_w = expected_unit_power_w
+        if unit_power_w > 0 and unit_connected_va == 0:
             raise ValueError(
                 f"Electrical load {load_name!r} has zero connected_load_va for positive power_w"
             )
+        power_w = unit_power_w * quantity
+        connected_va = unit_connected_va * quantity
         demand_factor_raw = load.get("demand_factor")
         demand_factor = (
             1.0
@@ -442,6 +610,31 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
         load_type = str(load.get("type") or "general").strip().lower()
         continuous = load_type == "lighting"
         breaker_a, utilization = select_breaker(current_a, continuous=continuous)
+        derating_raw = load.get("ampacity_derating_factor")
+        derating_source_status = "user_provided"
+        if derating_raw is None or derating_raw == "":
+            derating_raw = profile.get("ampacity_derating_factor")
+            derating_source_status = (
+                "profile_default"
+                if derating_raw is not None and derating_raw != ""
+                else "needs_data"
+            )
+        if (
+            derating_source_status == "needs_data"
+            or derating_raw is None
+            or derating_raw == ""
+        ):
+            ampacity_derating_factor = 1.0
+        else:
+            ampacity_derating_factor = float(derating_raw)
+        if (
+            not math.isfinite(ampacity_derating_factor)
+            or not 0 < ampacity_derating_factor <= 1
+        ):
+            raise ValueError(
+                f"Electrical load {load_name!r} has invalid "
+                f"ampacity_derating_factor={ampacity_derating_factor}"
+            )
         requested_wire_raw = load.get("wire_mm2")
         has_explicit_wire = requested_wire_raw is not None and requested_wire_raw != ""
         raw_wire_source_status = load.get("wire_source_status")
@@ -471,7 +664,11 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
                 )
             ampacity = AMPACITY_TABLE[wire_size]
         else:
-            wire_size, ampacity = select_wire_size(current_a, continuous=continuous)
+            wire_size, ampacity = select_wire_size(
+                current_a,
+                continuous=continuous,
+                ampacity_derating_factor=ampacity_derating_factor,
+            )
         floor_number = max(int(load.get("floor_number", 1) or 1), 1)
         route_length_raw = load.get("route_length_m")
         route_length: float | None = None
@@ -484,7 +681,10 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
         vd_pct: float | None = None
         vd_within_limit: bool | None = None
         vd_limit_pct: float | None = None
-        ampacity_within_limit = ampacity >= (current_a * 1.25 if continuous else current_a)
+        effective_ampacity = ampacity * ampacity_derating_factor
+        ampacity_within_limit = effective_ampacity >= (
+            current_a * 1.25 if continuous else current_a
+        )
         wire_sizing_basis = (
             "user_provided_wire_unverified"
             if wire_source_status == "user_provided"
@@ -506,9 +706,14 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
                 phases=3 if is_three_phase else 1,
                 system_voltage=voltage_ll if is_three_phase else voltage_ln,
                 continuous=continuous,
+                power_factor=load_pf,
+                reactance_ohm_per_km=reactance_ohm_per_km,
+                conductor_temperature_c=conductor_temperature_c,
+                ampacity_derating_factor=ampacity_derating_factor,
             )
             wire_size = wire_result.wire_size_mm2
             ampacity = wire_result.ampacity_a
+            effective_ampacity = wire_result.effective_ampacity_a
             ampacity_within_limit = wire_result.ampacity_within_limit
             vd_pct = wire_result.voltage_drop_pct
             vd_within_limit = wire_result.voltage_drop_within_limit
@@ -528,13 +733,33 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             else "needs_data"
         )
         voltage_drop_source_status = "calculated" if route_length is not None else "needs_data"
+        wire_ampacity_status = (
+            "FAIL"
+            if not ampacity_within_limit
+            else "NEEDS_DATA"
+            if derating_source_status == "needs_data"
+            else "PASS"
+        )
+        load_source_ref = load.get("source_ref")
+        load_source_ref = (
+            dict(load_source_ref)
+            if isinstance(load_source_ref, dict)
+            else {
+                "source_table": "bim.project_specs",
+                "source_field": "electrical.loads",
+            }
+        )
         circuits.append({
             "circuit_id": str(load.get("circuit_id") or f"C-{index:02d}"),
             "circuit_no": index,
             "name": load_name,
             "description": str(load.get("description") or load_name),
             "type": load_type,
+            "quantity": quantity,
+            "unit_power_w": round(unit_power_w, 2),
+            "unit_connected_load_va": round(unit_connected_va, 2),
             "power_w": round(power_w, 2),
+            "power_factor": round(load_pf, 4),
             "connected_load_va": round(connected_va, 2),
             "load_va": round(connected_va, 2),
             "demand_factor": round(demand_factor, 4),
@@ -545,7 +770,10 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             "poles": 3 if is_three_phase else 1,
             "wire_mm2": wire_size,
             "wire_source_status": wire_source_status,
-            "wire_ampacity_status": "PASS" if ampacity_within_limit else "FAIL",
+            "wire_ampacity_status": wire_ampacity_status,
+            "ampacity_derating_factor": round(ampacity_derating_factor, 4),
+            "ampacity_derating_source_status": derating_source_status,
+            "effective_ampacity_a": round(effective_ampacity, 3),
             "ground_wire_mm2": ground_wire,
             "ampacity_a": ampacity,
             "mcb_a": breaker_a,
@@ -572,13 +800,31 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             "source_status": source_status,
             "route_source_status": route_source_status,
             "voltage_drop_source_status": voltage_drop_source_status,
+            "engineer_review_required": (
+                wire_ampacity_status != "PASS"
+                or voltage_drop_source_status != "calculated"
+            ),
+            "voltage_drop_formula_profile": voltage_drop_formula_profile,
+            "conductor_temperature_c": conductor_temperature_c,
+            "reactance_ohm_per_km": reactance_ohm_per_km,
             "source_ref": {
-                "source_table": "bim.project_specs",
-                "source_field": "electrical/rooms",
+                **load_source_ref,
                 "wire_source_status": wire_source_status,
                 "wire_sizing_basis": wire_sizing_basis,
+                "ampacity_derating_factor": round(
+                    ampacity_derating_factor,
+                    4,
+                ),
+                "ampacity_derating_source_status": derating_source_status,
                 "route_source_status": route_source_status,
                 "voltage_drop_source_status": voltage_drop_source_status,
+                "voltage_drop_formula_profile": voltage_drop_formula_profile,
+                "power_factor": round(load_pf, 4),
+                "quantity": quantity,
+                "unit_power_w": round(unit_power_w, 2),
+                "unit_connected_load_va": round(unit_connected_va, 2),
+                "conductor_temperature_c": conductor_temperature_c,
+                "reactance_ohm_per_km": reactance_ohm_per_km,
             },
         })
 
@@ -600,15 +846,58 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             circuit["phase"] = "L1"
             phase_totals["A"] += float(circuit["connected_load_va"])
 
+    phase_demand_totals = {"A": 0.0, "B": 0.0, "C": 0.0}
+    for circuit in circuits:
+        demand_va = float(circuit["demand_load_va"])
+        if phase_count == 3 and circuit["phase"] == "3PH":
+            share = demand_va / 3.0
+            for phase in phase_demand_totals:
+                phase_demand_totals[phase] += share
+        elif phase_count == 3 and circuit["phase"] in phase_demand_totals:
+            phase_demand_totals[str(circuit["phase"])] += demand_va
+        else:
+            phase_demand_totals["A"] += demand_va
+
     total_connected_va = sum(float(row["connected_load_va"]) for row in circuits)
     total_demand_va = sum(float(row["demand_load_va"]) for row in circuits)
-    main_current = total_demand_va / (math.sqrt(3.0) * voltage_ll) if phase_count == 3 else total_demand_va / voltage_ln
-    main_breaker, main_util = select_breaker(main_current)
-    main_capacity_va = main_breaker * (math.sqrt(3.0) * voltage_ll if phase_count == 3 else voltage_ln)
-    spare_pct = ((main_capacity_va - total_demand_va) / main_capacity_va * 100.0) if main_capacity_va else 0.0
+    phase_demand_currents = {
+        phase: value / voltage_ln if voltage_ln > 0 else 0.0
+        for phase, value in phase_demand_totals.items()
+    }
+    if phase_count == 3:
+        # Mixed residential branch circuits are not inherently balanced.
+        # Size the feeder from the highest line-neutral phase demand.
+        main_current = max(phase_demand_currents.values(), default=0.0)
+        main_current_basis = "max_phase_demand_va_over_voltage_ln"
+    else:
+        main_current = phase_demand_currents["A"]
+        main_current_basis = "single_phase_demand_va_over_voltage_ln"
+    main_breaker, main_util = select_main_breaker(main_current)
+    spare_pct = (
+        (main_breaker - main_current) / main_breaker * 100.0
+        if main_breaker
+        else 0.0
+    )
     phase_values = list(phase_totals.values()) if phase_count == 3 else [phase_totals["A"]]
     phase_average = sum(phase_values) / len(phase_values) if phase_values else 0.0
     imbalance = ((max(phase_values) - min(phase_values)) / phase_average * 100.0) if phase_average else 0.0
+    demand_phase_values = (
+        list(phase_demand_totals.values())
+        if phase_count == 3
+        else [phase_demand_totals["A"]]
+    )
+    demand_phase_average = (
+        sum(demand_phase_values) / len(demand_phase_values)
+        if demand_phase_values
+        else 0.0
+    )
+    demand_imbalance = (
+        (max(demand_phase_values) - min(demand_phase_values))
+        / demand_phase_average
+        * 100.0
+        if demand_phase_average
+        else 0.0
+    )
     warnings: list[str] = []
     if main_util > 100.0:
         warnings.append("Calculated demand exceeds standard MCB table; engineer sizing required.")
@@ -617,6 +906,34 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
         warnings.append(
             f"Phase imbalance {imbalance:.1f}% exceeds {imbalance_limit:g}% StandardProfile limit."
         )
+    derating_missing_ids = [
+        str(circuit["circuit_id"])
+        for circuit in circuits
+        if circuit["ampacity_derating_source_status"] == "needs_data"
+    ]
+    derating_failure_ids = [
+        str(circuit["circuit_id"])
+        for circuit in circuits
+        if circuit["wire_ampacity_status"] == "FAIL"
+    ]
+    if derating_missing_ids:
+        warnings.append(
+            "Cable ambient/grouping/installation derating factor requires "
+            "engineer input for circuits: "
+            + ", ".join(derating_missing_ids)
+        )
+    if derating_failure_ids:
+        warnings.append(
+            "Effective conductor ampacity is insufficient for circuits: "
+            + ", ".join(derating_failure_ids)
+        )
+    installation_derating_status = (
+        "FAIL"
+        if derating_failure_ids
+        else "NEEDS_DATA"
+        if derating_missing_ids
+        else "PASS"
+    )
 
     return {
         "service_type": "3ph-400/230v" if phase_count == 3 else "1ph-230v",
@@ -632,10 +949,39 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
         "total_demand_va": round(total_demand_va, 2),
         "demand_factor": round(total_demand_va / total_connected_va, 4) if total_connected_va else 0.0,
         "main_breaker_a": main_breaker,
+        "main_breaker_profile_id": SERVICE_BREAKER_PROFILE_ID,
         "main_current_a": round(main_current, 2),
         "spare_capacity_pct": round(spare_pct, 1),
         "phase_totals_va": {key: round(value, 2) for key, value in phase_totals.items()},
+        "phase_demand_totals_va": (
+            {
+                key: round(value, 2)
+                for key, value in phase_demand_totals.items()
+            }
+            if phase_count == 3
+            else {"L1": round(phase_demand_totals["A"], 2)}
+        ),
+        "phase_demand_currents_a": (
+            {
+                key: round(value, 2)
+                for key, value in phase_demand_currents.items()
+            }
+            if phase_count == 3
+            else {"L1": round(phase_demand_currents["A"], 2)}
+        ),
+        "main_current_basis": main_current_basis,
         "phase_imbalance_pct": round(imbalance, 2),
+        "phase_demand_imbalance_pct": round(demand_imbalance, 2),
+        "load_inventory_policy": "explicit_type_overrides_cross_discipline_derived",
+        "suppressed_derived_types": sorted(suppressed_derived_types),
+        "installation_derating_status": installation_derating_status,
+        "engineer_review_required": (
+            installation_derating_status != "PASS"
+            or any(
+                circuit["voltage_drop_status"] != "PASS"
+                for circuit in circuits
+            )
+        ),
         "source_status": "derived_preliminary" if not explicit else "calculated",
         "warnings": warnings,
     }
@@ -742,6 +1088,7 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     from app.services.calculators.sanitary import (
         daily_water_demand,
         dfu_total,
+        resolve_sanitary_profiles,
         septic_tank_size,
         water_tank_size,
         wsfu_total,
@@ -764,7 +1111,13 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     # WSFU — count fixtures from rooms
     fixture_units: list[dict[str, Any]] = []
     fixtures: list[dict[str, Any]] = []
-    from app.services.calculators.sanitary import DFU_TABLE, WSFU_TABLE
+    sanitary_profiles = resolve_sanitary_profiles(profile)
+    wsfu_table = sanitary_profiles["wsfu_fixture_units"]
+    dfu_table = sanitary_profiles["dfu_fixture_units"]
+    demand_curve = sanitary_profiles["wsfu_demand_curve_gpm"]
+    wsfu_profile_id = str(sanitary_profiles["wsfu_fixture_profile_id"])
+    dfu_profile_id = str(sanitary_profiles["dfu_fixture_profile_id"])
+    demand_profile_id = str(sanitary_profiles["wsfu_demand_profile_id"])
 
     waste_size = int(_nested(sanitary, "drainage", "pipe_size_waste", default=profile.get("waste_diameter_mm", 50)) or 50)
     vent_size = int(_nested(sanitary, "drainage", "pipe_size_vent", default=profile.get("vent_diameter_mm", 50)) or 50)
@@ -792,14 +1145,20 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
             "room_id": room_id,
             "room_name": str(room.get("name") or room_id),
             "floor_number": _room_floor(room),
-            "wsfu": WSFU_TABLE[fixture_type],
-            "dfu": DFU_TABLE[fixture_type],
+            "wsfu": wsfu_table[fixture_type],
+            "dfu": dfu_table[fixture_type],
             "supply_diameter_mm": 0 if fixture_type == "floor_drain" else supply_size,
             "drain_diameter_mm": drain_size,
             "vent_diameter_mm": vent_size,
             "slope_label": sanitary_slope_for_diameter(slope_rules, drain_size),
             "source_status": "derived_preliminary",
-            "source_ref": {"source_table": "bim.rooms", "source_id": room_id, "source_field": "room_type"},
+            "source_ref": {
+                "source_table": "bim.rooms",
+                "source_id": room_id,
+                "source_field": "room_type",
+                "wsfu_profile_id": wsfu_profile_id,
+                "dfu_profile_id": dfu_profile_id,
+            },
         })
         fixture_units.append({"fixture": fixture_type, "quantity": 1})
 
@@ -814,14 +1173,32 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     wsfu_result: dict[str, Any] = {}
     dfu_result: float = 0.0
     if fixture_units:
-        wsfu_result = wsfu_total(fixture_units)
-        dfu_result = dfu_total(fixture_units)
+        wsfu_result = wsfu_total(
+            fixture_units,
+            fixture_unit_table=wsfu_table,
+            demand_curve_gpm=demand_curve,
+            fixture_profile_id=wsfu_profile_id,
+            demand_profile_id=demand_profile_id,
+        )
+        dfu_result = dfu_total(
+            fixture_units,
+            fixture_unit_table=dfu_table,
+        )
 
     # Septic tank
     septic = septic_tank_size(q_day)
 
-    peak_flow_lpm = float(wsfu_result.get("peak_flow_lpm", 0.0) or 0.0)
-    pump_flow_m3_s = peak_flow_lpm / 60_000.0
+    display_peak_flow_lpm = float(
+        wsfu_result.get("peak_flow_lpm", 0.0) or 0.0
+    )
+    calculation_peak_flow_lpm = float(
+        wsfu_result.get(
+            "calculation_peak_flow_lpm",
+            display_peak_flow_lpm,
+        )
+        or 0.0
+    )
+    pump_flow_m3_s = calculation_peak_flow_lpm / 60_000.0
     pump_head_m = float(_nested(sanitary, "storage", "pump_head_m", default=profile.get("pump_head_m", 20.0)) or 20.0)
     pump_efficiency = float(_nested(sanitary, "storage", "pump_efficiency", default=profile.get("pump_efficiency", 0.70)) or 0.70)
     pump_power_w = _pump_power(pump_flow_m3_s, pump_head_m, efficiency=pump_efficiency)
@@ -838,6 +1215,15 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "daily_demand_l": round(q_day, 0),
+        "demand_basis": {
+            "occupants": int(occupants),
+            "demand_l_per_person_day": demand_per_person,
+            "special_demand_l": 0.0,
+            "formula": (
+                "Q_day_L=occupants*demand_L_per_person_day+special_demand_L"
+            ),
+            "source_status": "calculated_from_runtime_spec_and_profile",
+        },
         "tank": tank,
         "fixtures": fixtures,
         "wsfu": wsfu_result,
@@ -846,14 +1232,31 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         "fixture_count": len(fixtures),
         "pump_power_w": round(pump_power_w, 1),
         "pump_basis": {
-            "peak_flow_lpm": round(peak_flow_lpm, 2),
+            "peak_flow_lpm": round(display_peak_flow_lpm, 1),
+            "calculation_peak_flow_lpm": calculation_peak_flow_lpm,
+            "flow_m3_s": pump_flow_m3_s,
             "head_m": round(pump_head_m, 2),
             "efficiency": round(pump_efficiency, 3),
-            "source_status": "calculated",
+            "fluid_density_kg_m3": 1000.0,
+            "gravity_m_s2": 9.81,
+            "hydraulic_power_formula": "P_W=rho_kg_m3*g_m_s2*Q_m3_s*H_m/eta",
+            "flow_input_precision": "unrounded_wsfu_demand_table_conversion",
+            "source_status": "calculated_from_preliminary_inputs",
+            "flow_formula_profile": demand_profile_id,
+            "fixture_profile_id": wsfu_profile_id,
+            "engineer_review_required": True,
         },
+        "calculation_profiles": sanitary_profiles,
         "route_constraints": route_constraints,
         "source_status": "derived_preliminary",
-        "warnings": [],
+        "warnings": (
+            []
+            if sanitary_profiles["jurisdiction_override_complete"]
+            else [
+                "Sanitary fixture units use a versioned residential reference "
+                "profile; governing Thai StandardProfile and engineer review remain required."
+            ]
+        ),
     }
 
 
@@ -946,7 +1349,7 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
     warnings: list[str] = []
 
     for room in rooms:
-        room_type = room.get("type", "living_room")
+        room_type = _room_key(room)
         # Skip bathrooms for AC
         if room_type == "bathroom":
             continue
@@ -1081,7 +1484,7 @@ def _calc_rcd(spec: dict[str, Any]) -> dict[str, Any]:
     circuits: list[dict[str, Any]] = []
 
     for room in rooms:
-        room_type = room.get("type", "living_room")
+        room_type = _room_key(room)
         room_name = room.get("name", "unknown")
 
         # General power circuit
