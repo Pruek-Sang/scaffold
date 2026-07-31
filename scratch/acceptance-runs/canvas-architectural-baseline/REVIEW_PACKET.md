@@ -142,6 +142,12 @@ the 10.0 x 8.5 m semantic house fits honestly at 1:50. The semantic DXF
 allowlist was stale relative to the already-enforced `X-VPORT` non-plot
 paper-space contract; adding that one canonical layer is a contract correction,
 not a skip, assertion removal, or broader unknown-layer allowance.
+The next CI run exposed two more stale assertions: one queried room labels from
+`A-ANNO` even though the canonical room layer is `A-ROOM`, and one required
+exact generic names such as `LIVING` while the real Brief-owned labels are
+`LIVING ROOM` and `BATHROOM 1`. The corrected tests still require the canonical
+layer, expected label families, closed/snapped room geometry, and at least two
+distinct residential room types.
 
 ## Live Evidence Required Before PASS
 

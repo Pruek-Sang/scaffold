@@ -363,7 +363,14 @@ class TestDXFGeometry:
             raw = ent.dxf.text if hasattr(ent.dxf, "text") else str(ent.get_text())
             found_labels.add(raw.strip().upper())
 
-        matched = found_labels & EXPECTED_ROOM_LABELS
+        matched = {
+            expected
+            for expected in EXPECTED_ROOM_LABELS
+            if any(
+                label == expected or label.startswith(f"{expected} ")
+                for label in found_labels
+            )
+        }
         assert len(matched) >= 2, (
             f"Expected at least 2 of {EXPECTED_ROOM_LABELS} in room text labels, "
             f"found {matched} in {found_labels}"

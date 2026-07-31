@@ -141,7 +141,7 @@ async def test_dxf_room_polygons_are_unique_and_snapped(
     msp = doc.modelspace()
 
     room_areas = list(msp.query('LWPOLYLINE[layer=="A-ROOM"]'))
-    room_annotations = list(msp.query('TEXT[layer=="A-ANNO"]'))
+    room_annotations = list(msp.query('TEXT[layer=="A-ROOM"]'))
     assert len(room_areas) == 2
     annotation_text = {entity.dxf.text for entity in room_annotations}
     assert {"Living", "Bedroom"}.issubset(annotation_text)
