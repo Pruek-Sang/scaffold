@@ -13,6 +13,7 @@ import json
 import zipfile
 
 import asyncio
+from typing import Any, Callable
 
 from app.services.generators.base import (
     DXFCompositionInput,
@@ -88,6 +89,38 @@ def _load_manifest(zip_bytes: bytes) -> dict:
     """Extract and parse manifest.json from ZIP."""
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
         return json.loads(zf.read("manifest.json"))
+
+
+def _mutate_first_floor_dxf(
+    zip_bytes: bytes,
+    mutator: Callable[[Any], None],
+) -> bytes:
+    """Rewrite one DXF inside a package while preserving manifest hash integrity."""
+    import ezdxf
+
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as source:
+        files = {name: source.read(name) for name in source.namelist()}
+    manifest = json.loads(files["manifest.json"])
+    floor = manifest["floors"][0]
+    dxf_path = floor["dxf_file"]
+    document = ezdxf.read(io.StringIO(files[dxf_path].decode("utf-8")))
+    mutator(document)
+    output = io.StringIO()
+    document.write(output)
+    dxf_bytes = output.getvalue().encode("utf-8")
+    files[dxf_path] = dxf_bytes
+    floor["sha256"] = hashlib.sha256(dxf_bytes).hexdigest()
+    files["manifest.json"] = json.dumps(
+        manifest,
+        ensure_ascii=False,
+        indent=2,
+    ).encode("utf-8")
+
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as target:
+        for name, payload in files.items():
+            target.writestr(name, payload)
+    return package.getvalue()
 
 
 # ── Positive tests ─────────────────────────────────────────────────────────────
@@ -287,3 +320,80 @@ class TestBatchBNegative:
         result = verify_dxf_zip_quality(buf.getvalue())
         assert result["verdict"] == "FAIL"
         assert any("hash mismatch" in e for e in result["errors"])
+
+    def test_oracle_catches_scale_bar_with_wrong_geometry(self) -> None:
+        """A scale label cannot conceal a paper-space bar with the wrong width."""
+        def stretch_scale_bar(document: Any) -> None:
+            layout = document.layouts.get("Layout1")
+            segments = [
+                entity
+                for entity in layout
+                if entity.dxftype() == "LWPOLYLINE"
+                and str(entity.dxf.layer) == "X-SCBAR"
+            ]
+            segment = max(
+                segments,
+                key=lambda entity: max(
+                    float(point[0]) for point in entity.get_points("xy")
+                ),
+            )
+            points = list(segment.get_points("xyseb"))
+            right = max(float(point[0]) for point in points)
+            segment.set_points(
+                [
+                    (
+                        float(point[0]) + 10.0
+                        if float(point[0]) == right
+                        else float(point[0]),
+                        *point[1:],
+                    )
+                    for point in points
+                ],
+                format="xyseb",
+            )
+
+        tampered = _mutate_first_floor_dxf(
+            _generate_zip(_make_input()),
+            stretch_scale_bar,
+        )
+        result = verify_dxf_zip_quality(tampered)
+        assert result["verdict"] == "FAIL"
+        assert any("scale bar" in error for error in result["errors"])
+
+    def test_oracle_catches_title_block_text_below_contract_height(self) -> None:
+        """Title-block lineage remains readable at the locked 2.5 mm minimum."""
+        def shrink_title_text(document: Any) -> None:
+            layout = document.layouts.get("Layout1")
+            title = next(
+                entity
+                for entity in layout
+                if entity.dxftype() == "INSERT"
+                and str(entity.dxf.name) == "SCAFFOLD-TITLEBLOCK"
+            )
+            title.attribs[0].dxf.height = 2.0
+
+        tampered = _mutate_first_floor_dxf(
+            _generate_zip(_make_input()),
+            shrink_title_text,
+        )
+        result = verify_dxf_zip_quality(tampered)
+        assert result["verdict"] == "FAIL"
+        assert any("title block" in error for error in result["errors"])
+
+    def test_oracle_catches_sanitary_route_without_pipe_type(self) -> None:
+        """A colored line on S-PIPE is not a sanitary route without semantics."""
+        def relabel_plain_line(document: Any) -> None:
+            line = next(
+                entity
+                for entity in document.modelspace()
+                if entity.dxftype() == "LINE"
+            )
+            line.dxf.layer = "S-PIPE"
+
+        tampered = _mutate_first_floor_dxf(
+            _generate_zip(_make_input()),
+            relabel_plain_line,
+        )
+        result = verify_dxf_zip_quality(tampered)
+        assert result["verdict"] == "FAIL"
+        assert any("pipe_type" in error for error in result["errors"])

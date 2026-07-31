@@ -137,7 +137,35 @@ def _parse_program(text: str) -> dict[str, Any]:
         "occupant_count": _first_int(text, [r"(?:อยู่|ผู้อยู่อาศัย)?\s*(\d+)\s*คน"]),
         "parking_count": _first_int(text, [r"(?:จอดรถ|ที่จอดรถ)\s*(\d+)\s*คัน", r"(\d+)\s*คัน"]),
         "budget_million_thb": _budget_million(text),
+        "layout_variant": _layout_variant(text),
     }
+
+
+def _layout_variant(text: str) -> str | None:
+    """Extract an explicit preliminary room-layout intent.
+
+    Left/right is accepted only with a layout or wet-room term so unrelated
+    directions in the site brief cannot silently move the room program.
+    """
+
+    lower = text.casefold()
+    left_patterns = (
+        r"(?:wet[\s_-]*core|bathrooms?|kitchens?|ห้องน้ำ|ห้องครัว|ครัว).{0,32}(?:left|ฝั่งซ้าย|ด้านซ้าย)",
+        r"(?:left|ฝั่งซ้าย|ด้านซ้าย).{0,32}(?:wet[\s_-]*core|bathrooms?|kitchens?|ห้องน้ำ|ห้องครัว|ครัว)",
+        r"(?:layout|แบบผัง|ผัง)\s*(?:a|เอ)\b",
+    )
+    right_patterns = (
+        r"(?:wet[\s_-]*core|bathrooms?|kitchens?|ห้องน้ำ|ห้องครัว|ครัว).{0,32}(?:right|ฝั่งขวา|ด้านขวา)",
+        r"(?:right|ฝั่งขวา|ด้านขวา).{0,32}(?:wet[\s_-]*core|bathrooms?|kitchens?|ห้องน้ำ|ห้องครัว|ครัว)",
+        r"(?:layout|แบบผัง|ผัง)\s*(?:b|บี)\b",
+    )
+    if any(re.search(pattern, lower, flags=re.IGNORECASE) for pattern in left_patterns):
+        return "wet_core_left"
+    if any(re.search(pattern, lower, flags=re.IGNORECASE) for pattern in right_patterns):
+        return "wet_core_right"
+    if re.search(r"(?:layout|แบบผัง|ผัง).{0,16}(?:area[\s_-]*rows?|เรียงตามพื้นที่)", lower):
+        return "area_rows"
+    return None
 
 
 def _parse_site(text: str) -> dict[str, Any]:
@@ -513,7 +541,8 @@ def _compute_source_status(
     # ── Program fields ──────────────────────────────────────────────
     program = mapping.get("program", {})
     for key in ("floor_count", "bedroom_count", "bathroom_count",
-                 "occupant_count", "parking_count", "budget_million_thb"):
+                 "occupant_count", "parking_count", "budget_million_thb",
+                 "layout_variant"):
         path = f"program.{key}"
         if program.get(key) is not None:
             source_status[path] = "verified"

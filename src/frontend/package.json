@@ -20,13 +20,14 @@
   "dependencies": {
     "@radix-ui/react-tooltip": "^1.2.8",
     "@tanstack/react-query": "^5.100.9",
+    "fflate": "^0.8.3",
     "konva": "^9.3.22",
     "lucide-react": "^1.14.0",
     "pdfjs-dist": "5.4.624",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-konva": "^19.2.4",
-    "react-router-dom": "^7.0.0",
+    "react-router-dom": "^7.18.2",
     "read-excel-file": "^5.8.8",
     "zustand": "^5.0.13"
   },

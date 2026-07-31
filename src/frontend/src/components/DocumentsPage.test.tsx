@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { strToU8, zipSync } from "fflate";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,6 +50,69 @@ const exportsList: api.ExportRead[] = [
 
 const createObjectUrlMock = vi.fn(() => "blob:scaffold-preview");
 const revokeObjectUrlMock = vi.fn();
+
+function createDxfPackageBlob(): Blob {
+  const manifest = {
+    schema: "scaffold.dxf.manifest/2",
+    project_id: "proj-001",
+    spec_id: "spec-001",
+    design_run_id: "run-001",
+    export_id: "export-001",
+    audit_tag: "SCAFFOLD-RUN:proj-001:run-001",
+    floors: [
+      {
+        floor_number: 1,
+        dxf_file: "dxf/floor-1.dxf",
+        drawing_scale: "1:75",
+        source_status: "derived_preliminary",
+        architectural_detail_entity_count: 14,
+        circulation: { room_count: 3 },
+        source_status_by_discipline: {
+          architecture: "derived_preliminary",
+          sanitary: "calculated",
+        },
+      },
+    ],
+  };
+  const dxf = [
+    "0",
+    "SECTION",
+    "2",
+    "ENTITIES",
+    "0",
+    "LINE",
+    "8",
+    "A-WALL",
+    "10",
+    "0",
+    "20",
+    "0",
+    "11",
+    "3000",
+    "21",
+    "0",
+    "0",
+    "LWPOLYLINE",
+    "8",
+    "A-ROOM",
+    "90",
+    "4",
+    "0",
+    "ENDSEC",
+    "0",
+    "EOF",
+  ].join("\n");
+  const bytes = zipSync({
+    "manifest.json": strToU8(JSON.stringify(manifest)),
+    "dxf/floor-1.dxf": strToU8(dxf),
+  });
+  const blob = new Blob([bytes], { type: "application/zip" });
+  Object.defineProperty(blob, "arrayBuffer", {
+    configurable: true,
+    value: async () => Uint8Array.from(bytes).buffer,
+  });
+  return blob;
+}
 
 describe("DocumentsPage", () => {
   beforeEach(() => {
@@ -102,10 +166,9 @@ describe("DocumentsPage", () => {
         id: "export-001",
       },
     ]);
+    const packageBlob = createDxfPackageBlob();
     vi.spyOn(api, "downloadExportFile").mockResolvedValue({
-      blob: new Blob(["PK\u0003\u0004"], {
-        type: "application/zip",
-      }),
+      blob: packageBlob,
       contentType: "application/zip",
       filename: "FLR-PLAN-DXF.zip",
     });
@@ -135,7 +198,21 @@ describe("DocumentsPage", () => {
       "data-preview-object-url",
       "blob:scaffold-preview",
     );
-    expect(dialog).toHaveAttribute("data-preview-byte-size", "4");
+    expect(dialog).toHaveAttribute(
+      "data-preview-byte-size",
+      String(packageBlob.size),
+    );
+    expect(
+      await within(dialog).findByTestId("dxf-package-preview"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("1:75")).toBeInTheDocument();
+    expect(within(dialog).getByText("A-ROOM, A-WALL")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/architecture=derived_preliminary/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("SCAFFOLD-RUN:proj-001:run-001"),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Download FLR-PLAN-DXF.zip" }),
     ).toBeInTheDocument();

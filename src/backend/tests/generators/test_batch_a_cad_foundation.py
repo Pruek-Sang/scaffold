@@ -152,6 +152,7 @@ async def test_scaffold_dimstyles_defined(
     doc = _load_dxf(result.content)
 
     expected_defs = CompositeAssembler.SCAFFOLD_DIMSTYLE_DEFS
+    assert expected_defs["SCAFFOLD-DIM-PLAN-1-75"]["dimscale"] == 75
     assert expected_defs["SCAFFOLD-DIM-PLAN-1-100"]["dimtxt"] == 2.5
     assert expected_defs["SCAFFOLD-DIM-PLAN-1-100"]["dimasz"] == 2.5
 
@@ -481,7 +482,7 @@ async def test_negative_missing_title_field_detected(
     field_defs = [
         ("PROJECT_CODE", "BATCH-A"),
         ("PROJECT_NAME", "Test House"),
-        ("SHEET_NUMBER", "A-01"),
+        ("SHEET_NUMBER", "A1-01"),
         ("DRAWING_TITLE", "FLOOR PLAN"),
         ("SCALE", "1:50"),
         ("DATE", "2026-05-28"),
@@ -511,7 +512,7 @@ async def test_negative_missing_title_field_detected(
     block_ref.add_auto_attribs({
         "PROJECT_CODE": "BATCH-A",
         "PROJECT_NAME": "Test House",
-        "SHEET_NUMBER": "A-01",
+        "SHEET_NUMBER": "A1-01",
         "DRAWING_TITLE": "FLOOR PLAN",
         "SCALE": "1:50",
         "DATE": "2026-05-28",

@@ -114,6 +114,10 @@ class TestOrchestrator:
         assert elec["total_demand_w"] > 0
         assert len(elec["circuits"]) >= 7  # 7 loads + EV charger + AC circuits + pump
         assert elec["main_breaker_a"] > 0
+        assert (
+            elec["main_breaker_profile_id"]
+            == "elec_panel_main_breaker@SCAFFOLD_CALCULATION_ENGINE_SPEC-3.4"
+        )
         assert "warnings" in elec
 
         # Check a specific circuit

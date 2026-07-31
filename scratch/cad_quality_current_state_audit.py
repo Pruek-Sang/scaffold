@@ -511,6 +511,11 @@ def run_probe(validator_layers: set[str]) -> dict[str, Any]:
 
 def make_matrix(probe: dict[str, Any]) -> list[dict[str, str]]:
     doc = "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md"
+    generator_tests = read_text(ROOT / "src/backend/tests/test_generators.py")
+    paired_floor_plan_test_exists = (
+        "test_floor_plan_pdf_and_dxf_share_scale_sheet_and_dimensions"
+        in generator_tests
+    )
     dxf_files = probe.get("dxf_files", [])
     manifest = probe.get("manifest") or {}
     manifest_floors = manifest.get("floors", [])
@@ -709,7 +714,7 @@ def make_matrix(probe: dict[str, Any]) -> list[dict[str, str]]:
             "Requirement": "DIMSTYLE locked",
             "Doc row": f"{doc}:866",
             "Code exists": "Yes locally: generator bootstraps SCAFFOLD-DIM plan/elevation/detail styles.",
-            "Parser test exists": f"Reality probe parses SCAFFOLD-DIM-PLAN-1-50 and confirms it is used: {dimstyles_ok}.",
+            "Parser test exists": f"Reality probe parses each floor's scale-specific SCAFFOLD-DIM-PLAN style and confirms it is used: {dimstyles_ok}.",
             "Live/post-deploy proof exists": "No deployed DIMSTYLE verdict yet.",
             "Status": "LOCAL_ONLY" if dimstyles_ok else "NEEDS_IMPLEMENTATION",
             "Fix owner": "Promote DIMSTYLE attribute checks to post-deploy CAD quality.",
@@ -753,20 +758,20 @@ def make_matrix(probe: dict[str, Any]) -> list[dict[str, str]]:
         {
             "Requirement": "PDF<->DXF scale match",
             "Doc row": f"{doc}:871",
-            "Code exists": "No cross-artifact join.",
-            "Parser test exists": "No pypdf+ezdxf scale comparison.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 5: cross-artifact verifier.",
+            "Code exists": "Yes locally: Floor Plan PDF publishes per-floor drawing_scales and DXF publishes the same scale in metadata, DIMSTYLE, viewport, and title block.",
+            "Parser test exists": f"Paired pypdf+ezdxf test compares PDF metadata/text with the generated DXF scale: {paired_floor_plan_test_exists}.",
+            "Live/post-deploy proof exists": "No paired deployed PDF/DXF scale verdict yet.",
+            "Status": "LOCAL_TEST_ONLY" if paired_floor_plan_test_exists else "NEEDS_IMPLEMENTATION",
+            "Fix owner": "Promote the paired scale comparison to the deployed export gate.",
         },
         {
             "Requirement": "PDF<->DXF dim agree",
             "Doc row": f"{doc}:872",
-            "Code exists": "No dim_id shared key.",
-            "Parser test exists": "No.",
-            "Live/post-deploy proof exists": "No.",
-            "Status": "NEEDS_IMPLEMENTATION",
-            "Fix owner": "Wave 5, after Wave 2.",
+            "Code exists": "Yes locally: PDF emits source dimensions in millimetres and DXF dimensions carry shared dim_id XDATA.",
+            "Parser test exists": f"Paired test checks 6000/8000 mm PDF labels against DXF room-1-width/room-1-length measurements: {paired_floor_plan_test_exists}.",
+            "Live/post-deploy proof exists": "No paired deployed PDF/DXF dimension verdict yet.",
+            "Status": "LOCAL_TEST_ONLY" if paired_floor_plan_test_exists else "NEEDS_IMPLEMENTATION",
+            "Fix owner": "Promote the paired dimension comparison to the deployed export gate.",
         },
         {
             "Requirement": "No mojibake (PDF)",

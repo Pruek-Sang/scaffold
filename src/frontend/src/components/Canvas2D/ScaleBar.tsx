@@ -8,9 +8,7 @@ export function formatMeters(value: number): string {
   return `${value.toFixed(1)} m`;
 }
 
-/**
- * ScaleBar component — displays a 1:50 scale indicator.
- */
+/** Calibrated distance bar in Canvas model units. */
 export default function ScaleBar({ x, y }: { x: number; y: number }) {
   const scaleLengthPx = 2.0 * METERS_TO_PX; // 2-meter bar
   const barY = y;
@@ -45,7 +43,7 @@ export default function ScaleBar({ x, y }: { x: number; y: number }) {
       <Text
         x={0}
         y={6}
-        text="2 m  (1:50)"
+        text="2 m model distance"
         fontSize={10}
         fill="#52616E"
         fontFamily="JetBrains Mono, monospace"

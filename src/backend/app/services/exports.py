@@ -527,17 +527,27 @@ def _map_dxf_composition(
         raw_points = properties.get("points")
         if not isinstance(raw_points, list) or len(raw_points) < 2:
             continue
-        vertices = [
-            {
-                "role": "turn",
-                "x_mm": float(point["x_m"]) * 1000.0,
-                "y_mm": float(point["y_m"]) * 1000.0,
-                "z_mm": float(point.get("z_m", 0.0)) * 1000.0,
-            }
+        valid_points = [
+            point
             for point in raw_points
             if isinstance(point, dict)
             and point.get("x_m") is not None
             and point.get("y_m") is not None
+        ]
+        vertices = [
+            {
+                "role": (
+                    "start"
+                    if index == 0
+                    else "end"
+                    if index == len(valid_points) - 1
+                    else "turn"
+                ),
+                "x_mm": float(point["x_m"]) * 1000.0,
+                "y_mm": float(point["y_m"]) * 1000.0,
+                "z_mm": float(point.get("z_m", 0.0)) * 1000.0,
+            }
+            for index, point in enumerate(valid_points)
         ]
         if len(vertices) < 2:
             continue
@@ -698,7 +708,7 @@ def _loaded_geometry_source_status(geom_data: dict[str, Any]) -> str:
             continue
         for row in rows:
             rows_with_status.append(row)
-    return aggregate_geometry_source_status(rows_with_status)
+    return str(aggregate_geometry_source_status(rows_with_status))
 
 
 def _loaded_geometry_statuses_by_table(

@@ -13,12 +13,14 @@ import os
 import tempfile
 import zipfile
 from io import BytesIO, StringIO
-from typing import Any
+from typing import Any, cast
 
 from app.services.generators.cross_artifact_verifier import cross_artifact_verify
 from app.services.generators.drawing_conventions import (
     CANONICAL_LAYER_BY_NAME,
     LEGACY_LAYER_NAMES,
+    SCALE_BAR_MODEL_LENGTH_M,
+    SCALE_BAR_SEGMENTS,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
 )
@@ -36,6 +38,19 @@ def _extract_dim_id_from_xdata(entity: Any) -> str | None:
     for tag in xdata:
         value = getattr(tag, "value", None)
         if isinstance(value, str) and value.startswith("dim_id="):
+            return value.split("=", 1)[1]
+    return None
+
+
+def _extract_xdata_value(entity: Any, key: str) -> str | None:
+    try:
+        xdata = entity.get_xdata(APPID_SCAFFOLD)
+    except Exception:
+        return None
+    prefix = f"{key}="
+    for tag in xdata:
+        value = getattr(tag, "value", None)
+        if isinstance(value, str) and value.startswith(prefix):
             return value.split("=", 1)[1]
     return None
 
@@ -205,6 +220,43 @@ def _check_floor_dxf_contract(
             f"Floor {floor_number}: invalid modelspace layers {invalid_model_layers}"
         )
 
+    sanitary_entities = [
+        entity
+        for entity in doc.modelspace()
+        if str(getattr(entity.dxf, "layer", "")) in {"S-PIPE", "S-VENT"}
+    ]
+    invalid_pipe_semantics: list[dict[str, str | None]] = []
+    for entity in sanitary_entities:
+        layer_name = str(entity.dxf.layer)
+        pipe_type = _extract_xdata_value(entity, "pipe_type")
+        type_ok = (
+            pipe_type in {"CW", "HW", "DR"}
+            if layer_name == "S-PIPE"
+            else pipe_type == "VT"
+        )
+        if not type_ok:
+            invalid_pipe_semantics.append(
+                {
+                    "handle": str(entity.dxf.get("handle", "")),
+                    "layer": layer_name,
+                    "pipe_type": pipe_type,
+                }
+            )
+    checks.append(
+        {
+            "check": "sanitary_pipe_type_xdata",
+            "floor": floor_number,
+            "entity_count": len(sanitary_entities),
+            "invalid": invalid_pipe_semantics,
+            "pass": not invalid_pipe_semantics,
+        }
+    )
+    if invalid_pipe_semantics:
+        errors.append(
+            f"Floor {floor_number}: sanitary routes must carry canonical "
+            f"pipe_type XDATA: {invalid_pipe_semantics}"
+        )
+
     undefined_dimstyles = sorted(
         {
             str(entity.dxf.dimstyle)
@@ -329,6 +381,14 @@ def _check_floor_dxf_contract(
         }
     expected_title = floor_plan_drawing_title(floor_number, floor_count)
     expected_sheet = floor_plan_sheet_number(floor_number)
+    title_attribute_heights = {
+        str(attribute.dxf.tag): float(attribute.dxf.height)
+        for attribute in title_blocks[0].attribs
+    } if len(title_blocks) == 1 else {}
+    title_text_height_ok = (
+        bool(title_attribute_heights)
+        and all(height >= 2.5 for height in title_attribute_heights.values())
+    )
     title_ok = (
         len(title_blocks) == 1
         and title_attrs.get("SHEET_NUMBER") == expected_sheet
@@ -336,6 +396,7 @@ def _check_floor_dxf_contract(
         and title_attrs.get("SCALE") == expected_scale_text
         and bool(title_attrs.get("DESIGN_RUN_ID"))
         and bool(title_attrs.get("EXPORT_ID"))
+        and title_text_height_ok
     )
     checks.append(
         {
@@ -343,6 +404,11 @@ def _check_floor_dxf_contract(
             "floor": floor_number,
             "sheet": title_attrs.get("SHEET_NUMBER"),
             "title": title_attrs.get("DRAWING_TITLE"),
+            "minimum_text_height_mm": (
+                min(title_attribute_heights.values())
+                if title_attribute_heights
+                else None
+            ),
             "pass": title_ok,
         }
     )
@@ -357,16 +423,70 @@ def _check_floor_dxf_contract(
         for entity in layout
         if str(entity.dxf.get("layer", "")) == "X-SCBAR"
     ]
+    scale_bar_segments = [
+        entity
+        for entity in scale_bar_entities
+        if entity.dxftype() == "LWPOLYLINE"
+    ]
+    scale_bar_labels = [
+        entity
+        for entity in scale_bar_entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+    ]
+    scale_denominator = int(expected_scale_text.split(":", 1)[1])
+    expected_bar_width_mm = (
+        SCALE_BAR_MODEL_LENGTH_M * 1000.0 / scale_denominator
+    )
+    segment_extents: list[tuple[float, float]] = []
+    for segment in scale_bar_segments:
+        xs = [
+            float(point[0])
+            for point in cast(Any, segment).get_points("xy")
+        ]
+        if xs:
+            segment_extents.append((min(xs), max(xs)))
+    measured_bar_width_mm = (
+        max(extent[1] for extent in segment_extents)
+        - min(extent[0] for extent in segment_extents)
+        if segment_extents
+        else 0.0
+    )
+    label_text = " ".join(
+        str(
+            entity.dxf.text
+            if entity.dxftype() == "TEXT"
+            else cast(Any, entity).text
+        )
+        for entity in scale_bar_labels
+    )
+    scale_bar_ok = (
+        len(scale_bar_segments) == SCALE_BAR_SEGMENTS
+        and math.isclose(
+            measured_bar_width_mm,
+            expected_bar_width_mm,
+            rel_tol=0.01,
+        )
+        and f"{int(SCALE_BAR_MODEL_LENGTH_M)} m" in label_text
+        and expected_scale_text in label_text
+    )
     checks.append(
         {
             "check": "paperspace_scale_bar",
             "floor": floor_number,
             "entity_count": len(scale_bar_entities),
-            "pass": len(scale_bar_entities) >= 2,
+            "segment_count": len(scale_bar_segments),
+            "measured_width_mm": measured_bar_width_mm,
+            "expected_width_mm": expected_bar_width_mm,
+            "label": label_text,
+            "pass": scale_bar_ok,
         }
     )
-    if len(scale_bar_entities) < 2:
-        errors.append(f"Floor {floor_number}: paper-space scale bar missing")
+    if not scale_bar_ok:
+        errors.append(
+            f"Floor {floor_number}: paper-space scale bar must contain "
+            f"{SCALE_BAR_SEGMENTS} segments measuring "
+            f"{expected_bar_width_mm:.3f} mm (+/-1%) and a matching label"
+        )
 
     return checks, errors
 

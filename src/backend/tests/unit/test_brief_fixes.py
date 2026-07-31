@@ -8,20 +8,16 @@ from typing import Any
 import pytest
 
 from src.ai.nlp.conversation_state import (
-    ConversationState,
     create_initial_state,
     state_from_mapping_run,
     state_to_mapping_json,
-    _empty_mapping,
 )
 from src.ai.rag.brief_contract import (
     BriefMappingResult,
     _budget_million,
     _calculate_setbacks,
-    _first_float,
     _parse_engineering,
     _parse_site,
-    _parse_program,
     map_brief_text,
 )
 
@@ -718,3 +714,33 @@ class TestEngineeringMergePersistence:
         assert state.merged_mapping["engineering"]["floor_to_floor_m"] == 3.0
         # Other engineering keys should remain None
         assert state.merged_mapping["engineering"]["ceiling_height_m"] is None
+
+
+class TestLayoutVariantIntent:
+    """The real Brief parser must control preliminary room layouts."""
+
+    @pytest.mark.parametrize(
+        ("brief", "expected"),
+        [
+            ("บ้าน 1 ชั้น ให้ห้องน้ำและครัวอยู่ฝั่งซ้าย", "wet_core_left"),
+            ("house with wet core on the right", "wet_core_right"),
+            ("ใช้ layout A สำหรับห้อง 3 ห้อง", "wet_core_left"),
+            ("ใช้ผัง B สำหรับบ้านชั้นเดียว", "wet_core_right"),
+            ("จัดผังแบบเรียงตามพื้นที่", "area_rows"),
+        ],
+    )
+    def test_explicit_layout_intent_is_mapped(
+        self,
+        brief: str,
+        expected: str,
+    ) -> None:
+        result = map_brief_text(brief)
+
+        assert result.mapping["program"]["layout_variant"] == expected
+        assert result.source_status["program.layout_variant"] == "verified"
+
+    def test_unrelated_direction_does_not_move_wet_core(self) -> None:
+        result = map_brief_text("บ้านหันหน้าทิศซ้ายของถนน 1 ชั้น")
+
+        assert result.mapping["program"]["layout_variant"] is None
+        assert result.source_status["program.layout_variant"] == "needs_data"

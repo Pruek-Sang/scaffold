@@ -102,6 +102,8 @@ def test_runtime_spec_preserves_mep_design_basis_and_room_lineage() -> None:
 def test_dxf_composition_uses_materialized_sanitary_route_points_and_lineage() -> None:
     """The canonical CAD route must come from the persisted route-model edge."""
     project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
     floor_id = uuid.uuid4()
     room_id = uuid.uuid4()
     segment_id = uuid.uuid4()
@@ -114,6 +116,8 @@ def test_dxf_composition_uses_materialized_sanitary_route_points_and_lineage() -
             "floor_number": 1,
             "width_m": 2.5,
             "length_m": 3.0,
+            "source_spec_id": spec_id,
+            "floor_source_spec_id": spec_id,
         }
     ]
     segment = SimpleNamespace(
@@ -137,7 +141,9 @@ def test_dxf_composition_uses_materialized_sanitary_route_points_and_lineage() -
         },
     )
     design_run = SimpleNamespace(
+        id=design_run_id,
         project_id=project_id,
+        spec_id=spec_id,
         input_snapshot={"profile": "canonical"},
     )
 
@@ -337,6 +343,39 @@ async def test_calculator_materializes_complete_residential_mep_inventory() -> N
         row["dfu"] > 0 and row["wsfu"] > 0
         for row in sanitary["fixtures"]
         if row["fixture_type"] != "floor_drain"
+    )
+
+
+@pytest.mark.asyncio
+async def test_calculator_does_not_invent_lighting_area_for_dimensionless_rooms() -> None:
+    """A room type may drive profile outlets, but lighting needs measured area."""
+    result = await calculate_house(
+        {
+            "floors": 1,
+            "rooms": [
+                {
+                    "id": "living-without-geometry",
+                    "name": "Living",
+                    "type": "living_room",
+                    "floor_number": 1,
+                }
+            ],
+            "electrical": {
+                "supply": {"voltage": 230, "phases": 1},
+                "outlets": {"per_living_room": 4},
+                "lighting": {"lights_per_room_per_sqm": 0.15},
+            },
+        }
+    )
+
+    circuits = result.electrical["circuits"]
+    assert not [row for row in circuits if row["type"] == "lighting"]
+    receptacles = [row for row in circuits if row["type"] == "receptacle"]
+    assert len(receptacles) == 1
+    assert receptacles[0]["source_status"] == "profile_default"
+    assert (
+        receptacles[0]["source_ref"]["source_field"]
+        == "rooms[*].type"
     )
 
 
@@ -1829,7 +1868,7 @@ def test_export_integrity_requires_source_model_hash_for_phase27g_documents() ->
 
 
 @pytest.mark.asyncio
-async def test_geometry_loader_uses_spec_fallback_only_when_run_rows_are_absent() -> None:
+async def test_geometry_loader_never_mixes_spec_rows_into_an_immutable_run() -> None:
     from app.models.geometry_runtime import RoomBoundaryVertex
 
     design_run = SimpleNamespace(
@@ -1838,8 +1877,6 @@ async def test_geometry_loader_uses_spec_fallback_only_when_run_rows_are_absent(
         spec_id=uuid.uuid4(),
     )
     run_row = SimpleNamespace(id="run-row")
-    fallback_row = SimpleNamespace(id="fallback-row")
-
     run_result = MagicMock()
     run_result.scalars.return_value.all.return_value = [run_row]
     db = AsyncMock()
@@ -1850,13 +1887,11 @@ async def test_geometry_loader_uses_spec_fallback_only_when_run_rows_are_absent(
 
     empty_result = MagicMock()
     empty_result.scalars.return_value.all.return_value = []
-    fallback_result = MagicMock()
-    fallback_result.scalars.return_value.all.return_value = [fallback_row]
     db = AsyncMock()
-    db.execute.side_effect = [empty_result, fallback_result]
+    db.execute.return_value = empty_result
     rows = await _load_geometry_rows(db, RoomBoundaryVertex, design_run)
-    assert rows == [fallback_row]
-    assert db.execute.await_count == 2
+    assert rows == []
+    assert db.execute.await_count == 1
 
 
 @pytest.mark.asyncio

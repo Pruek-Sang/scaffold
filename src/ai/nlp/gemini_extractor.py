@@ -34,6 +34,7 @@ Return ONLY a valid JSON object with these fields (use null for unknown):
 - "occupant_count": number or null (number of residents)
 - "parking_count": number or null (parking spaces)
 - "budget_million_thb": number or null (total budget in million THB)
+- "layout_variant": string or null (only when explicit: wet_core_left, wet_core_right, or area_rows)
 - "front_orientation": string or null (direction road faces: north/south/east/west)
 - "style_profile": string or null (architectural style: tropical_modern_thai, warm_minimal, contemporary, colonial, etc.)
 - "lifestyle_profile": string or null (lifestyle: young_family, family_with_elderly, single, couple, etc.)

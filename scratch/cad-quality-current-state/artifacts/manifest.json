@@ -9,15 +9,15 @@
   "audit_tag": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
   "floor_count": 2,
   "composition_mode": "per_floor",
-  "generated_at": "2026-07-28T16:51:18.006176+00:00",
+  "generated_at": "2026-07-30T22:46:37.103261+00:00",
   "floors": [
     {
       "floor_number": 1,
       "dxf_file": "dxf/floor-1.dxf",
-      "sha256": "332ccfbf848a3cef89bea09fce9132250505aa51fcb752e0d1641a623fbfa900",
-      "bytes": 172613,
+      "sha256": "0eb7f858b09e51b2b23fbf32f1e6e4d7423bc4ee01bb67b428b82123c934ce3a",
+      "bytes": 173444,
       "source_status": "preliminary",
-      "drawing_scale": "1:50",
+      "drawing_scale": "1:75",
       "architectural_detail_entity_count": 29,
       "architectural_detail_source_status": "derived_preliminary",
       "circulation": {
@@ -37,17 +37,17 @@
         "dim_label_map": "proofs/dim_label_map_floor-1.json"
       },
       "proof_hashes": {
-        "dim_source_map": "961983eb2b59d7ed7d637c07524adf4726c782439abed86456869071f179c20d",
+        "dim_source_map": "d6af85538d920c36c656527d97d2595f5414f60720abfbc3582c0e8c8516af5d",
         "dim_label_map": "31726521a12d185ccfe52ef2cf18cb741bbda3e8f38d59531623cf4a26562e0d"
       }
     },
     {
       "floor_number": 2,
       "dxf_file": "dxf/floor-2.dxf",
-      "sha256": "508f18486a6cb918a3bd72bf86dd26dd3807b4ab680924e36f42f4c1eef501f6",
-      "bytes": 138861,
+      "sha256": "16f7a646fdb74553689b394ab1377230ebbb865dec4fd5720e11408c12bb8142",
+      "bytes": 139680,
       "source_status": "preliminary",
-      "drawing_scale": "1:50",
+      "drawing_scale": "1:75",
       "architectural_detail_entity_count": 19,
       "architectural_detail_source_status": "derived_preliminary",
       "circulation": {
@@ -67,7 +67,7 @@
         "dim_label_map": "proofs/dim_label_map_floor-2.json"
       },
       "proof_hashes": {
-        "dim_source_map": "1e4b7d2640351beb2863688aeba744a2594939ceb779383c5d4f9091df9767fe",
+        "dim_source_map": "d19fdb84d4e84e4bc9b986e14833f37ccff37ac12855e08693107da42ca7b607",
         "dim_label_map": "fcfe2e865b8a7531e2c23ac678012fd7f91a3dcee77c67b697058e25716c5981"
       }
     }

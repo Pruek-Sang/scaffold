@@ -3,11 +3,11 @@
     {
       "dimension_count": 14,
       "dimension_styles_used": [
-        "Standard"
+        "SCAFFOLD-DIM-PLAN-1-75"
       ],
       "dimensions": [
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 3000.0,
           "xdata": [
@@ -17,7 +17,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 3000.0,
           "xdata": [
@@ -27,7 +27,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 2000.0,
           "xdata": [
@@ -37,7 +37,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 2500.0,
           "xdata": [
@@ -47,7 +47,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 2000.0,
           "xdata": [
@@ -57,7 +57,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 2000.0,
           "xdata": [
@@ -67,7 +67,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -77,7 +77,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 5000.0,
           "xdata": [
@@ -87,7 +87,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 3000.0,
           "xdata": [
@@ -97,7 +97,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 5500.0,
           "xdata": [
@@ -107,7 +107,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 3000.0,
           "xdata": [
@@ -117,7 +117,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 3999.9999999999995,
           "xdata": [
@@ -127,7 +127,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 10000.0,
           "xdata": [
@@ -137,7 +137,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 8500.0,
           "xdata": [
@@ -228,6 +228,15 @@
           "dimexe": 1.25,
           "dimexo": 0.625,
           "dimscale": 500.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-75": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 75.0,
           "dimtxt": 2.5
         },
         "Standard": {
@@ -465,7 +474,7 @@
           "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75"
         }
       ],
-      "sha256": "d42ca905742feada468b79657ecbe3758dc237e7e6efa09c35c8046ff904f58e",
+      "sha256": "4f12c7f2281a9c2868bf8ff019bb7fe684fb0dc2bfa0bfbfc166c0f297cc8d0a",
       "title_block_text": [
         {
           "layer": "X-TBLK",
@@ -558,11 +567,11 @@
     {
       "dimension_count": 12,
       "dimension_styles_used": [
-        "Standard"
+        "SCAFFOLD-DIM-PLAN-1-75"
       ],
       "dimensions": [
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 2000.0,
           "xdata": [
@@ -572,7 +581,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 2500.0,
           "xdata": [
@@ -582,7 +591,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -592,7 +601,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -602,7 +611,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -612,7 +621,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -622,7 +631,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -632,7 +641,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -642,7 +651,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 1500.0,
           "xdata": [
@@ -652,7 +661,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 3999.9999999999995,
           "xdata": [
@@ -662,7 +671,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 10000.0,
           "xdata": [
@@ -672,7 +681,7 @@
           ]
         },
         {
-          "dimstyle": "Standard",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
           "layer": "A-DIMS",
           "measurement": 8000.0,
           "xdata": [
@@ -763,6 +772,15 @@
           "dimexe": 1.25,
           "dimexo": 0.625,
           "dimscale": 500.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-PLAN-1-75": {
+          "dimasz": 2.5,
+          "dimblk": "_OBLIQUE",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 75.0,
           "dimtxt": 2.5
         },
         "Standard": {
@@ -1000,7 +1018,7 @@
           "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75"
         }
       ],
-      "sha256": "47ec90126c73231602de3904dcae7f41935cd5b75f95ad330e4779d384aa48e0",
+      "sha256": "89599eeb53ef45f66dd63d2656953ad5eb0b47fc67240e2445ca96958fc162fd",
       "title_block_text": [
         {
           "layer": "X-TBLK",
@@ -1095,7 +1113,7 @@
   "generation": {
     "document_code": "FLR-PLAN-DXF",
     "file_format": "zip",
-    "file_size_bytes": 35028,
+    "file_size_bytes": 34630,
     "metadata": {
       "architectural_detail_entity_count": 48,
       "architectural_detail_source_status": "derived_preliminary",
@@ -1184,7 +1202,7 @@
       {
         "architectural_detail_entity_count": 29,
         "architectural_detail_source_status": "derived_preliminary",
-        "bytes": 174912,
+        "bytes": 173444,
         "circulation": {
           "component_count": 1,
           "connected_room_count": 6,
@@ -1202,7 +1220,7 @@
           "dim_label_map": "proofs/dim_label_map_floor-1.json",
           "dim_source_map": "proofs/dim_source_map_floor-1.json"
         },
-        "sha256": "d42ca905742feada468b79657ecbe3758dc237e7e6efa09c35c8046ff904f58e",
+        "sha256": "4f12c7f2281a9c2868bf8ff019bb7fe684fb0dc2bfa0bfbfc166c0f297cc8d0a",
         "source_status": "preliminary",
         "source_status_by_discipline": {
           "architecture": "preliminary",
@@ -1214,7 +1232,7 @@
       {
         "architectural_detail_entity_count": 19,
         "architectural_detail_source_status": "derived_preliminary",
-        "bytes": 140946,
+        "bytes": 139680,
         "circulation": {
           "component_count": 1,
           "connected_room_count": 5,
@@ -1232,7 +1250,7 @@
           "dim_label_map": "proofs/dim_label_map_floor-2.json",
           "dim_source_map": "proofs/dim_source_map_floor-2.json"
         },
-        "sha256": "47ec90126c73231602de3904dcae7f41935cd5b75f95ad330e4779d384aa48e0",
+        "sha256": "89599eeb53ef45f66dd63d2656953ad5eb0b47fc67240e2445ca96958fc162fd",
         "source_status": "preliminary",
         "source_status_by_discipline": {
           "architecture": "preliminary",
@@ -1242,7 +1260,7 @@
         }
       }
     ],
-    "generated_at": "2026-07-30T21:42:00.001318+00:00",
+    "generated_at": "2026-07-30T23:28:04.495620+00:00",
     "project_id": "7fb37a07-3acc-5d28-bb21-73f698af832f",
     "schema": "scaffold.dxf.manifest/2",
     "spec_id": "fed67ab7-e30a-538b-8665-c125859fc23c",

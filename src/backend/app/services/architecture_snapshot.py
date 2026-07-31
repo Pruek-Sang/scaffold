@@ -13,7 +13,7 @@ import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -147,7 +147,7 @@ async def load_architecture_ancillary_geometry(
         StructuralGrid,
     )
 
-    model_by_key = {
+    model_by_key: dict[str, Any] = {
         "site_boundary_vertices": SiteBoundaryVertex,
         "roof_planes": RoofPlane,
         "structural_grids": StructuralGrid,
@@ -311,7 +311,7 @@ def build_architecture_geometry_snapshot(
     walls: Sequence[Any],
     openings: Sequence[Any],
     lineage_by_room: dict[uuid.UUID, str],
-    ancillary_geometry: dict[str, Sequence[Any]] | None = None,
+    ancillary_geometry: Mapping[str, Sequence[Any]] | None = None,
 ) -> dict[str, Any]:
     """Serialize a complete atomic room geometry set for one design run."""
 
@@ -431,10 +431,15 @@ def load_architecture_geometry_snapshot(
     opening_rows = payload.get("openings")
     lineage_rows = payload.get("lineage_by_room")
     ancillary_rows = payload.get("ancillary_geometry")
-    if not all(
-        isinstance(rows, list)
-        for rows in (floor_rows, room_rows, boundary_rows, wall_rows, opening_rows)
-    ) or not isinstance(lineage_rows, dict) or not isinstance(ancillary_rows, dict):
+    if (
+        not isinstance(floor_rows, list)
+        or not isinstance(room_rows, list)
+        or not isinstance(boundary_rows, list)
+        or not isinstance(wall_rows, list)
+        or not isinstance(opening_rows, list)
+        or not isinstance(lineage_rows, dict)
+        or not isinstance(ancillary_rows, dict)
+    ):
         raise ValueError("Architecture snapshot collections are malformed")
     if set(ancillary_rows) != set(ANCILLARY_GEOMETRY_FIELDS):
         raise ValueError("Architecture snapshot ancillary collections are incomplete")
@@ -562,9 +567,9 @@ def load_architecture_geometry_snapshot(
     room_ids = [room.id for room in rooms]
     validated = select_atomic_geometry_by_room(
         room_ids,
-        boundaries,
-        walls,
-        openings,
+        cast(Any, boundaries),
+        cast(Any, walls),
+        cast(Any, openings),
         [],
         [],
         [],

@@ -100,6 +100,20 @@ def _manifest_status_for_rows(rows: list[Any]) -> str:
     return "needs_data"
 
 
+def _canonical_pipe_type(route_type: str) -> str:
+    """Map source route vocabulary to the locked sanitary XDATA codes."""
+    normalized = route_type.strip().lower().replace("-", "_").replace(" ", "_")
+    if "vent" in normalized:
+        return "VT"
+    if normalized in {"hot_water", "hotwater", "hw"}:
+        return "HW"
+    if normalized in {"cold_water", "coldwater", "supply", "water_supply", "cw"}:
+        return "CW"
+    if normalized in {"drain", "drainage", "soil", "waste", "sanitary", "dr"}:
+        return "DR"
+    return "UNKNOWN"
+
+
 def _floor_discipline_source_status(
     input_data: GeneratorInput,
     floor_number: int,
@@ -195,6 +209,11 @@ class CompositeAssembler:
     SCAFFOLD_DIMSTYLE_DEFS: dict[str, dict[str, float | int | str]] = {
         "SCAFFOLD-DIM-PLAN-1-50": {
             "dimscale": 50, "dimtxt": 2.5, "dimasz": 2.5, "dimexo": 0.625,
+            "dimexe": 1.25, "dimdec": 0, "dimblk": "OBLIQUE",
+            "dimtad": 1, "dimlunit": 2, "dimzin": 8,
+        },
+        "SCAFFOLD-DIM-PLAN-1-75": {
+            "dimscale": 75, "dimtxt": 2.5, "dimasz": 2.5, "dimexo": 0.625,
             "dimexe": 1.25, "dimdec": 0, "dimblk": "OBLIQUE",
             "dimtad": 1, "dimlunit": 2, "dimzin": 8,
         },
@@ -324,10 +343,10 @@ class CompositeAssembler:
         ("DRAWING_TITLE", "Drawing Title?",             8.0,  46.0,  3.5),
         ("SCALE",         "Drawing Scale?",             8.0,  39.0,  3.0),
         ("DATE",          "Date?",                      8.0,  32.0,  3.0),
-        ("AUDIT_TAG",     "Audit Tag?",                 8.0,  25.0,  2.0),
-        ("DESIGN_RUN_ID", "Design Run ID?",             8.0,  19.0,  2.0),
-        ("EXPORT_ID",     "Export ID?",                 8.0,  13.0,  2.0),
-        ("SOURCE_STATUS", "Source Status?",             8.0,   7.0,  2.0),
+        ("AUDIT_TAG",     "Audit Tag?",                 8.0,  25.0,  2.5),
+        ("DESIGN_RUN_ID", "Design Run ID?",             8.0,  19.0,  2.5),
+        ("EXPORT_ID",     "Export ID?",                 8.0,  13.0,  2.5),
+        ("SOURCE_STATUS", "Source Status?",             8.0,   7.0,  2.5),
         ("LOD_STATUS",    "LOD Status?",              100.0,  67.0,  3.0),
     ]
 
@@ -551,10 +570,12 @@ def _select_drawing_scale(
     viewport_height_mm: float = 187.0,
 ) -> int:
     """Select the smallest supported scale that fits the source model bounds."""
-    return select_plan_drawing_scale(
-        bounds,
-        viewport_width_mm=viewport_width_mm,
-        viewport_height_mm=viewport_height_mm,
+    return int(
+        select_plan_drawing_scale(
+            bounds,
+            viewport_width_mm=viewport_width_mm,
+            viewport_height_mm=viewport_height_mm,
+        )
     )
 
 
@@ -1226,11 +1247,12 @@ class SanitaryContributor:
                 if hasattr(route, "source_status")
                 else route.get("source_status")
             )
-            material = str(
-                getattr(route, "material", "")
+            raw_material = (
+                getattr(route, "material", None)
                 if hasattr(route, "material")
-                else route.get("material", "")
+                else route.get("material")
             )
+            material = str(raw_material or "")
             route_label = (
                 getattr(route, "label", None)
                 if hasattr(route, "label")
@@ -1249,12 +1271,14 @@ class SanitaryContributor:
             source_ref = source_ref if isinstance(source_ref, dict) else {}
             source_model_hash = str(source_ref.get("source_model_hash") or "")
 
-            layer = "S-VENT" if "vent" in route_type.lower() else "S-PIPE"
+            pipe_type = _canonical_pipe_type(route_type)
+            layer = "S-VENT" if pipe_type == "VT" else "S-PIPE"
             xdata = xdata_strings(
                 "ROUTE",
                 f"route_id={source_route_id}",
                 f"persisted_route_id={route_id}",
                 f"type={route_type}",
+                f"pipe_type={pipe_type}",
                 f"diameter_mm={diameter_mm}",
                 f"slope_percent={slope_percent}",
                 f"fixture_id={fixture_id or ''}",

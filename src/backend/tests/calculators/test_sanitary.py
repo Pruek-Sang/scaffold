@@ -9,9 +9,7 @@ import math
 import pytest
 
 from app.services.calculators.sanitary import (
-    TANK_SIZES_L,
     WSFU_TABLE,
-    DFU_TABLE,
     daily_water_demand,
     dfu_total,
     drainage_slope,

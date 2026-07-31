@@ -94,18 +94,18 @@
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:866",
     "Fix owner": "Promote DIMSTYLE attribute checks to post-deploy CAD quality.",
     "Live/post-deploy proof exists": "No deployed DIMSTYLE verdict yet.",
-    "Parser test exists": "Reality probe parses SCAFFOLD-DIM-PLAN-1-50 and confirms it is used: False.",
+    "Parser test exists": "Reality probe parses each floor's scale-specific SCAFFOLD-DIM-PLAN style and confirms it is used: True.",
     "Requirement": "DIMSTYLE locked",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_ONLY"
   },
   {
     "Code exists": "Yes locally: plan/detail styles use OBLIQUE and elevation styles use AutoCAD CLOSEDFILLED default.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:867",
     "Fix owner": "Promote parsed DIMBLK checks to post-deploy CAD quality.",
     "Live/post-deploy proof exists": "No deployed arrow-style verdict yet.",
-    "Parser test exists": "Reality probe parses DIMBLK values from generated styles: False.",
+    "Parser test exists": "Reality probe parses DIMBLK values from generated styles: True.",
     "Requirement": "Arrows OBLIQUE/CLOSEDFILLED",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_ONLY"
   },
   {
     "Code exists": "Yes locally: LayerSpec carries hundredths-mm lineweight and generator writes it to DXF layer records.",
@@ -135,22 +135,22 @@
     "Status": "LOCAL_ONLY"
   },
   {
-    "Code exists": "No cross-artifact join.",
+    "Code exists": "Yes locally: Floor Plan PDF publishes per-floor drawing_scales and DXF publishes the same scale in metadata, DIMSTYLE, viewport, and title block.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:871",
-    "Fix owner": "Wave 5: cross-artifact verifier.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No pypdf+ezdxf scale comparison.",
+    "Fix owner": "Promote the paired scale comparison to the deployed export gate.",
+    "Live/post-deploy proof exists": "No paired deployed PDF/DXF scale verdict yet.",
+    "Parser test exists": "Paired pypdf+ezdxf test compares PDF metadata/text with the generated DXF scale: True.",
     "Requirement": "PDF<->DXF scale match",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_TEST_ONLY"
   },
   {
-    "Code exists": "No dim_id shared key.",
+    "Code exists": "Yes locally: PDF emits source dimensions in millimetres and DXF dimensions carry shared dim_id XDATA.",
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:872",
-    "Fix owner": "Wave 5, after Wave 2.",
-    "Live/post-deploy proof exists": "No.",
-    "Parser test exists": "No.",
+    "Fix owner": "Promote the paired dimension comparison to the deployed export gate.",
+    "Live/post-deploy proof exists": "No paired deployed PDF/DXF dimension verdict yet.",
+    "Parser test exists": "Paired test checks 6000/8000 mm PDF labels against DXF room-1-width/room-1-length measurements: True.",
     "Requirement": "PDF<->DXF dim agree",
-    "Status": "NEEDS_IMPLEMENTATION"
+    "Status": "LOCAL_TEST_ONLY"
   },
   {
     "Code exists": "Existing PDF font/text generation varies by document.",
@@ -211,9 +211,9 @@
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:879",
     "Fix owner": "Run the same DIMSTYLE guard on the live downloaded ZIP.",
     "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
-    "Parser test exists": "Reality probe compares DIMSTYLE.dimscale with the manifest drawing scale: False.",
+    "Parser test exists": "Reality probe compares DIMSTYLE.dimscale with the manifest drawing scale: True.",
     "Requirement": "DIMSCALE per layout",
-    "Status": "FAIL_CONTRACT"
+    "Status": "LOCAL_ONLY"
   },
   {
     "Code exists": "Separate Visual Live Gate exists outside CAD quality scope.",

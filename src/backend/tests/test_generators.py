@@ -173,12 +173,61 @@ def sample_input() -> GeneratorInput:
                 "spare_capacity_pct": 35,
             },
             "sanitary": {
+                "source_status": "derived_preliminary",
                 "daily_demand_l": 800,
-                "tank": {"required_l": 1200, "tank_size_l": 1500},
-                "pump_power_w": 250,
-                "wsfu": {"water_closet": 3, "lavatory": 2, "total_wsfu": 5},
+                "demand_basis": {
+                    "occupants": 4,
+                    "demand_l_per_person_day": 200,
+                    "special_demand_l": 0,
+                    "formula": "Q_day_L=occupants*demand_L_per_person_day+special_demand_L",
+                    "source_status": "calculated",
+                },
+                "tank": {
+                    "volume_l": 960,
+                    "recommended_tank_l": 1000,
+                    "tank_unit_sizes_l": [1000],
+                    "tank_count": 1,
+                    "selection_status": "standard_single_tank",
+                    "selection_method": "minimum_capacity_then_count",
+                    "reserve_days": 1.0,
+                    "safety_factor": 1.2,
+                },
+                "pump_power_w": 189.2,
+                "pump_basis": {
+                    "peak_flow_lpm": 40.5,
+                    "calculation_peak_flow_lpm": 40.5039060888,
+                    "flow_m3_s": 0.00067506510148,
+                    "head_m": 20.0,
+                    "efficiency": 0.70,
+                    "fluid_density_kg_m3": 1000.0,
+                    "gravity_m_s2": 9.81,
+                    "hydraulic_power_formula": "P_W=rho_kg_m3*g_m_s2*Q_m3_s*H_m/eta",
+                    "flow_input_precision": "unrounded_wsfu_demand_table_conversion",
+                    "source_status": "calculated_from_preliminary_inputs",
+                    "flow_formula_profile": "FRC-2017-P2903.6(1)-flush-tank/1",
+                    "fixture_profile_id": "CPC-2016-T610.3-private/1",
+                    "engineer_review_required": True,
+                },
+                "wsfu": {
+                    "total_wsfu": 5.5,
+                    "peak_flow_lpm": 40.5,
+                    "calculation_peak_flow_lpm": 40.5039060888,
+                    "peak_flow_gpm": 10.7,
+                    "fixture_count": 4,
+                    "fixture_profile_id": "CPC-2016-T610.3-private/1",
+                    "demand_profile_id": "FRC-2017-P2903.6(1)-flush-tank/1",
+                    "demand_lookup_method": "ceiling_table",
+                },
                 "fixture_count": 4,
                 "dfu_total": 8.0,
+                "route_constraints": {
+                    "soil_diameter_mm": 100,
+                    "waste_diameter_mm": 50,
+                    "vent_diameter_mm": 50,
+                    "supply_diameter_mm": 20,
+                    "minimum_slope": "1:50",
+                    "source_status": "profile_default",
+                },
                 "fixtures": [
                     {
                         "fixture_id": "FX-BATH-WC-01",
@@ -186,8 +235,8 @@ def sample_input() -> GeneratorInput:
                         "room_name": "Bathroom",
                         "fixture_type": "water_closet",
                         "quantity": 1,
-                        "wsfu": 3.0,
-                        "dfu": 4.0,
+                        "wsfu": 2.5,
+                        "dfu": 3.0,
                         "source_status": "calculated",
                     },
                     {
@@ -196,7 +245,7 @@ def sample_input() -> GeneratorInput:
                         "room_name": "Bathroom",
                         "fixture_type": "lavatory",
                         "quantity": 1,
-                        "wsfu": 2.0,
+                        "wsfu": 1.0,
                         "dfu": 1.0,
                         "source_status": "calculated",
                     },
@@ -217,7 +266,7 @@ def sample_input() -> GeneratorInput:
                         "fixture_type": "floor_drain",
                         "quantity": 1,
                         "wsfu": 0.0,
-                        "dfu": 1.0,
+                        "dfu": 2.0,
                         "source_status": "calculated",
                     },
                 ],
@@ -587,8 +636,8 @@ class TestScheduleGenerator:
         sample_input.calc_results["electrical"] = {
             "service_type": "3ph-400/230v",
             "panel_id": "MDB-1",
-            "main_breaker_a": 100,
-            "main_current_a": 46.0,
+            "main_breaker_a": 20,
+            "main_current_a": 15.65,
             "total_demand_w": 9600,
             "demand_factor": 0.8,
             "circuits": [
@@ -894,8 +943,11 @@ class TestFloorPlanPDFGenerator:
 
         text = _pdf_text(result.content).lower()
         assert "floor plan" in text
-        assert "sheet a-01" in text
-        assert "scale 1:50" in text
+        assert "sheet a1-01" in text
+        drawing_scales = result.metadata["drawing_scales"]
+        assert drawing_scales
+        assert all(scale in {50, 75, 100, 150, 200, 250, 500} for scale in drawing_scales)
+        assert f"scale 1:{drawing_scales[0]}" in text
 
 
 # ── Test: DXF Generator ──────────────────────────────────────────────────
@@ -916,6 +968,81 @@ class TestDXFGenerator:
         # DXF starts with a comment or section
         content_str = result.content.decode("latin-1")
         assert "SECTION" in content_str or "0" in content_str
+
+    @pytest.mark.asyncio
+    async def test_floor_plan_pdf_and_dxf_share_scale_sheet_and_dimensions(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        """Paired floor-plan exports must reconcile against one source model."""
+        floor_id = uuid.uuid4()
+        room_id = uuid.uuid4()
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="architectural_baseline",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": room_id,
+                            "name": "Living Room",
+                            "type": "living_room",
+                            "boundary_vertices": [
+                                (0.0, 0.0),
+                                (6000.0, 0.0),
+                                (6000.0, 8000.0),
+                                (0.0, 8000.0),
+                            ],
+                            "width_m": 6.0,
+                            "length_m": 8.0,
+                            "area_m2": 48.0,
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+            devices=[],
+            routes=[],
+        )
+
+        pdf_result = await FloorPlanPDFGenerator().generate(sample_input)
+        dxf_result = await DXFGenerator().generate(sample_input)
+        pdf_text = _pdf_text(pdf_result.content).lower()
+        document = ezdxf.read(
+            io.StringIO(dxf_result.content.decode("utf-8"))
+        )
+        dimensions = list(document.modelspace().query("DIMENSION"))
+        dxf_dimensions: dict[str, float] = {}
+        for dimension in dimensions:
+            for tag in dimension.get_xdata("SCAFFOLD"):
+                value = str(tag.value)
+                if value.startswith("dim_id="):
+                    dxf_dimensions[value.removeprefix("dim_id=")] = float(
+                        dimension.get_measurement()
+                    )
+
+        assert dxf_result.metadata["scale"] == (
+            f"1:{pdf_result.metadata['drawing_scales'][0]}"
+        )
+        assert dxf_dimensions["room-1-width"] == pytest.approx(6000.0)
+        assert dxf_dimensions["room-1-length"] == pytest.approx(8000.0)
+        assert all(
+            dimension.dxf.dimstyle.startswith("SCAFFOLD-DIM-")
+            for dimension in dimensions
+        )
+
+        assert "sheet a1-01" in pdf_text
+        assert "6000 mm" in pdf_text
+        assert "8000 mm" in pdf_text
 
     @pytest.mark.asyncio
     async def test_multifloor_package_has_lineage_scale_viewports_and_discipline_status(

@@ -3397,6 +3397,120 @@ p {
   white-space: pre-wrap;
 }
 
+.dxf-package-preview {
+  display: grid;
+  gap: 12px;
+  color: var(--text);
+}
+
+.dxf-package-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  background: #ffffff;
+}
+
+.dxf-package-summary > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  border-right: 1px solid var(--line);
+  padding: 10px;
+}
+
+.dxf-package-summary > div:last-child {
+  border-right: 0;
+}
+
+.dxf-package-summary span,
+.dxf-floor-list dt {
+  color: #52616e;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.dxf-package-summary strong,
+.dxf-package-audit {
+  overflow-wrap: anywhere;
+  color: #111827;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.dxf-package-audit {
+  margin: 0;
+  border-left: 3px solid #0f766e;
+  background: #ecfdf5;
+  padding: 8px 10px;
+}
+
+.dxf-floor-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.dxf-floor-list article {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  padding: 12px;
+}
+
+.dxf-floor-list article header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 0;
+  padding: 0;
+}
+
+.dxf-floor-list article header div {
+  display: flex;
+  gap: 8px;
+}
+
+.dxf-floor-list article header small {
+  color: #0f766e;
+  font-family: var(--font-mono);
+}
+
+.dxf-floor-list dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+
+.dxf-floor-list dl div {
+  display: grid;
+  gap: 3px;
+}
+
+.dxf-floor-list dd {
+  margin: 0;
+  color: #111827;
+  font-family: var(--font-mono);
+}
+
+.dxf-floor-list p {
+  margin: 0;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .dxf-package-summary,
+  .dxf-floor-list dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dxf-package-summary > div:nth-child(2) {
+    border-right: 0;
+  }
+}
+
 .xlsx-preview-table {
   overflow: auto;
   border: 1px solid var(--line);

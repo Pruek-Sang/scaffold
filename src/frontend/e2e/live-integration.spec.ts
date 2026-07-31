@@ -204,9 +204,378 @@ finally:
   return bytes;
 }
 
+function expectDxfArchitectureMatchesCanvas(
+  bytes: Buffer,
+  floors: CanvasFloorGeometry[],
+): Record<string, unknown> {
+  const expected = floors.map((floor) => ({
+    floor_number: floor.floor_number,
+    rooms: floor.rooms.map((room) => ({
+      room_id: room.room_id,
+      x_mm: room.x * 1000,
+      y_mm: room.y * 1000,
+      width_mm: room.width * 1000,
+      length_mm: room.length * 1000,
+    })),
+    walls: floor.wall_segments.map((wall) => ({
+      wall_id: wall.wall_segment_id,
+      start_x_mm: wall.start_x * 1000,
+      start_y_mm: wall.start_y * 1000,
+      end_x_mm: wall.end_x * 1000,
+      end_y_mm: wall.end_y * 1000,
+    })),
+    openings: floor.openings.map((opening) => ({
+      opening_id: opening.opening_id,
+      opening_type: opening.opening_type,
+      host_wall_id: opening.wall_segment_id,
+      position_along_wall_mm: opening.position_along_wall_m * 1000,
+      width_mm: opening.width_m * 1000,
+    })),
+  }));
+  const tmpDir = process.env.RUNNER_TEMP ?? "/tmp";
+  const scriptPath = path.join(tmpDir, "scaffold_dxf_canvas_geometry.py");
+  const script = `\
+import base64, io, json, os, sys, tempfile, zipfile
+import ezdxf
+
+data = base64.b64decode(sys.stdin.read().strip())
+expected_floors = json.loads(base64.b64decode(sys.argv[1]).decode("utf-8"))
+
+def xdata_value(entity, prefix):
+    if not entity.has_xdata("SCAFFOLD"):
+        return None
+    for tag in entity.get_xdata("SCAFFOLD"):
+        value = str(tag.value)
+        if value.startswith(prefix):
+            return value.split("=", 1)[1]
+    return None
+
+def entity_points(entity):
+    if entity.dxftype() == "LINE":
+        return [
+            (float(entity.dxf.start.x), float(entity.dxf.start.y)),
+            (float(entity.dxf.end.x), float(entity.dxf.end.y)),
+        ]
+    if entity.dxftype() == "LWPOLYLINE":
+        return [(float(point[0]), float(point[1])) for point in entity.get_points("xy")]
+    return []
+
+def parse_architecture(dxf_bytes):
+    handle, file_path = tempfile.mkstemp(suffix=".dxf")
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(dxf_bytes)
+        document = ezdxf.readfile(file_path)
+        rooms = {}
+        walls = {}
+        openings = {}
+        for entity in document.modelspace():
+            layer = str(entity.dxf.layer)
+            if entity.dxftype() == "LWPOLYLINE" and layer == "A-ROOM":
+                rid = xdata_value(entity, "room_id=")
+                if not rid:
+                    continue
+                points = entity_points(entity)
+                xs = [point[0] for point in points]
+                ys = [point[1] for point in points]
+                rooms[rid] = {
+                    "x_mm": min(xs),
+                    "y_mm": min(ys),
+                    "width_mm": max(xs) - min(xs),
+                    "length_mm": max(ys) - min(ys),
+                }
+                continue
+            if entity.dxftype() == "LINE" and layer == "A-WALL":
+                wall_id = xdata_value(entity, "wall_id=")
+                if wall_id:
+                    walls.setdefault(wall_id, []).extend(entity_points(entity))
+                continue
+            if entity.dxftype() == "LINE" and layer in {"A-DOOR", "A-WIND"}:
+                opening_id = xdata_value(entity, "opening_id=")
+                if opening_id:
+                    entry = openings.setdefault(
+                        opening_id,
+                        {"layer": layer, "line_pairs": []},
+                    )
+                    entry["line_pairs"].append(entity_points(entity))
+        return {"rooms": rooms, "walls": walls, "openings": openings}
+    finally:
+        if os.path.exists(file_path):
+            os.unlink(file_path)
+
+if data[:4] == b"PK\\x03\\x04":
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        dxf_by_floor = {
+            int(item["floor_number"]): archive.read(item["dxf_file"])
+            for item in manifest["floors"]
+        }
+else:
+    assert len(expected_floors) == 1, "raw DXF can only prove one Canvas floor"
+    dxf_by_floor = {int(expected_floors[0]["floor_number"]): data}
+
+report = {
+    "schema": "scaffold.canvas_dxf_architecture_oracle/2",
+    "coordinate_contract": "absolute_canvas_origin_mm",
+    "floors": [],
+}
+tolerance_mm = 2.0
+
+def assert_close(actual, wanted, label):
+    assert abs(float(actual) - float(wanted)) <= tolerance_mm, (
+        f"{label}: DXF={actual} Canvas={wanted}"
+    )
+
+def canonical_segment(wall):
+    first = (float(wall["start_x_mm"]), float(wall["start_y_mm"]))
+    second = (float(wall["end_x_mm"]), float(wall["end_y_mm"]))
+    return tuple(sorted((first, second)))
+
+def point_close(actual, wanted):
+    return (
+        abs(float(actual[0]) - float(wanted[0])) <= tolerance_mm
+        and abs(float(actual[1]) - float(wanted[1])) <= tolerance_mm
+    )
+
+def assert_floor_geometry(actual, expected_floor):
+    floor_number = int(expected_floor["floor_number"])
+    actual_rooms = actual["rooms"]
+    expected_rooms = {
+        str(room["room_id"]): room
+        for room in expected_floor["rooms"]
+    }
+    assert set(actual_rooms) == set(expected_rooms), (
+        f"floor {floor_number} room ids differ: "
+        f"DXF={sorted(actual_rooms)} Canvas={sorted(expected_rooms)}"
+    )
+    room_checks = []
+    for rid, expected_room in expected_rooms.items():
+        actual_room = actual_rooms[rid]
+        pairs = {
+            "x_mm": (
+                float(actual_room["x_mm"]),
+                float(expected_room["x_mm"]),
+            ),
+            "y_mm": (
+                float(actual_room["y_mm"]),
+                float(expected_room["y_mm"]),
+            ),
+            "width_mm": (
+                float(actual_room["width_mm"]),
+                float(expected_room["width_mm"]),
+            ),
+            "length_mm": (
+                float(actual_room["length_mm"]),
+                float(expected_room["length_mm"]),
+            ),
+        }
+        for key, (actual, wanted) in pairs.items():
+            assert_close(
+                actual,
+                wanted,
+                f"floor {floor_number} room {rid} {key}",
+            )
+        room_checks.append({"room_id": rid, "measurements": pairs})
+
+    unique_expected_walls = {}
+    for wall in expected_floor["walls"]:
+        unique_expected_walls.setdefault(canonical_segment(wall), wall)
+    expected_wall_ids = {
+        str(wall["wall_id"])
+        for wall in unique_expected_walls.values()
+    }
+    assert set(actual["walls"]) == expected_wall_ids, (
+        f"floor {floor_number} unique wall ids differ: "
+        f"DXF={sorted(actual['walls'])} Canvas={sorted(expected_wall_ids)}"
+    )
+    wall_checks = []
+    for wall in unique_expected_walls.values():
+        wall_id = str(wall["wall_id"])
+        points = actual["walls"][wall_id]
+        xs = [float(point[0]) for point in points]
+        ys = [float(point[1]) for point in points]
+        start_x = float(wall["start_x_mm"])
+        start_y = float(wall["start_y_mm"])
+        end_x = float(wall["end_x_mm"])
+        end_y = float(wall["end_y_mm"])
+        if abs(end_x - start_x) >= abs(end_y - start_y):
+            assert_close(min(xs), min(start_x, end_x), f"wall {wall_id} min_x")
+            assert_close(max(xs), max(start_x, end_x), f"wall {wall_id} max_x")
+            assert_close(
+                (min(ys) + max(ys)) / 2.0,
+                start_y,
+                f"wall {wall_id} center_y",
+            )
+        else:
+            assert_close(min(ys), min(start_y, end_y), f"wall {wall_id} min_y")
+            assert_close(max(ys), max(start_y, end_y), f"wall {wall_id} max_y")
+            assert_close(
+                (min(xs) + max(xs)) / 2.0,
+                start_x,
+                f"wall {wall_id} center_x",
+            )
+        wall_checks.append({"wall_id": wall_id, "entity_point_count": len(points)})
+
+    wall_by_id = {
+        str(wall["wall_id"]): wall
+        for wall in expected_floor["walls"]
+    }
+    expected_opening_ids = {
+        str(opening["opening_id"])
+        for opening in expected_floor["openings"]
+    }
+    assert set(actual["openings"]) == expected_opening_ids, (
+        f"floor {floor_number} opening ids differ: "
+        f"DXF={sorted(actual['openings'])} Canvas={sorted(expected_opening_ids)}"
+    )
+    opening_checks = []
+    for opening in expected_floor["openings"]:
+        opening_id = str(opening["opening_id"])
+        host = wall_by_id[str(opening["host_wall_id"])]
+        start_x = float(host["start_x_mm"])
+        start_y = float(host["start_y_mm"])
+        end_x = float(host["end_x_mm"])
+        end_y = float(host["end_y_mm"])
+        length = ((end_x - start_x) ** 2 + (end_y - start_y) ** 2) ** 0.5
+        ux = (end_x - start_x) / length
+        uy = (end_y - start_y) / length
+        span_start = float(opening["position_along_wall_mm"])
+        span_end = min(span_start + float(opening["width_mm"]), length)
+        wanted_first = (start_x + ux * span_start, start_y + uy * span_start)
+        wanted_second = (start_x + ux * span_end, start_y + uy * span_end)
+        actual_opening = actual["openings"][opening_id]
+        wanted_layer = "A-WIND" if opening["opening_type"] == "window" else "A-DOOR"
+        assert actual_opening["layer"] == wanted_layer, (
+            f"opening {opening_id} layer: "
+            f"DXF={actual_opening['layer']} Canvas={wanted_layer}"
+        )
+        has_source_span = any(
+            len(pair) == 2
+            and (
+                (
+                    point_close(pair[0], wanted_first)
+                    and point_close(pair[1], wanted_second)
+                )
+                or (
+                    point_close(pair[1], wanted_first)
+                    and point_close(pair[0], wanted_second)
+                )
+            )
+            for pair in actual_opening["line_pairs"]
+        )
+        assert has_source_span, (
+            f"opening {opening_id} has no DXF line matching its absolute Canvas span"
+        )
+        opening_checks.append({
+            "opening_id": opening_id,
+            "layer": wanted_layer,
+            "source_span": [wanted_first, wanted_second],
+        })
+
+    return {
+        "floor_number": floor_number,
+        "room_count": len(room_checks),
+        "wall_count": len(wall_checks),
+        "opening_count": len(opening_checks),
+        "rooms": room_checks,
+        "walls": wall_checks,
+        "openings": opening_checks,
+    }
+
+def translate_architecture_dxf(dxf_bytes, dx_mm):
+    handle, file_path = tempfile.mkstemp(suffix=".dxf")
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(dxf_bytes)
+        document = ezdxf.readfile(file_path)
+        for entity in document.modelspace():
+            layer = str(entity.dxf.layer)
+            if layer not in {"A-ROOM", "A-WALL", "A-DOOR", "A-WIND"}:
+                continue
+            if entity.dxftype() == "LINE":
+                entity.dxf.start = (
+                    float(entity.dxf.start.x) + dx_mm,
+                    float(entity.dxf.start.y),
+                    float(entity.dxf.start.z),
+                )
+                entity.dxf.end = (
+                    float(entity.dxf.end.x) + dx_mm,
+                    float(entity.dxf.end.y),
+                    float(entity.dxf.end.z),
+                )
+            elif entity.dxftype() == "LWPOLYLINE":
+                translated_points = [
+                    (float(point[0]) + dx_mm, float(point[1]), *point[2:])
+                    for point in entity.get_points("xyseb")
+                ]
+                entity.set_points(translated_points, format="xyseb")
+        output = io.StringIO()
+        document.write(output)
+        return output.getvalue().encode("utf-8")
+    finally:
+        if os.path.exists(file_path):
+            os.unlink(file_path)
+
+for expected_floor in expected_floors:
+    floor_number = int(expected_floor["floor_number"])
+    assert floor_number in dxf_by_floor, f"DXF missing floor {floor_number}"
+    source_bytes = dxf_by_floor[floor_number]
+    actual = parse_architecture(source_bytes)
+    floor_report = assert_floor_geometry(actual, expected_floor)
+    assert (
+        floor_report["room_count"]
+        + floor_report["wall_count"]
+        + floor_report["opening_count"]
+    ) > 0, f"floor {floor_number} has no architecture geometry to prove"
+
+    translated_actual = parse_architecture(
+        translate_architecture_dxf(source_bytes, 100.0)
+    )
+    translation_rejected = False
+    try:
+        assert_floor_geometry(translated_actual, expected_floor)
+    except AssertionError:
+        translation_rejected = True
+    assert translation_rejected, (
+        "oracle must reject a DXF artifact whose room, wall, and opening "
+        "entities were translated 100 mm"
+    )
+    floor_report.update({
+        "absolute_translation_negative_control_mm": 100.0,
+        "absolute_translation_rejected": translation_rejected,
+    })
+    report["floors"].append(floor_report)
+
+print(json.dumps(report, sort_keys=True))
+`;
+  writeFileSync(scriptPath, script, "utf8");
+  try {
+    const result = execFileSync(
+      "python3",
+      [
+        scriptPath,
+        Buffer.from(JSON.stringify(expected), "utf8").toString("base64"),
+      ],
+      {
+        input: bytes.toString("base64"),
+        encoding: "utf8",
+        timeout: 30_000,
+        maxBuffer: 50 * 1024 * 1024,
+      },
+    );
+    return JSON.parse(result) as Record<string, unknown>;
+  } finally {
+    try {
+      if (existsSync(scriptPath)) unlinkSync(scriptPath);
+    } catch {
+      /* ignore cleanup error */
+    }
+  }
+}
+
 const runLiveIntegration = process.env.SCAFFOLD_LIVE_E2E === "1";
 const thaiGoldenBrief =
-  "\u0e1a\u0e49\u0e32\u0e19 2 \u0e0a\u0e31\u0e49\u0e19 3 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e2d\u0e19 2 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e49\u0e33 \u0e17\u0e35\u0e48\u0e14\u0e34\u0e19 50 \u0e15\u0e23.\u0e27. \u0e2b\u0e31\u0e19\u0e2b\u0e19\u0e49\u0e32\u0e17\u0e34\u0e28\u0e40\u0e2b\u0e19\u0e37\u0e2d \u0e07\u0e1a 2.5 \u0e25\u0e49\u0e32\u0e19 \u0e2d\u0e22\u0e39\u0e48 4 \u0e04\u0e19 \u0e08\u0e2d\u0e14\u0e23\u0e16 1 \u0e04\u0e31\u0e19";
+  "\u0e1a\u0e49\u0e32\u0e19 2 \u0e0a\u0e31\u0e49\u0e19 3 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e2d\u0e19 2 \u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e49\u0e33 \u0e17\u0e35\u0e48\u0e14\u0e34\u0e19 50 \u0e15\u0e23.\u0e27. \u0e2b\u0e31\u0e19\u0e2b\u0e19\u0e49\u0e32\u0e17\u0e34\u0e28\u0e40\u0e2b\u0e19\u0e37\u0e2d \u0e07\u0e1a 2.5 \u0e25\u0e49\u0e32\u0e19 \u0e2d\u0e22\u0e39\u0e48 4 \u0e04\u0e19 \u0e08\u0e2d\u0e14\u0e23\u0e16 1 \u0e04\u0e31\u0e19 \u0e43\u0e2b\u0e49\u0e2b\u0e49\u0e2d\u0e07\u0e19\u0e49\u0e33\u0e41\u0e25\u0e30\u0e04\u0e23\u0e31\u0e27\u0e2d\u0e22\u0e39\u0e48\u0e1d\u0e31\u0e48\u0e07\u0e0b\u0e49\u0e32\u0e22";
 
 // Seed accounts — created by seed_e2e_test_accounts.py in the CD pipeline.
 const SEED_LIVE_EMAIL = "e2e-live@scaffold-ci.example.com";
@@ -297,6 +666,7 @@ interface CanvasFloorGeometry {
   circulation_connected_room_count: number;
   circulation_room_count: number;
   circulation_status: "complete" | "incomplete" | "empty";
+  floor_number: number;
   geometry_lineage_status: string;
   layout_source_status: string;
   layout_variant: string;
@@ -1148,45 +1518,71 @@ function isCanonicalDocumentCode(code: string): code is CanonicalDocumentCode {
 
 async function waitForCanonicalExportsViaDocumentsPage(
   page: Page,
-  projectId: string,
   designRunId: string,
 ): Promise<ExportBody[]> {
-  let lastCodes: string[] = [];
+  return new Promise<ExportBody[]>((resolve, reject) => {
+    let latestExports: ExportBody[] = [];
+    let settled = false;
+    const timeout = setTimeout(() => {
+      finish(
+        new Error(
+          `Documents page did not update all canonical cards for design run ${designRunId}. ` +
+            `Expected=${CANONICAL_DOCUMENT_CODES.join(", ")} ` +
+            `Actual=${latestExports.map(exportCode).sort().join(", ")}`,
+        ),
+      );
+    }, 95_000);
 
-  for (let attempt = 0; attempt < 45; attempt += 1) {
-    const exportsResponsePromise = page.waitForResponse(
-      (response) =>
-        apiPath(response.url()) ===
-          `/api/v1/design-runs/${designRunId}/exports` &&
-        response.request().method() === "GET",
-      { timeout: 60_000 },
-    );
-    await page.goto(`/projects/${projectId}/documents`, {
-      waitUntil: "domcontentloaded",
-    });
-    await expect(page.getByTestId("documents-browser")).toBeVisible({
-      timeout: 30_000,
-    });
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      page.off("response", onResponse);
+      if (error) reject(error);
+      else resolve(latestExports);
+    };
 
-    const response = await exportsResponsePromise;
-    const responseText = await response.text();
-    expect(response.ok(), responseText).toBe(true);
-    const exportsBody = JSON.parse(responseText) as ExportBody[];
-    const downloadableExports = exportsBody.filter(hasNontrivialExportBody);
-    const codes = new Set(downloadableExports.map(exportCode));
-    lastCodes = [...codes].sort();
+    const onResponse = async (response: Response) => {
+      if (
+        apiPath(response.url()) !==
+          `/api/v1/design-runs/${designRunId}/exports` ||
+        response.request().method() !== "GET"
+      ) {
+        return;
+      }
+      const responseText = await response.text();
+      if (!response.ok()) {
+        finish(new Error(`Documents export polling failed: ${responseText}`));
+        return;
+      }
+      const exportsBody = JSON.parse(responseText) as ExportBody[];
+      latestExports = exportsBody.filter(hasNontrivialExportBody);
+      const exportedCodes = new Set(latestExports.map(exportCode));
+      if (!CANONICAL_DOCUMENT_CODES.every((code) => exportedCodes.has(code))) {
+        return;
+      }
 
-    if (CANONICAL_DOCUMENT_CODES.every((code) => codes.has(code))) {
-      return downloadableExports;
-    }
+      try {
+        for (const code of CANONICAL_DOCUMENT_CODES) {
+          const card = page
+            .getByTestId("document-card")
+            .filter({ hasText: code });
+          await expect(
+            card,
+            `${code} must update without route reload`,
+          ).toHaveAttribute("data-status", "live", { timeout: 10_000 });
+          await expect(
+            card.getByRole("button", { name: "Preview" }),
+          ).toBeVisible();
+        }
+        finish();
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)));
+      }
+    };
 
-    await page.waitForTimeout(2_000);
-  }
-
-  throw new Error(
-    `Documents page did not expose all canonical exports for design run ${designRunId}. ` +
-      `Expected=${CANONICAL_DOCUMENT_CODES.join(", ")} Actual=${lastCodes.join(", ")}`,
-  );
+    page.on("response", onResponse);
+  });
 }
 
 // ── Track 401 responses from known unauthenticated auth-probe endpoints ────
@@ -1379,6 +1775,9 @@ function expectGoldenBriefMapping(mapping: Record<string, unknown>): void {
   expect(Number(budget), "budget must equal 2.5M THB").toBe(2.5);
   const orientation = lookupMappingValue(mapping, "site.front_orientation");
   expect(String(orientation).toLowerCase()).toContain("north");
+  expect(lookupMappingValue(mapping, "program.layout_variant")).toBe(
+    "wet_core_left",
+  );
 }
 
 async function attachScreenshot(
@@ -1539,22 +1938,62 @@ async function archiveLiveTestProject(
   const context = await createApiContext();
   try {
     const headers = { Authorization: `Bearer ${token}` };
+    const beforeResp = await context.get(
+      "/api/v1/projects?limit=100&sort_by=updated_at&order=desc",
+      { headers },
+    );
+    expect(
+      beforeResp.ok(),
+      `${label}: project inventory before cleanup must load`,
+    ).toBe(true);
+    const beforeBody = (await beforeResp.json()) as {
+      items: Array<{ id: string }>;
+    };
+    const beforeIds = new Set(beforeBody.items.map((project) => project.id));
+    expect(
+      beforeIds.has(projectId),
+      `${label}: cleanup target must be present in active project inventory`,
+    ).toBe(true);
+    const controlIds = [...beforeIds].filter((id) => id !== projectId);
+    expect(
+      controlIds.length,
+      `${label}: seeded live account must expose a non-test control project`,
+    ).toBeGreaterThan(0);
+
     const deleteResp = await context.delete(`/api/v1/projects/${projectId}`, {
       headers,
     });
     const getResp = await context.get(`/api/v1/projects/${projectId}`, {
       headers,
     });
+    const afterResp = await context.get(
+      "/api/v1/projects?limit=100&sort_by=updated_at&order=desc",
+      { headers },
+    );
+    expect(
+      afterResp.ok(),
+      `${label}: project inventory after cleanup must load`,
+    ).toBe(true);
+    const afterBody = (await afterResp.json()) as {
+      items: Array<{ id: string }>;
+    };
+    const afterIds = new Set(afterBody.items.map((project) => project.id));
+    const missingControlIds = controlIds.filter((id) => !afterIds.has(id));
     const proof = {
       scenario_id: label,
       project_id: projectId,
       delete_status: deleteResp.status(),
       post_cleanup_get_status: getResp.status(),
+      before_project_ids: [...beforeIds].sort(),
+      after_project_ids: [...afterIds].sort(),
+      control_project_ids: controlIds.sort(),
+      missing_control_project_ids: missingControlIds,
       cleanup_contract:
         "archive only the project created by this live E2E test; product data outside this project is untouched",
       verdict:
         (deleteResp.status() === 204 || deleteResp.status() === 404) &&
-        getResp.status() === 404
+        getResp.status() === 404 &&
+        missingControlIds.length === 0
           ? "PASS"
           : "FAIL",
       collected_at: new Date().toISOString(),
@@ -1569,6 +2008,10 @@ async function archiveLiveTestProject(
       getResp.status(),
       `${label}: archived test project should be hidden from active product access`,
     ).toBe(404);
+    expect(
+      missingControlIds,
+      `${label}: cleanup must leave every control project visible`,
+    ).toEqual([]);
   } finally {
     await context.dispose();
   }
@@ -1779,6 +2222,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     const setupContext = await createApiContext();
     let designRunId = "";
     let exportId = "";
+    let parsedDxfDownloadBytes = Buffer.alloc(0);
     let parsedLoadScheduleExportId = "";
     let parsedLoadScheduleSha256 = "";
     try {
@@ -1885,10 +2329,16 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
 
       // FLR-PLAN-DXF (DXF or ZIP-wrapped multi-floor DXF)
       const dxfResult = await createAndDownloadExport("FLR-PLAN-DXF");
+      parsedDxfDownloadBytes = dxfResult.downloadBytes;
       // validateDxfOrZip handles both raw DXF and ZIP — validates ALL DXFs inside
       const dxfFirstBytes = validateDxfOrZip(
         dxfResult.downloadBytes,
         "FLR-PLAN-DXF",
+        {
+          designRunId,
+          projectId,
+          specId: String(briefBody.spec_id),
+        },
       );
       const dxfHeaderText = dxfFirstBytes.slice(0, 256).toString("utf-8");
       expect(
@@ -2040,6 +2490,17 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         floor.layout_variant,
       );
     }
+    const canvasDxfGeometryProof = expectDxfArchitectureMatchesCanvas(
+      parsedDxfDownloadBytes,
+      canvasBody.floors,
+    );
+    await writeLiveE2eEvidence(testInfo, "canvas-dxf-geometry-oracle.json", {
+      project_id: projectId,
+      spec_id: briefBody.spec_id,
+      design_run_id: designRunId,
+      export_sha256: sha256Hex(parsedDxfDownloadBytes),
+      ...canvasDxfGeometryProof,
+    });
     await expect(page.getByTestId("canvas-workbench")).toBeVisible({
       timeout: 30_000,
     });
@@ -4013,12 +4474,19 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
       const canvasResponse = await canvasResponsePromise;
       expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
       const canvasBody = (await canvasResponse.json()) as {
+        floors: CanvasFloorGeometry[];
         run_id: string | null;
       };
       expect(
         canvasBody.run_id,
         "G1 happy path: canvas-data must use the design run created from the Brief UI",
       ).toBe(designRunBody.id);
+      expectNoCanvasRoomOverlap(canvasBody.floors);
+      expectSourceDrivenArchitecturalGeometry(
+        canvasBody.floors,
+        String(brief.spec_id),
+        designRunBody.id,
+      );
       await attachScreenshot(page, testInfo, "pureui-canvas-design-run.png");
 
       // Documents — navigate via the app and prove same run unlocks generation.
@@ -4055,6 +4523,8 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
           r.request().method() === "POST",
         { timeout: 120_000 },
       );
+      const documentsTransitionPromise =
+        waitForCanonicalExportsViaDocumentsPage(page, designRunBody.id);
       await page.getByRole("button", { name: /Generate all/i }).click();
       const generateAllResponse = await generateAllResponsePromise;
       const generateAllElapsed = Date.now() - generateAllStartTime;
@@ -4074,11 +4544,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         "G1 happy path: Generate all must accept the full canonical document set",
       ).toBe(CANONICAL_DOCUMENT_CODES.length);
 
-      const uiExports = await waitForCanonicalExportsViaDocumentsPage(
-        page,
-        projectId,
-        designRunBody.id,
-      );
+      const uiExports = await documentsTransitionPromise;
       const exportByCode = new Map<CanonicalDocumentCode, ExportBody>();
       for (const entry of uiExports) {
         const code = exportCode(entry);
@@ -4153,9 +4619,7 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
         const browserDownloadPromise = page.waitForEvent("download", {
           timeout: 120_000,
         });
-        await dialog
-          .getByRole("button", { name: /^Download / })
-          .click();
+        await dialog.getByRole("button", { name: /^Download / }).click();
         const browserDownload = await browserDownloadPromise;
         const browserFilename = browserDownload.suggestedFilename();
         const previewFilename = await dialog.getAttribute(
@@ -4193,6 +4657,28 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
             specId: String(brief.spec_id),
           },
         );
+        if (code === "FLR-PLAN-DXF") {
+          const canvasDxfGeometryProof = expectDxfArchitectureMatchesCanvas(
+            downloadBytes,
+            canvasBody.floors,
+          );
+          await writeLiveE2eEvidence(
+            testInfo,
+            "pure-ui-canvas-dxf-architecture-oracle.json",
+            {
+              project_id: projectId,
+              spec_id: brief.spec_id,
+              design_run_id: designRunBody.id,
+              export_id: entry!.id,
+              preview_sha256: sha256Hex(previewBytes),
+              browser_download_sha256: sha256Hex(downloadBytes),
+              ui_generated: true,
+              ui_previewed: true,
+              ui_downloaded: true,
+              ...canvasDxfGeometryProof,
+            },
+          );
+        }
         artifactProofs.push({
           ...proof,
           browser_download_filename: browserFilename,

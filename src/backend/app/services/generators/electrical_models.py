@@ -12,7 +12,10 @@ from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from typing import Any
 
-from app.services.calculators.breaker_sizer import select_breaker
+from app.services.calculators.breaker_sizer import (
+    select_breaker,
+    select_main_breaker,
+)
 from app.services.calculators.wire_sizer import select_wire_size
 from app.services.generators.base import GeneratorInput
 from app.services.mep_design_basis import MEP_EFFECTIVE_DEFAULTS
@@ -248,7 +251,7 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
 
     main_breaker = _main_breaker(electrical)
     if main_breaker <= 0:
-        main_breaker, _ = select_breaker(main_current)
+        main_breaker, _ = select_main_breaker(main_current)
         source_notes.append("Main breaker derived from calculated main current.")
     if main_breaker + 0.01 < main_current:
         raise ElectricalModelError(
@@ -681,18 +684,22 @@ def _assert_phase_source_matches(
         return
     if not isinstance(raw_source, dict):
         raise ElectricalModelError(f"Electrical {label} must be an object.")
-    source = {
-        str(phase): _to_float(value, None)
-        for phase, value in raw_source.items()
-    }
-    if set(source) != set(derived) or any(value is None for value in source.values()):
+    source: dict[str, float] = {}
+    for phase, value in raw_source.items():
+        parsed_value = _to_float(value, None)
+        if parsed_value is None:
+            raise ElectricalModelError(
+                f"Electrical {label} keys/values do not match derived phases."
+            )
+        source[str(phase)] = parsed_value
+    if set(source) != set(derived):
         raise ElectricalModelError(
             f"Electrical {label} keys/values do not match derived phases."
         )
     mismatches = {
-        phase: (float(source[phase]), derived[phase])
+        phase: (source[phase], derived[phase])
         for phase in derived
-        if abs(float(source[phase]) - derived[phase]) > 0.05
+        if abs(source[phase] - derived[phase]) > 0.05
     }
     if mismatches:
         raise ElectricalModelError(

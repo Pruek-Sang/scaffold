@@ -33,9 +33,14 @@ from app.services.generators.pump_calculation_model import (
 
 TEXT = colors.HexColor("#111827")
 TEXT_SOFT = colors.HexColor("#374151")
-HEADER_BG = colors.HexColor("#E5E7EB")
-LINE = colors.HexColor("#9CA3AF")
+HEADER_BG = colors.HexColor("#F3F4F6")
+LINE = colors.HexColor("#D1D5DB")
 WHITE = colors.white
+
+# Shared print-palette contract used by document readability tests.
+TEXT_COLOR = TEXT
+LINE_COLOR = LINE
+PANEL_BG2 = WHITE
 
 
 class PumpCalcGenerator(BaseGenerator):

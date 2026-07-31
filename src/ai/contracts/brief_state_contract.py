@@ -24,6 +24,7 @@ USER_EDITABLE_FIELDS: dict[str, frozenset[str]] = {
             "occupant_count",
             "parking_count",
             "budget_million_thb",
+            "layout_variant",
         }
     ),
     "site": frozenset(

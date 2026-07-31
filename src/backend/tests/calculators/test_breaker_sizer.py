@@ -12,8 +12,11 @@ from __future__ import annotations
 
 import pytest
 
-from app.services.calculators.breaker_sizer import select_breaker
-from app.services.calculators.constants import MCB_RATINGS, CONTINUOUS_LOAD_FACTOR
+from app.services.calculators.breaker_sizer import (
+    select_breaker,
+    select_main_breaker,
+)
+from app.services.calculators.constants import MCB_RATINGS
 
 
 class TestSelectBreaker:
@@ -90,3 +93,14 @@ class TestSelectBreaker:
         r_explicit, u_explicit = select_breaker(20.0, continuous=False)
         assert r_default == r_explicit
         assert u_default == u_explicit
+
+
+class TestSelectMainBreaker:
+    def test_service_load_above_branch_range_selects_mccb_rating(self) -> None:
+        rating, utilization = select_main_breaker(96.524)
+        assert rating == 100.0
+        assert utilization == pytest.approx(96.524)
+
+    def test_service_load_above_supported_table_fails_closed(self) -> None:
+        with pytest.raises(ValueError, match="No standard main/service breaker"):
+            select_main_breaker(200.0)

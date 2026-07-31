@@ -489,7 +489,7 @@ $SKPOLY
   9
 $TDCREATE
  40
-2461250.993946759
+2461253.2407060186
   9
 $TDUCREATE
  40
@@ -497,7 +497,7 @@ $TDUCREATE
   9
 $TDUPDATE
  40
-2461250.993946759
+2461253.2407060186
   9
 $TDUUPDATE
  40
@@ -549,7 +549,7 @@ $SPLINESEGS
   9
 $HANDSEED
   5
-20D
+20E
   9
 $SURFTAB1
  70
@@ -929,11 +929,11 @@ $PSTYLEMODE
   9
 $FINGERPRINTGUID
   2
-{A5EE4D7D-DC57-48B3-8E75-F5E8D8443D4D}
+{AD74A03C-9D3B-48D6-A1BF-87446674E0F3}
   9
 $VERSIONGUID
   2
-{5CA1724D-8C4E-4176-B827-73971745E6E2}
+{7371F1EC-BBEA-468B-8327-A764D295AB32}
   9
 $EXTNAMES
 290
@@ -2755,7 +2755,7 @@ AcAecLayerStandard
   0
 APPID
   5
-20A
+20B
 330
 3
 100
@@ -2769,7 +2769,7 @@ HATCHBACKGROUNDCOLOR
   0
 APPID
   5
-20B
+20C
 330
 3
 100
@@ -2793,7 +2793,7 @@ DIMSTYLE
 100
 AcDbSymbolTable
  70
-10
+11
 100
 AcDbDimStyleTable
   0
@@ -3081,6 +3081,144 @@ AcDbSymbolTableRecord
 100
 AcDbDimStyleTableRecord
   2
+SCAFFOLD-DIM-PLAN-1-75
+ 70
+0
+ 40
+75.0
+ 41
+2.5
+ 42
+0.625
+ 43
+3.75
+ 44
+1.25
+ 45
+0.0
+ 46
+0.0
+ 47
+0.0
+ 48
+0.0
+ 49
+2.5
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+ 69
+0
+ 70
+0
+ 71
+0
+ 72
+0
+ 73
+0
+ 74
+0
+ 75
+0
+ 76
+0
+ 77
+1
+ 78
+8
+ 79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+0
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+290
+0
+342
+55
+371
+-2
+372
+-2
+  0
+DIMSTYLE
+105
+5A
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
 SCAFFOLD-DIM-PLAN-1-100
  70
 0
@@ -3211,7 +3349,7 @@ SCAFFOLD-DIM-PLAN-1-100
   0
 DIMSTYLE
 105
-5A
+5B
 330
 4
 100
@@ -3349,7 +3487,7 @@ SCAFFOLD-DIM-PLAN-1-150
   0
 DIMSTYLE
 105
-5B
+5C
 330
 4
 100
@@ -3487,7 +3625,7 @@ SCAFFOLD-DIM-PLAN-1-200
   0
 DIMSTYLE
 105
-5C
+5D
 330
 4
 100
@@ -3625,7 +3763,7 @@ SCAFFOLD-DIM-PLAN-1-250
   0
 DIMSTYLE
 105
-5D
+5E
 330
 4
 100
@@ -3763,7 +3901,7 @@ SCAFFOLD-DIM-PLAN-1-500
   0
 DIMSTYLE
 105
-5E
+5F
 330
 4
 100
@@ -3899,7 +4037,7 @@ SCAFFOLD-DIM-ELEV-1-50
   0
 DIMSTYLE
 105
-5F
+60
 330
 4
 100
@@ -4035,7 +4173,7 @@ SCAFFOLD-DIM-ELEV-1-100
   0
 DIMSTYLE
 105
-60
+61
 330
 4
 100
@@ -4247,7 +4385,7 @@ _OBLIQUE
   0
 BLOCK_RECORD
   5
-61
+62
 330
 9
 100
@@ -4267,7 +4405,7 @@ DOOR
   0
 BLOCK_RECORD
   5
-67
+68
 330
 9
 100
@@ -4287,7 +4425,7 @@ WINDOW
   0
 BLOCK_RECORD
   5
-6F
+70
 330
 9
 100
@@ -4307,7 +4445,7 @@ SCAFFOLD-TITLEBLOCK
   0
 BLOCK_RECORD
   5
-10B
+10C
 330
 9
 100
@@ -4327,7 +4465,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-11A
+11B
 330
 9
 100
@@ -4347,7 +4485,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-130
+131
 330
 9
 100
@@ -4367,7 +4505,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-13F
+140
 330
 9
 100
@@ -4387,7 +4525,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-155
+156
 330
 9
 100
@@ -4407,7 +4545,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-164
+165
 330
 9
 100
@@ -4427,7 +4565,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-17A
+17B
 330
 9
 100
@@ -4447,7 +4585,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-189
+18A
 330
 9
 100
@@ -4467,7 +4605,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-19B
+19C
 330
 9
 100
@@ -4487,7 +4625,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-1AA
+1AB
 330
 9
 100
@@ -4507,7 +4645,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-1B9
+1BA
 330
 9
 100
@@ -4527,7 +4665,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-1C8
+1C9
 330
 9
 100
@@ -4697,9 +4835,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-62
+63
 330
-61
+62
 100
 AcDbEntity
   8
@@ -4723,9 +4861,9 @@ DOOR
   0
 LINE
   5
-64
+65
 330
-61
+62
 100
 AcDbEntity
   8
@@ -4747,9 +4885,9 @@ AcDbLine
   0
 LINE
   5
-65
+66
 330
-61
+62
 100
 AcDbEntity
   8
@@ -4771,9 +4909,9 @@ AcDbLine
   0
 ARC
   5
-66
+67
 330
-61
+62
 100
 AcDbEntity
   8
@@ -4797,9 +4935,9 @@ AcDbArc
   0
 ENDBLK
   5
-63
+64
 330
-61
+62
 100
 AcDbEntity
   8
@@ -4809,9 +4947,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-68
+69
 330
-67
+68
 100
 AcDbEntity
   8
@@ -4835,9 +4973,9 @@ WINDOW
   0
 LINE
   5
-6A
+6B
 330
-67
+68
 100
 AcDbEntity
   8
@@ -4854,30 +4992,6 @@ AcDbLine
 300.0
  21
 0.0
- 31
-0.0
-  0
-LINE
-  5
-6B
-330
-67
-100
-AcDbEntity
-  8
-0
-100
-AcDbLine
- 10
--300.0
- 20
-0.0
- 30
-0.0
- 11
--300.0
- 21
-100.0
  31
 0.0
   0
@@ -4885,7 +4999,7 @@ LINE
   5
 6C
 330
-67
+68
 100
 AcDbEntity
   8
@@ -4895,11 +5009,11 @@ AcDbLine
  10
 -300.0
  20
-100.0
+0.0
  30
 0.0
  11
-300.0
+-300.0
  21
 100.0
  31
@@ -4909,7 +5023,31 @@ LINE
   5
 6D
 330
-67
+68
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+-300.0
+ 20
+100.0
+ 30
+0.0
+ 11
+300.0
+ 21
+100.0
+ 31
+0.0
+  0
+LINE
+  5
+6E
+330
+68
 100
 AcDbEntity
   8
@@ -4931,9 +5069,9 @@ AcDbLine
   0
 LINE
   5
-6E
+6F
 330
-67
+68
 100
 AcDbEntity
   8
@@ -4955,9 +5093,9 @@ AcDbLine
   0
 ENDBLK
   5
-69
+6A
 330
-67
+68
 100
 AcDbEntity
   8
@@ -4967,9 +5105,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-70
+71
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -4993,9 +5131,9 @@ SCAFFOLD-TITLEBLOCK
   0
 LWPOLYLINE
   5
-72
+73
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5025,9 +5163,9 @@ AcDbPolyline
   0
 ATTDEF
   5
-73
+74
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5055,9 +5193,9 @@ PROJECT_CODE
   0
 ATTDEF
   5
-74
+75
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5085,9 +5223,9 @@ PROJECT_NAME
   0
 ATTDEF
   5
-75
+76
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5115,9 +5253,9 @@ SHEET_NUMBER
   0
 ATTDEF
   5
-76
+77
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5145,9 +5283,9 @@ DRAWING_TITLE
   0
 ATTDEF
   5
-77
+78
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5175,9 +5313,9 @@ SCALE
   0
 ATTDEF
   5
-78
+79
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5205,9 +5343,9 @@ DATE
   0
 ATTDEF
   5
-79
+7A
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5235,9 +5373,9 @@ AUDIT_TAG
   0
 ATTDEF
   5
-7A
+7B
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5265,9 +5403,9 @@ DESIGN_RUN_ID
   0
 ATTDEF
   5
-7B
+7C
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5295,9 +5433,9 @@ EXPORT_ID
   0
 ATTDEF
   5
-7C
+7D
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5325,9 +5463,9 @@ SOURCE_STATUS
   0
 ATTDEF
   5
-7D
+7E
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5355,9 +5493,9 @@ LOD_STATUS
   0
 ENDBLK
   5
-71
+72
 330
-6F
+70
 100
 AcDbEntity
   8
@@ -5367,9 +5505,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-10C
+10D
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5393,9 +5531,9 @@ AcDbBlockBegin
   0
 LINE
   5
-10E
+10F
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5405,21 +5543,21 @@ AcDbLine
  10
 0.0
  20
-2531.25
+2546.875
  30
 0.0
  11
 0.0
  21
-2862.5
+2893.75
  31
 0.0
   0
 LINE
   5
-10F
+110
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5429,21 +5567,21 @@ AcDbLine
  10
 2000.0
  20
-2531.25
+2546.875
  30
 0.0
  11
 2000.0
  21
-2862.5
+2893.75
  31
 0.0
   0
 INSERT
   5
-110
+111
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5459,17 +5597,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 180.0
   0
 INSERT
   5
-112
+113
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5485,15 +5623,15 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
   0
 LINE
   5
-114
+115
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5515,9 +5653,9 @@ AcDbLine
   0
 MTEXT
   5
-115
+116
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5527,11 +5665,11 @@ AcDbMText
  10
 1000.0
  20
-2893.75
+2940.625
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -5539,9 +5677,9 @@ AcDbMText
   0
 POINT
   5
-116
+117
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5557,9 +5695,9 @@ AcDbPoint
   0
 POINT
   5
-117
+118
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5575,9 +5713,9 @@ AcDbPoint
   0
 POINT
   5
-118
+119
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5593,9 +5731,9 @@ AcDbPoint
   0
 ENDBLK
   5
-10D
+10E
 330
-10B
+10C
 100
 AcDbEntity
   8
@@ -5605,9 +5743,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-11B
+11C
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5631,9 +5769,9 @@ AcDbBlockBegin
   0
 LINE
   5
-11D
+11E
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5641,13 +5779,13 @@ AcDbEntity
 100
 AcDbLine
  10
--31.25
+-46.875
  20
 0.0
  30
 0.0
  11
--362.5
+-393.75
  21
 0.0
  31
@@ -5655,9 +5793,9 @@ AcDbLine
   0
 LINE
   5
-11E
+11F
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5665,13 +5803,13 @@ AcDbEntity
 100
 AcDbLine
  10
--31.25
+-46.875
  20
 2500.0
  30
 0.0
  11
--362.5
+-393.75
  21
 2500.0
  31
@@ -5679,9 +5817,9 @@ AcDbLine
   0
 INSERT
   5
-11F
+120
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5697,17 +5835,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 270.0
   0
 INSERT
   5
-121
+122
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5723,17 +5861,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 90.0
   0
 LINE
   5
-123
+124
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5755,9 +5893,9 @@ AcDbLine
   0
 MTEXT
   5
-124
+125
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5765,13 +5903,13 @@ A-DIMS
 100
 AcDbMText
  10
--393.75
+-440.625
  20
 1250.0
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -5781,9 +5919,9 @@ AcDbMText
   0
 POINT
   5
-125
+126
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5799,9 +5937,9 @@ AcDbPoint
   0
 POINT
   5
-126
+127
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5817,9 +5955,9 @@ AcDbPoint
   0
 POINT
   5
-127
+128
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5835,9 +5973,9 @@ AcDbPoint
   0
 ENDBLK
   5
-11C
+11D
 330
-11A
+11B
 100
 AcDbEntity
   8
@@ -5847,9 +5985,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-131
+132
 330
-130
+131
 100
 AcDbEntity
   8
@@ -5873,9 +6011,9 @@ AcDbBlockBegin
   0
 LINE
   5
-133
+134
 330
-130
+131
 100
 AcDbEntity
   8
@@ -5885,21 +6023,21 @@ AcDbLine
  10
 2000.0
  20
-4031.25
+4046.875
  30
 0.0
  11
 2000.0
  21
-4362.5
+4393.75
  31
 0.0
   0
 LINE
   5
-134
+135
 330
-130
+131
 100
 AcDbEntity
   8
@@ -5909,21 +6047,21 @@ AcDbLine
  10
 6000.0
  20
-4031.25
+4046.875
  30
 0.0
  11
 6000.0
  21
-4362.5
+4393.75
  31
 0.0
   0
 INSERT
   5
-135
+136
 330
-130
+131
 100
 AcDbEntity
   8
@@ -5939,17 +6077,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 180.0
   0
 INSERT
   5
-137
+138
 330
-130
+131
 100
 AcDbEntity
   8
@@ -5965,15 +6103,15 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
   0
 LINE
   5
-139
+13A
 330
-130
+131
 100
 AcDbEntity
   8
@@ -5995,9 +6133,9 @@ AcDbLine
   0
 MTEXT
   5
-13A
+13B
 330
-130
+131
 100
 AcDbEntity
   8
@@ -6007,11 +6145,11 @@ AcDbMText
  10
 4000.0
  20
-4393.75
+4440.625
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -6019,9 +6157,9 @@ AcDbMText
   0
 POINT
   5
-13B
+13C
 330
-130
+131
 100
 AcDbEntity
   8
@@ -6037,9 +6175,9 @@ AcDbPoint
   0
 POINT
   5
-13C
+13D
 330
-130
+131
 100
 AcDbEntity
   8
@@ -6055,9 +6193,9 @@ AcDbPoint
   0
 POINT
   5
-13D
+13E
 330
-130
+131
 100
 AcDbEntity
   8
@@ -6073,9 +6211,9 @@ AcDbPoint
   0
 ENDBLK
   5
-132
+133
 330
-130
+131
 100
 AcDbEntity
   8
@@ -6085,9 +6223,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-140
+141
 330
-13F
+140
 100
 AcDbEntity
   8
@@ -6111,9 +6249,9 @@ AcDbBlockBegin
   0
 LINE
   5
-142
+143
 330
-13F
+140
 100
 AcDbEntity
   8
@@ -6121,13 +6259,13 @@ AcDbEntity
 100
 AcDbLine
  10
-1968.75
+1953.125
  20
 0.0
  30
 0.0
  11
-1637.5
+1606.25
  21
 0.0
  31
@@ -6135,9 +6273,9 @@ AcDbLine
   0
 LINE
   5
-143
+144
 330
-13F
+140
 100
 AcDbEntity
   8
@@ -6145,13 +6283,13 @@ AcDbEntity
 100
 AcDbLine
  10
-1968.75
+1953.125
  20
 4000.0
  30
 0.0
  11
-1637.5
+1606.25
  21
 4000.0
  31
@@ -6159,9 +6297,9 @@ AcDbLine
   0
 INSERT
   5
-144
+145
 330
-13F
+140
 100
 AcDbEntity
   8
@@ -6177,17 +6315,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 270.0
   0
 INSERT
   5
-146
+147
 330
-13F
+140
 100
 AcDbEntity
   8
@@ -6203,17 +6341,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 90.0
   0
 LINE
   5
-148
+149
 330
-13F
+140
 100
 AcDbEntity
   8
@@ -6235,9 +6373,9 @@ AcDbLine
   0
 MTEXT
   5
-149
+14A
 330
-13F
+140
 100
 AcDbEntity
   8
@@ -6245,13 +6383,13 @@ A-DIMS
 100
 AcDbMText
  10
-1606.25
+1559.375
  20
 2000.0
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -6261,9 +6399,9 @@ AcDbMText
   0
 POINT
   5
-14A
+14B
 330
-13F
+140
 100
 AcDbEntity
   8
@@ -6272,24 +6410,6 @@ Defpoints
 AcDbPoint
  10
 1700.0
- 20
-0.0
- 30
-0.0
-  0
-POINT
-  5
-14B
-330
-13F
-100
-AcDbEntity
-  8
-Defpoints
-100
-AcDbPoint
- 10
-2000.0
  20
 0.0
  30
@@ -6299,7 +6419,25 @@ POINT
   5
 14C
 330
-13F
+140
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+2000.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+14D
+330
+140
 100
 AcDbEntity
   8
@@ -6315,9 +6453,9 @@ AcDbPoint
   0
 ENDBLK
   5
-141
+142
 330
-13F
+140
 100
 AcDbEntity
   8
@@ -6327,9 +6465,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-156
+157
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6353,9 +6491,9 @@ AcDbBlockBegin
   0
 LINE
   5
-158
+159
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6365,21 +6503,21 @@ AcDbLine
  10
 6000.0
  20
-4031.25
+4046.875
  30
 0.0
  11
 6000.0
  21
-4362.5
+4393.75
  31
 0.0
   0
 LINE
   5
-159
+15A
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6389,21 +6527,21 @@ AcDbLine
  10
 10000.0
  20
-4031.25
+4046.875
  30
 0.0
  11
 10000.0
  21
-4362.5
+4393.75
  31
 0.0
   0
 INSERT
   5
-15A
+15B
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6419,17 +6557,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 180.0
   0
 INSERT
   5
-15C
+15D
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6445,15 +6583,15 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
   0
 LINE
   5
-15E
+15F
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6475,9 +6613,9 @@ AcDbLine
   0
 MTEXT
   5
-15F
+160
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6487,11 +6625,11 @@ AcDbMText
  10
 8000.0
  20
-4393.75
+4440.625
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -6499,9 +6637,9 @@ AcDbMText
   0
 POINT
   5
-160
+161
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6517,9 +6655,9 @@ AcDbPoint
   0
 POINT
   5
-161
+162
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6535,9 +6673,9 @@ AcDbPoint
   0
 POINT
   5
-162
+163
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6553,9 +6691,9 @@ AcDbPoint
   0
 ENDBLK
   5
-157
+158
 330
-155
+156
 100
 AcDbEntity
   8
@@ -6565,9 +6703,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-165
+166
 330
-164
+165
 100
 AcDbEntity
   8
@@ -6591,9 +6729,9 @@ AcDbBlockBegin
   0
 LINE
   5
-167
+168
 330
-164
+165
 100
 AcDbEntity
   8
@@ -6601,13 +6739,13 @@ AcDbEntity
 100
 AcDbLine
  10
-5968.75
+5953.125
  20
 0.0
  30
 0.0
  11
-5637.5
+5606.25
  21
 0.0
  31
@@ -6615,9 +6753,9 @@ AcDbLine
   0
 LINE
   5
-168
+169
 330
-164
+165
 100
 AcDbEntity
   8
@@ -6625,13 +6763,13 @@ AcDbEntity
 100
 AcDbLine
  10
-5968.75
+5953.125
  20
 4000.0
  30
 0.0
  11
-5637.5
+5606.25
  21
 4000.0
  31
@@ -6639,9 +6777,9 @@ AcDbLine
   0
 INSERT
   5
-169
+16A
 330
-164
+165
 100
 AcDbEntity
   8
@@ -6657,17 +6795,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 270.0
   0
 INSERT
   5
-16B
+16C
 330
-164
+165
 100
 AcDbEntity
   8
@@ -6683,17 +6821,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 90.0
   0
 LINE
   5
-16D
+16E
 330
-164
+165
 100
 AcDbEntity
   8
@@ -6715,9 +6853,9 @@ AcDbLine
   0
 MTEXT
   5
-16E
+16F
 330
-164
+165
 100
 AcDbEntity
   8
@@ -6725,13 +6863,13 @@ A-DIMS
 100
 AcDbMText
  10
-5606.25
+5559.375
  20
 2000.0
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -6741,9 +6879,9 @@ AcDbMText
   0
 POINT
   5
-16F
+170
 330
-164
+165
 100
 AcDbEntity
   8
@@ -6752,24 +6890,6 @@ Defpoints
 AcDbPoint
  10
 5700.0
- 20
-0.0
- 30
-0.0
-  0
-POINT
-  5
-170
-330
-164
-100
-AcDbEntity
-  8
-Defpoints
-100
-AcDbPoint
- 10
-6000.0
  20
 0.0
  30
@@ -6779,7 +6899,25 @@ POINT
   5
 171
 330
-164
+165
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+6000.0
+ 20
+0.0
+ 30
+0.0
+  0
+POINT
+  5
+172
+330
+165
 100
 AcDbEntity
   8
@@ -6795,9 +6933,9 @@ AcDbPoint
   0
 ENDBLK
   5
-166
+167
 330
-164
+165
 100
 AcDbEntity
   8
@@ -6807,9 +6945,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-17B
+17C
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -6833,9 +6971,9 @@ AcDbBlockBegin
   0
 LINE
   5
-17D
+17E
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -6845,21 +6983,21 @@ AcDbLine
  10
 0.0
  20
-8031.25
+8046.875
  30
 0.0
  11
 0.0
  21
-8362.5
+8393.75
  31
 0.0
   0
 LINE
   5
-17E
+17F
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -6869,21 +7007,21 @@ AcDbLine
  10
 4000.0
  20
-8031.25
+8046.875
  30
 0.0
  11
 4000.0
  21
-8362.5
+8393.75
  31
 0.0
   0
 INSERT
   5
-17F
+180
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -6899,17 +7037,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 180.0
   0
 INSERT
   5
-181
+182
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -6925,15 +7063,15 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
   0
 LINE
   5
-183
+184
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -6955,9 +7093,9 @@ AcDbLine
   0
 MTEXT
   5
-184
+185
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -6967,11 +7105,11 @@ AcDbMText
  10
 2000.0
  20
-8393.75
+8440.625
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -6979,9 +7117,9 @@ AcDbMText
   0
 POINT
   5
-185
+186
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -6997,9 +7135,9 @@ AcDbPoint
   0
 POINT
   5
-186
+187
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -7015,9 +7153,9 @@ AcDbPoint
   0
 POINT
   5
-187
+188
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -7033,9 +7171,9 @@ AcDbPoint
   0
 ENDBLK
   5
-17C
+17D
 330
-17A
+17B
 100
 AcDbEntity
   8
@@ -7045,9 +7183,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-18A
+18B
 330
-189
+18A
 100
 AcDbEntity
   8
@@ -7071,9 +7209,9 @@ AcDbBlockBegin
   0
 LINE
   5
-18C
+18D
 330
-189
+18A
 100
 AcDbEntity
   8
@@ -7081,13 +7219,13 @@ AcDbEntity
 100
 AcDbLine
  10
--31.25
+-46.875
  20
 4000.0
  30
 0.0
  11
--362.5
+-393.75
  21
 4000.0
  31
@@ -7095,9 +7233,9 @@ AcDbLine
   0
 LINE
   5
-18D
+18E
 330
-189
+18A
 100
 AcDbEntity
   8
@@ -7105,13 +7243,13 @@ AcDbEntity
 100
 AcDbLine
  10
--31.25
+-46.875
  20
 8000.0
  30
 0.0
  11
--362.5
+-393.75
  21
 8000.0
  31
@@ -7119,9 +7257,9 @@ AcDbLine
   0
 INSERT
   5
-18E
+18F
 330
-189
+18A
 100
 AcDbEntity
   8
@@ -7137,17 +7275,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 270.0
   0
 INSERT
   5
-190
+191
 330
-189
+18A
 100
 AcDbEntity
   8
@@ -7163,17 +7301,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 90.0
   0
 LINE
   5
-192
+193
 330
-189
+18A
 100
 AcDbEntity
   8
@@ -7195,9 +7333,9 @@ AcDbLine
   0
 MTEXT
   5
-193
+194
 330
-189
+18A
 100
 AcDbEntity
   8
@@ -7205,13 +7343,13 @@ A-DIMS
 100
 AcDbMText
  10
--393.75
+-440.625
  20
 6000.0
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -7221,9 +7359,9 @@ AcDbMText
   0
 POINT
   5
-194
+195
 330
-189
+18A
 100
 AcDbEntity
   8
@@ -7232,24 +7370,6 @@ Defpoints
 AcDbPoint
  10
 -300.0
- 20
-4000.0
- 30
-0.0
-  0
-POINT
-  5
-195
-330
-189
-100
-AcDbEntity
-  8
-Defpoints
-100
-AcDbPoint
- 10
-0.0
  20
 4000.0
  30
@@ -7259,7 +7379,25 @@ POINT
   5
 196
 330
-189
+18A
+100
+AcDbEntity
+  8
+Defpoints
+100
+AcDbPoint
+ 10
+0.0
+ 20
+4000.0
+ 30
+0.0
+  0
+POINT
+  5
+197
+330
+18A
 100
 AcDbEntity
   8
@@ -7275,9 +7413,9 @@ AcDbPoint
   0
 ENDBLK
   5
-18B
+18C
 330
-189
+18A
 100
 AcDbEntity
   8
@@ -7287,9 +7425,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-19C
+19D
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7313,9 +7451,9 @@ AcDbBlockBegin
   0
 LINE
   5
-19E
+19F
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7325,21 +7463,21 @@ AcDbLine
  10
 4000.0
  20
-8031.25
+8046.875
  30
 0.0
  11
 4000.0
  21
-8362.5
+8393.75
  31
 0.0
   0
 LINE
   5
-19F
+1A0
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7349,21 +7487,21 @@ AcDbLine
  10
 5500.0
  20
-8031.25
+8046.875
  30
 0.0
  11
 5500.0
  21
-8362.5
+8393.75
  31
 0.0
   0
 INSERT
   5
-1A0
+1A1
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7379,17 +7517,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 180.0
   0
 INSERT
   5
-1A2
+1A3
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7405,15 +7543,15 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
   0
 LINE
   5
-1A4
+1A5
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7435,9 +7573,9 @@ AcDbLine
   0
 MTEXT
   5
-1A5
+1A6
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7447,11 +7585,11 @@ AcDbMText
  10
 4750.0
  20
-8393.75
+8440.625
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -7459,9 +7597,9 @@ AcDbMText
   0
 POINT
   5
-1A6
+1A7
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7477,9 +7615,9 @@ AcDbPoint
   0
 POINT
   5
-1A7
+1A8
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7495,9 +7633,9 @@ AcDbPoint
   0
 POINT
   5
-1A8
+1A9
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7513,9 +7651,9 @@ AcDbPoint
   0
 ENDBLK
   5
-19D
+19E
 330
-19B
+19C
 100
 AcDbEntity
   8
@@ -7525,9 +7663,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-1AB
+1AC
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7551,9 +7689,9 @@ AcDbBlockBegin
   0
 LINE
   5
-1AD
+1AE
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7561,13 +7699,13 @@ AcDbEntity
 100
 AcDbLine
  10
-3968.75
+3953.125
  20
 4000.0
  30
 0.0
  11
-3637.5
+3606.25
  21
 4000.0
  31
@@ -7575,9 +7713,9 @@ AcDbLine
   0
 LINE
   5
-1AE
+1AF
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7585,13 +7723,13 @@ AcDbEntity
 100
 AcDbLine
  10
-3968.75
+3953.125
  20
 8000.0
  30
 0.0
  11
-3637.5
+3606.25
  21
 8000.0
  31
@@ -7599,9 +7737,9 @@ AcDbLine
   0
 INSERT
   5
-1AF
+1B0
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7617,17 +7755,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 270.0
   0
 INSERT
   5
-1B1
+1B2
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7643,17 +7781,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 90.0
   0
 LINE
   5
-1B3
+1B4
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7675,9 +7813,9 @@ AcDbLine
   0
 MTEXT
   5
-1B4
+1B5
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7685,13 +7823,13 @@ A-DIMS
 100
 AcDbMText
  10
-3606.25
+3559.375
  20
 6000.0
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -7701,9 +7839,9 @@ AcDbMText
   0
 POINT
   5
-1B5
+1B6
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7719,9 +7857,9 @@ AcDbPoint
   0
 POINT
   5
-1B6
+1B7
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7737,9 +7875,9 @@ AcDbPoint
   0
 POINT
   5
-1B7
+1B8
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7755,9 +7893,9 @@ AcDbPoint
   0
 ENDBLK
   5
-1AC
+1AD
 330
-1AA
+1AB
 100
 AcDbEntity
   8
@@ -7767,9 +7905,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-1BA
+1BB
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7793,9 +7931,9 @@ AcDbBlockBegin
   0
 LINE
   5
-1BC
+1BD
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7805,21 +7943,21 @@ AcDbLine
  10
 0.0
  20
-8031.25
+8046.875
  30
 0.0
  11
 0.0
  21
-8962.5
+8993.75
  31
 0.0
   0
 LINE
   5
-1BD
+1BE
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7829,21 +7967,21 @@ AcDbLine
  10
 10000.0
  20
-8031.25
+8046.875
  30
 0.0
  11
 10000.0
  21
-8962.5
+8993.75
  31
 0.0
   0
 INSERT
   5
-1BE
+1BF
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7859,17 +7997,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 180.0
   0
 INSERT
   5
-1C0
+1C1
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7885,15 +8023,15 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
   0
 LINE
   5
-1C2
+1C3
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7915,9 +8053,9 @@ AcDbLine
   0
 MTEXT
   5
-1C3
+1C4
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7927,11 +8065,11 @@ AcDbMText
  10
 5000.0
  20
-8993.75
+9040.625
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -7939,9 +8077,9 @@ AcDbMText
   0
 POINT
   5
-1C4
+1C5
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7957,9 +8095,9 @@ AcDbPoint
   0
 POINT
   5
-1C5
+1C6
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7975,9 +8113,9 @@ AcDbPoint
   0
 POINT
   5
-1C6
+1C7
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -7993,9 +8131,9 @@ AcDbPoint
   0
 ENDBLK
   5
-1BB
+1BC
 330
-1B9
+1BA
 100
 AcDbEntity
   8
@@ -8005,9 +8143,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-1C9
+1CA
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8031,9 +8169,9 @@ AcDbBlockBegin
   0
 LINE
   5
-1CB
+1CC
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8041,13 +8179,13 @@ AcDbEntity
 100
 AcDbLine
  10
-31.25
+46.875
  20
 0.0
  30
 0.0
  11
-962.5
+993.75
  21
 0.0
  31
@@ -8055,9 +8193,9 @@ AcDbLine
   0
 LINE
   5
-1CC
+1CD
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8065,13 +8203,13 @@ AcDbEntity
 100
 AcDbLine
  10
-31.25
+46.875
  20
 8000.0
  30
 0.0
  11
-962.5
+993.75
  21
 8000.0
  31
@@ -8079,9 +8217,9 @@ AcDbLine
   0
 INSERT
   5
-1CD
+1CE
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8097,17 +8235,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 270.0
   0
 INSERT
   5
-1CF
+1D0
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8123,17 +8261,17 @@ _OBLIQUE
  30
 0.0
  41
-125.0
+187.5
  42
-125.0
+187.5
  50
 90.0
   0
 LINE
   5
-1D1
+1D2
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8155,9 +8293,9 @@ AcDbLine
   0
 MTEXT
   5
-1D2
+1D3
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8165,13 +8303,13 @@ A-DIMS
 100
 AcDbMText
  10
-806.25
+759.375
  20
 4000.0
  30
 0.0
  40
-125.0
+187.5
  71
 5
   1
@@ -8181,9 +8319,9 @@ AcDbMText
   0
 POINT
   5
-1D3
+1D4
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8199,9 +8337,9 @@ AcDbPoint
   0
 POINT
   5
-1D4
+1D5
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8217,9 +8355,9 @@ AcDbPoint
   0
 POINT
   5
-1D5
+1D6
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8235,9 +8373,9 @@ AcDbPoint
   0
 ENDBLK
   5
-1CA
+1CB
 330
-1C8
+1C9
 100
 AcDbEntity
   8
@@ -8253,7 +8391,7 @@ ENTITIES
   0
 LINE
   5
-7E
+7F
 330
 17
 100
@@ -8285,7 +8423,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 CIRCLE
   5
-7F
+80
 330
 17
 100
@@ -8313,7 +8451,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-80
+81
 330
 17
 100
@@ -8355,7 +8493,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-81
+82
 330
 17
 100
@@ -8387,7 +8525,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 CIRCLE
   5
-82
+83
 330
 17
 100
@@ -8415,7 +8553,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-83
+84
 330
 17
 100
@@ -8457,7 +8595,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-84
+85
 330
 17
 100
@@ -8489,7 +8627,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 CIRCLE
   5
-85
+86
 330
 17
 100
@@ -8517,7 +8655,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-86
+87
 330
 17
 100
@@ -8559,7 +8697,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-87
+88
 330
 17
 100
@@ -8590,34 +8728,6 @@ axis=1
 SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 CIRCLE
-  5
-88
-330
-17
-100
-AcDbEntity
-  8
-A-GRID
-100
-AcDbCircle
- 10
--500.0
- 20
-0.0
- 30
-0.0
- 40
-120.0
-1001
-SCAFFOLD
-1000
-GRID
-1000
-axis=1
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-TEXT
   5
 89
 330
@@ -8627,6 +8737,34 @@ AcDbEntity
   8
 A-GRID
 100
+AcDbCircle
+ 10
+-500.0
+ 20
+0.0
+ 30
+0.0
+ 40
+120.0
+1001
+SCAFFOLD
+1000
+GRID
+1000
+axis=1
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+TEXT
+  5
+8A
+330
+17
+100
+AcDbEntity
+  8
+A-GRID
+100
 AcDbText
  10
 -500.0
@@ -8661,7 +8799,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-8A
+8B
 330
 17
 100
@@ -8693,7 +8831,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 CIRCLE
   5
-8B
+8C
 330
 17
 100
@@ -8721,7 +8859,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-8C
+8D
 330
 17
 100
@@ -8763,7 +8901,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-8D
+8E
 330
 17
 100
@@ -8795,7 +8933,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 CIRCLE
   5
-8E
+8F
 330
 17
 100
@@ -8823,7 +8961,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-8F
+90
 330
 17
 100
@@ -8865,44 +9003,6 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-90
-330
-17
-100
-AcDbEntity
-  8
-A-WALL
-100
-AcDbLine
- 10
-0.0
- 20
-75.0
- 30
-0.0
- 11
-2000.0
- 21
-75.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-WALL
-1000
-wall_id=13a350a1-8355-5019-97b3-bd24d60b5afa
-1000
-room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
-1000
-adjacent_wall_id=
-1000
-source_status=preliminary
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
 91
 330
 17
@@ -8913,7 +9013,7 @@ A-WALL
 100
 AcDbLine
  10
-2000.0
+0.0
  20
 75.0
  30
@@ -8921,7 +9021,7 @@ AcDbLine
  11
 2000.0
  21
--75.0
+75.0
  31
 0.0
 1001
@@ -8953,11 +9053,11 @@ AcDbLine
  10
 2000.0
  20
--75.0
+75.0
  30
 0.0
  11
-0.0
+2000.0
  21
 -75.0
  31
@@ -8989,7 +9089,7 @@ A-WALL
 100
 AcDbLine
  10
-0.0
+2000.0
  20
 -75.0
  30
@@ -8997,7 +9097,7 @@ AcDbLine
  11
 0.0
  21
-75.0
+-75.0
  31
 0.0
 1001
@@ -9027,15 +9127,15 @@ A-WALL
 100
 AcDbLine
  10
-1925.0
- 20
 0.0
+ 20
+-75.0
  30
 0.0
  11
-1925.0
+0.0
  21
-800.0
+75.0
  31
 0.0
 1001
@@ -9043,11 +9143,11 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+wall_id=13a350a1-8355-5019-97b3-bd24d60b5afa
 1000
 room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
 1000
-adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+adjacent_wall_id=
 1000
 source_status=preliminary
 1000
@@ -9067,11 +9167,11 @@ AcDbLine
  10
 1925.0
  20
-800.0
+0.0
  30
 0.0
  11
-2075.0
+1925.0
  21
 800.0
  31
@@ -9103,7 +9203,7 @@ A-WALL
 100
 AcDbLine
  10
-2075.0
+1925.0
  20
 800.0
  30
@@ -9111,7 +9211,7 @@ AcDbLine
  11
 2075.0
  21
-0.0
+800.0
  31
 0.0
 1001
@@ -9143,11 +9243,11 @@ AcDbLine
  10
 2075.0
  20
-0.0
+800.0
  30
 0.0
  11
-1925.0
+2075.0
  21
 0.0
  31
@@ -9179,15 +9279,15 @@ A-WALL
 100
 AcDbLine
  10
-1925.0
+2075.0
  20
-1700.0
+0.0
  30
 0.0
  11
 1925.0
  21
-2500.0
+0.0
  31
 0.0
 1001
@@ -9219,11 +9319,11 @@ AcDbLine
  10
 1925.0
  20
-2500.0
+1700.0
  30
 0.0
  11
-2075.0
+1925.0
  21
 2500.0
  31
@@ -9255,7 +9355,7 @@ A-WALL
 100
 AcDbLine
  10
-2075.0
+1925.0
  20
 2500.0
  30
@@ -9263,7 +9363,7 @@ AcDbLine
  11
 2075.0
  21
-1700.0
+2500.0
  31
 0.0
 1001
@@ -9295,11 +9395,11 @@ AcDbLine
  10
 2075.0
  20
-1700.0
+2500.0
  30
 0.0
  11
-1925.0
+2075.0
  21
 1700.0
  31
@@ -9331,15 +9431,15 @@ A-WALL
 100
 AcDbLine
  10
-2000.0
+2075.0
  20
-2425.0
+1700.0
  30
 0.0
  11
-0.0
+1925.0
  21
-2425.0
+1700.0
  31
 0.0
 1001
@@ -9347,11 +9447,11 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891
+wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
 1000
 room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
 1000
-adjacent_wall_id=
+adjacent_wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
 1000
 source_status=preliminary
 1000
@@ -9369,7 +9469,7 @@ A-WALL
 100
 AcDbLine
  10
-0.0
+2000.0
  20
 2425.0
  30
@@ -9377,7 +9477,7 @@ AcDbLine
  11
 0.0
  21
-2575.0
+2425.0
  31
 0.0
 1001
@@ -9409,6 +9509,44 @@ AcDbLine
  10
 0.0
  20
+2425.0
+ 30
+0.0
+ 11
+0.0
+ 21
+2575.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+9F
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+0.0
+ 20
 2575.0
  30
 0.0
@@ -9435,7 +9573,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-9F
+A0
 330
 17
 100
@@ -9473,7 +9611,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-A0
+A1
 330
 17
 100
@@ -9490,44 +9628,6 @@ AcDbLine
 0.0
  11
 75.0
- 21
-1550.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-WALL
-1000
-wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
-1000
-room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
-1000
-adjacent_wall_id=
-1000
-source_status=preliminary
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-A1
-330
-17
-100
-AcDbEntity
-  8
-A-WALL
-100
-AcDbLine
- 10
-75.0
- 20
-1550.0
- 30
-0.0
- 11
--75.0
  21
 1550.0
  31
@@ -9559,7 +9659,7 @@ A-WALL
 100
 AcDbLine
  10
--75.0
+75.0
  20
 1550.0
  30
@@ -9567,7 +9667,7 @@ AcDbLine
  11
 -75.0
  21
-2500.0
+1550.0
  31
 0.0
 1001
@@ -9599,11 +9699,11 @@ AcDbLine
  10
 -75.0
  20
-2500.0
+1550.0
  30
 0.0
  11
-75.0
+-75.0
  21
 2500.0
  31
@@ -9635,15 +9735,15 @@ A-WALL
 100
 AcDbLine
  10
-75.0
+-75.0
  20
-950.0
+2500.0
  30
 0.0
  11
 75.0
  21
-0.0
+2500.0
  31
 0.0
 1001
@@ -9675,11 +9775,11 @@ AcDbLine
  10
 75.0
  20
-0.0
+950.0
  30
 0.0
  11
--75.0
+75.0
  21
 0.0
  31
@@ -9711,7 +9811,7 @@ A-WALL
 100
 AcDbLine
  10
--75.0
+75.0
  20
 0.0
  30
@@ -9719,7 +9819,7 @@ AcDbLine
  11
 -75.0
  21
-950.0
+0.0
  31
 0.0
 1001
@@ -9751,11 +9851,11 @@ AcDbLine
  10
 -75.0
  20
-950.0
+0.0
  30
 0.0
  11
-75.0
+-75.0
  21
 950.0
  31
@@ -9787,15 +9887,15 @@ A-WALL
 100
 AcDbLine
  10
-2000.0
+-75.0
  20
-75.0
+950.0
  30
 0.0
  11
-3400.0
- 21
 75.0
+ 21
+950.0
  31
 0.0
 1001
@@ -9803,9 +9903,9 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
 1000
-room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
 1000
 adjacent_wall_id=
 1000
@@ -9825,7 +9925,7 @@ A-WALL
 100
 AcDbLine
  10
-3400.0
+2000.0
  20
 75.0
  30
@@ -9833,7 +9933,7 @@ AcDbLine
  11
 3400.0
  21
--75.0
+75.0
  31
 0.0
 1001
@@ -9865,11 +9965,11 @@ AcDbLine
  10
 3400.0
  20
--75.0
+75.0
  30
 0.0
  11
-2000.0
+3400.0
  21
 -75.0
  31
@@ -9901,7 +10001,7 @@ A-WALL
 100
 AcDbLine
  10
-2000.0
+3400.0
  20
 -75.0
  30
@@ -9909,7 +10009,7 @@ AcDbLine
  11
 2000.0
  21
-75.0
+-75.0
  31
 0.0
 1001
@@ -9939,13 +10039,13 @@ A-WALL
 100
 AcDbLine
  10
-4600.0
+2000.0
  20
-75.0
+-75.0
  30
 0.0
  11
-6000.0
+2000.0
  21
 75.0
  31
@@ -9977,7 +10077,7 @@ A-WALL
 100
 AcDbLine
  10
-6000.0
+4600.0
  20
 75.0
  30
@@ -9985,7 +10085,7 @@ AcDbLine
  11
 6000.0
  21
--75.0
+75.0
  31
 0.0
 1001
@@ -10017,11 +10117,11 @@ AcDbLine
  10
 6000.0
  20
--75.0
+75.0
  30
 0.0
  11
-4600.0
+6000.0
  21
 -75.0
  31
@@ -10053,7 +10153,7 @@ A-WALL
 100
 AcDbLine
  10
-4600.0
+6000.0
  20
 -75.0
  30
@@ -10061,7 +10161,7 @@ AcDbLine
  11
 4600.0
  21
-75.0
+-75.0
  31
 0.0
 1001
@@ -10091,15 +10191,15 @@ A-WALL
 100
 AcDbLine
  10
-5925.0
+4600.0
  20
-0.0
+-75.0
  30
 0.0
  11
-5925.0
+4600.0
  21
-1550.0
+75.0
  31
 0.0
 1001
@@ -10107,11 +10207,11 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
 1000
 room_id=054b6ed1-b562-510a-9968-67ae0a25047d
 1000
-adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+adjacent_wall_id=
 1000
 source_status=preliminary
 1000
@@ -10131,11 +10231,11 @@ AcDbLine
  10
 5925.0
  20
-1550.0
+0.0
  30
 0.0
  11
-6075.0
+5925.0
  21
 1550.0
  31
@@ -10167,7 +10267,7 @@ A-WALL
 100
 AcDbLine
  10
-6075.0
+5925.0
  20
 1550.0
  30
@@ -10175,7 +10275,7 @@ AcDbLine
  11
 6075.0
  21
-0.0
+1550.0
  31
 0.0
 1001
@@ -10207,11 +10307,11 @@ AcDbLine
  10
 6075.0
  20
-0.0
+1550.0
  30
 0.0
  11
-5925.0
+6075.0
  21
 0.0
  31
@@ -10243,15 +10343,15 @@ A-WALL
 100
 AcDbLine
  10
-5925.0
+6075.0
  20
-2450.0
+0.0
  30
 0.0
  11
 5925.0
  21
-4000.0
+0.0
  31
 0.0
 1001
@@ -10283,6 +10383,44 @@ AcDbLine
  10
 5925.0
  20
+2450.0
+ 30
+0.0
+ 11
+5925.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=8165521f-3c4d-5927-a633-5a524f013076
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+B6
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5925.0
+ 20
 4000.0
  30
 0.0
@@ -10309,7 +10447,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-B6
+B7
 330
 17
 100
@@ -10347,7 +10485,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-B7
+B8
 330
 17
 100
@@ -10385,7 +10523,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-B8
+B9
 330
 17
 100
@@ -10404,44 +10542,6 @@ AcDbLine
 5200.0
  21
 3925.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-WALL
-1000
-wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
-1000
-room_id=054b6ed1-b562-510a-9968-67ae0a25047d
-1000
-adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
-1000
-source_status=preliminary
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-B9
-330
-17
-100
-AcDbEntity
-  8
-A-WALL
-100
-AcDbLine
- 10
-5200.0
- 20
-3925.0
- 30
-0.0
- 11
-5200.0
- 21
-4075.0
  31
 0.0
 1001
@@ -10473,11 +10573,11 @@ AcDbLine
  10
 5200.0
  20
-4075.0
+3925.0
  30
 0.0
  11
-6000.0
+5200.0
  21
 4075.0
  31
@@ -10509,7 +10609,7 @@ A-WALL
 100
 AcDbLine
  10
-6000.0
+5200.0
  20
 4075.0
  30
@@ -10517,7 +10617,7 @@ AcDbLine
  11
 6000.0
  21
-3925.0
+4075.0
  31
 0.0
 1001
@@ -10547,13 +10647,13 @@ A-WALL
 100
 AcDbLine
  10
-4300.0
+6000.0
  20
-3925.0
+4075.0
  30
 0.0
  11
-2000.0
+6000.0
  21
 3925.0
  31
@@ -10585,7 +10685,7 @@ A-WALL
 100
 AcDbLine
  10
-2000.0
+4300.0
  20
 3925.0
  30
@@ -10593,7 +10693,7 @@ AcDbLine
  11
 2000.0
  21
-4075.0
+3925.0
  31
 0.0
 1001
@@ -10625,11 +10725,11 @@ AcDbLine
  10
 2000.0
  20
-4075.0
+3925.0
  30
 0.0
  11
-4300.0
+2000.0
  21
 4075.0
  31
@@ -10661,7 +10761,7 @@ A-WALL
 100
 AcDbLine
  10
-4300.0
+2000.0
  20
 4075.0
  30
@@ -10669,7 +10769,7 @@ AcDbLine
  11
 4300.0
  21
-3925.0
+4075.0
  31
 0.0
 1001
@@ -10699,15 +10799,15 @@ A-WALL
 100
 AcDbLine
  10
-2075.0
+4300.0
  20
-4000.0
+4075.0
  30
 0.0
  11
-2075.0
+4300.0
  21
-1700.0
+3925.0
  31
 0.0
 1001
@@ -10715,11 +10815,11 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
 1000
 room_id=054b6ed1-b562-510a-9968-67ae0a25047d
 1000
-adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+adjacent_wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
 1000
 source_status=preliminary
 1000
@@ -10739,11 +10839,11 @@ AcDbLine
  10
 2075.0
  20
-1700.0
+4000.0
  30
 0.0
  11
-1925.0
+2075.0
  21
 1700.0
  31
@@ -10775,7 +10875,7 @@ A-WALL
 100
 AcDbLine
  10
-1925.0
+2075.0
  20
 1700.0
  30
@@ -10783,7 +10883,7 @@ AcDbLine
  11
 1925.0
  21
-4000.0
+1700.0
  31
 0.0
 1001
@@ -10815,11 +10915,11 @@ AcDbLine
  10
 1925.0
  20
-4000.0
+1700.0
  30
 0.0
  11
-2075.0
+1925.0
  21
 4000.0
  31
@@ -10851,15 +10951,15 @@ A-WALL
 100
 AcDbLine
  10
-2075.0
+1925.0
  20
-800.0
+4000.0
  30
 0.0
  11
 2075.0
  21
-0.0
+4000.0
  31
 0.0
 1001
@@ -10891,6 +10991,44 @@ AcDbLine
  10
 2075.0
  20
+800.0
+ 30
+0.0
+ 11
+2075.0
+ 21
+0.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=20d0c7f1-afe3-56f9-8190-c5d968674713
+1000
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+1000
+adjacent_wall_id=5ecae332-a21a-513f-8a56-611b8a4c0515
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+C6
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+2075.0
+ 20
 0.0
  30
 0.0
@@ -10917,7 +11055,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-C6
+C7
 330
 17
 100
@@ -10955,7 +11093,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-C7
+C8
 330
 17
 100
@@ -10993,7 +11131,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-C8
+C9
 330
 17
 100
@@ -11012,44 +11150,6 @@ AcDbLine
 7400.0
  21
 75.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-WALL
-1000
-wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
-1000
-room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
-1000
-adjacent_wall_id=
-1000
-source_status=preliminary
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-C9
-330
-17
-100
-AcDbEntity
-  8
-A-WALL
-100
-AcDbLine
- 10
-7400.0
- 20
-75.0
- 30
-0.0
- 11
-7400.0
- 21
--75.0
  31
 0.0
 1001
@@ -11081,11 +11181,11 @@ AcDbLine
  10
 7400.0
  20
--75.0
+75.0
  30
 0.0
  11
-6000.0
+7400.0
  21
 -75.0
  31
@@ -11117,7 +11217,7 @@ A-WALL
 100
 AcDbLine
  10
-6000.0
+7400.0
  20
 -75.0
  30
@@ -11125,7 +11225,7 @@ AcDbLine
  11
 6000.0
  21
-75.0
+-75.0
  31
 0.0
 1001
@@ -11155,13 +11255,13 @@ A-WALL
 100
 AcDbLine
  10
-8600.0
+6000.0
  20
-75.0
+-75.0
  30
 0.0
  11
-10000.0
+6000.0
  21
 75.0
  31
@@ -11193,7 +11293,7 @@ A-WALL
 100
 AcDbLine
  10
-10000.0
+8600.0
  20
 75.0
  30
@@ -11201,7 +11301,7 @@ AcDbLine
  11
 10000.0
  21
--75.0
+75.0
  31
 0.0
 1001
@@ -11233,11 +11333,11 @@ AcDbLine
  10
 10000.0
  20
--75.0
+75.0
  30
 0.0
  11
-8600.0
+10000.0
  21
 -75.0
  31
@@ -11269,7 +11369,7 @@ A-WALL
 100
 AcDbLine
  10
-8600.0
+10000.0
  20
 -75.0
  30
@@ -11277,7 +11377,7 @@ AcDbLine
  11
 8600.0
  21
-75.0
+-75.0
  31
 0.0
 1001
@@ -11307,15 +11407,15 @@ A-WALL
 100
 AcDbLine
  10
-9925.0
+8600.0
  20
-0.0
+-75.0
  30
 0.0
  11
-9925.0
+8600.0
  21
-4000.0
+75.0
  31
 0.0
 1001
@@ -11323,7 +11423,7 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5
+wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
 1000
 room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
 1000
@@ -11347,11 +11447,11 @@ AcDbLine
  10
 9925.0
  20
-4000.0
+0.0
  30
 0.0
  11
-10075.0
+9925.0
  21
 4000.0
  31
@@ -11383,6 +11483,44 @@ A-WALL
 100
 AcDbLine
  10
+9925.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+10075.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5
+1000
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+D3
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
 10075.0
  20
 4000.0
@@ -11411,7 +11549,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-D3
+D4
 330
 17
 100
@@ -11449,7 +11587,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-D4
+D5
 330
 17
 100
@@ -11468,44 +11606,6 @@ AcDbLine
 6000.0
  21
 3925.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-WALL
-1000
-wall_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7
-1000
-room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
-1000
-adjacent_wall_id=
-1000
-source_status=preliminary
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-D5
-330
-17
-100
-AcDbEntity
-  8
-A-WALL
-100
-AcDbLine
- 10
-6000.0
- 20
-3925.0
- 30
-0.0
- 11
-6000.0
- 21
-4075.0
  31
 0.0
 1001
@@ -11537,11 +11637,11 @@ AcDbLine
  10
 6000.0
  20
-4075.0
+3925.0
  30
 0.0
  11
-10000.0
+6000.0
  21
 4075.0
  31
@@ -11573,7 +11673,7 @@ A-WALL
 100
 AcDbLine
  10
-10000.0
+6000.0
  20
 4075.0
  30
@@ -11581,7 +11681,7 @@ AcDbLine
  11
 10000.0
  21
-3925.0
+4075.0
  31
 0.0
 1001
@@ -11611,15 +11711,15 @@ A-WALL
 100
 AcDbLine
  10
-0.0
+10000.0
  20
 4075.0
  30
 0.0
  11
-4000.0
+10000.0
  21
-4075.0
+3925.0
  31
 0.0
 1001
@@ -11627,11 +11727,11 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=f879813a-699a-5202-8e68-d431767d8783
+wall_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7
 1000
-room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
 1000
-adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+adjacent_wall_id=
 1000
 source_status=preliminary
 1000
@@ -11649,7 +11749,7 @@ A-WALL
 100
 AcDbLine
  10
-4000.0
+0.0
  20
 4075.0
  30
@@ -11657,7 +11757,7 @@ AcDbLine
  11
 4000.0
  21
-3925.0
+4075.0
  31
 0.0
 1001
@@ -11689,11 +11789,11 @@ AcDbLine
  10
 4000.0
  20
-3925.0
+4075.0
  30
 0.0
  11
-0.0
+4000.0
  21
 3925.0
  31
@@ -11725,7 +11825,7 @@ A-WALL
 100
 AcDbLine
  10
-0.0
+4000.0
  20
 3925.0
  30
@@ -11733,7 +11833,7 @@ AcDbLine
  11
 0.0
  21
-4075.0
+3925.0
  31
 0.0
 1001
@@ -11763,15 +11863,15 @@ A-WALL
 100
 AcDbLine
  10
-3925.0
+0.0
  20
-4000.0
+3925.0
  30
 0.0
  11
-3925.0
+0.0
  21
-5550.0
+4075.0
  31
 0.0
 1001
@@ -11779,11 +11879,11 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
+wall_id=f879813a-699a-5202-8e68-d431767d8783
 1000
 room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
 1000
-adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
 1000
 source_status=preliminary
 1000
@@ -11803,11 +11903,11 @@ AcDbLine
  10
 3925.0
  20
-5550.0
+4000.0
  30
 0.0
  11
-4075.0
+3925.0
  21
 5550.0
  31
@@ -11839,7 +11939,7 @@ A-WALL
 100
 AcDbLine
  10
-4075.0
+3925.0
  20
 5550.0
  30
@@ -11847,7 +11947,7 @@ AcDbLine
  11
 4075.0
  21
-4000.0
+5550.0
  31
 0.0
 1001
@@ -11879,11 +11979,11 @@ AcDbLine
  10
 4075.0
  20
-4000.0
+5550.0
  30
 0.0
  11
-3925.0
+4075.0
  21
 4000.0
  31
@@ -11915,15 +12015,15 @@ A-WALL
 100
 AcDbLine
  10
-3925.0
+4075.0
  20
-6450.0
+4000.0
  30
 0.0
  11
 3925.0
  21
-8000.0
+4000.0
  31
 0.0
 1001
@@ -11955,11 +12055,11 @@ AcDbLine
  10
 3925.0
  20
-8000.0
+6450.0
  30
 0.0
  11
-4075.0
+3925.0
  21
 8000.0
  31
@@ -11991,7 +12091,7 @@ A-WALL
 100
 AcDbLine
  10
-4075.0
+3925.0
  20
 8000.0
  30
@@ -11999,7 +12099,7 @@ AcDbLine
  11
 4075.0
  21
-6450.0
+8000.0
  31
 0.0
 1001
@@ -12031,11 +12131,11 @@ AcDbLine
  10
 4075.0
  20
-6450.0
+8000.0
  30
 0.0
  11
-3925.0
+4075.0
  21
 6450.0
  31
@@ -12067,15 +12167,15 @@ A-WALL
 100
 AcDbLine
  10
-4000.0
+4075.0
  20
-7925.0
+6450.0
  30
 0.0
  11
-2600.0
+3925.0
  21
-7925.0
+6450.0
  31
 0.0
 1001
@@ -12083,11 +12183,11 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+wall_id=08659299-e527-5878-b5e5-14e403aeb4d9
 1000
 room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
 1000
-adjacent_wall_id=
+adjacent_wall_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630
 1000
 source_status=preliminary
 1000
@@ -12105,7 +12205,7 @@ A-WALL
 100
 AcDbLine
  10
-2600.0
+4000.0
  20
 7925.0
  30
@@ -12113,7 +12213,7 @@ AcDbLine
  11
 2600.0
  21
-8075.0
+7925.0
  31
 0.0
 1001
@@ -12145,11 +12245,11 @@ AcDbLine
  10
 2600.0
  20
-8075.0
+7925.0
  30
 0.0
  11
-4000.0
+2600.0
  21
 8075.0
  31
@@ -12181,7 +12281,7 @@ A-WALL
 100
 AcDbLine
  10
-4000.0
+2600.0
  20
 8075.0
  30
@@ -12189,7 +12289,7 @@ AcDbLine
  11
 4000.0
  21
-7925.0
+8075.0
  31
 0.0
 1001
@@ -12219,13 +12319,13 @@ A-WALL
 100
 AcDbLine
  10
-1400.0
+4000.0
  20
-7925.0
+8075.0
  30
 0.0
  11
-0.0
+4000.0
  21
 7925.0
  31
@@ -12257,7 +12357,7 @@ A-WALL
 100
 AcDbLine
  10
-0.0
+1400.0
  20
 7925.0
  30
@@ -12265,7 +12365,7 @@ AcDbLine
  11
 0.0
  21
-8075.0
+7925.0
  31
 0.0
 1001
@@ -12297,11 +12397,11 @@ AcDbLine
  10
 0.0
  20
-8075.0
+7925.0
  30
 0.0
  11
-1400.0
+0.0
  21
 8075.0
  31
@@ -12333,7 +12433,7 @@ A-WALL
 100
 AcDbLine
  10
-1400.0
+0.0
  20
 8075.0
  30
@@ -12341,7 +12441,7 @@ AcDbLine
  11
 1400.0
  21
-7925.0
+8075.0
  31
 0.0
 1001
@@ -12371,15 +12471,15 @@ A-WALL
 100
 AcDbLine
  10
-75.0
+1400.0
  20
-8000.0
+8075.0
  30
 0.0
  11
-75.0
+1400.0
  21
-4000.0
+7925.0
  31
 0.0
 1001
@@ -12387,7 +12487,7 @@ SCAFFOLD
 1000
 WALL
 1000
-wall_id=fdbf8830-64d3-531e-b911-865d4c1c8aff
+wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
 1000
 room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
 1000
@@ -12411,11 +12511,11 @@ AcDbLine
  10
 75.0
  20
-4000.0
+8000.0
  30
 0.0
  11
--75.0
+75.0
  21
 4000.0
  31
@@ -12447,6 +12547,44 @@ A-WALL
 100
 AcDbLine
  10
+75.0
+ 20
+4000.0
+ 30
+0.0
+ 11
+-75.0
+ 21
+4000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=fdbf8830-64d3-531e-b911-865d4c1c8aff
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+EF
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
 -75.0
  20
 4000.0
@@ -12475,7 +12613,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-EF
+F0
 330
 17
 100
@@ -12513,7 +12651,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-F0
+F1
 330
 17
 100
@@ -12532,44 +12670,6 @@ AcDbLine
 4300.0
  21
 4075.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-WALL
-1000
-wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
-1000
-room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
-1000
-adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
-1000
-source_status=preliminary
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-F1
-330
-17
-100
-AcDbEntity
-  8
-A-WALL
-100
-AcDbLine
- 10
-4300.0
- 20
-4075.0
- 30
-0.0
- 11
-4300.0
- 21
-3925.0
  31
 0.0
 1001
@@ -12601,11 +12701,11 @@ AcDbLine
  10
 4300.0
  20
-3925.0
+4075.0
  30
 0.0
  11
-4000.0
+4300.0
  21
 3925.0
  31
@@ -12637,7 +12737,7 @@ A-WALL
 100
 AcDbLine
  10
-4000.0
+4300.0
  20
 3925.0
  30
@@ -12645,7 +12745,7 @@ AcDbLine
  11
 4000.0
  21
-4075.0
+3925.0
  31
 0.0
 1001
@@ -12675,13 +12775,13 @@ A-WALL
 100
 AcDbLine
  10
-5200.0
+4000.0
  20
-4075.0
+3925.0
  30
 0.0
  11
-5500.0
+4000.0
  21
 4075.0
  31
@@ -12713,7 +12813,7 @@ A-WALL
 100
 AcDbLine
  10
-5500.0
+5200.0
  20
 4075.0
  30
@@ -12721,7 +12821,7 @@ AcDbLine
  11
 5500.0
  21
-3925.0
+4075.0
  31
 0.0
 1001
@@ -12753,6 +12853,44 @@ AcDbLine
  10
 5500.0
  20
+4075.0
+ 30
+0.0
+ 11
+5500.0
+ 21
+3925.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+F7
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+5500.0
+ 20
 3925.0
  30
 0.0
@@ -12779,7 +12917,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-F7
+F8
 330
 17
 100
@@ -12817,7 +12955,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-F8
+F9
 330
 17
 100
@@ -12834,44 +12972,6 @@ AcDbLine
 0.0
  11
 5425.0
- 21
-8000.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-WALL
-1000
-wall_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9
-1000
-room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
-1000
-adjacent_wall_id=
-1000
-source_status=preliminary
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-F9
-330
-17
-100
-AcDbEntity
-  8
-A-WALL
-100
-AcDbLine
- 10
-5425.0
- 20
-8000.0
- 30
-0.0
- 11
-5575.0
  21
 8000.0
  31
@@ -12903,6 +13003,44 @@ A-WALL
 100
 AcDbLine
  10
+5425.0
+ 20
+8000.0
+ 30
+0.0
+ 11
+5575.0
+ 21
+8000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+FB
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
 5575.0
  20
 8000.0
@@ -12931,7 +13069,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-FB
+FC
 330
 17
 100
@@ -12969,7 +13107,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-FC
+FD
 330
 17
 100
@@ -12988,44 +13126,6 @@ AcDbLine
 4000.0
  21
 7925.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-WALL
-1000
-wall_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768
-1000
-room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
-1000
-adjacent_wall_id=
-1000
-source_status=preliminary
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-FD
-330
-17
-100
-AcDbEntity
-  8
-A-WALL
-100
-AcDbLine
- 10
-4000.0
- 20
-7925.0
- 30
-0.0
- 11
-4000.0
- 21
-8075.0
  31
 0.0
 1001
@@ -13057,6 +13157,44 @@ AcDbLine
  10
 4000.0
  20
+7925.0
+ 30
+0.0
+ 11
+4000.0
+ 21
+8075.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+WALL
+1000
+wall_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768
+1000
+room_id=6c4ec5ca-ddca-556d-864d-ac466478dce8
+1000
+adjacent_wall_id=
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+FF
+330
+17
+100
+AcDbEntity
+  8
+A-WALL
+100
+AcDbLine
+ 10
+4000.0
+ 20
 8075.0
  30
 0.0
@@ -13083,7 +13221,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-FF
+100
 330
 17
 100
@@ -13121,7 +13259,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-100
+101
 330
 17
 100
@@ -13167,7 +13305,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-101
+102
 330
 17
 100
@@ -13211,7 +13349,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-102
+103
 330
 17
 100
@@ -13255,7 +13393,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 CIRCLE
   5
-103
+104
 330
 17
 100
@@ -13289,7 +13427,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-104
+105
 330
 17
 100
@@ -13335,7 +13473,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-105
+106
 330
 17
 100
@@ -13364,44 +13502,6 @@ AcDbPolyline
 1268.8
  20
 731.2
-1001
-SCAFFOLD
-1000
-ARCH_DETAIL
-1000
-room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
-1000
-room_type=bathroom
-1000
-source_status=derived_preliminary
-1000
-quantity_source=false
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
-106
-330
-17
-100
-AcDbEntity
-  8
-A-FIXT
-100
-AcDbLine
- 10
-1268.8
- 20
-160.0
- 30
-0.0
- 11
-1840.0
- 21
-731.2
- 31
-0.0
 1001
 SCAFFOLD
 1000
@@ -13429,6 +13529,44 @@ A-FIXT
 100
 AcDbLine
  10
+1268.8
+ 20
+160.0
+ 30
+0.0
+ 11
+1840.0
+ 21
+731.2
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+ARCH_DETAIL
+1000
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
+1000
+room_type=bathroom
+1000
+source_status=derived_preliminary
+1000
+quantity_source=false
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+108
+330
+17
+100
+AcDbEntity
+  8
+A-FIXT
+100
+AcDbLine
+ 10
 1840.0
  20
 160.0
@@ -13457,7 +13595,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-108
+109
 330
 17
 100
@@ -13503,7 +13641,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 CIRCLE
   5
-109
+10A
 330
 17
 100
@@ -13537,7 +13675,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-10A
+10B
 330
 17
 100
@@ -13551,7 +13689,7 @@ AcDbDimension
   2
 *D1
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 0.0
  20
@@ -13561,7 +13699,7 @@ SCAFFOLD-DIM-PLAN-1-50
  11
 1000.0
  21
-2893.75
+2940.625
  31
 0.0
  70
@@ -13599,7 +13737,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-119
+11A
 330
 17
 100
@@ -13613,7 +13751,7 @@ AcDbDimension
   2
 *D2
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 -300.0
  20
@@ -13621,7 +13759,7 @@ SCAFFOLD-DIM-PLAN-1-50
  30
 0.0
  11
--393.75
+-440.625
  21
 1250.0
  31
@@ -13661,7 +13799,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-128
+129
 330
 17
 100
@@ -13707,7 +13845,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-129
+12A
 330
 17
 100
@@ -13751,7 +13889,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-12A
+12B
 330
 17
 100
@@ -13795,7 +13933,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-12B
+12C
 330
 17
 100
@@ -13841,7 +13979,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-12C
+12D
 330
 17
 100
@@ -13879,7 +14017,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-12D
+12E
 330
 17
 100
@@ -13925,7 +14063,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-12E
+12F
 330
 17
 100
@@ -13971,7 +14109,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-12F
+130
 330
 17
 100
@@ -13985,7 +14123,7 @@ AcDbDimension
   2
 *D3
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 2000.0
  20
@@ -13995,7 +14133,7 @@ SCAFFOLD-DIM-PLAN-1-50
  11
 4000.0
  21
-4393.75
+4440.625
  31
 0.0
  70
@@ -14033,7 +14171,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-13E
+13F
 330
 17
 100
@@ -14047,7 +14185,7 @@ AcDbDimension
   2
 *D4
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 1700.0
  20
@@ -14055,7 +14193,7 @@ SCAFFOLD-DIM-PLAN-1-50
  30
 0.0
  11
-1606.25
+1559.375
  21
 2000.0
  31
@@ -14095,7 +14233,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-14D
+14E
 330
 17
 100
@@ -14141,7 +14279,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-14E
+14F
 330
 17
 100
@@ -14185,7 +14323,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-14F
+150
 330
 17
 100
@@ -14229,7 +14367,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-150
+151
 330
 17
 100
@@ -14275,7 +14413,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-151
+152
 330
 17
 100
@@ -14313,7 +14451,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-152
+153
 330
 17
 100
@@ -14359,7 +14497,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-153
+154
 330
 17
 100
@@ -14405,7 +14543,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-154
+155
 330
 17
 100
@@ -14419,7 +14557,7 @@ AcDbDimension
   2
 *D5
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 6000.0
  20
@@ -14429,7 +14567,7 @@ SCAFFOLD-DIM-PLAN-1-50
  11
 8000.0
  21
-4393.75
+4440.625
  31
 0.0
  70
@@ -14467,7 +14605,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-163
+164
 330
 17
 100
@@ -14481,7 +14619,7 @@ AcDbDimension
   2
 *D6
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 5700.0
  20
@@ -14489,7 +14627,7 @@ SCAFFOLD-DIM-PLAN-1-50
  30
 0.0
  11
-5606.25
+5559.375
  21
 2000.0
  31
@@ -14529,7 +14667,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-172
+173
 330
 17
 100
@@ -14575,7 +14713,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-173
+174
 330
 17
 100
@@ -14619,7 +14757,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-174
+175
 330
 17
 100
@@ -14663,7 +14801,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-175
+176
 330
 17
 100
@@ -14709,7 +14847,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-176
+177
 330
 17
 100
@@ -14747,7 +14885,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-177
+178
 330
 17
 100
@@ -14793,7 +14931,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-178
+179
 330
 17
 100
@@ -14839,7 +14977,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-179
+17A
 330
 17
 100
@@ -14853,7 +14991,7 @@ AcDbDimension
   2
 *D7
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 0.0
  20
@@ -14863,7 +15001,7 @@ SCAFFOLD-DIM-PLAN-1-50
  11
 2000.0
  21
-8393.75
+8440.625
  31
 0.0
  70
@@ -14901,7 +15039,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-188
+189
 330
 17
 100
@@ -14915,7 +15053,7 @@ AcDbDimension
   2
 *D8
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 -300.0
  20
@@ -14923,7 +15061,7 @@ SCAFFOLD-DIM-PLAN-1-50
  30
 0.0
  11
--393.75
+-440.625
  21
 6000.0
  31
@@ -14963,7 +15101,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LWPOLYLINE
   5
-197
+198
 330
 17
 100
@@ -15009,7 +15147,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-198
+199
 330
 17
 100
@@ -15053,7 +15191,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-199
+19A
 330
 17
 100
@@ -15097,7 +15235,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-19A
+19B
 330
 17
 100
@@ -15111,7 +15249,7 @@ AcDbDimension
   2
 *D9
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 4000.0
  20
@@ -15121,7 +15259,7 @@ SCAFFOLD-DIM-PLAN-1-50
  11
 4750.0
  21
-8393.75
+8440.625
  31
 0.0
  70
@@ -15159,7 +15297,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-1A9
+1AA
 330
 17
 100
@@ -15173,7 +15311,7 @@ AcDbDimension
   2
 *D10
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 3700.0
  20
@@ -15181,7 +15319,7 @@ SCAFFOLD-DIM-PLAN-1-50
  30
 0.0
  11
-3606.25
+3559.375
  21
 6000.0
  31
@@ -15221,7 +15359,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-1B8
+1B9
 330
 17
 100
@@ -15235,7 +15373,7 @@ AcDbDimension
   2
 *D11
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 0.0
  20
@@ -15245,7 +15383,7 @@ SCAFFOLD-DIM-PLAN-1-50
  11
 5000.0
  21
-8993.75
+9040.625
  31
 0.0
  70
@@ -15283,7 +15421,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 DIMENSION
   5
-1C7
+1C8
 330
 17
 100
@@ -15297,7 +15435,7 @@ AcDbDimension
   2
 *D12
   3
-SCAFFOLD-DIM-PLAN-1-50
+SCAFFOLD-DIM-PLAN-1-75
  10
 900.0
  20
@@ -15305,7 +15443,7 @@ SCAFFOLD-DIM-PLAN-1-50
  30
 0.0
  11
-806.25
+759.375
  21
 4000.0
  31
@@ -15345,7 +15483,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1D6
+1D7
 330
 17
 100
@@ -15383,7 +15521,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1D7
+1D8
 330
 17
 100
@@ -15421,7 +15559,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 ARC
   5
-1D8
+1D9
 330
 17
 100
@@ -15461,7 +15599,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1D9
+1DA
 330
 17
 100
@@ -15499,7 +15637,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1DA
+1DB
 330
 17
 100
@@ -15537,7 +15675,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 ARC
   5
-1DB
+1DC
 330
 17
 100
@@ -15577,7 +15715,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1DC
+1DD
 330
 17
 100
@@ -15615,7 +15753,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1DD
+1DE
 330
 17
 100
@@ -15653,7 +15791,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 ARC
   5
-1DE
+1DF
 330
 17
 100
@@ -15693,7 +15831,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1DF
+1E0
 330
 17
 100
@@ -15731,7 +15869,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1E0
+1E1
 330
 17
 100
@@ -15769,7 +15907,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 ARC
   5
-1E1
+1E2
 330
 17
 100
@@ -15809,44 +15947,6 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1E2
-330
-17
-100
-AcDbEntity
-  8
-A-WIND
-100
-AcDbLine
- 10
--50.0
- 20
-1550.0
- 30
-0.0
- 11
--50.0
- 21
-950.0
- 31
-0.0
-1001
-SCAFFOLD
-1000
-OPENING
-1000
-opening_id=8c38f4fd-57b5-5299-b4c8-2813a393afae
-1000
-host_wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
-1000
-room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
-1000
-source_status=preliminary
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
-  0
-LINE
-  5
 1E3
 330
 17
@@ -15857,13 +15957,13 @@ A-WIND
 100
 AcDbLine
  10
-0.0
+-50.0
  20
 1550.0
  30
 0.0
  11
-0.0
+-50.0
  21
 950.0
  31
@@ -15895,13 +15995,13 @@ A-WIND
 100
 AcDbLine
  10
-50.0
+0.0
  20
 1550.0
  30
 0.0
  11
-50.0
+0.0
  21
 950.0
  31
@@ -15933,15 +16033,15 @@ A-WIND
 100
 AcDbLine
  10
-3400.0
+50.0
  20
--50.0
+1550.0
  30
 0.0
  11
-4600.0
+50.0
  21
--50.0
+950.0
  31
 0.0
 1001
@@ -15949,11 +16049,11 @@ SCAFFOLD
 1000
 OPENING
 1000
-opening_id=c06a09f9-09ac-5d27-aebf-77bb3f732f43
+opening_id=8c38f4fd-57b5-5299-b4c8-2813a393afae
 1000
-host_wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
+host_wall_id=73e3e4ff-c44e-55a0-a23b-690a923983ba
 1000
-room_id=054b6ed1-b562-510a-9968-67ae0a25047d
+room_id=c8f24af3-4d38-5eca-a412-f42b42da6ee8
 1000
 source_status=preliminary
 1000
@@ -15973,13 +16073,13 @@ AcDbLine
  10
 3400.0
  20
-0.0
+-50.0
  30
 0.0
  11
 4600.0
  21
-0.0
+-50.0
  31
 0.0
 1001
@@ -16011,13 +16111,13 @@ AcDbLine
  10
 3400.0
  20
-50.0
+0.0
  30
 0.0
  11
 4600.0
  21
-50.0
+0.0
  31
 0.0
 1001
@@ -16047,15 +16147,15 @@ A-WIND
 100
 AcDbLine
  10
-7400.0
+3400.0
  20
--50.0
+50.0
  30
 0.0
  11
-8600.0
+4600.0
  21
--50.0
+50.0
  31
 0.0
 1001
@@ -16063,11 +16163,11 @@ SCAFFOLD
 1000
 OPENING
 1000
-opening_id=5df9919a-73f3-5cfd-8a84-c7d1bd178262
+opening_id=c06a09f9-09ac-5d27-aebf-77bb3f732f43
 1000
-host_wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
+host_wall_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a
 1000
-room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
+room_id=054b6ed1-b562-510a-9968-67ae0a25047d
 1000
 source_status=preliminary
 1000
@@ -16087,13 +16187,13 @@ AcDbLine
  10
 7400.0
  20
-0.0
+-50.0
  30
 0.0
  11
 8600.0
  21
-0.0
+-50.0
  31
 0.0
 1001
@@ -16125,13 +16225,13 @@ AcDbLine
  10
 7400.0
  20
-50.0
+0.0
  30
 0.0
  11
 8600.0
  21
-50.0
+0.0
  31
 0.0
 1001
@@ -16161,15 +16261,15 @@ A-WIND
 100
 AcDbLine
  10
-2600.0
+7400.0
  20
-8050.0
+50.0
  30
 0.0
  11
-1400.0
+8600.0
  21
-8050.0
+50.0
  31
 0.0
 1001
@@ -16177,11 +16277,11 @@ SCAFFOLD
 1000
 OPENING
 1000
-opening_id=a93c8041-f44a-51b9-b35f-a2f6d5256950
+opening_id=5df9919a-73f3-5cfd-8a84-c7d1bd178262
 1000
-host_wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+host_wall_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1
 1000
-room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+room_id=9aa472bc-4403-5d0c-ad5e-ef53ecc194b9
 1000
 source_status=preliminary
 1000
@@ -16201,13 +16301,13 @@ AcDbLine
  10
 2600.0
  20
-8000.0
+8050.0
  30
 0.0
  11
 1400.0
  21
-8000.0
+8050.0
  31
 0.0
 1001
@@ -16239,6 +16339,44 @@ AcDbLine
  10
 2600.0
  20
+8000.0
+ 30
+0.0
+ 11
+1400.0
+ 21
+8000.0
+ 31
+0.0
+1001
+SCAFFOLD
+1000
+OPENING
+1000
+opening_id=a93c8041-f44a-51b9-b35f-a2f6d5256950
+1000
+host_wall_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c
+1000
+room_id=ddd20ce4-497f-5e90-a98b-4a16fc1a936c
+1000
+source_status=preliminary
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LINE
+  5
+1EE
+330
+17
+100
+AcDbEntity
+  8
+A-WIND
+100
+AcDbLine
+ 10
+2600.0
+ 20
 7950.0
  30
 0.0
@@ -16265,7 +16403,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1EE
+1EF
 330
 17
 100
@@ -16297,7 +16435,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1EF
+1F0
 330
 17
 100
@@ -16327,7 +16465,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 LINE
   5
-1F0
+1F1
 330
 17
 100
@@ -16357,7 +16495,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-1F1
+1F2
 330
 17
 100
@@ -16395,7 +16533,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-1F2
+1F3
 330
 17
 100
@@ -16431,7 +16569,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-1F3
+1F4
 330
 17
 100
@@ -16449,7 +16587,7 @@ AcDbText
  40
 220.0
   1
-SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:50
+SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75
  11
 0.0
  21
@@ -16467,7 +16605,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-1F4
+1F5
 330
 17
 100
@@ -16503,7 +16641,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 POINT
   5
-209
+20A
 330
 17
 100
@@ -16535,7 +16673,7 @@ export_id:114d5cd2-6864-5e75-9450-078b338d9354
   0
 VIEWPORT
   5
-1F5
+1F6
 330
 1B
 100
@@ -16561,9 +16699,9 @@ AcDbViewport
  69
 3
  12
-5000.0
+5550.0
  22
-4000.0
+4500.0
  13
 0.0
  23
@@ -16595,7 +16733,7 @@ AcDbViewport
  44
 0.0
  45
-9350.0
+14025.0
  50
 0.0
  51
@@ -16641,7 +16779,7 @@ SCAFFOLD
 1000
 VIEWPORT
 1000
-scale=1:50
+scale=1:75
 1000
 floor_count=1
 1000
@@ -16649,7 +16787,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 INSERT
   5
-1F6
+1F7
 330
 1B
 100
@@ -16679,7 +16817,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 ATTRIB
   5
-1F8
+1F9
 330
 1B
 100
@@ -16715,7 +16853,7 @@ PROJECT_CODE
   0
 ATTRIB
   5
-1F9
+1FA
 330
 1B
 100
@@ -16751,7 +16889,7 @@ PROJECT_NAME
   0
 ATTRIB
   5
-1FA
+1FB
 330
 1B
 100
@@ -16771,7 +16909,7 @@ AcDbText
  40
 3.0
   1
-A-01
+A1-02
  11
 238.0
  21
@@ -16782,42 +16920,6 @@ A-01
 AcDbAttribute
   2
 SHEET_NUMBER
- 70
-0
-  0
-ATTRIB
-  5
-1FB
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-X-TBLK
-100
-AcDbText
- 10
-238.0
- 20
-56.0
- 30
-0.0
- 40
-3.5
-  1
-FLOOR PLAN
- 11
-238.0
- 21
-56.0
- 31
-0.0
-100
-AcDbAttribute
-  2
-DRAWING_TITLE
  70
 0
   0
@@ -16837,23 +16939,23 @@ AcDbText
  10
 238.0
  20
-49.0
+56.0
  30
 0.0
  40
-3.0
+3.5
   1
-1:50
+FLOOR PLAN - LEVEL 2
  11
 238.0
  21
-49.0
+56.0
  31
 0.0
 100
 AcDbAttribute
   2
-SCALE
+DRAWING_TITLE
  70
 0
   0
@@ -16873,13 +16975,49 @@ AcDbText
  10
 238.0
  20
+49.0
+ 30
+0.0
+ 40
+3.0
+  1
+1:75
+ 11
+238.0
+ 21
+49.0
+ 31
+0.0
+100
+AcDbAttribute
+  2
+SCALE
+ 70
+0
+  0
+ATTRIB
+  5
+1FE
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-TBLK
+100
+AcDbText
+ 10
+238.0
+ 20
 42.0
  30
 0.0
  40
 3.0
   1
-2026-07-28
+2026-07-30
  11
 238.0
  21
@@ -16895,7 +17033,7 @@ DATE
   0
 ATTRIB
   5
-1FE
+1FF
 330
 1B
 100
@@ -16931,7 +17069,7 @@ AUDIT_TAG
   0
 ATTRIB
   5
-1FF
+200
 330
 1B
 100
@@ -16967,7 +17105,7 @@ DESIGN_RUN_ID
   0
 ATTRIB
   5
-200
+201
 330
 1B
 100
@@ -17003,7 +17141,7 @@ EXPORT_ID
   0
 ATTRIB
   5
-201
+202
 330
 1B
 100
@@ -17039,7 +17177,7 @@ SOURCE_STATUS
   0
 ATTRIB
   5
-202
+203
 330
 1B
 100
@@ -17075,55 +17213,15 @@ LOD_STATUS
   0
 SEQEND
   5
-1F7
+1F8
 330
-1F6
+1F7
 100
 AcDbEntity
  67
 1
   8
 X-TBLK
-  0
-LWPOLYLINE
-  5
-203
-330
-1B
-100
-AcDbEntity
- 67
-1
-  8
-X-SCBAR
-100
-AcDbPolyline
- 90
-4
- 70
-1
- 10
-10.0
- 20
-20.0
- 10
-30.0
- 20
-20.0
- 10
-30.0
- 20
-25.0
- 10
-10.0
- 20
-25.0
-1001
-SCAFFOLD
-1000
-SCALE_BAR
-1000
-SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
   0
 LWPOLYLINE
   5
@@ -17143,19 +17241,19 @@ AcDbPolyline
  70
 1
  10
-30.0
+10.0
  20
 20.0
  10
-50.0
+23.333333333333336
  20
 20.0
  10
-50.0
+23.333333333333336
  20
 25.0
  10
-30.0
+10.0
  20
 25.0
 1001
@@ -17183,19 +17281,19 @@ AcDbPolyline
  70
 1
  10
-50.0
+23.333333333333336
  20
 20.0
  10
-70.0
+36.66666666666667
  20
 20.0
  10
-70.0
+36.66666666666667
  20
 25.0
  10
-50.0
+23.333333333333336
  20
 25.0
 1001
@@ -17223,19 +17321,19 @@ AcDbPolyline
  70
 1
  10
-70.0
+36.66666666666667
  20
 20.0
  10
-90.0
+50.0
  20
 20.0
  10
-90.0
+50.0
  20
 25.0
  10
-70.0
+36.66666666666667
  20
 25.0
 1001
@@ -17263,19 +17361,59 @@ AcDbPolyline
  70
 1
  10
-90.0
+50.0
  20
 20.0
  10
-110.0
+63.333333333333336
  20
 20.0
  10
-110.0
+63.333333333333336
  20
 25.0
  10
-90.0
+50.0
+ 20
+25.0
+1001
+SCAFFOLD
+1000
+SCALE_BAR
+1000
+SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354
+  0
+LWPOLYLINE
+  5
+208
+330
+1B
+100
+AcDbEntity
+ 67
+1
+  8
+X-SCBAR
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+63.333333333333336
+ 20
+20.0
+ 10
+76.66666666666667
+ 20
+20.0
+ 10
+76.66666666666667
+ 20
+25.0
+ 10
+63.333333333333336
  20
 25.0
 1001
@@ -17287,7 +17425,7 @@ SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-
   0
 TEXT
   5
-208
+209
 330
 1B
 100
@@ -17307,7 +17445,7 @@ AcDbText
  40
 3.0
   1
-0 1 2 3 4 5 m  SCALE 1:50
+0 1 2 3 4 5 m  SCALE 1:75
  11
 10.0
  21
@@ -18313,7 +18451,7 @@ CREATED_BY_EZDXF
   3
 WRITTEN_BY_EZDXF
 350
-20C
+20D
   0
 DICTIONARYVAR
   5
@@ -18325,11 +18463,11 @@ DictionaryVariables
 280
 0
   1
-1.4.3 @ 2026-07-28T16:51:17.732909+00:00
+1.4.3 @ 2026-07-30T22:46:37.043646+00:00
   0
 DICTIONARYVAR
   5
-20C
+20D
 330
 2D
 100
@@ -18337,7 +18475,7 @@ DictionaryVariables
 280
 0
   1
-1.4.3 @ 2026-07-28T16:51:17.840970+00:00
+1.4.3 @ 2026-07-30T22:46:37.069223+00:00
   0
 ENDSEC
   0
