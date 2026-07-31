@@ -15,9 +15,12 @@ describe("room plan detail classifier", () => {
     ["parking", "parking"],
     ["utility", "utility"],
     ["hallway", "circulation"],
-  ] as const)("maps %s from Brief intent to %s detail", (roomType, expected) => {
-    expect(getRoomPlanDetailKind(roomType)).toBe(expected);
-  });
+  ] as const)(
+    "maps %s from Brief intent to %s detail",
+    (roomType, expected) => {
+      expect(getRoomPlanDetailKind(roomType)).toBe(expected);
+    },
+  );
 
   it("does not invent a symbol for an unknown room type", () => {
     expect(getRoomPlanDetailKind("special_user_room")).toBe("none");

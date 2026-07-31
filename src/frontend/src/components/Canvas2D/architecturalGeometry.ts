@@ -34,8 +34,7 @@ export function getOpeningSpan(
   if (
     opening.position_along_wall_m < 0 ||
     opening.width_m > wallLength + EPSILON ||
-    opening.position_along_wall_m + opening.width_m >
-      wallLength + EPSILON
+    opening.position_along_wall_m + opening.width_m > wallLength + EPSILON
   ) {
     return null;
   }

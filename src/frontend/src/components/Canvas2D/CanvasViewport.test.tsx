@@ -153,10 +153,7 @@ describe("CanvasViewport architectural contract", () => {
       "data-circulation-connected-room-count",
       "1",
     );
-    expect(viewport).toHaveAttribute(
-      "data-circulation-component-count",
-      "1",
-    );
+    expect(viewport).toHaveAttribute("data-circulation-component-count", "1");
 
     const initialScale = Number(viewport.getAttribute("data-stage-scale"));
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));

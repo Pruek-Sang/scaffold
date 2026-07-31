@@ -382,9 +382,7 @@ export default function CanvasViewport({
       data-circulation-connected-room-count={
         floor?.circulation_connected_room_count ?? 0
       }
-      data-circulation-component-count={
-        floor?.circulation_component_count ?? 0
-      }
+      data-circulation-component-count={floor?.circulation_component_count ?? 0}
       data-architectural-detail={
         architecturalDetailIsComplete ? "rendered" : "incomplete"
       }

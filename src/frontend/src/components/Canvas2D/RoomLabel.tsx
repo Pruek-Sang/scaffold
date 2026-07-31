@@ -12,10 +12,7 @@ interface RoomLabelProps {
  * RoomLabel component — centered room name + area label.
  * Rendered at the center of the room rectangle.
  */
-export default function RoomLabel({
-  room,
-  viewportScale = 1,
-}: RoomLabelProps) {
+export default function RoomLabel({ room, viewportScale = 1 }: RoomLabelProps) {
   const roomWidthPx = room.width * METERS_TO_PX;
   const roomLengthPx = room.length * METERS_TO_PX;
   const hasPlanDetail = canRenderRoomPlanDetail(

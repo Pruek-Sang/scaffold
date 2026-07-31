@@ -114,10 +114,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
         </div>
       </section>
 
-      <section
-        className="panel canvas-panel"
-        aria-label="2D model canvas"
-      >
+      <section className="panel canvas-panel" aria-label="2D model canvas">
         <FloorTabBar
           floors={floors}
           activeFloorIndex={activeFloorIndex}

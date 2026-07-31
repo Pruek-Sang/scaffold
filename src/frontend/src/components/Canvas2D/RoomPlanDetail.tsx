@@ -108,13 +108,7 @@ export default function RoomPlanDetail({ room }: { room: RoomLayoutDTO }) {
       listening={false}
       name={`room-plan-detail intent-plan-detail:${kind}`}
     >
-      <FloorPattern
-        height={height}
-        kind={kind}
-        width={width}
-        x={x}
-        y={y}
-      />
+      <FloorPattern height={height} kind={kind} width={width} x={x} y={y} />
 
       {kind === "bedroom" && (
         <Group>

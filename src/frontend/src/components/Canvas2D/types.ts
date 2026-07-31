@@ -13,10 +13,7 @@ export interface RoomLayoutDTO {
   design_run_id: string | null;
   source_status: string;
   geometry_lineage_status: string;
-  dimension_source:
-    | "persisted_room"
-    | "persisted_boundary"
-    | "run_calculation";
+  dimension_source: "persisted_room" | "persisted_boundary" | "run_calculation";
 }
 
 export interface WallLayoutDTO {
