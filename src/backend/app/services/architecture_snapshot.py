@@ -25,58 +25,196 @@ ARCHITECTURE_SNAPSHOT_SCHEMA = "scaffold.architecture_geometry_snapshot/2"
 
 ANCILLARY_GEOMETRY_FIELDS: dict[str, tuple[str, ...]] = {
     "site_boundary_vertices": (
-        "id", "project_id", "vertex_order", "x_m", "y_m", "is_curved",
-        "bearing_deg", "distance_to_next_m", "properties", "source_spec_id",
-        "design_run_id", "status", "source", "confidence",
+        "id",
+        "project_id",
+        "vertex_order",
+        "x_m",
+        "y_m",
+        "is_curved",
+        "bearing_deg",
+        "distance_to_next_m",
+        "properties",
+        "source_spec_id",
+        "design_run_id",
+        "status",
+        "source",
+        "confidence",
     ),
     "roof_planes": (
-        "id", "project_id", "floor_id", "roof_type_code", "plane_label",
-        "slope_deg", "slope_direction_deg", "ridge_elevation_m",
-        "eave_elevation_m", "overhang_m", "material", "properties",
-        "source_spec_id", "design_run_id", "status", "source", "confidence",
+        "id",
+        "project_id",
+        "floor_id",
+        "roof_type_code",
+        "plane_label",
+        "slope_deg",
+        "slope_direction_deg",
+        "ridge_elevation_m",
+        "eave_elevation_m",
+        "overhang_m",
+        "material",
+        "properties",
+        "source_spec_id",
+        "design_run_id",
+        "status",
+        "source",
+        "confidence",
     ),
     "roof_plane_boundary_vertices": (
-        "id", "roof_plane_id", "project_id", "vertex_order", "x_m", "y_m",
-        "z_m", "status", "source", "confidence",
+        "id",
+        "roof_plane_id",
+        "project_id",
+        "vertex_order",
+        "x_m",
+        "y_m",
+        "z_m",
+        "status",
+        "source",
+        "confidence",
     ),
     "structural_grids": (
-        "id", "project_id", "axis_label", "axis_direction", "position_m",
-        "properties", "source_spec_id", "design_run_id", "status", "source",
+        "id",
+        "project_id",
+        "axis_label",
+        "axis_direction",
+        "position_m",
+        "properties",
+        "source_spec_id",
+        "design_run_id",
+        "status",
+        "source",
         "confidence",
     ),
     "columns": (
-        "id", "project_id", "floor_id", "room_id", "grid_x_id", "grid_y_id",
-        "x_m", "y_m", "column_label", "section_width_m", "section_depth_m",
-        "section_type", "height_m", "material", "catalog_ref", "properties",
-        "source_spec_id", "design_run_id", "status", "source", "confidence",
+        "id",
+        "project_id",
+        "floor_id",
+        "room_id",
+        "grid_x_id",
+        "grid_y_id",
+        "x_m",
+        "y_m",
+        "column_label",
+        "section_width_m",
+        "section_depth_m",
+        "section_type",
+        "height_m",
+        "material",
+        "catalog_ref",
+        "properties",
+        "source_spec_id",
+        "design_run_id",
+        "status",
+        "source",
+        "confidence",
     ),
     "footings": (
-        "id", "project_id", "column_id", "wall_segment_id", "footing_type",
-        "footing_type_code", "x_m", "y_m", "depth_m", "width_m", "length_m",
-        "bearing_capacity_kpa", "material", "catalog_ref", "properties",
-        "source_spec_id", "design_run_id", "status", "source", "confidence",
+        "id",
+        "project_id",
+        "column_id",
+        "wall_segment_id",
+        "footing_type",
+        "footing_type_code",
+        "x_m",
+        "y_m",
+        "depth_m",
+        "width_m",
+        "length_m",
+        "bearing_capacity_kpa",
+        "material",
+        "catalog_ref",
+        "properties",
+        "source_spec_id",
+        "design_run_id",
+        "status",
+        "source",
+        "confidence",
     ),
     "grade_beams": (
-        "id", "project_id", "floor_id", "start_x_m", "start_y_m", "end_x_m",
-        "end_y_m", "width_m", "depth_m", "material", "properties",
-        "source_spec_id", "design_run_id", "status", "source", "confidence",
+        "id",
+        "project_id",
+        "floor_id",
+        "start_x_m",
+        "start_y_m",
+        "end_x_m",
+        "end_y_m",
+        "width_m",
+        "depth_m",
+        "material",
+        "properties",
+        "source_spec_id",
+        "design_run_id",
+        "status",
+        "source",
+        "confidence",
     ),
     "section_lines": (
-        "id", "project_id", "section_id", "start_x_m", "start_y_m", "end_x_m",
-        "end_y_m", "view_direction", "properties", "source_spec_id",
-        "design_run_id", "status", "source", "confidence",
+        "id",
+        "project_id",
+        "section_id",
+        "start_x_m",
+        "start_y_m",
+        "end_x_m",
+        "end_y_m",
+        "view_direction",
+        "properties",
+        "source_spec_id",
+        "design_run_id",
+        "status",
+        "source",
+        "confidence",
     ),
     "stair_shafts": (
-        "id", "project_id", "floor_id", "shaft_label", "bottom_floor_number",
-        "top_floor_number", "x_m", "y_m", "width_m", "length_m", "properties",
-        "source_spec_id", "design_run_id", "status", "source", "confidence",
+        "id",
+        "project_id",
+        "floor_id",
+        "shaft_label",
+        "bottom_floor_number",
+        "top_floor_number",
+        "x_m",
+        "y_m",
+        "width_m",
+        "length_m",
+        "properties",
+        "source_spec_id",
+        "design_run_id",
+        "status",
+        "source",
+        "confidence",
     ),
     "riser_zones": (
-        "id", "project_id", "floor_id", "zone_label", "discipline", "x_m",
-        "y_m", "width_m", "depth_m", "properties", "source_spec_id",
-        "design_run_id", "status", "source", "confidence",
+        "id",
+        "project_id",
+        "floor_id",
+        "zone_label",
+        "discipline",
+        "x_m",
+        "y_m",
+        "width_m",
+        "depth_m",
+        "properties",
+        "source_spec_id",
+        "design_run_id",
+        "status",
+        "source",
+        "confidence",
     ),
 }
+
+ANCILLARY_UUID_FIELDS = frozenset(
+    {
+        "id",
+        "project_id",
+        "floor_id",
+        "room_id",
+        "roof_plane_id",
+        "grid_x_id",
+        "grid_y_id",
+        "column_id",
+        "wall_segment_id",
+        "source_spec_id",
+        "design_run_id",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -111,16 +249,13 @@ def _json_value(value: Any) -> Any:
 
 
 def _serialize_ancillary_row(row: Any, fields: Sequence[str]) -> dict[str, Any]:
-    return {
-        field: _json_value(getattr(row, field, None))
-        for field in fields
-    }
+    return {field: _json_value(getattr(row, field, None)) for field in fields}
 
 
 def _hydrate_ancillary_row(row: dict[str, Any]) -> SimpleNamespace:
     values: dict[str, Any] = {}
     for field, value in row.items():
-        if value is not None and (field == "id" or field.endswith("_id")):
+        if value is not None and field in ANCILLARY_UUID_FIELDS:
             values[field] = uuid.UUID(str(value))
         else:
             values[field] = value
@@ -158,9 +293,7 @@ async def load_architecture_ancillary_geometry(
         "stair_shafts": StairShaft,
         "riser_zones": RiserZone,
     }
-    rows_by_key: dict[str, list[Any]] = {
-        key: [] for key in ANCILLARY_GEOMETRY_FIELDS
-    }
+    rows_by_key: dict[str, list[Any]] = {key: [] for key in ANCILLARY_GEOMETRY_FIELDS}
     for key, model in model_by_key.items():
         result = await db.execute(
             select(model).where(
@@ -181,9 +314,7 @@ async def load_architecture_ancillary_geometry(
                 RoofPlaneBoundaryVertex.vertex_order,
             )
         )
-        rows_by_key["roof_plane_boundary_vertices"] = list(
-            result.scalars().all()
-        )
+        rows_by_key["roof_plane_boundary_vertices"] = list(result.scalars().all())
     return rows_by_key
 
 
@@ -287,9 +418,7 @@ def _serialize_opening(row: Any) -> dict[str, Any]:
         "position_along_wall_m": float(row.position_along_wall_m),
         "swing_direction": getattr(row, "swing_direction", None),
         "swing_side": getattr(row, "swing_side", None),
-        "connects_to_room_id": _uuid_text(
-            getattr(row, "connects_to_room_id", None)
-        ),
+        "connects_to_room_id": _uuid_text(getattr(row, "connects_to_room_id", None)),
         "properties": dict(getattr(row, "properties", None) or {}),
         "source_spec_id": _uuid_text(getattr(row, "source_spec_id", None)),
         "source_geometry_design_run_id": _uuid_text(
@@ -362,9 +491,7 @@ def build_architecture_geometry_snapshot(
         "design_run_id": str(design_run_id),
         "floors": [
             _serialize_floor(floor)
-            for floor in sorted(
-                floors_by_id.values(), key=lambda row: row.floor_number
-            )
+            for floor in sorted(floors_by_id.values(), key=lambda row: row.floor_number)
         ],
         "rooms": [
             _serialize_room(room)
@@ -517,9 +644,7 @@ def load_architecture_geometry_snapshot(
             wall_type_code=row.get("wall_type_code"),
             is_exterior=bool(row.get("is_exterior", False)),
             is_structural=bool(row.get("is_structural", False)),
-            adjacent_wall_segment_id=_optional_uuid(
-                row, "adjacent_wall_segment_id"
-            ),
+            adjacent_wall_segment_id=_optional_uuid(row, "adjacent_wall_segment_id"),
             finish_interior=row.get("finish_interior"),
             finish_exterior=row.get("finish_exterior"),
             source_spec_id=_required_uuid(row, "source_spec_id"),
@@ -545,9 +670,7 @@ def load_architecture_geometry_snapshot(
             width_m=Decimal(str(row["width_m"])),
             height_m=Decimal(str(row["height_m"])),
             sill_height_m=Decimal(str(row["sill_height_m"])),
-            position_along_wall_m=Decimal(
-                str(row["position_along_wall_m"])
-            ),
+            position_along_wall_m=Decimal(str(row["position_along_wall_m"])),
             swing_direction=row.get("swing_direction"),
             swing_side=row.get("swing_side"),
             connects_to_room_id=_optional_uuid(row, "connects_to_room_id"),
@@ -594,9 +717,7 @@ def load_architecture_geometry_snapshot(
         walls=walls,
         openings=openings,
         ancillary_geometry=ancillary_geometry,
-        lineage_by_room={
-            room_id: "run_snapshot" for room_id in lineage_by_room
-        },
+        lineage_by_room={room_id: "run_snapshot" for room_id in lineage_by_room},
     )
 
 

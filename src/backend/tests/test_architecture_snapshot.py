@@ -146,9 +146,7 @@ def _source_rows() -> tuple[
 
 
 def test_snapshot_round_trip_binds_geometry_to_design_run() -> None:
-    project_id, spec_id, run_id, rooms, boundaries, walls, openings = (
-        _source_rows()
-    )
+    project_id, spec_id, run_id, rooms, boundaries, walls, openings = _source_rows()
     payload = build_architecture_geometry_snapshot(
         project_id=project_id,
         spec_id=spec_id,
@@ -175,9 +173,7 @@ def test_snapshot_round_trip_binds_geometry_to_design_run() -> None:
 
 
 def test_snapshot_rejects_wrong_design_run_lineage() -> None:
-    project_id, spec_id, run_id, rooms, boundaries, walls, openings = (
-        _source_rows()
-    )
+    project_id, spec_id, run_id, rooms, boundaries, walls, openings = _source_rows()
     payload = build_architecture_geometry_snapshot(
         project_id=project_id,
         spec_id=spec_id,
@@ -196,3 +192,54 @@ def test_snapshot_rejects_wrong_design_run_lineage() -> None:
             spec_id=spec_id,
             design_run_id=uuid.uuid4(),
         )
+
+
+def test_snapshot_preserves_textual_ancillary_identifiers() -> None:
+    project_id, spec_id, run_id, rooms, boundaries, walls, openings = _source_rows()
+    section_row_id = uuid.uuid4()
+    payload = build_architecture_geometry_snapshot(
+        project_id=project_id,
+        spec_id=spec_id,
+        design_run_id=run_id,
+        rooms=rooms,
+        boundaries=boundaries,
+        walls=walls,
+        openings=openings,
+        lineage_by_room={rooms[0].id: "baseline_room_unit"},
+        ancillary_geometry={
+            "section_lines": [
+                SimpleNamespace(
+                    id=section_row_id,
+                    project_id=project_id,
+                    section_id="A-A",
+                    start_x_m=Decimal("0"),
+                    start_y_m=Decimal("1.5"),
+                    end_x_m=Decimal("4"),
+                    end_y_m=Decimal("1.5"),
+                    view_direction="looking_north",
+                    properties={"source_status": "preliminary"},
+                    source_spec_id=spec_id,
+                    design_run_id=None,
+                    status="preliminary",
+                    source="ai",
+                    confidence=Decimal("0.8"),
+                )
+            ]
+        },
+    )
+
+    snapshot = load_architecture_geometry_snapshot(
+        {ARCHITECTURE_SNAPSHOT_KEY: payload},
+        project_id=project_id,
+        spec_id=spec_id,
+        design_run_id=run_id,
+    )
+
+    assert snapshot is not None
+    section = snapshot.ancillary_geometry["section_lines"][0]
+    assert section.id == section_row_id
+    assert isinstance(section.id, uuid.UUID)
+    assert section.project_id == project_id
+    assert isinstance(section.project_id, uuid.UUID)
+    assert section.section_id == "A-A"
+    assert isinstance(section.section_id, str)
