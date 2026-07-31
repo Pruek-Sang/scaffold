@@ -14,7 +14,7 @@ import uuid
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import BriefMappingRun, Floor, Project, ProjectSpec, Room
@@ -778,6 +778,65 @@ class TestBriefMaterialization:
         floors = result.scalars().all()
         assert len(floors) == 1
         assert floors[0].floor_number == 1
+
+    async def test_legacy_program_car_parking_preserves_source_value(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+    ) -> None:
+        """Legacy canonical briefs must retain their sourced parking count."""
+        from app.models.bim_core import Assumption, MissingInput
+
+        spec = ProjectSpec(
+            id=uuid.uuid4(),
+            project_id=test_project.id,
+            version=3,
+            status="draft",
+            lod_level=100,
+            spec_json={
+                "program": {
+                    "floor_count": {"value": 1, "source": "user"},
+                    "bedroom_count": {"value": 2, "source": "user"},
+                    "bathroom_count": {"value": 1, "source": "user"},
+                    "car_parking": {"value": 2, "source": "user"},
+                }
+            },
+            source_type="brief_mode",
+            created_by=test_project.owner_id,
+            is_latest=True,
+        )
+        test_session.add(spec)
+        await test_session.flush()
+
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=spec,
+        )
+
+        parking_result = await test_session.execute(
+            select(Room).where(
+                Room.project_id == test_project.id,
+                Room.source_spec_id == spec.id,
+                Room.room_type == "parking",
+            )
+        )
+        parking = parking_result.scalars().one()
+        assert float(parking.width_m) == pytest.approx(6.0)
+        assert float(parking.length_m) == pytest.approx(5.5)
+
+        assumption_count = await test_session.scalar(
+            select(func.count())
+            .select_from(Assumption)
+            .where(Assumption.project_spec_id == spec.id)
+        )
+        missing_count = await test_session.scalar(
+            select(func.count())
+            .select_from(MissingInput)
+            .where(MissingInput.project_spec_id == spec.id)
+        )
+        assert assumption_count == 0
+        assert missing_count == 0
 
     async def test_numeric_coercion_and_validation(
         self,

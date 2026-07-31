@@ -724,12 +724,8 @@ async def _ensure_foundation_sources(
                 and existing_footing.status == "preliminary"
                 and existing_footing.design_run_id is None
             ):
-                existing_footing.x_m = Decimal(
-                    str(round(float(column.x_m) - 0.6, 4))
-                )
-                existing_footing.y_m = Decimal(
-                    str(round(float(column.y_m) - 0.6, 4))
-                )
+                existing_footing.x_m = Decimal(str(round(float(column.x_m) - 0.6, 4)))
+                existing_footing.y_m = Decimal(str(round(float(column.y_m) - 0.6, 4)))
                 existing_footing.source_spec_id = project_spec.id
             continue
         db.add(
@@ -831,8 +827,7 @@ async def _upsert_rectangular_room_geometry(
         for wall in existing_walls
     )
     openings_are_protected = any(
-        opening.status in protected_statuses
-        or opening.source in protected_sources
+        opening.status in protected_statuses or opening.source in protected_sources
         for opening in existing_openings
     )
     if vertices_are_protected or walls_are_protected or openings_are_protected:
@@ -1114,6 +1109,7 @@ async def materialize_brief_to_rooms(
         spec_json,
         [
             ["program", "parking_count"],
+            ["program", "car_parking"],
             ["program", "car_count"],
             ["site", "car_count"],
             ["site", "car_parking"],
@@ -1132,10 +1128,7 @@ async def materialize_brief_to_rooms(
 
     # Persist assumptions and missing inputs if any
     all_assumptions = (
-        floor_assumptions
-        + bed_assumptions
-        + bath_assumptions
-        + car_assumptions
+        floor_assumptions + bed_assumptions + bath_assumptions + car_assumptions
     )
     all_missing = floor_missing + bed_missing + bath_missing + car_missing
     for item in all_assumptions:
@@ -1343,9 +1336,7 @@ async def materialize_brief_to_rooms(
             room_code: str = room_def["room_code"]
             next_width = Decimal(str(room_def["width_m"]))
             next_length = Decimal(str(room_def["length_m"]))
-            next_area = Decimal(
-                str(room_def["width_m"] * room_def["length_m"])
-            )
+            next_area = Decimal(str(room_def["width_m"] * room_def["length_m"]))
             existing_room = existing_by_code.get(room_code) or existing_by_identity.get(
                 (room_def["name"], room_def["room_type"])
             )
