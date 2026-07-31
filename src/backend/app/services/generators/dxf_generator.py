@@ -2178,7 +2178,7 @@ class DXFGenerator(BaseGenerator):
         )
         name_text = msp.add_text(
             room_label,
-            dxfattribs={"layer": "A-ANNO", "height": name_height},
+            dxfattribs={"layer": "A-ROOM", "height": name_height},
         )
         label_x = rx + min(max(rw * 0.06, 140.0), 280.0)
         label_y = ry + rh - min(max(rh * 0.08, 220.0), 340.0)
@@ -2191,7 +2191,7 @@ class DXFGenerator(BaseGenerator):
         area_text = msp.add_text(
             f"{area_m2:.1f} m2",
             dxfattribs={
-                "layer": "A-ANNO",
+                "layer": "A-ROOM",
                 "height": min(170.0, max(90.0, name_height * 0.72)),
             },
         )

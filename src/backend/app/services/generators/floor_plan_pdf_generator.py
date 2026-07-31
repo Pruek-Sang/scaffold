@@ -331,7 +331,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         self._draw_sheet_background(c, page_size)
 
         drawing_left = SHEET_MARGIN_MM * mm
-        drawing_bottom = (SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + 15.0) * mm
+        drawing_bottom = (SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + 5.0) * mm
         drawing_right = page_w - SHEET_MARGIN_MM * mm
         drawing_top = page_h - SHEET_MARGIN_MM * mm
         drawing_w = drawing_right - drawing_left
@@ -344,8 +344,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
         scale = int(
             select_plan_drawing_scale(
                 (0.0, 0.0, total_w_mm, total_h_mm),
-                viewport_width_mm=(drawing_w / mm) - 30.0,
-                viewport_height_mm=(drawing_h / mm) - 30.0,
+                viewport_width_mm=drawing_w / mm,
+                viewport_height_mm=drawing_h / mm,
             )
         )
         paper_w = total_w_mm / scale * mm

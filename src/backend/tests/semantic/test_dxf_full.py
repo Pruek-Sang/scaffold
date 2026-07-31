@@ -282,6 +282,7 @@ class TestDXFLayers:
             "X-TBLK",
             "X-NORT",
             "X-SCBAR",
+            "X-VPORT",
         }
 
         dxf_layers = {layer.dxf.name for layer in doc.layers}

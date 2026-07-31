@@ -79,6 +79,7 @@ Renderers must not calculate product values independently. Reference images and 
 | Frontend component/unit suite | `17 files / 109 passed` |
 | Frontend TypeScript, ESLint, Prettier, production build | `PASS` |
 | Focused Python mypy and Ruff | `PASS` |
+| Semantic-gate compatibility repair: floor-plan contracts + CAD foundation | `11 passed`; Ruff/mypy `PASS` |
 | CAD audit and artifact regeneration | `PASS as local evidence pack` |
 | `git diff --check` | `PASS`; line-ending warnings only |
 
@@ -132,6 +133,15 @@ The first independent strict reviews returned `FAIL` and identified:
 - and absent deployed/AutoCAD proof.
 
 The implementation now addresses those code-level items, including the later reviewer finding that a normalized room-only oracle could hide whole-sheet translation and did not prove UI export binding. The strengthened oracle covers absolute rooms, unique walls, and opening spans inside the pure-UI Generate/Preview/Download journey. Deployed and AutoCAD proof remain open by design. External GLM/Claude/GPT wrapper runs were unavailable because of provider/model/OAuth/Windows launcher failures, so no formal external reviewer PASS is claimed.
+
+CI run `30594282753` exposed four semantic-contract regressions after the
+source-driven DXF changes. Product code now keeps room labels on canonical
+`A-ROOM`, normalizes legacy `utility` input before HVAC/RCD calculation, and
+uses the available A3 drawing band instead of an extra hidden 30 mm inset so
+the 10.0 x 8.5 m semantic house fits honestly at 1:50. The semantic DXF
+allowlist was stale relative to the already-enforced `X-VPORT` non-plot
+paper-space contract; adding that one canonical layer is a contract correction,
+not a skip, assertion removal, or broader unknown-layer allowance.
 
 ## Live Evidence Required Before PASS
 

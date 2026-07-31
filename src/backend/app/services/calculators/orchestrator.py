@@ -213,7 +213,14 @@ def _room_floor(room: dict[str, Any]) -> int:
 
 
 def _room_key(room: dict[str, Any]) -> str:
-    return str(room.get("type") or room.get("room_type") or "general").lower()
+    room_type = str(
+        room.get("type") or room.get("room_type") or "general"
+    ).strip().lower()
+    return {
+        "living": "living_room",
+        "dining": "dining_room",
+        "utility": "utility_room",
+    }.get(room_type, room_type)
 
 
 def _profile_rules(spec: dict[str, Any], discipline: str) -> dict[str, Any]:
@@ -1342,7 +1349,7 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
     warnings: list[str] = []
 
     for room in rooms:
-        room_type = room.get("type", "living_room")
+        room_type = _room_key(room)
         # Skip bathrooms for AC
         if room_type == "bathroom":
             continue
@@ -1477,7 +1484,7 @@ def _calc_rcd(spec: dict[str, Any]) -> dict[str, Any]:
     circuits: list[dict[str, Any]] = []
 
     for room in rooms:
-        room_type = room.get("type", "living_room")
+        room_type = _room_key(room)
         room_name = room.get("name", "unknown")
 
         # General power circuit
