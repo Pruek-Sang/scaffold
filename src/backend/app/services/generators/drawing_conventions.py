@@ -72,14 +72,20 @@ def select_plan_drawing_scale(
 def expand_plan_bounds_for_sheet_evidence(
     bounds: tuple[float, float, float, float],
 ) -> tuple[float, float, float, float]:
-    """Reserve model-space room for dimensions, grid labels, and plan notes."""
+    """Reserve model-space room for dimensions and the north arrow.
+
+    Delivery notes belong in paper space, so they must not inflate the model
+    viewport or silently change an otherwise valid residential 1:50 plan to
+    1:75. The vertical allowance matches the compact 100 mm grid extension
+    and 300 mm plan-dimension offset used on an A3 residential sheet.
+    """
 
     min_x, min_y, max_x, max_y = bounds
     return (
         min_x - 1100.0,
-        min_y - 800.0,
+        min_y - 100.0,
         max_x + 2200.0,
-        max_y + 1800.0,
+        max_y + 300.0,
     )
 
 

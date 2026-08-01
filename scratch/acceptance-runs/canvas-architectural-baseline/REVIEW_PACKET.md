@@ -91,6 +91,7 @@ Renderers must not calculate product values independently. Reference images and 
 | Current DB-backed export and semantic suites | test bodies did not start because PostgreSQL refused the local connection (`WinError 1225`); `NEEDS_CI_DB`, not PASS or product FAIL |
 | Current frontend regression | type-check/lint/build `PASS`; `17 files / 109 tests passed` |
 | Current Ruff + mypy | `PASS`; mypy checked `181 source files` |
+| CI semantic scale correction | `81` generator/CAD tests + `51` CAD foundation/cross-artifact tests passed; Ruff and focused mypy passed |
 
 The CAD-only files use no database, so their local rerun set
 `SCAFFOLD_SKIP_DB_SEED=1` to avoid an unrelated autouse role-seed connection;
@@ -181,6 +182,24 @@ exact generic names such as `LIVING` while the real Brief-owned labels are
 `LIVING ROOM` and `BATHROOM 1`. The corrected tests still require the canonical
 layer, expected label families, closed/snapped room geometry, and at least two
 distinct residential room types.
+
+PR CI run `30710924381` then executed all 234 document semantic bodies and
+failed one unchanged contract because the 10.0 x 8.5 m residential PDF reported
+`1:75` instead of the required fitting `1:50`. Root cause was an inflated
+model-space evidence envelope that reserved 2.6 m vertically for delivery
+notes already repeated in the paper-space title block. Product code now places
+those notes in paper space, uses a compact 100 mm grid extension and 300 mm
+overall-dimension offset, and selects the shared PDF/DXF scale from the actual
+visible model envelope. The first post-fix reviewer correctly rejected a
+500 mm lower grid tail that could be cropped; the compact grid extension closes
+that defect in product geometry. No test was skipped, weakened, or edited for
+this correction. The focused local suites above pass; the unchanged DB-backed
+semantic body remains for the next CI run.
+
+The final scale-correction GPT review (`019fbe83-0ef7-7db0-9832-ec59ea069ce5`)
+returned `NEEDS_EVIDENCE` with no remaining code-level blocker. It confirmed the
+1:50 envelope and compact-grid crop correction while retaining CI, deployed
+live, real AutoCAD, and post-merge consolidation as mandatory open evidence.
 
 ## Live Evidence Required Before PASS
 

@@ -1499,7 +1499,6 @@ class DXFGenerator(BaseGenerator):
             export_id,
         )
         orientation = extract_orientation(input_data.spec_json)
-        is_prelim = self.is_preliminary(input_data.spec_json)
 
         # 1. Gather floor layout data
         floors = []
@@ -1628,16 +1627,6 @@ class DXFGenerator(BaseGenerator):
                 audit_tag,
             )
 
-            self._draw_model_notes(
-                asm.msp,
-                _TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number),
-                total_h,
-                min_x,
-                min_y,
-                is_prelim,
-                audit_tag,
-                drawing_scale,
-            )
             self._draw_paper_space(
                 asm.doc,
                 input_data,
@@ -1803,19 +1792,6 @@ class DXFGenerator(BaseGenerator):
 
                 self._draw_north_arrow(asm.msp, total_w, total_h, offset_x, 0.0, orientation, audit_tag)
 
-                self._draw_model_notes(
-                    asm.msp,
-                    _TempFloorLayout(
-                        f"Floor {floor.floor_number}",
-                        floor.floor_number,
-                    ),
-                    total_h,
-                    offset_x,
-                    0.0,
-                    is_prelim,
-                    audit_tag,
-                    drawing_scale,
-                )
                 asm.add_anchor(
                     (offset_x, 0.0),
                     audit_tag,
@@ -2035,16 +2011,6 @@ class DXFGenerator(BaseGenerator):
                         audit_tag,
                     )
 
-                    self._draw_model_notes(
-                        asm.msp,
-                        _TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number),
-                        total_h,
-                        min_x,
-                        min_y,
-                        is_prelim,
-                        audit_tag,
-                        drawing_scale,
-                    )
                     self._draw_paper_space(
                         asm.doc,
                         input_data,
@@ -2275,7 +2241,10 @@ class DXFGenerator(BaseGenerator):
 
     def _draw_grid(self, msp: Any, total_w: float, total_h: float, offset_x: float, offset_y: float, audit_tag: str) -> None:
         """Draw three structural reference axes per direction, not a 1 m mesh."""
-        extension = 500.0
+        # Keep bubbles visible at 1:50 on the locked A3 sheet while preserving
+        # editable model-space axes. Larger extensions force a 10 x 8.5 m
+        # residential plan to 1:75 or make Layout1 crop the lower grid tails.
+        extension = 100.0
         x_positions = (0.0, total_w / 2.0, total_w)
         y_positions = (0.0, total_h / 2.0, total_h)
         for index, gx in enumerate(x_positions):
@@ -2521,7 +2490,7 @@ class DXFGenerator(BaseGenerator):
                 f"floor-{floor_number}-overall-width",
                 (min_x, max_y),
                 (max_x, max_y),
-                900.0,
+                300.0,
                 "width",
                 width_mm,
             ),
@@ -2589,28 +2558,6 @@ class DXFGenerator(BaseGenerator):
         label = msp.add_text("N", dxfattribs={"layer": "X-NORT", "height": 300})
         label.set_placement(Vec2(tip[0], tip[1] + 250), align=TextEntityAlignment.CENTER)
         label.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", audit_tag))
-
-    def _draw_model_notes(
-        self,
-        msp: Any,
-        floor_layout: Any,
-        total_h: float,
-        offset_x: float,
-        offset_y: float,
-        is_prelim: bool,
-        audit_tag: str,
-        drawing_scale: int,
-    ) -> None:
-        lines = [
-            f"{floor_layout.floor_name} - origin at bottom-left building footprint",
-            f"{CONVENTION_VERSION} / SCALE 1:{drawing_scale}",
-        ]
-        if is_prelim:
-            lines.append("PRELIMINARY - pending engineer sign-off")
-        for index, text_value in enumerate(lines):
-            text = msp.add_text(text_value, dxfattribs={"layer": "A-ANNO", "height": 220})
-            text.set_placement(Vec2(offset_x, offset_y + total_h + 700.0 + (index * 350.0)), align=TextEntityAlignment.LEFT)
-            text.set_xdata(APPID_SCAFFOLD, xdata_strings("NOTE", audit_tag))
 
     def _draw_auxiliary_views(
         self,
@@ -2804,6 +2751,25 @@ class DXFGenerator(BaseGenerator):
             audit_tag,
             drawing_scale,
         )
+        delivery_notes = [
+            "MODEL ORIGIN: BOTTOM-LEFT BUILDING FOOTPRINT",
+            f"{CONVENTION_VERSION} / SCALE 1:{drawing_scale}",
+        ]
+        if self.is_preliminary(input_data.spec_json):
+            delivery_notes.append("PRELIMINARY - PENDING ENGINEER SIGN-OFF")
+        for index, note_value in enumerate(delivery_notes):
+            note = psp.add_text(
+                note_value,
+                dxfattribs={"layer": "X-TBLK", "height": 2.5},
+            )
+            note.set_placement(
+                Vec2(SHEET_MARGIN_MM, tb_y + 58.0 - (index * 6.0)),
+                align=TextEntityAlignment.LEFT,
+            )
+            note.set_xdata(
+                APPID_SCAFFOLD,
+                xdata_strings("PAPER_NOTE", audit_tag),
+            )
 
     def _draw_scale_bar(
         self,
