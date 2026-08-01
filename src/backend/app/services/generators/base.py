@@ -48,6 +48,61 @@ class DXFDeviceInput:
 
 
 @dataclass
+class DXFFixtureInput:
+    id: uuid.UUID
+    fixture_type: str
+    x_mm: float
+    y_mm: float
+    rotation_deg: float = 0.0
+    floor_number: int | None = None
+    room_id: str | None = None
+    plumbing_fixture_id: str | None = None
+    catalog_ref: str | None = None
+    supply_type: str | None = None
+    drain_size_mm: float | None = None
+    source_status: str = "needs_data"
+    source_ref: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFFixtureInput:
+        return cls(
+            id=uuid.UUID(str(data["id"])),
+            fixture_type=str(data["fixture_type"]),
+            x_mm=float(data["x_mm"]),
+            y_mm=float(data["y_mm"]),
+            rotation_deg=float(data.get("rotation_deg", 0.0)),
+            floor_number=(
+                int(data["floor_number"])
+                if data.get("floor_number") is not None
+                else None
+            ),
+            room_id=str(data["room_id"]) if data.get("room_id") is not None else None,
+            plumbing_fixture_id=(
+                str(data["plumbing_fixture_id"])
+                if data.get("plumbing_fixture_id") is not None
+                else None
+            ),
+            catalog_ref=(
+                str(data["catalog_ref"])
+                if data.get("catalog_ref") is not None
+                else None
+            ),
+            supply_type=(
+                str(data["supply_type"])
+                if data.get("supply_type") is not None
+                else None
+            ),
+            drain_size_mm=(
+                float(data["drain_size_mm"])
+                if data.get("drain_size_mm") is not None
+                else None
+            ),
+            source_status=str(data.get("source_status") or "needs_data"),
+            source_ref=dict(data.get("source_ref", {})),
+        )
+
+
+@dataclass
 class DXFRouteInput:
     route_id: uuid.UUID
     route_type: str
@@ -106,11 +161,26 @@ class DXFFloorInput:
 @dataclass
 class DXFSiteBoundaryInput:
     vertices: list[tuple[float, float]]
+    road_frontage_edges: list[tuple[int, int]] = field(default_factory=list)
+    setback_rules: dict[str, float] = field(default_factory=dict)
+    source_status: str = "needs_data"
+    source_ref: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFSiteBoundaryInput:
         return cls(
-            vertices=[(float(pt[0]), float(pt[1])) for pt in data.get("vertices", [])]
+            vertices=[(float(pt[0]), float(pt[1])) for pt in data.get("vertices", [])],
+            road_frontage_edges=[
+                (int(edge[0]), int(edge[1]))
+                for edge in data.get("road_frontage_edges", [])
+            ],
+            setback_rules={
+                str(key): float(rule)
+                for key, rule in dict(data.get("setback_rules", {})).items()
+                if isinstance(rule, (int, float))
+            },
+            source_status=str(data.get("source_status") or "needs_data"),
+            source_ref=dict(data.get("source_ref", {})),
         )
 
 
@@ -142,6 +212,7 @@ class DXFCompositionInput:
     source_status: str
     floors: list[DXFFloorInput] = field(default_factory=list)
     devices: list[DXFDeviceInput] = field(default_factory=list)
+    fixtures: list[DXFFixtureInput] = field(default_factory=list)
     routes: list[DXFRouteInput] = field(default_factory=list)
     site_boundary: DXFSiteBoundaryInput | None = None
     roof: DXFRoofInput | None = None
@@ -161,6 +232,7 @@ class DXFCompositionInput:
             source_status=str(data["source_status"]),
             floors=[DXFFloorInput.from_dict(f) for f in data.get("floors", [])],
             devices=[DXFDeviceInput.from_dict(d) for d in data.get("devices", [])],
+            fixtures=[DXFFixtureInput.from_dict(f) for f in data.get("fixtures", [])],
             routes=[DXFRouteInput.from_dict(r) for r in data.get("routes", [])],
             site_boundary=DXFSiteBoundaryInput.from_dict(sb) if sb is not None else None,
             roof=DXFRoofInput.from_dict(rf) if rf is not None else None,

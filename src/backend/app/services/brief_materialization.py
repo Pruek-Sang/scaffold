@@ -478,6 +478,9 @@ async def _ensure_roof_plane(
         _extract_scalar(spec_json, "roof", "material", default="metal_sheet")
         or "metal_sheet"
     )
+    overhang = _extract_float(spec_json, "roof", "overhang_m", default=0.5) or 0.5
+    if overhang <= 0:
+        overhang = 0.5
     eave_elevation = max(float(floor_count) * f2f, f2f)
     ridge_elevation = eave_elevation + max(
         (max_y - min_y) / 2.0 * math.tan(math.radians(slope)), 0.6
@@ -499,7 +502,7 @@ async def _ensure_roof_plane(
             slope_direction_deg=Decimal("90.0"),
             ridge_elevation_m=Decimal(str(round(ridge_elevation, 3))),
             eave_elevation_m=Decimal(str(round(eave_elevation, 3))),
-            overhang_m=Decimal("0.600"),
+            overhang_m=Decimal(str(round(overhang, 3))),
             material=material,
             properties={
                 "drainage_type": "gutter_downspout",
@@ -524,6 +527,7 @@ async def _ensure_roof_plane(
         roof_plane.ridge_elevation_m = Decimal(str(round(ridge_elevation, 3)))
         roof_plane.eave_elevation_m = Decimal(str(round(eave_elevation, 3)))
         roof_plane.material = material
+        roof_plane.overhang_m = Decimal(str(round(overhang, 3)))
         roof_plane.properties = {
             "drainage_type": "gutter_downspout",
             "downspout_positions": [
@@ -542,7 +546,7 @@ async def _ensure_roof_plane(
         .order_by(RoofPlaneBoundaryVertex.vertex_order)
     )
     existing_vertex_rows = list(existing_vertices.scalars().all())
-    overhang = float(roof_plane.overhang_m or Decimal("0.600"))
+    overhang = float(roof_plane.overhang_m or Decimal("0.500"))
     vertices = [
         (1, min_x - overhang, min_y - overhang, eave_elevation),
         (2, max_x + overhang, min_y - overhang, eave_elevation),

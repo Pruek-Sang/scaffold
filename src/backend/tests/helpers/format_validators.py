@@ -28,6 +28,8 @@ STANDARD_LAYERS = {
     "A-ANNO",
     "A-GRID",
     "A-ELEV",
+    "A-CEIL",
+    "A-ROOF",
     # Electrical
     "E-LIGHT",
     "E-POWER",
@@ -48,6 +50,9 @@ STANDARD_LAYERS = {
     "C-REBAR",
     "C-DIMS",
     "C-TEXT",
+    "C-SITE",
+    "C-ROAD",
+    "C-SETBACK",
     # Shared/Sheet
     "X-TBLK",
     "X-NORT",
@@ -64,7 +69,6 @@ STANDARD_LAYERS = {
     "A-OPENING",
     "A-GRID-IDEN",
     "A-TEXT",
-    "A-ROOF",
     "A-ROOM-TEXT",
     "E-LITE",
     "E-POWR",

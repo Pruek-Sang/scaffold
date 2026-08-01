@@ -164,6 +164,10 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
     voltage_ln = _line_neutral_voltage(electrical, phase_count)
     voltage_ll = _line_line_voltage(electrical, phase_count)
     voltage_label = f"{int(voltage_ln)} V" if phase_count == 1 else f"{int(voltage_ll)}/{int(voltage_ln)} V"
+    default_demand_factor = _to_float(
+        electrical.get("demand_factor") or electrical.get("overall_factor"),
+        1.0,
+    )
 
     circuits: list[ElectricalCircuitModel] = []
     source_notes: list[str] = []
@@ -175,6 +179,7 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
             voltage_ln=voltage_ln,
             voltage_ll=voltage_ll,
             rules=rules,
+            default_demand_factor=default_demand_factor,
         )
         if circuit.source_status != "engineer_verified":
             source_notes.append(f"{circuit.circuit_id}: {circuit.source_status}")
@@ -398,6 +403,7 @@ def _normalise_circuit(
     voltage_ln: float,
     voltage_ll: float,
     rules: dict[str, Any],
+    default_demand_factor: float | None = 1.0,
 ) -> ElectricalCircuitModel:
     circuit_id = _string(raw.get("circuit_id") or raw.get("id") or f"C-{index:02d}")
     description = _string(raw.get("description") or raw.get("load_description") or raw.get("name") or circuit_id)
@@ -462,7 +468,7 @@ def _normalise_circuit(
         source_ref.get("source_status") or raw.get("source_status") or "needs_data"
     )
     phase_columns = _phase_columns(load_va, phase=phase, phase_count=phase_count, poles=poles)
-    demand_factor = _to_float(raw.get("demand_factor"), 1.0) or 1.0
+    demand_factor = _to_float(raw.get("demand_factor"), default_demand_factor) or 1.0
     demand_factor = min(max(demand_factor, 0.0), 1.0)
     demand_load_va = _to_float(raw.get("demand_load_va"), load_va * demand_factor) or 0.0
     conduit_size = _to_float(raw.get("conduit_size_mm"), None)

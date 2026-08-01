@@ -69,6 +69,20 @@ def select_plan_drawing_scale(
     )
 
 
+def expand_plan_bounds_for_sheet_evidence(
+    bounds: tuple[float, float, float, float],
+) -> tuple[float, float, float, float]:
+    """Reserve model-space room for dimensions, grid labels, and plan notes."""
+
+    min_x, min_y, max_x, max_y = bounds
+    return (
+        min_x - 1100.0,
+        min_y - 800.0,
+        max_x + 2200.0,
+        max_y + 1800.0,
+    )
+
+
 @dataclass(frozen=True)
 class LayerSpec:
     """CAD layer definition from the locked drawing convention.
@@ -96,6 +110,8 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("A-ANNO",       7, "CONTINUOUS", "Notes/legend/NEEDS_DATA markers",            13),
     LayerSpec("A-GRID",       4, "CENTER",     "Structural grid lines",                      13),
     LayerSpec("A-ELEV",       7, "CONTINUOUS", "Elevation markers",                          18),
+    LayerSpec("A-CEIL",       8, "CONTINUOUS", "Reflected ceiling plan grid/boundary",        13),
+    LayerSpec("A-ROOF",       30, "CONTINUOUS", "Roof outline, ridge, hip, and drainage",      25),
     # ── Electrical (E-*) ────────────────────────────────────────────────
     LayerSpec("E-LIGHT",      2, "CONTINUOUS", "Light fixtures",                             25),
     LayerSpec("E-POWER",      5, "CONTINUOUS", "Receptacles / outlets",                      25),
@@ -116,6 +132,9 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("C-REBAR",      1, "CONTINUOUS", "Rebar callouts",                             25),
     LayerSpec("C-DIMS",       3, "CONTINUOUS", "Structural dimensions",                      13),
     LayerSpec("C-TEXT",       7, "CONTINUOUS", "Column/footing/beam IDs",                    13),
+    LayerSpec("C-SITE",       30, "CONTINUOUS", "Site/cadastral boundary",                    35),
+    LayerSpec("C-ROAD",       5, "CONTINUOUS", "Road frontage and access edge",               50),
+    LayerSpec("C-SETBACK",    4, "DASHED", "Brief-derived setback envelope",                   18),
     # ── Shared / Sheet (X-*) ────────────────────────────────────────────
     LayerSpec("X-TBLK",       7, "CONTINUOUS", "Title block frame + ATTRIB",                 35),
     LayerSpec("X-NORT",       7, "CONTINUOUS", "North arrow",                                25),

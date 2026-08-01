@@ -456,6 +456,10 @@ def test_build_generator_input_attaches_contract_ledger_and_manifest() -> None:
         floor_id=floor_id,
         _floor_name="Ground Floor",
         _floor_number=1,
+        status="preliminary",
+        source="ai",
+        source_spec_id=spec_id,
+        _floor_source_spec_id=spec_id,
     )
     calc_result = SimpleNamespace(
         discipline="electrical",
@@ -503,11 +507,12 @@ def test_build_generator_input_preserves_missing_room_dimensions() -> None:
 
     project_id = uuid.uuid4()
     room_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
     generator_input = _build_generator_input(
         SimpleNamespace(
             id=uuid.uuid4(),
             project_id=project_id,
-            spec_id=uuid.uuid4(),
+            spec_id=spec_id,
             input_snapshot={"version": 1},
         ),
         SimpleNamespace(id=project_id, name="Incomplete", code="INC-001"),
@@ -522,6 +527,10 @@ def test_build_generator_input_preserves_missing_room_dimensions() -> None:
                 floor_id=uuid.uuid4(),
                 _floor_name="Ground Floor",
                 _floor_number=1,
+                status="preliminary",
+                source="ai",
+                source_spec_id=spec_id,
+                _floor_source_spec_id=spec_id,
             )
         ],
         [],
@@ -578,6 +587,7 @@ def test_boundary_status_is_preserved_through_composition_manifest_and_export(
 
     project_id = uuid.uuid4()
     design_run_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
     floor_id = uuid.uuid4()
     room_id = uuid.uuid4()
     vertices = [
@@ -598,7 +608,7 @@ def test_boundary_status_is_preserved_through_composition_manifest_and_export(
         SimpleNamespace(
             id=design_run_id,
             project_id=project_id,
-            spec_id=uuid.uuid4(),
+            spec_id=spec_id,
             input_snapshot={"version": 1},
         ),
         SimpleNamespace(id=project_id, name="Boundary", code="BND-001"),
@@ -613,6 +623,10 @@ def test_boundary_status_is_preserved_through_composition_manifest_and_export(
                 floor_id=floor_id,
                 _floor_name="Ground Floor",
                 _floor_number=1,
+                status="preliminary",
+                source="ai",
+                source_spec_id=spec_id,
+                _floor_source_spec_id=spec_id,
             )
         ],
         [],

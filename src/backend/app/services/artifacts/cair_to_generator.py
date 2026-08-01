@@ -503,6 +503,9 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
     spec_id = uuid.UUID(spec_id_str)
     design_run_id_str = deterministic_uuid(f"run.{cair.seed}")
     design_run_id = uuid.UUID(design_run_id_str)
+    export_id = uuid.UUID(
+        deterministic_uuid(f"export.{cair.brief_hash}.{cair.seed}.FLR-PLAN-DXF")
+    )
 
     # -- Project metadata ---------------------------------------------------
     if cair.report_ir.metadata is not None:
@@ -890,6 +893,10 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
             "soil_bearing_capacity_kpa": eng.soil_bearing_capacity_kpa,
             "design_life_years": eng.design_life_years,
         },
+        "roof": {
+            "type": eng.roof_type,
+            "slope": eng.roof_pitch_deg,
+        },
         "lod_level": 100,  # default preliminary LOD
     }
 
@@ -906,6 +913,7 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
         design_run_id=design_run_id,
         spec_version=1,
         spec_id=spec_id,
+        export_id=export_id,
         rooms=rooms,
         calc_results=calc_results,
         boq_items=boq_items,

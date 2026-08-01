@@ -1,0 +1,15 @@
+{
+  "not_live_product_data": true,
+  "purpose": "local source-driven parser evidence; not AutoCAD or live proof",
+  "sha256": "66093e423774e12756972f6cd3e42dd68ec540aaa503e7431442734f07c55514",
+  "bytes": 25582,
+  "fixture_id": "ae4b4d8b-e4f4-4590-b926-d75d058f903a",
+  "route_ids": [
+    "SAN-CW-FX01",
+    "SAN-DR-FX01",
+    "SAN-VT-FX01"
+  ],
+  "oracle_verdict": "NEEDS_EVIDENCE",
+  "oracle_error_count": 0,
+  "oracle_warning_count": 3
+}

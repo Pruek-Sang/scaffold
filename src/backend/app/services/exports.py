@@ -263,11 +263,13 @@ def _map_dxf_composition(
     project: Any,
     rooms: Sequence[Any],
     geom_data: dict[str, Any] | None,
+    spec_json: dict[str, Any] | None = None,
 ) -> Any:
     from app.services.generators.base import (
         DXFCompositionInput,
         DXFFloorInput,
         DXFDeviceInput,
+        DXFFixtureInput,
         DXFRouteInput,
         DXFSiteBoundaryInput,
         DXFRoofInput,
@@ -437,7 +439,53 @@ def _map_dxf_composition(
             )
         )
 
-    # 3. Routes
+    # 3. Plumbing fixtures and routes
+    fixtures = []
+    for fixture in geom_data.get("plumbing_fixture_placements", []):
+        fixture_floor = int(floor_num_map.get(fixture.floor_id, 1))
+        properties = dict(getattr(fixture, "properties", None) or {})
+        fixtures.append(
+            DXFFixtureInput(
+                id=fixture.id,
+                fixture_type=str(fixture.fixture_type),
+                x_mm=float(fixture.x_m) * 1000.0,
+                y_mm=float(fixture.y_m) * 1000.0,
+                rotation_deg=float(fixture.rotation_deg or 0.0),
+                floor_number=fixture_floor,
+                room_id=str(fixture.room_id),
+                plumbing_fixture_id=(
+                    str(fixture.plumbing_fixture_id)
+                    if fixture.plumbing_fixture_id is not None
+                    else None
+                ),
+                catalog_ref=getattr(fixture, "catalog_ref", None),
+                supply_type=getattr(fixture, "supply_type", None),
+                drain_size_mm=(
+                    float(fixture.drain_size_mm)
+                    if fixture.drain_size_mm is not None
+                    else None
+                ),
+                source_status=str(
+                    getattr(fixture, "status", None)
+                    or getattr(fixture, "source", None)
+                    or "needs_data"
+                ),
+                source_ref={
+                    "source_table": "bim.plumbing_fixture_placements",
+                    "source_id": str(fixture.id),
+                    "source_field": (
+                        "fixture_type/x_m/y_m/rotation_deg/catalog_ref/"
+                        "supply_type/drain_size_mm"
+                    ),
+                    "source_model_hash": (
+                        properties.get("lineage", {}).get("source_model_hash")
+                        if isinstance(properties.get("lineage"), dict)
+                        else None
+                    ),
+                },
+            )
+        )
+
     routes = []
     linked_segment_ids: set[str] = set()
     route_vertices_by_id: dict[str, list[Any]] = {}
@@ -598,10 +646,47 @@ def _map_dxf_composition(
         )
 
     # 4. Site boundary
+    site_rows = list(geom_data.get("site_boundary_vertices", []))
     site_verts = []
-    for v in geom_data.get("site_boundary_vertices", []):
+    road_frontage_edges: list[tuple[int, int]] = []
+    for index, v in enumerate(site_rows):
         site_verts.append((float(v.x_m) * 1000.0, float(v.y_m) * 1000.0))
-    site_boundary = DXFSiteBoundaryInput(vertices=site_verts) if site_verts else None
+        properties = dict(getattr(v, "properties", None) or {})
+        if properties.get("is_road_frontage") is True and len(site_rows) >= 2:
+            road_frontage_edges.append((index, (index + 1) % len(site_rows)))
+    site_spec = (spec_json or {}).get("site", {})
+    setback_rules: dict[str, float] = {}
+    if isinstance(site_spec, dict):
+        setback_sources = {
+            "front_m": ("setback_front", "front_setback_m", "setback_front_m"),
+            "rear_m": ("setback_rear", "back_setback_m", "setback_rear_m"),
+            "left_m": ("setback_side", "side_setback_m", "setback_left_m"),
+            "right_m": ("setback_side", "side_setback_m", "setback_right_m"),
+        }
+        for target, keys in setback_sources.items():
+            for key in keys:
+                value = _extract_optional_float(site_spec.get(key))
+                if value is not None:
+                    setback_rules[target] = value
+                    break
+    site_boundary = (
+        DXFSiteBoundaryInput(
+            vertices=site_verts,
+            road_frontage_edges=road_frontage_edges,
+            setback_rules=setback_rules,
+            source_status=str(aggregate_geometry_source_status(site_rows)),
+            source_ref={
+                "source_table": "bim.site_boundary_vertices",
+                "source_ids": [
+                    str(getattr(v, "id", getattr(v, "vertex_order", index)))
+                    for index, v in enumerate(site_rows)
+                ],
+                "source_field": "x_m/y_m/properties.is_road_frontage",
+            },
+        )
+        if site_verts
+        else None
+    )
 
     # 5. Roof planes
     roof_planes = []
@@ -614,15 +699,32 @@ def _map_dxf_composition(
         })
     for plane in geom_data.get("roof_planes", []):
         verts = sorted(roof_verts_map.get(plane.id, []), key=lambda x: x["order"])
+        properties = dict(getattr(plane, "properties", None) or {})
         roof_planes.append({
             "id": plane.id,
             "label": plane.plane_label,
+            "roof_type_code": str(
+                getattr(plane, "roof_type_code", None) or "roof"
+            ),
             "slope_deg": float(plane.slope_deg),
             "slope_direction_deg": float(plane.slope_direction_deg),
             "ridge_elevation_mm": float(plane.ridge_elevation_m) * 1000.0,
             "eave_elevation_mm": float(plane.eave_elevation_m) * 1000.0,
             "overhang_mm": float(plane.overhang_m) * 1000.0,
-            "vertices": [(v["x_mm"], v["y_mm"]) for v in verts]
+            "material": plane.material,
+            "properties": properties,
+            "downspout_positions": [
+                (float(item["x_m"]) * 1000.0, float(item["y_m"]) * 1000.0)
+                for item in properties.get("downspout_positions", [])
+                if isinstance(item, dict) and "x_m" in item and "y_m" in item
+            ],
+            "source_status": str(getattr(plane, "status", None) or "needs_data"),
+            "source_ref": {
+                "source_table": "bim.roof_planes",
+                "source_id": str(plane.id),
+                "source_field": "roof_type/slope/material/overhang/boundary",
+            },
+            "vertices": [(v["x_mm"], v["y_mm"]) for v in verts],
         })
     roof = DXFRoofInput(planes=roof_planes) if roof_planes else None
 
@@ -664,7 +766,9 @@ def _map_dxf_composition(
         len(geom_data.get("plumbing_segments", [])) > 0 or
         len(geom_data.get("structural_grids", [])) > 0 or
         len(geom_data.get("columns", [])) > 0 or
-        len(geom_data.get("footings", [])) > 0
+        len(geom_data.get("footings", [])) > 0 or
+        len(geom_data.get("site_boundary_vertices", [])) > 0 or
+        len(geom_data.get("roof_planes", [])) > 0
     )
     # Source status: "verified" requires dim_id XDATA + locked DIMSTYLE + dim_source_map.
     # Until Batch D completes full source data population, maximum honest value is
@@ -688,6 +792,7 @@ def _map_dxf_composition(
         source_status=source_status,
         floors=floors_input,
         devices=devices,
+        fixtures=fixtures,
         routes=routes,
         site_boundary=site_boundary,
         roof=roof,
@@ -1032,7 +1137,13 @@ def _build_generator_input(
         spec_json = design_run.spec_json
 
     # Map geometry payload if available
-    dxf_comp = _map_dxf_composition(design_run, project, rooms_list, geom_data)
+    dxf_comp = _map_dxf_composition(
+        design_run,
+        project,
+        rooms_list,
+        geom_data,
+        spec_json,
+    )
 
     # Build GeometryData for construction-grade pipeline
     from app.services.generators.geometry_loader import GeometryData, load_geometry as _load_geom

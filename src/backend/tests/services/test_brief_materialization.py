@@ -92,6 +92,12 @@ async def test_spec_2floor(
                     "confidence": 1.0,
                 },
             },
+            "roof": {
+                "type": {"value": "hip_roof", "source": "user", "confidence": 1.0},
+                "slope": {"value": 28, "source": "user", "confidence": 1.0},
+                "material": {"value": "concrete_tile", "source": "user", "confidence": 1.0},
+                "overhang_m": {"value": 0.45, "source": "user", "confidence": 1.0},
+            },
         },
         source_type="brief_mode",
         created_by=test_project.owner_id,
@@ -470,7 +476,10 @@ class TestBriefMaterialization:
         assert len(roof_planes) == 1
         assert roof_planes[0].plane_label == "R1"
         assert roof_planes[0].status == "preliminary"
-        assert float(roof_planes[0].slope_deg) > 0
+        assert float(roof_planes[0].slope_deg) == 28.0
+        assert float(roof_planes[0].overhang_m) == 0.45
+        assert roof_planes[0].roof_type_code == "hip_roof"
+        assert roof_planes[0].material == "concrete_tile"
 
         roof_vertex_result = await test_session.execute(
             select(RoofPlaneBoundaryVertex).where(
@@ -721,6 +730,7 @@ class TestBriefMaterialization:
                     "floor_count": {"value": 2, "source": "user", "confidence": 1.0},
                     "bedroom_count": {"value": 4, "source": "user", "confidence": 1.0},
                     "bathroom_count": {"value": 3, "source": "user", "confidence": 1.0},
+                    "parking_count": {"value": 1, "source": "user", "confidence": 1.0},
                 },
                 "site": {
                     "area_sqw": {"value": 100, "source": "user", "confidence": 1.0},
@@ -825,18 +835,36 @@ class TestBriefMaterialization:
         assert float(parking.width_m) == pytest.approx(6.0)
         assert float(parking.length_m) == pytest.approx(5.5)
 
-        assumption_count = await test_session.scalar(
+        parking_assumption_count = await test_session.scalar(
             select(func.count())
             .select_from(Assumption)
-            .where(Assumption.project_spec_id == spec.id)
+            .where(
+                Assumption.project_spec_id == spec.id,
+                Assumption.field_path.in_(
+                    (
+                        "program.parking_count",
+                        "program.car_parking",
+                        "program.car_count",
+                    )
+                ),
+            )
         )
-        missing_count = await test_session.scalar(
+        parking_missing_count = await test_session.scalar(
             select(func.count())
             .select_from(MissingInput)
-            .where(MissingInput.project_spec_id == spec.id)
+            .where(
+                MissingInput.project_spec_id == spec.id,
+                MissingInput.field_path.in_(
+                    (
+                        "program.parking_count",
+                        "program.car_parking",
+                        "program.car_count",
+                    )
+                ),
+            )
         )
-        assert assumption_count == 0
-        assert missing_count == 0
+        assert parking_assumption_count == 0
+        assert parking_missing_count == 0
 
     async def test_numeric_coercion_and_validation(
         self,

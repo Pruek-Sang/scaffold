@@ -33,6 +33,7 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
     coerce_uuid,
+    expand_plan_bounds_for_sheet_evidence,
     extract_orientation,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
@@ -343,7 +344,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         total_h_mm = max(1.0, meters_to_snapped_mm(floor_layout.total_length))
         scale = int(
             select_plan_drawing_scale(
-                (0.0, 0.0, total_w_mm, total_h_mm),
+                expand_plan_bounds_for_sheet_evidence(
+                    (0.0, 0.0, total_w_mm, total_h_mm)
+                ),
                 viewport_width_mm=drawing_w / mm,
                 viewport_height_mm=drawing_h / mm,
             )

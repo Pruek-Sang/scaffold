@@ -9,8 +9,10 @@ All Hardening § sections are cited in docstrings.
 from __future__ import annotations
 
 import io
+import json
 import re
 import uuid
+import zipfile
 from typing import Any
 
 import ezdxf
@@ -28,7 +30,11 @@ from app.services.generators.dxf_generator import CompositeAssembler, DXFGenerat
 
 
 def _load_dxf(content: bytes) -> Any:
-    """Parse DXF bytes into an ezdxf Document."""
+    """Parse the physical DXF from either raw Mode 2 or Mode 1 package bytes."""
+    if zipfile.is_zipfile(io.BytesIO(content)):
+        with zipfile.ZipFile(io.BytesIO(content)) as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            content = bundle.read(manifest["floors"][0]["dxf_file"])
     return ezdxf.read(io.StringIO(content.decode("utf-8")))
 
 

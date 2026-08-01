@@ -31,8 +31,11 @@ from app.services.exports import _build_generator_input
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFDeviceInput,
+    DXFFixtureInput,
     DXFFloorInput,
+    DXFRoofInput,
     DXFRouteInput,
+    DXFSiteBoundaryInput,
     GeneratorInput,
     GeneratorResult,
 )
@@ -103,6 +106,21 @@ def _pdf_vector_operator_count(content: bytes) -> int:
         len(re.findall(rf"(?:^|\s){re.escape(operator)}(?:\s|$)", stream_text))
         for operator in ["m", "l", "re", "S", "c"]
     )
+
+
+def _read_primary_dxf(
+    result: GeneratorResult,
+) -> tuple[ezdxf.document.Drawing, dict[str, Any] | None]:
+    """Parse the first physical DXF from either supported delivery mode."""
+    if result.file_format == "zip":
+        with zipfile.ZipFile(io.BytesIO(result.content)) as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            floor = manifest["floors"][0]
+            content = bundle.read(floor["dxf_file"])
+        return ezdxf.read(io.StringIO(content.decode("utf-8"))), manifest
+
+    assert result.file_format == "dxf"
+    return ezdxf.read(io.StringIO(result.content.decode("utf-8"))), None
 
 
 # ── Fixtures ───────────────────────────────────────────────────────────────
@@ -637,7 +655,7 @@ class TestScheduleGenerator:
             "service_type": "3ph-400/230v",
             "panel_id": "MDB-1",
             "main_breaker_a": 20,
-            "main_current_a": 15.65,
+            "main_current_a": 12.52,
             "total_demand_w": 9600,
             "demand_factor": 0.8,
             "circuits": [
@@ -958,16 +976,22 @@ class TestDXFGenerator:
 
     @pytest.mark.asyncio
     async def test_generates_valid_dxf(self, sample_input: GeneratorInput) -> None:
-        """Should produce valid DXF content."""
+        """Default Mode 1 carries even one floor with its proof manifest."""
         gen = DXFGenerator()
         result = await gen.generate(sample_input)
         assert isinstance(result, GeneratorResult)
-        assert result.file_format == "dxf"
+        assert result.file_format == "zip"
         assert result.document_code == "FLR-PLAN-DXF"
         assert len(result.content) > 0
-        # DXF starts with a comment or section
-        content_str = result.content.decode("latin-1")
-        assert "SECTION" in content_str or "0" in content_str
+        document, manifest = _read_primary_dxf(result)
+        assert document.dxfversion == "AC1024"
+        assert manifest is not None
+        assert manifest["floor_count"] == 1
+        assert manifest["composition_mode"] == "per_floor"
+        assert manifest["floors"][0]["proofs"] == {
+            "dim_source_map": "proofs/dim_source_map_floor-1.json",
+            "dim_label_map": "proofs/dim_label_map_floor-1.json",
+        }
 
     @pytest.mark.asyncio
     async def test_floor_plan_pdf_and_dxf_share_scale_sheet_and_dimensions(
@@ -1017,9 +1041,7 @@ class TestDXFGenerator:
         pdf_result = await FloorPlanPDFGenerator().generate(sample_input)
         dxf_result = await DXFGenerator().generate(sample_input)
         pdf_text = _pdf_text(pdf_result.content).lower()
-        document = ezdxf.read(
-            io.StringIO(dxf_result.content.decode("utf-8"))
-        )
+        document, dxf_manifest = _read_primary_dxf(dxf_result)
         dimensions = list(document.modelspace().query("DIMENSION"))
         dxf_dimensions: dict[str, float] = {}
         for dimension in dimensions:
@@ -1030,7 +1052,8 @@ class TestDXFGenerator:
                         dimension.get_measurement()
                     )
 
-        assert dxf_result.metadata["scale"] == (
+        assert dxf_manifest is not None
+        assert dxf_manifest["floors"][0]["drawing_scale"] == (
             f"1:{pdf_result.metadata['drawing_scales'][0]}"
         )
         assert dxf_dimensions["room-1-width"] == pytest.approx(6000.0)
@@ -1262,7 +1285,7 @@ class TestDXFGenerator:
         )
 
         result = await DXFGenerator().generate(sample_input)
-        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        doc, _manifest = _read_primary_dxf(result)
         modelspace = doc.modelspace()
 
         assert len(modelspace.query('LWPOLYLINE[layer=="S-PIPE"]')) >= 1
@@ -1281,7 +1304,7 @@ class TestDXFGenerator:
         """Canonical DXF carries the same route semantics as PIPE-LAYOUT."""
         floor_id = sample_input.rooms[0]["floor_id"]
         route_specs = [
-            ("supply", 20.0, None, "Fixture supply", "FX-01"),
+            ("supply_cold", 20.0, None, "Fixture supply", "FX-01"),
             ("drain", 50.0, 2.0, "Fixture drain", "FX-01"),
             ("vent", 50.0, None, "Vent to roof", "FX-01"),
         ]
@@ -1337,7 +1360,7 @@ class TestDXFGenerator:
         )
 
         result = await DXFGenerator().generate(sample_input)
-        document = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        document, _manifest = _read_primary_dxf(result)
         modelspace = document.modelspace()
         pipe_routes = list(modelspace.query('LWPOLYLINE[layer=="S-PIPE"]'))
         vent_routes = list(modelspace.query('LWPOLYLINE[layer=="S-VENT"]'))
@@ -1375,11 +1398,278 @@ class TestDXFGenerator:
         }
         assert persisted_route_ids == {str(route.route_id) for route in routes}
 
+    @pytest.mark.asyncio
+    async def test_renders_persisted_sanitary_fixture_without_route_placeholder(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """A DB fixture remains editable and traceable even before routing is persisted."""
+        floor_id = sample_input.rooms[0]["floor_id"]
+        fixture_id = uuid.uuid4()
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="canonical",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0.0,
+                    footprint=[],
+                    rooms=sample_input.rooms,
+                    wall_segments=[],
+                    openings=[],
+                )
+            ],
+            fixtures=[
+                DXFFixtureInput(
+                    id=fixture_id,
+                    fixture_type="toilet",
+                    x_mm=1200.0,
+                    y_mm=1400.0,
+                    rotation_deg=90.0,
+                    floor_number=1,
+                    room_id=str(sample_input.rooms[0]["id"]),
+                    catalog_ref="SAN-WC-01",
+                    supply_type="cold_water",
+                    drain_size_mm=100.0,
+                    source_status="engineer_verified",
+                    source_ref={
+                        "source_table": "bim.plumbing_fixture_placements",
+                        "source_id": str(fixture_id),
+                        "source_model_hash": "fixture-model-sha256",
+                    },
+                )
+            ],
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        document, manifest = _read_primary_dxf(result)
+        fixture_entities = list(document.modelspace().query('*[layer=="S-FIXT"]'))
+        fixture_labels = [
+            entity.dxf.text
+            for entity in document.modelspace().query('TEXT[layer=="S-TEXT"]')
+        ]
+
+        assert len(fixture_entities) == 2
+        assert "TOILET DN100 COLD_WATER" in fixture_labels
+        assert manifest is not None
+        assert manifest["floors"][0]["source_status_by_discipline"]["sanitary"] == (
+            "verified"
+        )
+        for entity in fixture_entities:
+            xdata = [str(value) for _code, value in entity.get_xdata("SCAFFOLD")]
+            assert f"fixture_id={fixture_id}" in xdata
+            assert "fixture_type=toilet" in xdata
+            assert "source_table=bim.plumbing_fixture_placements" in xdata
+            assert "source_status=engineer_verified" in xdata
+            assert "source_model_hash=fixture-model-sha256" in xdata
+
 
 # ── Test: Source-driven DXF geometry ──────────────────────────────────────
 
 
 class TestDXFArchitecturalBaseline:
+    @staticmethod
+    def _source_driven_composition(
+        sample_input: GeneratorInput,
+        *,
+        floor_count: int = 1,
+        lot_width_mm: float = 12000.0,
+        roof_slope_deg: float = 25.0,
+        roof_material: str = "metal_sheet",
+    ) -> DXFCompositionInput:
+        floors: list[DXFFloorInput] = []
+        devices: list[DXFDeviceInput] = []
+        for floor_number in range(1, floor_count + 1):
+            floor_id = uuid.uuid4()
+            rooms = []
+            for index, (name, room_type) in enumerate(
+                [("Living", "living_room"), ("Kitchen", "kitchen")]
+            ):
+                room_id = uuid.uuid4()
+                x_mm = float(index * 4000)
+                rooms.append(
+                    {
+                        "id": room_id,
+                        "name": f"{name} {floor_number}",
+                        "type": room_type,
+                        "boundary_vertices": [
+                            (x_mm, 0.0),
+                            (x_mm + 4000.0, 0.0),
+                            (x_mm + 4000.0, 5000.0),
+                            (x_mm, 5000.0),
+                        ],
+                        "area_m2": 20.0,
+                    }
+                )
+            floors.append(
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=floor_number,
+                    level_z_mm=float((floor_number - 1) * 3000),
+                    footprint=[],
+                    rooms=rooms,
+                    wall_segments=[],
+                    openings=[],
+                )
+            )
+            devices.append(
+                DXFDeviceInput(
+                    id=uuid.uuid4(),
+                    device_type="ceiling_light",
+                    mounting="ceiling",
+                    x_mm=2000.0,
+                    y_mm=2500.0,
+                    floor_number=floor_number,
+                    label=f"LT-F{floor_number}-01",
+                    source_status="calculated",
+                )
+            )
+
+        roof_vertices = [
+            (-500.0, -500.0),
+            (8500.0, -500.0),
+            (8500.0, 5500.0),
+            (-500.0, 5500.0),
+        ]
+        return DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="architectural_baseline",
+            floor_count=floor_count,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=floors,
+            devices=devices,
+            site_boundary=DXFSiteBoundaryInput(
+                vertices=[
+                    (0.0, 0.0),
+                    (lot_width_mm, 0.0),
+                    (lot_width_mm, 18000.0),
+                    (0.0, 18000.0),
+                ],
+                road_frontage_edges=[(0, 1)],
+                setback_rules={
+                    "front_m": 3.0,
+                    "rear_m": 2.0,
+                    "left_m": 1.5,
+                    "right_m": 1.5,
+                },
+                source_status="preliminary",
+                source_ref={"source_table": "bim.site_boundary_vertices"},
+            ),
+            roof=DXFRoofInput(
+                planes=[
+                    {
+                        "id": uuid.uuid4(),
+                        "label": "R1",
+                        "roof_type_code": "hip_roof",
+                        "slope_deg": roof_slope_deg,
+                        "slope_direction_deg": 90.0,
+                        "overhang_mm": 500.0,
+                        "material": roof_material,
+                        "vertices": roof_vertices,
+                        "downspout_positions": [roof_vertices[0], roof_vertices[2]],
+                        "source_status": "preliminary",
+                        "source_ref": {
+                            "source_table": "bim.roof_planes",
+                            "source_id": "roof-R1",
+                        },
+                    }
+                ]
+            ),
+        )
+
+    @pytest.mark.asyncio
+    async def test_auxiliary_dxf_layouts_are_source_driven_and_editable(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        sample_input.spec_json["architecture"] = {"ceiling_height_m": 2.7}
+        sample_input.dxf_composition = self._source_driven_composition(sample_input)
+
+        result = await DXFGenerator().generate(sample_input)
+        doc, _manifest = _read_primary_dxf(result)
+        layout_names = set(doc.layout_names_in_taborder())
+        modelspace = doc.modelspace()
+
+        assert {"Layout1", "RCP-F1", "ROOF-PLAN", "SITE-PLAN"} <= layout_names
+        assert result.metadata["auxiliary_sheet_count"] == 3
+        assert len(modelspace.query('*[layer=="A-CEIL"]')) >= 10
+        assert len(modelspace.query('*[layer=="E-LIGHT"]')) >= 4
+        assert len(modelspace.query('*[layer=="A-ROOF"]')) >= 8
+        assert len(modelspace.query('*[layer=="C-SITE"]')) == 1
+        assert len(modelspace.query('*[layer=="C-ROAD"]')) == 1
+        assert len(modelspace.query('*[layer=="C-SETBACK"]')) == 1
+        assert all(len(doc.layout(name).query("VIEWPORT")) == 1 for name in layout_names if name != "Model")
+
+        text_values = [
+            entity.dxf.text
+            for entity in modelspace.query("TEXT")
+        ]
+        assert "Living 1 / CLG 2.70m" in text_values
+        assert any("HIP ROOF / SLOPE 25 DEG / METAL SHEET" in value for value in text_values)
+        assert any("LOT 12.00 x 18.00m / 216.00m2 / 54.00 sq.wah" in value for value in text_values)
+        assert "SETBACK F3 R2 L1.5 R1.5 m" in text_values
+        assert any("VERIFY SURVEY" in value for value in text_values)
+
+    @pytest.mark.asyncio
+    async def test_auxiliary_dxf_geometry_changes_with_brief_sources(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        first_input = deepcopy(sample_input)
+        first_input.dxf_composition = self._source_driven_composition(
+            first_input,
+            lot_width_mm=12000.0,
+            roof_slope_deg=25.0,
+            roof_material="metal_sheet",
+        )
+        second_input = deepcopy(sample_input)
+        second_input.export_id = uuid.uuid4()
+        second_input.dxf_composition = self._source_driven_composition(
+            second_input,
+            lot_width_mm=15000.0,
+            roof_slope_deg=35.0,
+            roof_material="concrete_tile",
+        )
+
+        first = await DXFGenerator().generate(first_input)
+        second = await DXFGenerator().generate(second_input)
+        first_doc, _first_manifest = _read_primary_dxf(first)
+        second_doc, _second_manifest = _read_primary_dxf(second)
+        first_text = {entity.dxf.text for entity in first_doc.modelspace().query("TEXT")}
+        second_text = {entity.dxf.text for entity in second_doc.modelspace().query("TEXT")}
+
+        assert any("LOT 12.00 x 18.00m" in value for value in first_text)
+        assert any("LOT 15.00 x 18.00m" in value for value in second_text)
+        assert any("SLOPE 25 DEG / METAL SHEET" in value for value in first_text)
+        assert any("SLOPE 35 DEG / CONCRETE TILE" in value for value in second_text)
+        assert first.content != second.content
+
+    @pytest.mark.asyncio
+    async def test_multifloor_package_assigns_site_roof_and_rcp_layouts(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        sample_input.dxf_composition = self._source_driven_composition(
+            sample_input,
+            floor_count=2,
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        assert result.file_format == "zip"
+        with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            first_doc = ezdxf.read(io.StringIO(archive.read("dxf/floor-1.dxf").decode("utf-8")))
+            second_doc = ezdxf.read(io.StringIO(archive.read("dxf/floor-2.dxf").decode("utf-8")))
+
+        assert manifest["auxiliary_sheet_count"] == 4
+        assert {sheet["layout_name"] for sheet in manifest["floors"][0]["auxiliary_sheets"]} == {"RCP-F1", "SITE-PLAN"}
+        assert {sheet["layout_name"] for sheet in manifest["floors"][1]["auxiliary_sheets"]} == {"RCP-F2", "ROOF-PLAN"}
+        assert {"RCP-F1", "SITE-PLAN"} <= set(first_doc.layout_names_in_taborder())
+        assert {"RCP-F2", "ROOF-PLAN"} <= set(second_doc.layout_names_in_taborder())
+
     @pytest.mark.asyncio
     async def test_room_types_drive_editable_preliminary_plan_symbols(
         self, sample_input: GeneratorInput
@@ -1434,7 +1724,7 @@ class TestDXFArchitecturalBaseline:
         )
 
         result = await DXFGenerator().generate(sample_input)
-        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        doc, _manifest = _read_primary_dxf(result)
         detail_entities = list(doc.modelspace().query('*[layer=="A-FIXT"]'))
 
         assert result.metadata["architectural_detail_entity_count"] == len(
@@ -1505,10 +1795,10 @@ class TestDXFArchitecturalBaseline:
         )
 
         result = await DXFGenerator().generate(sample_input)
-        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        doc, _manifest = _read_primary_dxf(result)
         labels = [
             entity.dxf.text
-            for entity in doc.modelspace().query('TEXT[layer=="A-ANNO"]')
+            for entity in doc.modelspace().query('TEXT[layer=="A-ROOM"]')
         ]
 
         assert "Bathroom 2" in labels
@@ -1516,7 +1806,7 @@ class TestDXFArchitecturalBaseline:
         assert "3.8 m2" in labels
         assert "6.0 m2" in labels
         assert all("\u00b2" not in label for label in labels)
-        assert len(doc.modelspace().query('TEXT[layer=="A-ROOM"]')) == 0
+        assert len(labels) == 4
 
 
 class TestDXFSourceGeometry:
@@ -1629,7 +1919,7 @@ class TestDXFSourceGeometry:
         )
 
         result = await DXFGenerator().generate(sample_input)
-        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        doc, _manifest = _read_primary_dxf(result)
         modelspace = doc.modelspace()
 
         room_polylines = list(modelspace.query('LWPOLYLINE[layer=="A-ROOM"]'))
@@ -1735,7 +2025,7 @@ class TestDXFSourceGeometry:
         )
 
         result = await DXFGenerator().generate(sample_input)
-        doc = ezdxf.read(io.StringIO(result.content.decode("utf-8")))
+        doc, _manifest = _read_primary_dxf(result)
         modelspace = doc.modelspace()
 
         assert len(modelspace.query('*[layer=="A-DOOR"]')) == 0

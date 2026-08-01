@@ -257,6 +257,61 @@ def _check_floor_dxf_contract(
             f"pipe_type XDATA: {invalid_pipe_semantics}"
         )
 
+    sanitary_fixtures = [
+        entity
+        for entity in doc.modelspace()
+        if str(getattr(entity.dxf, "layer", "")) == "S-FIXT"
+    ]
+    valid_fixture_statuses = {
+        "engineer_verified",
+        "verified",
+        "calculated",
+        "derived_preliminary",
+        "preliminary",
+        "profile_default",
+        "user_provided",
+        "needs_data",
+    }
+    invalid_fixture_semantics: list[dict[str, str | None]] = []
+    for entity in sanitary_fixtures:
+        fixture_id = _extract_xdata_value(entity, "fixture_id")
+        fixture_type = _extract_xdata_value(entity, "fixture_type")
+        source_table = _extract_xdata_value(entity, "source_table")
+        source_id = _extract_xdata_value(entity, "source_id")
+        source_status = _extract_xdata_value(entity, "source_status")
+        fixture_ok = (
+            bool(fixture_id)
+            and bool(fixture_type)
+            and source_table == "bim.plumbing_fixture_placements"
+            and bool(source_id)
+            and source_status in valid_fixture_statuses
+        )
+        if not fixture_ok:
+            invalid_fixture_semantics.append(
+                {
+                    "handle": str(entity.dxf.get("handle", "")),
+                    "fixture_id": fixture_id,
+                    "fixture_type": fixture_type,
+                    "source_table": source_table,
+                    "source_id": source_id,
+                    "source_status": source_status,
+                }
+            )
+    checks.append(
+        {
+            "check": "sanitary_fixture_source_xdata",
+            "floor": floor_number,
+            "entity_count": len(sanitary_fixtures),
+            "invalid": invalid_fixture_semantics,
+            "pass": not invalid_fixture_semantics,
+        }
+    )
+    if invalid_fixture_semantics:
+        errors.append(
+            f"Floor {floor_number}: sanitary fixtures must carry persisted "
+            f"fixture source XDATA: {invalid_fixture_semantics}"
+        )
+
     undefined_dimstyles = sorted(
         {
             str(entity.dxf.dimstyle)
@@ -340,7 +395,12 @@ def _check_floor_dxf_contract(
                 f"!= manifest 1:{expected_scale}"
             )
 
-        model_extents = bbox.extents(doc.modelspace(), fast=True)
+        floor_plan_entities = [
+            entity
+            for entity in doc.modelspace()
+            if _extract_xdata_value(entity, "sheet_layout") is None
+        ]
+        model_extents = bbox.extents(floor_plan_entities, fast=True)
         if model_extents.has_data:
             center = viewport.dxf.view_center_point
             half_height = float(viewport.dxf.view_height) / 2.0
@@ -371,6 +431,172 @@ def _check_floor_dxf_contract(
                 errors.append(
                     f"Floor {floor_number}: modelspace extents exceed Layout1 viewport"
                 )
+
+    auxiliary_sheets = floor_entry.get("auxiliary_sheets", [])
+    for auxiliary in auxiliary_sheets if isinstance(auxiliary_sheets, list) else []:
+        if not isinstance(auxiliary, dict):
+            errors.append(
+                f"Floor {floor_number}: auxiliary sheet manifest entry must be an object"
+            )
+            continue
+        layout_name = str(auxiliary.get("layout_name", ""))
+        matching_entities = [
+            entity
+            for entity in doc.modelspace()
+            if _extract_xdata_value(entity, "sheet_layout") == layout_name
+        ]
+        expected_entity_count = int(auxiliary.get("entity_count", 0) or 0)
+        entity_count_ok = (
+            bool(layout_name)
+            and expected_entity_count > 0
+            and len(matching_entities) == expected_entity_count
+        )
+        checks.append(
+            {
+                "check": "auxiliary_sheet_entity_lineage",
+                "floor": floor_number,
+                "layout": layout_name,
+                "expected_entity_count": expected_entity_count,
+                "actual_entity_count": len(matching_entities),
+                "pass": entity_count_ok,
+            }
+        )
+        if not entity_count_ok:
+            errors.append(
+                f"Floor {floor_number}: {layout_name or '<unnamed>'} entity lineage "
+                f"count {len(matching_entities)} != manifest {expected_entity_count}"
+            )
+            continue
+
+        try:
+            auxiliary_layout = doc.layout(layout_name)
+        except Exception:
+            errors.append(f"Floor {floor_number}: auxiliary layout {layout_name} missing")
+            continue
+
+        auxiliary_title_blocks = list(
+            auxiliary_layout.query('INSERT[name=="SCAFFOLD-TITLEBLOCK"]')
+        )
+        auxiliary_title_attrs: dict[str, str] = {}
+        auxiliary_title_heights: dict[str, float] = {}
+        if len(auxiliary_title_blocks) == 1:
+            auxiliary_title_attrs = {
+                str(attribute.dxf.tag): str(attribute.dxf.text)
+                for attribute in auxiliary_title_blocks[0].attribs
+            }
+            auxiliary_title_heights = {
+                str(attribute.dxf.tag): float(attribute.dxf.height)
+                for attribute in auxiliary_title_blocks[0].attribs
+            }
+        expected_auxiliary_scale = str(auxiliary.get("drawing_scale", ""))
+        expected_auxiliary_status = str(auxiliary.get("source_status", "needs_data"))
+        auxiliary_title_ok = (
+            len(auxiliary_title_blocks) == 1
+            and auxiliary_title_attrs.get("SHEET_NUMBER")
+            == str(auxiliary.get("sheet_number", ""))
+            and auxiliary_title_attrs.get("DRAWING_TITLE")
+            == str(auxiliary.get("drawing_title", ""))
+            and auxiliary_title_attrs.get("SCALE") == expected_auxiliary_scale
+            and auxiliary_title_attrs.get("SOURCE_STATUS")
+            == expected_auxiliary_status
+            and bool(auxiliary_title_attrs.get("DESIGN_RUN_ID"))
+            and bool(auxiliary_title_attrs.get("EXPORT_ID"))
+            and bool(auxiliary_title_heights)
+            and all(height >= 2.5 for height in auxiliary_title_heights.values())
+        )
+        checks.append(
+            {
+                "check": "auxiliary_sheet_title_block",
+                "floor": floor_number,
+                "layout": layout_name,
+                "sheet": auxiliary_title_attrs.get("SHEET_NUMBER"),
+                "title": auxiliary_title_attrs.get("DRAWING_TITLE"),
+                "scale": auxiliary_title_attrs.get("SCALE"),
+                "source_status": auxiliary_title_attrs.get("SOURCE_STATUS"),
+                "pass": auxiliary_title_ok,
+            }
+        )
+        if not auxiliary_title_ok:
+            errors.append(
+                f"Floor {floor_number}: {layout_name} title block must identify "
+                f"{auxiliary.get('sheet_number')} / {auxiliary.get('drawing_title')} / "
+                f"{expected_auxiliary_scale} / {expected_auxiliary_status}"
+            )
+
+        auxiliary_viewports = [
+            entity
+            for entity in auxiliary_layout
+            if entity.dxftype() == "VIEWPORT"
+            and int(entity.dxf.get("status", 0)) > 0
+            and str(entity.dxf.get("layer", "")) == "X-VPORT"
+        ]
+        viewport_count_ok = len(auxiliary_viewports) == 1
+        checks.append(
+            {
+                "check": "auxiliary_sheet_viewport",
+                "floor": floor_number,
+                "layout": layout_name,
+                "count": len(auxiliary_viewports),
+                "pass": viewport_count_ok,
+            }
+        )
+        if not viewport_count_ok:
+            errors.append(
+                f"Floor {floor_number}: {layout_name} must have one active X-VPORT viewport"
+            )
+            continue
+
+        auxiliary_scale_text = str(auxiliary.get("drawing_scale", ""))
+        try:
+            auxiliary_scale = int(auxiliary_scale_text.split(":", 1)[1])
+        except (IndexError, TypeError, ValueError):
+            auxiliary_scale = 0
+        auxiliary_viewport = auxiliary_viewports[0]
+        actual_auxiliary_scale = (
+            float(auxiliary_viewport.dxf.view_height)
+            / float(auxiliary_viewport.dxf.height)
+        )
+        scale_ok = auxiliary_scale > 0 and math.isclose(
+            actual_auxiliary_scale,
+            float(auxiliary_scale),
+            rel_tol=0.0,
+            abs_tol=1e-6,
+        )
+        auxiliary_extents = bbox.extents(matching_entities, fast=True)
+        center = auxiliary_viewport.dxf.view_center_point
+        half_height = float(auxiliary_viewport.dxf.view_height) / 2.0
+        half_width = half_height * (
+            float(auxiliary_viewport.dxf.width)
+            / float(auxiliary_viewport.dxf.height)
+        )
+        tolerance = 1.0
+        viewport_fit = auxiliary_extents.has_data and (
+            float(auxiliary_extents.extmin.x) >= float(center.x) - half_width - tolerance
+            and float(auxiliary_extents.extmax.x) <= float(center.x) + half_width + tolerance
+            and float(auxiliary_extents.extmin.y) >= float(center.y) - half_height - tolerance
+            and float(auxiliary_extents.extmax.y) <= float(center.y) + half_height + tolerance
+        )
+        checks.append(
+            {
+                "check": "auxiliary_sheet_scale_and_fit",
+                "floor": floor_number,
+                "layout": layout_name,
+                "expected_scale": auxiliary_scale,
+                "actual_scale": actual_auxiliary_scale,
+                "scale_pass": scale_ok,
+                "viewport_fit": viewport_fit,
+                "pass": scale_ok and viewport_fit,
+            }
+        )
+        if not scale_ok:
+            errors.append(
+                f"Floor {floor_number}: {layout_name} viewport scale "
+                f"1:{actual_auxiliary_scale:g} != manifest {auxiliary_scale_text}"
+            )
+        if not viewport_fit:
+            errors.append(
+                f"Floor {floor_number}: {layout_name} entities exceed its viewport"
+            )
 
     title_blocks = list(layout.query('INSERT[name=="SCAFFOLD-TITLEBLOCK"]'))
     title_attrs: dict[str, str] = {}
