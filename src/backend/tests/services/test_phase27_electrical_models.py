@@ -25,7 +25,6 @@ def _input_with_electrical(circuits: list[dict], service_type: str = "1ph-220v")
                 "service_type": service_type,
                 "panel_id": "LP-1",
                 "main_breaker_a": 63,
-                "main_current_a": 32.4,
                 "total_demand_w": sum(float(c["power_w"]) for c in circuits) * 0.8,
                 "demand_factor": 0.8,
                 "circuits": circuits,
@@ -76,4 +75,24 @@ def test_refuses_sld_and_load_schedule_without_circuit_source() -> None:
     gen_input = _input_with_electrical([])
 
     with pytest.raises(ElectricalModelError, match="require electrical circuits"):
+        build_electrical_models(gen_input)
+
+
+def test_refuses_source_main_current_that_conflicts_with_phase_demand() -> None:
+    gen_input = _input_with_electrical(
+        [
+            {
+                "name": "Main AC",
+                "type": "air_conditioner",
+                "phase": "3ph",
+                "power_w": 9000,
+                "wire_mm2": 4,
+                "mcb_a": 20,
+            }
+        ],
+        service_type="3ph-400/230v",
+    )
+    gen_input.calc_results["electrical"]["main_current_a"] = 99.0
+
+    with pytest.raises(ElectricalModelError, match="does not reconcile"):
         build_electrical_models(gen_input)

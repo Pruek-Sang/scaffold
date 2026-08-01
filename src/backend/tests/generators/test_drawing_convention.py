@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import json
 import uuid
+import zipfile
 from typing import Any
 
 import ezdxf
@@ -77,6 +79,10 @@ def drawing_input() -> GeneratorInput:
 
 
 def _load_dxf(content: bytes) -> Any:
+    if zipfile.is_zipfile(io.BytesIO(content)):
+        with zipfile.ZipFile(io.BytesIO(content)) as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            content = bundle.read(manifest["floors"][0]["dxf_file"])
     return ezdxf.read(io.StringIO(content.decode("utf-8")))
 
 

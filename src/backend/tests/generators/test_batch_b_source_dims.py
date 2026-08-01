@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from app.services.generators.base import (
     DXFCompositionInput,
+    DXFFixtureInput,
     DXFFloorInput,
     GeneratorInput,
 )
@@ -73,6 +74,22 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
                 ),
             ],
             devices=[],
+            fixtures=[
+                DXFFixtureInput(
+                    id=uuid.uuid4(),
+                    fixture_type="toilet",
+                    x_mm=1200.0,
+                    y_mm=1200.0,
+                    floor_number=1,
+                    room_id="bathroom-1",
+                    drain_size_mm=100.0,
+                    source_status="preliminary",
+                    source_ref={
+                        "source_table": "bim.plumbing_fixture_placements",
+                        "source_id": "fixture-source-1",
+                    },
+                )
+            ],
             routes=[],
         ),
     )
@@ -397,3 +414,89 @@ class TestBatchBNegative:
         result = verify_dxf_zip_quality(tampered)
         assert result["verdict"] == "FAIL"
         assert any("pipe_type" in error for error in result["errors"])
+
+    def test_oracle_catches_sanitary_fixture_without_source_lineage(self) -> None:
+        """An editable fixture symbol cannot pass after its DB source is removed."""
+
+        def remove_fixture_source(document: Any) -> None:
+            fixture = next(
+                entity
+                for entity in document.modelspace()
+                if str(entity.dxf.layer) == "S-FIXT"
+            )
+            fixture.set_xdata(
+                "SCAFFOLD",
+                [
+                    tag
+                    for tag in fixture.get_xdata("SCAFFOLD")
+                    if getattr(tag, "value", None)
+                    != "source_table=bim.plumbing_fixture_placements"
+                ],
+            )
+
+        tampered = _mutate_first_floor_dxf(
+            _generate_zip(_make_input()),
+            remove_fixture_source,
+        )
+        result = verify_dxf_zip_quality(tampered)
+        assert result["verdict"] == "FAIL"
+        assert any("fixture source XDATA" in error for error in result["errors"])
+
+    def test_oracle_catches_auxiliary_entity_without_sheet_lineage(self) -> None:
+        """Named CAD sheets cannot pass when an entity loses its sheet binding."""
+
+        def remove_rcp_sheet_binding(document: Any) -> None:
+            for entity in document.modelspace():
+                try:
+                    xdata = list(entity.get_xdata("SCAFFOLD"))
+                except Exception:
+                    continue
+                if not any(
+                    getattr(tag, "value", None) == "sheet_layout=RCP-F1"
+                    for tag in xdata
+                ):
+                    continue
+                entity.set_xdata(
+                    "SCAFFOLD",
+                    [
+                        tag
+                        for tag in xdata
+                        if getattr(tag, "value", None) != "sheet_layout=RCP-F1"
+                    ],
+                )
+                return
+            raise AssertionError("generated RCP-F1 entity not found")
+
+        tampered = _mutate_first_floor_dxf(
+            _generate_zip(_make_input()),
+            remove_rcp_sheet_binding,
+        )
+        result = verify_dxf_zip_quality(tampered)
+        assert result["verdict"] == "FAIL"
+        assert any("entity lineage" in error for error in result["errors"])
+
+    def test_oracle_catches_auxiliary_title_block_mismatch(self) -> None:
+        """A named sheet cannot pass with a title block from another drawing."""
+
+        def tamper_rcp_title(document: Any) -> None:
+            layout = document.layouts.get("RCP-F1")
+            title = next(
+                entity
+                for entity in layout
+                if entity.dxftype() == "INSERT"
+                and str(entity.dxf.name) == "SCAFFOLD-TITLEBLOCK"
+            )
+            drawing_title = next(
+                attribute
+                for attribute in title.attribs
+                if str(attribute.dxf.tag) == "DRAWING_TITLE"
+            )
+            drawing_title.dxf.text = "TAMPERED SHEET"
+
+        tampered = _mutate_first_floor_dxf(
+            _generate_zip(_make_input()),
+            tamper_rcp_title,
+        )
+        result = verify_dxf_zip_quality(tampered)
+        assert result["verdict"] == "FAIL"
+        assert any("RCP-F1 title block" in error for error in result["errors"])

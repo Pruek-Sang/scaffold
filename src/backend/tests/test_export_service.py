@@ -40,6 +40,10 @@ from app.services.exports import (  # noqa: E402
     ExportNotFoundError,
     ExportService,
 )
+from app.services.architecture_snapshot import (  # noqa: E402
+    ARCHITECTURE_SNAPSHOT_KEY,
+    build_architecture_geometry_snapshot,
+)
 
 SERVICE = ExportService()
 
@@ -84,31 +88,6 @@ async def _provision_design_run(
     test_session.add(project)
     await test_session.flush()
 
-    # Create floor
-    floor = Floor(
-        project_id=project.id,
-        floor_number=1,
-        name="Floor 1",
-        area_sqm=100.0,
-    )
-    test_session.add(floor)
-    await test_session.flush()
-
-    # Create room
-    room = Room(
-        floor_id=floor.id,
-        project_id=project.id,
-        room_code="LR-01",
-        name="Living Room",
-        room_type="living",
-        area_sqm=25.0,
-        width_m=5.0,
-        length_m=5.0,
-        sort_order=1,
-    )
-    test_session.add(room)
-    await test_session.flush()
-
     # Create standard profile (unique name to avoid collision with seed data)
     std = StandardProfile(
         name=f"Export Test Standard {uuid.uuid4().hex[:8]}",
@@ -134,9 +113,47 @@ async def _provision_design_run(
     test_session.add(spec)
     await test_session.flush()
 
+    # Create source geometry with the same lineage contract used by live design runs.
+    floor = Floor(
+        project_id=project.id,
+        floor_number=1,
+        name="Floor 1",
+        area_sqm=100.0,
+        source_spec_id=spec.id,
+    )
+    test_session.add(floor)
+    await test_session.flush()
+    room = Room(
+        floor=floor,
+        project_id=project.id,
+        room_code="LR-01",
+        name="Living Room",
+        room_type="living",
+        area_sqm=25.0,
+        width_m=5.0,
+        length_m=5.0,
+        sort_order=1,
+        source_spec_id=spec.id,
+    )
+    test_session.add(room)
+    await test_session.flush()
+
+    design_run_id = uuid.uuid4()
+    architecture_snapshot = build_architecture_geometry_snapshot(
+        project_id=project.id,
+        spec_id=spec.id,
+        design_run_id=design_run_id,
+        rooms=[room],
+        boundaries=[],
+        walls=[],
+        openings=[],
+        lineage_by_room={room.id: "baseline_room_unit"},
+    )
+
     # Create design run
     from app.models.run_results import DesignRun
     design_run = DesignRun(
+        id=design_run_id,
         project_id=project.id,
         spec_id=spec.id,
         standard_profile_id=std.id,
@@ -147,6 +164,7 @@ async def _provision_design_run(
             "has_solar": False,
             "has_ev": False,
             "lod_level": 200,
+            ARCHITECTURE_SNAPSHOT_KEY: architecture_snapshot,
         },
     )
     test_session.add(design_run)

@@ -1,0 +1,1029 @@
+{
+  "verdict": "NEEDS_EVIDENCE",
+  "local_verdict": "PASS",
+  "checks": [
+    {
+      "check": "manifest_schema",
+      "value": "scaffold.dxf.manifest/2",
+      "pass": true
+    },
+    {
+      "check": "building_id_neq_design_run_id",
+      "pass": true,
+      "building_id": "7a7ffd84-5bc4-43db-9f76-d507a714e0c7"
+    },
+    {
+      "check": "dxf_file_exists",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dxf_hash",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dxf_dim_id_xdata",
+      "floor": 1,
+      "dim_count": 6,
+      "pass": true
+    },
+    {
+      "check": "dxf_version",
+      "floor": 1,
+      "value": "AC1024",
+      "pass": true
+    },
+    {
+      "check": "dxf_units_mm",
+      "floor": 1,
+      "value": 4,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-WALL",
+      "expected": 50,
+      "actual": 50,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-WALL-HATCH",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-DOOR",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-WIND",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-ROOM",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-DIMS",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-FIXT",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-ANNO",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-GRID",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-ELEV",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-CEIL",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "A-ROOF",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "E-LIGHT",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "E-POWER",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "E-CIRC",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "E-PANEL",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "E-TEXT",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "E-DIMS",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "S-PIPE",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "S-FIXT",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "S-VENT",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "S-TEXT",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-GRID",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-COL",
+      "expected": 50,
+      "actual": 50,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-FOOT",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-BEAM",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-REBAR",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-DIMS",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-TEXT",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-SITE",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-ROAD",
+      "expected": 50,
+      "actual": 50,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "C-SETBACK",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "X-TBLK",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "X-NORT",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "X-SCBAR",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "X-VPORT",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 1,
+      "layer": "DEFPOINTS",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "check": "viewport_layer_nonplot",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "modelspace_canonical_layers",
+      "floor": 1,
+      "invalid_layers": [],
+      "pass": true
+    },
+    {
+      "check": "sanitary_pipe_type_xdata",
+      "floor": 1,
+      "entity_count": 3,
+      "invalid": [],
+      "pass": true
+    },
+    {
+      "check": "sanitary_fixture_source_xdata",
+      "floor": 1,
+      "entity_count": 2,
+      "invalid": [],
+      "pass": true
+    },
+    {
+      "check": "dimension_styles_resolve",
+      "floor": 1,
+      "undefined": [],
+      "pass": true
+    },
+    {
+      "check": "active_paperspace_viewport",
+      "floor": 1,
+      "count": 1,
+      "pass": true
+    },
+    {
+      "check": "viewport_scale",
+      "floor": 1,
+      "expected": 50,
+      "actual": 50.0,
+      "pass": true
+    },
+    {
+      "check": "modelspace_fits_viewport",
+      "floor": 1,
+      "model_bbox": [
+        -620.0,
+        -500.0,
+        9847.598398932621,
+        6611.487658438959
+      ],
+      "pass": true
+    },
+    {
+      "check": "auxiliary_sheet_entity_lineage",
+      "floor": 1,
+      "layout": "RCP-F1",
+      "expected_entity_count": 54,
+      "actual_entity_count": 54,
+      "pass": true
+    },
+    {
+      "check": "auxiliary_sheet_title_block",
+      "floor": 1,
+      "layout": "RCP-F1",
+      "sheet": "A2-04",
+      "title": "REFLECTED CEILING PLAN - FLOOR 1",
+      "scale": "1:50",
+      "source_status": "preliminary",
+      "pass": true
+    },
+    {
+      "check": "auxiliary_sheet_viewport",
+      "floor": 1,
+      "layout": "RCP-F1",
+      "count": 1,
+      "pass": true
+    },
+    {
+      "check": "auxiliary_sheet_scale_and_fit",
+      "floor": 1,
+      "layout": "RCP-F1",
+      "expected_scale": 50,
+      "actual_scale": 50.0,
+      "scale_pass": true,
+      "viewport_fit": true,
+      "pass": true
+    },
+    {
+      "check": "floor_title_block",
+      "floor": 1,
+      "sheet": "A1-01",
+      "title": "FLOOR PLAN - LEVEL 1",
+      "minimum_text_height_mm": 2.5,
+      "pass": true
+    },
+    {
+      "check": "paperspace_scale_bar",
+      "floor": 1,
+      "entity_count": 6,
+      "segment_count": 5,
+      "measured_width_mm": 100.0,
+      "expected_width_mm": 100.0,
+      "label": "0 1 2 3 4 5 m  SCALE 1:50",
+      "pass": true
+    },
+    {
+      "check": "proofs_present",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_exists",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_hash",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_entries",
+      "floor": 1,
+      "dim_count": 6,
+      "pass": true
+    },
+    {
+      "check": "dxf_file_exists",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dxf_hash",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dxf_dim_id_xdata",
+      "floor": 2,
+      "dim_count": 4,
+      "pass": true
+    },
+    {
+      "check": "dxf_version",
+      "floor": 2,
+      "value": "AC1024",
+      "pass": true
+    },
+    {
+      "check": "dxf_units_mm",
+      "floor": 2,
+      "value": 4,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-WALL",
+      "expected": 50,
+      "actual": 50,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-WALL-HATCH",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-DOOR",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-WIND",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-ROOM",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-DIMS",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-FIXT",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-ANNO",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-GRID",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-ELEV",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-CEIL",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "A-ROOF",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "E-LIGHT",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "E-POWER",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "E-CIRC",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "E-PANEL",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "E-TEXT",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "E-DIMS",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "S-PIPE",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "S-FIXT",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "S-VENT",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "S-TEXT",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-GRID",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-COL",
+      "expected": 50,
+      "actual": 50,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-FOOT",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-BEAM",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-REBAR",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-DIMS",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-TEXT",
+      "expected": 13,
+      "actual": 13,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-SITE",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-ROAD",
+      "expected": 50,
+      "actual": 50,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "C-SETBACK",
+      "expected": 18,
+      "actual": 18,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "X-TBLK",
+      "expected": 35,
+      "actual": 35,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "X-NORT",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "X-SCBAR",
+      "expected": 25,
+      "actual": 25,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "X-VPORT",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "check": "canonical_layer_lineweight",
+      "floor": 2,
+      "layer": "DEFPOINTS",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "check": "viewport_layer_nonplot",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "modelspace_canonical_layers",
+      "floor": 2,
+      "invalid_layers": [],
+      "pass": true
+    },
+    {
+      "check": "sanitary_pipe_type_xdata",
+      "floor": 2,
+      "entity_count": 0,
+      "invalid": [],
+      "pass": true
+    },
+    {
+      "check": "sanitary_fixture_source_xdata",
+      "floor": 2,
+      "entity_count": 0,
+      "invalid": [],
+      "pass": true
+    },
+    {
+      "check": "dimension_styles_resolve",
+      "floor": 2,
+      "undefined": [],
+      "pass": true
+    },
+    {
+      "check": "active_paperspace_viewport",
+      "floor": 2,
+      "count": 1,
+      "pass": true
+    },
+    {
+      "check": "viewport_scale",
+      "floor": 2,
+      "expected": 50,
+      "actual": 50.0,
+      "pass": true
+    },
+    {
+      "check": "modelspace_fits_viewport",
+      "floor": 2,
+      "model_bbox": [
+        -620.0,
+        -500.0,
+        9778.038692461641,
+        7611.487658438959
+      ],
+      "pass": true
+    },
+    {
+      "check": "auxiliary_sheet_entity_lineage",
+      "floor": 2,
+      "layout": "RCP-F2",
+      "expected_entity_count": 38,
+      "actual_entity_count": 38,
+      "pass": true
+    },
+    {
+      "check": "auxiliary_sheet_title_block",
+      "floor": 2,
+      "layout": "RCP-F2",
+      "sheet": "A2-05",
+      "title": "REFLECTED CEILING PLAN - FLOOR 2",
+      "scale": "1:50",
+      "source_status": "preliminary",
+      "pass": true
+    },
+    {
+      "check": "auxiliary_sheet_viewport",
+      "floor": 2,
+      "layout": "RCP-F2",
+      "count": 1,
+      "pass": true
+    },
+    {
+      "check": "auxiliary_sheet_scale_and_fit",
+      "floor": 2,
+      "layout": "RCP-F2",
+      "expected_scale": 50,
+      "actual_scale": 50.0,
+      "scale_pass": true,
+      "viewport_fit": true,
+      "pass": true
+    },
+    {
+      "check": "floor_title_block",
+      "floor": 2,
+      "sheet": "A1-02",
+      "title": "FLOOR PLAN - LEVEL 2",
+      "minimum_text_height_mm": 2.5,
+      "pass": true
+    },
+    {
+      "check": "paperspace_scale_bar",
+      "floor": 2,
+      "entity_count": 6,
+      "segment_count": 5,
+      "measured_width_mm": 100.0,
+      "expected_width_mm": 100.0,
+      "label": "0 1 2 3 4 5 m  SCALE 1:50",
+      "pass": true
+    },
+    {
+      "check": "proofs_present",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_exists",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_hash",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "dim_source_map_entries",
+      "floor": 2,
+      "dim_count": 4,
+      "pass": true
+    },
+    {
+      "check": "source_status_by_discipline",
+      "floor": 1,
+      "pass": true
+    },
+    {
+      "check": "source_status_by_discipline",
+      "floor": 2,
+      "pass": true
+    },
+    {
+      "check": "cross_artifact_floor_plan_pdf",
+      "verdict": "NEEDS_EVIDENCE",
+      "pass": false
+    }
+  ],
+  "errors": [],
+  "warnings": [
+    "Floor 1: dim_label_map found but no floor-plan PDF in bundle \u2014 dimension label check is NOT VERIFIED (no real PDF labels to verify against)",
+    "Floor 2: dim_label_map found but no floor-plan PDF in bundle \u2014 dimension label check is NOT VERIFIED (no real PDF labels to verify against)",
+    "No floor-plan PDF is present in this DXF package; DXF-to-PDF dimension agreement remains unverified"
+  ],
+  "cross_artifact": {
+    "verdict": "NEEDS_EVIDENCE",
+    "checks": [
+      {
+        "check": "dim_source_map_schema",
+        "floor": "1",
+        "entry_count": 6,
+        "pass": true
+      },
+      {
+        "check": "dxf_dim_agreement",
+        "floor": "1",
+        "dxf_dim_count": 6,
+        "pass": true
+      },
+      {
+        "check": "dim_label_map_present",
+        "floor": "1",
+        "entry_count": 6,
+        "pass": true
+      },
+      {
+        "check": "dim_label_vs_source_map",
+        "floor": "1",
+        "label_count": 6,
+        "pass": true
+      },
+      {
+        "check": "dim_source_map_schema",
+        "floor": "2",
+        "entry_count": 4,
+        "pass": true
+      },
+      {
+        "check": "dxf_dim_agreement",
+        "floor": "2",
+        "dxf_dim_count": 4,
+        "pass": true
+      },
+      {
+        "check": "dim_label_map_present",
+        "floor": "2",
+        "entry_count": 4,
+        "pass": true
+      },
+      {
+        "check": "dim_label_vs_source_map",
+        "floor": "2",
+        "label_count": 4,
+        "pass": true
+      },
+      {
+        "check": "cross_artifact_verdict_proof",
+        "present": true,
+        "pass": true
+      },
+      {
+        "check": "four_way_drift",
+        "floor": "1",
+        "drift_count": 0,
+        "checked_entries": 6,
+        "pass": true
+      },
+      {
+        "check": "four_way_drift",
+        "floor": "2",
+        "drift_count": 0,
+        "checked_entries": 4,
+        "pass": true
+      },
+      {
+        "check": "floor_plan_pdf_evidence",
+        "file_count": 0,
+        "status": "NEEDS_EVIDENCE",
+        "pass": null
+      }
+    ],
+    "errors": [],
+    "warnings": [
+      "Floor 1: dim_label_map found but no floor-plan PDF in bundle \u2014 dimension label check is NOT VERIFIED (no real PDF labels to verify against)",
+      "Floor 2: dim_label_map found but no floor-plan PDF in bundle \u2014 dimension label check is NOT VERIFIED (no real PDF labels to verify against)",
+      "No floor-plan PDF is present in this DXF package; DXF-to-PDF dimension agreement remains unverified"
+    ],
+    "timestamp": "2026-08-01T16:43:10.568393+00:00",
+    "floor_count": 2
+  }
+}

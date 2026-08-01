@@ -31,6 +31,12 @@ from app.services.generators.cross_artifact_verifier import (
     build_cross_artifact_verdict,
 )
 from app.services.generators.dim_label_map_emit import build_dim_label_map
+from app.services.generators.dxf_architectural_views import (
+    ArchitecturalSheetView,
+    draw_reflected_ceiling_view,
+    draw_roof_plan_view,
+    draw_site_plan_view,
+)
 from app.services.generators.drawing_conventions import (
     A3_LANDSCAPE_MM,
     APPID_SCAFFOLD,
@@ -45,6 +51,7 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
     coerce_uuid,
+    expand_plan_bounds_for_sheet_evidence,
     extract_orientation,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
@@ -105,11 +112,26 @@ def _canonical_pipe_type(route_type: str) -> str:
     normalized = route_type.strip().lower().replace("-", "_").replace(" ", "_")
     if "vent" in normalized:
         return "VT"
-    if normalized in {"hot_water", "hotwater", "hw"}:
+    if normalized in {"hot_water", "hotwater", "supply_hot", "hw"}:
         return "HW"
-    if normalized in {"cold_water", "coldwater", "supply", "water_supply", "cw"}:
+    if normalized in {
+        "cold_water",
+        "coldwater",
+        "supply_cold",
+        "supply",
+        "water_supply",
+        "cw",
+    }:
         return "CW"
-    if normalized in {"drain", "drainage", "soil", "waste", "sanitary", "dr"}:
+    if normalized in {
+        "drain",
+        "drainage",
+        "rainwater",
+        "soil",
+        "waste",
+        "sanitary",
+        "dr",
+    }:
         return "DR"
     return "UNKNOWN"
 
@@ -137,13 +159,18 @@ def _floor_discipline_source_status(
         for route in composition.routes
         if route.floor_number in {None, floor_number}
     ]
+    fixtures = [
+        fixture
+        for fixture in composition.fixtures
+        if fixture.floor_number in {None, floor_number}
+    ]
     has_civil_geometry = bool(
         composition.site_boundary or composition.roof or composition.footings
     )
     return {
         "architecture": architecture_status,
         "electrical": _manifest_status_for_rows(devices),
-        "sanitary": _manifest_status_for_rows(routes),
+        "sanitary": _manifest_status_for_rows([*fixtures, *routes]),
         "civil": "preliminary" if has_civil_geometry else "needs_data",
     }
 
@@ -438,6 +465,20 @@ def _item_value(item: Any, key: str, default: Any = None) -> Any:
     return getattr(item, key, default)
 
 
+def _spec_number(spec_json: dict[str, Any], *path: str) -> float | None:
+    value: Any = spec_json
+    for key in path:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    if isinstance(value, dict) and "value" in value:
+        value = value["value"]
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _room_boundary_points_mm(room: Any) -> list[tuple[float, float]]:
     raw_vertices = _item_value(room, "boundary_vertices", []) or []
     points: list[tuple[float, float]] = []
@@ -554,13 +595,7 @@ def _sheet_model_bounds(
     bounds: tuple[float, float, float, float],
 ) -> tuple[float, float, float, float]:
     """Include generated dimensions, grids, north arrow, and notes in a sheet."""
-    min_x, min_y, max_x, max_y = bounds
-    return (
-        min_x - 1100.0,
-        min_y - 800.0,
-        max_x + 2200.0,
-        max_y + 1800.0,
-    )
+    return expand_plan_bounds_for_sheet_evidence(bounds)
 
 
 def _select_drawing_scale(
@@ -1188,7 +1223,104 @@ class ElectricalContributor:
 
 
 class SanitaryContributor:
-    """Draw traceable sanitary routes from the persisted route model."""
+    """Draw traceable sanitary fixtures and routes from persisted geometry."""
+
+    @staticmethod
+    def _rotate_point(
+        x: float,
+        y: float,
+        angle_deg: float,
+    ) -> tuple[float, float]:
+        angle = math.radians(angle_deg)
+        return (
+            (x * math.cos(angle)) - (y * math.sin(angle)),
+            (x * math.sin(angle)) + (y * math.cos(angle)),
+        )
+
+    def _draw_fixture(
+        self,
+        msp: Any,
+        fixture: Any,
+        offset_x: float,
+        offset_y: float,
+        audit_tag: str,
+    ) -> None:
+        fixture_id = str(getattr(fixture, "id", ""))
+        fixture_type = str(getattr(fixture, "fixture_type", "fixture"))
+        x = offset_x + float(getattr(fixture, "x_mm", 0.0))
+        y = offset_y + float(getattr(fixture, "y_mm", 0.0))
+        rotation = float(getattr(fixture, "rotation_deg", 0.0))
+        source_ref = getattr(fixture, "source_ref", {})
+        source_ref = source_ref if isinstance(source_ref, dict) else {}
+        drain_size = getattr(fixture, "drain_size_mm", None)
+        source_status = str(getattr(fixture, "source_status", "needs_data"))
+        normalized_type = fixture_type.strip().lower().replace("-", "_")
+        xdata = xdata_strings(
+            "SANITARY_FIXTURE",
+            f"fixture_id={fixture_id}",
+            f"fixture_type={fixture_type}",
+            f"room_id={getattr(fixture, 'room_id', None) or ''}",
+            f"catalog_ref={getattr(fixture, 'catalog_ref', None) or ''}",
+            f"source_status={source_status}",
+            f"source_table={source_ref.get('source_table', '')}",
+            f"source_id={source_ref.get('source_id', fixture_id)}",
+            f"source_model_hash={source_ref.get('source_model_hash', '') or ''}",
+            audit_tag,
+        )
+
+        if normalized_type in {"toilet", "wc", "water_closet"}:
+            half_width, half_depth = 250.0, 350.0
+        elif normalized_type in {"shower", "shower_tray"}:
+            half_width, half_depth = 450.0, 450.0
+        elif normalized_type in {"lavatory", "basin", "sink", "kitchen_sink"}:
+            half_width, half_depth = 300.0, 225.0
+        elif normalized_type in {"floor_drain", "fd"}:
+            half_width, half_depth = 100.0, 100.0
+        else:
+            half_width, half_depth = 250.0, 250.0
+
+        local_outline = [
+            (-half_width, -half_depth),
+            (half_width, -half_depth),
+            (half_width, half_depth),
+            (-half_width, half_depth),
+        ]
+        outline = [
+            tuple(
+                base + delta
+                for base, delta in zip(
+                    (x, y),
+                    self._rotate_point(px, py, rotation),
+                    strict=True,
+                )
+            )
+            for px, py in local_outline
+        ]
+        symbol = msp.add_lwpolyline(
+            outline,
+            close=True,
+            dxfattribs={"layer": "S-FIXT"},
+        )
+        symbol.set_xdata(APPID_SCAFFOLD, xdata)
+        drain = msp.add_circle(
+            (x, y),
+            max(45.0, min(half_width, half_depth) * 0.22),
+            dxfattribs={"layer": "S-FIXT"},
+        )
+        drain.set_xdata(APPID_SCAFFOLD, xdata)
+
+        label_parts = [fixture_type.upper()]
+        if drain_size is not None:
+            label_parts.append(f"DN{float(drain_size):g}")
+        supply_type = getattr(fixture, "supply_type", None)
+        if supply_type:
+            label_parts.append(str(supply_type).upper())
+        label = msp.add_text(
+            " ".join(label_parts),
+            dxfattribs={"layer": "S-TEXT", "height": 100},
+        )
+        label.set_placement(Vec2(x + half_width + 100.0, y))
+        label.set_xdata(APPID_SCAFFOLD, xdata)
 
     def contribute(
         self,
@@ -1198,7 +1330,17 @@ class SanitaryContributor:
         offset_y: float,
         audit_tag: str,
         floor_number: int,
+        *,
+        fixtures: list[Any] | None = None,
     ) -> None:
+        for fixture in fixtures or []:
+            fixture_floor = getattr(fixture, "floor_number", None)
+            if fixture_floor is None and isinstance(fixture, dict):
+                fixture_floor = fixture.get("floor_number")
+            if fixture_floor != floor_number and fixture_floor is not None:
+                continue
+            self._draw_fixture(msp, fixture, offset_x, offset_y, audit_tag)
+
         for route in routes:
             route_floor = getattr(route, "floor_number", None)
             if route_floor is None and isinstance(route, dict):
@@ -1357,7 +1499,6 @@ class DXFGenerator(BaseGenerator):
             export_id,
         )
         orientation = extract_orientation(input_data.spec_json)
-        is_prelim = self.is_preliminary(input_data.spec_json)
 
         # 1. Gather floor layout data
         floors = []
@@ -1399,8 +1540,10 @@ class DXFGenerator(BaseGenerator):
                 "FLR-PLAN-DXF requires at least one source floor with room geometry"
             )
 
-        # If project has <= 1 floor, always output a single physical DXF file
-        if len(floors) <= 1:
+        # Mode 1 always carries its DXF files and machine-readable proofs in a
+        # ZIP package, including one-floor projects. A raw physical DXF is only
+        # the explicitly requested Mode 2 contract.
+        if len(floors) <= 1 and dxf_mode == "mode_2":
             asm = CompositeAssembler()
             floor = floors[0]
             object_counter = 0
@@ -1460,8 +1603,19 @@ class DXFGenerator(BaseGenerator):
             if input_data.dxf_composition:
                 if input_data.dxf_composition.devices:
                     ElectricalContributor().contribute(asm.msp, input_data.dxf_composition.devices, 0.0, 0.0, audit_tag, floor.floor_number)
-                if input_data.dxf_composition.routes:
-                    SanitaryContributor().contribute(asm.msp, input_data.dxf_composition.routes, 0.0, 0.0, audit_tag, floor.floor_number)
+                if (
+                    input_data.dxf_composition.routes
+                    or input_data.dxf_composition.fixtures
+                ):
+                    SanitaryContributor().contribute(
+                        asm.msp,
+                        input_data.dxf_composition.routes,
+                        0.0,
+                        0.0,
+                        audit_tag,
+                        floor.floor_number,
+                        fixtures=input_data.dxf_composition.fixtures,
+                    )
 
             self._draw_north_arrow(
                 asm.msp,
@@ -1473,16 +1627,6 @@ class DXFGenerator(BaseGenerator):
                 audit_tag,
             )
 
-            self._draw_model_notes(
-                asm.msp,
-                _TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number),
-                total_h,
-                min_x,
-                min_y,
-                is_prelim,
-                audit_tag,
-                drawing_scale,
-            )
             self._draw_paper_space(
                 asm.doc,
                 input_data,
@@ -1493,6 +1637,18 @@ class DXFGenerator(BaseGenerator):
                 paper_bounds,
                 drawing_scale,
                 floor.floor_number,
+            )
+            auxiliary_sheets = self._draw_auxiliary_views(
+                asm,
+                input_data,
+                [floor],
+                audit_tag,
+                design_run_id,
+                export_id,
+                orientation,
+                start_offset_x=paper_bounds[2] + 5000.0,
+                include_roof=True,
+                include_site=True,
             )
             asm.add_anchor(
                 (0.0, 0.0),
@@ -1523,6 +1679,8 @@ class DXFGenerator(BaseGenerator):
                 "orientation": orientation,
                 "source_status": _normalize_source_status(source_status_raw),
                 "circulation": _floor_circulation_evidence(floor),
+                "auxiliary_sheet_count": len(auxiliary_sheets),
+                "auxiliary_sheets": auxiliary_sheets,
             }
                 
             return GeneratorResult(
@@ -1618,24 +1776,22 @@ class DXFGenerator(BaseGenerator):
                 if input_data.dxf_composition:
                     if input_data.dxf_composition.devices:
                         ElectricalContributor().contribute(asm.msp, input_data.dxf_composition.devices, floor_offset_x, floor_offset_y, audit_tag, floor.floor_number)
-                    if input_data.dxf_composition.routes:
-                        SanitaryContributor().contribute(asm.msp, input_data.dxf_composition.routes, floor_offset_x, floor_offset_y, audit_tag, floor.floor_number)
+                    if (
+                        input_data.dxf_composition.routes
+                        or input_data.dxf_composition.fixtures
+                    ):
+                        SanitaryContributor().contribute(
+                            asm.msp,
+                            input_data.dxf_composition.routes,
+                            floor_offset_x,
+                            floor_offset_y,
+                            audit_tag,
+                            floor.floor_number,
+                            fixtures=input_data.dxf_composition.fixtures,
+                        )
 
                 self._draw_north_arrow(asm.msp, total_w, total_h, offset_x, 0.0, orientation, audit_tag)
 
-                self._draw_model_notes(
-                    asm.msp,
-                    _TempFloorLayout(
-                        f"Floor {floor.floor_number}",
-                        floor.floor_number,
-                    ),
-                    total_h,
-                    offset_x,
-                    0.0,
-                    is_prelim,
-                    audit_tag,
-                    drawing_scale,
-                )
                 asm.add_anchor(
                     (offset_x, 0.0),
                     audit_tag,
@@ -1649,6 +1805,18 @@ class DXFGenerator(BaseGenerator):
                 # Offset next floor: width + 5000mm spacing gap
                 offset_x += total_w + 5000.0
 
+            auxiliary_sheets = self._draw_auxiliary_views(
+                asm,
+                input_data,
+                floors,
+                audit_tag,
+                design_run_id,
+                export_id,
+                orientation,
+                start_offset_x=paper_bounds[2] + 5000.0,
+                include_roof=True,
+                include_site=True,
+            )
             self._draw_paper_space(
                 asm.doc,
                 input_data,
@@ -1685,6 +1853,8 @@ class DXFGenerator(BaseGenerator):
                     }
                     for floor in floors
                 ],
+                "auxiliary_sheet_count": len(auxiliary_sheets),
+                "auxiliary_sheets": auxiliary_sheets,
             }
                 
             return GeneratorResult(
@@ -1699,9 +1869,12 @@ class DXFGenerator(BaseGenerator):
         else:
             # Mode 1 Default: Zipped package of separate floor files
             zip_buffer = io.BytesIO()
-            file_manifests = []
+            file_manifests: list[dict[str, Any]] = []
             object_counter = 0
             architectural_detail_entity_count = 0
+            auxiliary_sheet_count = 0
+            lowest_floor_number = min(floor.floor_number for floor in floors)
+            highest_floor_number = max(floor.floor_number for floor in floors)
 
             with zipfile.ZipFile(zip_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
                 for floor in floors:
@@ -1814,8 +1987,19 @@ class DXFGenerator(BaseGenerator):
                     if input_data.dxf_composition:
                         if input_data.dxf_composition.devices:
                             ElectricalContributor().contribute(asm.msp, input_data.dxf_composition.devices, 0.0, 0.0, audit_tag, floor.floor_number)
-                        if input_data.dxf_composition.routes:
-                            SanitaryContributor().contribute(asm.msp, input_data.dxf_composition.routes, 0.0, 0.0, audit_tag, floor.floor_number)
+                        if (
+                            input_data.dxf_composition.routes
+                            or input_data.dxf_composition.fixtures
+                        ):
+                            SanitaryContributor().contribute(
+                                asm.msp,
+                                input_data.dxf_composition.routes,
+                                0.0,
+                                0.0,
+                                audit_tag,
+                                floor.floor_number,
+                                fixtures=input_data.dxf_composition.fixtures,
+                            )
 
                     self._draw_north_arrow(
                         asm.msp,
@@ -1827,16 +2011,6 @@ class DXFGenerator(BaseGenerator):
                         audit_tag,
                     )
 
-                    self._draw_model_notes(
-                        asm.msp,
-                        _TempFloorLayout(f"Floor {floor.floor_number}", floor.floor_number),
-                        total_h,
-                        min_x,
-                        min_y,
-                        is_prelim,
-                        audit_tag,
-                        drawing_scale,
-                    )
                     self._draw_paper_space(
                         asm.doc,
                         input_data,
@@ -1849,6 +2023,19 @@ class DXFGenerator(BaseGenerator):
                         floor.floor_number,
                     )
                     
+                    auxiliary_sheets = self._draw_auxiliary_views(
+                        asm,
+                        input_data,
+                        [floor],
+                        audit_tag,
+                        design_run_id,
+                        export_id,
+                        orientation,
+                        start_offset_x=paper_bounds[2] + 5000.0,
+                        include_roof=floor.floor_number == highest_floor_number,
+                        include_site=floor.floor_number == lowest_floor_number,
+                    )
+                    auxiliary_sheet_count += len(auxiliary_sheets)
                     asm.add_anchor(
                         (0.0, 0.0),
                         audit_tag,
@@ -1894,6 +2081,7 @@ class DXFGenerator(BaseGenerator):
                         "architectural_detail_entity_count": floor_detail_entity_count,
                         "architectural_detail_source_status": "derived_preliminary",
                         "circulation": _floor_circulation_evidence(floor),
+                        "auxiliary_sheets": auxiliary_sheets,
                         "source_status_by_discipline": _floor_discipline_source_status(
                             input_data,
                             floor.floor_number,
@@ -1925,6 +2113,7 @@ class DXFGenerator(BaseGenerator):
                     "composition_mode": "per_floor",
                     "generated_at": datetime.now(timezone.utc).isoformat(),
                     "floors": file_manifests,
+                    "auxiliary_sheet_count": auxiliary_sheet_count,
                 }
                 zf.writestr("manifest.json", json.dumps(manifest, indent=2))
 
@@ -1962,6 +2151,12 @@ class DXFGenerator(BaseGenerator):
                 "scale": "per_floor",
                 "orientation": orientation,
                 "source_status": _normalize_source_status(source_status_raw),
+                "auxiliary_sheet_count": auxiliary_sheet_count,
+                "auxiliary_sheets": [
+                    sheet
+                    for floor_manifest in file_manifests
+                    for sheet in floor_manifest["auxiliary_sheets"]
+                ],
             }
 
             return GeneratorResult(
@@ -2046,7 +2241,10 @@ class DXFGenerator(BaseGenerator):
 
     def _draw_grid(self, msp: Any, total_w: float, total_h: float, offset_x: float, offset_y: float, audit_tag: str) -> None:
         """Draw three structural reference axes per direction, not a 1 m mesh."""
-        extension = 500.0
+        # Keep bubbles visible at 1:50 on the locked A3 sheet while preserving
+        # editable model-space axes. Larger extensions force a 10 x 8.5 m
+        # residential plan to 1:75 or make Layout1 crop the lower grid tails.
+        extension = 100.0
         x_positions = (0.0, total_w / 2.0, total_w)
         y_positions = (0.0, total_h / 2.0, total_h)
         for index, gx in enumerate(x_positions):
@@ -2292,7 +2490,7 @@ class DXFGenerator(BaseGenerator):
                 f"floor-{floor_number}-overall-width",
                 (min_x, max_y),
                 (max_x, max_y),
-                900.0,
+                300.0,
                 "width",
                 width_mm,
             ),
@@ -2361,27 +2559,102 @@ class DXFGenerator(BaseGenerator):
         label.set_placement(Vec2(tip[0], tip[1] + 250), align=TextEntityAlignment.CENTER)
         label.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", audit_tag))
 
-    def _draw_model_notes(
+    def _draw_auxiliary_views(
         self,
-        msp: Any,
-        floor_layout: Any,
-        total_h: float,
-        offset_x: float,
-        offset_y: float,
-        is_prelim: bool,
+        asm: CompositeAssembler,
+        input_data: GeneratorInput,
+        floors: list[Any],
         audit_tag: str,
-        drawing_scale: int,
-    ) -> None:
-        lines = [
-            f"{floor_layout.floor_name} - origin at bottom-left building footprint",
-            f"{CONVENTION_VERSION} / SCALE 1:{drawing_scale}",
-        ]
-        if is_prelim:
-            lines.append("PRELIMINARY - pending engineer sign-off")
-        for index, text_value in enumerate(lines):
-            text = msp.add_text(text_value, dxfattribs={"layer": "A-ANNO", "height": 220})
-            text.set_placement(Vec2(offset_x, offset_y + total_h + 700.0 + (index * 350.0)), align=TextEntityAlignment.LEFT)
-            text.set_xdata(APPID_SCAFFOLD, xdata_strings("NOTE", audit_tag))
+        design_run_id: uuid.UUID,
+        export_id: uuid.UUID,
+        orientation: str,
+        *,
+        start_offset_x: float,
+        include_roof: bool,
+        include_site: bool,
+    ) -> list[dict[str, Any]]:
+        """Add editable RCP/roof/site views and matching named paper layouts."""
+
+        composition = input_data.dxf_composition
+        summaries: list[dict[str, Any]] = []
+        views: list[ArchitecturalSheetView] = []
+        cursor_x = start_offset_x
+        ceiling_height_m = (
+            _spec_number(input_data.spec_json, "architecture", "ceiling_height_m")
+            or _spec_number(input_data.spec_json, "program", "ceiling_height_m")
+            or _spec_number(input_data.spec_json, "engineering", "ceiling_height_m")
+        )
+
+        for floor in floors:
+            view = draw_reflected_ceiling_view(
+                asm.msp,
+                floor,
+                composition.devices if composition else [],
+                offset_x=cursor_x,
+                offset_y=0.0,
+                audit_tag=audit_tag,
+                ceiling_height_m=ceiling_height_m,
+            )
+            if view is not None:
+                views.append(view)
+                cursor_x = view.bounds[2] + 5000.0
+
+        if include_roof:
+            view = draw_roof_plan_view(
+                asm.msp,
+                composition.roof if composition else None,
+                offset_x=cursor_x,
+                offset_y=0.0,
+                audit_tag=audit_tag,
+            )
+            if view is not None:
+                views.append(view)
+                cursor_x = view.bounds[2] + 5000.0
+
+        if include_site and floors:
+            ground_floor = min(floors, key=lambda floor: floor.floor_number)
+            view = draw_site_plan_view(
+                asm.msp,
+                composition.site_boundary if composition else None,
+                ground_floor,
+                offset_x=cursor_x,
+                offset_y=0.0,
+                audit_tag=audit_tag,
+                orientation=orientation,
+            )
+            if view is not None:
+                views.append(view)
+
+        for view in views:
+            drawing_scale = _select_drawing_scale(view.bounds)
+            self._draw_paper_space(
+                asm.doc,
+                input_data,
+                audit_tag,
+                1,
+                design_run_id,
+                export_id,
+                view.bounds,
+                drawing_scale,
+                0,
+                layout_name=view.layout_name,
+                sheet_number=view.sheet_number,
+                drawing_title=view.drawing_title,
+                source_status=view.source_status,
+            )
+            summaries.append(
+                {
+                    "layout_name": view.layout_name,
+                    "drawing_title": view.drawing_title,
+                    "sheet_number": view.sheet_number,
+                    "drawing_scale": f"1:{drawing_scale}",
+                    "entity_count": view.entity_count,
+                    "source_status": view.source_status,
+                    "source_refs": list(view.source_refs),
+                    "model_kind": view.model_kind,
+                }
+            )
+        return summaries
 
     def _draw_paper_space(
         self,
@@ -2394,12 +2667,20 @@ class DXFGenerator(BaseGenerator):
         model_bounds: tuple[float, float, float, float],
         drawing_scale: int,
         floor_number: int,
+        *,
+        layout_name: str = "Layout1",
+        sheet_number: str | None = None,
+        drawing_title: str | None = None,
+        source_status: str | None = None,
     ) -> None:
-        psp = doc.layout("Layout1")
+        if layout_name in doc.layout_names_in_taborder():
+            psp = doc.layout(layout_name)
+        else:
+            psp = doc.new_layout(layout_name)
         try:
             psp.delete_all_entities()
         except AttributeError:
-            logger.debug("Layout1 does not support delete_all_entities")
+            logger.debug("%s does not support delete_all_entities", layout_name)
 
         sheet_w, sheet_h = A3_LANDSCAPE_MM
         tb_x = sheet_w - SHEET_MARGIN_MM - TITLE_BLOCK_WIDTH_MM
@@ -2439,17 +2720,17 @@ class DXFGenerator(BaseGenerator):
             insert=(tb_x, tb_y),
             dxfattribs={"layer": "X-TBLK"},
         )
-        source_status_raw = (
+        source_status_raw = source_status or (
             getattr(input_data.dxf_composition, "source_status", None)
             if input_data.dxf_composition else None
         )
         block_ref.add_auto_attribs({
             "PROJECT_CODE": input_data.project_code or "N/A",
             "PROJECT_NAME": input_data.project_name or "SCAFFOLD PROJECT",
-            "SHEET_NUMBER": floor_plan_sheet_number(
+            "SHEET_NUMBER": sheet_number or floor_plan_sheet_number(
                 floor_number if floor_number > 0 else 1
             ),
-            "DRAWING_TITLE": floor_plan_drawing_title(
+            "DRAWING_TITLE": drawing_title or floor_plan_drawing_title(
                 floor_number,
                 floor_count,
             ),
@@ -2470,6 +2751,25 @@ class DXFGenerator(BaseGenerator):
             audit_tag,
             drawing_scale,
         )
+        delivery_notes = [
+            "MODEL ORIGIN: BOTTOM-LEFT BUILDING FOOTPRINT",
+            f"{CONVENTION_VERSION} / SCALE 1:{drawing_scale}",
+        ]
+        if self.is_preliminary(input_data.spec_json):
+            delivery_notes.append("PRELIMINARY - PENDING ENGINEER SIGN-OFF")
+        for index, note_value in enumerate(delivery_notes):
+            note = psp.add_text(
+                note_value,
+                dxfattribs={"layer": "X-TBLK", "height": 2.5},
+            )
+            note.set_placement(
+                Vec2(SHEET_MARGIN_MM, tb_y + 58.0 - (index * 6.0)),
+                align=TextEntityAlignment.LEFT,
+            )
+            note.set_xdata(
+                APPID_SCAFFOLD,
+                xdata_strings("PAPER_NOTE", audit_tag),
+            )
 
     def _draw_scale_bar(
         self,

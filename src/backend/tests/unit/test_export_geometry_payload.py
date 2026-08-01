@@ -450,6 +450,145 @@ def test_dxf_composition_preserves_all_persisted_route_vertices() -> None:
     assert mapped.source_status == "engineer_verified"
 
 
+def test_dxf_composition_maps_persisted_plumbing_fixture_source() -> None:
+    project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    fixture_id = uuid.uuid4()
+    design_run = SimpleNamespace(
+        id=uuid.uuid4(),
+        project_id=project_id,
+        spec_id=spec_id,
+        input_snapshot={"profile": "simple_house"},
+    )
+    project = SimpleNamespace(id=project_id, name="Fixture House", code="FX")
+    rooms = [
+        {
+            "id": uuid.uuid4(),
+            "name": "Bathroom",
+            "type": "bathroom",
+            "floor_id": floor_id,
+            "floor_number": 1,
+            "width_m": 2.5,
+            "length_m": 3.0,
+            "source_spec_id": spec_id,
+            "floor_source_spec_id": spec_id,
+            "source_status": "preliminary",
+        }
+    ]
+    fixture = SimpleNamespace(
+        id=fixture_id,
+        floor_id=floor_id,
+        room_id=rooms[0]["id"],
+        plumbing_fixture_id=uuid.uuid4(),
+        fixture_type="toilet",
+        x_m=Decimal("1.2"),
+        y_m=Decimal("1.4"),
+        rotation_deg=Decimal("90"),
+        catalog_ref="SAN-WC-01",
+        supply_type="cold_water",
+        drain_size_mm=100,
+        status="engineer_verified",
+        source="db",
+        properties={"lineage": {"source_model_hash": "fixture-model-sha256"}},
+    )
+
+    composition = _map_dxf_composition(
+        design_run,
+        project,
+        rooms,
+        {
+            "room_boundary_vertices": [],
+            "wall_segments": [],
+            "openings": [],
+            "electrical_device_placements": [],
+            "plumbing_fixture_placements": [fixture],
+            "pipe_routes": [],
+            "plumbing_segments": [],
+        },
+    )
+
+    mapped = composition.fixtures[0]
+    assert mapped.id == fixture_id
+    assert (mapped.x_mm, mapped.y_mm, mapped.rotation_deg) == (1200.0, 1400.0, 90.0)
+    assert mapped.floor_number == 1
+    assert mapped.catalog_ref == "SAN-WC-01"
+    assert mapped.drain_size_mm == 100.0
+    assert mapped.source_status == "engineer_verified"
+    assert mapped.source_ref == {
+        "source_table": "bim.plumbing_fixture_placements",
+        "source_id": str(fixture_id),
+        "source_field": (
+            "fixture_type/x_m/y_m/rotation_deg/catalog_ref/"
+            "supply_type/drain_size_mm"
+        ),
+        "source_model_hash": "fixture-model-sha256",
+    }
+
+
+def test_dxf_composition_maps_brief_setbacks_into_site_source() -> None:
+    project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    design_run = SimpleNamespace(
+        id=uuid.uuid4(),
+        project_id=project_id,
+        spec_id=spec_id,
+        input_snapshot={"profile": "simple_house"},
+    )
+    project = SimpleNamespace(id=project_id, name="Setback House", code="SB")
+    rooms = [
+        {
+            "id": uuid.uuid4(),
+            "name": "Living",
+            "type": "living_room",
+            "floor_id": floor_id,
+            "floor_number": 1,
+            "width_m": 4.0,
+            "length_m": 5.0,
+            "source_spec_id": spec_id,
+            "floor_source_spec_id": spec_id,
+            "source_status": "preliminary",
+        }
+    ]
+    site_rows = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            vertex_order=index,
+            x_m=Decimal(str(x_m)),
+            y_m=Decimal(str(y_m)),
+            status="user_provided",
+            properties={"is_road_frontage": index == 0},
+        )
+        for index, (x_m, y_m) in enumerate(
+            [(0, 0), (12, 0), (12, 18), (0, 18)]
+        )
+    ]
+
+    composition = _map_dxf_composition(
+        design_run,
+        project,
+        rooms,
+        {"site_boundary_vertices": site_rows},
+        {
+            "site": {
+                "setback_front": {"value": 3.0},
+                "setback_rear": 2.0,
+                "setback_side": 1.5,
+            }
+        },
+    )
+
+    assert composition.site_boundary is not None
+    assert composition.site_boundary.setback_rules == {
+        "front_m": 3.0,
+        "rear_m": 2.0,
+        "left_m": 1.5,
+        "right_m": 1.5,
+    }
+    assert composition.site_boundary.road_frontage_edges == [(0, 1)]
+
+
 def test_build_generator_input_maps_c4_structural_source_data() -> None:
     project_id = uuid.uuid4()
     spec_id = uuid.uuid4()
