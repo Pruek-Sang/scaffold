@@ -27,7 +27,6 @@ from src.ai.contracts.brief_state_contract import (
 )
 from src.ai.rag.brief_contract import BriefMappingResult
 
-
 # ===================================================================
 # Critical fields that determine is_ready
 # ===================================================================

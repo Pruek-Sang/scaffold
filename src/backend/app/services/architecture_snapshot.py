@@ -687,25 +687,43 @@ def load_architecture_geometry_snapshot(
         for row in opening_rows
     ]
 
-    room_ids = [room.id for room in rooms]
-    validated = select_atomic_geometry_by_room(
-        room_ids,
-        cast(Any, boundaries),
-        cast(Any, walls),
-        cast(Any, openings),
-        [],
-        [],
-        [],
-    )
-    if set(validated.lineage_by_room.values()) != {"run_scoped"}:
-        raise ValueError("Architecture snapshot contains incomplete room geometry")
-
     lineage_by_room = {
         uuid.UUID(str(room_id)): str(lineage)
         for room_id, lineage in lineage_rows.items()
     }
+    room_ids = [room.id for room in rooms]
     if set(lineage_by_room) != set(room_ids):
         raise ValueError("Architecture snapshot room lineage is incomplete")
+    allowed_lineages = {"run_scoped", "baseline_room_unit"}
+    if any(lineage not in allowed_lineages for lineage in lineage_by_room.values()):
+        raise ValueError("Architecture snapshot room lineage is invalid")
+
+    # A baseline room unit may intentionally contain only persisted room dimensions.
+    # When geometry rows exist, however, each room must still form one complete atomic
+    # unit so a tampered or partially serialized snapshot cannot reach an export.
+    for room_id in room_ids:
+        room_boundaries = [row for row in boundaries if row.room_id == room_id]
+        room_walls = [row for row in walls if row.room_id == room_id]
+        room_openings = [row for row in openings if row.room_id == room_id]
+        has_geometry_rows = bool(room_boundaries or room_walls or room_openings)
+        if not has_geometry_rows:
+            if lineage_by_room[room_id] != "baseline_room_unit":
+                raise ValueError(
+                    "Architecture snapshot contains incomplete room geometry"
+                )
+            continue
+
+        validated = select_atomic_geometry_by_room(
+            [room_id],
+            cast(Any, room_boundaries),
+            cast(Any, room_walls),
+            cast(Any, room_openings),
+            [],
+            [],
+            [],
+        )
+        if validated.lineage_by_room.get(room_id) != "run_scoped":
+            raise ValueError("Architecture snapshot contains incomplete room geometry")
     ancillary_geometry = {
         key: [_hydrate_ancillary_row(row) for row in ancillary_rows[key]]
         for key in ANCILLARY_GEOMETRY_FIELDS

@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 # ===================================================================
 # Key path → section mapping
 # ===================================================================
@@ -288,9 +287,12 @@ class SpecCompiler:
 
         # Mark fields that exist in user_values as None as "missing"
         for field_key in user_values:
-            if field_key not in resolved_by_user and user_values.get(field_key) is None:
-                if field_key not in section_defaults:
-                    result[field_key] = {"value": None, "source": "missing"}
+            if (
+                field_key not in resolved_by_user
+                and user_values.get(field_key) is None
+                and field_key not in section_defaults
+            ):
+                result[field_key] = {"value": None, "source": "missing"}
 
         return result
 

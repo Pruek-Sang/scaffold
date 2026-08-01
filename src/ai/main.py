@@ -31,10 +31,9 @@ from fastapi.middleware.cors import CORSMiddleware
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Lifespan: initialise database on startup, tear down on shutdown."""
-    from app.core.database import init_db, close_db
-
     # ── Structured logging setup ────────────────────────────────────────
     import structlog
+    from app.core.database import close_db, init_db
 
     structlog.configure(
         processors=[
