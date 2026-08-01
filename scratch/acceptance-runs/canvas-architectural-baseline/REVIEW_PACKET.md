@@ -210,6 +210,22 @@ returned `NEEDS_EVIDENCE` with no remaining code-level blocker. It confirmed the
 1:50 envelope and compact-grid crop correction while retaining CI, deployed
 live, real AutoCAD, and post-merge consolidation as mandatory open evidence.
 
+PR CI run `30713734708` passed, including the PostgreSQL-backed backend suite.
+PR `#77` was merged as `07cc6399826d18b0e0a003f08d1bcba000442719`, and main CI
+run `30713961810` passed all required jobs. CD run `30714168671` then stopped in
+`backend-test-gate` before migrations or tests because mypy 2.3 rejected the
+optional Gemini SDK fallback class as a duplicate definition. AI lint, frontend,
+and golden gates passed, but deploy and every post-deploy live job were skipped;
+that run is therefore `FAIL`, never live evidence.
+
+The follow-up keeps the optional SDK import lazy while storing the SDK's concrete
+`APIError` type on the extractor instance after client initialization. This
+preserves the narrow expected-error boundary without a duplicate module-level
+symbol or broad `Exception` catch. The unchanged backend tree passes exact local
+`mypy 2.3.0` across all 181 source files; exact Ruff 0.16.1 and focused snapshot
+tests are rerun before the follow-up commit. No product test, workflow, migration,
+skip, or artifact-persistence rule is changed by this correction.
+
 ## Live Evidence Required Before PASS
 
 1. Push and merge the reviewed commit to `main`.

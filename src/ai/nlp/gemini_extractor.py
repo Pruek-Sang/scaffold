@@ -16,13 +16,6 @@ import re
 import threading
 from typing import Any
 
-try:
-    from google.genai.errors import APIError as GeminiApiError
-except ImportError:
-    # Keep the extractor importable when the optional Gemini SDK is absent.
-    class GeminiApiError(Exception):
-        """Fallback type used only until the optional Gemini SDK is loaded."""
-
 # ---------------------------------------------------------------------------
 # Extraction prompt template (Thai context)
 # ---------------------------------------------------------------------------
@@ -148,6 +141,7 @@ class GeminiExtractor:
         """
         self._api_key: str | None = api_key
         self._client: Any = None  # lazy-init on first use
+        self._api_error_type: type[Exception] = RuntimeError
         self._init_lock: threading.Lock = threading.Lock()
 
     # ------------------------------------------------------------------
@@ -183,8 +177,10 @@ class GeminiExtractor:
 
             try:
                 from google import genai  # type: ignore[import-not-found]
+                from google.genai import errors  # type: ignore[import-not-found]
 
                 self._client = genai.Client(api_key=key)
+                self._api_error_type = errors.APIError
             except ImportError as exc:
                 raise RuntimeError(
                     "google-genai package is needed for Gemini extraction. "
@@ -229,7 +225,7 @@ class GeminiExtractor:
 
         try:
             response = await self._call_gemini(prompt)
-        except (GeminiApiError, RuntimeError, ValueError, OSError):
+        except (self._api_error_type, RuntimeError, ValueError, OSError):
             return {}
         parsed = _parse_gemini_response(response)
         if parsed is None:
