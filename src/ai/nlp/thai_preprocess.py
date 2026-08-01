@@ -315,9 +315,9 @@ def _deep_normalise(text: str) -> str:
         Deep-normalised string.
     """
     # Local import to keep the try/except in module scope sufficient
-    import pythainlp  # type: ignore[import-not-found]  # noqa: F811
-    import pythainlp.util  # type: ignore[import-not-found]
+    import pythainlp  # type: ignore[import-not-found]
     import pythainlp.tokenize  # type: ignore[import-not-found]
+    import pythainlp.util  # type: ignore[import-not-found]
 
     # Normalise Thai characters (tone marks, vowel ordering)
     text = pythainlp.util.normalize(text)
@@ -501,7 +501,7 @@ def _extract_thai_word_numbers(
             # Step 2: pythainlp fallback if standalone parser failed
             if parsed is None and _HAS_PYTHAINLP:
                 try:
-                    import pythainlp.util  # type: ignore[import-not-found]  # noqa: F811
+                    import pythainlp.util  # type: ignore[import-not-found]
                     numeric = pythainlp.util.thai_digit_to_arabic_digit(thai_word)
                     parsed = _parse_thai_word_number(str(numeric))
                 except (ValueError, TypeError, ImportError):

@@ -10,7 +10,6 @@ import yaml
 
 from src.ai.rag.corpus import DEFAULT_KNOWLEDGE_ROOT
 
-
 DEFAULT_GOLDEN_CASES_PATH = DEFAULT_KNOWLEDGE_ROOT / "qa" / "golden_test_cases.yaml"
 
 

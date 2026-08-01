@@ -6,8 +6,8 @@ import hashlib
 import math
 import os
 from abc import ABC, abstractmethod
-from typing import Any, Iterable, Literal
-
+from collections.abc import Iterable
+from typing import Any, Literal
 
 EmbeddingTask = Literal["document", "query"]
 

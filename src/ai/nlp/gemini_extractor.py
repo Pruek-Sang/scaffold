@@ -16,6 +16,12 @@ import re
 import threading
 from typing import Any
 
+try:
+    from google.genai.errors import APIError as GeminiApiError
+except ImportError:
+    # Keep the extractor importable when the optional Gemini SDK is absent.
+    class GeminiApiError(Exception):
+        """Fallback type used only until the optional Gemini SDK is loaded."""
 
 # ---------------------------------------------------------------------------
 # Extraction prompt template (Thai context)
@@ -223,13 +229,13 @@ class GeminiExtractor:
 
         try:
             response = await self._call_gemini(prompt)
-            parsed = _parse_gemini_response(response)
-            if parsed is None:
-                return {}
-            # Filter out null values — only return what was actually extracted
-            return {k: v for k, v in parsed.items() if v is not None}
-        except Exception:
+        except (GeminiApiError, RuntimeError, ValueError, OSError):
             return {}
+        parsed = _parse_gemini_response(response)
+        if parsed is None:
+            return {}
+        # Filter out null values — only return what was actually extracted
+        return {k: v for k, v in parsed.items() if v is not None}
 
     # ------------------------------------------------------------------
     # Internal Gemini call

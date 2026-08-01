@@ -74,6 +74,15 @@ Renderers must not calculate product values independently. Reference images and 
 
 ## Local Verification
 
+### 2026-08-02 CD follow-up
+
+- Main CD run `30712551016` failed before deployment. No Cloud Run or live PASS is claimed from that run.
+- Backend RCA: the snapshot writer accepted an immutable `baseline_room_unit`, while the loader incorrectly required every hydrated room to contain complete `run_scoped` wall geometry. The loader now accepts a dimension-only room only when its recorded lineage is `baseline_room_unit`; invalid lineage, `run_scoped` without geometry, and partial geometry still fail closed.
+- AI RCA: the CD runner installed Ruff `0.16.1`, while the prior local check used `0.15.12`. Source code was updated for `0.16.1`; lint rules and workflow commands were not changed.
+- Local proof: Ruff `0.16.1` over `src/ai` passed; the architecture/Canvas/generator regression set passed `122` tests; AI/golden checks passed `47` tests with `20` existing environment skips; focused snapshot/geometry checks passed `6` tests; an inline negative control accepted a dimension-only baseline and rejected partial geometry.
+- PostgreSQL-backed `test_export_service.py` bodies remain `NEEDS_CI_DB` because no local PostgreSQL or Docker engine is running. They must pass in CI/CD before deployment.
+- GPT CLI review timed out without a verdict. Reviewer status is `UNAVAILABLE`, not `PASS`; CI/CD and live evidence remain mandatory.
+
 | Command / scope | Result |
 |---|---|
 | Backend calculators, Brief/spec, architecture snapshots, Canvas schema, geometry selection, generators, Phase 27G contract, and live anti-bypass contracts | `399 passed` |

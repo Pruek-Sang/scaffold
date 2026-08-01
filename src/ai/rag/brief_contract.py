@@ -433,7 +433,6 @@ def _calculate_setbacks(text: str, mapping: dict[str, Any]) -> dict[str, Any]:
     - Rear: min 2m
     - Corner lot: front setback follows road width rule for BOTH streets
     """
-    _site = mapping.get("site", {})  # noqa: F841 — reserved for future site-aware setback rules
     program = mapping.get("program", {})
 
     # Try to detect road width from text

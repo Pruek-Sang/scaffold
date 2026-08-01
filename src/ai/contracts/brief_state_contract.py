@@ -277,6 +277,5 @@ def _tokens(user_text: str) -> list[str]:
 def _clean_response_token(token: str) -> str:
     cleaned = token.strip(" \t\r\n.,!?;:()[]{}\"'")
     for suffix in ("\u0e04\u0e48\u0e30", "\u0e04\u0e30"):
-        if cleaned.endswith(suffix):
-            cleaned = cleaned[: -len(suffix)]
+        cleaned = cleaned.removesuffix(suffix)
     return cleaned

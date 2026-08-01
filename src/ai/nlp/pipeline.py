@@ -33,15 +33,14 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from src.ai.rag.brief_contract import (
-    BriefMappingResult,
-    map_brief_text,
-    _compute_source_status,
-    _follow_up_questions,
-)
 from src.ai.nlp.gemini_extractor import GeminiExtractor
 from src.ai.nlp.thai_preprocess import extract_thai_numbers, preprocess_thai
-
+from src.ai.rag.brief_contract import (
+    BriefMappingResult,
+    _compute_source_status,
+    _follow_up_questions,
+    map_brief_text,
+)
 
 # ---------------------------------------------------------------------------
 # Confidence weighting per tier
@@ -408,10 +407,7 @@ async def _run_tier3(
     if not gemini_fields:
         return {}
 
-    try:
-        return await extractor.extract(text, gemini_fields)
-    except Exception:
-        return {}
+    return await extractor.extract(text, gemini_fields)
 
 
 def _merge_tier2(
@@ -495,9 +491,12 @@ def _merge_tier3(
 
     # Merge catalog fields
     for cat_key in ("style_profile", "lifestyle_profile", "kitchen_profile"):
-        if cat_key in tier3_mapping and tier3_mapping[cat_key] is not None:
-            if cat_key not in mapping.get("catalog", {}):
-                mapping["catalog"][cat_key] = tier3_mapping[cat_key]
+        if (
+            cat_key in tier3_mapping
+            and tier3_mapping[cat_key] is not None
+            and cat_key not in mapping.get("catalog", {})
+        ):
+            mapping["catalog"][cat_key] = tier3_mapping[cat_key]
 
     # Recalculate unresolved
     _recalculate_unresolved(mapping, unresolved)
