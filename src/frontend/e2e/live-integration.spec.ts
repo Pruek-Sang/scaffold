@@ -369,9 +369,9 @@ def assert_floor_geometry(actual, expected_floor):
                 float(expected_room["length_mm"]),
             ),
         }
-        for key, (actual, wanted) in pairs.items():
+        for key, (actual_measurement, wanted) in pairs.items():
             assert_close(
-                actual,
+                actual_measurement,
                 wanted,
                 f"floor {floor_number} room {rid} {key}",
             )

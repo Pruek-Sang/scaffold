@@ -13,6 +13,13 @@ from app.services.calculators.voltage_drop import resolve_voltage_drop_profile
 
 
 MEP_DESIGN_BASIS_SCHEMA = "scaffold.mep_design_basis/1"
+# This is an explicit preliminary reference condition, not a site-installation
+# verification. A Brief or StandardProfile may override it for the actual route.
+DEFAULT_AMPACITY_DERATING_FACTOR = 1.0
+DEFAULT_AMPACITY_DERATING_BASIS = (
+    "reference ambient; one branch circuit per PVC conduit; "
+    "engineer to replace for grouping or elevated temperature"
+)
 MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
     "electrical": {
         "voltage_ln": 230.0,
@@ -20,6 +27,8 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
         "default_phase_count": 1,
         "power_factor": 0.85,
         "conductor_temperature_c": 70.0,
+        "ampacity_derating_factor": DEFAULT_AMPACITY_DERATING_FACTOR,
+        "ampacity_derating_basis": DEFAULT_AMPACITY_DERATING_BASIS,
         "voltage_drop_reactance_ohm_per_km": 0.08,
         "voltage_drop_formula_profile": "schneider-eig-steady-load-rx/1",
         "outlet_unit_load_va": 180.0,
