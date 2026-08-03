@@ -54,6 +54,11 @@ STANDARD_PROFILES: list[dict[str, Any]] = [
                 "heater_power_kw": 3.5,
                 "ev_charger_power_kw": 7.0,
                 "phase_imbalance_limit_pct": 15.0,
+                "ampacity_derating_factor": 1.0,
+                "ampacity_derating_basis": (
+                    "reference ambient; one branch circuit per PVC conduit; "
+                    "engineer to replace for grouping or elevated temperature"
+                ),
                 "conduit_material": "PVC",
                 "wet_area_protection": "RCBO 30mA",
                 "general_protection": "MCB",

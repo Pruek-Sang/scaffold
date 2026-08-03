@@ -453,7 +453,11 @@ async def get_canvas_data(
             lineage_by_room.get(room["id"], "incomplete") for room in floor_rooms
         }
         if floor_lineages == {"run_snapshot"}:
-            floor_lineage_status = "run_snapshot"
+            # ``run_snapshot`` is the persistence provenance. The public Canvas
+            # contract names the same complete, atomic run-owned geometry
+            # ``run_scoped`` so the UI does not treat valid snapshot geometry
+            # as incomplete.
+            floor_lineage_status = "run_scoped"
         elif floor_lineages == {"run_scoped"}:
             floor_lineage_status = "run_scoped"
         elif floor_lineages == {"baseline_room_unit"}:
@@ -490,8 +494,10 @@ async def get_canvas_data(
                         source_status=source_room_by_id[r.room_id][
                             "source_status"
                         ],
-                        geometry_lineage_status=lineage_by_room.get(
-                            r.room_id, "incomplete"
+                        geometry_lineage_status=(
+                            "run_scoped"
+                            if lineage_by_room.get(r.room_id) == "run_snapshot"
+                            else lineage_by_room.get(r.room_id, "incomplete")
                         ),
                         dimension_source=source_room_by_id[r.room_id][
                             "dimension_source"

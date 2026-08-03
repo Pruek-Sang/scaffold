@@ -226,6 +226,43 @@ symbol or broad `Exception` catch. The unchanged backend tree passes exact local
 tests are rerun before the follow-up commit. No product test, workflow, migration,
 skip, or artifact-persistence rule is changed by this correction.
 
+### 2026-08-03 live-evidence repair before the next main CD
+
+- The prior post-deploy `file-open` job could not reach its test body because the
+  workflow environment lacked the SQLAlchemy async extra. The workflow now
+  installs the dependency required by the existing real file-open harness; no
+  assertion, skip rule, artifact upload, or gate policy was weakened.
+- The harness had a local Python binding error: `TestLSPExport` asserted the
+  shared pipeline `spec_id` without first reading it from the same live-pipeline
+  payload. It now reads that value before the assertion. This restores the
+  existing lineage check rather than changing its expected value.
+- The public Canvas payload now emits the documented `run_scoped` lineage while
+  retaining the internal snapshot representation. This lets the UI/live oracle
+  distinguish persisted design-run geometry from a baseline-only room unit.
+- `FLR-PLAN-DXF` now carries an editable, model-space `FLOOR PLAN - LEVEL n`
+  title on `A-ANNO` with SCAFFOLD lineage XDATA. This makes the floor semantic
+  inspectable by the existing DXF live oracle rather than relying on paper-space
+  title-block text.
+- Load Schedule demand formulas now sum the real `PER-ROOM-LOAD` circuit rows
+  directly. The prior `SUMIF`/`IF` formulas were valid Excel functions but were
+  not supported by the production preview formula evaluator, causing a live
+  discrepancy. The renderer does not introduce reference-image values or
+  fabricated totals.
+- Standard electrical profile data and additive migration `026` expose an
+  explicit ampacity derating factor and basis. Existing profile values override
+  the default, and downgrade restores the exact JSON backup. This is preliminary
+  engineering data, not a construction or clash-free claim.
+- Local verification on this staged scope: `203 passed` backend contract,
+  snapshot, generator, CAD, and live-acceptance tests; frontend `17 files / 109
+  passed`; Python compile, Ruff, mypy (`181` source files), Alembic head `026`,
+  workflow YAML syntax, and `git diff --check` passed. The warning-only ezdxf /
+  pyparsing deprecations did not change test verdicts.
+
+The next main CD must still execute the PostgreSQL-backed test bodies and every
+post-deploy job. Local proof above is intentionally recorded as `LOCAL_PASS`;
+Cloud Run live proof and real AutoCAD open-edit-save-reopen-plot proof remain
+`NEEDS_EVIDENCE`.
+
 ## Live Evidence Required Before PASS
 
 1. Push and merge the reviewed commit to `main`.

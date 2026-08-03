@@ -1556,6 +1556,16 @@ class DXFGenerator(BaseGenerator):
             drawing_scale = _select_drawing_scale(paper_bounds)
 
             self._draw_grid(asm.msp, total_w, total_h, min_x, min_y, audit_tag)
+            self._draw_floor_plan_label(
+                asm.msp,
+                floor.floor_number,
+                len(floors),
+                total_w,
+                total_h,
+                min_x,
+                min_y,
+                audit_tag,
+            )
             if floor.wall_segments:
                 WallContributor().contribute(
                     asm.msp,
@@ -1730,6 +1740,16 @@ class DXFGenerator(BaseGenerator):
                     0.0,
                     audit_tag,
                 )
+                self._draw_floor_plan_label(
+                    asm.msp,
+                    floor.floor_number,
+                    len(floors),
+                    total_w,
+                    total_h,
+                    offset_x,
+                    0.0,
+                    audit_tag,
+                )
                 if floor.wall_segments:
                     WallContributor().contribute(
                         asm.msp,
@@ -1892,6 +1912,16 @@ class DXFGenerator(BaseGenerator):
 
                     self._draw_grid(
                         asm.msp,
+                        total_w,
+                        total_h,
+                        min_x,
+                        min_y,
+                        audit_tag,
+                    )
+                    self._draw_floor_plan_label(
+                        asm.msp,
+                        floor.floor_number,
+                        len(floors),
                         total_w,
                         total_h,
                         min_x,
@@ -2294,6 +2324,37 @@ class DXFGenerator(BaseGenerator):
                 align=TextEntityAlignment.MIDDLE_CENTER,
             )
             label.set_xdata(APPID_SCAFFOLD, xdata)
+
+    def _draw_floor_plan_label(
+        self,
+        msp: Any,
+        floor_number: int,
+        floor_count: int,
+        total_w: float,
+        total_h: float,
+        offset_x: float,
+        offset_y: float,
+        audit_tag: str,
+    ) -> None:
+        """Put the canonical sheet meaning in editable modelspace geometry."""
+        title = floor_plan_drawing_title(floor_number, floor_count)
+        label = msp.add_text(
+            title,
+            dxfattribs={"layer": "A-ANNO", "height": 180.0},
+        )
+        label.set_placement(
+            Vec2(offset_x + (total_w / 2.0), offset_y + total_h + 150.0),
+            align=TextEntityAlignment.MIDDLE_CENTER,
+        )
+        label.set_xdata(
+            APPID_SCAFFOLD,
+            xdata_strings(
+                "DRAWING_TITLE",
+                f"floor={floor_number}",
+                f"floor_count={floor_count}",
+                audit_tag,
+            ),
+        )
 
     def _draw_room(
         self,

@@ -164,6 +164,14 @@ async def test_dxf_room_polygons_are_unique_and_snapped(
     assert list(msp.query('LINE[layer=="X-NORT"]'))
     assert list(doc.layout("Layout1").query('LWPOLYLINE[layer=="X-SCBAR"]'))
 
+    drawing_titles = [
+        entity
+        for entity in msp.query('TEXT[layer=="A-ANNO"]')
+        if entity.dxf.text == "FLOOR PLAN - LEVEL 1"
+    ]
+    assert len(drawing_titles) == 1
+    assert "DRAWING_TITLE" in _xdata_text(drawing_titles[0])
+
 
 @pytest.mark.asyncio
 async def test_pdf_is_a3_sheet_without_blank_page_and_has_audit_text(

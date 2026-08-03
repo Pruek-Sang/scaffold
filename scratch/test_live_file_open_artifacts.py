@@ -2096,6 +2096,7 @@ class TestLSPExport:
         headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
+        spec_id = shared_pipeline["spec_id"]
 
         # AUTOLISP is a required current export. _generate_export fails closed
         # for 400/404 instead of converting a missing product path into green.

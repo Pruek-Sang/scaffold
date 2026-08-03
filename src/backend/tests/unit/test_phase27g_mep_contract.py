@@ -606,6 +606,7 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
                         "demand_factor_lighting": 0.95,
                         "heater_power_kw": 4.5,
                         "ampacity_derating_factor": 0.7,
+                        "ampacity_derating_basis": "verified grouped branch conduit",
                     },
                     "sanitary": {
                         "demand_per_person_l_day": 175,
@@ -635,6 +636,7 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
     assert heater["power_w"] == 4500
     assert heater["ampacity_derating_factor"] == 0.7
     assert heater["ampacity_derating_source_status"] == "profile_default"
+    assert heater["ampacity_derating_basis"] == "verified grouped branch conduit"
     assert heater["effective_ampacity_a"] == pytest.approx(
         heater["ampacity_a"] * 0.7
     )
