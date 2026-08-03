@@ -33,6 +33,7 @@ CANONICAL_LAYERS: tuple[tuple[str, int, str], ...] = (
     ("X-TBLK", 7, "CONTINUOUS"),
     ("X-SCBAR", 7, "CONTINUOUS"),
     ("X-VPORT", 7, "CONTINUOUS"),
+    ("S-RISER", 1, "CONTINUOUS"),
 )
 
 

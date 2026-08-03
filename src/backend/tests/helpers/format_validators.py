@@ -40,6 +40,7 @@ STANDARD_LAYERS = {
     # Sanitary
     "S-PIPE",
     "S-FIXT",
+    "S-RISER",
     "S-VENT",
     "S-TEXT",
     # Civil/Structural

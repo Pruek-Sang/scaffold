@@ -499,6 +499,7 @@ def _normalise_rooms(raw_rooms: Any) -> list[SanitaryRoom]:
     if not isinstance(raw_rooms, list):
         return []
     rooms: list[SanitaryRoom] = []
+    generated_room_index_by_floor: dict[int, int] = {}
     for index, room in enumerate(item for item in raw_rooms if isinstance(item, dict)):
         room_id = _string(room.get("room_id") or room.get("id") or f"room-{index + 1}")
         floor_number = _int(room.get("floor_number"), 1)
@@ -509,8 +510,18 @@ def _normalise_rooms(raw_rooms: Any) -> list[SanitaryRoom]:
             width, length = _dimensions_from_area(area)
         x_m = _float(room.get("x_m") or room.get("x"), None)
         y_m = _float(room.get("y_m") or room.get("y"), None)
+        source_status = _source_status_from_ref(
+            room.get("source_ref"), default="user_provided"
+        )
         if x_m is None or y_m is None:
-            x_m, y_m = _synthetic_room_origin(index, floor_number, width, length)
+            # Each DXF floor plan owns its own local coordinate plane. A
+            # synthetic floor-two room must not inherit a floor-one Y offset,
+            # otherwise its derived pipe geometry can enlarge another floor's
+            # model-space viewport.
+            local_index = generated_room_index_by_floor.get(floor_number, 0)
+            x_m, y_m = _synthetic_room_origin(local_index, width, length)
+            generated_room_index_by_floor[floor_number] = local_index + 1
+            source_status = "derived_preliminary"
         rooms.append(
             SanitaryRoom(
                 room_id=room_id,
@@ -521,7 +532,7 @@ def _normalise_rooms(raw_rooms: Any) -> list[SanitaryRoom]:
                 y_m=y_m,
                 width_m=width,
                 length_m=length,
-                source_status=_source_status_from_ref(room.get("source_ref"), default="user_provided"),
+                source_status=source_status,
             )
         )
     return rooms
@@ -565,11 +576,25 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
         if room is None:
             continue
         point = _fixture_point_for_index(room, fixture_type, len(fixtures))
-        x_m = _float(fixture.get("x_m") or fixture.get("x"), point[0]) or point[0]
-        y_m = _float(fixture.get("y_m") or fixture.get("y"), point[1]) or point[1]
+        raw_x_m = _float(fixture.get("x_m") or fixture.get("x"), None)
+        raw_y_m = _float(fixture.get("y_m") or fixture.get("y"), None)
+        x_m = raw_x_m if raw_x_m is not None else point[0]
+        y_m = raw_y_m if raw_y_m is not None else point[1]
         raw_source_ref = fixture.get("source_ref")
         source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
         source_status = _source_status_from_ref(source_ref, default="needs_data")
+        if raw_x_m is None or raw_y_m is None:
+            # The point is deterministically placed from a persisted room or
+            # program-derived room. It is usable as a preliminary layout, but
+            # must never masquerade as a surveyed fixture coordinate.
+            source_status = "derived_preliminary"
+            source_ref = {
+                **source_ref,
+                "source_id": source_ref.get("source_id") or room.room_id,
+                "source_table": source_ref.get("source_table") or "bim.rooms",
+                "source_field": source_ref.get("source_field") or "fixture_layout_rule",
+                "source_status": source_status,
+            }
         fixtures.append(
             SanitaryFixture(
                 fixture_id=raw_fixture_id,
@@ -1080,10 +1105,10 @@ def _fixture_point_for_index(room: SanitaryRoom, fixture_type: str, index: int) 
     return (room.x_m + room.width_m * rx, room.y_m + room.length_m * ry)
 
 
-def _synthetic_room_origin(index: int, floor_number: int, width_m: float, length_m: float) -> Point:
+def _synthetic_room_origin(index: int, width_m: float, length_m: float) -> Point:
     column = index % 3
     row = index // 3
-    return (column * (width_m + 1.2), (floor_number - 1) * 8.0 + row * (length_m + 1.2))
+    return (column * (width_m + 1.2), row * (length_m + 1.2))
 
 
 def _dimensions_from_area(area_m2: float | None) -> tuple[float, float]:

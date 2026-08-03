@@ -497,7 +497,7 @@ def draw_sanitary_riser_view(
             penetration = msp.add_circle(
                 (x, y),
                 95.0,
-                dxfattribs={"layer": "S-FIXT"},
+                dxfattribs={"layer": "S-RISER"},
             )
             penetration.set_xdata(APPID_SCAFFOLD, xdata)
         route_label = msp.add_text(

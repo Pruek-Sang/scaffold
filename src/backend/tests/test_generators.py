@@ -1311,6 +1311,11 @@ class TestDXFGenerator:
                     io.StringIO(bundle.read(floor["dxf_file"]).decode("utf-8"))
                 )
                 assert "SAN-RISER" in document.layout_names_in_taborder()
+                riser_markers = list(
+                    document.modelspace().query('*[layer=="S-RISER"]')
+                )
+                assert len(riser_markers) == len(routes) * 2
+                assert all(marker.dxftype() == "CIRCLE" for marker in riser_markers)
                 for route in routes:
                     semantic_id = route.source_route_id
                     route_entities = [
@@ -1333,6 +1338,13 @@ class TestDXFGenerator:
                         assert any(
                             value.startswith("pipe_type=") for value in values
                         )
+                assert not any(
+                    entity.dxftype() == "CIRCLE"
+                    and entity.has_xdata("SCAFFOLD")
+                    and "SANITARY_RISER"
+                    in {str(tag.value) for tag in entity.get_xdata("SCAFFOLD")}
+                    for entity in document.modelspace().query('*[layer=="S-FIXT"]')
+                )
 
     @pytest.mark.asyncio
     async def test_renders_sanitary_route_semantics_and_trace_labels(

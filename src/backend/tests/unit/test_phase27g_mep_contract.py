@@ -49,7 +49,7 @@ from app.services.mep_design_basis import (
     sanitary_slope_for_diameter,
 )
 from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_geometry
-from app.services.mep_materializer import _lineage
+from app.services.mep_materializer import _lineage, _room_payload
 from app.services.runtime_spec import compile_runtime_house_spec
 
 
@@ -917,6 +917,77 @@ async def test_sanitary_route_model_changes_with_wet_room_inventory_and_is_conne
     assert next(node for node in stack_nodes if node.floor_number == 1).node_id == "STACK-EXPLICIT-F1"
     assert next(node for node in stack_nodes if node.floor_number == 2).source_status == "derived_preliminary"
     assert partial_riser_model.to_payload()["validation"]["is_complete"] is True
+
+
+def test_sanitary_room_geometry_uses_boundaries_and_floor_local_fallback() -> None:
+    """Brief geometry moves fixtures; fallback geometry never leaks across floors."""
+    rooms = [
+        _room("Bathroom One", "bathroom", 1, 2.0, 3.0),
+        _room("Bathroom Two", "bathroom", 2, 2.0, 3.0),
+    ]
+    boundary_rows = [
+        *[
+            SimpleNamespace(room_id=rooms[0].id, x_m=x, y_m=y, status="preliminary")
+            for x, y in ((10.0, 20.0), (12.0, 20.0), (12.0, 23.0), (10.0, 23.0))
+        ],
+        *[
+            SimpleNamespace(room_id=rooms[1].id, x_m=x, y_m=y, status="preliminary")
+            for x, y in ((1.0, 2.0), (3.0, 2.0), (3.0, 5.0), (1.0, 5.0))
+        ],
+    ]
+    persisted_rooms = _room_payload(rooms, boundary_rows)
+    assert (persisted_rooms[0]["x_m"], persisted_rooms[0]["y_m"]) == (10.0, 20.0)
+    assert (persisted_rooms[1]["x_m"], persisted_rooms[1]["y_m"]) == (1.0, 2.0)
+    assert all(
+        room["source_ref"]["source_table"] == "bim.room_boundary_vertices"
+        for room in persisted_rooms
+    )
+
+    model = build_sanitary_route_model(
+        _generator_input(
+            rooms=persisted_rooms,
+            electrical={},
+            sanitary={
+                "fixtures": [
+                    {"fixture_id": "WC-F1", "fixture_type": "toilet", "room_id": rooms[0].id},
+                    {"fixture_id": "WC-F2", "fixture_type": "toilet", "room_id": rooms[1].id},
+                ]
+            },
+        )
+    )
+    fixture_by_id = {fixture.fixture_id: fixture for fixture in model.fixtures}
+    assert 10.0 <= fixture_by_id["WC-F1"].x_m <= 12.0
+    assert 20.0 <= fixture_by_id["WC-F1"].y_m <= 23.0
+    assert 1.0 <= fixture_by_id["WC-F2"].x_m <= 3.0
+    assert 2.0 <= fixture_by_id["WC-F2"].y_m <= 5.0
+    assert all(
+        fixture.source_status == "derived_preliminary"
+        for fixture in fixture_by_id.values()
+    )
+    assert all(
+        fixture.source_ref["source_field"] == "fixture_layout_rule"
+        for fixture in fixture_by_id.values()
+    )
+
+    fallback_model = build_sanitary_route_model(
+        _generator_input(
+            rooms=[
+                {"id": "bath-f1", "name": "Bathroom F1", "type": "bathroom", "floor_number": 1, "width": 2.0, "length": 3.0},
+                {"id": "bath-f2", "name": "Bathroom F2", "type": "bathroom", "floor_number": 2, "width": 2.0, "length": 3.0},
+            ],
+            electrical={},
+            sanitary={
+                "fixtures": [
+                    {"fixture_id": "WC-F1", "fixture_type": "toilet", "room_id": "bath-f1"},
+                    {"fixture_id": "WC-F2", "fixture_type": "toilet", "room_id": "bath-f2"},
+                ]
+            },
+        )
+    )
+    fallback_fixtures = {fixture.fixture_id: fixture for fixture in fallback_model.fixtures}
+    assert fallback_fixtures["WC-F1"].y_m == fallback_fixtures["WC-F2"].y_m
+    assert all(room.source_status == "derived_preliminary" for room in fallback_model.rooms)
+    assert all(fixture.source_status == "derived_preliminary" for fixture in fallback_model.fixtures)
 
 
 @pytest.mark.asyncio
