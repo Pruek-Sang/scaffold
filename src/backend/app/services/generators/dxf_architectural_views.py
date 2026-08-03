@@ -18,6 +18,7 @@ from app.services.generators.base import (
     DXFDeviceInput,
     DXFFloorInput,
     DXFRoofInput,
+    DXFRouteInput,
     DXFSiteBoundaryInput,
 )
 from app.services.generators.drawing_conventions import (
@@ -56,6 +57,63 @@ def _number(value: object, default: float = 0.0) -> float:
         except ValueError:
             return default
     return default
+
+
+def _integer(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _vertical_riser_floors(route: DXFRouteInput) -> tuple[int, int] | None:
+    """Return the persisted inter-floor span for a sanitary riser."""
+    start_floor = _integer(route.start_floor_number)
+    end_floor = _integer(route.end_floor_number)
+    direction = (route.direction_label or "").strip().lower()
+    if direction != "vertical riser" or start_floor is None or end_floor is None:
+        return None
+    if start_floor == end_floor:
+        return None
+    return (min(start_floor, end_floor), max(start_floor, end_floor))
+
+
+def _sanitary_sheet_status(routes: list[DXFRouteInput]) -> str:
+    statuses = {(route.source_status or "needs_data").lower() for route in routes}
+    if statuses and statuses <= {"verified", "engineer_verified"}:
+        return "verified"
+    if statuses and statuses <= {
+        "verified",
+        "engineer_verified",
+        "preliminary",
+        "derived_preliminary",
+        "profile_default",
+        "calculated",
+        "user_provided",
+    }:
+        return "preliminary"
+    return "needs_data"
+
+
+def _sanitary_pipe_type(route_type: str) -> str:
+    normalized = route_type.strip().lower().replace("-", "_").replace(" ", "_")
+    if "vent" in normalized:
+        return "VT"
+    if normalized in {"supply", "cold_water", "coldwater", "water_supply", "cw"}:
+        return "CW"
+    if normalized in {"hot_water", "hotwater", "supply_hot", "hw"}:
+        return "HW"
+    if normalized in {"drain", "drainage", "soil", "waste", "sanitary", "dr"}:
+        return "DR"
+    return "UNKNOWN"
 
 
 def _room_points(room: object) -> list[tuple[float, float]]:
@@ -334,6 +392,154 @@ def draw_reflected_ceiling_view(
             f"derived_light_fixtures:{derived_fixture_count}",
         ),
         model_kind="reflected_ceiling_plan",
+    )
+
+
+def draw_sanitary_riser_view(
+    msp: Modelspace,
+    routes: list[DXFRouteInput],
+    *,
+    offset_x: float,
+    offset_y: float,
+    audit_tag: str,
+) -> ArchitecturalSheetView | None:
+    """Draw inter-floor sanitary routes as an editable schematic sheet.
+
+    A vertical riser has no valid two-dimensional floor-plan extent. Keeping it
+    in the plan viewport would either crop the plan or silently change its
+    scale, so this view preserves the same route IDs on a dedicated sheet.
+    """
+    layout_name = "SAN-RISER"
+    risers = [
+        (route, floors)
+        for route in routes
+        if (floors := _vertical_riser_floors(route)) is not None
+    ]
+    if not risers:
+        return None
+
+    floor_numbers = sorted(
+        {
+            floor_number
+            for _route, (start_floor, end_floor) in risers
+            for floor_number in (start_floor, end_floor)
+        }
+    )
+    floor_step_mm = 3000.0
+    baseline_y = offset_y + 700.0
+    first_x = offset_x + 700.0
+    riser_spacing_mm = 1400.0
+    final_x = first_x + max(len(risers) - 1, 0) * riser_spacing_mm
+    grid_end_x = final_x + 1000.0
+    entity_count = 0
+
+    for floor_number in floor_numbers:
+        y = baseline_y + (floor_number - floor_numbers[0]) * floor_step_mm
+        level_xdata = xdata_strings(
+            "SAN_RISER_LEVEL",
+            f"sheet_layout={layout_name}",
+            f"floor_number={floor_number}",
+            audit_tag,
+        )
+        level_line = msp.add_line(
+            (first_x - 350.0, y),
+            (grid_end_x, y),
+            dxfattribs={"layer": "A-GRID", "linetype": "DASHED"},
+        )
+        level_line.set_xdata(APPID_SCAFFOLD, level_xdata)
+        level_label = msp.add_text(
+            f"FLOOR {floor_number}",
+            dxfattribs={"layer": "S-TEXT", "height": 130.0},
+        )
+        level_label.set_placement(Vec2(first_x - 600.0, y + 90.0))
+        level_label.set_xdata(APPID_SCAFFOLD, level_xdata)
+        entity_count += 2
+
+    source_refs: list[str] = []
+    for index, (route, (start_floor, end_floor)) in enumerate(risers):
+        x = first_x + index * riser_spacing_mm
+        start_y = baseline_y + (start_floor - floor_numbers[0]) * floor_step_mm
+        end_y = baseline_y + (end_floor - floor_numbers[0]) * floor_step_mm
+        pipe_layer = (
+            "S-VENT"
+            if "vent" in route.route_type.strip().lower()
+            else "S-PIPE"
+        )
+        semantic_id = route.source_route_id or str(route.route_id)
+        source_ref = route.source_ref if isinstance(route.source_ref, dict) else {}
+        source_refs.append(
+            str(source_ref.get("source_id") or route.route_id)
+        )
+        pipe_type = _sanitary_pipe_type(route.route_type)
+        xdata = xdata_strings(
+            "SANITARY_RISER",
+            f"sheet_layout={layout_name}",
+            f"route_id={semantic_id}",
+            f"persisted_route_id={route.route_id}",
+            f"pipe_type={pipe_type}",
+            f"start_floor_number={start_floor}",
+            f"end_floor_number={end_floor}",
+            "direction=vertical riser",
+            f"diameter_mm={route.diameter_mm:g}",
+            f"source_status={route.source_status}",
+            f"source_table={source_ref.get('source_table', '')}",
+            f"source_id={source_ref.get('source_id', route.route_id)}",
+            f"source_model_hash={source_ref.get('source_model_hash', '') or ''}",
+            audit_tag,
+        )
+        pipe = msp.add_line(
+            (x, start_y),
+            (x, end_y),
+            dxfattribs={"layer": pipe_layer},
+        )
+        pipe.set_xdata(APPID_SCAFFOLD, xdata)
+        for y in (start_y, end_y):
+            penetration = msp.add_circle(
+                (x, y),
+                95.0,
+                dxfattribs={"layer": "S-FIXT"},
+            )
+            penetration.set_xdata(APPID_SCAFFOLD, xdata)
+        route_label = msp.add_text(
+            f"{route.route_type.upper()} RISER DN{route.diameter_mm:g} F{start_floor}-F{end_floor}",
+            dxfattribs={"layer": "S-TEXT", "height": 120.0},
+        )
+        route_label.set_placement(Vec2(x + 130.0, (start_y + end_y) / 2.0))
+        route_label.set_xdata(APPID_SCAFFOLD, xdata)
+        entity_count += 4
+
+    note_xdata = xdata_strings(
+        "SAN_RISER_NOTE",
+        f"sheet_layout={layout_name}",
+        "source_status=preliminary",
+        audit_tag,
+    )
+    note = msp.add_text(
+        "SANITARY RISER DIAGRAM - PRELIMINARY; VERIFY PENETRATIONS AND COORDINATION",
+        dxfattribs={"layer": "S-TEXT", "height": 150.0},
+    )
+    note.set_placement(
+        Vec2(first_x - 300.0, baseline_y - 450.0),
+        align=TextEntityAlignment.LEFT,
+    )
+    note.set_xdata(APPID_SCAFFOLD, note_xdata)
+    entity_count += 1
+
+    top_y = baseline_y + (floor_numbers[-1] - floor_numbers[0]) * floor_step_mm
+    return ArchitecturalSheetView(
+        layout_name=layout_name,
+        drawing_title="SANITARY RISER DIAGRAM",
+        sheet_number="S1-01",
+        bounds=(
+            first_x - 800.0,
+            baseline_y - 750.0,
+            grid_end_x + 1700.0,
+            top_y + 500.0,
+        ),
+        entity_count=entity_count,
+        source_status=_sanitary_sheet_status([route for route, _floors in risers]),
+        source_refs=tuple(source_refs),
+        model_kind="sanitary_riser_diagram",
     )
 
 

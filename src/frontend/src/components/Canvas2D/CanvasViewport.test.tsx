@@ -139,6 +139,9 @@ describe("CanvasViewport architectural contract", () => {
 
     const viewport = screen.getByTestId("canvas-viewport-fill");
     expect(viewport).toHaveAttribute("data-architectural-detail", "rendered");
+    expect(viewport).toHaveAttribute("data-meters-to-px", "40");
+    expect(viewport).toHaveAttribute("data-plan-offset-x", "50");
+    expect(viewport).toHaveAttribute("data-plan-offset-y", "70");
     expect(viewport).toHaveAttribute("data-complete-room-count", "1");
     expect(viewport).toHaveAttribute("data-invalid-opening-count", "0");
     expect(viewport).toHaveAttribute("data-rendered-plan-detail-count", "1");
