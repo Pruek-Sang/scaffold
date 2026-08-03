@@ -42,7 +42,12 @@ from app.services.generators.sanitary_route_model import (
 )
 from app.services.generators.sld_generator import SLDGenerator
 from app.services.house_source_ledger import build_house_manifest, build_house_source_ledger
-from app.services.mep_design_basis import build_mep_design_basis, sanitary_slope_for_diameter
+from app.services.mep_design_basis import (
+    DEFAULT_AMPACITY_DERATING_BASIS,
+    DEFAULT_AMPACITY_DERATING_FACTOR,
+    build_mep_design_basis,
+    sanitary_slope_for_diameter,
+)
 from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_geometry
 from app.services.mep_materializer import _lineage
 from app.services.runtime_spec import compile_runtime_house_spec
@@ -322,10 +327,16 @@ async def test_calculator_materializes_complete_residential_mep_inventory() -> N
         row["source_status"] in {"calculated", "profile_default", "derived_preliminary", "needs_data"}
         for row in electrical["circuits"]
     )
-    assert electrical["installation_derating_status"] == "NEEDS_DATA"
+    assert electrical["installation_derating_status"] == "PASS"
     assert electrical["engineer_review_required"] is True
     assert all(
-        row["wire_ampacity_status"] == "NEEDS_DATA"
+        row["wire_ampacity_status"] == "PASS"
+        for row in electrical["circuits"]
+    )
+    assert all(
+        row["ampacity_derating_factor"] == DEFAULT_AMPACITY_DERATING_FACTOR
+        and row["ampacity_derating_source_status"] == "profile_default"
+        and row["ampacity_derating_basis"] == DEFAULT_AMPACITY_DERATING_BASIS
         for row in electrical["circuits"]
     )
     assert all(row["voltage_drop_status"] == "NEEDS_DATA" for row in electrical["circuits"])

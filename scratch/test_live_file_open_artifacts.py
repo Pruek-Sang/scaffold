@@ -487,6 +487,21 @@ def _save_binary_evidence(filename: str, body: bytes) -> None:
         handle.write(body)
 
 
+def _save_downloaded_artifact(filename: str, body: bytes) -> str:
+    """Persist a live export byte-for-byte so a failed parser verdict is reproducible."""
+    assert os.path.basename(filename) == filename, f"Nested artifact paths are not allowed: {filename}"
+    assert len(body) > 100, f"Downloaded artifact is suspiciously small: {filename} ({len(body)} bytes)"
+    _ensure_dirs()
+    path = os.path.join(ARTIFACT_DIR, filename)
+    with open(path, "wb") as handle:
+        handle.write(body)
+    with open(path, "rb") as handle:
+        persisted = handle.read()
+    assert len(persisted) == len(body), f"Artifact byte-size mismatch after persistence: {filename}"
+    assert _sha256(persisted) == _sha256(body), f"Artifact hash mismatch after persistence: {filename}"
+    return path
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -3305,6 +3320,11 @@ class TestCADQualityLive:
         assert dl.status_code == 200, f"DXF download: HTTP {dl.status_code}"
         body: bytes = dl.content
         assert len(body) > 100, f"DXF body too small: {len(body)} bytes"
+        dxf_filename_extension = "zip" if body[:4] == b"PK\x03\x04" else "dxf"
+        dxf_artifact_path = _save_downloaded_artifact(
+            f"PT-CAD-QC-001_FLR-PLAN-DXF_{export_id}.{dxf_filename_extension}",
+            body,
+        )
 
         pdf_gen = _generate_export(headers, dr_id, "FLR-PLAN-PDF")
         pdf_export_id = pdf_gen.get("id", "")
@@ -3319,6 +3339,10 @@ class TestCADQualityLive:
         assert floor_plan_pdf.startswith(b"%PDF-"), "Floor Plan PDF signature missing"
         assert len(floor_plan_pdf) > 1_000, (
             f"Floor Plan PDF body too small: {len(floor_plan_pdf)} bytes"
+        )
+        floor_plan_pdf_artifact_path = _save_downloaded_artifact(
+            f"PT-CAD-QC-001_FLR-PLAN-PDF_{pdf_export_id}.pdf",
+            floor_plan_pdf,
         )
         validate_document_semantics(floor_plan_pdf, "FLR-PLAN-PDF")
 
@@ -3347,6 +3371,11 @@ class TestCADQualityLive:
             "floor_plan_pdf_export_id": pdf_export_id,
             "dxf_sha256": _sha256(body),
             "floor_plan_pdf_sha256": _sha256(floor_plan_pdf),
+            "dxf_download_artifact": os.path.relpath(dxf_artifact_path, EVIDENCE_DIR),
+            "floor_plan_pdf_download_artifact": os.path.relpath(
+                floor_plan_pdf_artifact_path,
+                EVIDENCE_DIR,
+            ),
         }
 
         # Only run CAD quality oracle on ZIP output (multi-floor)

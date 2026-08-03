@@ -257,13 +257,50 @@ async function assertGeometryPixelAnchors(
         ) {
           continue;
         }
-        const midpoint = toCanvasPixel(
-          (wall.start_x + wall.end_x) / 2,
-          (wall.start_y + wall.end_y) / 2,
+        if (!wall.wall_segment_id) {
+          throw new Error("Persisted wall is missing wall_segment_id");
+        }
+        const dx = wall.end_x - wall.start_x;
+        const dy = wall.end_y - wall.start_y;
+        const length = Math.hypot(dx, dy);
+        if (length <= 0) {
+          throw new Error(`Persisted wall ${wall.wall_segment_id} has zero length`);
+        }
+        // Door/window rendering intentionally erases the parent wall. Probe a
+        // declared wall span that is outside every persisted opening instead.
+        const openingIntervals = (floorData.openings ?? [])
+          .filter((opening) => opening.wall_segment_id === wall.wall_segment_id)
+          .map((opening) => {
+            const clearanceM = 0.1;
+            const start = Math.max(
+              0,
+              ((opening.position_along_wall_m ?? 0) - clearanceM) / length,
+            );
+            const end = Math.min(
+              1,
+              ((opening.position_along_wall_m ?? 0) + (opening.width_m ?? 0) + clearanceM) /
+                length,
+            );
+            return { end, start };
+          });
+        const anchorFraction = [0.15, 0.25, 0.375, 0.5, 0.625, 0.75, 0.85].find(
+          (candidate) =>
+            openingIntervals.every(
+              (interval) => candidate < interval.start || candidate > interval.end,
+            ),
+        );
+        if (anchorFraction === undefined) {
+          throw new Error(
+            `Persisted wall ${wall.wall_segment_id} has no drawable span outside openings`,
+          );
+        }
+        const anchor = toCanvasPixel(
+          wall.start_x + dx * anchorFraction,
+          wall.start_y + dy * anchorFraction,
         );
         if (
           hasPixelNear(
-            midpoint,
+            anchor,
             4,
             (red, green, blue, alpha) =>
               alpha > 32 && red < 110 && green < 110 && blue < 110,

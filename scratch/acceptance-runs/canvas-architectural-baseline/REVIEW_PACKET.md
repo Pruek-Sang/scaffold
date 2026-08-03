@@ -263,6 +263,50 @@ post-deploy job. Local proof above is intentionally recorded as `LOCAL_PASS`;
 Cloud Run live proof and real AutoCAD open-edit-save-reopen-plot proof remain
 `NEEDS_EVIDENCE`.
 
+### Production RCA repair pending deployment
+
+CD run `30839836300` is a real production `FAIL`, not a partial PASS. Its
+three failing post-deploy jobs were classified before this patch:
+
+- `post-deploy-live-visual` sampled every wall at its midpoint. That point can
+  intentionally be erased by a persisted door/window opening. The test now
+  selects a deterministic uncut span from the same `wall_segment_id` and
+  opening coordinates, preserves the `>= 0.75` wall threshold, and fails when
+  a wall has no drawable span. This corrects an invalid anchor rather than
+  lowering the visual contract.
+- `post-deploy-live-e2e` shadowed the parsed DXF mapping named `actual` with a
+  scalar room measurement. The geometry assertion then dereferenced a float
+  instead of the parsed floor. Renaming that loop variable restores the exact
+  existing Canvas-to-DXF assertion and translation negative control.
+- `post-deploy-live-file-open` received actual calculated circuit rows, but
+  the runtime fallback omitted the same residential derating profile already
+  installed by migration `026` and the standard-profile seed. The fallback now
+  uses the identical declared `1.0` reference condition and basis text. It is
+  emitted as `profile_default`, remains hashable in the design basis, and a
+  Brief or stored StandardProfile overrides it. It is not copied from a panel
+  reference image or presented as site-verified installation data.
+- The CAD oracle remains unchanged. The live file-open test now retains the
+  exact downloaded DXF/ZIP and paired PDF, verifies persisted byte count and
+  SHA-256, and records their relative artifact paths in lineage before running
+  the existing CAD gate. A remaining CAD failure can therefore be reproduced
+  from the same bytes instead of guessed from a summary JSON.
+
+Local verification for this repair:
+
+| Scope | Result |
+|---|---|
+| `test_phase27g_mep_contract.py` | `52 passed` |
+| Frontend TypeScript + ESLint | `PASS` |
+| Playwright discovery for the modified deployed E2E/visual suites | `26 tests parsed` |
+| CAD downloaded-artifact persistence helper | byte-for-byte round-trip `PASS` |
+| `git diff --check` | `PASS` |
+
+The broad scratch-file Ruff check still reports an existing unrelated
+`F841` at `scratch/test_live_file_open_artifacts.py:1746`; it was not altered
+or suppressed by this repair. No final Ruff or live acceptance claim is made
+from that result. The next main CI/CD run must execute the configured checks,
+deploy, preserve artifacts, and make all four post-deploy jobs pass.
+
 ## Live Evidence Required Before PASS
 
 1. Push and merge the reviewed commit to `main`.
