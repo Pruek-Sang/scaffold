@@ -153,6 +153,8 @@ interface CanvasAnchorFloor {
   openings?: Array<{
     opening_type?: string;
     position_along_wall_m?: number;
+    swing_direction?: string | null;
+    swing_side?: string | null;
     wall_segment_id?: string;
     width_m?: number;
   }>;
@@ -168,7 +170,11 @@ interface CanvasAnchorFloor {
 async function assertGeometryPixelAnchors(
   page: Page,
   floor: CanvasAnchorFloor,
-): Promise<{ openingHitFraction: number; wallHitFraction: number }> {
+): Promise<{
+  openingHitFraction: number;
+  renderableOpeningCount: number;
+  wallHitFraction: number;
+}> {
   const metrics = await page
     .getByTestId("canvas-viewport-fill")
     .evaluate((element, floorData) => {
@@ -186,11 +192,14 @@ async function assertGeometryPixelAnchors(
       const stageScale = Number(element.dataset.stageScale ?? "1");
       const stageX = Number(element.dataset.stageX ?? "0");
       const stageY = Number(element.dataset.stageY ?? "0");
+      const metersToPixels = Number(element.dataset.metersToPx ?? "0");
+      const planOffsetX = Number(element.dataset.planOffsetX ?? "0");
+      const planOffsetY = Number(element.dataset.planOffsetY ?? "0");
       const originX = floorData.origin_x ?? 0;
       const originY = floorData.origin_y ?? 0;
-      const metersToPixels = 40;
-      const planOffsetX = 50;
-      const planOffsetY = 70;
+      if (metersToPixels <= 0) {
+        throw new Error("Canvas must expose its model-to-pixel scale");
+      }
       const walls = floorData.wall_segments ?? [];
       const wallById = new Map(
         walls.map((wall) => [wall.wall_segment_id, wall]),
@@ -311,6 +320,7 @@ async function assertGeometryPixelAnchors(
       }
 
       let openingHits = 0;
+      let renderableOpeningCount = 0;
       for (const opening of floorData.openings ?? []) {
         const wall = wallById.get(opening.wall_segment_id);
         if (
@@ -328,22 +338,63 @@ async function assertGeometryPixelAnchors(
         if (length <= 0) {
           continue;
         }
-        const offset =
-          (opening.position_along_wall_m ?? 0) + (opening.width_m ?? 0) / 2;
-        const midpoint = toCanvasPixel(
-          wall.start_x + (dx / length) * offset,
-          wall.start_y + (dy / length) * offset,
-        );
+        const openingType = opening.opening_type?.toLowerCase();
+        if (openingType !== "door" && openingType !== "window") {
+          continue;
+        }
+        const openingWidth = opening.width_m ?? 0;
+        if (openingWidth <= 0) {
+          continue;
+        }
+        const tangent = { x: dx / length, y: dy / length };
+        const normal = { x: -tangent.y, y: tangent.x };
+        const startOffset = opening.position_along_wall_m ?? 0;
+        const openingStart = {
+          x: wall.start_x + tangent.x * startOffset,
+          y: wall.start_y + tangent.y * startOffset,
+        };
+        const probePoint =
+          openingType === "window"
+            ? {
+                x:
+                  openingStart.x +
+                  tangent.x * (openingWidth / 2) +
+                  normal.x * 0.035,
+                y:
+                  openingStart.y +
+                  tangent.y * (openingWidth / 2) +
+                  normal.y * 0.035,
+              }
+            : (() => {
+                const hingeOnRight = opening.swing_side?.toLowerCase() === "right";
+                const opensOutward =
+                  opening.swing_direction?.toLowerCase() === "outward";
+                const hinge = hingeOnRight
+                  ? {
+                      x: openingStart.x + tangent.x * openingWidth,
+                      y: openingStart.y + tangent.y * openingWidth,
+                    }
+                  : openingStart;
+                const swingNormal = opensOutward
+                  ? { x: -normal.x, y: -normal.y }
+                  : normal;
+                return {
+                  x: hinge.x + swingNormal.x * (openingWidth / 2),
+                  y: hinge.y + swingNormal.y * (openingWidth / 2),
+                };
+              })();
+        const anchor = toCanvasPixel(probePoint.x, probePoint.y);
+        renderableOpeningCount += 1;
         if (
           hasPixelNear(
-            midpoint,
+            anchor,
             10,
             (red, green, blue, alpha) => {
               if (alpha <= 32) {
                 return false;
               }
               const expectedColors =
-                opening.opening_type === "window"
+                openingType === "window"
                   ? [[14, 116, 144]]
                   : [
                       [154, 91, 36],
@@ -364,7 +415,8 @@ async function assertGeometryPixelAnchors(
 
       return {
         openingHitFraction:
-          openingHits / Math.max(floorData.openings?.length ?? 0, 1),
+          openingHits / Math.max(renderableOpeningCount, 1),
+        renderableOpeningCount,
         wallHitFraction: wallHits / Math.max(walls.length, 1),
       };
     }, floor);
@@ -377,6 +429,10 @@ async function assertGeometryPixelAnchors(
     metrics.openingHitFraction,
     "Persisted opening coordinates must produce door/window pixels at their rendered anchors",
   ).toBeGreaterThanOrEqual(0.6);
+  expect(
+    metrics.renderableOpeningCount,
+    "Brief-derived floor must include at least one renderable door or window",
+  ).toBeGreaterThan(0);
   return metrics;
 }
 

@@ -35,6 +35,7 @@ from app.services.generators.dxf_architectural_views import (
     ArchitecturalSheetView,
     draw_reflected_ceiling_view,
     draw_roof_plan_view,
+    draw_sanitary_riser_view,
     draw_site_plan_view,
 )
 from app.services.generators.drawing_conventions import (
@@ -134,6 +135,26 @@ def _canonical_pipe_type(route_type: str) -> str:
     }:
         return "DR"
     return "UNKNOWN"
+
+
+def _is_vertical_sanitary_riser(route: Any) -> bool:
+    """Keep inter-floor plumbing out of a two-dimensional floor-plan viewport."""
+    get_value = (
+        route.get if isinstance(route, dict) else lambda key, default=None: getattr(route, key, default)
+    )
+    direction = str(get_value("direction_label", "") or "").strip().lower()
+    if direction == "vertical riser":
+        return True
+    start_floor = get_value("start_floor_number")
+    end_floor = get_value("end_floor_number")
+    try:
+        return (
+            start_floor is not None
+            and end_floor is not None
+            and int(start_floor) != int(end_floor)
+        )
+    except (TypeError, ValueError):
+        return False
 
 
 def _floor_discipline_source_status(
@@ -1342,6 +1363,8 @@ class SanitaryContributor:
             self._draw_fixture(msp, fixture, offset_x, offset_y, audit_tag)
 
         for route in routes:
+            if _is_vertical_sanitary_riser(route):
+                continue
             route_floor = getattr(route, "floor_number", None)
             if route_floor is None and isinstance(route, dict):
                 route_floor = route.get("floor_number")
@@ -2659,6 +2682,17 @@ class DXFGenerator(BaseGenerator):
             if view is not None:
                 views.append(view)
                 cursor_x = view.bounds[2] + 5000.0
+
+        sanitary_view = draw_sanitary_riser_view(
+            asm.msp,
+            composition.routes if composition else [],
+            offset_x=cursor_x,
+            offset_y=0.0,
+            audit_tag=audit_tag,
+        )
+        if sanitary_view is not None:
+            views.append(sanitary_view)
+            cursor_x = sanitary_view.bounds[2] + 5000.0
 
         if include_roof:
             view = draw_roof_plan_view(

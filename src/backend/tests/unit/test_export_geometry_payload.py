@@ -320,12 +320,15 @@ def test_dxf_composition_uses_calculated_plumbing_segments_when_routes_absent() 
         source_status="derived_preliminary",
         properties={
             "label": "Vent to roof",
+            "start_floor_number": 1,
+            "end_floor_number": 2,
             "points": [
                 {"x_m": 1.0, "y_m": 1.0},
                 {"x_m": 1.0, "y_m": 2.0},
                 {"x_m": 1.5, "y_m": 2.0},
             ],
         },
+        flow_basis={"direction": "vertical riser"},
     )
 
     composition = _map_dxf_composition(
@@ -353,6 +356,9 @@ def test_dxf_composition_uses_calculated_plumbing_segments_when_routes_absent() 
     assert route.material == "PVC"
     assert route.source_status == "derived_preliminary"
     assert route.label == "Vent to roof"
+    assert route.direction_label == "vertical riser"
+    assert route.start_floor_number == 1
+    assert route.end_floor_number == 2
     assert [point["role"] for point in route.vertices] == ["start", "turn", "end"]
     assert route.vertices[2]["x_mm"] == 1500.0
 

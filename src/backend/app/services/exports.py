@@ -497,6 +497,7 @@ def _map_dxf_composition(
     for pipe in geom_data.get("pipe_routes", []):
         f_num_pipe: int = int(floor_num_map.get(pipe.floor_id, 1))
         properties = dict(getattr(pipe, "properties", {}) or {})
+        flow_basis = dict(getattr(pipe, "flow_basis", {}) or {})
         linked_segment_id = getattr(pipe, "plumbing_segment_id", None)
         if linked_segment_id is not None:
             linked_segment_ids.add(str(linked_segment_id))
@@ -550,6 +551,23 @@ def _map_dxf_composition(
                     if properties.get("fixture_id") is not None
                     else None
                 ),
+                direction_label=str(
+                    properties.get("direction_label")
+                    or properties.get("direction")
+                    or flow_basis.get("direction")
+                    or ""
+                )
+                or None,
+                start_floor_number=(
+                    int(properties["start_floor_number"])
+                    if properties.get("start_floor_number") is not None
+                    else None
+                ),
+                end_floor_number=(
+                    int(properties["end_floor_number"])
+                    if properties.get("end_floor_number") is not None
+                    else None
+                ),
                 source_status=str(
                     getattr(pipe, "status", None)
                     or getattr(pipe, "source", None)
@@ -575,6 +593,7 @@ def _map_dxf_composition(
         if str(segment.id) in linked_segment_ids:
             continue
         properties = dict(getattr(segment, "properties", {}) or {})
+        flow_basis = dict(getattr(segment, "flow_basis", {}) or {})
         raw_points = properties.get("points")
         if not isinstance(raw_points, list) or len(raw_points) < 2:
             continue
@@ -632,6 +651,23 @@ def _map_dxf_composition(
                 fixture_id=(
                     str(properties["fixture_id"])
                     if properties.get("fixture_id") is not None
+                    else None
+                ),
+                direction_label=str(
+                    properties.get("direction_label")
+                    or properties.get("direction")
+                    or flow_basis.get("direction")
+                    or ""
+                )
+                or None,
+                start_floor_number=(
+                    int(properties["start_floor_number"])
+                    if properties.get("start_floor_number") is not None
+                    else None
+                ),
+                end_floor_number=(
+                    int(properties["end_floor_number"])
+                    if properties.get("end_floor_number") is not None
                     else None
                 ),
                 source_status=str(segment.source_status),

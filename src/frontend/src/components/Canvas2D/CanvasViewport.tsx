@@ -363,6 +363,9 @@ export default function CanvasViewport({
       data-stage-scale={stageScale.toFixed(4)}
       data-stage-x={stagePosition.x.toFixed(2)}
       data-stage-y={stagePosition.y.toFixed(2)}
+      data-meters-to-px={METERS_TO_PX}
+      data-plan-offset-x={PLAN_OFFSET_X_PX}
+      data-plan-offset-y={PLAN_OFFSET_Y_PX}
       data-floor-id={floor?.floor_id ?? "none"}
       data-viewport-width={size.width}
       data-viewport-height={size.height}

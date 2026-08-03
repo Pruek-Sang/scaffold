@@ -325,3 +325,36 @@ deploy, preserve artifacts, and make all four post-deploy jobs pass.
 - Production deployment and live user journey: `NEEDS_LIVE_EVIDENCE`
 - Real AutoCAD compatibility: `NEEDS_AUTOCAD_EVIDENCE`
 - Engineer/construction suitability: `NOT_CLAIMED`
+
+### Production RCA repair: CD `30847991737`
+
+The next deployment must prove this repair from fresh production exports. The
+previous CD produced real downloaded artifacts, so the faults were diagnosed
+from the files and screenshot rather than inferred from a green CI summary.
+
+- `post-deploy-live-file-open` found two cross-floor sanitary risers rendered
+  in the `FLR-PLAN-DXF` modelspace. Their vertical coordinates expanded the
+  floor-plan extent beyond its `Layout1` viewport even though the individual
+  CAD layers and entities parsed correctly. Route direction and floor span are
+  now preserved from persisted payloads. Vertical risers are excluded from the
+  2D floor plan and rendered only in a source-traceable `SAN-RISER` auxiliary
+  sheet. Horizontal sanitary routes remain editable `S-PIPE`/`S-VENT` plan
+  geometry.
+- `post-deploy-live-visual` inspected the midpoint of a persisted opening.
+  A door/window midpoint is intentionally a white opening gap, not the brown
+  door leaf or teal window line. Canvas now exposes its actual model scale and
+  plan offset. The visual oracle derives the same door-leaf/window-line anchor
+  as the renderer and retains the `>= 0.60` pixel-hit threshold. Generic wall
+  openings remain excluded because they have no coloured symbol to inspect.
+- A focused source-payload test proves the route metadata is retained; a DXF
+  test proves vertical risers appear only on `SAN-RISER` with full XDATA and do
+  not expand the floor-plan viewport. A Canvas unit test locks the renderer
+  coordinate metadata used by the deployed visual oracle.
+
+Status before the next CD:
+
+- Targeted backend generator/export tests: `LOCAL_PASS`
+- Frontend type/lint/unit checks: `LOCAL_PASS`
+- Final CI/CD, evidence download, Cloud Run traffic/revision, UI preview, and
+  AutoCAD open-edit-save-reopen evidence: `NEEDS_EVIDENCE`
+- No local or CI-only result is treated as a production PASS.

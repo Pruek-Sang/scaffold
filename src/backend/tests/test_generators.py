@@ -60,6 +60,7 @@ from app.services.generators.pump_calc_generator import PumpCalcGenerator
 from app.services.generators.sld_generator import SLDGenerator
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 from app.services.generators.dxf_generator import DXFGenerator
+from app.services.generators.cad_quality import verify_dxf_zip_quality
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.autolisp_generator import (
     AutoLISPGenerator,
@@ -1218,6 +1219,120 @@ class TestDXFGenerator:
                     for attribute in title_block.attribs
                 }
                 assert attributes["SCALE"] == floor_manifest["drawing_scale"]
+
+    @pytest.mark.asyncio
+    async def test_vertical_sanitary_risers_use_a_dedicated_sheet_not_plan_extents(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        """A multi-floor riser remains traceable without changing plan scale."""
+        floor_ids = [uuid.uuid4(), uuid.uuid4()]
+        routes = [
+            DXFRouteInput(
+                route_id=uuid.uuid4(),
+                source_route_id=f"{route_type.upper()}-RISER-F01-F02",
+                route_type=route_type,
+                diameter_mm=diameter_mm,
+                slope_percent=None,
+                vertices=[
+                    {"role": "start", "x_mm": 1000.0, "y_mm": 1000.0},
+                    {"role": "end", "x_mm": 1000.0, "y_mm": 11_000.0},
+                ],
+                floor_number=None,
+                direction_label="vertical riser",
+                start_floor_number=1,
+                end_floor_number=2,
+                material="PVC",
+                label=f"{route_type.title()} riser",
+                source_status="derived_preliminary",
+                source_ref={
+                    "source_table": "bim.plumbing_segments",
+                    "source_id": f"{route_type}-riser-source",
+                    "source_model_hash": "sanitary-riser-model",
+                },
+            )
+            for route_type, diameter_mm in (("soil", 100.0), ("vent", 50.0), ("supply", 25.0))
+        ]
+        sample_input.dxf_composition = DXFCompositionInput(
+            building_id=sample_input.project_id,
+            profile="two_floor_riser",
+            floor_count=2,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=floor_number,
+                    level_z_mm=float((floor_number - 1) * 3000),
+                    footprint=[],
+                    rooms=[
+                        {
+                            "id": uuid.uuid4(),
+                            "name": f"Bathroom F{floor_number}",
+                            "type": "bathroom",
+                            "boundary_vertices": [
+                                (0.0, 0.0),
+                                (4000.0, 0.0),
+                                (4000.0, 4000.0),
+                                (0.0, 4000.0),
+                            ],
+                        }
+                    ],
+                    wall_segments=[],
+                    openings=[],
+                )
+                for floor_number, floor_id in enumerate(floor_ids, start=1)
+            ],
+            routes=routes,
+        )
+
+        result = await DXFGenerator().generate(sample_input)
+        report = verify_dxf_zip_quality(result.content)
+        viewport_checks = [
+            check
+            for check in report["checks"]
+            if check["check"] == "modelspace_fits_viewport"
+        ]
+        assert viewport_checks
+        assert all(check["pass"] for check in viewport_checks), report["errors"]
+
+        with zipfile.ZipFile(io.BytesIO(result.content)) as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            for floor in manifest["floors"]:
+                riser_sheet = next(
+                    sheet
+                    for sheet in floor["auxiliary_sheets"]
+                    if sheet["layout_name"] == "SAN-RISER"
+                )
+                assert riser_sheet["model_kind"] == "sanitary_riser_diagram"
+                assert riser_sheet["entity_count"] >= len(routes) * 4
+
+                document = ezdxf.read(
+                    io.StringIO(bundle.read(floor["dxf_file"]).decode("utf-8"))
+                )
+                assert "SAN-RISER" in document.layout_names_in_taborder()
+                for route in routes:
+                    semantic_id = route.source_route_id
+                    route_entities = [
+                        entity
+                        for entity in document.modelspace()
+                        if entity.has_xdata("SCAFFOLD")
+                        and f"route_id={semantic_id}" in {
+                            str(tag.value)
+                            for tag in entity.get_xdata("SCAFFOLD")
+                        }
+                    ]
+                    assert len(route_entities) == 4
+                    for entity in route_entities:
+                        values = {
+                            str(tag.value)
+                            for tag in entity.get_xdata("SCAFFOLD")
+                        }
+                        assert "sheet_layout=SAN-RISER" in values
+                        assert "direction=vertical riser" in values
+                        assert any(
+                            value.startswith("pipe_type=") for value in values
+                        )
 
     @pytest.mark.asyncio
     async def test_renders_sanitary_route_semantics_and_trace_labels(

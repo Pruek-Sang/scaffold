@@ -114,6 +114,9 @@ class DXFRouteInput:
     material: str | None = None
     label: str | None = None
     fixture_id: str | None = None
+    direction_label: str | None = None
+    start_floor_number: int | None = None
+    end_floor_number: int | None = None
     source_status: str = "needs_data"
     source_ref: dict[str, Any] = field(default_factory=dict)
 
@@ -130,6 +133,21 @@ class DXFRouteInput:
             material=str(data["material"]) if data.get("material") is not None else None,
             label=str(data["label"]) if data.get("label") is not None else None,
             fixture_id=str(data["fixture_id"]) if data.get("fixture_id") is not None else None,
+            direction_label=(
+                str(data["direction_label"])
+                if data.get("direction_label") is not None
+                else None
+            ),
+            start_floor_number=(
+                int(data["start_floor_number"])
+                if data.get("start_floor_number") is not None
+                else None
+            ),
+            end_floor_number=(
+                int(data["end_floor_number"])
+                if data.get("end_floor_number") is not None
+                else None
+            ),
             source_status=str(data.get("source_status") or "needs_data"),
             source_ref=dict(data.get("source_ref", {})),
         )
