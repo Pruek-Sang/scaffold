@@ -17,10 +17,7 @@ This test is the "barking dog" that prevents v1.1 scope from rotting.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
-
-import pytest
 
 # ── v1.1 DoD Document Catalog (SCAFFOLD_DEFINITION_OF_DONE_v1.1.md §1.2) ──────
 # Source of truth: DoD v1.1 Lock 2 — 22 documents across 4 disciplines.
@@ -67,18 +64,7 @@ V1_1_REQUIRED_DOCUMENTS: dict[str, dict[str, str]] = {
 JUSTIFIED_GAPS: dict[str, dict[str, str]] = {
     # Architecture (A) gaps
     # A2 — IMPLEMENTED (Phase 23.6): ElevationGenerator generates real PDF
-    "A3": {
-        "owner": "M2",
-        "milestone": "DXF Generator Enhancement (DoD §10.1)",
-        "target_date": "2026-08-01",
-        "reason": "Requires door schedule generator + door placement data in DB schema — M2 adds door/window blocks + openings",
-    },
-    "A4": {
-        "owner": "M2",
-        "milestone": "DXF Generator Enhancement (DoD §10.1)",
-        "target_date": "2026-08-01",
-        "reason": "Requires window schedule generator + window placement data in DB schema — M2 adds door/window blocks + openings",
-    },
+    # A3/A4 — IMPLEMENTED: schedule workbooks consume materialized opening geometry.
     # A6 — IMPLEMENTED (Phase 23.5/23.6): SectionGenerator generates real PDF
     # A7 — IMPLEMENTED (Phase 23.5/23.6): RoofPlanGenerator generates real PDF
     # Electrical (E) gaps — unchanged from v1.0, need dedicated generators
@@ -223,9 +209,8 @@ def test_v1_1_every_required_doc_has_generator_or_justified_gap() -> None:
     """
     generator_codes = _get_document_generator_codes()
 
-    # Map DoD doc codes to generator codes (some generators serve multiple docs)
-    # BOQ-DW serves both A3 (Door Schedule) and A4 (Window Schedule) content
-    # but it's a BOQ, not a proper schedule generator. We only count it as partial.
+    # DoD codes map directly to runtime generator codes. A3/A4 are schedules
+    # sourced from opening geometry, not the partial BOQ-DW fallback.
     code_served_by_generator: dict[str, bool] = {}
     for doc_id, doc_info in V1_1_REQUIRED_DOCUMENTS.items():
         code = doc_info["code"]
@@ -242,7 +227,7 @@ def test_v1_1_every_required_doc_has_generator_or_justified_gap() -> None:
             )
 
     assert not missing_without_justification, (
-        f"v1.1 DoD documents WITHOUT generator AND WITHOUT justified gap:\n"
+        "v1.1 DoD documents WITHOUT generator AND WITHOUT justified gap:\n"
         + "\n".join(f"  ❌ {m}" for m in missing_without_justification)
         + "\n\nEither implement the generator or add a JUSTIFIED_GAPS entry "
         + "with owner, milestone, target_date, and reason."
@@ -304,12 +289,12 @@ def test_v1_1_justified_gaps_have_not_expired() -> None:
 
     # Resolved gaps MUST fail — stale entries should be cleaned up
     assert not resolved_gaps, (
-        f"JUSTIFIED_GAPS entries whose generators now exist — remove them:\n"
+        "JUSTIFIED_GAPS entries whose generators now exist — remove them:\n"
         + "\n".join(f"  ✅ {r}" for r in resolved_gaps)
     )
 
     assert not expired_gaps, (
-        f"v1.1 justified gaps that have EXPIRED:\n"
+        "v1.1 justified gaps that have EXPIRED:\n"
         + "\n".join(f"  ⚠️ {g}" for g in expired_gaps)
     )
 
@@ -404,10 +389,8 @@ def test_v1_1_no_unguarded_future_skips_for_current_requirements() -> None:
     # These @future tests cover items that v1.1 makes current.
     # Each MUST have a skip reason referencing a milestone target.
     V1_1_SENSITIVE_TESTS: dict[str, str] = {
-        "test_architecture_door_and_window_schedules_match_brief": (
-            "A3/A4 Door/Window Schedule are v1.1 CURRENT (§3.1). "
-            "Skip reason must reference M2 milestone and DB schema dependency."
-        ),
+        # A3/A4 now run as a source-driven geometry test and are therefore
+        # intentionally absent from this registry of future-only checks.
         # test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists was
         # removed from this list because Sarabun TTF assets are now bundled in
         # src/backend/app/assets/fonts/ and the test runs as @current (not @future).

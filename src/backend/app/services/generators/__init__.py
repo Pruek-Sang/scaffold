@@ -15,6 +15,7 @@ from app.services.generators.boq_generator import (
 )
 from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
 from app.services.generators.schedule_generator import ScheduleGenerator
+from app.services.generators.door_window_schedule_generator import DoorWindowScheduleGenerator
 from app.services.generators.structural_calc_generator import StructuralCalcGenerator
 from app.services.generators.pump_calc_generator import PumpCalcGenerator
 from app.services.generators.sld_generator import SLDGenerator
@@ -54,6 +55,7 @@ __all__ = [
     "generate_door_window_boq",
     "OwnerSummaryGenerator",
     "ScheduleGenerator",
+    "DoorWindowScheduleGenerator",
     "StructuralCalcGenerator",
     "PumpCalcGenerator",
     "SLDGenerator",
