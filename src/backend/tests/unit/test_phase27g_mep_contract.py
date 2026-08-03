@@ -40,6 +40,9 @@ from app.services.generators.sanitary_route_model import (
     SanitaryRouteModelError,
     build_sanitary_route_model,
 )
+from app.services.generators.pump_calculation_model import (
+    build_pump_calculation_model,
+)
 from app.services.generators.sld_generator import SLDGenerator
 from app.services.house_source_ledger import build_house_manifest, build_house_source_ledger
 from app.services.mep_design_basis import (
@@ -588,6 +591,50 @@ async def test_pump_power_uses_unrounded_wsfu_flow_basis() -> None:
         sanitary["pump_basis"]["hydraulic_power_formula"]
         == "P_W=rho_kg_m3*g_m_s2*Q_m3_s*H_m/eta"
     )
+
+
+@pytest.mark.asyncio
+async def test_pump_calc_keeps_calculated_fixture_units_when_ledger_has_placement_only() -> None:
+    """Canvas/DXF positions cannot override the calculator's WSFU/DFU rows."""
+    rooms = [
+        {
+            "id": "bath-1",
+            "name": "Bathroom",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        }
+    ]
+    calculated = await calculate_house(
+        {"floors": 1, "occupants": 2, "rooms": rooms}
+    )
+    generator_input = _generator_input(
+        rooms=rooms,
+        electrical=calculated.electrical,
+        sanitary=calculated.sanitary,
+    )
+    calculated_fixture = calculated.sanitary["fixtures"][0]
+    generator_input.house_ledger["sanitary"] = {
+        "fixtures": [
+            {
+                "fixture_id": calculated_fixture["fixture_id"],
+                "fixture_type": calculated_fixture["fixture_type"],
+                "room_id": calculated_fixture["room_id"],
+                "x_m": 1.2,
+                "y_m": 0.8,
+                "source_status": "derived_preliminary",
+            }
+        ],
+    }
+
+    model = build_pump_calculation_model(generator_input)
+
+    assert model.fixture_count == calculated.sanitary["fixture_count"]
+    assert model.total_wsfu == pytest.approx(
+        calculated.sanitary["wsfu"]["total_wsfu"]
+    )
+    assert model.total_dfu == pytest.approx(calculated.sanitary["dfu_total"])
 
 
 @pytest.mark.asyncio
