@@ -1,0 +1,380 @@
+"""Source-driven door and window schedule workbooks.
+
+The schedules consume the materialized opening geometry shared with the
+floor-plan DXF. They never infer rows from room counts or BOQ fallbacks.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+from app.services.generators.base import (
+    BaseGenerator,
+    GeneratorInput,
+    GeneratorResult,
+    required_generator_lineage,
+)
+
+
+_HEADER_FILL = PatternFill("solid", fgColor="D9E1E8")
+_SUBHEADER_FILL = PatternFill("solid", fgColor="F2F5F8")
+_TITLE_FONT = Font(name="Sarabun", bold=True, size=16, color="111827")
+_HEADER_FONT = Font(name="Sarabun", bold=True, size=10, color="111827")
+_BODY_FONT = Font(name="Sarabun", size=10, color="111827")
+_BORDER = Border(
+    left=Side(style="thin", color="111827"),
+    right=Side(style="thin", color="111827"),
+    top=Side(style="thin", color="111827"),
+    bottom=Side(style="thin", color="111827"),
+)
+
+
+@dataclass(frozen=True)
+class _ScheduleSpec:
+    document_code: str
+    document_name: str
+    sheet_name: str
+    opening_type: str
+    tag_prefix: str
+
+
+@dataclass(frozen=True)
+class _OpeningRow:
+    tag: str
+    opening_id: str
+    floor_number: int
+    room_name: str
+    host_wall: str
+    subtype: str
+    width_mm: float
+    height_mm: float
+    sill_height_mm: float
+    position_along_wall_mm: float
+    swing: str
+    source_status: str
+
+
+class DoorWindowScheduleGenerator(BaseGenerator):
+    """Generate A3/A4 workbooks from the DesignRun opening source."""
+
+    _SPECS: dict[str, _ScheduleSpec] = {
+        "A3": _ScheduleSpec("A3", "Door Schedule", "DOOR-SCHEDULE", "door", "D"),
+        "A4": _ScheduleSpec("A4", "Window Schedule", "WINDOW-SCHEDULE", "window", "W"),
+    }
+
+    def __init__(self, document_code: str) -> None:
+        try:
+            self._spec = self._SPECS[document_code]
+        except KeyError as exc:
+            raise ValueError(f"Unknown door/window schedule code: {document_code}") from exc
+
+    def document_code(self) -> str:
+        return self._spec.document_code
+
+    def document_name(self) -> str:
+        return self._spec.document_name
+
+    def file_format(self) -> str:
+        return "xlsx"
+
+    async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
+        lineage = required_generator_lineage(input_data)
+        rows = self._collect_rows(input_data)
+        if not rows:
+            raise ValueError(
+                f"{self._spec.document_code} requires materialized "
+                f"{self._spec.opening_type} opening geometry; no matching openings found"
+            )
+
+        header = self.get_common_header(
+            project_name=input_data.project_name,
+            project_code=input_data.project_code,
+            design_run_id=input_data.design_run_id,
+            spec_version=input_data.spec_version,
+        )
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = self._spec.sheet_name
+        worksheet.sheet_properties.tabColor = "5B9BD5"
+        self._write_schedule(worksheet, rows, header)
+        self._write_metadata(workbook, rows, lineage, header)
+
+        content_buffer = io.BytesIO()
+        workbook.save(content_buffer)
+        content = content_buffer.getvalue()
+        return GeneratorResult(
+            document_code=self.document_code(),
+            document_name=self.document_name(),
+            file_format=self.file_format(),
+            content=content,
+            file_size_bytes=len(content),
+            metadata={
+                **lineage,
+                "opening_count": len(rows),
+                "opening_ids": [row.opening_id for row in rows],
+                "source_model": "dxf_composition.openings",
+                "source_status": self._aggregate_source_status(rows),
+            },
+        )
+
+    def _collect_rows(self, input_data: GeneratorInput) -> list[_OpeningRow]:
+        composition = input_data.dxf_composition
+        if composition is None:
+            raise ValueError(
+                f"{self._spec.document_code} requires dxf_composition opening geometry"
+            )
+
+        collected: list[dict[str, Any]] = []
+        for floor in composition.floors:
+            rooms_by_id = {str(room.get("id")): room for room in floor.rooms}
+            walls_by_id = {
+                str(wall.get("id")): self._wall_label(floor.floor_number, wall, index)
+                for index, wall in enumerate(floor.wall_segments, start=1)
+            }
+            for opening in floor.openings:
+                if str(opening.get("opening_type", "")).lower() != self._spec.opening_type:
+                    continue
+                opening_id = str(opening.get("id") or "")
+                if not opening_id:
+                    raise ValueError(
+                        f"{self._spec.document_code} opening is missing its source id"
+                    )
+                room = rooms_by_id.get(str(opening.get("room_id")))
+                host_wall_id = str(opening.get("host_wall_segment_id") or "")
+                collected.append(
+                    {
+                        "opening_id": opening_id,
+                        "floor_number": floor.floor_number,
+                        "room_name": str(room.get("name")) if room else "UNASSIGNED",
+                        "host_wall": walls_by_id.get(host_wall_id, "UNASSIGNED"),
+                        "subtype": str(opening.get("opening_subtype") or "unspecified"),
+                        "width_mm": self._positive_dimension(opening, "width_mm", opening_id),
+                        "height_mm": self._positive_dimension(opening, "height_mm", opening_id),
+                        "sill_height_mm": float(opening.get("sill_height_mm") or 0.0),
+                        "position_along_wall_mm": float(
+                            opening.get("position_along_wall_mm") or 0.0
+                        ),
+                        "swing": self._swing_label(opening),
+                        "source_status": str(opening.get("status") or "needs_data"),
+                        "requested_tag": self._requested_tag(opening),
+                    }
+                )
+
+        collected.sort(
+            key=lambda item: (
+                int(item["floor_number"]),
+                str(item["host_wall"]),
+                float(item["position_along_wall_mm"]),
+                str(item["opening_id"]),
+            )
+        )
+        requested_tags = [item["requested_tag"] for item in collected if item["requested_tag"]]
+        if len(requested_tags) != len(set(requested_tags)):
+            raise ValueError(f"{self._spec.document_code} contains duplicate schedule_tag values")
+        reserved_tags = set(requested_tags)
+        next_sequence = 1
+        rows: list[_OpeningRow] = []
+        for item in collected:
+            tag = item["requested_tag"]
+            if tag is None:
+                while f"{self._spec.tag_prefix}{next_sequence:02d}" in reserved_tags:
+                    next_sequence += 1
+                tag = f"{self._spec.tag_prefix}{next_sequence:02d}"
+                next_sequence += 1
+            rows.append(
+                _OpeningRow(
+                    tag=str(tag),
+                    opening_id=str(item["opening_id"]),
+                    floor_number=int(item["floor_number"]),
+                    room_name=str(item["room_name"]),
+                    host_wall=str(item["host_wall"]),
+                    subtype=str(item["subtype"]),
+                    width_mm=float(item["width_mm"]),
+                    height_mm=float(item["height_mm"]),
+                    sill_height_mm=float(item["sill_height_mm"]),
+                    position_along_wall_mm=float(item["position_along_wall_mm"]),
+                    swing=str(item["swing"]),
+                    source_status=str(item["source_status"]),
+                )
+            )
+        return rows
+
+    def _write_schedule(
+        self,
+        worksheet: Any,
+        rows: list[_OpeningRow],
+        header: dict[str, Any],
+    ) -> None:
+        worksheet.merge_cells("A1:L1")
+        title = worksheet["A1"]
+        title.value = self.document_name().upper()
+        title.font = _TITLE_FONT
+        title.fill = _HEADER_FILL
+        title.alignment = Alignment(horizontal="center", vertical="center")
+        worksheet.row_dimensions[1].height = 26
+
+        project_values = (
+            ("PROJECT", header["project_name"]),
+            ("PROJECT CODE", header["project_code"]),
+            ("DOCUMENT", self.document_code()),
+            ("DESIGN RUN", header["run_id"]),
+        )
+        for column, (label, value) in enumerate(project_values, start=1):
+            label_cell = worksheet.cell(row=3, column=column * 3 - 2, value=label)
+            label_cell.font = _HEADER_FONT
+            label_cell.fill = _SUBHEADER_FILL
+            label_cell.border = _BORDER
+            value_cell = worksheet.cell(row=3, column=column * 3 - 1, value=value)
+            value_cell.font = _BODY_FONT
+            value_cell.border = _BORDER
+            worksheet.merge_cells(
+                start_row=3,
+                start_column=column * 3 - 1,
+                end_row=3,
+                end_column=column * 3,
+            )
+
+        columns = (
+            "Tag",
+            "Floor",
+            "Room",
+            "Host Wall",
+            "Type",
+            "Width (mm)",
+            "Height (mm)",
+            "Sill (mm)",
+            "Position (mm)",
+            "Swing",
+            "Source Status",
+            "Opening ID",
+        )
+        for column, label in enumerate(columns, start=1):
+            cell = worksheet.cell(row=5, column=column, value=label)
+            cell.font = _HEADER_FONT
+            cell.fill = _HEADER_FILL
+            cell.border = _BORDER
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+        for row_number, row in enumerate(rows, start=6):
+            values = (
+                row.tag,
+                row.floor_number,
+                row.room_name,
+                row.host_wall,
+                row.subtype,
+                row.width_mm,
+                row.height_mm,
+                row.sill_height_mm,
+                row.position_along_wall_mm,
+                row.swing,
+                row.source_status,
+                row.opening_id,
+            )
+            for column, value in enumerate(values, start=1):
+                cell = worksheet.cell(row=row_number, column=column, value=value)
+                cell.font = _BODY_FONT
+                cell.border = _BORDER
+                cell.alignment = Alignment(vertical="center", wrap_text=column in {3, 5, 10, 11})
+                if column in {6, 7, 8, 9}:
+                    cell.number_format = "#,##0"
+
+        total_row = 6 + len(rows)
+        worksheet.merge_cells(start_row=total_row, start_column=1, end_row=total_row, end_column=5)
+        total_label = worksheet.cell(row=total_row, column=1, value="TOTAL OPENINGS")
+        total_label.font = _HEADER_FONT
+        total_label.fill = _SUBHEADER_FILL
+        total_label.border = _BORDER
+        total_label.alignment = Alignment(horizontal="right")
+        total_count = worksheet.cell(
+            row=total_row,
+            column=6,
+            value=f"=COUNTA(A6:A{total_row - 1})",
+        )
+        total_count.font = _HEADER_FONT
+        total_count.fill = _SUBHEADER_FILL
+        total_count.border = _BORDER
+        total_count.alignment = Alignment(horizontal="center")
+
+        worksheet.freeze_panes = "A6"
+        worksheet.auto_filter.ref = f"A5:L{5 + len(rows)}"
+        widths = (12, 9, 22, 14, 20, 13, 14, 12, 15, 15, 20, 38)
+        for column, width in enumerate(widths, start=1):
+            worksheet.column_dimensions[chr(64 + column)].width = width
+        worksheet.sheet_view.showGridLines = False
+
+    def _write_metadata(
+        self,
+        workbook: Workbook,
+        rows: list[_OpeningRow],
+        lineage: dict[str, str],
+        header: dict[str, Any],
+    ) -> None:
+        worksheet = workbook.create_sheet("metadata")
+        worksheet.sheet_state = "hidden"
+        metadata = {
+            **lineage,
+            "document_code": self.document_code(),
+            "audit_tag": str(header["audit_tag"]),
+            "generated_at": str(header["generated_at"]),
+            "source_model": "dxf_composition.openings",
+            "opening_type": self._spec.opening_type,
+            "opening_count": str(len(rows)),
+            "opening_ids": json.dumps([row.opening_id for row in rows]),
+            "source_status": self._aggregate_source_status(rows),
+        }
+        for row_number, (key, value) in enumerate(metadata.items(), start=1):
+            worksheet.cell(row=row_number, column=1, value=key)
+            worksheet.cell(row=row_number, column=2, value=value)
+
+    @staticmethod
+    def _positive_dimension(opening: dict[str, Any], field: str, opening_id: str) -> float:
+        raw_value = opening.get(field)
+        if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float, str)):
+            raise ValueError(f"Opening {opening_id} has invalid {field}")
+        try:
+            value = float(raw_value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Opening {opening_id} has invalid {field}") from exc
+        if value <= 0:
+            raise ValueError(f"Opening {opening_id} must have positive {field}")
+        return value
+
+    @staticmethod
+    def _wall_label(floor_number: int, wall: dict[str, Any], index: int) -> str:
+        wall_type = str(wall.get("wall_type_code") or "WALL")
+        segment_order = int(wall.get("segment_order") or index)
+        return f"F{floor_number}-{wall_type}-{segment_order:02d}"
+
+    @staticmethod
+    def _swing_label(opening: dict[str, Any]) -> str:
+        direction = opening.get("swing_direction")
+        side = opening.get("swing_side")
+        return " ".join(str(value) for value in (direction, side) if value) or "N/A"
+
+    def _requested_tag(self, opening: dict[str, Any]) -> str | None:
+        properties = opening.get("properties")
+        raw_tag = properties.get("schedule_tag") if isinstance(properties, dict) else None
+        if raw_tag is None:
+            return None
+        tag = str(raw_tag).strip().upper()
+        if not tag.startswith(self._spec.tag_prefix):
+            raise ValueError(
+                f"Opening {opening.get('id')} schedule_tag '{tag}' does not match "
+                f"{self._spec.opening_type} prefix {self._spec.tag_prefix}"
+            )
+        return tag
+
+    @staticmethod
+    def _aggregate_source_status(rows: list[_OpeningRow]) -> str:
+        statuses = {row.source_status for row in rows}
+        if statuses <= {"verified", "engineer_verified"}:
+            return "verified"
+        if "needs_data" in statuses:
+            return "needs_data"
+        return "preliminary"

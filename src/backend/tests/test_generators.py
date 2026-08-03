@@ -524,6 +524,17 @@ class TestScheduleGenerator:
             "COMPLIANCE",
             "metadata",
         }.issubset(set(wb.sheetnames))
+        demand_formulas = [
+            str(wb["DEMAND-CALC"].cell(row=row, column=column).value)
+            for row in range(4, wb["DEMAND-CALC"].max_row + 1)
+            for column in (2, 3, 4)
+            if isinstance(wb["DEMAND-CALC"].cell(row=row, column=column).value, str)
+            and str(wb["DEMAND-CALC"].cell(row=row, column=column).value).startswith("=")
+        ]
+        assert demand_formulas
+        assert all("SUMIF" not in formula and "IF(" not in formula for formula in demand_formulas)
+        assert any("'PER-ROOM-LOAD'!$E$" in formula for formula in demand_formulas)
+        assert any("'PER-ROOM-LOAD'!$G$" in formula for formula in demand_formulas)
         per_room_text = " ".join(
             str(cell.value)
             for row in wb["PER-ROOM-LOAD"].iter_rows()

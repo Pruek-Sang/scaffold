@@ -612,12 +612,20 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
         breaker_a, utilization = select_breaker(current_a, continuous=continuous)
         derating_raw = load.get("ampacity_derating_factor")
         derating_source_status = "user_provided"
+        derating_basis = str(
+            load.get("ampacity_derating_basis")
+            or "project electrical load input"
+        )
         if derating_raw is None or derating_raw == "":
             derating_raw = profile.get("ampacity_derating_factor")
             derating_source_status = (
                 "profile_default"
                 if derating_raw is not None and derating_raw != ""
                 else "needs_data"
+            )
+            derating_basis = str(
+                profile.get("ampacity_derating_basis")
+                or "missing installation derating basis"
             )
         if (
             derating_source_status == "needs_data"
@@ -773,6 +781,7 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             "wire_ampacity_status": wire_ampacity_status,
             "ampacity_derating_factor": round(ampacity_derating_factor, 4),
             "ampacity_derating_source_status": derating_source_status,
+            "ampacity_derating_basis": derating_basis,
             "effective_ampacity_a": round(effective_ampacity, 3),
             "ground_wire_mm2": ground_wire,
             "ampacity_a": ampacity,
@@ -816,6 +825,7 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
                     4,
                 ),
                 "ampacity_derating_source_status": derating_source_status,
+                "ampacity_derating_basis": derating_basis,
                 "route_source_status": route_source_status,
                 "voltage_drop_source_status": voltage_drop_source_status,
                 "voltage_drop_formula_profile": voltage_drop_formula_profile,

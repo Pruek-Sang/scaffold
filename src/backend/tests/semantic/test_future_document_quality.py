@@ -7,6 +7,10 @@ to make blocking in the current CI path.
 
 from __future__ import annotations
 
+from io import BytesIO
+import uuid
+
+import openpyxl
 import pytest
 
 pytestmark = [pytest.mark.future, pytest.mark.golden_full]
@@ -21,13 +25,111 @@ def test_pdf_exports_validate_against_pdfa_profile() -> None:
     )
 
 
-@pytest.mark.skip(reason="M2 (2026-08-01): Door/window schedule exports depend on DB schema door/window placement data. GitHub #43.")
-def test_architecture_door_and_window_schedules_match_brief() -> None:
-    """Door and window schedule rows must match scenario room/program intent."""
-
-    raise AssertionError(
-        "Open schedule workbooks and compare door/window counts against scenarios.yaml."
+@pytest.mark.asyncio
+async def test_architecture_door_and_window_schedules_match_brief() -> None:
+    """A3/A4 rows must be emitted from the geometry selected for this run."""
+    from app.services.generators.base import (
+        DXFCompositionInput,
+        DXFFloorInput,
+        GeneratorInput,
     )
+    from app.services.generators.door_window_schedule_generator import (
+        DoorWindowScheduleGenerator,
+    )
+
+    project_id = uuid.uuid4()
+    spec_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    room_id = uuid.uuid4()
+    wall_id = uuid.uuid4()
+    door_id = uuid.uuid4()
+    window_id = uuid.uuid4()
+    source_openings = [
+        {
+            "id": door_id,
+            "room_id": room_id,
+            "opening_type": "door",
+            "opening_subtype": "entry_single_swing",
+            "width_mm": 900,
+            "height_mm": 2100,
+            "sill_height_mm": 0,
+            "position_along_wall_mm": 1250,
+            "host_wall_segment_id": wall_id,
+            "swing_direction": "inward",
+            "swing_side": "right",
+            "status": "preliminary",
+        },
+        {
+            "id": window_id,
+            "room_id": room_id,
+            "opening_type": "window",
+            "opening_subtype": "sliding",
+            "width_mm": 1500,
+            "height_mm": 1200,
+            "sill_height_mm": 900,
+            "position_along_wall_mm": 2500,
+            "host_wall_segment_id": wall_id,
+            "status": "preliminary",
+        },
+    ]
+    generator_input = GeneratorInput(
+        project_id=project_id,
+        project_name="Geometry Scenario House",
+        project_code="GEO-01",
+        design_run_id=run_id,
+        spec_id=spec_id,
+        spec_version=1,
+        dxf_composition=DXFCompositionInput(
+            building_id=project_id,
+            profile="architectural_baseline",
+            floor_count=1,
+            stair_shaft=None,
+            riser_zones=[],
+            source_status="preliminary",
+            floors=[
+                DXFFloorInput(
+                    floor_id=floor_id,
+                    floor_number=1,
+                    level_z_mm=0,
+                    footprint=[],
+                    rooms=[{"id": room_id, "name": "Living Room"}],
+                    wall_segments=[
+                        {
+                            "id": wall_id,
+                            "segment_order": 1,
+                            "wall_type_code": "EXT",
+                        }
+                    ],
+                    openings=source_openings,
+                )
+            ],
+        ),
+    )
+
+    for document_code, expected_id, expected_width in (
+        ("A3", str(door_id), 900),
+        ("A4", str(window_id), 1500),
+    ):
+        result = await DoorWindowScheduleGenerator(document_code).generate(
+            generator_input
+        )
+        workbook = openpyxl.load_workbook(BytesIO(result.content), data_only=False)
+        worksheet = workbook.active
+        data_rows = [
+            row
+            for row in worksheet.iter_rows(min_row=6, values_only=True)
+            if row[0] and row[0] != "TOTAL OPENINGS"
+        ]
+        assert len(data_rows) == 1
+        assert data_rows[0][5] == expected_width
+        assert data_rows[0][11] == expected_id
+        assert result.metadata["opening_ids"] == [expected_id]
+
+    source_openings[0]["width_mm"] = 1050
+    changed = await DoorWindowScheduleGenerator("A3").generate(generator_input)
+    changed_sheet = openpyxl.load_workbook(BytesIO(changed.content)).active
+    assert changed_sheet.cell(row=6, column=6).value == 1050
 
 
 @pytest.mark.skip(reason="M2 (2026-08-01): BOQ XLSX formula-level assertions depend on formula engine. GitHub #43.")
@@ -100,7 +202,7 @@ def test_pdf_font_helper_selects_sarabun_when_asset_exists() -> None:
     with mock.patch.object(Path, "exists", return_value=True), \
          mock.patch.object(pdfmetrics, "registerFont") as mock_register, \
          mock.patch.object(pdfmetrics, "getRegisteredFontNames", return_value=[]), \
-         mock.patch("app.services.generators.pdf_fonts.TTFont") as mock_ttfont:
+         mock.patch("app.services.generators.pdf_fonts.TTFont"):
         font_name = get_pdf_font_name(bold=False)
         assert font_name == "Sarabun"
         mock_register.assert_called_once()
@@ -115,7 +217,8 @@ def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
     """
     from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
     from app.services.generators.base import GeneratorInput
-    import io, uuid
+    import io
+    import uuid
 
     gen = FloorPlanPDFGenerator()
     test_input = GeneratorInput(

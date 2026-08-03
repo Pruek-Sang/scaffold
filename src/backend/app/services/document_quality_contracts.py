@@ -36,6 +36,8 @@ PHASE27_CURRENT_DOCUMENT_CODES: tuple[str, ...] = (
 
 ADVANCED_SUPPORTED_DOCUMENT_CODES: tuple[str, ...] = (
     "A2",
+    "A3",
+    "A4",
     "A6",
     "A7",
     "C3",
@@ -387,6 +389,20 @@ def _advanced(
 DOCUMENT_QUALITY_CONTRACTS.update(
     {
         "A2": _advanced("A2", "Elevations", "pdf", "architecture", ("FLR-PLAN-PDF",)),
+        "A3": _advanced(
+            "A3",
+            "Door Schedule",
+            "xlsx",
+            "architecture",
+            ("FLR-PLAN-DXF", "FLR-PLAN-PDF", "BOQ-DW"),
+        ),
+        "A4": _advanced(
+            "A4",
+            "Window Schedule",
+            "xlsx",
+            "architecture",
+            ("FLR-PLAN-DXF", "FLR-PLAN-PDF", "BOQ-DW"),
+        ),
         "A6": _advanced("A6", "Building Sections", "pdf", "architecture", ("FLR-PLAN-PDF",)),
         "A7": _advanced("A7", "Roof Plan", "pdf", "architecture", ("FLR-PLAN-PDF",)),
         "C3": _advanced("C3", "Load Combinations", "pdf", "structural", ("STR-CALC",)),

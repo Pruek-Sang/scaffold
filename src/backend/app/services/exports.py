@@ -45,6 +45,7 @@ from app.services.generators import (
     generate_door_window_boq,
     OwnerSummaryGenerator,
     ScheduleGenerator,
+    DoorWindowScheduleGenerator,
     StructuralCalcGenerator,
     PumpCalcGenerator,
     SLDGenerator,
@@ -227,6 +228,8 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "LOAD-SCHEDULE": lambda: ScheduleGenerator("LOAD-SCHEDULE"),
     "FIXTURE-SCHEDULE": lambda: ScheduleGenerator("FIXTURE-SCHEDULE"),
     "REBAR-SCHEDULE": lambda: ScheduleGenerator("REBAR-SCHEDULE"),
+    "A3": lambda: DoorWindowScheduleGenerator("A3"),
+    "A4": lambda: DoorWindowScheduleGenerator("A4"),
     # Summary document
     "OWNER-SUMMARY": lambda: OwnerSummaryGenerator(),
     # Engineering calculations

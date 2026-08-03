@@ -83,3 +83,45 @@ def test_brief_geometry_lineage_repair_is_scoped_and_reversible() -> None:
     assert "SET design_run_id = NULL" in upgrade
     assert "SET design_run_id = backup.old_design_run_id" in downgrade
     assert "op.drop_table(BACKUP_TABLE, schema=\"bim\")" in downgrade
+
+
+def test_ampacity_derating_profile_migration_is_scoped_and_reversible() -> None:
+    """Migration 026 may add a basis, but cannot overwrite an engineer profile."""
+    path = (
+        Path(__file__).parents[3]
+        / "database"
+        / "migrations"
+        / "versions"
+        / "026_ampacity_derating_profile.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source.split("def upgrade() -> None:", 1)[1].split(
+        "def downgrade() -> None:", 1
+    )[0]
+    downgrade = source.split("def downgrade() -> None:", 1)[1]
+
+    assert 'down_revision = "025_brief_geometry_lineage"' in source
+    assert "drop_column" not in upgrade
+    assert "drop_table" not in upgrade
+    assert "Thai Residential Building Standard 2026" in upgrade
+    assert "2026-v1" in upgrade
+    assert "ampacity_derating_factor" in upgrade
+    assert "ampacity_derating_basis" in upgrade
+    normalized_upgrade = " ".join(upgrade.split())
+    assert (
+        "CAST(:patch AS jsonb) || COALESCE(rules_json->'electrical', '{}'::jsonb)"
+        in normalized_upgrade
+    )
+    assert "_migration_026_rules_backup" in upgrade
+    assert "SET rules_json = rules_json->'_migration_026_rules_backup'" in downgrade
+    assert "rules_json ? '_migration_026_rules_backup'" in downgrade
+
+
+def test_standard_profile_seed_declares_traceable_ampacity_derating_basis() -> None:
+    """The standard-profile default must stay explicit, not become a hidden constant."""
+    path = Path(__file__).parents[3] / "database" / "seeds" / "seed_standard_profiles.py"
+    source = path.read_text(encoding="utf-8")
+
+    assert '"ampacity_derating_factor": 1.0' in source
+    assert '"ampacity_derating_basis"' in source
+    assert "engineer to replace for grouping or elevated temperature" in source

@@ -889,22 +889,33 @@ class ScheduleGenerator(BaseGenerator):
             values = demand_rows.setdefault(label, [0.0, 0.0])
             values[0] += circuit.load_va
             values[1] += circuit.demand_load_va
-        source_last_row = len(model.circuits) + 3
         for row_index, (label, _values) in enumerate(sorted(demand_rows.items()), start=4):
+            connected_refs = [
+                f"'PER-ROOM-LOAD'!$E${source_row}"
+                for source_row, circuit in enumerate(model.circuits, start=4)
+                if _load_classification_label(
+                    circuit.load_type,
+                    circuit.description,
+                )
+                == label
+            ]
+            demand_refs = [
+                f"'PER-ROOM-LOAD'!$G${source_row}"
+                for source_row, circuit in enumerate(model.circuits, start=4)
+                if _load_classification_label(
+                    circuit.load_type,
+                    circuit.description,
+                )
+                == label
+            ]
             self._write_schedule_row(
                 demand,
                 row_index,
                 [
                     label,
-                    (
-                        f'=SUMIF(\'PER-ROOM-LOAD\'!$P$4:$P${source_last_row},'
-                        f'A{row_index},\'PER-ROOM-LOAD\'!$E$4:$E${source_last_row})'
-                    ),
-                    f"=IF(B{row_index}=0,0,D{row_index}/B{row_index})",
-                    (
-                        f'=SUMIF(\'PER-ROOM-LOAD\'!$P$4:$P${source_last_row},'
-                        f'A{row_index},\'PER-ROOM-LOAD\'!$G$4:$G${source_last_row})'
-                    ),
+                    f"=SUM({','.join(connected_refs)})",
+                    f"=D{row_index}/B{row_index}",
+                    f"=SUM({','.join(demand_refs)})",
                     "Formula from PER-ROOM-LOAD",
                 ],
             )
