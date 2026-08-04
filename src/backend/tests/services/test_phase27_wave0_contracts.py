@@ -401,6 +401,83 @@ def test_house_source_ledger_maps_existing_sanitary_geometry_rows_without_migrat
     assert summarize_house_source_ledger(ledger)["counts"]["pipe_routes"] == 1
 
 
+def test_house_source_ledger_reconciles_materialized_fixture_with_calc_row() -> None:
+    """A materialized placement and its calc source represent one logical fixture."""
+    project_id = uuid.uuid4()
+    design_run_id = uuid.uuid4()
+    floor_id = uuid.uuid4()
+    room_id = uuid.uuid4()
+    logical_fixture_id = "FX-BATH-01-WC"
+    placement_id = uuid.uuid4()
+
+    ledger = build_house_source_ledger(
+        project_id=project_id,
+        project_name="House",
+        project_code="H-MEP",
+        design_run_id=design_run_id,
+        spec_version=1,
+        rooms=[
+            {
+                "id": str(room_id),
+                "name": "Bathroom",
+                "room_type": "bathroom",
+                "width_m": 2.5,
+                "length_m": 3.0,
+                "area_m2": 7.5,
+                "floor_id": str(floor_id),
+                "floor_number": 1,
+            }
+        ],
+        calc_results={
+            "sanitary": {
+                "fixture_count": 1,
+                "fixtures": [
+                    {
+                        "fixture_id": logical_fixture_id,
+                        "fixture_type": "water_closet",
+                        "room_id": str(room_id),
+                        "floor_number": 1,
+                        "wsfu": 2.5,
+                        "dfu": 3.0,
+                        "supply_diameter_mm": 20,
+                        "drain_diameter_mm": 100,
+                        "vent_diameter_mm": 50,
+                        "source_status": "derived_preliminary",
+                    }
+                ],
+            }
+        },
+        boq_items=[],
+        spec_json={"version": 1},
+        geom_data={
+            "plumbing_fixture_placements": [
+                SimpleNamespace(
+                    id=placement_id,
+                    fixture_type="water_closet",
+                    room_id=room_id,
+                    floor_id=floor_id,
+                    x_m=1.25,
+                    y_m=1.75,
+                    rotation_deg=0,
+                    supply_type="cold_water",
+                    drain_size_mm=100,
+                    properties={"fixture_id": logical_fixture_id},
+                    status="derived_preliminary",
+                    source="sanitary_route_model",
+                )
+            ]
+        },
+    )
+
+    fixtures = ledger["sanitary"]["fixtures"]
+    assert len(fixtures) == 1
+    assert fixtures[0]["fixture_id"] == logical_fixture_id
+    assert fixtures[0]["x_m"] == 1.25
+    assert fixtures[0]["wsfu"] == 2.5
+    assert fixtures[0]["dfu"] == 3.0
+    assert fixtures[0]["source_ref"]["source_id"] == str(placement_id)
+
+
 def test_house_manifest_maps_every_current_doc_to_same_run_and_ledger() -> None:
     """The one-house manifest skeleton must answer which files form the house."""
     project_id = uuid.uuid4()

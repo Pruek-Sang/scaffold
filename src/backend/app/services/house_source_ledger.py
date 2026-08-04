@@ -122,6 +122,11 @@ def _to_float(value: Any) -> float | None:
         return None
 
 
+def _prefer_float(primary: Any, fallback: Any) -> float | None:
+    value = _to_float(primary)
+    return value if value is not None else _to_float(fallback)
+
+
 def _source_status(*, has_primary_source: bool, has_derived_source: bool = False) -> str:
     if has_primary_source:
         return "user_provided"
@@ -471,23 +476,56 @@ def _build_sanitary_ledger(
     if not fixtures and spec_fixtures:
         fixtures = spec_fixtures
 
+    calculated_fixtures_by_id = {
+        _stringify(fixture.get("fixture_id") or fixture.get("id")): fixture
+        for fixture in fixtures
+        if isinstance(fixture, dict)
+        and _stringify(fixture.get("fixture_id") or fixture.get("id"))
+    }
     normalized_fixtures: list[dict[str, Any]] = []
+    represented_fixture_ids: set[str] = set()
     for fixture in _geom_list(geom_data, "plumbing_fixture_placements"):
-        fixture_id = _row_id(fixture)
-        fixture_type = _stringify(_row_get(fixture, "fixture_type", ""))
+        properties = dict(_row_get(fixture, "properties", {}) or {})
+        fixture_id = _stringify(properties.get("fixture_id") or _row_id(fixture))
+        calculated = calculated_fixtures_by_id.get(fixture_id, {})
+        fixture_type = _stringify(
+            _row_get(fixture, "fixture_type", "")
+            or calculated.get("fixture_type")
+            or calculated.get("type")
+            or calculated.get("name")
+        )
         normalized_fixtures.append(
             {
                 "fixture_id": fixture_id,
                 "fixture_type": fixture_type,
-                "room_id": _stringify(_row_get(fixture, "room_id", "")),
-                "room_name": "",
+                "room_id": _stringify(
+                    _row_get(fixture, "room_id", "")
+                    or calculated.get("room_id")
+                ),
+                "room_name": _stringify(
+                    calculated.get("room_name") or calculated.get("room") or ""
+                ),
                 "floor_id": _stringify(_row_get(fixture, "floor_id", "")),
+                "floor_number": calculated.get("floor_number"),
                 "x_m": _to_float(_row_get(fixture, "x_m")),
                 "y_m": _to_float(_row_get(fixture, "y_m")),
                 "rotation_deg": _to_float(_row_get(fixture, "rotation_deg")),
                 "supply_type": _stringify(_row_get(fixture, "supply_type", "")),
-                "drain_diameter_mm": _to_float(_row_get(fixture, "drain_size_mm")),
-                "properties": dict(_row_get(fixture, "properties", {}) or {}),
+                "drain_diameter_mm": _prefer_float(
+                    _row_get(fixture, "drain_size_mm"),
+                    calculated.get("drain_diameter_mm") or calculated.get("drain_size_mm"),
+                ),
+                "wsfu": _to_float(calculated.get("wsfu")),
+                "dfu": _to_float(calculated.get("dfu")),
+                "supply_diameter_mm": _to_float(calculated.get("supply_diameter_mm")),
+                "vent_diameter_mm": _to_float(calculated.get("vent_diameter_mm")),
+                "slope_label": calculated.get("slope_label"),
+                "source_status": _stringify(
+                    _row_get(fixture, "status", "")
+                    or calculated.get("source_status")
+                    or "calculated"
+                ),
+                "properties": properties,
                 "source_ref": _geom_source_ref(
                     table="bim.plumbing_fixture_placements",
                     row=fixture,
@@ -495,9 +533,12 @@ def _build_sanitary_ledger(
                 ),
             }
         )
+        represented_fixture_ids.add(fixture_id)
 
     for index, fixture in enumerate(fixtures, start=1):
         fixture_id = _stringify(fixture.get("fixture_id") or fixture.get("id") or f"FX-{index:02d}")
+        if fixture_id in represented_fixture_ids:
+            continue
         normalized_fixtures.append(
             {
                 "fixture_id": fixture_id,

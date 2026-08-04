@@ -65,6 +65,7 @@ describe("CanvasPage", () => {
     expect(screen.getByTestId("canvas-viewport")).toBeInTheDocument();
     const activeTab = screen.getByRole("tab", { name: /Floor 1/ });
     const tabPanel = screen.getByRole("tabpanel");
+    expect(tabPanel).toHaveClass("canvas-floor-panel");
     expect(tabPanel).toHaveAttribute("aria-labelledby", activeTab.id);
     expect(activeTab).toHaveAttribute("aria-controls", tabPanel.id);
     expect(tabPanel).not.toContainElement(screen.getByRole("tablist"));
