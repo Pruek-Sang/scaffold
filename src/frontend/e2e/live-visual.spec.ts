@@ -1619,7 +1619,9 @@ test.describe("SCAFFOLD visual live gate", () => {
             async () =>
               Math.abs(
                 Number(
-                  await canvasViewport.getAttribute("data-viewport-width"),
+                  await page
+                    .getByTestId("canvas-viewport-fill")
+                    .getAttribute("data-viewport-width"),
                 ) - preResizeStability.after.width,
               ),
             {
@@ -1641,7 +1643,9 @@ test.describe("SCAFFOLD visual live gate", () => {
             async () =>
               Math.abs(
                 Number(
-                  await canvasViewport.getAttribute("data-viewport-width"),
+                  await page
+                    .getByTestId("canvas-viewport-fill")
+                    .getAttribute("data-viewport-width"),
                 ) - preResizeStability.after.width,
               ),
             {
