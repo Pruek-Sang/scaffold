@@ -1614,6 +1614,20 @@ test.describe("SCAFFOLD visual live gate", () => {
         };
         await page.setViewportSize(alternateViewport);
         await assertNoHorizontalOverflow(page);
+        await expect
+          .poll(
+            async () =>
+              Math.abs(
+                Number(
+                  await canvasViewport.getAttribute("data-viewport-width"),
+                ) - preResizeStability.after.width,
+              ),
+            {
+              message: "Canvas width must respond to the browser viewport",
+              timeout: 10_000,
+            },
+          )
+          .toBeGreaterThan(20);
         const alternateStability = await assertCanvasViewportStable(page);
         expect(
           Math.abs(
@@ -1622,10 +1636,24 @@ test.describe("SCAFFOLD visual live gate", () => {
           "Responsive proof must exercise a genuinely different Canvas width",
         ).toBeGreaterThan(20);
         await page.setViewportSize(originalCanvasViewport);
+        await expect
+          .poll(
+            async () =>
+              Math.abs(
+                Number(
+                  await canvasViewport.getAttribute("data-viewport-width"),
+                ) - preResizeStability.after.width,
+              ),
+            {
+              message: "Canvas width must restore after responsive refit",
+              timeout: 10_000,
+            },
+          )
+          .toBeLessThanOrEqual(1);
         const restoredStability = await assertCanvasViewportStable(page);
         expect(
           Math.abs(
-            restoredStability.after.width - originalCanvasViewport.width,
+            restoredStability.after.width - preResizeStability.after.width,
           ),
           "Canvas width must restore with the browser viewport",
         ).toBeLessThanOrEqual(40);
