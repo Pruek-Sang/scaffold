@@ -23,6 +23,15 @@
     "in_drawing_conventions": true,
     "in_format_validator": true,
     "in_generator_emit_path": false,
+    "layer": "A-CEIL",
+    "verdict": "OK"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": true,
+    "in_format_validator": true,
+    "in_generator_emit_path": false,
     "layer": "A-DIMS",
     "verdict": "OK"
   },
@@ -92,11 +101,11 @@
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
+    "in_drawing_conventions": true,
     "in_format_validator": true,
     "in_generator_emit_path": false,
     "layer": "A-ROOF",
-    "verdict": "MISMATCH"
+    "verdict": "OK"
   },
   {
     "in_cad_quality_doc_expected": false,
@@ -248,6 +257,33 @@
     "in_drawing_conventions": true,
     "in_format_validator": true,
     "in_generator_emit_path": false,
+    "layer": "C-ROAD",
+    "verdict": "OK"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": true,
+    "in_generator_emit_path": false,
+    "layer": "C-SETBACK",
+    "verdict": "OK"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": true,
+    "in_generator_emit_path": false,
+    "layer": "C-SITE",
+    "verdict": "OK"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": true,
+    "in_generator_emit_path": false,
     "layer": "C-TEXT",
     "verdict": "OK"
   },
@@ -271,7 +307,7 @@
   },
   {
     "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
+    "in_current_probe_entities": true,
     "in_drawing_conventions": true,
     "in_format_validator": true,
     "in_generator_emit_path": false,
@@ -316,7 +352,7 @@
   },
   {
     "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
+    "in_current_probe_entities": true,
     "in_drawing_conventions": true,
     "in_format_validator": true,
     "in_generator_emit_path": false,
@@ -376,6 +412,15 @@
     "in_generator_emit_path": false,
     "layer": "S-PIPE-VT",
     "verdict": "MISMATCH"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": true,
+    "in_generator_emit_path": false,
+    "layer": "S-RISER",
+    "verdict": "OK"
   },
   {
     "in_cad_quality_doc_expected": false,

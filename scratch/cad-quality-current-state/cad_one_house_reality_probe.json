@@ -3,11 +3,11 @@
     {
       "dimension_count": 14,
       "dimension_styles_used": [
-        "SCAFFOLD-DIM-PLAN-1-75"
+        "SCAFFOLD-DIM-PLAN-1-50"
       ],
       "dimensions": [
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 3000.0,
           "xdata": [
@@ -17,7 +17,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 3000.0,
           "xdata": [
@@ -27,7 +27,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 2000.0,
           "xdata": [
@@ -37,7 +37,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 2500.0,
           "xdata": [
@@ -47,7 +47,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 2000.0,
           "xdata": [
@@ -57,7 +57,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 2000.0,
           "xdata": [
@@ -67,7 +67,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -77,7 +77,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 5000.0,
           "xdata": [
@@ -87,7 +87,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 3000.0,
           "xdata": [
@@ -97,7 +97,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 5500.0,
           "xdata": [
@@ -107,7 +107,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 3000.0,
           "xdata": [
@@ -117,7 +117,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 3999.9999999999995,
           "xdata": [
@@ -127,7 +127,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 10000.0,
           "xdata": [
@@ -137,7 +137,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 8500.0,
           "xdata": [
@@ -252,6 +252,7 @@
       "dxfversion": "AC1024",
       "entity_layers": [
         "A-ANNO",
+        "A-CEIL",
         "A-DIMS",
         "A-DOOR",
         "A-FIXT",
@@ -259,6 +260,8 @@
         "A-ROOM",
         "A-WALL",
         "A-WIND",
+        "E-LIGHT",
+        "E-TEXT",
         "X-NORT",
         "X-SCBAR",
         "X-TBLK",
@@ -277,6 +280,11 @@
         },
         "A-ANNO": {
           "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "A-CEIL": {
+          "color": 8,
           "linetype": "CONTINUOUS",
           "lineweight": 13
         },
@@ -304,6 +312,11 @@
           "color": 4,
           "linetype": "CENTER",
           "lineweight": 13
+        },
+        "A-ROOF": {
+          "color": 30,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
         },
         "A-ROOM": {
           "color": 3,
@@ -355,6 +368,21 @@
           "linetype": "CONTINUOUS",
           "lineweight": 25
         },
+        "C-ROAD": {
+          "color": 5,
+          "linetype": "CONTINUOUS",
+          "lineweight": 50
+        },
+        "C-SETBACK": {
+          "color": 4,
+          "linetype": "DASHED",
+          "lineweight": 18
+        },
+        "C-SITE": {
+          "color": 30,
+          "linetype": "CONTINUOUS",
+          "lineweight": 35
+        },
         "C-TEXT": {
           "color": 7,
           "linetype": "CONTINUOUS",
@@ -405,6 +433,11 @@
           "linetype": "CONTINUOUS",
           "lineweight": 35
         },
+        "S-RISER": {
+          "color": 1,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
         "S-TEXT": {
           "color": 6,
           "linetype": "CONTINUOUS",
@@ -440,17 +473,23 @@
         "Layout1": {
           "INSERT": 1,
           "LWPOLYLINE": 5,
-          "TEXT": 1,
+          "TEXT": 4,
           "VIEWPORT": 1
         },
         "Model": {
           "ARC": 6,
-          "CIRCLE": 22,
+          "CIRCLE": 32,
           "DIMENSION": 14,
-          "LINE": 198,
-          "LWPOLYLINE": 17,
+          "LINE": 287,
+          "LWPOLYLINE": 23,
           "POINT": 1,
-          "TEXT": 22
+          "TEXT": 37
+        },
+        "RCP-F1": {
+          "INSERT": 1,
+          "LWPOLYLINE": 5,
+          "TEXT": 4,
+          "VIEWPORT": 1
         }
       },
       "lwd_display": 0,
@@ -458,23 +497,17 @@
       "missing_layer_definitions": [],
       "modelspace_entity_counts": {
         "ARC": 6,
-        "CIRCLE": 22,
+        "CIRCLE": 32,
         "DIMENSION": 14,
-        "LINE": 198,
-        "LWPOLYLINE": 17,
+        "LINE": 287,
+        "LWPOLYLINE": 23,
         "POINT": 1,
-        "TEXT": 22
+        "TEXT": 37
       },
-      "paperspace_viewport_count": 1,
-      "scale_bar_related_entity_count": 243,
-      "scale_label_text": [
-        {
-          "layer": "A-ANNO",
-          "layout": "Model",
-          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75"
-        }
-      ],
-      "sha256": "4f12c7f2281a9c2868bf8ff019bb7fe684fb0dc2bfa0bfbfc166c0f297cc8d0a",
+      "paperspace_viewport_count": 2,
+      "scale_bar_related_entity_count": 365,
+      "scale_label_text": [],
+      "sha256": "17469dab767c655511783b6a066f383e2678cc20677cfeda606047e9b96c2891",
       "title_block_text": [
         {
           "layer": "X-TBLK",
@@ -499,12 +532,12 @@
         {
           "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "1:75"
+          "text": "1:50"
         },
         {
           "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "2026-07-30"
+          "text": "2026-08-04"
         },
         {
           "layer": "X-TBLK",
@@ -530,13 +563,110 @@
           "layer": "X-TBLK",
           "layout": "Layout1",
           "text": "LOD 200"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "MODEL ORIGIN: BOTTOM-LEFT BUILDING FOOTPRINT"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:50"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "PRELIMINARY - PENDING ENGINEER SIGN-OFF"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "CAD-PROBE"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "CAD Quality Probe House"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "A2-04"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "REFLECTED CEILING PLAN - FLOOR 1"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "1:75"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "2026-08-04"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "4a9df7d9-731d-5ef2-a3e2-70d42fcc5033"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "114d5cd2-6864-5e75-9450-078b338d9354"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "preliminary"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "LOD 200"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "MODEL ORIGIN: BOTTOM-LEFT BUILDING FOOTPRINT"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F1",
+          "text": "PRELIMINARY - PENDING ENGINEER SIGN-OFF"
         }
       ],
-      "title_block_text_count": 11,
+      "title_block_text_count": 28,
       "validator_unknown_layers": [],
       "viewports": [
         {
           "layout": "Layout1",
+          "paper_height": 187.0,
+          "scale_ratio": 50.0,
+          "view_height": 9350.0,
+          "xdata": [
+            "VIEWPORT",
+            "scale=1:50",
+            "floor_count=1",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "layout": "RCP-F1",
           "paper_height": 187.0,
           "scale_ratio": 75.0,
           "view_height": 14025.0,
@@ -549,29 +679,32 @@
         }
       ],
       "xdata_by_layer": {
-        "A-ANNO": 32,
+        "A-ANNO": 18,
+        "A-CEIL": 150,
         "A-DIMS": 28,
         "A-DOOR": 36,
         "A-FIXT": 58,
         "A-GRID": 36,
-        "A-ROOM": 12,
+        "A-ROOM": 36,
         "A-WALL": 320,
         "A-WIND": 30,
+        "E-LIGHT": 60,
+        "E-TEXT": 20,
         "X-NORT": 8,
-        "X-SCBAR": 6,
-        "X-TBLK": 1,
-        "X-VPORT": 1
+        "X-SCBAR": 12,
+        "X-TBLK": 8,
+        "X-VPORT": 2
       },
-      "xdata_entity_count": 568
+      "xdata_entity_count": 822
     },
     {
       "dimension_count": 12,
       "dimension_styles_used": [
-        "SCAFFOLD-DIM-PLAN-1-75"
+        "SCAFFOLD-DIM-PLAN-1-50"
       ],
       "dimensions": [
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 2000.0,
           "xdata": [
@@ -581,7 +714,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 2500.0,
           "xdata": [
@@ -591,7 +724,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -601,7 +734,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -611,7 +744,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -621,7 +754,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -631,7 +764,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -641,7 +774,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 4000.0,
           "xdata": [
@@ -651,7 +784,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 1500.0,
           "xdata": [
@@ -661,7 +794,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 3999.9999999999995,
           "xdata": [
@@ -671,7 +804,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 10000.0,
           "xdata": [
@@ -681,7 +814,7 @@
           ]
         },
         {
-          "dimstyle": "SCAFFOLD-DIM-PLAN-1-75",
+          "dimstyle": "SCAFFOLD-DIM-PLAN-1-50",
           "layer": "A-DIMS",
           "measurement": 8000.0,
           "xdata": [
@@ -796,6 +929,7 @@
       "dxfversion": "AC1024",
       "entity_layers": [
         "A-ANNO",
+        "A-CEIL",
         "A-DIMS",
         "A-DOOR",
         "A-FIXT",
@@ -803,6 +937,8 @@
         "A-ROOM",
         "A-WALL",
         "A-WIND",
+        "E-LIGHT",
+        "E-TEXT",
         "X-NORT",
         "X-SCBAR",
         "X-TBLK",
@@ -821,6 +957,11 @@
         },
         "A-ANNO": {
           "color": 7,
+          "linetype": "CONTINUOUS",
+          "lineweight": 13
+        },
+        "A-CEIL": {
+          "color": 8,
           "linetype": "CONTINUOUS",
           "lineweight": 13
         },
@@ -848,6 +989,11 @@
           "color": 4,
           "linetype": "CENTER",
           "lineweight": 13
+        },
+        "A-ROOF": {
+          "color": 30,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
         },
         "A-ROOM": {
           "color": 3,
@@ -899,6 +1045,21 @@
           "linetype": "CONTINUOUS",
           "lineweight": 25
         },
+        "C-ROAD": {
+          "color": 5,
+          "linetype": "CONTINUOUS",
+          "lineweight": 50
+        },
+        "C-SETBACK": {
+          "color": 4,
+          "linetype": "DASHED",
+          "lineweight": 18
+        },
+        "C-SITE": {
+          "color": 30,
+          "linetype": "CONTINUOUS",
+          "lineweight": 35
+        },
         "C-TEXT": {
           "color": 7,
           "linetype": "CONTINUOUS",
@@ -949,6 +1110,11 @@
           "linetype": "CONTINUOUS",
           "lineweight": 35
         },
+        "S-RISER": {
+          "color": 1,
+          "linetype": "CONTINUOUS",
+          "lineweight": 25
+        },
         "S-TEXT": {
           "color": 6,
           "linetype": "CONTINUOUS",
@@ -984,17 +1150,23 @@
         "Layout1": {
           "INSERT": 1,
           "LWPOLYLINE": 5,
-          "TEXT": 1,
+          "TEXT": 4,
           "VIEWPORT": 1
         },
         "Model": {
           "ARC": 4,
-          "CIRCLE": 8,
+          "CIRCLE": 16,
           "DIMENSION": 12,
-          "LINE": 146,
-          "LWPOLYLINE": 17,
+          "LINE": 222,
+          "LWPOLYLINE": 22,
           "POINT": 1,
-          "TEXT": 20
+          "TEXT": 32
+        },
+        "RCP-F2": {
+          "INSERT": 1,
+          "LWPOLYLINE": 5,
+          "TEXT": 4,
+          "VIEWPORT": 1
         }
       },
       "lwd_display": 0,
@@ -1002,23 +1174,17 @@
       "missing_layer_definitions": [],
       "modelspace_entity_counts": {
         "ARC": 4,
-        "CIRCLE": 8,
+        "CIRCLE": 16,
         "DIMENSION": 12,
-        "LINE": 146,
-        "LWPOLYLINE": 17,
+        "LINE": 222,
+        "LWPOLYLINE": 22,
         "POINT": 1,
-        "TEXT": 20
+        "TEXT": 32
       },
-      "paperspace_viewport_count": 1,
-      "scale_bar_related_entity_count": 189,
-      "scale_label_text": [
-        {
-          "layer": "A-ANNO",
-          "layout": "Model",
-          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75"
-        }
-      ],
-      "sha256": "89599eeb53ef45f66dd63d2656953ad5eb0b47fc67240e2445ca96958fc162fd",
+      "paperspace_viewport_count": 2,
+      "scale_bar_related_entity_count": 294,
+      "scale_label_text": [],
+      "sha256": "d7684bf185d78ca65ea02e982c4ef67ef629a9e2bb00841a5106ad57fbd02e22",
       "title_block_text": [
         {
           "layer": "X-TBLK",
@@ -1043,12 +1209,12 @@
         {
           "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "1:75"
+          "text": "1:50"
         },
         {
           "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "2026-07-30"
+          "text": "2026-08-04"
         },
         {
           "layer": "X-TBLK",
@@ -1074,13 +1240,110 @@
           "layer": "X-TBLK",
           "layout": "Layout1",
           "text": "LOD 200"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "MODEL ORIGIN: BOTTOM-LEFT BUILDING FOOTPRINT"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:50"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "Layout1",
+          "text": "PRELIMINARY - PENDING ENGINEER SIGN-OFF"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "CAD-PROBE"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "CAD Quality Probe House"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "A2-05"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "REFLECTED CEILING PLAN - FLOOR 2"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "1:75"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "2026-08-04"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "4a9df7d9-731d-5ef2-a3e2-70d42fcc5033"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "114d5cd2-6864-5e75-9450-078b338d9354"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "preliminary"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "LOD 200"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "MODEL ORIGIN: BOTTOM-LEFT BUILDING FOOTPRINT"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:75"
+        },
+        {
+          "layer": "X-TBLK",
+          "layout": "RCP-F2",
+          "text": "PRELIMINARY - PENDING ENGINEER SIGN-OFF"
         }
       ],
-      "title_block_text_count": 11,
+      "title_block_text_count": 28,
       "validator_unknown_layers": [],
       "viewports": [
         {
           "layout": "Layout1",
+          "paper_height": 187.0,
+          "scale_ratio": 50.0,
+          "view_height": 9350.0,
+          "xdata": [
+            "VIEWPORT",
+            "scale=1:50",
+            "floor_count=1",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "layout": "RCP-F2",
           "paper_height": 187.0,
           "scale_ratio": 75.0,
           "view_height": 14025.0,
@@ -1093,34 +1356,68 @@
         }
       ],
       "xdata_by_layer": {
-        "A-ANNO": 28,
+        "A-ANNO": 16,
+        "A-CEIL": 130,
         "A-DIMS": 24,
         "A-DOOR": 24,
         "A-FIXT": 38,
         "A-GRID": 36,
-        "A-ROOM": 10,
+        "A-ROOM": 30,
         "A-WALL": 224,
         "A-WIND": 24,
+        "E-LIGHT": 48,
+        "E-TEXT": 16,
         "X-NORT": 8,
-        "X-SCBAR": 6,
-        "X-TBLK": 1,
-        "X-VPORT": 1
+        "X-SCBAR": 12,
+        "X-TBLK": 8,
+        "X-VPORT": 2
       },
-      "xdata_entity_count": 424
+      "xdata_entity_count": 640
     }
   ],
   "errors": [],
   "generation": {
     "document_code": "FLR-PLAN-DXF",
     "file_format": "zip",
-    "file_size_bytes": 34630,
+    "file_size_bytes": 41687,
     "metadata": {
       "architectural_detail_entity_count": 48,
       "architectural_detail_source_status": "derived_preliminary",
       "audit_tag": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+      "auxiliary_sheet_count": 2,
+      "auxiliary_sheets": [
+        {
+          "drawing_scale": "1:75",
+          "drawing_title": "REFLECTED CEILING PLAN - FLOOR 1",
+          "entity_count": 122,
+          "layout_name": "RCP-F1",
+          "model_kind": "reflected_ceiling_plan",
+          "sheet_number": "A2-04",
+          "source_refs": [
+            "bim.rooms:floor-1",
+            "bim.electrical_device_placements:0",
+            "derived_light_fixtures:10"
+          ],
+          "source_status": "preliminary"
+        },
+        {
+          "drawing_scale": "1:75",
+          "drawing_title": "REFLECTED CEILING PLAN - FLOOR 2",
+          "entity_count": 103,
+          "layout_name": "RCP-F2",
+          "model_kind": "reflected_ceiling_plan",
+          "sheet_number": "A2-05",
+          "source_refs": [
+            "bim.rooms:floor-2",
+            "bim.electrical_device_placements:0",
+            "derived_light_fixtures:8"
+          ],
+          "source_status": "preliminary"
+        }
+      ],
       "convention_version": "SCAFFOLD-BIM-GEOMETRY-v1.0",
       "floor_count": 2,
-      "layer_count": 32,
+      "layer_count": 38,
       "layer_names": [
         "A-WALL",
         "A-WALL-HATCH",
@@ -1132,6 +1429,8 @@
         "A-ANNO",
         "A-GRID",
         "A-ELEV",
+        "A-CEIL",
+        "A-ROOF",
         "E-LIGHT",
         "E-POWER",
         "E-CIRC",
@@ -1140,6 +1439,7 @@
         "E-DIMS",
         "S-PIPE",
         "S-FIXT",
+        "S-RISER",
         "S-VENT",
         "S-TEXT",
         "C-GRID",
@@ -1149,6 +1449,9 @@
         "C-REBAR",
         "C-DIMS",
         "C-TEXT",
+        "C-SITE",
+        "C-ROAD",
+        "C-SETBACK",
         "X-TBLK",
         "X-NORT",
         "X-SCBAR",
@@ -1193,6 +1496,7 @@
   },
   "manifest": {
     "audit_tag": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+    "auxiliary_sheet_count": 2,
     "building_id": "f8a7999a-e7b6-5d1d-8f9b-4637a8859b0b",
     "composition_mode": "per_floor",
     "design_run_id": "4a9df7d9-731d-5ef2-a3e2-70d42fcc5033",
@@ -1202,14 +1506,30 @@
       {
         "architectural_detail_entity_count": 29,
         "architectural_detail_source_status": "derived_preliminary",
-        "bytes": 173444,
+        "auxiliary_sheets": [
+          {
+            "drawing_scale": "1:75",
+            "drawing_title": "REFLECTED CEILING PLAN - FLOOR 1",
+            "entity_count": 122,
+            "layout_name": "RCP-F1",
+            "model_kind": "reflected_ceiling_plan",
+            "sheet_number": "A2-04",
+            "source_refs": [
+              "bim.rooms:floor-1",
+              "bim.electrical_device_placements:0",
+              "derived_light_fixtures:10"
+            ],
+            "source_status": "preliminary"
+          }
+        ],
+        "bytes": 228825,
         "circulation": {
           "component_count": 1,
           "connected_room_count": 6,
           "room_count": 6,
           "status": "complete"
         },
-        "drawing_scale": "1:75",
+        "drawing_scale": "1:50",
         "dxf_file": "dxf/floor-1.dxf",
         "floor_number": 1,
         "proof_hashes": {
@@ -1220,7 +1540,7 @@
           "dim_label_map": "proofs/dim_label_map_floor-1.json",
           "dim_source_map": "proofs/dim_source_map_floor-1.json"
         },
-        "sha256": "4f12c7f2281a9c2868bf8ff019bb7fe684fb0dc2bfa0bfbfc166c0f297cc8d0a",
+        "sha256": "17469dab767c655511783b6a066f383e2678cc20677cfeda606047e9b96c2891",
         "source_status": "preliminary",
         "source_status_by_discipline": {
           "architecture": "preliminary",
@@ -1232,14 +1552,30 @@
       {
         "architectural_detail_entity_count": 19,
         "architectural_detail_source_status": "derived_preliminary",
-        "bytes": 139680,
+        "auxiliary_sheets": [
+          {
+            "drawing_scale": "1:75",
+            "drawing_title": "REFLECTED CEILING PLAN - FLOOR 2",
+            "entity_count": 103,
+            "layout_name": "RCP-F2",
+            "model_kind": "reflected_ceiling_plan",
+            "sheet_number": "A2-05",
+            "source_refs": [
+              "bim.rooms:floor-2",
+              "bim.electrical_device_placements:0",
+              "derived_light_fixtures:8"
+            ],
+            "source_status": "preliminary"
+          }
+        ],
+        "bytes": 187787,
         "circulation": {
           "component_count": 1,
           "connected_room_count": 5,
           "room_count": 5,
           "status": "complete"
         },
-        "drawing_scale": "1:75",
+        "drawing_scale": "1:50",
         "dxf_file": "dxf/floor-2.dxf",
         "floor_number": 2,
         "proof_hashes": {
@@ -1250,7 +1586,7 @@
           "dim_label_map": "proofs/dim_label_map_floor-2.json",
           "dim_source_map": "proofs/dim_source_map_floor-2.json"
         },
-        "sha256": "89599eeb53ef45f66dd63d2656953ad5eb0b47fc67240e2445ca96958fc162fd",
+        "sha256": "d7684bf185d78ca65ea02e982c4ef67ef629a9e2bb00841a5106ad57fbd02e22",
         "source_status": "preliminary",
         "source_status_by_discipline": {
           "architecture": "preliminary",
@@ -1260,7 +1596,7 @@
         }
       }
     ],
-    "generated_at": "2026-07-30T23:28:04.495620+00:00",
+    "generated_at": "2026-08-04T08:15:08.971984+00:00",
     "project_id": "7fb37a07-3acc-5d28-bb21-73f698af832f",
     "schema": "scaffold.dxf.manifest/2",
     "spec_id": "fed67ab7-e30a-538b-8665-c125859fc23c",
