@@ -3108,6 +3108,12 @@ p {
   min-height: 0;
 }
 
+.canvas-floor-panel {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .canvas-viewport-fill {
   position: relative;
   width: 100%;

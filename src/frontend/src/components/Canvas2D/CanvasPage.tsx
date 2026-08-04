@@ -122,6 +122,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
         />
         <div
           id="canvas-floor-panel"
+          className="canvas-floor-panel"
           role="tabpanel"
           aria-labelledby={`canvas-floor-tab-${activeFloorIndex}`}
         >
