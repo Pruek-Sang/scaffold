@@ -272,6 +272,7 @@ class TestDXFLayers:
             "E-DIMS",
             "S-PIPE",
             "S-FIXT",
+            "S-RISER",
             "S-VENT",
             "S-TEXT",
             "C-GRID",

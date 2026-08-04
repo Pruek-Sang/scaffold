@@ -560,23 +560,47 @@ def make_matrix(probe: dict[str, Any]) -> list[dict[str, str]]:
         except ValueError:
             return None
 
+    def viewport_scales_match(floor: dict[str, Any]) -> bool:
+        """Match every paperspace viewport to its manifest-owned sheet scale."""
+        primary_scale = floor_scale(floor)
+        if primary_scale is None:
+            return False
+        expected_scales = {"Layout1": primary_scale}
+        for sheet in floor.get("auxiliary_sheets", []):
+            if not isinstance(sheet, dict):
+                return False
+            layout_name = str(sheet.get("layout_name") or "")
+            drawing_scale = floor_scale(sheet)
+            if not layout_name or drawing_scale is None:
+                return False
+            expected_scales[layout_name] = drawing_scale
+
+        viewports = dxf_by_label.get(floor.get("dxf_file"), {}).get("viewports", [])
+        viewports_by_layout: dict[str, list[dict[str, Any]]] = {}
+        for viewport in viewports:
+            if not isinstance(viewport, dict):
+                return False
+            layout_name = str(viewport.get("layout") or "")
+            viewports_by_layout.setdefault(layout_name, []).append(viewport)
+        if set(viewports_by_layout) != set(expected_scales):
+            return False
+
+        for layout_name, expected_scale in expected_scales.items():
+            layout_viewports = viewports_by_layout.get(layout_name, [])
+            if len(layout_viewports) != 1:
+                return False
+            viewport = layout_viewports[0]
+            scale_ratio = viewport.get("scale_ratio")
+            if scale_ratio is None:
+                return False
+            if abs(float(scale_ratio) - expected_scale) / expected_scale > 0.005:
+                return False
+            if f"scale=1:{expected_scale}" not in viewport.get("xdata", []):
+                return False
+        return True
+
     viewport_scale_ok = bool(manifest_floors) and all(
-        (scale := floor_scale(floor)) is not None
-        and len(
-            dxf_by_label.get(floor.get("dxf_file"), {}).get("viewports", [])
-        ) == 1
-        and abs(
-            float(
-                dxf_by_label[floor["dxf_file"]]["viewports"][0][
-                    "scale_ratio"
-                ]
-            )
-            - scale
-        )
-        <= 1e-6
-        and f"scale=1:{scale}"
-        in dxf_by_label[floor["dxf_file"]]["viewports"][0].get("xdata", [])
-        for floor in manifest_floors
+        viewport_scales_match(floor) for floor in manifest_floors
     )
     dimstyles_ok = bool(manifest_floors) and all(
         (scale := floor_scale(floor)) is not None

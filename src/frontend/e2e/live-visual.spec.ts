@@ -171,6 +171,9 @@ async function assertGeometryPixelAnchors(
   page: Page,
   floor: CanvasAnchorFloor,
 ): Promise<{
+  drawableWallCount: number;
+  fullyOpenedWallCount: number;
+  fullyOpenedWallHitCount: number;
   openingHitFraction: number;
   renderableOpeningCount: number;
   wallHitFraction: number;
@@ -257,6 +260,8 @@ async function assertGeometryPixelAnchors(
       };
 
       let wallHits = 0;
+      let drawableWallCount = 0;
+      const fullyOpenedWallIds = new Set<string>();
       for (const wall of walls) {
         if (
           wall.start_x === undefined ||
@@ -273,7 +278,9 @@ async function assertGeometryPixelAnchors(
         const dy = wall.end_y - wall.start_y;
         const length = Math.hypot(dx, dy);
         if (length <= 0) {
-          throw new Error(`Persisted wall ${wall.wall_segment_id} has zero length`);
+          throw new Error(
+            `Persisted wall ${wall.wall_segment_id} has zero length`,
+          );
         }
         // Door/window rendering intentionally erases the parent wall. Probe a
         // declared wall span that is outside every persisted opening instead.
@@ -287,22 +294,41 @@ async function assertGeometryPixelAnchors(
             );
             const end = Math.min(
               1,
-              ((opening.position_along_wall_m ?? 0) + (opening.width_m ?? 0) + clearanceM) /
+              ((opening.position_along_wall_m ?? 0) +
+                (opening.width_m ?? 0) +
+                clearanceM) /
                 length,
             );
             return { end, start };
-          });
-        const anchorFraction = [0.15, 0.25, 0.375, 0.5, 0.625, 0.75, 0.85].find(
-          (candidate) =>
-            openingIntervals.every(
-              (interval) => candidate < interval.start || candidate > interval.end,
-            ),
-        );
-        if (anchorFraction === undefined) {
-          throw new Error(
-            `Persisted wall ${wall.wall_segment_id} has no drawable span outside openings`,
-          );
+          })
+          .sort((left, right) => left.start - right.start);
+        const drawableSpans: Array<{ end: number; start: number }> = [];
+        let cursor = 0;
+        for (const interval of openingIntervals) {
+          if (interval.start > cursor) {
+            drawableSpans.push({ end: interval.start, start: cursor });
+          }
+          cursor = Math.max(cursor, interval.end);
         }
+        if (cursor < 1) {
+          drawableSpans.push({ end: 1, start: cursor });
+        }
+        const anchorSpan = drawableSpans.reduce<{
+          end: number;
+          start: number;
+        } | null>(
+          (longest, span) =>
+            !longest || span.end - span.start > longest.end - longest.start
+              ? span
+              : longest,
+          null,
+        );
+        if (!anchorSpan || anchorSpan.end - anchorSpan.start < 0.015) {
+          fullyOpenedWallIds.add(wall.wall_segment_id);
+          continue;
+        }
+        drawableWallCount += 1;
+        const anchorFraction = (anchorSpan.start + anchorSpan.end) / 2;
         const anchor = toCanvasPixel(
           wall.start_x + dx * anchorFraction,
           wall.start_y + dy * anchorFraction,
@@ -321,6 +347,7 @@ async function assertGeometryPixelAnchors(
 
       let openingHits = 0;
       let renderableOpeningCount = 0;
+      const fullyOpenedWallHits = new Set<string>();
       for (const opening of floorData.openings ?? []) {
         const wall = wallById.get(opening.wall_segment_id);
         if (
@@ -366,7 +393,8 @@ async function assertGeometryPixelAnchors(
                   normal.y * 0.035,
               }
             : (() => {
-                const hingeOnRight = opening.swing_side?.toLowerCase() === "right";
+                const hingeOnRight =
+                  opening.swing_side?.toLowerCase() === "right";
                 const opensOutward =
                   opening.swing_direction?.toLowerCase() === "outward";
                 const hinge = hingeOnRight
@@ -386,45 +414,54 @@ async function assertGeometryPixelAnchors(
         const anchor = toCanvasPixel(probePoint.x, probePoint.y);
         renderableOpeningCount += 1;
         if (
-          hasPixelNear(
-            anchor,
-            10,
-            (red, green, blue, alpha) => {
-              if (alpha <= 32) {
-                return false;
-              }
-              const expectedColors =
-                openingType === "window"
-                  ? [[14, 116, 144]]
-                  : [
-                      [154, 91, 36],
-                      [183, 121, 31],
-                    ];
-              return expectedColors.some(
-                ([expectedRed, expectedGreen, expectedBlue]) =>
-                  Math.abs(red - expectedRed) <= 28 &&
-                  Math.abs(green - expectedGreen) <= 28 &&
-                  Math.abs(blue - expectedBlue) <= 28,
-              );
-            },
-          )
+          hasPixelNear(anchor, 10, (red, green, blue, alpha) => {
+            if (alpha <= 32) {
+              return false;
+            }
+            const expectedColors =
+              openingType === "window"
+                ? [[14, 116, 144]]
+                : [
+                    [154, 91, 36],
+                    [183, 121, 31],
+                  ];
+            return expectedColors.some(
+              ([expectedRed, expectedGreen, expectedBlue]) =>
+                Math.abs(red - expectedRed) <= 28 &&
+                Math.abs(green - expectedGreen) <= 28 &&
+                Math.abs(blue - expectedBlue) <= 28,
+            );
+          })
         ) {
           openingHits += 1;
+          if (fullyOpenedWallIds.has(opening.wall_segment_id ?? "")) {
+            fullyOpenedWallHits.add(opening.wall_segment_id ?? "");
+          }
         }
       }
 
       return {
-        openingHitFraction:
-          openingHits / Math.max(renderableOpeningCount, 1),
+        drawableWallCount,
+        fullyOpenedWallCount: fullyOpenedWallIds.size,
+        fullyOpenedWallHitCount: fullyOpenedWallHits.size,
+        openingHitFraction: openingHits / Math.max(renderableOpeningCount, 1),
         renderableOpeningCount,
-        wallHitFraction: wallHits / Math.max(walls.length, 1),
+        wallHitFraction: wallHits / Math.max(drawableWallCount, 1),
       };
     }, floor);
 
   expect(
+    metrics.drawableWallCount,
+    "At least one persisted wall span must remain visibly rendered outside openings",
+  ).toBeGreaterThan(0);
+  expect(
     metrics.wallHitFraction,
     "Persisted wall coordinates must produce dark pixels at their rendered anchors",
   ).toBeGreaterThanOrEqual(0.75);
+  expect(
+    metrics.fullyOpenedWallHitCount,
+    "A wall consumed by door/window openings must still prove a visible persisted opening",
+  ).toBe(metrics.fullyOpenedWallCount);
   expect(
     metrics.openingHitFraction,
     "Persisted opening coordinates must produce door/window pixels at their rendered anchors",
@@ -1385,11 +1422,7 @@ test.describe("SCAFFOLD visual live gate", () => {
           "Fresh live Canvas must use persisted Brief geometry",
         ).toBe("persisted_geometry");
         expect(
-          [
-            "run_scoped",
-            "baseline_room_units",
-            "mixed_atomic_room_units",
-          ],
+          ["run_scoped", "baseline_room_units", "mixed_atomic_room_units"],
           "Fresh live Canvas must expose an explicitly complete atomic geometry lineage",
         ).toContain(floor.geometry_lineage_status);
         expect(["wet_core_left", "wet_core_right", "area_rows"]).toContain(
@@ -1488,7 +1521,9 @@ test.describe("SCAFFOLD visual live gate", () => {
         );
         expect(
           Number(
-            await canvasViewport.getAttribute("data-rendered-plan-detail-count"),
+            await canvasViewport.getAttribute(
+              "data-rendered-plan-detail-count",
+            ),
           ),
           `${activeFloor.floor_name ?? floorIndex} must render Brief-derived room-use plan detail`,
         ).toBeGreaterThan(0);
@@ -1530,9 +1565,8 @@ test.describe("SCAFFOLD visual live gate", () => {
           .poll(
             async () =>
               Math.abs(
-                Number(
-                  await canvasViewport.getAttribute("data-stage-scale"),
-                ) - fittedScale,
+                Number(await canvasViewport.getAttribute("data-stage-scale")) -
+                  fittedScale,
               ),
             {
               message:
@@ -1583,8 +1617,7 @@ test.describe("SCAFFOLD visual live gate", () => {
         const alternateStability = await assertCanvasViewportStable(page);
         expect(
           Math.abs(
-            alternateStability.after.width -
-              preResizeStability.after.width,
+            alternateStability.after.width - preResizeStability.after.width,
           ),
           "Responsive proof must exercise a genuinely different Canvas width",
         ).toBeGreaterThan(20);

@@ -1150,6 +1150,7 @@ p {
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   padding: 10px;
@@ -3102,6 +3103,7 @@ p {
   border: 1px solid var(--line);
   border-radius: 8px;
   width: 100%;
+  min-width: 0;
   height: clamp(480px, calc(100dvh - 250px), 720px);
   min-height: 0;
 }
@@ -3109,6 +3111,7 @@ p {
 .canvas-viewport-fill {
   position: relative;
   width: 100%;
+  min-width: 0;
   height: 100%;
   min-height: 0;
 }

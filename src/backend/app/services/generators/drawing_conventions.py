@@ -128,6 +128,7 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     # ── Sanitary (S-*) ──────────────────────────────────────────────────
     LayerSpec("S-PIPE",       5, "CONTINUOUS", "All pipe runs (CW/HW/DR/VT differentiated by entity attribute)", 35),
     LayerSpec("S-FIXT",       6, "CONTINUOUS", "Plumbing fixtures",                          18),
+    LayerSpec("S-RISER",      1, "CONTINUOUS", "Sanitary riser penetration markers",         25),
     LayerSpec("S-VENT",       4, "DASHED2",    "Vent stacks / risers",                       25),
     LayerSpec("S-TEXT",       6, "CONTINUOUS", "Pipe labels (Ø, slope)",                     13),
     # ── Civil / Structural (C-*) ────────────────────────────────────────

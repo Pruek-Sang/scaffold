@@ -17,6 +17,7 @@ from app.models.discipline import (
     PlumbingFixture,
     PlumbingSegment,
 )
+from app.models.geometry_runtime import PlumbingFixturePlacement, RoomBoundaryVertex
 from app.models.run_results import DesignRun
 from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_models import build_electrical_models
@@ -81,9 +82,31 @@ def _lineage(
     }
 
 
-def _room_payload(rooms: Sequence[Room]) -> list[dict[str, Any]]:
-    return [
-        {
+def _room_payload(
+    rooms: Sequence[Room],
+    room_boundary_vertices: Sequence[RoomBoundaryVertex] = (),
+) -> list[dict[str, Any]]:
+    """Build sanitary input from the selected design geometry, not room order.
+
+    Brief materialization may keep the authoritative boundary rows on the
+    baseline geometry set while a design run is being calculated. The caller
+    supplies the geometry-selection result so this materializer never looks up
+    a stale project-wide row and never substitutes an arbitrary room index when
+    persisted coordinates exist.
+    """
+    vertices_by_room: dict[str, list[RoomBoundaryVertex]] = {}
+    for vertex in room_boundary_vertices:
+        vertices_by_room.setdefault(str(vertex.room_id), []).append(vertex)
+
+    payload: list[dict[str, Any]] = []
+    for room in rooms:
+        vertices = vertices_by_room.get(str(room.id), [])
+        source_ref: dict[str, Any] = {
+            "source_id": str(room.id),
+            "source_table": "bim.rooms",
+            "source_status": "derived_preliminary",
+        }
+        entry: dict[str, Any] = {
             "id": str(room.id),
             "name": room.name,
             "type": room.room_type,
@@ -92,8 +115,26 @@ def _room_payload(rooms: Sequence[Room]) -> list[dict[str, Any]]:
             "length": float(room.length_m) if room.length_m is not None else None,
             "area_sqm": float(room.area_sqm) if room.area_sqm is not None else None,
         }
-        for room in rooms
-    ]
+        if vertices:
+            x_values = [float(vertex.x_m) for vertex in vertices]
+            y_values = [float(vertex.y_m) for vertex in vertices]
+            min_x, max_x = min(x_values), max(x_values)
+            min_y, max_y = min(y_values), max(y_values)
+            geometry_width = max_x - min_x
+            geometry_length = max_y - min_y
+            entry.update({"x_m": min_x, "y_m": min_y})
+            if geometry_width > 0:
+                entry["width"] = geometry_width
+            if geometry_length > 0:
+                entry["length"] = geometry_length
+            source_ref = {
+                "source_id": str(room.id),
+                "source_table": "bim.room_boundary_vertices",
+                "source_status": str(vertices[0].status or "derived_preliminary"),
+            }
+        entry["source_ref"] = source_ref
+        payload.append(entry)
+    return payload
 
 
 async def materialize_mep_results(
@@ -101,6 +142,7 @@ async def materialize_mep_results(
     *,
     design_run: DesignRun,
     rooms: Sequence[Room],
+    room_boundary_vertices: Sequence[RoomBoundaryVertex] = (),
     calc_results: dict[str, Any],
     design_basis_hash: str,
 ) -> dict[str, int]:
@@ -110,6 +152,7 @@ async def materialize_mep_results(
             db,
             design_run=design_run,
             rooms=rooms,
+            room_boundary_vertices=room_boundary_vertices,
             calc_results=calc_results,
             design_basis_hash=design_basis_hash,
         )
@@ -120,10 +163,11 @@ async def _materialize_mep_results(
     *,
     design_run: DesignRun,
     rooms: Sequence[Room],
+    room_boundary_vertices: Sequence[RoomBoundaryVertex],
     calc_results: dict[str, Any],
     design_basis_hash: str,
 ) -> dict[str, int]:
-    room_payload = _room_payload(rooms)
+    room_payload = _room_payload(rooms, room_boundary_vertices)
     electrical = calc_results.get("electrical", {})
     sanitary = calc_results.get("sanitary", {})
     circuits = electrical.get("circuits", []) if isinstance(electrical, dict) else []
@@ -161,6 +205,11 @@ async def _materialize_mep_results(
     await db.execute(
         delete(ElectricalCircuitLoad).where(
             ElectricalCircuitLoad.circuit_id.in_(circuit_ids)
+        )
+    )
+    await db.execute(
+        delete(PlumbingFixturePlacement).where(
+            PlumbingFixturePlacement.design_run_id == design_run.id
         )
     )
     for model in (ElectricalCircuit, ElectricalLoad, PlumbingFixture, PlumbingSegment):
@@ -238,32 +287,55 @@ async def _materialize_mep_results(
         electrical_count += 1
 
     fixture_count = 0
-    for row in (item for item in fixtures if isinstance(item, dict)):
-        room = _room_for_record(row, rooms)
+    for fixture in (route_model.fixtures if route_model is not None else []):
+        room = _room_for_record({"room_id": fixture.room_id}, rooms)
+        fixture_lineage = _lineage(
+            design_basis_hash=design_basis_hash,
+            source_model_hash=sanitary_model_hash,
+        )
+        persisted_fixture = PlumbingFixture(
+            project_id=design_run.project_id,
+            room_id=room.id,
+            floor_id=room.floor_id,
+            design_run_id=design_run.id,
+            fixture_type=fixture.fixture_type,
+            quantity=1,
+            source="sanitary_route_model",
+            fixture_code=fixture.fixture_id,
+            wsfu=_decimal(fixture.wsfu),
+            dfu=_decimal(fixture.dfu),
+            supply_size_mm=_decimal(fixture.supply_diameter_mm),
+            drain_size_mm=_decimal(fixture.drain_diameter_mm),
+            vent_size_mm=_decimal(fixture.vent_diameter_mm),
+            source_status=fixture.source_status,
+            properties={
+                "source_ref": fixture.source_ref,
+                "lineage": fixture_lineage,
+            },
+        )
+        db.add(persisted_fixture)
+        await db.flush()
         db.add(
-            PlumbingFixture(
+            PlumbingFixturePlacement(
                 project_id=design_run.project_id,
                 room_id=room.id,
                 floor_id=room.floor_id,
-                design_run_id=design_run.id,
-                fixture_type=str(row.get("fixture_type") or "unknown"),
-                quantity=1,
-                source="calculator",
-                fixture_code=str(row.get("fixture_id") or f"FX-{fixture_count + 1:03d}"),
-                wsfu=_decimal(row.get("wsfu")),
-                dfu=_decimal(row.get("dfu")),
-                supply_size_mm=_decimal(row.get("supply_diameter_mm")),
-                drain_size_mm=_decimal(row.get("drain_diameter_mm")),
-                vent_size_mm=_decimal(row.get("vent_diameter_mm")),
-                source_status=str(row.get("source_status") or "needs_data"),
+                plumbing_fixture_id=persisted_fixture.id,
+                fixture_type=fixture.fixture_type,
+                x_m=_decimal(fixture.x_m),
+                y_m=_decimal(fixture.y_m),
+                catalog_ref=fixture.label,
+                supply_type="cold_water" if fixture.supply_diameter_mm > 0 else None,
+                drain_size_mm=fixture.drain_diameter_mm,
                 properties={
-                    "source_ref": row.get("source_ref", {}),
-                    "slope_label": row.get("slope_label"),
-                    "lineage": _lineage(
-                        design_basis_hash=design_basis_hash,
-                        source_model_hash=sanitary_model_hash,
-                    ),
+                    "fixture_id": fixture.fixture_id,
+                    "source_ref": fixture.source_ref,
+                    "lineage": fixture_lineage,
                 },
+                source_spec_id=getattr(design_run, "spec_id", None),
+                design_run_id=design_run.id,
+                status=fixture.source_status,
+                source="sanitary_route_model",
             )
         )
         fixture_count += 1

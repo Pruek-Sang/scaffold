@@ -383,6 +383,15 @@ def _sanitary_source(input_data: GeneratorInput) -> dict[str, Any]:
     merged = dict(calc)
     if isinstance(ledger, dict):
         for key, value in ledger.items():
+            # Fixture placement is a drawing concern. It can add x/y/rotation
+            # without WSFU/DFU, so it must never replace the calculator's
+            # fixture-unit snapshot used by demand and pump equations.
+            if (
+                key == "fixtures"
+                and isinstance(calc.get("fixtures"), list)
+                and calc["fixtures"]
+            ):
+                continue
             if value not in (None, "", [], {}):
                 merged[key] = value
     if not merged:

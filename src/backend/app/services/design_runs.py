@@ -322,6 +322,7 @@ async def execute_design_run(
             db,
             design_run=run,
             rooms=list(rooms),
+            room_boundary_vertices=room_boundary_vertices,
             calc_results=calc_dict,
             design_basis_hash=runtime_snapshot["mep_design_basis"]["design_basis_hash"],
         )
