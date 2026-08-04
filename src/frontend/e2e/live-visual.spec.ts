@@ -1661,22 +1661,35 @@ test.describe("SCAFFOLD visual live gate", () => {
           ),
           "Canvas width must restore with the browser viewport",
         ).toBeLessThanOrEqual(40);
-        expect(
-          Math.abs(
+        const responsiveTransformDelta = {
+          scale: Math.abs(
             alternateStability.after.scale - restoredStability.after.scale,
           ),
-          "Responsive refit must change the source drawing transform",
-        ).toBeGreaterThan(0.01);
+          x: Math.abs(alternateStability.after.x - restoredStability.after.x),
+          y: Math.abs(alternateStability.after.y - restoredStability.after.y),
+        };
         await testInfo.attach("canvas-responsive-refit-evidence.json", {
           body: Buffer.from(
             JSON.stringify(
-              { alternateStability, alternateViewport, restoredStability },
+              {
+                alternateStability,
+                alternateViewport,
+                responsiveTransformDelta,
+                restoredStability,
+              },
               null,
               2,
             ),
           ),
           contentType: "application/json",
         });
+        // Height-constrained plans can keep their scale while recentering on X.
+        expect(
+          responsiveTransformDelta.scale > 0.01 ||
+            responsiveTransformDelta.x > 1 ||
+            responsiveTransformDelta.y > 1,
+          "Responsive refit must change at least one source drawing transform component",
+        ).toBe(true);
       }
       // eslint-disable-next-line no-console
       console.log(
