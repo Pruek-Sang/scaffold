@@ -88,6 +88,50 @@ def _spec_slab_thickness_m(spec_json: dict[str, Any]) -> float | None:
     return None
 
 
+def _attach_calculation_evidence(
+    calc_results: dict[str, Any],
+    runtime_snapshot: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist calculator-owned evidence before DB rows and exports consume it."""
+
+    from app.services.calculators.electrical_document import (
+        resolve_electrical_document_source,
+        verify_electrical_evidence_manifest,
+    )
+
+    basis = runtime_snapshot.get("mep_design_basis")
+    if not isinstance(basis, dict):
+        raise ValueError("Design run has no frozen MEP design basis.")
+    effective_rules = basis.get("effective_rules")
+    electrical_rules = (
+        effective_rules.get("electrical")
+        if isinstance(effective_rules, dict)
+        else None
+    )
+    electrical = calc_results.get("electrical")
+    if not isinstance(electrical_rules, dict) or not isinstance(electrical, dict):
+        raise ValueError("Design run has no electrical calculation authority.")
+
+    resolved = resolve_electrical_document_source(
+        electrical,
+        electrical_rules,
+        design_basis_hash=str(basis.get("design_basis_hash") or ""),
+    )
+    manifest = resolved.get("calculation_evidence_manifest")
+    if not isinstance(manifest, dict):
+        raise ValueError("Electrical calculation evidence manifest was not produced.")
+    evidence_errors = verify_electrical_evidence_manifest(manifest)
+    if evidence_errors:
+        raise ValueError(
+            "Electrical calculation evidence failed verification: "
+            + "; ".join(evidence_errors)
+        )
+
+    attached = dict(calc_results)
+    attached["electrical"] = resolved
+    return attached
+
+
 async def create_design_run(
     db: AsyncSession,
     project_id: uuid.UUID,
@@ -374,6 +418,7 @@ async def execute_design_run(
             rooms=room_payload,
             geom_data={"room_boundary_vertices": room_boundary_vertices},
         )
+        calc_dict = _attach_calculation_evidence(calc_dict, runtime_snapshot)
 
         from app.services.mep_materializer import materialize_mep_results
 

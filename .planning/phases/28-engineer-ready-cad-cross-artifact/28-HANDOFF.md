@@ -3,6 +3,15 @@
 ## Current Execution Checkpoint
 
 - Wave `28-0` canonical contract and baseline inventory are complete.
+- Wave `28-1` electrical calculation-authority slice is locally complete:
+  calculator-owned compatibility projection, frozen-run evidence manifest,
+  independent formula oracle, and document-model consumption are implemented.
+- Wave `28-1` remains open for quantity, sanitary, and structural authority.
+- Known next defect: `design_runs.py` still creates electrical cable BOQ rows
+  from a fixed `15 m` estimate instead of geometry-backed route length. It must
+  be removed before Wave 28-1 can close.
+- Current regression evidence for the electrical slice: `187 passed`; Ruff and
+  `git diff --check` pass.
 - Local source-model contract: `62 passed`.
 - Local CAD generator/oracle contract: `46 passed`.
 - DB-backed semantic DXF contract: `25` setup errors because local PostgreSQL
@@ -12,7 +21,7 @@
 - Do not create another worktree. Continue in
   `D:\Linux_Work\SCAFFOLD_canvas_detail`.
 
-Status: Wave 28-0 in progress.
+Status: Wave 28-1 in progress.
 
 ## Context Receipt
 
@@ -38,12 +47,12 @@ Live test project isolation and exact-ID cleanup: enforced
 6. Inspect the exact CI/CD SHA and download evidence from deployed artifacts.
 7. Do not mark Phase 28 complete until native AutoCAD and live gates pass.
 
-## Current First Code Slice
+## Current Code Slice
 
-Wave 28-1 starts with electrical calculation ownership because the current
-drawing-model builder recalculates engineering values. Preserve the public
-`build_electrical_models()` output while moving normalization/calculation into
-calculator-owned pure functions and attaching formula/profile evidence.
+Continue Wave 28-1 with quantity authority. Replace the fixed cable quantity
+path with traceable route-derived quantities, preserve explicit `NEEDS_DATA`
+when geometry does not prove a route, and prevent duplicated architecture BOQ
+rows. Then add sanitary and structural evidence before opening Wave 28-2.
 
 ## Required Review Packet Fields
 

@@ -25,7 +25,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.run_results import DesignRun
+from app.models.run_results import CalcResult, DesignRun
 from app.services.architecture_snapshot import ANCILLARY_GEOMETRY_FIELDS
 from app.services.design_runs import (
     create_design_run,
@@ -515,7 +515,45 @@ class TestExecuteDesignRun:
 
         calc_result = HouseCalculationResult()
         calc_result.architecture = {"rooms": [], "warnings": []}
-        calc_result.electrical = {"circuits": [], "warnings": []}
+        calc_result.electrical = {
+            "service_type": "1ph-230v",
+            "phase_count": 1,
+            "phases": 1,
+            "voltage_ln": 230.0,
+            "voltage_ll": 230.0,
+            "panel_id": "LP-1",
+            "circuits": [
+                {
+                    "circuit_id": "C-01",
+                    "name": "Lighting",
+                    "description": "Lighting",
+                    "type": "lighting",
+                    "connected_load_va": 600.0,
+                    "load_va": 600.0,
+                    "demand_factor": 0.8,
+                    "demand_load_va": 480.0,
+                    "current_a": 2.61,
+                    "phase": "L1",
+                    "poles": 1,
+                    "wire_mm2": 1.5,
+                    "ampacity_a": 15.0,
+                    "mcb_a": 10.0,
+                    "breaker_a": 10.0,
+                    "conduit_size_mm": 20.0,
+                    "voltage_drop_formula_profile": (
+                        "schneider-eig-steady-load-rx/1"
+                    ),
+                    "source_status": "calculated",
+                }
+            ],
+            "total_connected_va": 600.0,
+            "total_demand_va": 480.0,
+            "demand_factor": 0.8,
+            "main_current_a": 2.09,
+            "main_current_basis": "single_phase_demand_va_over_voltage_ln",
+            "main_breaker_a": 10.0,
+            "warnings": [],
+        }
         calc_result.civil = {"warnings": []}
         calc_result.sanitary = {"warnings": []}
         calc_result.solar = {"skipped": True, "warnings": []}
@@ -551,6 +589,18 @@ class TestExecuteDesignRun:
         assert result.status == "completed"
         assert result.result_summary is not None
         assert result.result_summary["discipline_count"] == 9
+        electrical_result = next(
+            call.args[0]
+            for call in fake_db.add.call_args_list
+            if isinstance(call.args[0], CalcResult)
+            and call.args[0].discipline == "electrical"
+        )
+        assert (
+            electrical_result.output_data["calculation_evidence_manifest"][
+                "discipline"
+            ]
+            == "electrical"
+        )
 
     @patch(
         "app.services.calculators.orchestrator.calculate_house",
