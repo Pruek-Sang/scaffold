@@ -6,11 +6,15 @@
 - Wave `28-1` electrical calculation-authority slice is locally complete:
   calculator-owned compatibility projection, frozen-run evidence manifest,
   independent formula oracle, and document-model consumption are implemented.
-- Wave `28-1` remains open for quantity, sanitary, and structural authority.
-- Known next defect: `design_runs.py` still creates electrical cable BOQ rows
-  from a fixed `15 m` estimate instead of geometry-backed route length. It must
-  be removed before Wave 28-1 can close.
-- Current regression evidence for the electrical slice: `187 passed`; Ruff and
+- Wave `28-1` quantity authority is locally complete: cable quantities are
+  route-derived, missing geometry remains `NEEDS_DATA`, and BOQ persistence no
+  longer assigns arbitrary catalog/price sources.
+- Wave `28-1` sanitary authority is locally complete: WSFU/DFU, pipe diameters,
+  slopes, demand, tank, septic and pump values are calculator-owned; the route
+  model performs topology/layout only. Legacy frozen profiles missing the
+  riser field use a versioned, traceable compatibility projection.
+- Wave `28-1` remains open only for structural authority and CI/DB evidence.
+- Current sanitary regression evidence: `203 passed`; targeted Ruff and
   `git diff --check` pass.
 - Local source-model contract: `62 passed`.
 - Local CAD generator/oracle contract: `46 passed`.
@@ -49,10 +53,11 @@ Live test project isolation and exact-ID cleanup: enforced
 
 ## Current Code Slice
 
-Continue Wave 28-1 with quantity authority. Replace the fixed cable quantity
-path with traceable route-derived quantities, preserve explicit `NEEDS_DATA`
-when geometry does not prove a route, and prevent duplicated architecture BOQ
-rows. Then add sanitary and structural evidence before opening Wave 28-2.
+Continue Wave 28-1 with structural authority. Move structural shared-value
+ownership into the civil/structural calculator, attach a frozen evidence
+manifest, add an independent oracle, and make reports/schedules consume the
+resolved values without renderer defaults. Do not open Wave 28-2 until the
+structural slice and DB-backed CI evidence close.
 
 ## Required Review Packet Fields
 

@@ -23,7 +23,7 @@ from scratch.post_test_oracles import (
     run_pipe_render_oracle,
     run_sld_render_oracle,
 )
-from app.services.calculators.orchestrator import calculate_house
+from app.services.calculators.orchestrator import _calc_sanitary, calculate_house
 from app.services.calculators.wire_sizer import select_wire_size_for_voltage_drop
 from app.services.exports import (
     _export_content_integrity_error,
@@ -708,11 +708,18 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
         "waste_diameter_mm": 65,
         "vent_diameter_mm": 40,
         "supply_diameter_mm": 25,
+        "riser_supply_diameter_mm": 25,
         "minimum_slope": "1:60",
+        "soil_slope_label": "1:110",
         "slope_by_diameter_mm": {
             "65": "1:65",
             "110": "1:110",
         },
+        "drain_material": "PVC",
+        "vent_material": "PVC",
+        "supply_material": "PPR",
+        "sewer_destination": "septic_tank_or_public",
+        "cleanout_required": True,
         "source_status": "profile_default",
     }
 
@@ -852,6 +859,58 @@ def _generator_input(
     electrical: dict[str, object],
     sanitary: dict[str, object],
 ) -> GeneratorInput:
+    calculated_sanitary = _calc_sanitary(
+        {
+            "floors": max(
+                (int(room.get("floor_number", 1)) for room in rooms),
+                default=1,
+            ),
+            "occupants": max(1, len(rooms) * 2),
+            "rooms": rooms,
+        }
+    )
+    resolved_sanitary = {**calculated_sanitary, **sanitary}
+    calculated_constraints = calculated_sanitary.get("route_constraints", {})
+    supplied_constraints = sanitary.get("route_constraints", {})
+    resolved_sanitary["route_constraints"] = {
+        **(
+            calculated_constraints
+            if isinstance(calculated_constraints, dict)
+            else {}
+        ),
+        **(
+            supplied_constraints
+            if isinstance(supplied_constraints, dict)
+            else {}
+        ),
+    }
+    supplied_fixtures = sanitary.get("fixtures")
+    calculated_fixtures = calculated_sanitary.get("fixtures", [])
+    if isinstance(supplied_fixtures, list):
+        authoritative_by_type = {
+            str(row.get("fixture_type")): row
+            for row in calculated_fixtures
+            if isinstance(row, dict)
+        }
+        resolved_fixtures: list[dict[str, object]] = []
+        room_by_id = {str(room.get("id")): room for room in rooms}
+        for supplied in supplied_fixtures:
+            if not isinstance(supplied, dict):
+                continue
+            fixture_type = str(
+                supplied.get("fixture_type") or supplied.get("type") or ""
+            )
+            canonical_type = (
+                "water_closet" if fixture_type in {"toilet", "wc"} else fixture_type
+            )
+            authoritative = authoritative_by_type.get(canonical_type, {})
+            resolved = {**authoritative, **supplied}
+            if "fixture_id" not in supplied and "id" not in supplied:
+                resolved.pop("fixture_id", None)
+            room = room_by_id.get(str(supplied.get("room_id") or ""), {})
+            resolved.setdefault("floor_number", room.get("floor_number", 1))
+            resolved_fixtures.append(resolved)
+        resolved_sanitary["fixtures"] = resolved_fixtures
     return GeneratorInput(
         project_id=uuid.uuid4(),
         spec_id=uuid.uuid4(),
@@ -860,11 +919,11 @@ def _generator_input(
         design_run_id=uuid.uuid4(),
         spec_version=1,
         rooms=rooms,
-        calc_results={"electrical": electrical, "sanitary": sanitary},
+        calc_results={"electrical": electrical, "sanitary": resolved_sanitary},
         house_ledger={
             "architecture": {"rooms": rooms},
             "electrical": electrical,
-            "sanitary": sanitary,
+            "sanitary": resolved_sanitary,
         },
     )
 

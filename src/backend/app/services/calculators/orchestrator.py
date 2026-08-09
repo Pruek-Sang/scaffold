@@ -1167,6 +1167,15 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     vent_size = int(_nested(sanitary, "drainage", "pipe_size_vent", default=profile.get("vent_diameter_mm", 50)) or 50)
     soil_size = int(_nested(sanitary, "drainage", "pipe_size_soil", default=profile.get("soil_diameter_mm", 100)) or 100)
     supply_size = int(_nested(sanitary, "water_supply", "pipe_size_branch", default=profile.get("supply_diameter_mm", 20)) or 20)
+    riser_supply_size = int(
+        _nested(
+            sanitary,
+            "water_supply",
+            "pipe_size_riser",
+            default=profile.get("riser_supply_diameter_mm", 25),
+        )
+        or 25
+    )
     slope_min = str(profile.get("minimum_slope", "1:50") or "1:50")
     slope_by_diameter_raw = profile.get("slope_by_diameter_mm", {})
     slope_by_diameter = (
@@ -1251,7 +1260,16 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         "waste_diameter_mm": waste_size,
         "vent_diameter_mm": vent_size,
         "supply_diameter_mm": supply_size,
+        "riser_supply_diameter_mm": riser_supply_size,
         "minimum_slope": slope_min,
+        "soil_slope_label": sanitary_slope_for_diameter(slope_rules, soil_size),
+        "drain_material": str(profile.get("drain_material") or "PVC"),
+        "vent_material": str(profile.get("vent_material") or "PVC"),
+        "supply_material": str(profile.get("supply_material") or "PPR"),
+        "sewer_destination": str(
+            profile.get("sewer_destination") or "septic_tank_or_public"
+        ),
+        "cleanout_required": bool(profile.get("cleanout_required", True)),
         "source_status": "profile_default",
     }
     if slope_by_diameter:

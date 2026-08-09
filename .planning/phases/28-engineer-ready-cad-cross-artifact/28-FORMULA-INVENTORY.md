@@ -8,9 +8,10 @@
 | conduit sizing | `calculators/conduit_sizer.py` | calculator-owned compatibility projection; drawing model requires source value | local formula oracle PASS; compatibility profile evidence pending |
 | demand factor/load | `calculators/demand_factor.py` and run profile | calculator-owned manifest; stale unversioned aggregates are audited and recomputed | local formula oracle PASS; live proof pending |
 | voltage drop | `calculators/voltage_drop.py` | calculator plus model fallback/normalization | duplicate formula path |
-| WSFU/DFU and pipe sizing | sanitary calculator/profile | route model normalization/synthesis consumes values | verify no silent recompute |
-| drain slope | sanitary calculator/profile | model consumes labels/values with derived fallback | evidence manifest missing |
-| areas/quantities | architecture/BOQ calculators | design-run persistence still duplicates floor rows and uses fixed `15 m` cable estimate | FAIL; next Wave 28-1 slice |
+| WSFU/DFU and pipe sizing | sanitary calculator/profile | calculator-owned `sanitary_document.py`; route model requires resolved fixture values and route constraints | local independent oracle PASS; DB/live pending |
+| drain slope | sanitary calculator/profile | calculator-owned fixture and soil slope labels; route model consumes exact labels without formula fallback | local independent oracle PASS; DB/live pending |
+| legacy sanitary riser compatibility | versioned sanitary compatibility formula | calculator projects missing legacy frozen-profile field and records formula/input/minimum/reason | local anti-tamper oracle PASS; old-project live regression pending |
+| areas/quantities | architecture/BOQ calculators | route-derived cable quantity, all-floor room de-duplication and calculator-owned quantity evidence | local formula oracle PASS; DB/live pending |
 | structural loads/footings | civil calculators | reports consume calc results | independent oracle missing |
 
 Wave 28-1 exit requires formula ID/version, profile ID/hash, inputs, outputs,

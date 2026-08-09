@@ -102,6 +102,10 @@ def _attach_calculation_evidence(
         resolve_quantity_evidence,
         verify_quantity_evidence_manifest,
     )
+    from app.services.calculators.sanitary_document import (
+        resolve_sanitary_document_source,
+        verify_sanitary_evidence_manifest,
+    )
 
     basis = runtime_snapshot.get("mep_design_basis")
     if not isinstance(basis, dict):
@@ -113,8 +117,16 @@ def _attach_calculation_evidence(
         else None
     )
     electrical = calc_results.get("electrical")
+    sanitary_rules = (
+        effective_rules.get("sanitary")
+        if isinstance(effective_rules, dict)
+        else None
+    )
+    sanitary = calc_results.get("sanitary")
     if not isinstance(electrical_rules, dict) or not isinstance(electrical, dict):
         raise ValueError("Design run has no electrical calculation authority.")
+    if not isinstance(sanitary_rules, dict) or not isinstance(sanitary, dict):
+        raise ValueError("Design run has no sanitary calculation authority.")
 
     resolved = resolve_electrical_document_source(
         electrical,
@@ -133,6 +145,21 @@ def _attach_calculation_evidence(
 
     attached = dict(calc_results)
     attached["electrical"] = resolved
+    resolved_sanitary = resolve_sanitary_document_source(
+        sanitary,
+        sanitary_rules,
+        design_basis_hash=str(basis.get("design_basis_hash") or ""),
+    )
+    sanitary_manifest = resolved_sanitary.get("calculation_evidence_manifest")
+    if not isinstance(sanitary_manifest, dict):
+        raise ValueError("Sanitary calculation evidence manifest was not produced.")
+    sanitary_errors = verify_sanitary_evidence_manifest(sanitary_manifest)
+    if sanitary_errors:
+        raise ValueError(
+            "Sanitary calculation evidence failed verification: "
+            + "; ".join(sanitary_errors)
+        )
+    attached["sanitary"] = resolved_sanitary
     quantity_result = resolve_quantity_evidence(attached, runtime_snapshot)
     quantity_manifest = quantity_result.get("quantity_evidence_manifest")
     if not isinstance(quantity_manifest, dict):
