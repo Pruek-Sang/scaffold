@@ -30,6 +30,7 @@ from app.services.generators.base import (
 from app.services.generators.cross_artifact_verifier import (
     build_cross_artifact_verdict,
 )
+from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.dim_label_map_emit import build_dim_label_map
 from app.services.generators.dxf_architectural_views import (
     ArchitecturalSheetView,
@@ -1563,6 +1564,15 @@ class DXFGenerator(BaseGenerator):
                 "FLR-PLAN-DXF requires at least one source floor with room geometry"
             )
 
+        # Renderer gate: validate and fingerprint the complete source handoff
+        # before any DXF entity is emitted. The renderer consumes this model;
+        # it does not repair invalid geometry or invent source lineage.
+        drawing_set_model = build_drawing_set_model(
+            input_data,
+            floors_override=floors,
+        )
+        drawing_set_payload = drawing_set_model.to_payload()
+
         # Mode 1 always carries its DXF files and machine-readable proofs in a
         # ZIP package, including one-floor projects. A raw physical DXF is only
         # the explicitly requested Mode 2 contract.
@@ -1711,6 +1721,13 @@ class DXFGenerator(BaseGenerator):
                 "scale": f"1:{drawing_scale}",
                 "orientation": orientation,
                 "source_status": _normalize_source_status(source_status_raw),
+                "drawing_set_model_hash": drawing_set_model.model_hash,
+                "drawing_set_validation_status": (
+                    drawing_set_model.validation.status
+                ),
+                "drawing_set_source_entry_count": (
+                    drawing_set_model.source_map["entry_count"]
+                ),
                 "circulation": _floor_circulation_evidence(floor),
                 "auxiliary_sheet_count": len(auxiliary_sheets),
                 "auxiliary_sheets": auxiliary_sheets,
@@ -1889,6 +1906,13 @@ class DXFGenerator(BaseGenerator):
                 "scale": f"1:{drawing_scale}",
                 "orientation": orientation,
                 "source_status": _normalize_source_status(source_status_raw),
+                "drawing_set_model_hash": drawing_set_model.model_hash,
+                "drawing_set_validation_status": (
+                    drawing_set_model.validation.status
+                ),
+                "drawing_set_source_entry_count": (
+                    drawing_set_model.source_map["entry_count"]
+                ),
                 "circulation": [
                     {
                         "floor_number": floor.floor_number,
@@ -1919,7 +1943,49 @@ class DXFGenerator(BaseGenerator):
             lowest_floor_number = min(floor.floor_number for floor in floors)
             highest_floor_number = max(floor.floor_number for floor in floors)
 
+            drawing_set_model_json = json.dumps(
+                drawing_set_payload,
+                indent=2,
+                sort_keys=True,
+            ).encode("utf-8")
+            drawing_set_validation_json = json.dumps(
+                drawing_set_model.validation.to_payload(),
+                indent=2,
+                sort_keys=True,
+            ).encode("utf-8")
+            drawing_set_source_map_json = json.dumps(
+                drawing_set_model.source_map,
+                indent=2,
+                sort_keys=True,
+            ).encode("utf-8")
+            drawing_set_proofs = {
+                "model": "proofs/drawing_set_model.json",
+                "validation": "proofs/drawing_set_validation.json",
+                "source_map": "proofs/drawing_set_source_map.json",
+            }
+            drawing_set_proof_hashes = {
+                "model": hashlib.sha256(drawing_set_model_json).hexdigest(),
+                "validation": hashlib.sha256(
+                    drawing_set_validation_json
+                ).hexdigest(),
+                "source_map": hashlib.sha256(
+                    drawing_set_source_map_json
+                ).hexdigest(),
+            }
+
             with zipfile.ZipFile(zip_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr(
+                    drawing_set_proofs["model"],
+                    drawing_set_model_json,
+                )
+                zf.writestr(
+                    drawing_set_proofs["validation"],
+                    drawing_set_validation_json,
+                )
+                zf.writestr(
+                    drawing_set_proofs["source_map"],
+                    drawing_set_source_map_json,
+                )
                 for floor in floors:
                     asm = CompositeAssembler()
 
@@ -2165,6 +2231,16 @@ class DXFGenerator(BaseGenerator):
                     "floor_count": len(floors),
                     "composition_mode": "per_floor",
                     "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "drawing_set": {
+                        "schema": drawing_set_model.schema,
+                        "model_hash": drawing_set_model.model_hash,
+                        "source_status": drawing_set_model.source_status,
+                        "validation_status": (
+                            drawing_set_model.validation.status
+                        ),
+                        "proofs": drawing_set_proofs,
+                        "proof_hashes": drawing_set_proof_hashes,
+                    },
                     "floors": file_manifests,
                     "auxiliary_sheet_count": auxiliary_sheet_count,
                 }
@@ -2204,6 +2280,13 @@ class DXFGenerator(BaseGenerator):
                 "scale": "per_floor",
                 "orientation": orientation,
                 "source_status": _normalize_source_status(source_status_raw),
+                "drawing_set_model_hash": drawing_set_model.model_hash,
+                "drawing_set_validation_status": (
+                    drawing_set_model.validation.status
+                ),
+                "drawing_set_source_entry_count": (
+                    drawing_set_model.source_map["entry_count"]
+                ),
                 "auxiliary_sheet_count": auxiliary_sheet_count,
                 "auxiliary_sheets": [
                     sheet
