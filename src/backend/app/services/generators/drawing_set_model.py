@@ -186,6 +186,7 @@ def _validate_composition(
         "routes": len(composition.routes),
         "roof_planes": len(composition.roof.planes) if composition.roof else 0,
         "footings": len(composition.footings.footings) if composition.footings else 0,
+        "section_lines": len(composition.section_lines),
     }
     if composition.floor_count != len(floors):
         issues.append(
@@ -269,6 +270,7 @@ def _validate_composition(
     )
     _validate_mep_parity(input_data, composition, issues, counts)
     _validate_site_roof_and_footings(composition, all_wall_ids, issues)
+    _validate_section_lines(composition, issues)
     return issues, counts
 
 
@@ -851,6 +853,62 @@ def _validate_site_roof_and_footings(
                 )
 
 
+def _validate_section_lines(
+    composition: DXFCompositionInput,
+    issues: list[DrawingSetIssue],
+) -> None:
+    section_ids: set[str] = set()
+    for index, section in enumerate(composition.section_lines):
+        path = f"dxf_composition.section_lines[{index}]"
+        section_id = _text(section.section_id)
+        if not section_id:
+            issues.append(
+                _error(
+                    "missing_section_id",
+                    f"{path}.section_id",
+                    "section line requires a stable semantic ID",
+                )
+            )
+        elif section_id in section_ids:
+            issues.append(
+                _error(
+                    "duplicate_section_id",
+                    f"{path}.section_id",
+                    "section IDs must be unique",
+                    section_id,
+                )
+            )
+        section_ids.add(section_id)
+        coordinates = (
+            section.start_x_mm,
+            section.start_y_mm,
+            section.end_x_mm,
+            section.end_y_mm,
+        )
+        if not _finite(*coordinates):
+            issues.append(
+                _error(
+                    "invalid_section_coordinate",
+                    path,
+                    "section line coordinates must be finite",
+                    section_id,
+                )
+            )
+            continue
+        if math.hypot(
+            section.end_x_mm - section.start_x_mm,
+            section.end_y_mm - section.start_y_mm,
+        ) <= 1.0:
+            issues.append(
+                _error(
+                    "zero_length_section",
+                    path,
+                    "section cut line must have measurable length",
+                    section_id,
+                )
+            )
+
+
 def _canonical_composition_payload(composition: DXFCompositionInput) -> dict[str, Any]:
     payload = _jsonable(composition)
     payload["floors"] = sorted(payload.get("floors", []), key=lambda row: int(row["floor_number"]))
@@ -863,6 +921,10 @@ def _canonical_composition_payload(composition: DXFCompositionInput) -> dict[str
     payload["routes"] = sorted(
         payload.get("routes", []),
         key=lambda row: str(row.get("source_route_id") or row.get("route_id") or ""),
+    )
+    payload["section_lines"] = sorted(
+        payload.get("section_lines", []),
+        key=lambda row: str(row.get("section_id") or ""),
     )
     if isinstance(payload.get("roof"), dict):
         payload["roof"]["planes"] = sorted(payload["roof"].get("planes", []), key=_entity_sort_key)
@@ -912,6 +974,16 @@ def _build_source_map(
                     _source_ref(entity),
                 )
             )
+    for index, section in enumerate(composition.section_lines):
+        entries.append(
+            _source_entry(
+                "section_line",
+                section.section_id,
+                f"dxf_composition.section_lines[{index}]",
+                section.source_status,
+                section.source_ref,
+            )
+        )
     return {
         "schema": SOURCE_MAP_SCHEMA,
         "lineage": dict(lineage),
@@ -945,6 +1017,7 @@ def _composition_source_status(composition: DXFCompositionInput) -> str:
     statuses.extend(device.source_status for device in composition.devices)
     statuses.extend(fixture.source_status for fixture in composition.fixtures)
     statuses.extend(route.source_status for route in composition.routes)
+    statuses.extend(section.source_status for section in composition.section_lines)
     if composition.site_boundary is not None:
         statuses.append(composition.site_boundary.source_status)
     classes = {_status_class(status) for status in statuses}

@@ -39,6 +39,10 @@ from app.services.generators.dxf_architectural_views import (
     draw_sanitary_riser_view,
     draw_site_plan_view,
 )
+from app.services.generators.dxf_section_elevation_views import (
+    draw_elevation_views,
+    draw_section_views,
+)
 from app.services.generators.drawing_conventions import (
     A3_LANDSCAPE_MM,
     APPID_SCAFFOLD,
@@ -2153,6 +2157,13 @@ class DXFGenerator(BaseGenerator):
                         start_offset_x=paper_bounds[2] + 5000.0,
                         include_roof=floor.floor_number == highest_floor_number,
                         include_site=floor.floor_number == lowest_floor_number,
+                        building_floors=floors,
+                        include_sections=(
+                            floor.floor_number == lowest_floor_number
+                        ),
+                        include_elevations=(
+                            floor.floor_number == lowest_floor_number
+                        ),
                     )
                     auxiliary_sheet_count += len(auxiliary_sheets)
                     asm.add_anchor(
@@ -2739,8 +2750,11 @@ class DXFGenerator(BaseGenerator):
         start_offset_x: float,
         include_roof: bool,
         include_site: bool,
+        building_floors: list[Any] | None = None,
+        include_sections: bool = True,
+        include_elevations: bool = True,
     ) -> list[dict[str, Any]]:
-        """Add editable RCP/roof/site views and matching named paper layouts."""
+        """Add source-driven auxiliary views and matching paper layouts."""
 
         composition = input_data.dxf_composition
         summaries: list[dict[str, Any]] = []
@@ -2802,6 +2816,34 @@ class DXFGenerator(BaseGenerator):
             )
             if view is not None:
                 views.append(view)
+                cursor_x = view.bounds[2] + 5000.0
+
+        whole_building_floors = building_floors or floors
+        if include_sections and composition and composition.section_lines:
+            section_views = draw_section_views(
+                asm.msp,
+                whole_building_floors,
+                composition.roof,
+                composition.footings,
+                composition.section_lines,
+                offset_x=cursor_x,
+                offset_y=0.0,
+                audit_tag=audit_tag,
+            )
+            views.extend(section_views)
+            if section_views:
+                cursor_x = section_views[-1].bounds[2] + 5000.0
+
+        if include_elevations and composition:
+            elevation_views = draw_elevation_views(
+                asm.msp,
+                whole_building_floors,
+                composition.roof,
+                offset_x=cursor_x,
+                offset_y=0.0,
+                audit_tag=audit_tag,
+            )
+            views.extend(elevation_views)
 
         for view in views:
             drawing_scale = _select_drawing_scale(view.bounds)

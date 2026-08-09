@@ -277,6 +277,7 @@ def _map_dxf_composition(
         DXFSiteBoundaryInput,
         DXFRoofInput,
         DXFFootingInput,
+        DXFSectionLineInput,
     )
     import uuid
 
@@ -309,6 +310,11 @@ def _map_dxf_composition(
                 else (floor_number - 1) * 3.0
             )
             * 1000.0,
+            "slab_thickness_mm": (
+                float(r.get("_floor_slab_thickness_m")) * 1000.0
+                if r.get("_floor_slab_thickness_m") is not None
+                else None
+            ),
             "rooms": [],
             "wall_segments": [],
             "openings": []
@@ -418,7 +424,8 @@ def _map_dxf_composition(
                 footprint=[],
                 rooms=list(f_data["rooms"]),
                 wall_segments=list(f_data["wall_segments"]),
-                openings=list(f_data["openings"])
+                openings=list(f_data["openings"]),
+                slab_thickness_mm=f_data.get("slab_thickness_mm"),
             )
         )
 
@@ -831,6 +838,35 @@ def _map_dxf_composition(
         })
     footings = DXFFootingInput(footings=footings_list) if footings_list else None
 
+    # 7. Persisted section cuts. Section/elevation renderers consume these
+    # coordinates directly; they must not invent a cut line in paper space.
+    section_lines = [
+        DXFSectionLineInput(
+            section_id=str(section.section_id),
+            start_x_mm=float(section.start_x_m) * 1000.0,
+            start_y_mm=float(section.start_y_m) * 1000.0,
+            end_x_mm=float(section.end_x_m) * 1000.0,
+            end_y_mm=float(section.end_y_m) * 1000.0,
+            view_direction=str(section.view_direction or "unspecified"),
+            source_status=str(
+                getattr(section, "status", None)
+                or getattr(section, "source", None)
+                or "needs_data"
+            ),
+            source_ref={
+                "source_table": "bim.section_lines",
+                "source_id": str(
+                    getattr(section, "id", None) or section.section_id
+                ),
+                "source_field": (
+                    "section_id/start_x_m/start_y_m/end_x_m/end_y_m/"
+                    "view_direction"
+                ),
+            },
+        )
+        for section in geom_data.get("section_lines", [])
+    ]
+
     # Check source data completeness
     has_geom = (
         len(geom_data.get("room_boundary_vertices", [])) > 0 or
@@ -845,6 +881,7 @@ def _map_dxf_composition(
         len(geom_data.get("footings", [])) > 0 or
         len(geom_data.get("site_boundary_vertices", [])) > 0 or
         len(geom_data.get("roof_planes", [])) > 0
+        or len(geom_data.get("section_lines", [])) > 0
     )
     # Source status: "verified" requires dim_id XDATA + locked DIMSTYLE + dim_source_map.
     # Until Batch D completes full source data population, maximum honest value is
@@ -872,7 +909,8 @@ def _map_dxf_composition(
         routes=routes,
         site_boundary=site_boundary,
         roof=roof,
-        footings=footings
+        footings=footings,
+        section_lines=section_lines,
     )
 
 

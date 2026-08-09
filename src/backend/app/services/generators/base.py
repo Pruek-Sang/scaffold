@@ -196,6 +196,7 @@ class DXFFloorInput:
     rooms: list[dict[str, Any]]
     wall_segments: list[dict[str, Any]]
     openings: list[dict[str, Any]]
+    slab_thickness_mm: float | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFFloorInput:
@@ -207,6 +208,11 @@ class DXFFloorInput:
             rooms=list(data.get("rooms", [])),
             wall_segments=list(data.get("wall_segments", [])),
             openings=list(data.get("openings", [])),
+            slab_thickness_mm=(
+                float(data["slab_thickness_mm"])
+                if data.get("slab_thickness_mm") is not None
+                else None
+            ),
         )
 
 
@@ -255,6 +261,31 @@ class DXFFootingInput:
 
 
 @dataclass
+class DXFSectionLineInput:
+    section_id: str
+    start_x_mm: float
+    start_y_mm: float
+    end_x_mm: float
+    end_y_mm: float
+    view_direction: str
+    source_status: str = "needs_data"
+    source_ref: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFSectionLineInput:
+        return cls(
+            section_id=str(data["section_id"]),
+            start_x_mm=float(data["start_x_mm"]),
+            start_y_mm=float(data["start_y_mm"]),
+            end_x_mm=float(data["end_x_mm"]),
+            end_y_mm=float(data["end_y_mm"]),
+            view_direction=str(data.get("view_direction") or "unspecified"),
+            source_status=str(data.get("source_status") or "needs_data"),
+            source_ref=dict(data.get("source_ref", {})),
+        )
+
+
+@dataclass
 class DXFCompositionInput:
     building_id: uuid.UUID
     profile: str
@@ -269,6 +300,7 @@ class DXFCompositionInput:
     site_boundary: DXFSiteBoundaryInput | None = None
     roof: DXFRoofInput | None = None
     footings: DXFFootingInput | None = None
+    section_lines: list[DXFSectionLineInput] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFCompositionInput:
@@ -289,6 +321,10 @@ class DXFCompositionInput:
             site_boundary=DXFSiteBoundaryInput.from_dict(sb) if sb is not None else None,
             roof=DXFRoofInput.from_dict(rf) if rf is not None else None,
             footings=DXFFootingInput.from_dict(ft) if ft is not None else None,
+            section_lines=[
+                DXFSectionLineInput.from_dict(row)
+                for row in data.get("section_lines", [])
+            ],
         )
 
 
