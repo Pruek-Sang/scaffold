@@ -142,10 +142,20 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
     total_nua = 0.0
     room_results: list[dict[str, Any]] = []
 
-    for room in rooms:
+    floor_lineage_flags = [
+        isinstance(room, dict)
+        and ("floor_number" in room or "floor_level" in room)
+        for room in rooms
+    ]
+    if any(floor_lineage_flags) and not all(floor_lineage_flags):
+        raise ValueError("Architecture rooms have mixed floor lineage.")
+    has_floor_lineage = all(floor_lineage_flags) and bool(floor_lineage_flags)
+    for index, room in enumerate(rooms, start=1):
         w = room.get("width", 0.0)
         length = room.get("length", 0.0)
-        area = room_area(w, length)
+        area = _room_area(room)
+        if area is None:
+            area = room_area(w, length)
         total_nua += area
         room_results.append({
             "name": room.get("name", "unknown"),
@@ -153,10 +163,16 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
             "length_m": length,
             "area_m2": round(area, 2),
             "type": room.get("type", "unknown"),
+            "room_id": str(room.get("id") or f"room-{index:03d}"),
+            "floor_number": _room_floor(room),
+            "source_status": str(room.get("source_status") or "calculated"),
         })
 
     floors = spec.get("floors", 1)
-    gfa = total_nua * floors  # simplified GFA = NUA × floor count
+    # Persisted rooms enumerate all floors. Legacy callers may still provide a
+    # single-floor template without floor lineage and expect multiplication.
+    inventory_scope = "all_floors" if has_floor_lineage else "per_floor_template"
+    gfa = total_nua if has_floor_lineage else total_nua * floors
     circ = circulation_area(total_nua)
 
     return {
@@ -166,6 +182,7 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
         "circulation_m2": round(circ, 2),
         "usable_m2": round(total_nua - circ, 2),
         "floor_count": floors,
+        "room_inventory_scope": inventory_scope,
         "warnings": [],
     }
 
@@ -728,8 +745,24 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             vd_limit_pct = wire_result.voltage_drop_limit_pct
             wire_sizing_basis = wire_result.sizing_basis
         ground_wire = min(max(wire_size, 1.5), 16.0)
+        conductor_count = int(
+            load.get("conductor_count")
+            or profile.get(
+                "branch_conductor_count_3ph"
+                if is_three_phase
+                else "branch_conductor_count_1ph",
+                5 if is_three_phase else 3,
+            )
+        )
+        minimum_conductor_count = 5 if is_three_phase else 3
+        if conductor_count < minimum_conductor_count:
+            raise ValueError(
+                f"Electrical load {load_name!r} has conductor_count="
+                f"{conductor_count}; minimum is {minimum_conductor_count}"
+            )
+        current_carrying_count = conductor_count - 1
         conduit_size, conduit_fill_pct, conduit_within_limit = select_conduit(
-            [wire_size, wire_size, ground_wire]
+            [*[wire_size] * current_carrying_count, ground_wire]
         )
         source_status = str(
             load.get("source_status")
@@ -784,6 +817,7 @@ def _calc_electrical(spec: dict[str, Any], pass1_result: HouseCalculationResult)
             "ampacity_derating_basis": derating_basis,
             "effective_ampacity_a": round(effective_ampacity, 3),
             "ground_wire_mm2": ground_wire,
+            "conductor_count": conductor_count,
             "ampacity_a": ampacity,
             "mcb_a": breaker_a,
             "breaker_a": breaker_a,
@@ -1531,38 +1565,65 @@ def _calc_rcd(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def _calc_boq(spec: dict[str, Any]) -> dict[str, Any]:
-    """Calculate BOQ (Bill of Quantities)."""
+    """Calculate pre-geometry BOQ quantities for direct calculator callers."""
     from app.services.calculators.boq import (
         concrete_volume,
         qty_from_area,
     )
 
     rooms = spec.get("rooms", [])
-    floors = spec.get("floors", 1)
+    floors = max(int(spec.get("floors", 1) or 1), 1)
+    floor_lineage_flags = [
+        isinstance(room, dict)
+        and ("floor_number" in room or "floor_level" in room)
+        for room in rooms
+    ]
+    if any(floor_lineage_flags) and not all(floor_lineage_flags):
+        raise ValueError("BOQ rooms have mixed floor lineage.")
+    has_floor_lineage = all(floor_lineage_flags) and bool(floor_lineage_flags)
 
     items: list[dict[str, Any]] = []
+    room_areas: list[float] = []
 
     # Floor finish
-    for room in rooms:
-        area = room.get("width", 0.0) * room.get("length", 0.0)
+    for index, room in enumerate(rooms, start=1):
+        area = _room_area(room)
+        if area is None:
+            raise ValueError(
+                f"BOQ room {room.get('name') or index} has no valid area."
+            )
+        room_areas.append(area)
         qty = qty_from_area(area)
+        room_id = str(room.get("id") or f"room-{index:03d}")
         items.append({
             "item": f"พื้น {room.get('name', 'room')}",
             "quantity": round(qty, 2),
-            "unit": "m²",
+            "unit": "m2",
+            "discipline": "architecture",
+            "section": "floor_finish",
+            "kind": "floor_finish",
+            "description": f"Floor finish - {room.get('name', 'room')}",
+            "quantity_source_status": str(
+                room.get("source_status") or "calculated"
+            ),
+            "quantity_trace": {room_id: round(qty, 2)},
         })
 
     # Concrete slab
-    total_area = sum(
-        room.get("width", 0.0) * room.get("length", 0.0) for room in rooms
-    )
+    total_area = sum(room_areas)
     civil_spec = spec.get("civil", {})
     slab_t = civil_spec.get("slab_thickness_m", 0.15)
-    concrete = concrete_volume(1.0, slab_t, total_area) * floors
+    repeats = 1 if has_floor_lineage else floors
+    concrete = concrete_volume(1.0, slab_t, total_area) * repeats
     items.append({
         "item": "คอนกรีตพื้น",
         "quantity": round(concrete, 2),
-        "unit": "m³",
+        "unit": "m3",
+        "discipline": "civil",
+        "section": "concrete",
+        "kind": "concrete",
+        "description": "Concrete floor slab",
+        "quantity_source_status": "calculated",
     })
 
     return {

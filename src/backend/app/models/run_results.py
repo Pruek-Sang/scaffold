@@ -325,10 +325,10 @@ class BOQItem(UUIDMixin, SQLAlchemyBase):
         ForeignKey("bim.projects.id", ondelete="CASCADE"),
         nullable=False,
     )
-    catalog_entry_id: Mapped[uuid.UUID] = mapped_column(
+    catalog_entry_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("bim.catalog_entries.id", ondelete="RESTRICT"),
-        nullable=False,
+        nullable=True,
     )
     price_book_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PG_UUID(as_uuid=True),

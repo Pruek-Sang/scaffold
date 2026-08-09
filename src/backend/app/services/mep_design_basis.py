@@ -25,6 +25,8 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
         "voltage_ln": 230.0,
         "voltage_ll": 400.0,
         "default_phase_count": 1,
+        "branch_conductor_count_1ph": 3,
+        "branch_conductor_count_3ph": 5,
         "power_factor": 0.85,
         "conductor_temperature_c": 70.0,
         "ampacity_derating_factor": DEFAULT_AMPACITY_DERATING_FACTOR,

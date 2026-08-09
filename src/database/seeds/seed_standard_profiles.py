@@ -42,6 +42,8 @@ STANDARD_PROFILES: list[dict[str, Any]] = [
                 "voltage_ln": 230,
                 "voltage_ll": 400,
                 "default_phase_count": 1,
+                "branch_conductor_count_1ph": 3,
+                "branch_conductor_count_3ph": 5,
                 "frequency_hz": 50,
                 "power_factor": 0.85,
                 "outlet_unit_load_va": 180,

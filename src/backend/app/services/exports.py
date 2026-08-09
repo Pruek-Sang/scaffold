@@ -1102,6 +1102,7 @@ def _build_generator_input(
     boq_items_list: list[dict[str, Any]] = []
     for b in boq_items:
         item: dict[str, Any] = {
+            "item_id": str(b.id),
             "discipline": b.discipline,
             "section": b.section or "",
             "description": b.description,
@@ -1109,7 +1110,20 @@ def _build_generator_input(
             "unit": b.unit,
             "unit_price_thb": b.unit_price_thb,
             "total_price_thb": b.total_price_thb,
+            "catalog_entry_id": (
+                str(b.catalog_entry_id) if b.catalog_entry_id is not None else None
+            ),
+            "source_table": b.source_table,
+            "source_id": str(b.source_id),
+            "price_snapshot": dict(b.price_snapshot or {}),
         }
+        item["quantity_evidence_id"] = item["price_snapshot"].get(
+            "quantity_evidence_id"
+        )
+        item["quantity_source_status"] = item["price_snapshot"].get(
+            "quantity_source_status",
+            "needs_data",
+        )
         if hasattr(b, "quantity_traces") and b.quantity_traces:
             item["quantity_trace"] = {
                 str(qt.room_id): qt.quantity

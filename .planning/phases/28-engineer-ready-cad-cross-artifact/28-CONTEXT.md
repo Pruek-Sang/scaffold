@@ -40,6 +40,19 @@ calculations. This violates the Phase 28 renderer/model ownership rule. Move
 this behavior incrementally to calculator/ledger authority with semantic
 regression tests before deleting any fallback path.
 
+## DB_GAP_CONFIRMED: BOQ Catalog Selection
+
+- A design calculation can establish a traceable quantity before the user or
+  engineer selects an exact catalog product.
+- `bim.boq_items.catalog_entry_id NOT NULL` forced the runtime to borrow the
+  first active catalog row or create an `Auto-created` global row. Both paths
+  create false lineage and can pollute shared production reference data.
+- Migration `027_boq_catalog_selection_optional` only relaxes this foreign key
+  to nullable. It deletes no data and preserves the FK when a product is known.
+- Unselected rows remain valid calculated quantities with
+  `price_source_status=NEEDS_CATALOG_SOURCE`; no price or product may be
+  inferred until an exact source is selected.
+
 ## Evidence Locations
 
 - Current CAD audit: `scratch/cad-quality-current-state/`
@@ -50,4 +63,3 @@ regression tests before deleting any fallback path.
 
 Existing evidence is baseline input only. It cannot be relabeled as Phase 28
 PASS without rerunning the current code and satisfying native/live gates.
-

@@ -412,6 +412,21 @@ def _verify_branch_entry(
         inputs.get("voltage_ll"), f"{circuit_id}.voltage_ll", errors
     )
     poles = _oracle_int(inputs.get("poles"), f"{circuit_id}.poles", errors)
+    conductor_count = _oracle_int(
+        inputs.get("conductor_count"),
+        f"{circuit_id}.conductor_count",
+        errors,
+    )
+    output_conductor_count = _oracle_int(
+        outputs.get("conductor_count"),
+        f"{circuit_id}.output_conductor_count",
+        errors,
+    )
+    minimum_conductor_count = 5 if poles == 3 else 3
+    if conductor_count != output_conductor_count:
+        errors.append(f"{circuit_id}.conductor_count does not reconcile")
+    if conductor_count < minimum_conductor_count:
+        errors.append(f"{circuit_id}.conductor_count is below profile minimum")
     demand_factor = _oracle_float(
         inputs.get("demand_factor"), f"{circuit_id}.demand_factor", errors
     )
@@ -558,6 +573,23 @@ def _resolve_circuit(
     raw_phase = str(row.get("phase") or row.get("line") or "")
     poles = _poles(raw_phase, phase_count, row.get("poles"))
     phase = _phase_label(raw_phase, index=index, phase_count=phase_count, poles=poles)
+    conductor_count = _to_int(
+        row.get("conductor_count"),
+        int(
+            rules.get(
+                "branch_conductor_count_3ph"
+                if poles == 3
+                else "branch_conductor_count_1ph",
+                5 if poles == 3 else 3,
+            )
+        ),
+    )
+    minimum_conductor_count = 5 if poles == 3 else 3
+    if conductor_count < minimum_conductor_count:
+        raise ElectricalCalculationEvidenceError(
+            f"Circuit {circuit_id} has conductor_count={conductor_count}; "
+            f"minimum is {minimum_conductor_count}."
+        )
     phase_columns = _phase_columns(load_va, phase=phase, phase_count=phase_count, poles=poles)
     expected_current = _current_from_va(
         load_va,
@@ -650,6 +682,7 @@ def _resolve_circuit(
             "voltage_ln": voltage_ln,
             "voltage_ll": voltage_ll,
             "demand_factor": round(demand_factor, 4),
+            "conductor_count": conductor_count,
         },
         outputs={
             "current_a": round(current, 2),
@@ -657,6 +690,7 @@ def _resolve_circuit(
             "wire_mm2": round(float(wire), 3),
             "conduit_size_mm": round(float(conduit_size), 2),
             "demand_load_va": round(float(demand_load_va), 2),
+            "conductor_count": conductor_count,
         },
         unit="mixed",
         source_refs=[source_ref],
@@ -673,6 +707,7 @@ def _resolve_circuit(
             "phase": phase,
             "phase_columns": phase_columns,
             "poles": poles,
+            "conductor_count": conductor_count,
             "breaker_a": round(float(breaker), 2),
             "mcb_a": round(float(breaker), 2),
             "utilization_pct": round(float(utilization or 0.0), 1),
@@ -996,6 +1031,13 @@ def _to_float(value: Any, default: float | None) -> float | None:
     except (TypeError, ValueError):
         return default
     return parsed if math.isfinite(parsed) else default
+
+
+def _to_int(value: Any, default: int) -> int:
+    parsed = _to_float(value, float(default))
+    if parsed is None or not parsed.is_integer():
+        return default
+    return int(parsed)
 
 
 def _hash_payload(payload: Any) -> str:
