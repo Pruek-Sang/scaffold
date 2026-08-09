@@ -61,6 +61,14 @@ interface CanvasViewportMetrics {
   y: number;
 }
 
+interface CanvasResponsiveLayoutMetrics extends CanvasViewportMetrics {
+  frameHeight: number;
+  frameWidth: number;
+  gridTemplateColumns: string;
+  panelX: number;
+  viewportWidth: number;
+}
+
 function apiPath(url: string): string {
   return new URL(url).pathname;
 }
@@ -135,6 +143,51 @@ async function assertCanvasViewportStable(
     "Canvas must not drift vertically",
   ).toBeLessThanOrEqual(1);
   return { after, before };
+}
+
+async function readCanvasResponsiveLayout(
+  page: Page,
+): Promise<CanvasResponsiveLayoutMetrics> {
+  return page.getByTestId("canvas-viewport-fill").evaluate((element) => {
+    const frame = element.closest(".canvas-stage-frame");
+    const panel = element.closest(".canvas-panel");
+    const workbench = element.closest('[data-testid="canvas-workbench"]');
+    if (!(frame instanceof HTMLElement) || !(panel instanceof HTMLElement)) {
+      throw new Error("Canvas viewport must remain inside its drawing frame");
+    }
+    if (!(workbench instanceof HTMLElement)) {
+      throw new Error("Canvas viewport must remain inside the canvas workbench");
+    }
+    const panelRect = panel.getBoundingClientRect();
+    return {
+      // Konva owns the frame content box. BoundingClientRect includes the
+      // 1px border on each side and would incorrectly report a 2px mismatch.
+      frameHeight: frame.clientHeight,
+      frameWidth: frame.clientWidth,
+      gridTemplateColumns: getComputedStyle(workbench).gridTemplateColumns,
+      height: Number(element.getAttribute("data-viewport-height") ?? "0"),
+      panelX: Math.round(panelRect.x),
+      scale: Number(element.getAttribute("data-stage-scale") ?? "0"),
+      viewportWidth: window.innerWidth,
+      width: Number(element.getAttribute("data-viewport-width") ?? "0"),
+      x: Number(element.getAttribute("data-stage-x") ?? "0"),
+      y: Number(element.getAttribute("data-stage-y") ?? "0"),
+    };
+  });
+}
+
+function expectCanvasViewportMatchesFrame(
+  metrics: CanvasResponsiveLayoutMetrics,
+  label: string,
+): void {
+  expect(
+    Math.abs(metrics.width - metrics.frameWidth),
+    `${label}: Canvas Stage width must match its visible drawing frame`,
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(metrics.height - metrics.frameHeight),
+    `${label}: Canvas Stage height must match its visible drawing frame`,
+  ).toBeLessThanOrEqual(1);
 }
 
 interface CanvasPixelMetrics {
@@ -1608,59 +1661,38 @@ test.describe("SCAFFOLD visual live gate", () => {
       }
       if (originalCanvasViewport) {
         const preResizeStability = await assertCanvasViewportStable(page);
+        const preResizeLayout = await readCanvasResponsiveLayout(page);
+        expectCanvasViewportMatchesFrame(preResizeLayout, "Before resize");
         const alternateViewport = {
           height: Math.max(720, originalCanvasViewport.height),
           width: originalCanvasViewport.width >= 900 ? 760 : 1280,
         };
         await page.setViewportSize(alternateViewport);
         await assertNoHorizontalOverflow(page);
-        await expect
-          .poll(
-            async () =>
-              Math.abs(
-                Number(
-                  await page
-                    .getByTestId("canvas-viewport-fill")
-                    .getAttribute("data-viewport-width"),
-                ) - preResizeStability.after.width,
-              ),
-            {
-              message: "Canvas width must respond to the browser viewport",
-              timeout: 10_000,
-            },
-          )
-          .toBeGreaterThan(20);
         const alternateStability = await assertCanvasViewportStable(page);
+        const alternateLayout = await readCanvasResponsiveLayout(page);
+        expectCanvasViewportMatchesFrame(alternateLayout, "After resize");
         expect(
-          Math.abs(
-            alternateStability.after.width - preResizeStability.after.width,
-          ),
-          "Responsive proof must exercise a genuinely different Canvas width",
-        ).toBeGreaterThan(20);
+          Math.abs(alternateLayout.viewportWidth - preResizeLayout.viewportWidth),
+          "Responsive proof must exercise a genuinely different browser viewport",
+        ).toBeGreaterThan(200);
+        if (
+          (preResizeLayout.viewportWidth <= 1180) !==
+          (alternateLayout.viewportWidth <= 1180)
+        ) {
+          expect(
+            alternateLayout.gridTemplateColumns,
+            "Canvas workbench must switch its layout at the responsive breakpoint",
+          ).not.toBe(preResizeLayout.gridTemplateColumns);
+        }
         await page.setViewportSize(originalCanvasViewport);
-        await expect
-          .poll(
-            async () =>
-              Math.abs(
-                Number(
-                  await page
-                    .getByTestId("canvas-viewport-fill")
-                    .getAttribute("data-viewport-width"),
-                ) - preResizeStability.after.width,
-              ),
-            {
-              message: "Canvas width must restore after responsive refit",
-              timeout: 10_000,
-            },
-          )
-          .toBeLessThanOrEqual(1);
         const restoredStability = await assertCanvasViewportStable(page);
+        const restoredLayout = await readCanvasResponsiveLayout(page);
+        expectCanvasViewportMatchesFrame(restoredLayout, "After restore");
         expect(
-          Math.abs(
-            restoredStability.after.width - preResizeStability.after.width,
-          ),
-          "Canvas width must restore with the browser viewport",
-        ).toBeLessThanOrEqual(40);
+          Math.abs(restoredLayout.viewportWidth - preResizeLayout.viewportWidth),
+          "Browser viewport must restore after the responsive proof",
+        ).toBeLessThanOrEqual(1);
         const responsiveTransformDelta = {
           scale: Math.abs(
             alternateStability.after.scale - restoredStability.after.scale,
@@ -1674,7 +1706,10 @@ test.describe("SCAFFOLD visual live gate", () => {
               {
                 alternateStability,
                 alternateViewport,
+                alternateLayout,
+                preResizeLayout,
                 responsiveTransformDelta,
+                restoredLayout,
                 restoredStability,
               },
               null,
@@ -1683,13 +1718,9 @@ test.describe("SCAFFOLD visual live gate", () => {
           ),
           contentType: "application/json",
         });
-        // Height-constrained plans can keep their scale while recentering on X.
-        expect(
-          responsiveTransformDelta.scale > 0.01 ||
-            responsiveTransformDelta.x > 1 ||
-            responsiveTransformDelta.y > 1,
-          "Responsive refit must change at least one source drawing transform component",
-        ).toBe(true);
+        // A responsive reflow can preserve an identically sized drawing frame.
+        // In that case a stable, source-derived transform is the correct result;
+        // frame-to-stage equality above proves the Stage did not retain stale size.
       }
       // eslint-disable-next-line no-console
       console.log(

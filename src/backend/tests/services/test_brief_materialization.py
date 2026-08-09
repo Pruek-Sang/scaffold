@@ -32,6 +32,7 @@ from app.models.geometry_runtime import (
 )
 from app.models.admin import User
 from app.services.brief_materialization import materialize_brief_to_rooms
+from app.services.geometry_selection import load_atomic_room_geometry
 
 # Mark all tests as asyncio
 pytestmark = pytest.mark.asyncio
@@ -446,6 +447,75 @@ class TestBriefMaterialization:
             for vertex in vertex_result.scalars().all()
         ]
         assert after == before
+
+    async def test_repairs_incomplete_preliminary_geometry_without_losing_mapping_provenance(
+        self,
+        test_session: AsyncSession,
+        test_project: Project,
+        test_spec_1floor: ProjectSpec,
+    ) -> None:
+        """A legacy preliminary room is rebuilt from its current Brief source."""
+        mapping_run = BriefMappingRun(
+            project_id=test_project.id,
+            mapping_json={},
+            unresolved_json=[],
+            confidence_json={},
+            status="confirmed",
+            created_by=test_project.owner_id,
+            resulting_project_spec_id=test_spec_1floor.id,
+        )
+        test_session.add(mapping_run)
+        await test_session.flush()
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_1floor,
+            source_mapping_run_id=mapping_run.id,
+        )
+
+        room_result = await test_session.execute(
+            select(Room)
+            .where(Room.project_id == test_project.id)
+            .order_by(Room.sort_order)
+        )
+        rooms = list(room_result.scalars().all())
+        damaged_room = rooms[0]
+        wall_result = await test_session.execute(
+            select(WallSegment).where(WallSegment.room_id == damaged_room.id)
+        )
+        for wall in wall_result.scalars().all():
+            await test_session.delete(wall)
+        await test_session.flush()
+
+        broken = await load_atomic_room_geometry(
+            test_session,
+            project_id=test_project.id,
+            spec_id=test_spec_1floor.id,
+            design_run_id=None,
+            room_ids=[room.id for room in rooms],
+        )
+        assert broken.lineage_by_room[damaged_room.id] == "incomplete"
+
+        await materialize_brief_to_rooms(
+            db=test_session,
+            project=test_project,
+            project_spec=test_spec_1floor,
+        )
+        repaired = await load_atomic_room_geometry(
+            test_session,
+            project_id=test_project.id,
+            spec_id=test_spec_1floor.id,
+            design_run_id=None,
+            room_ids=[room.id for room in rooms],
+        )
+        assert set(repaired.lineage_by_room.values()) == {"baseline_room_unit"}
+
+        refreshed_rooms = (
+            await test_session.execute(
+                select(Room).where(Room.project_id == test_project.id)
+            )
+        ).scalars().all()
+        assert all(room.source_mapping_run_id == mapping_run.id for room in refreshed_rooms)
 
     async def test_materializes_a6_a7_x3_geometry_sources(
         self,

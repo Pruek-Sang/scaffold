@@ -259,6 +259,65 @@ async def execute_design_run(
             design_run_id=run.id,
             room_ids=[room.id for room in rooms],
         )
+        if any(
+            lineage == "incomplete"
+            for lineage in architecture_geometry.lineage_by_room.values()
+        ):
+            # Legacy projects can have a valid latest Brief but predate the
+            # atomic room-geometry contract. Repair preliminary rows from that
+            # same Brief; protected engineer/user geometry remains untouched.
+            from app.services.brief_materialization import materialize_brief_to_rooms
+
+            await materialize_brief_to_rooms(
+                db=db,
+                project=project,
+                project_spec=spec,
+            )
+            await db.flush()
+
+            rooms_result = await db.execute(rooms_stmt)
+            rooms = list(rooms_result.scalars().all())
+            architecture_geometry = await load_atomic_room_geometry(
+                db,
+                project_id=run.project_id,
+                spec_id=run.spec_id,
+                design_run_id=run.id,
+                room_ids=[room.id for room in rooms],
+            )
+            incomplete_room_ids = [
+                room_id
+                for room_id, lineage in architecture_geometry.lineage_by_room.items()
+                if lineage == "incomplete"
+            ]
+            if incomplete_room_ids:
+                room_codes = ", ".join(
+                    room.room_code
+                    for room in rooms
+                    if room.id in incomplete_room_ids
+                )
+                raise ValueError(
+                    "NEEDS_ENGINEER_RECONFIRMATION: Brief materialization could "
+                    "not restore complete atomic geometry for protected room(s) "
+                    f"{room_codes or 'unknown'}."
+                )
+
+            # The calculator input must use the repaired persisted room rows,
+            # rather than the stale list captured before materialization.
+            runtime_spec = compile_runtime_house_spec(
+                spec,
+                list(rooms),
+                standard_profile={
+                    "id": str(profile.id),
+                    "name": profile.name,
+                    "version": profile.version,
+                    "rules": profile.rules_json or {},
+                },
+            )
+            house_spec = runtime_spec.to_calculator_payload()
+            runtime_snapshot = runtime_spec.model_dump(mode="json")
+            runtime_snapshot["mep_design_basis"] = build_mep_design_basis(
+                runtime_snapshot
+            )
         ancillary_geometry = await load_architecture_ancillary_geometry(
             db,
             project_id=run.project_id,

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
+  ApiError,
   createDesignRun,
   reviseSpec,
   submitBriefTurn,
@@ -49,6 +50,19 @@ interface DesignRunMutationInput {
   specId: string;
   navigateToCanvas: boolean;
   reason: "manual" | "spec-revision";
+}
+
+function describeDesignRunError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "NEEDS_ENGINEER_RECONFIRMATION") {
+      return "ข้อมูล geometry ที่ยืนยันไว้ยังไม่ครบ จึงสร้าง design model ต่ออัตโนมัติไม่ได้ค่ะ กรุณาเปิด Engineer Review เพื่อตรวจห้องที่ระบุ แล้วรันใหม่";
+    }
+    if (error.code === "NEEDS_CLARIFICATION") {
+      return "ข้อมูล Brief ล่าสุดยังไม่ครบสำหรับสร้าง design model ค่ะ กรุณาตรวจคำถามที่ค้างอยู่แล้วลองใหม่";
+    }
+  }
+
+  return "สร้าง design model ไม่สำเร็จค่ะ ระบบไม่สามารถสร้างจากข้อมูลปัจจุบันได้ โปรดลองอีกครั้งหรือตรวจ Engineer Review";
 }
 
 // Bug #0: persist the brief conversation per project so a page refresh (F5)
@@ -385,8 +399,7 @@ export function useBriefConversation(
       ]);
     },
     onError: (error: unknown) => {
-      const userMessage =
-        "สร้าง design model ไม่สำเร็จค่ะ โปรดตรวจว่ามี spec ล่าสุดและลองอีกครั้ง";
+      const userMessage = describeDesignRunError(error);
       setDesignRunError(userMessage);
       addErrorMessage(userMessage);
       console.error("Design run creation failed", error);
