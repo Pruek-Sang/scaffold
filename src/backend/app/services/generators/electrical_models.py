@@ -352,9 +352,60 @@ def _electrical_source(input_data: GeneratorInput) -> dict[str, Any]:
     calc = calc_electrical if isinstance(calc_electrical, dict) else {}
     merged: dict[str, Any] = dict(calc)
     for key, value in electrical_ledger.items():
-        if value not in (None, "", [], {}):
+        if key == "circuits":
+            continue
+        if merged.get(key) in (None, "", [], {}) and value not in (None, "", [], {}):
             merged[key] = value
+    merged["circuits"] = _merge_authoritative_circuits(
+        _raw_circuits(calc),
+        _raw_circuits(electrical_ledger),
+    )
     return merged
+
+
+def _merge_authoritative_circuits(
+    calculated: list[dict[str, Any]],
+    ledger_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Preserve calculator evidence while enriching it with ledger lineage.
+
+    The ledger is a normalized projection of ``calc_results`` and may omit
+    engineering fields. It must never replace the richer calculator row.
+    """
+    if not calculated:
+        return [dict(row) for row in ledger_rows]
+    if not ledger_rows:
+        return [dict(row) for row in calculated]
+
+    ledger_by_id = {
+        _string(row.get("circuit_id") or row.get("id")): row
+        for row in ledger_rows
+        if _string(row.get("circuit_id") or row.get("id"))
+    }
+    merged_rows: list[dict[str, Any]] = []
+    for index, calculated_row in enumerate(calculated, start=1):
+        circuit_id = _string(
+            calculated_row.get("circuit_id")
+            or calculated_row.get("id")
+            or f"C-{index:02d}"
+        )
+        ledger_row = ledger_by_id.get(circuit_id, {})
+        merged_row = {
+            key: value
+            for key, value in ledger_row.items()
+            if value not in (None, "", [], {})
+        }
+        merged_row.update(calculated_row)
+
+        ledger_ref = ledger_row.get("source_ref")
+        calculated_ref = calculated_row.get("source_ref")
+        if isinstance(ledger_ref, dict) or isinstance(calculated_ref, dict):
+            source_ref = dict(ledger_ref) if isinstance(ledger_ref, dict) else {}
+            if isinstance(calculated_ref, dict):
+                source_ref.update(calculated_ref)
+            merged_row["source_ref"] = source_ref
+        merged_rows.append(merged_row)
+    return merged_rows
 
 
 def _electrical_rules(input_data: GeneratorInput) -> dict[str, Any]:
