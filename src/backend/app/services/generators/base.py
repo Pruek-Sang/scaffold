@@ -31,6 +31,12 @@ class DXFDeviceInput:
     label: str | None = None
     floor_number: int | None = None
     source_status: str = "needs_data"
+    circuit_id: str | None = None
+    phase: str | None = None
+    breaker_a: float | None = None
+    wire_size_mm2: float | None = None
+    load_va: float | None = None
+    source_ref: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFDeviceInput:
@@ -44,6 +50,28 @@ class DXFDeviceInput:
             label=str(data["label"]) if data.get("label") is not None else None,
             floor_number=int(data["floor_number"]) if data.get("floor_number") is not None else None,
             source_status=str(data.get("source_status") or "needs_data"),
+            circuit_id=(
+                str(data["circuit_id"])
+                if data.get("circuit_id") is not None
+                else None
+            ),
+            phase=str(data["phase"]) if data.get("phase") is not None else None,
+            breaker_a=(
+                float(data["breaker_a"])
+                if data.get("breaker_a") is not None
+                else None
+            ),
+            wire_size_mm2=(
+                float(data["wire_size_mm2"])
+                if data.get("wire_size_mm2") is not None
+                else None
+            ),
+            load_va=(
+                float(data["load_va"])
+                if data.get("load_va") is not None
+                else None
+            ),
+            source_ref=dict(data.get("source_ref", {})),
         )
 
 
@@ -62,6 +90,7 @@ class DXFFixtureInput:
     drain_size_mm: float | None = None
     source_status: str = "needs_data"
     source_ref: dict[str, Any] = field(default_factory=dict)
+    fixture_id: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFFixtureInput:
@@ -99,6 +128,11 @@ class DXFFixtureInput:
             ),
             source_status=str(data.get("source_status") or "needs_data"),
             source_ref=dict(data.get("source_ref", {})),
+            fixture_id=(
+                str(data["fixture_id"])
+                if data.get("fixture_id") is not None
+                else None
+            ),
         )
 
 

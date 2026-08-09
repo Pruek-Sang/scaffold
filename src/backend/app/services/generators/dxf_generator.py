@@ -52,6 +52,7 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_HEIGHT_MM,
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
+    canonical_sanitary_pipe_type,
     coerce_uuid,
     expand_plan_bounds_for_sheet_evidence,
     extract_orientation,
@@ -107,35 +108,6 @@ def _manifest_status_for_rows(rows: list[Any]) -> str:
     if raw_statuses <= trusted | preliminary:
         return "preliminary"
     return "needs_data"
-
-
-def _canonical_pipe_type(route_type: str) -> str:
-    """Map source route vocabulary to the locked sanitary XDATA codes."""
-    normalized = route_type.strip().lower().replace("-", "_").replace(" ", "_")
-    if "vent" in normalized:
-        return "VT"
-    if normalized in {"hot_water", "hotwater", "supply_hot", "hw"}:
-        return "HW"
-    if normalized in {
-        "cold_water",
-        "coldwater",
-        "supply_cold",
-        "supply",
-        "water_supply",
-        "cw",
-    }:
-        return "CW"
-    if normalized in {
-        "drain",
-        "drainage",
-        "rainwater",
-        "soil",
-        "waste",
-        "sanitary",
-        "dr",
-    }:
-        return "DR"
-    return "UNKNOWN"
 
 
 def _is_vertical_sanitary_riser(route: Any) -> bool:
@@ -1232,13 +1204,35 @@ class ElectricalContributor:
             dev_type = str(getattr(dev, "device_type", "") if hasattr(dev, "device_type") else dev.get("device_type", ""))
             dev_id = str(getattr(dev, "id", "") if hasattr(dev, "id") else dev.get("id", ""))
             dev_label = str(getattr(dev, "label", "") if hasattr(dev, "label") else dev.get("label", ""))
+            circuit_id = str(getattr(dev, "circuit_id", "") if hasattr(dev, "circuit_id") else dev.get("circuit_id", ""))
+            phase = str(getattr(dev, "phase", "") if hasattr(dev, "phase") else dev.get("phase", ""))
+            breaker_a = getattr(dev, "breaker_a", None) if hasattr(dev, "breaker_a") else dev.get("breaker_a")
+            wire_size_mm2 = getattr(dev, "wire_size_mm2", None) if hasattr(dev, "wire_size_mm2") else dev.get("wire_size_mm2")
+            load_va = getattr(dev, "load_va", None) if hasattr(dev, "load_va") else dev.get("load_va")
+            source_status = str(getattr(dev, "source_status", "needs_data") if hasattr(dev, "source_status") else dev.get("source_status", "needs_data"))
+            source_ref = getattr(dev, "source_ref", {}) if hasattr(dev, "source_ref") else dev.get("source_ref", {})
+            source_ref = source_ref if isinstance(source_ref, dict) else {}
             
             layer = "E-LIGHT" if "light" in dev_type.lower() else "E-POWER"
-            xdata = xdata_strings("DEVICE", f"device_id={dev_id}", f"type={dev_type}", audit_tag)
+            xdata = xdata_strings(
+                "DEVICE",
+                f"device_id={dev_id}",
+                f"type={dev_type}",
+                f"circuit_id={circuit_id}",
+                f"phase={phase}",
+                f"breaker_a={breaker_a if breaker_a is not None else ''}",
+                f"wire_size_mm2={wire_size_mm2 if wire_size_mm2 is not None else ''}",
+                f"load_va={load_va if load_va is not None else ''}",
+                f"source_status={source_status}",
+                f"source_table={source_ref.get('source_table', '')}",
+                f"source_id={source_ref.get('source_id', circuit_id)}",
+                f"source_model_hash={source_ref.get('source_model_hash', '') or ''}",
+                audit_tag,
+            )
             pt = msp.add_point((dx, dy), dxfattribs={"layer": layer})
             pt.set_xdata(APPID_SCAFFOLD, xdata)
             
-            label_text = dev_label or dev_type.upper()[:4]
+            label_text = dev_label or circuit_id or dev_type.upper()[:4]
             lbl = msp.add_text(label_text, dxfattribs={"layer": layer, "height": 100})
             lbl.set_placement(Vec2(dx + 100, dy + 100))
             lbl.set_xdata(APPID_SCAFFOLD, xdata)
@@ -1267,7 +1261,10 @@ class SanitaryContributor:
         offset_y: float,
         audit_tag: str,
     ) -> None:
-        fixture_id = str(getattr(fixture, "id", ""))
+        persisted_fixture_id = str(getattr(fixture, "id", ""))
+        fixture_id = str(
+            getattr(fixture, "fixture_id", None) or persisted_fixture_id
+        )
         fixture_type = str(getattr(fixture, "fixture_type", "fixture"))
         x = offset_x + float(getattr(fixture, "x_mm", 0.0))
         y = offset_y + float(getattr(fixture, "y_mm", 0.0))
@@ -1280,6 +1277,7 @@ class SanitaryContributor:
         xdata = xdata_strings(
             "SANITARY_FIXTURE",
             f"fixture_id={fixture_id}",
+            f"persisted_fixture_id={persisted_fixture_id}",
             f"fixture_type={fixture_type}",
             f"room_id={getattr(fixture, 'room_id', None) or ''}",
             f"catalog_ref={getattr(fixture, 'catalog_ref', None) or ''}",
@@ -1437,7 +1435,7 @@ class SanitaryContributor:
             source_ref = source_ref if isinstance(source_ref, dict) else {}
             source_model_hash = str(source_ref.get("source_model_hash") or "")
 
-            pipe_type = _canonical_pipe_type(route_type)
+            pipe_type = canonical_sanitary_pipe_type(route_type)
             layer = "S-VENT" if pipe_type == "VT" else "S-PIPE"
             xdata = xdata_strings(
                 "ROUTE",
@@ -1449,6 +1447,8 @@ class SanitaryContributor:
                 f"slope_percent={slope_percent}",
                 f"fixture_id={fixture_id or ''}",
                 f"source_status={source_status or 'needs_data'}",
+                f"source_table={source_ref.get('source_table', '')}",
+                f"source_id={source_ref.get('source_id', source_route_id)}",
                 f"source_model_hash={source_model_hash}",
                 audit_tag,
             )

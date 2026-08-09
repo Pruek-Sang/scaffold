@@ -220,6 +220,49 @@ def _check_floor_dxf_contract(
             f"Floor {floor_number}: invalid modelspace layers {invalid_model_layers}"
         )
 
+    electrical_entities = [
+        entity
+        for entity in doc.modelspace()
+        if str(getattr(entity.dxf, "layer", "")) in {"E-LIGHT", "E-POWER"}
+    ]
+    invalid_electrical_semantics: list[dict[str, str | None]] = []
+    for entity in electrical_entities:
+        semantic = {
+            key: _extract_xdata_value(entity, key)
+            for key in (
+                "circuit_id",
+                "phase",
+                "breaker_a",
+                "wire_size_mm2",
+                "load_va",
+                "source_status",
+                "source_table",
+                "source_id",
+                "source_model_hash",
+            )
+        }
+        if not all(semantic.values()):
+            invalid_electrical_semantics.append(
+                {
+                    "handle": str(entity.dxf.get("handle", "")),
+                    **semantic,
+                }
+            )
+    checks.append(
+        {
+            "check": "electrical_circuit_source_xdata",
+            "floor": floor_number,
+            "entity_count": len(electrical_entities),
+            "invalid": invalid_electrical_semantics,
+            "pass": not invalid_electrical_semantics,
+        }
+    )
+    if invalid_electrical_semantics:
+        errors.append(
+            f"Floor {floor_number}: electrical entities must carry complete "
+            f"calculation-model XDATA: {invalid_electrical_semantics}"
+        )
+
     sanitary_entities = [
         entity
         for entity in doc.modelspace()
@@ -229,17 +272,26 @@ def _check_floor_dxf_contract(
     for entity in sanitary_entities:
         layer_name = str(entity.dxf.layer)
         pipe_type = _extract_xdata_value(entity, "pipe_type")
+        route_id = _extract_xdata_value(entity, "route_id")
+        source_table = _extract_xdata_value(entity, "source_table")
+        source_id = _extract_xdata_value(entity, "source_id")
+        source_model_hash = _extract_xdata_value(entity, "source_model_hash")
         type_ok = (
             pipe_type in {"CW", "HW", "DR"}
             if layer_name == "S-PIPE"
             else pipe_type == "VT"
         )
-        if not type_ok:
+        source_ok = bool(route_id and source_table and source_id and source_model_hash)
+        if not type_ok or not source_ok:
             invalid_pipe_semantics.append(
                 {
                     "handle": str(entity.dxf.get("handle", "")),
                     "layer": layer_name,
                     "pipe_type": pipe_type,
+                    "route_id": route_id,
+                    "source_table": source_table,
+                    "source_id": source_id,
+                    "source_model_hash": source_model_hash,
                 }
             )
     checks.append(
@@ -279,12 +331,21 @@ def _check_floor_dxf_contract(
         source_table = _extract_xdata_value(entity, "source_table")
         source_id = _extract_xdata_value(entity, "source_id")
         source_status = _extract_xdata_value(entity, "source_status")
+        source_model_hash = _extract_xdata_value(entity, "source_model_hash")
         fixture_ok = (
             bool(fixture_id)
             and bool(fixture_type)
-            and source_table == "bim.plumbing_fixture_placements"
+            and source_table
+            in {
+                "bim.plumbing_fixture_placements",
+                "scaffold.sanitary_route_model",
+            }
             and bool(source_id)
             and source_status in valid_fixture_statuses
+            and (
+                source_table == "bim.plumbing_fixture_placements"
+                or bool(source_model_hash)
+            )
         )
         if not fixture_ok:
             invalid_fixture_semantics.append(
@@ -295,6 +356,7 @@ def _check_floor_dxf_contract(
                     "source_table": source_table,
                     "source_id": source_id,
                     "source_status": source_status,
+                    "source_model_hash": source_model_hash,
                 }
             )
     checks.append(

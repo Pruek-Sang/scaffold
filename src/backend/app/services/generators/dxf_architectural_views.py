@@ -23,6 +23,7 @@ from app.services.generators.base import (
 )
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
+    canonical_sanitary_pipe_type,
     north_arrow_rotation_deg,
     xdata_strings,
 )
@@ -101,19 +102,6 @@ def _sanitary_sheet_status(routes: list[DXFRouteInput]) -> str:
     }:
         return "preliminary"
     return "needs_data"
-
-
-def _sanitary_pipe_type(route_type: str) -> str:
-    normalized = route_type.strip().lower().replace("-", "_").replace(" ", "_")
-    if "vent" in normalized:
-        return "VT"
-    if normalized in {"supply", "cold_water", "coldwater", "water_supply", "cw"}:
-        return "CW"
-    if normalized in {"hot_water", "hotwater", "supply_hot", "hw"}:
-        return "HW"
-    if normalized in {"drain", "drainage", "soil", "waste", "sanitary", "dr"}:
-        return "DR"
-    return "UNKNOWN"
 
 
 def _room_points(room: object) -> list[tuple[float, float]]:
@@ -247,7 +235,7 @@ def draw_reflected_ceiling_view(
         and any(token in device.device_type.casefold() for token in ("light", "lamp", "ceiling"))
     ]
     entity_count = 0
-    derived_fixture_count = 0
+    missing_light_room_count = 0
     actual_fixture_count = 0
     actual_fixture_statuses: list[str] = []
 
@@ -294,51 +282,36 @@ def draw_reflected_ceiling_view(
             for device in floor_devices
             if _point_in_polygon((device.x_mm, device.y_mm), polygon)
         ]
-        fixture_points: list[tuple[float, float, str, str]] = []
         for device in room_devices:
-            fixture_points.append(
-                (
-                    device.x_mm,
-                    device.y_mm,
-                    device.label or f"L-{str(device.id)[:6]}",
-                    device.source_status,
-                )
-            )
             actual_fixture_count += 1
             actual_fixture_statuses.append(device.source_status)
+        if not room_devices:
+            missing_light_room_count += 1
 
-        if not fixture_points:
-            area_m2 = abs(
-                sum(
-                    polygon[index][0] * polygon[(index + 1) % len(polygon)][1]
-                    - polygon[(index + 1) % len(polygon)][0] * polygon[index][1]
-                    for index in range(len(polygon))
-                )
-            ) / 2_000_000.0
-            target_count = max(1, min(12, math.ceil(area_m2 / 9.0)))
-            columns = max(1, math.ceil(math.sqrt(target_count)))
-            rows = max(1, math.ceil(target_count / columns))
-            for index in range(target_count):
-                column = index % columns
-                row = index // columns
-                point = (
-                    room_min_x + (column + 1) * (room_max_x - room_min_x) / (columns + 1),
-                    room_min_y + (row + 1) * (room_max_y - room_min_y) / (rows + 1),
-                )
-                if _point_in_polygon(point, polygon):
-                    fixture_points.append((point[0], point[1], f"LT{index + 1}", "derived_preliminary"))
-                    derived_fixture_count += 1
-
-        for x_mm, y_mm, fixture_label, source_status in fixture_points:
+        for device in room_devices:
+            source_ref = (
+                device.source_ref
+                if isinstance(device.source_ref, dict)
+                else {}
+            )
             entity_count += _add_light_symbol(
                 msp,
-                (x_mm + offset_x, y_mm + offset_y),
-                fixture_label,
+                (device.x_mm + offset_x, device.y_mm + offset_y),
+                device.label or f"L-{str(device.id)[:6]}",
                 xdata_strings(
                     "RCP_LIGHT",
                     f"sheet_layout={layout_name}",
                     f"room_id={room_id}",
-                    f"source_status={source_status}",
+                    f"device_id={device.id}",
+                    f"circuit_id={device.circuit_id or ''}",
+                    f"phase={device.phase or ''}",
+                    f"breaker_a={device.breaker_a if device.breaker_a is not None else ''}",
+                    f"wire_size_mm2={device.wire_size_mm2 if device.wire_size_mm2 is not None else ''}",
+                    f"load_va={device.load_va if device.load_va is not None else ''}",
+                    f"source_status={device.source_status}",
+                    f"source_table={source_ref.get('source_table', '')}",
+                    f"source_id={source_ref.get('source_id', device.circuit_id or '')}",
+                    f"source_model_hash={source_ref.get('source_model_hash', '') or ''}",
                     audit_tag,
                 ),
             )
@@ -378,7 +351,7 @@ def draw_reflected_ceiling_view(
         entity_count=entity_count,
         source_status=(
             "verified"
-            if not derived_fixture_count
+            if not missing_light_room_count
             and actual_fixture_statuses
             and all(
                 status in {"verified", "engineer_verified"}
@@ -388,8 +361,8 @@ def draw_reflected_ceiling_view(
         ),
         source_refs=(
             f"bim.rooms:floor-{floor.floor_number}",
-            f"bim.electrical_device_placements:{actual_fixture_count}",
-            f"derived_light_fixtures:{derived_fixture_count}",
+            f"electrical_topology_devices:{actual_fixture_count}",
+            f"rooms_without_light_source:{missing_light_room_count}",
         ),
         model_kind="reflected_ceiling_plan",
     )
@@ -470,7 +443,7 @@ def draw_sanitary_riser_view(
         source_refs.append(
             str(source_ref.get("source_id") or route.route_id)
         )
-        pipe_type = _sanitary_pipe_type(route.route_type)
+        pipe_type = canonical_sanitary_pipe_type(route.route_type)
         xdata = xdata_strings(
             "SANITARY_RISER",
             f"sheet_layout={layout_name}",

@@ -112,7 +112,7 @@ def build_drawing_set_model(
             floors=list(floors_override),
         )
 
-    issues, counts = _validate_composition(composition)
+    issues, counts = _validate_composition(input_data, composition)
     if using_legacy_fallback:
         issues.append(
             DrawingSetIssue(
@@ -171,6 +171,7 @@ def build_drawing_set_model(
 
 
 def _validate_composition(
+    input_data: GeneratorInput,
     composition: DXFCompositionInput,
 ) -> tuple[list[DrawingSetIssue], dict[str, int]]:
     issues: list[DrawingSetIssue] = []
@@ -266,6 +267,7 @@ def _validate_composition(
         fixture_ids,
         issues,
     )
+    _validate_mep_parity(input_data, composition, issues, counts)
     _validate_site_roof_and_footings(composition, all_wall_ids, issues)
     return issues, counts
 
@@ -499,13 +501,25 @@ def _validate_fixtures(
     room_ids_by_floor: dict[int, set[str]],
     issues: list[DrawingSetIssue],
 ) -> set[str]:
+    persisted_ids: set[str] = set()
     fixture_ids: set[str] = set()
     for index, fixture in enumerate(composition.fixtures):
         path = f"dxf_composition.fixtures[{index}]"
         entity_id = str(fixture.id)
-        if entity_id in fixture_ids:
+        semantic_id = str(fixture.fixture_id or entity_id)
+        if entity_id in persisted_ids:
             issues.append(_error("duplicate_fixture_id", path, "fixture ID is duplicated", entity_id))
-        fixture_ids.add(entity_id)
+        persisted_ids.add(entity_id)
+        if semantic_id in fixture_ids:
+            issues.append(
+                _error(
+                    "duplicate_fixture_semantic_id",
+                    path,
+                    "fixture semantic ID is duplicated",
+                    semantic_id,
+                )
+            )
+        fixture_ids.add(semantic_id)
         if not _finite(fixture.x_mm, fixture.y_mm):
             issues.append(_error("invalid_fixture_coordinate", path, "fixture coordinates must be finite", entity_id))
         if fixture.floor_number is not None and fixture.floor_number not in floor_numbers:
@@ -523,6 +537,226 @@ def _validate_fixtures(
                 )
             )
     return fixture_ids
+
+
+def _validate_mep_parity(
+    input_data: GeneratorInput,
+    composition: DXFCompositionInput,
+    issues: list[DrawingSetIssue],
+    counts: dict[str, int],
+) -> None:
+    electrical_rows = _discipline_rows(input_data, "electrical", "circuits")
+    if electrical_rows and _has_calculation_authority(input_data, "electrical"):
+        from app.services.generators.electrical_models import build_electrical_models
+
+        try:
+            topology, _schedule = build_electrical_models(input_data)
+        except ValueError as exc:
+            issues.append(
+                _error(
+                    "electrical_model_invalid",
+                    "GeneratorInput.calc_results.electrical",
+                    str(exc),
+                )
+            )
+        else:
+            topology_payload = topology.to_payload()
+            topology_hash = str(topology_payload["model_hash"])
+            expected_ids = {circuit.circuit_id for circuit in topology.circuits}
+            actual_ids = {
+                str(device.circuit_id)
+                for device in composition.devices
+                if device.circuit_id
+            }
+            counts["expected_electrical_circuits"] = len(expected_ids)
+            counts["mapped_electrical_circuits"] = len(actual_ids)
+            _validate_exact_semantic_ids(
+                expected_ids,
+                actual_ids,
+                code="electrical_circuit_parity",
+                source_path="dxf_composition.devices",
+                label="electrical circuit",
+                issues=issues,
+            )
+            for index, device in enumerate(composition.devices):
+                path = f"dxf_composition.devices[{index}]"
+                if not device.circuit_id:
+                    issues.append(
+                        _error(
+                            "electrical_device_missing_circuit",
+                            path,
+                            "calculation-backed DXF devices require circuit_id",
+                            str(device.id),
+                        )
+                    )
+                    continue
+                missing_fields = [
+                    field_name
+                    for field_name, value in (
+                        ("phase", device.phase),
+                        ("breaker_a", device.breaker_a),
+                        ("wire_size_mm2", device.wire_size_mm2),
+                        ("load_va", device.load_va),
+                    )
+                    if value in (None, "")
+                ]
+                if missing_fields:
+                    issues.append(
+                        _error(
+                            "electrical_device_metadata_missing",
+                            path,
+                            f"missing {','.join(missing_fields)}",
+                            device.circuit_id,
+                        )
+                    )
+                if str(device.source_ref.get("source_model_hash") or "") != topology_hash:
+                    issues.append(
+                        _error(
+                            "electrical_model_hash_mismatch",
+                            path,
+                            "device does not reference the current topology model hash",
+                            device.circuit_id,
+                        )
+                    )
+
+    sanitary_rows = _discipline_rows(input_data, "sanitary", "fixtures")
+    if sanitary_rows and _has_calculation_authority(input_data, "sanitary"):
+        from app.services.generators.sanitary_route_model import (
+            build_sanitary_route_model,
+        )
+
+        try:
+            route_model = build_sanitary_route_model(input_data)
+        except ValueError as exc:
+            issues.append(
+                _error(
+                    "sanitary_model_invalid",
+                    "GeneratorInput.calc_results.sanitary",
+                    str(exc),
+                )
+            )
+        else:
+            route_payload = route_model.to_payload()
+            route_model_hash = str(route_payload["model_hash"])
+            expected_fixture_ids = {
+                fixture.fixture_id for fixture in route_model.fixtures
+            }
+            actual_fixture_ids = {
+                str(fixture.fixture_id or fixture.id)
+                for fixture in composition.fixtures
+            }
+            expected_route_ids = {
+                segment.segment_id for segment in route_model.segments
+            }
+            actual_route_ids = {
+                str(route.source_route_id or route.route_id)
+                for route in composition.routes
+            }
+            counts["expected_sanitary_fixtures"] = len(expected_fixture_ids)
+            counts["mapped_sanitary_fixtures"] = len(actual_fixture_ids)
+            counts["expected_sanitary_routes"] = len(expected_route_ids)
+            counts["mapped_sanitary_routes"] = len(actual_route_ids)
+            _validate_exact_semantic_ids(
+                expected_fixture_ids,
+                actual_fixture_ids,
+                code="sanitary_fixture_parity",
+                source_path="dxf_composition.fixtures",
+                label="sanitary fixture",
+                issues=issues,
+            )
+            _validate_exact_semantic_ids(
+                expected_route_ids,
+                actual_route_ids,
+                code="sanitary_route_parity",
+                source_path="dxf_composition.routes",
+                label="sanitary route",
+                issues=issues,
+            )
+            for collection_name, entities in (
+                ("fixtures", composition.fixtures),
+                ("routes", composition.routes),
+            ):
+                for index, entity in enumerate(entities):
+                    source_ref = _source_ref(entity)
+                    if str(source_ref.get("source_model_hash") or "") != route_model_hash:
+                        issues.append(
+                            _error(
+                                "sanitary_model_hash_mismatch",
+                                f"dxf_composition.{collection_name}[{index}]",
+                                "entity does not reference the current route model hash",
+                                _text(
+                                    _value(entity, "fixture_id")
+                                    or _value(entity, "source_route_id")
+                                    or _value(entity, "id")
+                                    or _value(entity, "route_id")
+                                ),
+                            )
+                        )
+
+
+def _validate_exact_semantic_ids(
+    expected: set[str],
+    actual: set[str],
+    *,
+    code: str,
+    source_path: str,
+    label: str,
+    issues: list[DrawingSetIssue],
+) -> None:
+    missing = sorted(expected - actual)
+    extra = sorted(actual - expected)
+    if missing or extra:
+        issues.append(
+            _error(
+                code,
+                source_path,
+                f"{label} IDs differ; missing={missing}, extra={extra}",
+            )
+        )
+
+
+def _discipline_rows(
+    input_data: GeneratorInput,
+    discipline: str,
+    key: str,
+) -> list[Any]:
+    for source in (input_data.calc_results, input_data.house_ledger):
+        raw_discipline = source.get(discipline) if isinstance(source, dict) else None
+        rows = raw_discipline.get(key) if isinstance(raw_discipline, dict) else None
+        if isinstance(rows, list) and rows:
+            return rows
+    return []
+
+
+def _has_calculation_authority(
+    input_data: GeneratorInput,
+    discipline: str,
+) -> bool:
+    """Require the frozen design basis and signed calculator manifest together.
+
+    Raw calculation-shaped dictionaries are still accepted by legacy/direct
+    render callers, but they are not allowed to activate cross-artifact parity.
+    Production design runs attach both fields before export materialization.
+    """
+
+    basis = (
+        input_data.mep_design_basis
+        if isinstance(input_data.mep_design_basis, dict)
+        else {}
+    )
+    if not _text(basis.get("design_basis_hash")):
+        return False
+    source = (
+        input_data.calc_results.get(discipline)
+        if isinstance(input_data.calc_results, dict)
+        else None
+    )
+    manifest = (
+        source.get("calculation_evidence_manifest")
+        if isinstance(source, dict)
+        else None
+    )
+    return isinstance(manifest, dict) and bool(manifest)
 
 
 def _validate_routes(
@@ -664,7 +898,7 @@ def _build_source_map(
                 )
     for collection_name, entity_type, collection, id_key in (
         ("devices", "electrical_device", composition.devices, "id"),
-        ("fixtures", "sanitary_fixture", composition.fixtures, "id"),
+        ("fixtures", "sanitary_fixture", composition.fixtures, "fixture_id"),
         ("routes", "sanitary_route", composition.routes, "source_route_id"),
     ):
         for index, entity in enumerate(collection):

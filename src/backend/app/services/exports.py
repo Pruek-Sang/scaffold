@@ -424,10 +424,19 @@ def _map_dxf_composition(
 
     floor_num_map: dict[uuid.UUID, int] = {f_id: int(f_data["floor_number"]) for f_id, f_data in floor_map.items()}
 
-    # 2. Devices
+    # 2. Devices. Circuit rows carry the semantic ID and calculator evidence;
+    # placement rows only carry physical coordinates.
+    electrical_circuit_by_id = {
+        str(circuit.id): circuit
+        for circuit in geom_data.get("electrical_circuits", [])
+    }
     devices = []
     for dev in geom_data.get("electrical_device_placements", []):
         f_num: int = int(floor_num_map.get(dev.floor_id, 1))
+        circuit = electrical_circuit_by_id.get(str(dev.circuit_id))
+        result_json = dict(getattr(circuit, "result_json", None) or {})
+        lineage = dict(result_json.get("lineage") or {})
+        dev_properties = dict(getattr(dev, "properties", None) or {})
         devices.append(
             DXFDeviceInput(
                 id=dev.id,
@@ -439,6 +448,33 @@ def _map_dxf_composition(
                 label=dev.label,
                 floor_number=f_num,
                 source_status=str(getattr(dev, "status", None) or "needs_data"),
+                circuit_id=(
+                    str(circuit.circuit_label)
+                    if circuit is not None
+                    else str(dev_properties.get("circuit_id") or "") or None
+                ),
+                phase=str(getattr(circuit, "phase", "") or "") or None,
+                breaker_a=(
+                    float(circuit.breaker_amps)
+                    if circuit is not None and circuit.breaker_amps is not None
+                    else None
+                ),
+                wire_size_mm2=(
+                    float(circuit.wire_size_mm2)
+                    if circuit is not None and circuit.wire_size_mm2 is not None
+                    else None
+                ),
+                load_va=(
+                    float(circuit.connected_load_va)
+                    if circuit is not None and circuit.connected_load_va is not None
+                    else None
+                ),
+                source_ref={
+                    "source_table": "bim.electrical_device_placements",
+                    "source_id": str(dev.id),
+                    "source_field": "circuit_id/device_type/mounting/x_m/y_m",
+                    "source_model_hash": lineage.get("source_model_hash"),
+                },
             )
         )
 
@@ -450,6 +486,7 @@ def _map_dxf_composition(
         fixtures.append(
             DXFFixtureInput(
                 id=fixture.id,
+                fixture_id=str(properties.get("fixture_id") or fixture.id),
                 fixture_type=str(fixture.fixture_type),
                 x_mm=float(fixture.x_m) * 1000.0,
                 y_mm=float(fixture.y_m) * 1000.0,
@@ -1257,7 +1294,7 @@ def _build_generator_input(
         house_ledger=house_ledger,
     )
 
-    return GeneratorInput(
+    generator_input = GeneratorInput(
         project_id=project_id,
         project_name=project_name,
         project_code=project_code,
@@ -1280,6 +1317,14 @@ def _build_generator_input(
             if isinstance(design_run.input_snapshot, dict)
             else {}
         ),
+    )
+    from app.services.generators.mep_dxf_mapper import (
+        synchronize_dxf_composition_with_mep,
+    )
+
+    return replace(
+        generator_input,
+        dxf_composition=synchronize_dxf_composition_with_mep(generator_input),
     )
 
 
@@ -1434,6 +1479,7 @@ class ExportService:
             "wall_segments": [],
             "openings": [],
             "electrical_device_placements": [],
+            "electrical_circuits": [],
             "plumbing_fixture_placements": [],
             "pipe_routes": [],
             "plumbing_segments": [],
@@ -1456,7 +1502,14 @@ class ExportService:
         for key, rows in run_geometry_snapshot.ancillary_geometry.items():
             geom_data[key] = list(rows)
 
-        from app.models.discipline import PlumbingSegment
+        from app.models.discipline import ElectricalCircuit, PlumbingSegment
+
+        geom_data["electrical_circuits"] = await _load_geometry_rows(
+            db,
+            ElectricalCircuit,
+            design_run,
+            ElectricalCircuit.circuit_label,
+        )
 
         geom_data["electrical_device_placements"] = await _load_geometry_rows(
             db, ElectricalDevicePlacement, design_run
