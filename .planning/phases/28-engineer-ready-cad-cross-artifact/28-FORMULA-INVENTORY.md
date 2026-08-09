@@ -12,7 +12,7 @@
 | drain slope | sanitary calculator/profile | calculator-owned fixture and soil slope labels; route model consumes exact labels without formula fallback | local independent oracle PASS; DB/live pending |
 | legacy sanitary riser compatibility | versioned sanitary compatibility formula | calculator projects missing legacy frozen-profile field and records formula/input/minimum/reason | local anti-tamper oracle PASS; old-project live regression pending |
 | areas/quantities | architecture/BOQ calculators | route-derived cable quantity, all-floor room de-duplication and calculator-owned quantity evidence | local formula oracle PASS; DB/live pending |
-| structural loads/footings | civil calculators | reports consume calc results | independent oracle missing |
+| structural loads/footings | civil calculator + frozen StandardProfile | `civil.py` owns room dead/live loads, load combinations, preliminary columns/footings and material basis; `structural_document.py` independently recomputes the evidence manifest; `STR-CALC` is display-only | local formula/anti-tamper oracle PASS; reversible DB profile migration and live proof pending |
 
 Wave 28-1 exit requires formula ID/version, profile ID/hash, inputs, outputs,
 units, rounding, source refs and status for every shared artifact value.

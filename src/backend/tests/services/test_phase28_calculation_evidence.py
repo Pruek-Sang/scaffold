@@ -18,6 +18,11 @@ from app.services.calculators.sanitary_document import (
     resolve_sanitary_document_source,
     verify_sanitary_evidence_manifest,
 )
+from app.services.calculators.structural_document import (
+    StructuralCalculationEvidenceError,
+    resolve_structural_document_source,
+    verify_structural_evidence_manifest,
+)
 from app.services.design_runs import _attach_calculation_evidence
 from app.services.mep_design_basis import build_mep_design_basis
 
@@ -98,6 +103,7 @@ async def test_real_calculator_inputs_produce_distinct_verified_evidence() -> No
             },
         ],
         "has_solar": True,
+        "solar": {"roof_area_m2": 60.0},
         "electrical": {
             "supply": {"voltage": 230, "line_voltage": 400, "phases": 3}
         },
@@ -134,6 +140,22 @@ async def test_real_calculator_inputs_produce_distinct_verified_evidence() -> No
     assert attached[1]["sanitary"]["fixture_count"] == 8
     assert baseline_sanitary_manifest["manifest_hash"] != (
         larger_sanitary_manifest["manifest_hash"]
+    )
+    baseline_structural = attached[0]["civil"]
+    larger_structural = attached[1]["civil"]
+    baseline_structural_manifest = baseline_structural[
+        "calculation_evidence_manifest"
+    ]
+    larger_structural_manifest = larger_structural[
+        "calculation_evidence_manifest"
+    ]
+    assert verify_structural_evidence_manifest(baseline_structural_manifest) == []
+    assert verify_structural_evidence_manifest(larger_structural_manifest) == []
+    assert baseline_structural["total_dead_load_kn"] != larger_structural[
+        "total_dead_load_kn"
+    ]
+    assert baseline_structural_manifest["manifest_hash"] != (
+        larger_structural_manifest["manifest_hash"]
     )
 
 
@@ -261,6 +283,77 @@ async def test_sanitary_manifest_rejects_fixture_and_pump_tampering() -> None:
     assert any("wsfu does not reconcile" in error for error in errors)
     assert any("pump_power_w does not reconcile" in error for error in errors)
     assert "manifest_hash does not match payload" not in errors
+
+
+@pytest.mark.asyncio
+async def test_structural_manifest_rejects_room_and_footing_tampering() -> None:
+    spec = {
+        "floors": 1,
+        "occupants": 3,
+        "rooms": [
+            {
+                "id": "living-structural",
+                "name": "Living",
+                "type": "living_room",
+                "floor_number": 1,
+                "width": 4.0,
+                "length": 5.0,
+            },
+            {
+                "id": "kitchen-structural",
+                "name": "Kitchen",
+                "type": "kitchen",
+                "floor_number": 1,
+                "width": 3.0,
+                "length": 4.0,
+            },
+        ],
+    }
+    calculated = await calculate_house(spec)
+    attached = _attach_calculation_evidence(
+        calculated.to_dict(), _runtime_snapshot(spec)
+    )
+    manifest = deepcopy(attached["civil"]["calculation_evidence_manifest"])
+    outputs = manifest["entries"][0]["outputs"]
+    outputs["room_loads"][0]["dead_load_kn"] += 10.0
+    outputs["footing"]["width_m"] += 1.0
+    manifest["manifest_hash"] = _manifest_hash(manifest)
+
+    errors = verify_structural_evidence_manifest(manifest)
+
+    assert any("room_loads[0].dead_load_kn does not reconcile" in error for error in errors)
+    assert any("footing.width_m does not reconcile" in error for error in errors)
+    assert "manifest_hash does not match payload" not in errors
+
+
+@pytest.mark.asyncio
+async def test_structural_source_rejects_unfrozen_seismic_defaults() -> None:
+    spec = {
+        "floors": 1,
+        "occupants": 2,
+        "rooms": [
+            {
+                "id": "bed-structural",
+                "name": "Bedroom",
+                "type": "bedroom",
+                "floor_number": 1,
+                "width": 3.5,
+                "length": 4.0,
+            }
+        ],
+    }
+    calculated = await calculate_house(spec)
+    civil = calculated.to_dict()["civil"]
+    civil["seismic_design"] = {
+        "seismic_zone": "Zone 2",
+        "pga_g": 0.20,
+    }
+
+    with pytest.raises(
+        StructuralCalculationEvidenceError,
+        match="explicit frozen site data",
+    ):
+        resolve_structural_document_source(civil, _runtime_snapshot(spec))
 
 
 @pytest.mark.asyncio

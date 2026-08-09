@@ -106,6 +106,10 @@ def _attach_calculation_evidence(
         resolve_sanitary_document_source,
         verify_sanitary_evidence_manifest,
     )
+    from app.services.calculators.structural_document import (
+        resolve_structural_document_source,
+        verify_structural_evidence_manifest,
+    )
 
     basis = runtime_snapshot.get("mep_design_basis")
     if not isinstance(basis, dict):
@@ -160,6 +164,24 @@ def _attach_calculation_evidence(
             + "; ".join(sanitary_errors)
         )
     attached["sanitary"] = resolved_sanitary
+    civil = attached.get("civil")
+    if not isinstance(civil, dict):
+        raise ValueError("Design run has no structural calculation authority.")
+    resolved_structural = resolve_structural_document_source(
+        civil,
+        runtime_snapshot,
+        design_basis_hash=str(basis.get("design_basis_hash") or ""),
+    )
+    structural_manifest = resolved_structural.get("calculation_evidence_manifest")
+    if not isinstance(structural_manifest, dict):
+        raise ValueError("Structural calculation evidence manifest was not produced.")
+    structural_errors = verify_structural_evidence_manifest(structural_manifest)
+    if structural_errors:
+        raise ValueError(
+            "Structural calculation evidence failed verification: "
+            + "; ".join(structural_errors)
+        )
+    attached["civil"] = resolved_structural
     quantity_result = resolve_quantity_evidence(attached, runtime_snapshot)
     quantity_manifest = quantity_result.get("quantity_evidence_manifest")
     if not isinstance(quantity_manifest, dict):
