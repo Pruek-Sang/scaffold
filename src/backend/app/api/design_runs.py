@@ -78,11 +78,26 @@ async def create_and_run_design(
         run = await execute_design_run(db, run.id)
     except HTTPException:
         raise
+    except ValueError as exc:
+        message = str(exc)
+        if message.startswith("NEEDS_"):
+            code, _, detail = message.partition(":")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": code,
+                    "message": detail.strip() or "Design input needs review",
+                },
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Design run execution failed unexpectedly",
+        ) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Design run execution failed: {exc}",
-        )
+            detail="Design run execution failed unexpectedly",
+        ) from exc
 
     return run
 

@@ -1365,7 +1365,12 @@ async def materialize_brief_to_rooms(
                             f"({', '.join(conflicts)})."
                         )
                     existing_room.source_spec_id = project_spec.id
-                    existing_room.source_mapping_run_id = source_mapping_run_id
+                    # ``None`` means this reconciliation is repairing the
+                    # current Brief-owned geometry, not deliberately erasing
+                    # the mapping-run provenance captured when the room was
+                    # first materialized.
+                    if source_mapping_run_id is not None:
+                        existing_room.source_mapping_run_id = source_mapping_run_id
                     await _rebase_protected_room_geometry(
                         db=db,
                         room_id=existing_room.id,
@@ -1390,7 +1395,10 @@ async def materialize_brief_to_rooms(
                 if existing_room.source_spec_id != project_spec.id:
                     existing_room.source_spec_id = project_spec.id
                     changed = True
-                if existing_room.source_mapping_run_id != source_mapping_run_id:
+                if (
+                    source_mapping_run_id is not None
+                    and existing_room.source_mapping_run_id != source_mapping_run_id
+                ):
                     existing_room.source_mapping_run_id = source_mapping_run_id
                     changed = True
                 if changed:
