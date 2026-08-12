@@ -137,7 +137,10 @@ def build_drawing_set_model(
     )
     if errors:
         summary = "; ".join(
-            f"{issue.code} at {issue.source_path}: {issue.message}"
+            (
+                f"{issue.code} at {issue.source_path}: {issue.message}"
+                + (f" [entity_id={issue.entity_id}]" if issue.entity_id else "")
+            )
             for issue in errors[:8]
         )
         raise DrawingSetModelError(f"DrawingSetModel validation failed: {summary}")
@@ -390,7 +393,7 @@ def _validate_floor(
         start_y = _optional_number(_value(wall, "start_y_mm"))
         end_x = _optional_number(_value(wall, "end_x_mm"))
         end_y = _optional_number(_value(wall, "end_y_mm"))
-        if None in {start_x, start_y, end_x, end_y}:
+        if start_x is None or start_y is None or end_x is None or end_y is None:
             wall_lengths[wall_id] = None
             issues.append(
                 _source_issue(
@@ -402,7 +405,7 @@ def _validate_floor(
                 )
             )
             continue
-        wall_length = math.hypot(float(end_x) - float(start_x), float(end_y) - float(start_y))
+        wall_length = math.hypot(end_x - start_x, end_y - start_y)
         wall_lengths[wall_id] = wall_length
         if wall_length <= 1.0:
             issues.append(_error("degenerate_wall", wall_path, "wall length must be positive", wall_id))
@@ -910,7 +913,10 @@ def _validate_section_lines(
 
 
 def _canonical_composition_payload(composition: DXFCompositionInput) -> dict[str, Any]:
-    payload = _jsonable(composition)
+    raw_payload = _jsonable(composition)
+    if not isinstance(raw_payload, dict):
+        raise DrawingSetModelError("DXF composition did not serialize to a mapping")
+    payload: dict[str, Any] = raw_payload
     payload["floors"] = sorted(payload.get("floors", []), key=lambda row: int(row["floor_number"]))
     for floor in payload["floors"]:
         floor["rooms"] = sorted(floor.get("rooms", []), key=_entity_sort_key)
@@ -958,12 +964,13 @@ def _build_source_map(
                         _source_ref(entity),
                     )
                 )
-    for collection_name, entity_type, collection, id_key in (
+    source_collections: tuple[tuple[str, str, Sequence[Any], str], ...] = (
         ("devices", "electrical_device", composition.devices, "id"),
         ("fixtures", "sanitary_fixture", composition.fixtures, "fixture_id"),
         ("routes", "sanitary_route", composition.routes, "source_route_id"),
-    ):
-        for index, entity in enumerate(collection):
+    )
+    for collection_name, entity_type, source_collection, id_key in source_collections:
+        for index, entity in enumerate(source_collection):
             entity_id = _text(_value(entity, id_key)) or _text(_value(entity, "route_id")) or f"{entity_type}-{index + 1}"
             entries.append(
                 _source_entry(
@@ -1119,8 +1126,10 @@ def _points(raw: Iterable[Any]) -> list[tuple[float, float]]:
                 x, y = value[0], value[1]
             except (IndexError, TypeError):
                 continue
-        if _finite(x, y):
-            points.append((float(x), float(y)))
+        x_number = _optional_number(x)
+        y_number = _optional_number(y)
+        if x_number is not None and y_number is not None:
+            points.append((x_number, y_number))
     return points
 
 

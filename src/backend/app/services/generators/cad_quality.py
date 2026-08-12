@@ -16,6 +16,9 @@ from io import BytesIO, StringIO
 from typing import Any, cast
 
 from app.services.generators.cross_artifact_verifier import cross_artifact_verify
+from app.services.generators.drawing_sheet_scorecard import (
+    build_auxiliary_sheet_scorecards,
+)
 from app.services.generators.drawing_conventions import (
     CANONICAL_LAYER_BY_NAME,
     LEGACY_LAYER_NAMES,
@@ -836,6 +839,13 @@ def verify_dxf_zip_quality(
     checks.extend(drawing_checks)
     errors.extend(drawing_errors)
 
+    scorecard_checks, scorecard_errors = _check_sheet_scorecard_proof(
+        manifest,
+        bundle,
+    )
+    checks.extend(scorecard_checks)
+    errors.extend(scorecard_errors)
+
     for floor in manifest.get("floors", []):
         status = floor.get("source_status", "")
         if status == "verified":
@@ -1023,6 +1033,108 @@ def verify_dxf_zip_quality(
     }
 
 
+def _check_sheet_scorecard_proof(
+    manifest: dict[str, Any],
+    bundle: dict[str, bytes],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Verify the embedded scorecard hash and recompute it from DXF semantics."""
+
+    checks: list[dict[str, Any]] = []
+    errors: list[str] = []
+    auxiliary_sheet_count = int(manifest.get("auxiliary_sheet_count") or 0)
+    registry = manifest.get("sheet_scorecards")
+    if auxiliary_sheet_count <= 0 and not isinstance(registry, dict):
+        return checks, errors
+    if not isinstance(registry, dict):
+        return (
+            [{"check": "drawing_sheet_scorecard_registry", "pass": False}],
+            ["Manifest drawing_sheet_scorecard proof block is missing"],
+        )
+
+    proof_path = registry.get("proof")
+    proof_exists = isinstance(proof_path, str) and proof_path in bundle
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_proof_exists",
+            "path": proof_path,
+            "pass": proof_exists,
+        }
+    )
+    if not proof_exists:
+        return checks, ["Drawing sheet scorecard proof is missing from ZIP"]
+    if not isinstance(proof_path, str):
+        return checks, ["Drawing sheet scorecard proof path is invalid"]
+
+    proof_bytes = bundle[proof_path]
+    actual_hash = hashlib.sha256(proof_bytes).hexdigest()
+    hash_ok = actual_hash == registry.get("sha256")
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_hash",
+            "pass": hash_ok,
+        }
+    )
+    if not hash_ok:
+        errors.append("Drawing sheet scorecard proof hash mismatch")
+
+    try:
+        embedded = json.loads(proof_bytes)
+    except (json.JSONDecodeError, TypeError) as exc:
+        checks.append(
+            {"check": "drawing_sheet_scorecard_json", "pass": False}
+        )
+        errors.append(f"Drawing sheet scorecard proof is invalid JSON: {exc}")
+        return checks, errors
+    checks.append({"check": "drawing_sheet_scorecard_json", "pass": True})
+
+    recomputed = build_auxiliary_sheet_scorecards(manifest, bundle)
+    anti_forgery_ok = embedded == recomputed
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_anti_forgery",
+            "pass": anti_forgery_ok,
+        }
+    )
+    if not anti_forgery_ok:
+        errors.append("Drawing sheet scorecard does not match recomputed DXF semantics")
+
+    count_ok = (
+        int(embedded.get("sheet_count") or 0) == auxiliary_sheet_count
+        and registry.get("sheet_count") == auxiliary_sheet_count
+    )
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_count",
+            "expected": auxiliary_sheet_count,
+            "actual": embedded.get("sheet_count"),
+            "pass": count_ok,
+        }
+    )
+    if not count_ok:
+        errors.append("Drawing sheet scorecard count does not match manifest")
+
+    local_pass = embedded.get("local_verdict") == "PASS"
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_local_contract",
+            "pass": local_pass,
+            "failed_sheets": [
+                scorecard.get("layout_name")
+                for scorecard in embedded.get("scorecards", [])
+                if scorecard.get("local_verdict") != "PASS"
+            ],
+        }
+    )
+    if auxiliary_sheet_count > 0 and not local_pass:
+        errors.extend(
+            str(message)
+            for message in embedded.get("errors", [])
+        )
+        if not embedded.get("errors"):
+            errors.append("Drawing sheet scorecard local contract did not pass")
+    return checks, errors
+
+
 def _check_drawing_set_proofs(
     manifest: dict[str, Any],
     bundle: dict[str, bytes],
@@ -1075,6 +1187,9 @@ def _check_drawing_set_proofs(
         )
         if not exists:
             errors.append(f"Drawing set {proof_name} proof is missing from ZIP")
+            continue
+        if not isinstance(path, str):
+            errors.append(f"Drawing set {proof_name} proof path is invalid")
             continue
         payload = bundle[path]
         actual_hash = hashlib.sha256(payload).hexdigest()

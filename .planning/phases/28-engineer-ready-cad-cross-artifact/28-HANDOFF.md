@@ -1,77 +1,85 @@
-# Phase 28 HANDOFF
+# Phase 28 Handoff
 
-## Current Execution Checkpoint
+## Current Checkpoint
 
-- Wave `28-0` canonical contract and baseline inventory are complete.
-- Wave `28-1` electrical calculation-authority slice is locally complete:
-  calculator-owned compatibility projection, frozen-run evidence manifest,
-  independent formula oracle, and document-model consumption are implemented.
-- Wave `28-1` quantity authority is locally complete: cable quantities are
-  route-derived, missing geometry remains `NEEDS_DATA`, and BOQ persistence no
-  longer assigns arbitrary catalog/price sources.
-- Wave `28-1` sanitary authority is locally complete: WSFU/DFU, pipe diameters,
-  slopes, demand, tank, septic and pump values are calculator-owned; the route
-  model performs topology/layout only. Legacy frozen profiles missing the
-  riser field use a versioned, traceable compatibility projection.
-- Wave `28-1` structural authority is locally implemented: room gravity loads,
-  load combinations, preliminary column/footing basis and material values are
-  calculator-owned; `STR-CALC` is display-only and rejects tampered evidence.
-- Migration `028_structural_calculation_profile` stores the original profile
-  JSON before applying missing structural defaults and restores the exact JSON
-  on downgrade. Its transaction-backed PostgreSQL round-trip remains a CI/DB
-  gate until executed against the disposable test database.
-- Wave `28-1` remains open for DB-backed migration evidence and CI proof.
-- Current structural/calculator/generator regression evidence: `492 passed`;
-  targeted Ruff, Alembic single-head and `git diff --check` pass.
-- Local source-model contract: `62 passed`.
-- Local CAD generator/oracle contract: `46 passed`.
-- DB-backed semantic DXF contract: `25` setup errors because local PostgreSQL
-  was unavailable; these remain `NEEDS_EVIDENCE` and must execute in CI.
-- Next code slice after the structural commit is Wave `28-2`: define and
-  validate the shared DrawingSet contracts consumed by Canvas, PDF and DXF.
-- Do not create another worktree. Continue in
-  `D:\Linux_Work\SCAFFOLD_canvas_detail`.
+Continue only in `D:\Linux_Work\SCAFFOLD_canvas_detail` on
+`codex/phase28-engineer-ready-cad`. Do not create another worktree.
 
-Status: Wave 28-1 in progress.
+| Wave | Current state | Exit evidence |
+|---|---|---|
+| 28-0 Contract/Baseline | COMPLETE | canonical plan, reference, layer and formula inventories |
+| 28-1 Calculation Authority | LOCAL_PASS | calculator evidence manifests, independent tamper checks, PostgreSQL migration to revision 028 |
+| 28-2 Drawing Models | LOCAL_PASS | DrawingSet model, validation, source map and semantic hashes |
+| 28-3 MEP Closure | LOCAL_PASS | electrical and sanitary model values mapped to SLD, XLSX, pipe PDF and DXF |
+| 28-4 Floor Plan/Canvas | PARTIAL | layout variants and source-driven floor geometry exist; deployed objective score is pending |
+| 28-5 RCP/Roof/Site | LOCAL_PASS_WITH_SOURCE | source-rich test input produces editable sheets with every rubric category >=80%; production source coverage is pending |
+| 28-6 Section/Elevation | LOCAL_PASS_WITH_SOURCE | section plus four elevations are editable/source-linked; production source coverage is pending |
+| 28-7 Professional DXF | NATIVE_LOCAL_PASS | parser/oracle plus AutoCAD 2026 open/audit/save/reopen pass on both floors |
+| 28-8 Cross-Artifact Parity | LOCAL_DB_PASS | exact electrical and sanitary trace, bytes, hashes and anti-tamper checks pass |
+| 28-9 Variation Matrix | LOCAL_PASS | four house scenarios cover 1/2 floors, 1P/3P, solar on/off, three layout variants and changing wet rooms |
+| 28-10 Refactor Review | IN_PROGRESS | static gates and regressions pass; review packet updated, remote review/CI pending |
+| 28-11 Native/CD/Live | NEEDS_EVIDENCE | local native pass exists; deployed Brief-to-download and native audit of deployed bytes remain required |
 
-## Context Receipt
+Phase verdict: `REVIEW_READY_LOCAL`, not `PASS`.
+
+## Implemented Contract
 
 ```text
-CONTEXT_RECEIPT
-Phase: 28-engineer-ready-cad-cross-artifact
-Worktree: D:\Linux_Work\SCAFFOLD_canvas_detail
-Branch: codex/phase28-engineer-ready-cad
-No new worktree: enforced
-Primary guideline: Prototype/DRAFT   Guideline DXF for Autocad.md
-No mock/skip/bypass/parser-only PASS: enforced
-No DB migration without DB_GAP_CONFIRMED: enforced
-Live test project isolation and exact-ID cleanup: enforced
+Brief / persisted Spec
+  -> calculator-owned evidence manifests
+  -> electrical placements + sanitary routes + DrawingSet
+  -> Canvas / PDF / XLSX / DXF renderers
+  -> exact cross-artifact trace and hash proof
+  -> package anti-tamper gate
 ```
 
-## Resume Order
+- renderers consume calculated values; they do not derive breaker, wire, load,
+  WSFU/DFU, pipe diameter, slope or structural quantities
+- DXF MEP entities carry source IDs, source model hash and exact rendered values
+- engineer package generation fails closed on missing/mismatched artifacts
+- architectural auxiliary sheets use per-sheet scorecards with hard failures for
+  unresolved source markers; a re-hashed forged scorecard is rejected
+- generated DXF linetype definitions are stable across repeated exports and are
+  accepted by native AutoCAD 2026
 
-1. Read `28-SPEC.md`, `28-CONTEXT.md`, `28-PLAN.md`, and all inventories.
-2. Confirm tracked tree is clean before each implementation slice.
-3. Complete only one wave exit contract at a time.
-4. Run targeted regression tests before broad tests.
-5. Commit and push each accepted wave separately.
-6. Inspect the exact CI/CD SHA and download evidence from deployed artifacts.
-7. Do not mark Phase 28 complete until native AutoCAD and live gates pass.
+## Verified Results
 
-## Current Code Slice
+| Gate | Result |
+|---|---:|
+| full backend mypy | `192 source files`, PASS |
+| Ruff, Phase 28 changed/new Python files | PASS |
+| pure model/render/parity regression | `85 passed` |
+| package API/RBAC suite on migrated local PostgreSQL | `7 passed` |
+| DB-backed semantic DXF and electrical placement suite | `17 passed` |
+| structural profile migration upgrade/downgrade body | `1 passed` on disposable PostgreSQL |
+| fresh database migration | base -> 028 PASS; one Alembic head |
+| total test cases in the current focused closure | `110 passed`, no accepted skips |
+| full local backend suite | `NO_VERDICT`; bounded 30-minute timeout, CI required |
+| native AutoCAD 2026 floor 1 DXF and reopened DWG | `600 objects`, `0 found / 0 fixed` both times |
+| native AutoCAD 2026 floor 2 DXF and reopened DWG | `600 objects`, `0 found / 0 fixed` both times |
 
-Close Wave 28-1 by executing the structural profile migration round-trip on the
-disposable PostgreSQL test database and by preserving its CI evidence. Then
-open Wave 28-2 with DrawingSet validation; do not claim DB or live PASS from
-local parser-only evidence.
+Native package SHA-256:
+`d0d076c56d0eff3fc6670f63927a01a81a4201b1122d432f9b8299888c046eb0`.
 
-## Required Review Packet Fields
+See `28-NATIVE-AUTOCAD-EVIDENCE.md` for exact file hashes and limits.
 
-- changed files and allowed scope
-- source ownership before/after
-- targeted test commands and outputs
-- semantic hashes before/after where behavior must be preserved
-- reference/runtime data separation proof
-- live test identity/project IDs and cleanup evidence
-- DXF parser, visual, native AutoCAD and cross-artifact evidence
-- explicit `PASS`, `FAIL`, or `NEEDS_EVIDENCE` per gate
+## Required Next Steps
+
+1. Commit and push only the intended Phase 28 source, tests, migration and docs.
+2. Monitor CI and CD for the exact pushed SHA; do not accept skipped test bodies.
+3. Run the deployed UI path: Brief -> Run Design -> Generate -> Preview -> Download.
+4. Verify PDF/XLSX/DXF bytes from the same design run/export IDs and package hash.
+5. Download the deployed DXF ZIP and run native AutoCAD open/audit/save/reopen on
+   those exact bytes.
+6. Keep the final verdict `NEEDS_EVIDENCE` until live file-open, visual, E2E,
+   artifact-upload/existence/download and anti-forgery gates all pass.
+7. Only after Phase 28 closes, perform the requested SLD and Load Schedule visual
+   refinement without changing calculator ownership or exact trace parity.
+
+## Guardrails
+
+- no mock product data, placeholder routes or reference-image numbers
+- no skip, bypass, `continue-on-error` or parser-only PASS
+- no production cleanup outside exact test project IDs created by the live run
+- no new worktree
+- no merge to `main` before exact-SHA CI/CD/live closure

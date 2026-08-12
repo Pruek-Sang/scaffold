@@ -16,6 +16,8 @@ Key assertions:
 
 from __future__ import annotations
 
+import hashlib
+import json
 from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
@@ -26,6 +28,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.models.drawing_export import Export
+from app.services.cross_artifact_trace import verify_engineer_package_bytes
 from app.services.package_bundles import PACKAGE_DOCUMENT_CODES
 
 pytestmark = pytest.mark.asyncio
@@ -377,6 +380,7 @@ class TestEngineerPackage:
 
         with ZipFile(BytesIO(resp.content)) as zf:
             names = zf.namelist()
+            manifest = json.loads(zf.read("manifest.json"))
 
         assert len(names) > 0, "Engineer package ZIP is empty"
 
@@ -386,6 +390,45 @@ class TestEngineerPackage:
             for n in names
         ), (
             f"Expected 'engineer/' prefix plus manifest.json/cover.pdf, got: {names}"
+        )
+        parity = manifest["cross_artifact_parity"]
+        assert parity["verdict"] == "PASS", parity["errors"]
+        assert parity["actual_source_completeness"]["overall_pct"] == 100.0
+        assert parity["proof_hash"]
+        assert all(check["pass"] for check in parity["checks"])
+        assert set(parity["documents"]) == {
+            "SLD",
+            "LOAD-SCHEDULE",
+            "PIPE-LAYOUT",
+            "FLR-PLAN-DXF",
+        }
+        assert verify_engineer_package_bytes(resp.content) == []
+
+        source_bundle = ZipFile(BytesIO(resp.content))
+        entries = {
+            name: source_bundle.read(name)
+            for name in source_bundle.namelist()
+        }
+        source_bundle.close()
+        dxf_name = next(name for name in entries if name.lower().endswith(".dxf"))
+        entries[dxf_name] += b"\n999\nTAMPERED\n"
+        tampered_manifest = json.loads(entries["manifest.json"])
+        dxf_entry = next(
+            entry
+            for entry in tampered_manifest["documents"]
+            if entry["filename"] == dxf_name
+        )
+        dxf_entry["bytes"] = len(entries[dxf_name])
+        dxf_entry["sha256"] = hashlib.sha256(entries[dxf_name]).hexdigest()
+        entries["manifest.json"] = json.dumps(tampered_manifest, indent=2).encode()
+        tampered_buffer = BytesIO()
+        with ZipFile(tampered_buffer, mode="w") as tampered_bundle:
+            for name, data in entries.items():
+                tampered_bundle.writestr(name, data)
+
+        assert any(
+            "DXF parity hash mismatch" in error
+            for error in verify_engineer_package_bytes(tampered_buffer.getvalue())
         )
 
 

@@ -129,7 +129,9 @@ async def _load_child_geometry_rows(
     return list(result.scalars().all())
 
 
-def _export_content_bytes(content: bytes | bytearray | memoryview | None) -> bytes | None:
+def _export_content_bytes(
+    content: bytes | bytearray | memoryview | None,
+) -> bytes | None:
     if content is None:
         return None
     return bytes(content)
@@ -186,6 +188,7 @@ def _valid_export_content(
         return None
     return _export_content_bytes(export.content)
 
+
 # ── Document registry: all available generators ────────────────────────────
 
 
@@ -198,7 +201,9 @@ class _BOQFnAdapter:
     so the ExportService pipeline can call gen.generate(input) uniformly.
     """
 
-    def __init__(self, fn: Any, doc_code: str, doc_name: str, fmt: str = "xlsx") -> None:
+    def __init__(
+        self, fn: Any, doc_code: str, doc_name: str, fmt: str = "xlsx"
+    ) -> None:
         self._fn = fn
         self._doc_code = doc_code
         self._doc_name = doc_name
@@ -219,11 +224,21 @@ class _BOQFnAdapter:
 
 DOCUMENT_GENERATORS: dict[str, Any] = {
     # BOQ documents
-    "BOQ-ARCH": lambda: _BOQFnAdapter(generate_arch_boq, "BOQ-ARCH", "BOQ สถาปัตยกรรม (Architecture)"),
-    "BOQ-ELEC": lambda: _BOQFnAdapter(generate_elec_boq, "BOQ-ELEC", "BOQ ไฟฟ้า (Electrical)"),
-    "BOQ-SAN": lambda: _BOQFnAdapter(generate_san_boq, "BOQ-SAN", "BOQ สุขาภิบาล (Sanitary)"),
-    "BOQ-CONC": lambda: _BOQFnAdapter(generate_concrete_boq, "BOQ-CONC", "BOQ คอนกรีต/โครงสร้าง (Concrete/Structure)"),
-    "BOQ-DW": lambda: _BOQFnAdapter(generate_door_window_boq, "BOQ-DW", "BOQ ประตู-หน้าต่าง (Door/Window)"),
+    "BOQ-ARCH": lambda: _BOQFnAdapter(
+        generate_arch_boq, "BOQ-ARCH", "BOQ สถาปัตยกรรม (Architecture)"
+    ),
+    "BOQ-ELEC": lambda: _BOQFnAdapter(
+        generate_elec_boq, "BOQ-ELEC", "BOQ ไฟฟ้า (Electrical)"
+    ),
+    "BOQ-SAN": lambda: _BOQFnAdapter(
+        generate_san_boq, "BOQ-SAN", "BOQ สุขาภิบาล (Sanitary)"
+    ),
+    "BOQ-CONC": lambda: _BOQFnAdapter(
+        generate_concrete_boq, "BOQ-CONC", "BOQ คอนกรีต/โครงสร้าง (Concrete/Structure)"
+    ),
+    "BOQ-DW": lambda: _BOQFnAdapter(
+        generate_door_window_boq, "BOQ-DW", "BOQ ประตู-หน้าต่าง (Door/Window)"
+    ),
     # Schedule documents
     "LOAD-SCHEDULE": lambda: ScheduleGenerator("LOAD-SCHEDULE"),
     "FIXTURE-SCHEDULE": lambda: ScheduleGenerator("FIXTURE-SCHEDULE"),
@@ -258,7 +273,148 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
 
 class ExportNotFoundError(Exception):
     """Raised when the requested export is not found."""
+
     pass
+
+
+def _named_feature_rows(raw: Any) -> list[tuple[str, dict[str, Any]]]:
+    """Return structured site feature rows without inventing coordinates."""
+    if isinstance(raw, list):
+        return [
+            (str(index + 1), dict(item))
+            for index, item in enumerate(raw)
+            if isinstance(item, dict)
+        ]
+    if not isinstance(raw, dict):
+        return []
+    if any(key in raw for key in ("x_m", "x_mm", "points", "vertices")):
+        return [(str(raw.get("id") or raw.get("name") or "1"), dict(raw))]
+    return [
+        (str(name), dict(item)) for name, item in raw.items() if isinstance(item, dict)
+    ]
+
+
+def _site_point_mm(raw: Any) -> tuple[float, float] | None:
+    if isinstance(raw, dict):
+        x_mm = _extract_optional_float(raw.get("x_mm"))
+        y_mm = _extract_optional_float(raw.get("y_mm"))
+        if x_mm is not None and y_mm is not None:
+            return (x_mm, y_mm)
+        x_m = _extract_optional_float(raw.get("x_m"))
+        y_m = _extract_optional_float(raw.get("y_m"))
+        if x_m is not None and y_m is not None:
+            return (x_m * 1000.0, y_m * 1000.0)
+    if isinstance(raw, (list, tuple)) and len(raw) >= 2:
+        x_value = _extract_optional_float(raw[0])
+        y_value = _extract_optional_float(raw[1])
+        if x_value is not None and y_value is not None:
+            return (x_value * 1000.0, y_value * 1000.0)
+    return None
+
+
+def _normalise_site_features(
+    sources: Sequence[tuple[str, Any]],
+    *,
+    keys: tuple[str, ...],
+    category: str,
+) -> list[dict[str, Any]]:
+    """Normalize persisted/spec site features into millimetre drawing inputs."""
+    features: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for source_path, container in sources:
+        if not isinstance(container, dict):
+            continue
+        for key in keys:
+            for name, row in _named_feature_rows(container.get(key)):
+                feature_id = str(row.get("id") or row.get("feature_id") or name)
+                identity = f"{category}:{feature_id}:{source_path}"
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                feature: dict[str, Any] = {
+                    "feature_id": feature_id,
+                    "feature_type": str(
+                        row.get("type") or row.get("feature_type") or name
+                    ),
+                    "label": str(row.get("label") or row.get("name") or name),
+                    "source_status": str(row.get("source_status") or "brief_derived"),
+                    "source_ref": {
+                        "source_path": f"{source_path}.{key}",
+                        "source_id": feature_id,
+                    },
+                }
+                point = _site_point_mm(row)
+                if point is not None:
+                    feature["x_mm"], feature["y_mm"] = point
+                raw_points = row.get("points", row.get("vertices", []))
+                points = (
+                    [
+                        point_value
+                        for item in raw_points
+                        if (point_value := _site_point_mm(item)) is not None
+                    ]
+                    if isinstance(raw_points, list)
+                    else []
+                )
+                if points:
+                    feature["points"] = points
+                if category == "drainage" and len(points) < 2:
+                    continue
+                if category != "drainage" and point is None:
+                    continue
+                features.append(feature)
+    return features
+
+
+def _normalise_road_frontages(
+    sources: Sequence[tuple[str, Any]],
+    *,
+    fallback_edges: Sequence[tuple[int, int]],
+    vertex_count: int,
+) -> list[dict[str, Any]]:
+    roads: list[dict[str, Any]] = []
+    seen_edges: set[tuple[int, int]] = set()
+    for source_path, raw in sources:
+        for name, row in _named_feature_rows(raw):
+            start = int(row.get("start_vertex_index", -1))
+            end = int(row.get("end_vertex_index", -1))
+            if start < 0 or end < 0 or start >= vertex_count or end >= vertex_count:
+                continue
+            edge = (start, end)
+            if edge in seen_edges:
+                continue
+            seen_edges.add(edge)
+            roads.append(
+                {
+                    "road_id": str(row.get("id") or name),
+                    "start_vertex_index": start,
+                    "end_vertex_index": end,
+                    "road_name": str(
+                        row.get("road_name") or row.get("name") or "ROAD FRONTAGE"
+                    ),
+                    "road_width_m": _extract_optional_float(row.get("road_width_m")),
+                    "source_status": str(row.get("source_status") or "brief_derived"),
+                    "source_ref": {
+                        "source_path": source_path,
+                        "source_id": str(row.get("id") or name),
+                    },
+                }
+            )
+    for start, end in fallback_edges:
+        if (start, end) in seen_edges:
+            continue
+        roads.append(
+            {
+                "road_id": f"edge-{start}-{end}",
+                "start_vertex_index": int(start),
+                "end_vertex_index": int(end),
+                "road_name": "ROAD FRONTAGE",
+                "road_width_m": None,
+                "source_status": "needs_data",
+                "source_ref": {"source_path": "site_boundary.road_frontage_edges"},
+            }
+        )
+    return roads
 
 
 def _map_dxf_composition(
@@ -297,39 +453,42 @@ def _map_dxf_composition(
         floor_number: int = int(r.get("floor_number", 1))
         f_id_raw = r.get("floor_id")
         if not f_id_raw:
-            raise ValueError(
-                f"Room {r.get('id')} has no floor_id for DXF composition"
-            )
+            raise ValueError(f"Room {r.get('id')} has no floor_id for DXF composition")
         f_id = f_id_raw if isinstance(f_id_raw, uuid.UUID) else uuid.UUID(str(f_id_raw))
-        floor_map.setdefault(f_id, {
-            "floor_id": f_id,
-            "floor_number": floor_number,
-            "level_z_mm": float(
-                r.get("_floor_level_z_m")
-                if r.get("_floor_level_z_m") is not None
-                else (floor_number - 1) * 3.0
-            )
-            * 1000.0,
-            "slab_thickness_mm": (
-                float(r.get("_floor_slab_thickness_m")) * 1000.0
-                if r.get("_floor_slab_thickness_m") is not None
-                else None
-            ),
-            "rooms": [],
-            "wall_segments": [],
-            "openings": []
-        })
+        floor_map.setdefault(
+            f_id,
+            {
+                "floor_id": f_id,
+                "floor_number": floor_number,
+                "level_z_mm": float(
+                    r.get("_floor_level_z_m")
+                    if r.get("_floor_level_z_m") is not None
+                    else (floor_number - 1) * 3.0
+                )
+                * 1000.0,
+                "slab_thickness_mm": (
+                    float(r.get("_floor_slab_thickness_m")) * 1000.0
+                    if r.get("_floor_slab_thickness_m") is not None
+                    else None
+                ),
+                "rooms": [],
+                "wall_segments": [],
+                "openings": [],
+            },
+        )
         floor_map[f_id]["rooms"].append(r)
 
     # Group room boundary vertices
     room_verts_map: dict[Any, list[dict[str, Any]]] = {}
     for v in geom_data.get("room_boundary_vertices", []):
-        room_verts_map.setdefault(v.room_id, []).append({
-            "x_mm": float(v.x_m) * 1000.0,
-            "y_mm": float(v.y_m) * 1000.0,
-            "order": v.vertex_order,
-            "status": getattr(v, "status", None),
-        })
+        room_verts_map.setdefault(v.room_id, []).append(
+            {
+                "x_mm": float(v.x_m) * 1000.0,
+                "y_mm": float(v.y_m) * 1000.0,
+                "order": v.vertex_order,
+                "status": getattr(v, "status", None),
+            }
+        )
 
     # Set room boundary vertices
     for floor_entry in floor_map.values():
@@ -345,14 +504,17 @@ def _map_dxf_composition(
                 r["y"] = min(ys) / 1000.0
                 r["width_m"] = (max(xs) - min(xs)) / 1000.0
                 r["length_m"] = (max(ys) - min(ys)) / 1000.0
-                signed_area_mm2 = sum(
-                    (x1 * y2) - (x2 * y1)
-                    for (x1, y1), (x2, y2) in zip(
-                        boundary_vertices,
-                        boundary_vertices[1:] + boundary_vertices[:1],
-                        strict=True,
+                signed_area_mm2 = (
+                    sum(
+                        (x1 * y2) - (x2 * y1)
+                        for (x1, y1), (x2, y2) in zip(
+                            boundary_vertices,
+                            boundary_vertices[1:] + boundary_vertices[:1],
+                            strict=True,
+                        )
                     )
-                ) / 2.0
+                    / 2.0
+                )
                 r["area_m2"] = abs(signed_area_mm2) / 1_000_000.0
                 r["source_ref"] = {
                     "source_table": "bim.room_boundary_vertices",
@@ -366,53 +528,58 @@ def _map_dxf_composition(
     # Map wall segments
     for wall in geom_data.get("wall_segments", []):
         if wall.floor_id in floor_map:
-            floor_map[wall.floor_id]["wall_segments"].append({
-                "id": wall.id,
-                "room_id": getattr(wall, "room_id", None),
-                "floor_id": wall.floor_id,
-                "segment_order": int(getattr(wall, "segment_order", 0)),
-                "start_x_mm": float(wall.start_x_m) * 1000.0,
-                "start_y_mm": float(wall.start_y_m) * 1000.0,
-                "end_x_mm": float(wall.end_x_m) * 1000.0,
-                "end_y_mm": float(wall.end_y_m) * 1000.0,
-                "thickness_mm": float(wall.thickness_m) * 1000.0 if wall.thickness_m else 200.0,
-                "height_mm": float(wall.height_m) * 1000.0,
-                "wall_type_code": getattr(wall, "wall_type_code", None),
-                "is_exterior": bool(wall.is_exterior),
-                "is_structural": bool(getattr(wall, "is_structural", False)),
-                "adjacent_wall_segment_id": getattr(
-                    wall, "adjacent_wall_segment_id", None
-                ),
-                "source_spec_id": getattr(wall, "source_spec_id", None),
-                "design_run_id": getattr(wall, "design_run_id", None),
-                "status": getattr(wall, "status", "needs_data"),
-                "source": getattr(wall, "source", "unknown"),
-            })
+            floor_map[wall.floor_id]["wall_segments"].append(
+                {
+                    "id": wall.id,
+                    "room_id": getattr(wall, "room_id", None),
+                    "floor_id": wall.floor_id,
+                    "segment_order": int(getattr(wall, "segment_order", 0)),
+                    "start_x_mm": float(wall.start_x_m) * 1000.0,
+                    "start_y_mm": float(wall.start_y_m) * 1000.0,
+                    "end_x_mm": float(wall.end_x_m) * 1000.0,
+                    "end_y_mm": float(wall.end_y_m) * 1000.0,
+                    "thickness_mm": float(wall.thickness_m) * 1000.0
+                    if wall.thickness_m
+                    else 200.0,
+                    "height_mm": float(wall.height_m) * 1000.0,
+                    "wall_type_code": getattr(wall, "wall_type_code", None),
+                    "is_exterior": bool(wall.is_exterior),
+                    "is_structural": bool(getattr(wall, "is_structural", False)),
+                    "adjacent_wall_segment_id": getattr(
+                        wall, "adjacent_wall_segment_id", None
+                    ),
+                    "source_spec_id": getattr(wall, "source_spec_id", None),
+                    "design_run_id": getattr(wall, "design_run_id", None),
+                    "status": getattr(wall, "status", "needs_data"),
+                    "source": getattr(wall, "source", "unknown"),
+                }
+            )
 
     # Map openings
     for op in geom_data.get("openings", []):
         if op.floor_id in floor_map:
-            floor_map[op.floor_id]["openings"].append({
-                "id": op.id,
-                "room_id": getattr(op, "room_id", None),
-                "floor_id": op.floor_id,
-                "opening_type": op.opening_type,
-                "opening_subtype": getattr(op, "opening_subtype", None),
-                "width_mm": float(op.width_m) * 1000.0,
-                "height_mm": float(op.height_m) * 1000.0,
-                "sill_height_mm": float(getattr(op, "sill_height_m", 0.0))
-                * 1000.0,
-                "host_wall_segment_id": op.wall_segment_id,
-                "position_along_wall_mm": float(op.position_along_wall_m) * 1000.0,
-                "swing_direction": getattr(op, "swing_direction", None),
-                "swing_side": getattr(op, "swing_side", None),
-                "connects_to_room_id": getattr(op, "connects_to_room_id", None),
-                "source_spec_id": getattr(op, "source_spec_id", None),
-                "design_run_id": getattr(op, "design_run_id", None),
-                "status": getattr(op, "status", "needs_data"),
-                "source": getattr(op, "source", "unknown"),
-                "properties": dict(getattr(op, "properties", None) or {}),
-            })
+            floor_map[op.floor_id]["openings"].append(
+                {
+                    "id": op.id,
+                    "room_id": getattr(op, "room_id", None),
+                    "floor_id": op.floor_id,
+                    "opening_type": op.opening_type,
+                    "opening_subtype": getattr(op, "opening_subtype", None),
+                    "width_mm": float(op.width_m) * 1000.0,
+                    "height_mm": float(op.height_m) * 1000.0,
+                    "sill_height_mm": float(getattr(op, "sill_height_m", 0.0)) * 1000.0,
+                    "host_wall_segment_id": op.wall_segment_id,
+                    "position_along_wall_mm": float(op.position_along_wall_m) * 1000.0,
+                    "swing_direction": getattr(op, "swing_direction", None),
+                    "swing_side": getattr(op, "swing_side", None),
+                    "connects_to_room_id": getattr(op, "connects_to_room_id", None),
+                    "source_spec_id": getattr(op, "source_spec_id", None),
+                    "design_run_id": getattr(op, "design_run_id", None),
+                    "status": getattr(op, "status", "needs_data"),
+                    "source": getattr(op, "source", "unknown"),
+                    "properties": dict(getattr(op, "properties", None) or {}),
+                }
+            )
 
     floors_input = []
     for f_data in sorted(floor_map.values(), key=lambda x: int(x["floor_number"])):
@@ -429,13 +596,14 @@ def _map_dxf_composition(
             )
         )
 
-    floor_num_map: dict[uuid.UUID, int] = {f_id: int(f_data["floor_number"]) for f_id, f_data in floor_map.items()}
+    floor_num_map: dict[uuid.UUID, int] = {
+        f_id: int(f_data["floor_number"]) for f_id, f_data in floor_map.items()
+    }
 
     # 2. Devices. Circuit rows carry the semantic ID and calculator evidence;
     # placement rows only carry physical coordinates.
     electrical_circuit_by_id = {
-        str(circuit.id): circuit
-        for circuit in geom_data.get("electrical_circuits", [])
+        str(circuit.id): circuit for circuit in geom_data.get("electrical_circuits", [])
     }
     devices = []
     for dev in geom_data.get("electrical_device_placements", []):
@@ -476,10 +644,28 @@ def _map_dxf_composition(
                     if circuit is not None and circuit.connected_load_va is not None
                     else None
                 ),
+                room_id=str(dev.room_id),
+                host_wall_segment_id=(
+                    str(dev.host_wall_segment_id)
+                    if dev.host_wall_segment_id is not None
+                    else None
+                ),
+                mounting_height_mm=(
+                    float(dev.mounting_height_m) * 1000.0
+                    if dev.mounting_height_m is not None
+                    else None
+                ),
+                catalog_ref=(
+                    str(dev.catalog_ref) if dev.catalog_ref is not None else None
+                ),
+                properties=dev_properties,
                 source_ref={
                     "source_table": "bim.electrical_device_placements",
                     "source_id": str(dev.id),
-                    "source_field": "circuit_id/device_type/mounting/x_m/y_m",
+                    "source_field": (
+                        "circuit_id/device_type/mounting/x_m/y_m/room_id/"
+                        "host_wall_segment_id/mounting_height_m/catalog_ref/properties"
+                    ),
                     "source_model_hash": lineage.get("source_model_hash"),
                 },
             )
@@ -576,12 +762,12 @@ def _map_dxf_composition(
         routes.append(
             DXFRouteInput(
                 route_id=pipe.id,
-                source_route_id=str(
-                    properties.get("segment_id") or pipe.id
-                ),
+                source_route_id=str(properties.get("segment_id") or pipe.id),
                 route_type=pipe.route_type,
                 diameter_mm=float(pipe.diameter_mm),
-                slope_percent=float(pipe.slope_percent) if pipe.slope_percent is not None else None,
+                slope_percent=float(pipe.slope_percent)
+                if pipe.slope_percent is not None
+                else None,
                 material=getattr(pipe, "material", None),
                 vertices=vertices,
                 floor_number=f_num_pipe,
@@ -674,9 +860,7 @@ def _map_dxf_composition(
         routes.append(
             DXFRouteInput(
                 route_id=segment.id,
-                source_route_id=str(
-                    properties.get("segment_id") or segment.id
-                ),
+                source_route_id=str(properties.get("segment_id") or segment.id),
                 route_type=str(segment.segment_type),
                 diameter_mm=float(segment.diameter_mm),
                 slope_percent=(
@@ -732,30 +916,84 @@ def _map_dxf_composition(
     site_rows = list(geom_data.get("site_boundary_vertices", []))
     site_verts = []
     road_frontage_edges: list[tuple[int, int]] = []
+    site_vertex_properties: list[dict[str, Any]] = []
     for index, v in enumerate(site_rows):
         site_verts.append((float(v.x_m) * 1000.0, float(v.y_m) * 1000.0))
         properties = dict(getattr(v, "properties", None) or {})
+        site_vertex_properties.append(properties)
         if properties.get("is_road_frontage") is True and len(site_rows) >= 2:
             road_frontage_edges.append((index, (index + 1) % len(site_rows)))
     site_spec = (spec_json or {}).get("site", {})
+    if not isinstance(site_spec, dict):
+        site_spec = {}
+    project_properties = dict(getattr(project, "properties", None) or {})
     setback_rules: dict[str, float] = {}
-    if isinstance(site_spec, dict):
-        setback_sources = {
-            "front_m": ("setback_front", "front_setback_m", "setback_front_m"),
-            "rear_m": ("setback_rear", "back_setback_m", "setback_rear_m"),
-            "left_m": ("setback_side", "side_setback_m", "setback_left_m"),
-            "right_m": ("setback_side", "side_setback_m", "setback_right_m"),
-        }
-        for target, keys in setback_sources.items():
+    setback_sources = {
+        "front_m": ("setback_front", "front_setback_m", "setback_front_m"),
+        "rear_m": ("setback_rear", "back_setback_m", "setback_rear_m"),
+        "left_m": ("setback_side", "side_setback_m", "setback_left_m"),
+        "right_m": ("setback_side", "side_setback_m", "setback_right_m"),
+    }
+    explicit_setbacks = dict(project_properties.get("setback_rules") or {})
+    for target, keys in setback_sources.items():
+        value = _extract_optional_float(explicit_setbacks.get(target))
+        if value is None:
             for key in keys:
                 value = _extract_optional_float(site_spec.get(key))
                 if value is not None:
-                    setback_rules[target] = value
                     break
+        if value is not None:
+            setback_rules[target] = value
+
+    detailed_road_sources: list[tuple[str, Any]] = [
+        ("project.properties.road_frontage", project_properties.get("road_frontage")),
+        ("spec_json.site.road_frontage", site_spec.get("road_frontage")),
+    ]
+    detailed_road_sources.extend(
+        (
+            f"bim.site_boundary_vertices[{index}].properties.road_frontage",
+            props.get("road_frontage"),
+        )
+        for index, props in enumerate(site_vertex_properties)
+        if props.get("road_frontage") is not None
+    )
+    road_frontages = _normalise_road_frontages(
+        detailed_road_sources,
+        fallback_edges=road_frontage_edges,
+        vertex_count=len(site_verts),
+    )
+
+    site_feature_sources = [
+        ("project.properties", project_properties),
+        ("spec_json.site", site_spec),
+        *(
+            (f"bim.site_boundary_vertices[{index}].properties", props)
+            for index, props in enumerate(site_vertex_properties)
+        ),
+    ]
+    utility_connections = _normalise_site_features(
+        site_feature_sources,
+        keys=("utility_connections", "utilities"),
+        category="utility",
+    )
+    access_points = _normalise_site_features(
+        site_feature_sources,
+        keys=("access_points", "access"),
+        category="access",
+    )
+    drainage_routes = _normalise_site_features(
+        site_feature_sources,
+        keys=("drainage_routes", "site_drainage"),
+        category="drainage",
+    )
     site_boundary = (
         DXFSiteBoundaryInput(
             vertices=site_verts,
             road_frontage_edges=road_frontage_edges,
+            road_frontages=road_frontages,
+            utility_connections=utility_connections,
+            access_points=access_points,
+            drainage_routes=drainage_routes,
             setback_rules=setback_rules,
             source_status=str(aggregate_geometry_source_status(site_rows)),
             source_ref={
@@ -764,7 +1002,10 @@ def _map_dxf_composition(
                     str(getattr(v, "id", getattr(v, "vertex_order", index)))
                     for index, v in enumerate(site_rows)
                 ],
-                "source_field": "x_m/y_m/properties.is_road_frontage",
+                "source_field": (
+                    "x_m/y_m/properties.is_road_frontage/road_frontage/"
+                    "utility_connections/access_points/drainage_routes"
+                ),
             },
         )
         if site_verts
@@ -775,40 +1016,42 @@ def _map_dxf_composition(
     roof_planes = []
     roof_verts_map: dict[Any, list[dict[str, Any]]] = {}
     for v in geom_data.get("roof_plane_boundary_vertices", []):
-        roof_verts_map.setdefault(v.roof_plane_id, []).append({
-            "x_mm": float(v.x_m) * 1000.0,
-            "y_mm": float(v.y_m) * 1000.0,
-            "order": v.vertex_order
-        })
+        roof_verts_map.setdefault(v.roof_plane_id, []).append(
+            {
+                "x_mm": float(v.x_m) * 1000.0,
+                "y_mm": float(v.y_m) * 1000.0,
+                "order": v.vertex_order,
+            }
+        )
     for plane in geom_data.get("roof_planes", []):
         verts = sorted(roof_verts_map.get(plane.id, []), key=lambda x: x["order"])
         properties = dict(getattr(plane, "properties", None) or {})
-        roof_planes.append({
-            "id": plane.id,
-            "label": plane.plane_label,
-            "roof_type_code": str(
-                getattr(plane, "roof_type_code", None) or "roof"
-            ),
-            "slope_deg": float(plane.slope_deg),
-            "slope_direction_deg": float(plane.slope_direction_deg),
-            "ridge_elevation_mm": float(plane.ridge_elevation_m) * 1000.0,
-            "eave_elevation_mm": float(plane.eave_elevation_m) * 1000.0,
-            "overhang_mm": float(plane.overhang_m) * 1000.0,
-            "material": plane.material,
-            "properties": properties,
-            "downspout_positions": [
-                (float(item["x_m"]) * 1000.0, float(item["y_m"]) * 1000.0)
-                for item in properties.get("downspout_positions", [])
-                if isinstance(item, dict) and "x_m" in item and "y_m" in item
-            ],
-            "source_status": str(getattr(plane, "status", None) or "needs_data"),
-            "source_ref": {
-                "source_table": "bim.roof_planes",
-                "source_id": str(plane.id),
-                "source_field": "roof_type/slope/material/overhang/boundary",
-            },
-            "vertices": [(v["x_mm"], v["y_mm"]) for v in verts],
-        })
+        roof_planes.append(
+            {
+                "id": plane.id,
+                "label": plane.plane_label,
+                "roof_type_code": str(getattr(plane, "roof_type_code", None) or "roof"),
+                "slope_deg": float(plane.slope_deg),
+                "slope_direction_deg": float(plane.slope_direction_deg),
+                "ridge_elevation_mm": float(plane.ridge_elevation_m) * 1000.0,
+                "eave_elevation_mm": float(plane.eave_elevation_m) * 1000.0,
+                "overhang_mm": float(plane.overhang_m) * 1000.0,
+                "material": plane.material,
+                "properties": properties,
+                "downspout_positions": [
+                    (float(item["x_m"]) * 1000.0, float(item["y_m"]) * 1000.0)
+                    for item in properties.get("downspout_positions", [])
+                    if isinstance(item, dict) and "x_m" in item and "y_m" in item
+                ],
+                "source_status": str(getattr(plane, "status", None) or "needs_data"),
+                "source_ref": {
+                    "source_table": "bim.roof_planes",
+                    "source_id": str(plane.id),
+                    "source_field": "roof_type/slope/material/overhang/boundary",
+                },
+                "vertices": [(v["x_mm"], v["y_mm"]) for v in verts],
+            }
+        )
     roof = DXFRoofInput(planes=roof_planes) if roof_planes else None
 
     # 6. Footings
@@ -819,23 +1062,21 @@ def _map_dxf_composition(
         def footing_dimension_mm(attribute: str) -> float:
             direct_value = getattr(ft, attribute, None)
             property_value = properties.get(attribute)
-            raw_value = (
-                direct_value if direct_value is not None else property_value
-            )
+            raw_value = direct_value if direct_value is not None else property_value
             return float(raw_value) * 1000.0 if raw_value is not None else 0.0
 
-        footings_list.append({
-            "id": ft.id,
-            "footing_type": ft.footing_type,
-            "column_id": ft.column_id,
-            "wall_segment_id": ft.wall_segment_id,
-            "width_mm": footing_dimension_mm("width_m"),
-            "length_mm": footing_dimension_mm("length_m"),
-            "depth_mm": footing_dimension_mm("depth_m"),
-            "source_status": str(
-                getattr(ft, "status", None) or "needs_data"
-            ),
-        })
+        footings_list.append(
+            {
+                "id": ft.id,
+                "footing_type": ft.footing_type,
+                "column_id": ft.column_id,
+                "wall_segment_id": ft.wall_segment_id,
+                "width_mm": footing_dimension_mm("width_m"),
+                "length_mm": footing_dimension_mm("length_m"),
+                "depth_mm": footing_dimension_mm("depth_m"),
+                "source_status": str(getattr(ft, "status", None) or "needs_data"),
+            }
+        )
     footings = DXFFootingInput(footings=footings_list) if footings_list else None
 
     # 7. Persisted section cuts. Section/elevation renderers consume these
@@ -855,12 +1096,9 @@ def _map_dxf_composition(
             ),
             source_ref={
                 "source_table": "bim.section_lines",
-                "source_id": str(
-                    getattr(section, "id", None) or section.section_id
-                ),
+                "source_id": str(getattr(section, "id", None) or section.section_id),
                 "source_field": (
-                    "section_id/start_x_m/start_y_m/end_x_m/end_y_m/"
-                    "view_direction"
+                    "section_id/start_x_m/start_y_m/end_x_m/end_y_m/view_direction"
                 ),
             },
         )
@@ -869,18 +1107,18 @@ def _map_dxf_composition(
 
     # Check source data completeness
     has_geom = (
-        len(geom_data.get("room_boundary_vertices", [])) > 0 or
-        len(geom_data.get("wall_segments", [])) > 0 or
-        len(geom_data.get("openings", [])) > 0 or
-        len(geom_data.get("electrical_device_placements", [])) > 0 or
-        len(geom_data.get("plumbing_fixture_placements", [])) > 0 or
-        len(geom_data.get("pipe_routes", [])) > 0 or
-        len(geom_data.get("plumbing_segments", [])) > 0 or
-        len(geom_data.get("structural_grids", [])) > 0 or
-        len(geom_data.get("columns", [])) > 0 or
-        len(geom_data.get("footings", [])) > 0 or
-        len(geom_data.get("site_boundary_vertices", [])) > 0 or
-        len(geom_data.get("roof_planes", [])) > 0
+        len(geom_data.get("room_boundary_vertices", [])) > 0
+        or len(geom_data.get("wall_segments", [])) > 0
+        or len(geom_data.get("openings", [])) > 0
+        or len(geom_data.get("electrical_device_placements", [])) > 0
+        or len(geom_data.get("plumbing_fixture_placements", [])) > 0
+        or len(geom_data.get("pipe_routes", [])) > 0
+        or len(geom_data.get("plumbing_segments", [])) > 0
+        or len(geom_data.get("structural_grids", [])) > 0
+        or len(geom_data.get("columns", [])) > 0
+        or len(geom_data.get("footings", [])) > 0
+        or len(geom_data.get("site_boundary_vertices", [])) > 0
+        or len(geom_data.get("roof_planes", [])) > 0
         or len(geom_data.get("section_lines", [])) > 0
     )
     # Source status: "verified" requires dim_id XDATA + locked DIMSTYLE + dim_source_map.
@@ -1201,8 +1439,7 @@ def _build_generator_input(
         )
         if hasattr(b, "quantity_traces") and b.quantity_traces:
             item["quantity_trace"] = {
-                str(qt.room_id): qt.quantity
-                for qt in b.quantity_traces
+                str(qt.room_id): qt.quantity for qt in b.quantity_traces
             }
         boq_items_list.append(item)
 
@@ -1220,43 +1457,45 @@ def _build_generator_input(
             )
         )
         room_id = str(r.id)
-        rooms_list.append({
-            "id": r.id,
-            "name": r.name,
-            "type": r.room_type,
-            "room_type": r.room_type,
-            "width_m": width_m,
-            "length_m": length_m,
-            "area_m2": area_sqm,
-            "floor_id": r.floor_id,
-            "floor_name": (
-                str(getattr(r, "_floor_name", "") or "")
-                or f"Floor {getattr(r, '_floor_number', 1) or 1}"
-            ),
-            "floor_number": int(getattr(r, "_floor_number", 1) or 1),
-            "source_spec_id": r.source_spec_id,
-            "floor_source_spec_id": getattr(r, "_floor_source_spec_id", None),
-            "source_status": r.status,
-            "_floor_level_z_m": (
-                float(getattr(r, "_floor_level_z_m"))
-                if getattr(r, "_floor_level_z_m", None) is not None
-                else None
-            ),
-            "_floor_slab_thickness_m": (
-                float(getattr(r, "_floor_slab_thickness_m"))
-                if getattr(r, "_floor_slab_thickness_m", None) is not None
-                else None
-            ),
-            "source_ref": {
-                "source_table": "bim.rooms",
-                "source_id": room_id,
-                "source_field": "program",
-                "source_status": _room_program_source_status(
-                    r,
-                    width_m is not None and length_m is not None,
+        rooms_list.append(
+            {
+                "id": r.id,
+                "name": r.name,
+                "type": r.room_type,
+                "room_type": r.room_type,
+                "width_m": width_m,
+                "length_m": length_m,
+                "area_m2": area_sqm,
+                "floor_id": r.floor_id,
+                "floor_name": (
+                    str(getattr(r, "_floor_name", "") or "")
+                    or f"Floor {getattr(r, '_floor_number', 1) or 1}"
                 ),
-            },
-        })
+                "floor_number": int(getattr(r, "_floor_number", 1) or 1),
+                "source_spec_id": r.source_spec_id,
+                "floor_source_spec_id": getattr(r, "_floor_source_spec_id", None),
+                "source_status": r.status,
+                "_floor_level_z_m": (
+                    float(getattr(r, "_floor_level_z_m"))
+                    if getattr(r, "_floor_level_z_m", None) is not None
+                    else None
+                ),
+                "_floor_slab_thickness_m": (
+                    float(getattr(r, "_floor_slab_thickness_m"))
+                    if getattr(r, "_floor_slab_thickness_m", None) is not None
+                    else None
+                ),
+                "source_ref": {
+                    "source_table": "bim.rooms",
+                    "source_id": room_id,
+                    "source_field": "program",
+                    "source_status": _room_program_source_status(
+                        r,
+                        width_m is not None and length_m is not None,
+                    ),
+                },
+            }
+        )
 
     spec_json: dict[str, Any] = {}
     if hasattr(design_run, "input_snapshot") and design_run.input_snapshot:
@@ -1274,19 +1513,30 @@ def _build_generator_input(
     )
 
     # Build GeometryData for construction-grade pipeline
-    from app.services.generators.geometry_loader import GeometryData, load_geometry as _load_geom
+    from app.services.generators.geometry_loader import (
+        GeometryData,
+        load_geometry as _load_geom,
+    )
 
     geo: GeometryData | None = None
     if geom_data:
         has_db_geometry = any(
-            len(v) > 0 for k, v in geom_data.items()
-            if k in (
-                "wall_segments", "footings", "roof_planes",
-                "site_boundary_vertices", "structural_grids", "section_lines",
+            len(v) > 0
+            for k, v in geom_data.items()
+            if k
+            in (
+                "wall_segments",
+                "footings",
+                "roof_planes",
+                "site_boundary_vertices",
+                "structural_grids",
+                "section_lines",
             )
         )
         if has_db_geometry:
-            geometry_payload = _geometry_payload_from_loaded_rows(rooms_list, spec_json, geom_data)
+            geometry_payload = _geometry_payload_from_loaded_rows(
+                rooms_list, spec_json, geom_data
+            )
             geo = _load_geom(geometry_payload)
             geo.db_row_statuses = _loaded_geometry_statuses_by_table(geom_data)
             geo.db_row_statuses["floors"] = aggregate_geometry_source_status(
@@ -1302,7 +1552,9 @@ def _build_generator_input(
     project_name = project.name if hasattr(project, "name") else ""
     project_code = project.code if hasattr(project, "code") else ""
     spec_version = int(spec_json.get("version", 1))
-    from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_geometry
+    from app.services.mep_geometry_enrichment import (
+        enrich_mep_calculations_with_geometry,
+    )
 
     calc_results_dict = enrich_mep_calculations_with_geometry(
         calc_results_dict,
@@ -1386,9 +1638,14 @@ def _phase27_quality_metadata(
         "has_solar": generator_input.has_solar,
         "has_ev": generator_input.has_ev,
     }
-    design_basis_hash = str(design_basis.get("design_basis_hash") or hashlib.sha256(
-        json.dumps(design_basis, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
-    ).hexdigest())
+    design_basis_hash = str(
+        design_basis.get("design_basis_hash")
+        or hashlib.sha256(
+            json.dumps(
+                design_basis, sort_keys=True, default=str, separators=(",", ":")
+            ).encode("utf-8")
+        ).hexdigest()
+    )
     source_model_hash = (
         generator_metadata.get("topology_model_hash")
         or generator_metadata.get("panel_schedule_model_hash")
@@ -1398,7 +1655,9 @@ def _phase27_quality_metadata(
     )
     return {
         "document_quality_contract": contract_payload_for_document(doc_code),
-        "house_ledger_summary": summarize_house_source_ledger(generator_input.house_ledger),
+        "house_ledger_summary": summarize_house_source_ledger(
+            generator_input.house_ledger
+        ),
         "design_basis_hash": design_basis_hash,
         "source_model_hash": source_model_hash,
         "requires_engineer_signoff": True,
@@ -1423,7 +1682,14 @@ class ExportService:
         self,
         db: AsyncSession,
         design_run_id: uuid.UUID,
-    ) -> tuple[DesignRun, Any, Sequence[Any], Sequence[CalcResult], Sequence[BOQItem], dict[str, Any]]:
+    ) -> tuple[
+        DesignRun,
+        Any,
+        Sequence[Any],
+        Sequence[CalcResult],
+        Sequence[BOQItem],
+        dict[str, Any],
+    ]:
         """Load all data needed for generation in one pass.
 
         Returns:
@@ -1495,6 +1761,7 @@ class ExportService:
         calc_results = await get_calc_results_for_run(db, design_run_id)
         from sqlalchemy import select as _select
         from app.models.run_results import BOQItem as _BOQItem
+
         _stmt = (
             _select(_BOQItem)
             .where(_BOQItem.design_run_id == design_run_id)
@@ -1555,9 +1822,7 @@ class ExportService:
         geom_data["plumbing_fixture_placements"] = await _load_geometry_rows(
             db, PlumbingFixturePlacement, design_run
         )
-        geom_data["pipe_routes"] = await _load_geometry_rows(
-            db, PipeRoute, design_run
-        )
+        geom_data["pipe_routes"] = await _load_geometry_rows(db, PipeRoute, design_run)
 
         res_ps = await db.execute(
             select(PlumbingSegment).where(
@@ -1594,11 +1859,24 @@ class ExportService:
         Returns list of export metadata dicts.
         """
         # 1. Load data once
-        design_run, project, rooms, calc_results, boq_items, geom_data = await self._load_generation_data(
-            db, design_run_id,
+        (
+            design_run,
+            project,
+            rooms,
+            calc_results,
+            boq_items,
+            geom_data,
+        ) = await self._load_generation_data(
+            db,
+            design_run_id,
         )
         generator_input = _build_generator_input(
-            design_run, project, rooms, calc_results, boq_items, geom_data,
+            design_run,
+            project,
+            rooms,
+            calc_results,
+            boq_items,
+            geom_data,
         )
 
         # 2. Run all generators in parallel — each task wraps BOTH factory
@@ -1609,7 +1887,9 @@ class ExportService:
 
         class _DocGenResult:
             """Structured result preserving doc_code for both success and failure."""
+
             __slots__ = ("doc_code", "export_id", "result", "error")
+
             def __init__(
                 self,
                 doc_code: str,
@@ -1637,7 +1917,9 @@ class ExportService:
                     ),
                 )
                 gen_result = await gen.generate(doc_input)
-                return _DocGenResult(doc_code=doc_code, export_id=export_id, result=gen_result)
+                return _DocGenResult(
+                    doc_code=doc_code, export_id=export_id, result=gen_result
+                )
             except Exception as exc:
                 return _DocGenResult(doc_code=doc_code, export_id=export_id, error=exc)
 
@@ -1649,16 +1931,20 @@ class ExportService:
 
         # 3. Create Export records and add to session
         error_records: list[dict[str, Any]] = []
-        success_exports: list[tuple[str, Any, Any]] = []  # (doc_code, gen_result, export_orm)
+        success_exports: list[
+            tuple[str, Any, Any]
+        ] = []  # (doc_code, gen_result, export_orm)
 
         for gr in raw_results:
             if gr.error is not None:
                 logger.error("Failed to generate %s: %s", gr.doc_code, gr.error)
-                error_records.append({
-                    "document_code": gr.doc_code,
-                    "status": "error",
-                    "error": str(gr.error),
-                })
+                error_records.append(
+                    {
+                        "document_code": gr.doc_code,
+                        "status": "error",
+                        "error": str(gr.error),
+                    }
+                )
                 continue
 
             doc_code = gr.doc_code
@@ -1672,11 +1958,13 @@ class ExportService:
             )
             if integrity_error:
                 logger.error("Failed to generate %s: %s", doc_code, integrity_error)
-                error_records.append({
-                    "document_code": doc_code,
-                    "status": "error",
-                    "error": integrity_error,
-                })
+                error_records.append(
+                    {
+                        "document_code": doc_code,
+                        "status": "error",
+                        "error": integrity_error,
+                    }
+                )
                 continue
             assert content_bytes is not None
             quality_metadata = _phase27_quality_metadata(
@@ -1693,9 +1981,7 @@ class ExportService:
                 project_id=design_run.project_id,
                 design_run_id=design_run.id,
                 format=result.file_format,
-                file_path=(
-                    f"exports/{design_run_id}/{doc_code}.{result.file_format}"
-                ),
+                file_path=(f"exports/{design_run_id}/{doc_code}.{result.file_format}"),
                 file_size_bytes=len(content_bytes),
                 content=content_bytes,
                 export_metadata={
@@ -1715,15 +2001,17 @@ class ExportService:
         export_records: list[dict[str, Any]] = []
         export_records.extend(error_records)
         for doc_code, gen_result, export in success_exports:
-            export_records.append({
-                "id": str(export.id),
-                "document_code": doc_code,
-                "document_name": gen_result.document_name,
-                "file_format": gen_result.file_format,
-                "file_size_bytes": export.file_size_bytes,
-                "metadata": export.export_metadata,
-                "status": "ok",
-            })
+            export_records.append(
+                {
+                    "id": str(export.id),
+                    "document_code": doc_code,
+                    "document_name": gen_result.document_name,
+                    "file_format": gen_result.file_format,
+                    "file_size_bytes": export.file_size_bytes,
+                    "metadata": export.export_metadata,
+                    "status": "ok",
+                }
+            )
 
         await db.commit()
 
@@ -1753,17 +2041,32 @@ class ExportService:
             Export metadata dict with id, document_code, file_format, etc.
         """
         if doc_code not in DOCUMENT_GENERATORS:
-            raise ValueError(f"Unknown document code: {doc_code}. "
-                             f"Available: {list(DOCUMENT_GENERATORS.keys())}")
+            raise ValueError(
+                f"Unknown document code: {doc_code}. "
+                f"Available: {list(DOCUMENT_GENERATORS.keys())}"
+            )
 
         # Load all data using shared helper
-        design_run, project, rooms, calc_results, boq_items, geom_data = await self._load_generation_data(
-            db, design_run_id,
+        (
+            design_run,
+            project,
+            rooms,
+            calc_results,
+            boq_items,
+            geom_data,
+        ) = await self._load_generation_data(
+            db,
+            design_run_id,
         )
 
         # Build input
         generator_input = _build_generator_input(
-            design_run, project, rooms, calc_results, boq_items, geom_data,
+            design_run,
+            project,
+            rooms,
+            calc_results,
+            boq_items,
+            geom_data,
         )
 
         # Get generator instance
@@ -1808,9 +2111,7 @@ class ExportService:
             project_id=design_run.project_id,
             design_run_id=design_run.id,
             format=gen_result.file_format,
-            file_path=(
-                f"exports/{design_run_id}/{doc_code}.{gen_result.file_format}"
-            ),
+            file_path=(f"exports/{design_run_id}/{doc_code}.{gen_result.file_format}"),
             file_size_bytes=len(content_bytes),
             content=content_bytes,
             export_metadata={
@@ -1826,7 +2127,9 @@ class ExportService:
 
         logger.info(
             "Generated %s for run %s: %d bytes",
-            doc_code, design_run_id, export.file_size_bytes,
+            doc_code,
+            design_run_id,
+            export.file_size_bytes,
         )
 
         return {
@@ -1860,14 +2163,16 @@ class ExportService:
             content_bytes = _valid_export_content(e, doc_code=doc_code)
             if content_bytes is None:
                 continue
-            rows.append({
-                "id": str(e.id),
-                "document_code": doc_code,
-                "document_name": e.export_metadata.get("document_name", ""),
-                "file_format": e.format,
-                "file_size_bytes": len(content_bytes),
-                "exported_at": e.exported_at.isoformat() if e.exported_at else "",
-            })
+            rows.append(
+                {
+                    "id": str(e.id),
+                    "document_code": doc_code,
+                    "document_name": e.export_metadata.get("document_name", ""),
+                    "file_format": e.format,
+                    "file_size_bytes": len(content_bytes),
+                    "exported_at": e.exported_at.isoformat() if e.exported_at else "",
+                }
+            )
         return rows
 
     async def download(
@@ -1904,6 +2209,8 @@ class ExportService:
             "lsp": "text/plain",
         }
         mime = mime_map.get(export.format, "application/octet-stream")
-        filename = f"{export.export_metadata.get('document_code', 'export')}.{export.format}"
+        filename = (
+            f"{export.export_metadata.get('document_code', 'export')}.{export.format}"
+        )
 
         return content, filename, mime

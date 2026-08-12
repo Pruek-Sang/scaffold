@@ -140,10 +140,7 @@ def _distance_to_line(
     origin: tuple[float, float],
     unit: tuple[float, float],
 ) -> float:
-    return abs(
-        (point[0] - origin[0]) * unit[1]
-        - (point[1] - origin[1]) * unit[0]
-    )
+    return abs((point[0] - origin[0]) * unit[1] - (point[1] - origin[1]) * unit[0])
 
 
 def _status(values: Iterable[str]) -> str:
@@ -224,8 +221,7 @@ def draw_section_views(
         )
         max_wall_top = max(
             (
-                floor.level_z_mm
-                + _number(_value(wall, "height_mm"), 2800.0)
+                floor.level_z_mm + _number(_value(wall, "height_mm"), 2800.0)
                 for floor in floors
                 for wall in floor.wall_segments
             ),
@@ -235,9 +231,7 @@ def draw_section_views(
         base_y = offset_y - lowest_foundation
         entity_count = 0
         statuses = [section.source_status]
-        source_refs = [
-            str(section.source_ref.get("source_id") or section.section_id)
-        ]
+        source_refs = [str(section.source_ref.get("source_id") or section.section_id)]
         cut_walls: dict[str, tuple[float, DXFFloorInput, object]] = {}
 
         ground_xdata = xdata_strings(
@@ -307,7 +301,13 @@ def draw_section_views(
                 distance = _projection_distance(intersection, start, unit)
                 thickness = max(_number(_value(wall, "thickness_mm")), 100.0)
                 wall_height = _number(_value(wall, "height_mm"), 2800.0)
-                wall_status = str(_value(wall, "status", "needs_data"))
+                wall_status = str(
+                    _value(
+                        wall,
+                        "source_status",
+                        _value(wall, "status", "needs_data"),
+                    )
+                )
                 statuses.append(wall_status)
                 cut_walls[wall_id] = (distance, floor, wall)
                 wall_xdata = xdata_strings(
@@ -332,15 +332,14 @@ def draw_section_views(
                 entity_count += 1
 
             wall_by_id = {
-                str(_value(wall, "id", "")): wall
-                for wall in floor.wall_segments
+                str(_value(wall, "id", "")): wall for wall in floor.wall_segments
             }
             for opening in floor.openings:
                 wall_id = str(_value(opening, "host_wall_segment_id", ""))
-                wall = wall_by_id.get(wall_id)
-                if wall is None:
+                host_wall = wall_by_id.get(wall_id)
+                if host_wall is None:
                     continue
-                wall_start, wall_end = _wall_points(wall)
+                wall_start, wall_end = _wall_points(host_wall)
                 wall_length = math.dist(wall_start, wall_end)
                 if wall_length <= 1.0:
                     continue
@@ -357,7 +356,13 @@ def draw_section_views(
                 sill = _number(_value(opening, "sill_height_mm"))
                 height = _number(_value(opening, "height_mm"))
                 opening_type = str(_value(opening, "opening_type", "opening"))
-                opening_status = str(_value(opening, "status", "needs_data"))
+                opening_status = str(
+                    _value(
+                        opening,
+                        "source_status",
+                        _value(opening, "status", "needs_data"),
+                    )
+                )
                 statuses.append(opening_status)
                 _add_rectangle(
                     msp,
@@ -503,8 +508,7 @@ def draw_elevation_views(
     roof_levels = _roof_levels(roof)
     max_wall_top = max(
         (
-            floor.level_z_mm
-            + _number(_value(wall, "height_mm"), 2800.0)
+            floor.level_z_mm + _number(_value(wall, "height_mm"), 2800.0)
             for floor in floors
             for wall in floor.wall_segments
         ),
@@ -520,7 +524,14 @@ def draw_elevation_views(
     views: list[ArchitecturalSheetView] = []
     cursor_x = offset_x
 
-    for index, (direction, title_text, face_axis, face_value, view_axis, reverse) in enumerate(
+    for index, (
+        direction,
+        title_text,
+        face_axis,
+        face_value,
+        view_axis,
+        reverse,
+    ) in enumerate(
         definitions,
         start=1,
     ):
@@ -531,10 +542,13 @@ def draw_elevation_views(
                     continue
                 start, end = _wall_points(wall)
                 coordinate_index = 0 if face_axis == "x" else 1
-                if max(
-                    abs(start[coordinate_index] - face_value),
-                    abs(end[coordinate_index] - face_value),
-                ) <= 250.0:
+                if (
+                    max(
+                        abs(start[coordinate_index] - face_value),
+                        abs(end[coordinate_index] - face_value),
+                    )
+                    <= 250.0
+                ):
                     selected.append((floor, wall))
         if not selected:
             continue
@@ -570,27 +584,33 @@ def draw_elevation_views(
         )
         entity_count += 1
 
-        for floor, wall in selected:
-            wall_start, wall_end = _wall_points(wall)
+        for selected_floor, selected_wall in selected:
+            wall_start, wall_end = _wall_points(selected_wall)
             first = wall_start[0] if view_axis == "x" else wall_start[1]
             second = wall_end[0] if view_axis == "x" else wall_end[1]
             wall_min = min(project(first), project(second))
             wall_max = max(project(first), project(second))
             if math.isclose(wall_min, wall_max, abs_tol=1.0):
                 continue
-            wall_id = str(_value(wall, "id", ""))
-            wall_status = str(_value(wall, "status", "needs_data"))
+            wall_id = str(_value(selected_wall, "id", ""))
+            wall_status = str(
+                _value(
+                    selected_wall,
+                    "source_status",
+                    _value(selected_wall, "status", "needs_data"),
+                )
+            )
             statuses.append(wall_status)
             source_refs.append(wall_id)
             _add_rectangle(
                 msp,
                 (
                     wall_min,
-                    offset_y + floor.level_z_mm,
+                    offset_y + selected_floor.level_z_mm,
                     wall_max,
                     offset_y
-                    + floor.level_z_mm
-                    + _number(_value(wall, "height_mm"), 2800.0),
+                    + selected_floor.level_z_mm
+                    + _number(_value(selected_wall, "height_mm"), 2800.0),
                 ),
                 layer="A-WALL",
                 xdata=xdata_strings(
@@ -605,8 +625,8 @@ def draw_elevation_views(
             entity_count += 1
 
         wall_by_id = {
-            str(_value(wall, "id", "")): (floor, wall)
-            for floor, wall in selected
+            str(_value(selected_wall, "id", "")): (selected_floor, selected_wall)
+            for selected_floor, selected_wall in selected
         }
         for floor in floors:
             for opening in floor.openings:
@@ -614,8 +634,8 @@ def draw_elevation_views(
                 source = wall_by_id.get(wall_id)
                 if source is None or wall_id not in selected_ids:
                     continue
-                wall_floor, wall = source
-                wall_start, wall_end = _wall_points(wall)
+                wall_floor, opening_wall = source
+                wall_start, wall_end = _wall_points(opening_wall)
                 wall_length = math.dist(wall_start, wall_end)
                 if wall_length <= 1.0:
                     continue
@@ -638,7 +658,13 @@ def draw_elevation_views(
                 sill = _number(_value(opening, "sill_height_mm"))
                 height = _number(_value(opening, "height_mm"))
                 opening_type = str(_value(opening, "opening_type", "opening"))
-                opening_status = str(_value(opening, "status", "needs_data"))
+                opening_status = str(
+                    _value(
+                        opening,
+                        "source_status",
+                        _value(opening, "status", "needs_data"),
+                    )
+                )
                 statuses.append(opening_status)
                 _add_rectangle(
                     msp,

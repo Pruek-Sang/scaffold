@@ -1,18 +1,38 @@
-# Phase 28 Formula Ownership Inventory
+# Phase 28 Formula And Value Ownership
 
-| Domain value | Intended owner | Current implementation | Baseline issue |
+| Shared value | Authority | Downstream consumers | Current proof |
 |---|---|---|---|
-| circuit connected load/current | electrical calculator/orchestrator | calculator-owned `electrical_document.py`; drawing model requires resolved values | local formula oracle PASS; DB/live pending |
-| breaker selection | `calculators/breaker_sizer.py` | calculator-owned compatibility projection only | local formula oracle PASS; profile-custom rating support pending |
-| wire/ampacity | `calculators/wire_sizer.py` | calculator-owned compatibility projection only | local formula oracle PASS; route/derating live proof pending |
-| conduit sizing | `calculators/conduit_sizer.py` | calculator-owned compatibility projection; drawing model requires source value | local formula oracle PASS; compatibility profile evidence pending |
-| demand factor/load | `calculators/demand_factor.py` and run profile | calculator-owned manifest; stale unversioned aggregates are audited and recomputed | local formula oracle PASS; live proof pending |
-| voltage drop | `calculators/voltage_drop.py` | calculator plus model fallback/normalization | duplicate formula path |
-| WSFU/DFU and pipe sizing | sanitary calculator/profile | calculator-owned `sanitary_document.py`; route model requires resolved fixture values and route constraints | local independent oracle PASS; DB/live pending |
-| drain slope | sanitary calculator/profile | calculator-owned fixture and soil slope labels; route model consumes exact labels without formula fallback | local independent oracle PASS; DB/live pending |
-| legacy sanitary riser compatibility | versioned sanitary compatibility formula | calculator projects missing legacy frozen-profile field and records formula/input/minimum/reason | local anti-tamper oracle PASS; old-project live regression pending |
-| areas/quantities | architecture/BOQ calculators | route-derived cable quantity, all-floor room de-duplication and calculator-owned quantity evidence | local formula oracle PASS; DB/live pending |
-| structural loads/footings | civil calculator + frozen StandardProfile | `civil.py` owns room dead/live loads, load combinations, preliminary columns/footings and material basis; `structural_document.py` independently recomputes the evidence manifest; `STR-CALC` is display-only | local formula/anti-tamper oracle PASS; reversible DB profile migration and live proof pending |
+| connected load/current | electrical calculator evidence | SLD, Load Schedule, DXF | exact circuit trace parity |
+| breaker AT/poles/type/IC | breaker calculator + frozen profile | SLD, Load Schedule, DXF | exact value parity and tamper rejection |
+| wire/ground/conduit | wire/conduit calculators + route basis | SLD, Load Schedule, BOQ, DXF | exact value parity and evidence manifest |
+| demand factor/load | demand calculator + frozen profile | Load Schedule, summary, DXF metadata | independent recomputation |
+| phase assignment/balance | electrical model | 3-phase schedule, SLD, DXF | 1P/3P variation matrix |
+| voltage drop | voltage-drop calculator | schedule and calculation documents | calculator evidence; renderer derivation forbidden |
+| WSFU/DFU | sanitary calculator + frozen fixture profile | pipe PDF, fixture/pump docs, DXF | fixture-by-fixture trace parity |
+| pipe diameter/slope | sanitary profile/calculator evidence | pipe PDF, BOQ, DXF | route semantic parity and source refs |
+| tank/septic/pump basis | sanitary calculator | PUMP-CALC, pipe documents, package proof | independent recomputation and anti-tamper |
+| room geometry/areas | persisted geometry or deterministic preliminary layout | Canvas, floor PDF, DXF, quantities | DrawingSet source map/model hash |
+| structural loads/footings | civil calculator + frozen structural profile | STR-CALC and structural DXF | evidence manifest plus reversible migration |
+| package bytes/hashes | export/package service | downloaded ZIP and live verifier | archive-entry hash and root proof validation |
 
-Wave 28-1 exit requires formula ID/version, profile ID/hash, inputs, outputs,
-units, rounding, source refs and status for every shared artifact value.
+## Invariants
+
+1. A renderer may format or round only as declared by the evidence manifest; it
+   may not choose engineering values.
+2. `SLD`, `LOAD-SCHEDULE` and electrical DXF must expose the same circuit IDs,
+   phase, breaker AT, wire size and connected load.
+3. `PIPE-LAYOUT` and sanitary DXF must expose the same fixture IDs, route IDs,
+   diameters and slopes.
+4. A reference image/chunk can define expected form or method but cannot become
+   runtime product data.
+5. Missing source is `NEEDS_DATA`/hard failure, not a fabricated value.
+6. Package generation fails closed when required artifacts, hashes, source
+   completeness or design-run lineage disagree.
+
+## Remaining Formula Closure
+
+- CI must rerun all independent formula and migration tests for the exact SHA.
+- Live must prove a new Brief causes changed calculated values and changed
+  downstream artifacts while the cross-artifact traces remain equal.
+- Post-Phase 28 Load Schedule polish must preserve formula cells and exact
+  calculator values for both 1-phase and 3-phase templates.

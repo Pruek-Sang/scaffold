@@ -17,8 +17,13 @@ from app.models.discipline import (
     PlumbingFixture,
     PlumbingSegment,
 )
-from app.models.geometry_runtime import PlumbingFixturePlacement, RoomBoundaryVertex
+from app.models.geometry_runtime import (
+    ElectricalDevicePlacement,
+    PlumbingFixturePlacement,
+    RoomBoundaryVertex,
+)
 from app.models.run_results import DesignRun
+from app.services.electrical_placement_model import build_electrical_placement_model
 from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.sanitary_route_model import build_sanitary_route_model
@@ -48,10 +53,12 @@ def _room_for_record(record: dict[str, Any], rooms: Sequence[Room]) -> Room:
 
 
 def _segment_length(points: list[tuple[float, float]]) -> float:
-    return float(sum(
-        math.hypot(end[0] - start[0], end[1] - start[1])
-        for start, end in zip(points, points[1:], strict=False)
-    ))
+    return float(
+        sum(
+            math.hypot(end[0] - start[0], end[1] - start[1])
+            for start, end in zip(points, points[1:], strict=False)
+        )
+    )
 
 
 def _slope_percent(label: str | None) -> float | None:
@@ -100,7 +107,10 @@ def _room_payload(
 
     payload: list[dict[str, Any]] = []
     for room in rooms:
-        vertices = vertices_by_room.get(str(room.id), [])
+        vertices = sorted(
+            vertices_by_room.get(str(room.id), []),
+            key=lambda vertex: int(getattr(vertex, "vertex_order", 0)),
+        )
         source_ref: dict[str, Any] = {
             "source_id": str(room.id),
             "source_table": "bim.rooms",
@@ -122,7 +132,16 @@ def _room_payload(
             min_y, max_y = min(y_values), max(y_values)
             geometry_width = max_x - min_x
             geometry_length = max_y - min_y
-            entry.update({"x_m": min_x, "y_m": min_y})
+            entry.update(
+                {
+                    "x_m": min_x,
+                    "y_m": min_y,
+                    "boundary_points": [
+                        {"x_m": float(vertex.x_m), "y_m": float(vertex.y_m)}
+                        for vertex in vertices
+                    ],
+                }
+            )
             if geometry_width > 0:
                 entry["width"] = geometry_width
             if geometry_length > 0:
@@ -171,6 +190,7 @@ async def _materialize_mep_results(
     electrical = calc_results.get("electrical", {})
     sanitary = calc_results.get("sanitary", {})
     circuits = electrical.get("circuits", []) if isinstance(electrical, dict) else []
+    circuit_rows = [item for item in circuits if isinstance(item, dict)]
     fixtures = sanitary.get("fixtures", []) if isinstance(sanitary, dict) else []
     wet_room_types = {"bathroom", "toilet", "wc", "restroom", "kitchen", "pantry"}
     has_sanitary_source = bool(fixtures) or any(
@@ -191,10 +211,18 @@ async def _materialize_mep_results(
         },
     )
     electrical_model_hash = ""
-    if circuits:
+    if circuit_rows:
         topology_model, _panel_model = build_electrical_models(generator_input)
         electrical_model_hash = str(topology_model.to_payload()["model_hash"])
-    route_model = build_sanitary_route_model(generator_input) if has_sanitary_source else None
+    placement_model = build_electrical_placement_model(
+        design_run_id=design_run.id,
+        circuits=circuit_rows,
+        rooms=room_payload,
+        source_model_hash=electrical_model_hash,
+    )
+    route_model = (
+        build_sanitary_route_model(generator_input) if has_sanitary_source else None
+    )
     sanitary_model_hash = (
         str(route_model.to_payload()["model_hash"]) if route_model is not None else ""
     )
@@ -208,6 +236,11 @@ async def _materialize_mep_results(
         )
     )
     await db.execute(
+        delete(ElectricalDevicePlacement).where(
+            ElectricalDevicePlacement.design_run_id == design_run.id
+        )
+    )
+    await db.execute(
         delete(PlumbingFixturePlacement).where(
             PlumbingFixturePlacement.design_run_id == design_run.id
         )
@@ -216,17 +249,20 @@ async def _materialize_mep_results(
         await db.execute(delete(model).where(model.design_run_id == design_run.id))
 
     electrical_count = 0
-    for row in (item for item in circuits if isinstance(item, dict)):
+    persisted_circuits: dict[str, ElectricalCircuit] = {}
+    persisted_loads: dict[str, ElectricalLoad] = {}
+    for row in circuit_rows:
         room = _room_for_record(row, rooms)
+        circuit_key = str(row.get("circuit_id") or f"C-{electrical_count + 1:02d}")
         load = ElectricalLoad(
             project_id=design_run.project_id,
             room_id=room.id,
             floor_id=room.floor_id,
             design_run_id=design_run.id,
             load_type=str(row.get("type") or "general"),
-            quantity=1,
+            quantity=max(int(row.get("quantity", 1) or 1), 1),
             source="calculator",
-            load_code=str(row.get("circuit_id") or ""),
+            load_code=circuit_key,
             name=str(row.get("description") or row.get("name") or "Electrical load"),
             connected_load_w=_decimal(row.get("power_w")),
             connected_load_va=_decimal(row.get("connected_load_va")),
@@ -235,12 +271,17 @@ async def _materialize_mep_results(
             voltage_v=_decimal(electrical.get("voltage_ln", 230)),
             phase=str(row.get("phase") or "L1"),
             power_factor=_decimal(row.get("power_factor", 0.85)),
-            is_dedicated=bool(row.get("type") in {"water_heater", "air_conditioner", "pump", "ev_charger"}),
+            is_dedicated=bool(
+                row.get("type")
+                in {"water_heater", "air_conditioner", "pump", "ev_charger"}
+            ),
             requires_rcd=bool(row.get("requires_rcd", False)),
             source_status=str(row.get("source_status") or "needs_data"),
             properties={
                 "source_ref": row.get("source_ref", {}),
                 "room_ids": row.get("room_ids", []),
+                "device_counts_by_room": row.get("device_counts_by_room", {}),
+                "placement_model_hash": placement_model.model_hash,
                 "lineage": _lineage(
                     design_basis_hash=design_basis_hash,
                     source_model_hash=electrical_model_hash,
@@ -254,7 +295,7 @@ async def _materialize_mep_results(
             room_id=room.id,
             floor_id=room.floor_id,
             design_run_id=design_run.id,
-            circuit_label=str(row.get("circuit_id") or f"C-{electrical_count + 1:02d}"),
+            circuit_label=circuit_key,
             circuit_type=str(row.get("type") or "general"),
             breaker_amps=int(float(row.get("breaker_a") or row.get("mcb_a") or 0)),
             cable_spec=f"{row.get('wire_mm2', 0)} mm2 Cu",
@@ -279,15 +320,69 @@ async def _materialize_mep_results(
                     design_basis_hash=design_basis_hash,
                     source_model_hash=electrical_model_hash,
                 ),
+                "placement_model_hash": placement_model.model_hash,
             },
         )
         db.add(circuit)
         await db.flush()
         db.add(ElectricalCircuitLoad(circuit_id=circuit.id, load_id=load.id))
+        persisted_circuits[circuit_key] = circuit
+        persisted_loads[circuit_key] = load
         electrical_count += 1
 
+    room_by_id = {str(room.id): room for room in rooms}
+    electrical_device_count = 0
+    for placement in placement_model.placements:
+        placement_room = room_by_id.get(placement.room_id)
+        placement_circuit = persisted_circuits.get(placement.circuit_key)
+        placement_load = persisted_loads.get(placement.circuit_key)
+        if (
+            placement_room is None
+            or placement_circuit is None
+            or placement_load is None
+        ):
+            raise ValueError(
+                "Electrical placement references an unmaterialized room, circuit, or load: "
+                f"{placement.id}"
+            )
+        db.add(
+            ElectricalDevicePlacement(
+                id=placement.id,
+                project_id=design_run.project_id,
+                room_id=placement_room.id,
+                floor_id=placement_room.floor_id,
+                electrical_load_id=placement_load.id,
+                device_type=placement.device_type,
+                mounting=placement.mounting,
+                x_m=_decimal(placement.x_m),
+                y_m=_decimal(placement.y_m),
+                z_m=None,
+                host_wall_segment_id=None,
+                position_along_wall_m=None,
+                mounting_height_m=None,
+                circuit_id=placement_circuit.id,
+                catalog_ref=None,
+                label=placement.label,
+                properties={
+                    **placement.properties,
+                    "placement_model_hash": placement_model.model_hash,
+                    "placement_issues": list(placement_model.issues),
+                    "lineage": _lineage(
+                        design_basis_hash=design_basis_hash,
+                        source_model_hash=electrical_model_hash,
+                    ),
+                },
+                source_spec_id=getattr(design_run, "spec_id", None),
+                design_run_id=design_run.id,
+                status=placement.source_status,
+                source="placement_model",
+                confidence=None,
+            )
+        )
+        electrical_device_count += 1
+
     fixture_count = 0
-    for fixture in (route_model.fixtures if route_model is not None else []):
+    for fixture in route_model.fixtures if route_model is not None else []:
         room = _room_for_record({"room_id": fixture.room_id}, rooms)
         fixture_lineage = _lineage(
             design_basis_hash=design_basis_hash,
@@ -342,7 +437,9 @@ async def _materialize_mep_results(
 
     segment_count = 0
     if route_model is not None:
-        fixture_rooms = {fixture.fixture_id: fixture.room_id for fixture in route_model.fixtures}
+        fixture_rooms = {
+            fixture.fixture_id: fixture.room_id for fixture in route_model.fixtures
+        }
         for segment in route_model.segments:
             room = _room_for_record(
                 {"room_id": fixture_rooms.get(segment.fixture_id or "")},
@@ -356,7 +453,8 @@ async def _materialize_mep_results(
                     design_run_id=design_run.id,
                     pipe_material=segment.material,
                     diameter_mm=_decimal(segment.diameter_mm) or Decimal("0"),
-                    length_m=_decimal(round(_segment_length(segment.points), 3)) or Decimal("0"),
+                    length_m=_decimal(round(_segment_length(segment.points), 3))
+                    or Decimal("0"),
                     segment_type=segment.system_class,
                     slope_percent=_decimal(_slope_percent(segment.slope_label)),
                     flow_basis={
@@ -392,6 +490,8 @@ async def _materialize_mep_results(
     await db.flush()
     return {
         "electrical_circuits": electrical_count,
+        "electrical_devices": electrical_device_count,
+        "electrical_placement_issues": len(placement_model.issues),
         "sanitary_fixtures": fixture_count,
         "sanitary_segments": segment_count,
     }

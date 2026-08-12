@@ -73,16 +73,20 @@ def resolve_sanitary_document_source(
         fixture_type = _required_text(
             raw.get("fixture_type"), f"{fixture_id}.fixture_type"
         )
-        wsfu = _positive_float(raw.get("wsfu"), f"{fixture_id}.wsfu", allow_zero=True)
-        dfu = _positive_float(raw.get("dfu"), f"{fixture_id}.dfu", allow_zero=True)
+        fixture_wsfu = _positive_float(
+            raw.get("wsfu"), f"{fixture_id}.wsfu", allow_zero=True
+        )
+        fixture_dfu = _positive_float(
+            raw.get("dfu"), f"{fixture_id}.dfu", allow_zero=True
+        )
         expected_wsfu = _profile_value(
             profiles["wsfu_fixture_units"], fixture_type, "WSFU"
         )
         expected_dfu = _profile_value(
             profiles["dfu_fixture_units"], fixture_type, "DFU"
         )
-        _assert_close(wsfu, expected_wsfu, f"{fixture_id}.wsfu")
-        _assert_close(dfu, expected_dfu, f"{fixture_id}.dfu")
+        _assert_close(fixture_wsfu, expected_wsfu, f"{fixture_id}.wsfu")
+        _assert_close(fixture_dfu, expected_dfu, f"{fixture_id}.dfu")
 
         drain_diameter = _positive_int(
             raw.get("drain_diameter_mm"), f"{fixture_id}.drain_diameter_mm"
@@ -111,8 +115,8 @@ def resolve_sanitary_document_source(
                 "floor_number": _positive_int(
                     raw.get("floor_number"), f"{fixture_id}.floor_number"
                 ),
-                "wsfu": wsfu,
-                "dfu": dfu,
+                "wsfu": fixture_wsfu,
+                "dfu": fixture_dfu,
                 "drain_diameter_mm": drain_diameter,
                 "supply_diameter_mm": supply_diameter,
                 "vent_diameter_mm": vent_diameter,
@@ -144,19 +148,19 @@ def resolve_sanitary_document_source(
     )
 
     if fixture_units:
-        wsfu = wsfu_total(
+        wsfu_summary = wsfu_total(
             fixture_units,
             fixture_unit_table=profiles["wsfu_fixture_units"],
             demand_curve_gpm=profiles["wsfu_demand_curve_gpm"],
             fixture_profile_id=str(profiles["wsfu_fixture_profile_id"]),
             demand_profile_id=str(profiles["wsfu_demand_profile_id"]),
         )
-        dfu = dfu_total(
+        dfu_summary = dfu_total(
             fixture_units,
             fixture_unit_table=profiles["dfu_fixture_units"],
         )
     else:
-        wsfu = {
+        wsfu_summary = {
             "total_wsfu": 0.0,
             "peak_flow_lpm": 0.0,
             "calculation_peak_flow_lpm": 0.0,
@@ -167,12 +171,12 @@ def resolve_sanitary_document_source(
             "demand_lookup_method": "ceiling_table",
             "flow_conversion": "L/min = US_gpm * 3.785411784",
         }
-        dfu = 0.0
+        dfu_summary = 0.0
     if fixture_units or resolved.get("wsfu"):
-        _assert_mapping_scalars(resolved.get("wsfu"), wsfu, "wsfu")
+        _assert_mapping_scalars(resolved.get("wsfu"), wsfu_summary, "wsfu")
     _assert_close(
         _positive_float(resolved.get("dfu_total", 0.0), "dfu_total", allow_zero=True),
-        dfu,
+        dfu_summary,
         "dfu_total",
     )
 
@@ -229,8 +233,8 @@ def resolve_sanitary_document_source(
             ],
             "fixture_count": len(fixture_rows),
             "daily_demand_l": round(daily_demand, 0),
-            "wsfu": wsfu,
-            "dfu_total": round(dfu, 1),
+            "wsfu": wsfu_summary,
+            "dfu_total": round(dfu_summary, 1),
             "tank": expected_tank,
             "septic": expected_septic,
             "pump_power_w": round(expected_pump_power, 1),
@@ -265,9 +269,9 @@ def resolve_sanitary_document_source(
     aggregate_outputs = {
         "fixture_count": len(fixture_rows),
         "daily_demand_l": round(daily_demand, 0),
-        "total_wsfu": wsfu["total_wsfu"],
-        "peak_flow_lpm": wsfu["peak_flow_lpm"],
-        "dfu_total": round(dfu, 1),
+        "total_wsfu": wsfu_summary["total_wsfu"],
+        "peak_flow_lpm": wsfu_summary["peak_flow_lpm"],
+        "dfu_total": round(dfu_summary, 1),
         "tank": expected_tank,
         "septic": expected_septic,
         "pump_power_w": round(expected_pump_power, 1),

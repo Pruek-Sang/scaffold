@@ -1,53 +1,56 @@
-# Phase 28 Baseline Scorecard
+# Phase 28 Evidence Scorecard
 
-Status values are evidence states, not quality claims.
+Status values describe evidence, not a claim that a professional engineer has
+approved construction documents.
 
-| Surface | Current evidence | Baseline verdict | Primary gap |
+| Surface | Current evidence | Verdict | Remaining closure |
 |---|---|---|---|
-| Floor Plan DXF F1/F2 | local parser/render | LOCAL_ONLY | deployed and native AutoCAD proof |
-| RCP F1/F2 | local parser/render | LOCAL_ONLY | complete circuit/material parity and live proof |
-| Roof Plan | partial local rendering | NEEDS_IMPLEMENTATION | complete source-driven geometry and CAD rows |
-| Site Plan | partial local rendering | NEEDS_IMPLEMENTATION | lot/setback/utilities trace and CAD rows |
-| Sections/Elevations | PDF generators exist | NEEDS_IMPLEMENTATION | shared DXF drawing model and transform proof |
-| Canvas | deployed visual checks | PARTIAL_PASS | all scenario variants and cross-artifact parity |
-| SLD | deployed PDF oracle | PARTIAL_PASS | DXF electrical layer parity and 80-point rubric |
-| Load Schedule | deployed XLSX oracle | PARTIAL_PASS | variation matrix and 100% actual-source proof |
-| Pipe Layout | deployed PDF oracle | PARTIAL_PASS | editable DXF sanitary parity and route clashes |
-| CAD 25-row gate | current audit | FAIL/NEEDS_EVIDENCE | 0/25 PASS_WITH_EVIDENCE |
-| Native AutoCAD | no accepted evidence | NEEDS_EVIDENCE | open/audit/save/reopen on exact ZIP |
+| Floor Plan DXF F1/F2 | parser, semantic oracle, native AutoCAD open/save/reopen | `NATIVE_LOCAL_PASS` | deployed bytes, visual/manual sign-off |
+| RCP F1/F2 | source-linked lights/switch/control/legend/material/dimensions; source-rich score >=80 | `LOCAL_PASS_WITH_SOURCE` | deployed source-rich scenario and native visual sign-off |
+| Roof Plan | source-linked area, dimensions, gutter/downspout/drain flow; score >=80 when source exists | `LOCAL_PASS_WITH_SOURCE` | deployed roof-source scenario |
+| Site Plan | lot/road/utility/access/drainage/dimensions; missing source fails visibly | `LOCAL_PASS_WITH_SOURCE` | deployed site-source scenario |
+| Section/Elevations | section plus four elevations from shared geometry; editable/source-linked | `LOCAL_PASS_WITH_SOURCE` | deployed source scenario and visual sign-off |
+| Canvas | persisted/calculated layout variants exist | `PARTIAL` | objective deployed score across the variation matrix |
+| SLD | shares exact circuit trace with Load Schedule and DXF | `LOCAL_DATA_PASS` | deployed visual rubric and final requested polish |
+| Load Schedule | source completeness oracle is 100% in all four local scenarios | `LOCAL_DATA_PASS` | deployed 1P/3P workbook formula/layout proof |
+| Pipe Layout | fixtures/routes/diameters/slopes share exact trace with DXF | `LOCAL_DATA_PASS` | deployed PDF visual and DXF native review |
+| Engineer package | all bytes/hashes/source IDs validated; re-hashed tampering rejected | `LOCAL_DB_PASS` | exact deployed package proof |
+| Native AutoCAD | both generated floors audit/save/reopen with zero errors | `NATIVE_LOCAL_PASS` | repeat on downloaded production bytes |
+| Production live | not executed for the current Phase 28 HEAD | `NEEDS_EVIDENCE` | CI/CD plus live file-open/E2E/visual/anti-forgery gates |
 
-Detailed row baseline remains in
-`scratch/cad-quality-current-state/cad_quality_current_state_audit.md`.
+## Objective Local Rubric
 
-## Reproducible Verification - 2026-08-09
+The source-rich architectural scenario passes only when every generated
+auxiliary sheet is at least `80/100` and every rubric category is at least 80%
+of its category weight. Missing site services produce a hard failure rather
+than invented geometry. The final scorecard remains `NEEDS_EVIDENCE` until
+native and live evidence is attached.
 
-Commands were run from `src/backend` with `PYTHONPATH` set to that directory.
-`SCAFFOLD_SKIP_DB_SEED=1` disables only the session role seed; it does not skip
-product assertions or replace product data.
+The deterministic MEP variation matrix covers:
 
-| Scope | Result | Evidence state |
-|---|---:|---|
-| Electrical model, sanitary route model, Phase 27G MEP contract | `62 passed` | `LOCAL_PASS` |
-| CAD foundation, source dimensions, cross-artifact, dimension traceability | `46 passed` | `LOCAL_PASS` |
-| Semantic DXF content/full suites | `25 setup errors` | `NEEDS_ENVIRONMENT` |
+| Scenario | Floors | Bedrooms/Bathrooms | Service | Solar | Layout |
+|---|---:|---:|---|---|---|
+| A | 1 | 2/1 | 1-phase | no | `area_rows` |
+| B | 1 | 3/2 | 1-phase | yes | `wet_core_left` |
+| C | 2 | 3/2 | 3-phase | no | `wet_core_right` |
+| D | 2 | 4/3 | 3-phase | yes | `area_rows` |
 
-The 25 semantic cases did not execute because their DB-backed fixture could not
-connect to local PostgreSQL (`WinError 1225`). They are not counted as failed
-product assertions and are not counted as PASS. CI and live evidence must show
-the same test bodies executing against an isolated test database before this
-gap can close.
+Each scenario must produce a distinct electrical, sanitary and DrawingSet hash,
+100% shared-source completeness, and local sheet scorecards >=80. Identical
+inputs remain deterministic.
 
-```powershell
-$env:PYTHONPATH=(Resolve-Path '.').Path
-$env:SCAFFOLD_SKIP_DB_SEED='1'
-py -3 -m pytest tests/services/test_phase27_electrical_models.py `
-  tests/services/test_phase27_sanitary_route_model.py `
-  tests/unit/test_phase27g_mep_contract.py -q
+## Current Focused Verification
 
-py -3 -m pytest tests/semantic/test_dxf_content.py `
-  tests/semantic/test_dxf_full.py `
-  tests/generators/test_batch_a_cad_foundation.py `
-  tests/generators/test_batch_b_source_dims.py `
-  tests/generators/test_batch_c_cross_artifact.py `
-  tests/generators/test_wave_d_dim_traceability.py -q
+```text
+full backend mypy: 192 source files PASS
+Phase 28 scoped Ruff: PASS
+pure model/render/parity: 85 passed
+package API/RBAC: 7 passed
+DB semantic DXF/placements: 17 passed
+structural migration round-trip: 1 passed
+native AutoCAD: floor 1 and floor 2, DXF + reopened DWG, 0 errors
 ```
+
+Pre-existing whole-test-tree Ruff debt is not counted as Phase 28 PASS or FAIL;
+the Phase 28 changed/new files pass. CI remains authoritative for repository
+policy.

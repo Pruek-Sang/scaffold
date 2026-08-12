@@ -287,6 +287,7 @@ def _complete_fixture_routes(
     fixtures: list[SanitaryFixture],
 ) -> tuple[list[SanitarySegment], int]:
     """Fill only missing fixture/system links while preserving actual routes."""
+    actual_segment_ids = {segment.segment_id for segment in actual}
     required: set[tuple[str, str]] = set()
     for fixture in fixtures:
         required.add((fixture.fixture_id, "soil" if fixture.drain_diameter_mm >= 100 else "drain"))
@@ -306,8 +307,14 @@ def _complete_fixture_routes(
     additions = [
         segment
         for segment in derived
-        if segment.fixture_id is None
-        or (segment.fixture_id, segment.system_class) in required - present
+        if (
+            segment.fixture_id is None
+            and segment.segment_id not in actual_segment_ids
+        )
+        or (
+            segment.fixture_id is not None
+            and (segment.fixture_id, segment.system_class) in required - present
+        )
     ]
     return [*actual, *additions], len(additions)
 
@@ -824,6 +831,14 @@ def _synthesise_segments(
     )
     segments: list[SanitarySegment] = []
     room_by_id = {room.room_id: room for room in rooms}
+    system_route_source_ref = {
+        "source_table": "bim.rooms",
+        "source_ids": sorted(room_by_id),
+        "source_field": "boundary_vertices|floor_number",
+        "calculation": "deterministic_service_route_synthesis",
+        "route_constraints_hash": _hash_payload(constraints),
+        "source_status": "derived_preliminary",
+    }
     for index, fixture in enumerate(fixtures, start=1):
         room = room_by_id.get(fixture.room_id)
         stack_node = stack_by_floor[fixture.floor_number]
@@ -898,6 +913,7 @@ def _synthesise_segments(
             material=drain_material,
             fixture_id=None,
             source_status="derived_preliminary",
+            source_ref=system_route_source_ref,
             floor_number=ground_stack.floor_number,
         )
     )
@@ -939,6 +955,7 @@ def _synthesise_segments(
                     ),
                     fixture_id=None,
                     source_status="derived_preliminary",
+                    source_ref=system_route_source_ref,
                     floor_number=None,
                     start_floor_number=lower_floor,
                     end_floor_number=upper_floor,

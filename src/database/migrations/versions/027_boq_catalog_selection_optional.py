@@ -18,6 +18,17 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Alembic creates version_num as VARCHAR(32), but Phase 28 and later use
+    # descriptive revision ids longer than 32 characters. Expand the control
+    # column before Alembic records this revision so a fresh database can reach
+    # head without changing any published revision identifiers.
+    op.alter_column(
+        "alembic_version",
+        "version_num",
+        existing_type=sa.String(length=32),
+        type_=sa.String(length=128),
+        existing_nullable=False,
+    )
     op.alter_column(
         "boq_items",
         "catalog_entry_id",

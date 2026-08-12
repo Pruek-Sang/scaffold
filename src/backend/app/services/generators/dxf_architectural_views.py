@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Any, Iterable
 
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.layouts import Modelspace
@@ -144,7 +144,9 @@ def _bounds(points: list[tuple[float, float]]) -> tuple[float, float, float, flo
     )
 
 
-def _point_in_polygon(point: tuple[float, float], polygon: list[tuple[float, float]]) -> bool:
+def _point_in_polygon(
+    point: tuple[float, float], polygon: list[tuple[float, float]]
+) -> bool:
     x, y = point
     inside = False
     previous = polygon[-1]
@@ -199,11 +201,72 @@ def _add_light_symbol(
     x, y = point
     circle = msp.add_circle((x, y), radius=120.0, dxfattribs={"layer": "E-LIGHT"})
     circle.set_xdata(APPID_SCAFFOLD, xdata)
-    for start, end in [((x - 85.0, y - 85.0), (x + 85.0, y + 85.0)), ((x - 85.0, y + 85.0), (x + 85.0, y - 85.0))]:
+    for start, end in [
+        ((x - 85.0, y - 85.0), (x + 85.0, y + 85.0)),
+        ((x - 85.0, y + 85.0), (x + 85.0, y - 85.0)),
+    ]:
         line = msp.add_line(start, end, dxfattribs={"layer": "E-LIGHT"})
         line.set_xdata(APPID_SCAFFOLD, xdata)
     text = msp.add_text(label, dxfattribs={"layer": "E-TEXT", "height": 110.0})
     text.set_placement(Vec2(x + 160.0, y + 100.0), align=TextEntityAlignment.LEFT)
+    text.set_xdata(APPID_SCAFFOLD, xdata)
+    return 4
+
+
+def _device_properties(device: DXFDeviceInput) -> dict[str, object]:
+    return device.properties if isinstance(device.properties, dict) else {}
+
+
+def _is_switch(device: DXFDeviceInput) -> bool:
+    return "switch" in device.device_type.casefold()
+
+
+def _add_switch_symbol(
+    msp: Modelspace,
+    point: tuple[float, float],
+    label: str,
+    xdata: list[tuple[int, str]],
+) -> int:
+    x, y = point
+    circle = msp.add_circle((x, y), radius=100.0, dxfattribs={"layer": "E-POWER"})
+    circle.set_xdata(APPID_SCAFFOLD, xdata)
+    slash = msp.add_line(
+        (x - 70.0, y - 70.0), (x + 70.0, y + 70.0), dxfattribs={"layer": "E-POWER"}
+    )
+    slash.set_xdata(APPID_SCAFFOLD, xdata)
+    text = msp.add_text(label, dxfattribs={"layer": "E-TEXT", "height": 105.0})
+    text.set_placement(Vec2(x + 145.0, y - 45.0), align=TextEntityAlignment.LEFT)
+    text.set_xdata(APPID_SCAFFOLD, xdata)
+    return 3
+
+
+def _add_measurement_annotation(
+    msp: Modelspace,
+    *,
+    start: tuple[float, float],
+    end: tuple[float, float],
+    label: str,
+    layer: str,
+    xdata: list[tuple[int, str]],
+) -> int:
+    line = msp.add_line(start, end, dxfattribs={"layer": layer})
+    line.set_xdata(APPID_SCAFFOLD, xdata)
+    dx = end[0] - start[0]
+    dy = end[1] - start[1]
+    length = max(math.hypot(dx, dy), 1.0)
+    normal = (-dy / length * 90.0, dx / length * 90.0)
+    for point in (start, end):
+        tick = msp.add_line(
+            (point[0] - normal[0], point[1] - normal[1]),
+            (point[0] + normal[0], point[1] + normal[1]),
+            dxfattribs={"layer": layer},
+        )
+        tick.set_xdata(APPID_SCAFFOLD, xdata)
+    text = msp.add_text(label, dxfattribs={"layer": layer, "height": 130.0})
+    text.set_placement(
+        Vec2((start[0] + end[0]) / 2.0, (start[1] + end[1]) / 2.0 + 130.0),
+        align=TextEntityAlignment.CENTER,
+    )
     text.set_xdata(APPID_SCAFFOLD, xdata)
     return 4
 
@@ -218,26 +281,38 @@ def draw_reflected_ceiling_view(
     audit_tag: str,
     ceiling_height_m: float | None,
 ) -> ArchitecturalSheetView | None:
-    """Draw an RCP baseline from room polygons and persisted light placements."""
+    """Draw an RCP from room geometry and persisted electrical placements."""
 
     layout_name = f"RCP-F{floor.floor_number}"
-    room_polygons = [(_value(room, "id", ""), _value(room, "name", "Room"), _room_points(room)) for room in floor.rooms]
+    room_polygons = [
+        (_value(room, "id", ""), _value(room, "name", "Room"), _room_points(room))
+        for room in floor.rooms
+    ]
     room_polygons = [item for item in room_polygons if len(item[2]) >= 3]
     if not room_polygons:
         return None
 
-    all_points = [point for _room_id, _room_name, polygon in room_polygons for point in polygon]
+    all_points = [
+        point for _room_id, _room_name, polygon in room_polygons for point in polygon
+    ]
     min_x, min_y, max_x, max_y = _bounds(all_points)
-    floor_devices = [
+    all_floor_devices = [
         device
         for device in devices
         if device.floor_number in {None, floor.floor_number}
-        and any(token in device.device_type.casefold() for token in ("light", "lamp", "ceiling"))
     ]
+    light_devices = [
+        device
+        for device in all_floor_devices
+        if any(
+            token in device.device_type.casefold()
+            for token in ("light", "lamp", "ceiling")
+        )
+    ]
+    switch_devices = [device for device in all_floor_devices if _is_switch(device)]
     entity_count = 0
     missing_light_room_count = 0
-    actual_fixture_count = 0
-    actual_fixture_statuses: list[str] = []
+    fixture_statuses: list[str] = []
 
     for room_id, room_name, polygon in room_polygons:
         shifted = [(x + offset_x, y + offset_y) for x, y in polygon]
@@ -248,12 +323,13 @@ def draw_reflected_ceiling_view(
             "source_status=preliminary",
             audit_tag,
         )
-        boundary = msp.add_lwpolyline(shifted, close=True, dxfattribs={"layer": "A-CEIL"})
+        boundary = msp.add_lwpolyline(
+            shifted, close=True, dxfattribs={"layer": "A-CEIL"}
+        )
         boundary.set_xdata(APPID_SCAFFOLD, room_xdata)
         entity_count += 1
 
         room_min_x, room_min_y, room_max_x, room_max_y = _bounds(polygon)
-        # Scanline clipping keeps the 600 mm ceiling module inside non-rectangular rooms.
         grid_x = math.ceil(room_min_x / 600.0) * 600.0
         while grid_x < room_max_x:
             for start, end in _scanline_segments(polygon, grid_x, vertical=True):
@@ -277,22 +353,17 @@ def draw_reflected_ceiling_view(
                 entity_count += 1
             grid_y += 600.0
 
-        room_devices = [
+        room_lights = [
             device
-            for device in floor_devices
+            for device in light_devices
             if _point_in_polygon((device.x_mm, device.y_mm), polygon)
         ]
-        for device in room_devices:
-            actual_fixture_count += 1
-            actual_fixture_statuses.append(device.source_status)
-        if not room_devices:
+        if not room_lights:
             missing_light_room_count += 1
-
-        for device in room_devices:
+        for device in room_lights:
+            fixture_statuses.append(device.source_status)
             source_ref = (
-                device.source_ref
-                if isinstance(device.source_ref, dict)
-                else {}
+                device.source_ref if isinstance(device.source_ref, dict) else {}
             )
             entity_count += _add_light_symbol(
                 msp,
@@ -317,7 +388,9 @@ def draw_reflected_ceiling_view(
             )
 
         room_label = msp.add_text(
-            f"{room_name} / CLG {ceiling_height_m:.2f}m" if ceiling_height_m else f"{room_name} / CLG VERIFY",
+            f"{room_name} / CLG {ceiling_height_m:.2f}m"
+            if ceiling_height_m
+            else f"{room_name} / CLG VERIFY",
             dxfattribs={"layer": "A-ANNO", "height": 150.0},
         )
         room_label.set_placement(
@@ -325,6 +398,127 @@ def draw_reflected_ceiling_view(
             align=TextEntityAlignment.LEFT,
         )
         room_label.set_xdata(APPID_SCAFFOLD, room_xdata)
+        entity_count += 1
+
+    light_by_id = {str(device.id): device for device in light_devices}
+    controlled_light_ids: set[str] = set()
+    for switch in switch_devices:
+        switch_ref = switch.source_ref if isinstance(switch.source_ref, dict) else {}
+        entity_count += _add_switch_symbol(
+            msp,
+            (switch.x_mm + offset_x, switch.y_mm + offset_y),
+            switch.label or f"SW-{str(switch.id)[:6]}",
+            xdata_strings(
+                "RCP_SWITCH",
+                f"sheet_layout={layout_name}",
+                f"device_id={switch.id}",
+                f"room_id={switch.room_id or ''}",
+                f"circuit_id={switch.circuit_id or ''}",
+                f"phase={switch.phase or ''}",
+                f"breaker_a={switch.breaker_a if switch.breaker_a is not None else ''}",
+                f"wire_size_mm2={switch.wire_size_mm2 if switch.wire_size_mm2 is not None else ''}",
+                f"load_va={switch.load_va if switch.load_va is not None else ''}",
+                f"mounting_height_mm={switch.mounting_height_mm if switch.mounting_height_mm is not None else ''}",
+                f"host_wall_segment_id={switch.host_wall_segment_id or ''}",
+                f"source_status={switch.source_status}",
+                f"source_table={switch_ref.get('source_table', '')}",
+                f"source_id={switch_ref.get('source_id', switch.id)}",
+                f"source_model_hash={switch_ref.get('source_model_hash', '') or ''}",
+                audit_tag,
+            ),
+        )
+        properties = _device_properties(switch)
+        raw_controlled = properties.get(
+            "controlled_device_ids",
+            properties.get("controls", properties.get("controlled_devices", [])),
+        )
+        controlled_ids = (
+            [str(value) for value in raw_controlled]
+            if isinstance(raw_controlled, list)
+            else []
+        )
+        for controlled_id in controlled_ids:
+            light = light_by_id.get(controlled_id)
+            if light is None:
+                continue
+            controlled_light_ids.add(controlled_id)
+            control = msp.add_line(
+                (switch.x_mm + offset_x, switch.y_mm + offset_y),
+                (light.x_mm + offset_x, light.y_mm + offset_y),
+                dxfattribs={"layer": "E-CIRC"},
+            )
+            control.set_xdata(
+                APPID_SCAFFOLD,
+                xdata_strings(
+                    "RCP_CONTROL",
+                    f"sheet_layout={layout_name}",
+                    f"switch_id={switch.id}",
+                    f"controlled_device_id={controlled_id}",
+                    f"circuit_id={switch.circuit_id or light.circuit_id or ''}",
+                    f"source_status={switch.source_status}",
+                    audit_tag,
+                ),
+            )
+            entity_count += 1
+
+    dimension_xdata = xdata_strings(
+        "RCP_DIMENSION",
+        f"sheet_layout={layout_name}",
+        f"floor_number={floor.floor_number}",
+        f"width_mm={max_x - min_x:g}",
+        f"depth_mm={max_y - min_y:g}",
+        "source_status=calculated_from_room_boundaries",
+        audit_tag,
+    )
+    entity_count += _add_measurement_annotation(
+        msp,
+        start=(min_x + offset_x, min_y + offset_y - 300.0),
+        end=(max_x + offset_x, min_y + offset_y - 300.0),
+        label=f"{(max_x - min_x) / 1000.0:.2f} m",
+        layer="A-DIMS",
+        xdata=dimension_xdata,
+    )
+    entity_count += _add_measurement_annotation(
+        msp,
+        start=(min_x + offset_x - 300.0, min_y + offset_y),
+        end=(min_x + offset_x - 300.0, max_y + offset_y),
+        label=f"{(max_y - min_y) / 1000.0:.2f} m",
+        layer="A-DIMS",
+        xdata=dimension_xdata,
+    )
+
+    schedule_rows: dict[tuple[str, str], int] = {}
+    for device in light_devices:
+        key = (device.device_type, device.catalog_ref or "UNSPECIFIED CATALOG")
+        schedule_rows[key] = schedule_rows.get(key, 0) + 1
+    legend_lines = [
+        "RCP LEGEND / MATERIAL SCHEDULE",
+        f"LIGHT FIXTURES: {len(light_devices)}",
+        f"SWITCHES: {len(switch_devices)}",
+        f"CONTROLLED LIGHTS: {len(controlled_light_ids)}",
+        *(
+            f"{kind.upper()} / {catalog}: {count}"
+            for (kind, catalog), count in sorted(schedule_rows.items())
+        ),
+    ]
+    for index, row in enumerate(legend_lines):
+        legend = msp.add_text(
+            row,
+            dxfattribs={"layer": "E-TEXT", "height": 145.0 if index == 0 else 120.0},
+        )
+        legend.set_placement(
+            Vec2(max_x + offset_x + 900.0, max_y + offset_y - index * 230.0)
+        )
+        legend.set_xdata(
+            APPID_SCAFFOLD,
+            xdata_strings(
+                "RCP_LEGEND" if index == 0 else "RCP_MATERIAL_SCHEDULE",
+                f"sheet_layout={layout_name}",
+                f"row={index}",
+                "source_status=calculated_from_device_placements",
+                audit_tag,
+            ),
+        )
         entity_count += 1
 
     note = msp.add_text(
@@ -347,21 +541,28 @@ def draw_reflected_ceiling_view(
         layout_name=layout_name,
         drawing_title=f"REFLECTED CEILING PLAN - FLOOR {floor.floor_number}",
         sheet_number=f"A2-{3 + floor.floor_number:02d}",
-        bounds=(min_x + offset_x - 500.0, min_y + offset_y - 500.0, max_x + offset_x + 1000.0, max_y + offset_y + 1000.0),
+        bounds=(
+            min_x + offset_x - 800.0,
+            min_y + offset_y - 800.0,
+            max_x + offset_x + 5200.0,
+            max_y + offset_y + 1200.0,
+        ),
         entity_count=entity_count,
         source_status=(
             "verified"
             if not missing_light_room_count
-            and actual_fixture_statuses
+            and fixture_statuses
             and all(
                 status in {"verified", "engineer_verified"}
-                for status in actual_fixture_statuses
+                for status in fixture_statuses
             )
             else "preliminary"
         ),
         source_refs=(
             f"bim.rooms:floor-{floor.floor_number}",
-            f"electrical_topology_devices:{actual_fixture_count}",
+            f"electrical_topology_devices:{len(light_devices)}",
+            f"switch_devices:{len(switch_devices)}",
+            f"explicit_control_relations:{len(controlled_light_ids)}",
             f"rooms_without_light_source:{missing_light_room_count}",
         ),
         model_kind="reflected_ceiling_plan",
@@ -434,15 +635,11 @@ def draw_sanitary_riser_view(
         start_y = baseline_y + (start_floor - floor_numbers[0]) * floor_step_mm
         end_y = baseline_y + (end_floor - floor_numbers[0]) * floor_step_mm
         pipe_layer = (
-            "S-VENT"
-            if "vent" in route.route_type.strip().lower()
-            else "S-PIPE"
+            "S-VENT" if "vent" in route.route_type.strip().lower() else "S-PIPE"
         )
         semantic_id = route.source_route_id or str(route.route_id)
         source_ref = route.source_ref if isinstance(route.source_ref, dict) else {}
-        source_refs.append(
-            str(source_ref.get("source_id") or route.route_id)
-        )
+        source_refs.append(str(source_ref.get("source_id") or route.route_id))
         pipe_type = canonical_sanitary_pipe_type(route.route_type)
         xdata = xdata_strings(
             "SANITARY_RISER",
@@ -529,7 +726,9 @@ def draw_roof_plan_view(
     layout_name = "ROOF-PLAN"
     if roof is None:
         return None
-    valid_planes = [plane for plane in roof.planes if len(plane.get("vertices", [])) >= 3]
+    valid_planes = [
+        plane for plane in roof.planes if len(plane.get("vertices", [])) >= 3
+    ]
     if not valid_planes:
         return None
     all_points = [
@@ -550,7 +749,14 @@ def draw_roof_plan_view(
         status = str(plane.get("source_status") or "preliminary")
         statuses.append(status)
         source_ref = plane.get("source_ref") or {}
-        source_refs.append(str(source_ref.get("source_id") or plane.get("id") or plane.get("label") or "roof"))
+        source_refs.append(
+            str(
+                source_ref.get("source_id")
+                or plane.get("id")
+                or plane.get("label")
+                or "roof"
+            )
+        )
         xdata = xdata_strings(
             "ROOF_PLANE",
             f"sheet_layout={layout_name}",
@@ -558,7 +764,9 @@ def draw_roof_plan_view(
             f"source_status={status}",
             audit_tag,
         )
-        boundary = msp.add_lwpolyline(points, close=True, dxfattribs={"layer": "A-ROOF"})
+        boundary = msp.add_lwpolyline(
+            points, close=True, dxfattribs={"layer": "A-ROOF"}
+        )
         boundary.set_xdata(APPID_SCAFFOLD, xdata)
         entity_count += 1
 
@@ -567,7 +775,9 @@ def draw_roof_plan_view(
         center_y = (plane_min_y + plane_max_y) / 2.0
         roof_type = str(plane.get("roof_type_code") or "roof").replace("_", " ").upper()
         slope = float(plane.get("slope_deg") or 0.0)
-        material = str(plane.get("material") or "VERIFY MATERIAL").replace("_", " ").upper()
+        material = (
+            str(plane.get("material") or "VERIFY MATERIAL").replace("_", " ").upper()
+        )
         overhang = float(plane.get("overhang_mm") or 0.0)
 
         # Ridge/hip geometry is an editable drafting baseline derived from the persisted plane boundary.
@@ -591,8 +801,17 @@ def draw_roof_plan_view(
         )
         entity_count += 1
         if "hip" in roof_type.casefold() or "ปั้นหยา" in roof_type:
-            for corner in [(plane_min_x, plane_min_y), (plane_max_x, plane_min_y), (plane_max_x, plane_max_y), (plane_min_x, plane_max_y)]:
-                target = ridge_start if math.dist(corner, ridge_start) <= math.dist(corner, ridge_end) else ridge_end
+            for corner in [
+                (plane_min_x, plane_min_y),
+                (plane_max_x, plane_min_y),
+                (plane_max_x, plane_max_y),
+                (plane_min_x, plane_max_y),
+            ]:
+                target = (
+                    ridge_start
+                    if math.dist(corner, ridge_start) <= math.dist(corner, ridge_end)
+                    else ridge_end
+                )
                 hip = msp.add_line(corner, target, dxfattribs={"layer": "A-ROOF"})
                 hip.set_xdata(
                     APPID_SCAFFOLD,
@@ -607,8 +826,13 @@ def draw_roof_plan_view(
 
         direction = math.radians(float(plane.get("slope_direction_deg") or 90.0))
         arrow_length = min(width, height) * 0.22
-        arrow_end = (center_x + math.cos(direction) * arrow_length, center_y + math.sin(direction) * arrow_length)
-        arrow = msp.add_line((center_x, center_y), arrow_end, dxfattribs={"layer": "A-ROOF"})
+        arrow_end = (
+            center_x + math.cos(direction) * arrow_length,
+            center_y + math.sin(direction) * arrow_length,
+        )
+        arrow = msp.add_line(
+            (center_x, center_y), arrow_end, dxfattribs={"layer": "A-ROOF"}
+        )
         arrow.set_xdata(
             APPID_SCAFFOLD,
             xdata_strings(
@@ -628,9 +852,84 @@ def draw_roof_plan_view(
         annotation.set_xdata(APPID_SCAFFOLD, xdata)
         entity_count += 1
 
-        for index, point in enumerate(plane.get("downspout_positions", []), start=1):
+        plan_area_m2 = _polygon_area(points) / 1_000_000.0
+        cosine = math.cos(math.radians(slope))
+        surface_area_m2 = plan_area_m2 / cosine if cosine > 0.01 else plan_area_m2
+        area_xdata = xdata_strings(
+            "ROOF_AREA",
+            f"sheet_layout={layout_name}",
+            f"roof_plane_id={source_refs[-1]}",
+            f"plan_area_m2={plan_area_m2:.3f}",
+            f"surface_area_m2={surface_area_m2:.3f}",
+            f"slope_deg={slope:g}",
+            "derivation=plan_area/cos(slope)",
+            f"source_status={status}",
+            audit_tag,
+        )
+        area_label = msp.add_text(
+            f"PLAN AREA {plan_area_m2:.2f}m2 / ROOF AREA {surface_area_m2:.2f}m2",
+            dxfattribs={"layer": "A-ANNO", "height": 155.0},
+        )
+        area_label.set_placement(Vec2(plane_min_x + 250.0, center_y + 80.0))
+        area_label.set_xdata(APPID_SCAFFOLD, area_xdata)
+        entity_count += 1
+
+        dimension_xdata = xdata_strings(
+            "ROOF_DIMENSION",
+            f"sheet_layout={layout_name}",
+            f"roof_plane_id={source_refs[-1]}",
+            f"width_mm={width:g}",
+            f"depth_mm={height:g}",
+            "source_status=calculated_from_roof_boundary",
+            audit_tag,
+        )
+        entity_count += _add_measurement_annotation(
+            msp,
+            start=(plane_min_x, plane_min_y - 320.0),
+            end=(plane_max_x, plane_min_y - 320.0),
+            label=f"{width / 1000.0:.2f} m",
+            layer="A-DIMS",
+            xdata=dimension_xdata,
+        )
+        entity_count += _add_measurement_annotation(
+            msp,
+            start=(plane_min_x - 320.0, plane_min_y),
+            end=(plane_min_x - 320.0, plane_max_y),
+            label=f"{height / 1000.0:.2f} m",
+            layer="A-DIMS",
+            xdata=dimension_xdata,
+        )
+
+        raw_properties = plane.get("properties")
+        properties: dict[str, Any] = (
+            dict(raw_properties) if isinstance(raw_properties, dict) else {}
+        )
+        drainage_type = str(properties.get("drainage_type") or "")
+        downspout_points = [
+            (float(point[0]) + offset_x, float(point[1]) + offset_y)
+            for point in plane.get("downspout_positions", [])
+            if isinstance(point, (list, tuple)) and len(point) >= 2
+        ]
+        if "gutter" in drainage_type.casefold() and downspout_points:
+            gutter = msp.add_lwpolyline(
+                points, close=True, dxfattribs={"layer": "A-ROOF"}
+            )
+            gutter.set_xdata(
+                APPID_SCAFFOLD,
+                xdata_strings(
+                    "ROOF_GUTTER",
+                    f"sheet_layout={layout_name}",
+                    f"roof_plane_id={source_refs[-1]}",
+                    f"drainage_type={drainage_type}",
+                    f"source_status={status}",
+                    audit_tag,
+                ),
+            )
+            entity_count += 1
+
+        for index, point in enumerate(downspout_points, start=1):
             downspout = msp.add_circle(
-                (float(point[0]) + offset_x, float(point[1]) + offset_y),
+                point,
                 radius=120.0,
                 dxfattribs={"layer": "A-ROOF"},
             )
@@ -645,27 +944,71 @@ def draw_roof_plan_view(
                 ),
             )
             entity_count += 1
+            flow = msp.add_line(
+                (center_x, center_y), point, dxfattribs={"layer": "A-ROOF"}
+            )
+            flow.set_xdata(
+                APPID_SCAFFOLD,
+                xdata_strings(
+                    "ROOF_DRAIN_FLOW",
+                    f"sheet_layout={layout_name}",
+                    f"roof_plane_id={source_refs[-1]}",
+                    f"downspout_id=DP-{index}",
+                    "source_status=derived_from_roof_drainage",
+                    audit_tag,
+                ),
+            )
+            entity_count += 1
+
+        if drainage_type and not downspout_points:
+            missing = msp.add_text(
+                "ROOF DRAINAGE NEEDS DATA: DOWNSPOUT POSITIONS",
+                dxfattribs={"layer": "A-ANNO", "height": 145.0},
+            )
+            missing.set_placement(Vec2(plane_min_x + 250.0, plane_min_y + 250.0))
+            missing.set_xdata(
+                APPID_SCAFFOLD,
+                xdata_strings(
+                    "ROOF_DRAINAGE_NEEDS_DATA",
+                    f"sheet_layout={layout_name}",
+                    f"drainage_type={drainage_type}",
+                    "source_status=needs_data",
+                    audit_tag,
+                ),
+            )
+            entity_count += 1
 
     return ArchitecturalSheetView(
         layout_name=layout_name,
         drawing_title="ROOF PLAN",
         sheet_number="A2-06",
-        bounds=(min_x + offset_x - 700.0, min_y + offset_y - 700.0, max_x + offset_x + 1200.0, max_y + offset_y + 1200.0),
+        bounds=(
+            min_x + offset_x - 900.0,
+            min_y + offset_y - 900.0,
+            max_x + offset_x + 1400.0,
+            max_y + offset_y + 1400.0,
+        ),
         entity_count=entity_count,
-        source_status="verified" if statuses and all(status in {"verified", "engineer_verified"} for status in statuses) else "preliminary",
+        source_status="verified"
+        if statuses
+        and all(status in {"verified", "engineer_verified"} for status in statuses)
+        else "preliminary",
         source_refs=tuple(source_refs),
         model_kind="roof_plan",
     )
 
 
 def _polygon_area(points: list[tuple[float, float]]) -> float:
-    return abs(
-        sum(
-            points[index][0] * points[(index + 1) % len(points)][1]
-            - points[(index + 1) % len(points)][0] * points[index][1]
-            for index in range(len(points))
+    return (
+        abs(
+            sum(
+                points[index][0] * points[(index + 1) % len(points)][1]
+                - points[(index + 1) % len(points)][0] * points[index][1]
+                for index in range(len(points))
+            )
         )
-    ) / 2.0
+        / 2.0
+    )
 
 
 def draw_site_plan_view(
@@ -697,20 +1040,141 @@ def draw_site_plan_view(
     boundary.set_xdata(APPID_SCAFFOLD, xdata)
     entity_count += 1
 
-    for start_index, end_index in site.road_frontage_edges:
+    road_frontages = site.road_frontages or [
+        {
+            "road_id": f"edge-{start_index}-{end_index}",
+            "start_vertex_index": start_index,
+            "end_vertex_index": end_index,
+            "road_name": "ROAD FRONTAGE",
+            "road_width_m": None,
+            "source_status": "needs_data",
+            "source_ref": {"source_path": "site_boundary.road_frontage_edges"},
+        }
+        for start_index, end_index in site.road_frontage_edges
+    ]
+    for road_row in road_frontages:
+        start_index = _integer(road_row.get("start_vertex_index"))
+        end_index = _integer(road_row.get("end_vertex_index"))
+        if start_index is None or end_index is None:
+            continue
         if start_index >= len(points) or end_index >= len(points):
             continue
-        road = msp.add_line(points[start_index], points[end_index], dxfattribs={"layer": "C-ROAD"})
+        road = msp.add_line(
+            points[start_index], points[end_index], dxfattribs={"layer": "C-ROAD"}
+        )
+        road_name = str(road_row.get("road_name") or "ROAD FRONTAGE")
+        road_width = _number(road_row.get("road_width_m"), -1.0)
+        road_status = str(road_row.get("source_status") or "needs_data")
         road.set_xdata(
             APPID_SCAFFOLD,
             xdata_strings(
                 "ROAD_FRONTAGE",
                 f"sheet_layout={layout_name}",
                 f"edge={start_index}-{end_index}",
+                f"road_id={road_row.get('road_id', '')}",
+                f"road_name={road_name}",
+                f"road_width_m={road_width if road_width >= 0 else ''}",
+                f"source_status={road_status}",
                 audit_tag,
             ),
         )
-        entity_count += 1
+        road_label = msp.add_text(
+            f"{road_name} / WIDTH {road_width:.2f}m"
+            if road_width >= 0
+            else f"{road_name} / WIDTH NEEDS DATA",
+            dxfattribs={"layer": "C-TEXT", "height": 150.0},
+        )
+        road_label.set_placement(
+            Vec2(
+                (points[start_index][0] + points[end_index][0]) / 2.0,
+                (points[start_index][1] + points[end_index][1]) / 2.0 - 260.0,
+            ),
+            align=TextEntityAlignment.CENTER,
+        )
+        road_label.set_xdata(APPID_SCAFFOLD, road.get_xdata(APPID_SCAFFOLD))
+        entity_count += 2
+
+    for utility in site.utility_connections:
+        utility_x = _number(utility.get("x_mm"), float("nan"))
+        utility_y = _number(utility.get("y_mm"), float("nan"))
+        if not math.isfinite(utility_x) or not math.isfinite(utility_y):
+            continue
+        point = (utility_x + offset_x, utility_y + offset_y)
+        utility_xdata = xdata_strings(
+            "SITE_UTILITY",
+            f"sheet_layout={layout_name}",
+            f"feature_id={utility.get('feature_id', '')}",
+            f"feature_type={utility.get('feature_type', '')}",
+            f"source_status={utility.get('source_status', 'needs_data')}",
+            audit_tag,
+        )
+        marker = msp.add_circle(point, radius=150.0, dxfattribs={"layer": "C-SITE"})
+        marker.set_xdata(APPID_SCAFFOLD, utility_xdata)
+        label_entity = msp.add_text(
+            str(utility.get("label") or utility.get("feature_type") or "UTILITY"),
+            dxfattribs={"layer": "C-TEXT", "height": 135.0},
+        )
+        label_entity.set_placement(Vec2(point[0] + 220.0, point[1] + 80.0))
+        label_entity.set_xdata(APPID_SCAFFOLD, utility_xdata)
+        entity_count += 2
+
+    for access in site.access_points:
+        access_x = _number(access.get("x_mm"), float("nan"))
+        access_y = _number(access.get("y_mm"), float("nan"))
+        if not math.isfinite(access_x) or not math.isfinite(access_y):
+            continue
+        point = (access_x + offset_x, access_y + offset_y)
+        access_xdata = xdata_strings(
+            "SITE_ACCESS",
+            f"sheet_layout={layout_name}",
+            f"feature_id={access.get('feature_id', '')}",
+            f"feature_type={access.get('feature_type', '')}",
+            f"source_status={access.get('source_status', 'needs_data')}",
+            audit_tag,
+        )
+        access_marker = msp.add_circle(
+            point, radius=220.0, dxfattribs={"layer": "C-ROAD"}
+        )
+        access_marker.set_xdata(APPID_SCAFFOLD, access_xdata)
+        access_label = msp.add_text(
+            str(access.get("label") or "SITE ACCESS"),
+            dxfattribs={"layer": "C-TEXT", "height": 135.0},
+        )
+        access_label.set_placement(Vec2(point[0] + 280.0, point[1] + 90.0))
+        access_label.set_xdata(APPID_SCAFFOLD, access_xdata)
+        entity_count += 2
+
+    for drainage in site.drainage_routes:
+        raw_points = drainage.get("points", [])
+        drainage_points = [
+            (_number(point[0]) + offset_x, _number(point[1]) + offset_y)
+            for point in raw_points
+            if isinstance(point, (list, tuple)) and len(point) >= 2
+        ]
+        if len(drainage_points) < 2:
+            continue
+        drainage_xdata = xdata_strings(
+            "SITE_DRAINAGE",
+            f"sheet_layout={layout_name}",
+            f"feature_id={drainage.get('feature_id', '')}",
+            f"feature_type={drainage.get('feature_type', '')}",
+            f"source_status={drainage.get('source_status', 'needs_data')}",
+            audit_tag,
+        )
+        route = msp.add_lwpolyline(
+            drainage_points,
+            dxfattribs={"layer": "C-SITE"},
+        )
+        route.set_xdata(APPID_SCAFFOLD, drainage_xdata)
+        route_label = msp.add_text(
+            str(drainage.get("label") or "SITE DRAINAGE"),
+            dxfattribs={"layer": "C-TEXT", "height": 135.0},
+        )
+        route_label.set_placement(
+            Vec2(drainage_points[0][0] + 180.0, drainage_points[0][1] + 180.0)
+        )
+        route_label.set_xdata(APPID_SCAFFOLD, drainage_xdata)
+        entity_count += 2
 
     front_m = max(0.0, site.setback_rules.get("front_m", 0.0))
     rear_m = max(0.0, site.setback_rules.get("rear_m", 0.0))
@@ -751,9 +1215,7 @@ def draw_site_plan_view(
             f"SETBACK F{front_m:g} R{rear_m:g} L{left_m:g} R{right_m:g} m",
             dxfattribs={"layer": "C-TEXT", "height": 160.0},
         )
-        setback_label.set_placement(
-            Vec2(setback_min_x + 200.0, setback_min_y + 200.0)
-        )
+        setback_label.set_placement(Vec2(setback_min_x + 200.0, setback_min_y + 200.0))
         setback_label.set_xdata(APPID_SCAFFOLD, setback_xdata)
         entity_count += 2
 
@@ -779,8 +1241,14 @@ def draw_site_plan_view(
         entity_count += 1
 
     area_m2 = _polygon_area(site.vertices) / 1_000_000.0
-    width_m = (max(point[0] for point in site.vertices) - min(point[0] for point in site.vertices)) / 1000.0
-    depth_m = (max(point[1] for point in site.vertices) - min(point[1] for point in site.vertices)) / 1000.0
+    width_m = (
+        max(point[0] for point in site.vertices)
+        - min(point[0] for point in site.vertices)
+    ) / 1000.0
+    depth_m = (
+        max(point[1] for point in site.vertices)
+        - min(point[1] for point in site.vertices)
+    ) / 1000.0
     label = msp.add_text(
         f"LOT {width_m:.2f} x {depth_m:.2f}m / {area_m2:.2f}m2 / {area_m2 / 4.0:.2f} sq.wah",
         dxfattribs={"layer": "C-TEXT", "height": 180.0},
@@ -789,9 +1257,64 @@ def draw_site_plan_view(
     label.set_xdata(APPID_SCAFFOLD, xdata)
     entity_count += 1
 
+    dimension_xdata = xdata_strings(
+        "SITE_DIMENSION",
+        f"sheet_layout={layout_name}",
+        f"width_mm={(max_x - min_x):g}",
+        f"depth_mm={(max_y - min_y):g}",
+        "source_status=calculated_from_site_boundary",
+        audit_tag,
+    )
+    entity_count += _add_measurement_annotation(
+        msp,
+        start=(min_x, min_y - 420.0),
+        end=(max_x, min_y - 420.0),
+        label=f"{width_m:.2f} m",
+        layer="C-DIMS",
+        xdata=dimension_xdata,
+    )
+    entity_count += _add_measurement_annotation(
+        msp,
+        start=(min_x - 420.0, min_y),
+        end=(min_x - 420.0, max_y),
+        label=f"{depth_m:.2f} m",
+        layer="C-DIMS",
+        xdata=dimension_xdata,
+    )
+
+    missing_features = [
+        name
+        for name, values in (
+            ("UTILITIES", site.utility_connections),
+            ("ACCESS", site.access_points),
+            ("DRAINAGE", site.drainage_routes),
+        )
+        if not values
+    ]
+    if missing_features:
+        needs_data = msp.add_text(
+            "SITE NEEDS DATA: " + ", ".join(missing_features),
+            dxfattribs={"layer": "A-ANNO", "height": 145.0},
+        )
+        needs_data.set_placement(Vec2(min_x, min_y - 760.0))
+        needs_data.set_xdata(
+            APPID_SCAFFOLD,
+            xdata_strings(
+                "SITE_FEATURES_NEEDS_DATA",
+                f"sheet_layout={layout_name}",
+                "missing=" + ",".join(missing_features),
+                "source_status=needs_data",
+                audit_tag,
+            ),
+        )
+        entity_count += 1
+
     angle = math.radians(north_arrow_rotation_deg(orientation))
     north_origin = (max_x - 600.0, max_y - 600.0)
-    north_end = (north_origin[0] + math.cos(angle) * 600.0, north_origin[1] + math.sin(angle) * 600.0)
+    north_end = (
+        north_origin[0] + math.cos(angle) * 600.0,
+        north_origin[1] + math.sin(angle) * 600.0,
+    )
     arrow = msp.add_line(north_origin, north_end, dxfattribs={"layer": "C-TEXT"})
     arrow.set_xdata(
         APPID_SCAFFOLD,
@@ -827,9 +1350,11 @@ def draw_site_plan_view(
         layout_name=layout_name,
         drawing_title="SITE PLAN",
         sheet_number="A2-01",
-        bounds=(min_x - 900.0, min_y - 900.0, max_x + 900.0, max_y + 1200.0),
+        bounds=(min_x - 1200.0, min_y - 1200.0, max_x + 1200.0, max_y + 1400.0),
         entity_count=entity_count,
-        source_status="verified" if site.source_status in {"verified", "engineer_verified"} else "preliminary",
+        source_status="verified"
+        if site.source_status in {"verified", "engineer_verified"}
+        else "preliminary",
         source_refs=(
             str(site.source_ref.get("source_table", "bim.site_boundary_vertices")),
         )

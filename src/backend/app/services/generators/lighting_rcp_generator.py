@@ -13,6 +13,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.base import (
     BaseGenerator,
+    DXFDeviceInput,
     GeneratorInput,
     GeneratorResult,
 )
@@ -34,7 +35,6 @@ from app.services.generators.pdf_fonts import get_pdf_font_name
 logger = logging.getLogger("scaffold.generators.lighting_rcp_pdf")
 
 MM_PER_M = 1000.0
-FIXTURE_SPACING_M2 = 4.0  # default m² per fixture
 CEILING_GRID_SPACING_M = 0.6  # 600mm grid
 
 
@@ -56,6 +56,34 @@ def _group_vertices_by_room(
     for rid in groups:
         groups[rid].sort(key=lambda x: x.vertex_order)
     return groups
+
+
+def _is_light(device: DXFDeviceInput) -> bool:
+    device_type = device.device_type.casefold()
+    return any(token in device_type for token in ("light", "lamp", "ceiling"))
+
+
+def _is_switch(device: DXFDeviceInput) -> bool:
+    return "switch" in device.device_type.casefold()
+
+
+def _device_source_status(devices: list[DXFDeviceInput]) -> str:
+    statuses = {(device.source_status or "needs_data").casefold() for device in devices}
+    if not statuses or "needs_data" in statuses:
+        return "needs_data"
+    if statuses <= {"verified", "engineer_verified"}:
+        return "verified"
+    if statuses <= {
+        "verified",
+        "engineer_verified",
+        "preliminary",
+        "derived_preliminary",
+        "profile_default",
+        "calculated",
+        "user_provided",
+    }:
+        return "preliminary"
+    return "needs_data"
 
 
 class LightingRCPGenerator(BaseGenerator):
@@ -89,15 +117,37 @@ class LightingRCPGenerator(BaseGenerator):
 
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         is_prelim = self.is_preliminary(input_data.spec_json)
-        source_status = self._compute_source_status({
-            "rooms": len(input_data.rooms) > 0,
-            "room_boundary_vertices": len(geo.room_boundary_vertices) > 0,
-        }, geo=geo)
+        devices = (
+            list(input_data.dxf_composition.devices)
+            if input_data.dxf_composition is not None
+            else []
+        )
+        light_devices = [device for device in devices if _is_light(device)]
+        switch_devices = [device for device in devices if _is_switch(device)]
+        source_status = self._compute_source_status(
+            {
+                "rooms": len(input_data.rooms) > 0,
+                "room_boundary_vertices": len(geo.room_boundary_vertices) > 0,
+                "lighting_placements": len(light_devices) > 0,
+                "switch_placements": len(switch_devices) > 0,
+            },
+            geo=geo,
+        )
+        device_status = _device_source_status(light_devices + switch_devices)
+        if source_status == "verified" and device_status != "verified":
+            source_status = device_status
+        elif source_status == "preliminary" and device_status == "needs_data":
+            source_status = "needs_data"
 
         has_data = len(geo.room_boundary_vertices) > 0
         if not has_data:
             self._draw_empty_sheet(
-                c, page_size, input_data, audit_tag, is_prelim, source_status,
+                c,
+                page_size,
+                input_data,
+                audit_tag,
+                is_prelim,
+                source_status,
             )
         else:
             self._draw_rcp_sheet(
@@ -108,6 +158,7 @@ class LightingRCPGenerator(BaseGenerator):
                 is_prelim=is_prelim,
                 source_status=source_status,
                 geo=geo,
+                devices=devices,
             )
 
         c.save()
@@ -124,6 +175,28 @@ class LightingRCPGenerator(BaseGenerator):
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
                 "source_status": source_status,
+                "fixture_count": len(light_devices),
+                "switch_count": len(switch_devices),
+                "device_ids": [str(device.id) for device in devices],
+                "circuit_ids": sorted(
+                    {str(device.circuit_id) for device in devices if device.circuit_id}
+                ),
+                "source_model_hashes": sorted(
+                    {
+                        str(device.source_ref.get("source_model_hash"))
+                        for device in devices
+                        if isinstance(device.source_ref, dict)
+                        and device.source_ref.get("source_model_hash")
+                    }
+                ),
+                "placement_model_hashes": sorted(
+                    {
+                        str(device.properties.get("placement_model_hash"))
+                        for device in devices
+                        if isinstance(device.properties, dict)
+                        and device.properties.get("placement_model_hash")
+                    }
+                ),
             },
         )
 
@@ -144,12 +217,19 @@ class LightingRCPGenerator(BaseGenerator):
         c.setFont(_font(), 7)
         c.setFillColorRGB(0.4, 0.4, 0.4)
         c.drawString(
-            SHEET_MARGIN_MM * mm, 12.0 * mm,
+            SHEET_MARGIN_MM * mm,
+            12.0 * mm,
             "Units: dimensions in mm.",
         )
         self._draw_title_block(
-            c, page_size, input_data, audit_tag, "NO DATA",
-            1, 1, source_status=source_status,
+            c,
+            page_size,
+            input_data,
+            audit_tag,
+            "NO DATA",
+            1,
+            1,
+            source_status=source_status,
         )
         self._draw_source_status_watermark(c, page_size, source_status)
         if is_prelim:
@@ -196,7 +276,8 @@ class LightingRCPGenerator(BaseGenerator):
             SHEET_MARGIN_MM * mm,
             page_w - 2 * SHEET_MARGIN_MM * mm,
             page_h - 2 * SHEET_MARGIN_MM * mm,
-            fill=0, stroke=1,
+            fill=0,
+            stroke=1,
         )
 
     def _draw_rcp_sheet(
@@ -208,6 +289,7 @@ class LightingRCPGenerator(BaseGenerator):
         is_prelim: bool,
         source_status: str,
         geo: GeometryData,
+        devices: list[DXFDeviceInput],
     ) -> None:
         page_w, page_h = page_size
         self._draw_sheet_background(c, page_size)
@@ -226,7 +308,9 @@ class LightingRCPGenerator(BaseGenerator):
         all_x = [v.x_m for v in geo.room_boundary_vertices]
         all_y = [v.y_m for v in geo.room_boundary_vertices]
         if not all_x:
-            self._draw_empty_sheet(c, page_size, input_data, audit_tag, is_prelim, source_status)
+            self._draw_empty_sheet(
+                c, page_size, input_data, audit_tag, is_prelim, source_status
+            )
             return
 
         min_x = min(all_x)
@@ -266,8 +350,11 @@ class LightingRCPGenerator(BaseGenerator):
             if rid_str:
                 room_by_id[rid_str] = rm
 
-        # Draw room outlines, fixtures, ceiling grid for each room
-        fixture_counter = 0
+        light_devices = [device for device in devices if _is_light(device)]
+        switch_devices = [device for device in devices if _is_switch(device)]
+        light_by_id = {str(device.id): device for device in light_devices}
+
+        # Draw room outlines, source-linked fixtures, and ceiling grid.
         for rid, verts in room_verts.items():
             if len(verts) < 3:
                 continue
@@ -284,12 +371,13 @@ class LightingRCPGenerator(BaseGenerator):
             p.close()
             c.drawPath(p, fill=0, stroke=1)
 
-            # Compute room area from boundary vertices
-            room_area = self._polygon_area([(v.x_m, v.y_m) for v in verts])
-
             # Determine room name from input_data.rooms by matching room_id
             rm_match = room_by_id.get(str(rid))
-            room_name = str(rm_match.get("name", f"Room-{rid[:8]}")) if rm_match else (f"Room-{rid[:8]}" if len(rid) > 8 else rid)
+            room_name = (
+                str(rm_match.get("name", f"Room-{rid[:8]}"))
+                if rm_match
+                else (f"Room-{rid[:8]}" if len(rid) > 8 else rid)
+            )
 
             # Label room
             cx = sum(v.x_m for v in verts) / len(verts)
@@ -299,68 +387,109 @@ class LightingRCPGenerator(BaseGenerator):
             c.setFillColorRGB(0.1, 0.1, 0.3)
             c.drawCentredString(cpx, cpy + 6.0 * mm, room_name)
 
-            # Place lighting fixtures based on room area
-            fixture_count = max(1, int(room_area / FIXTURE_SPACING_M2))
-            for i in range(fixture_count):
-                fixture_counter += 1
-                # Distribute fixtures evenly within the room
-                offset_x = (i + 1) * (extent_x / (fixture_count + 1))
-                offset_y = extent_y / 3.0
-                fx_m = min_x + offset_x
-                fy_m = min_y + offset_y + (i % 3) * 0.5
-                # Clamp to room bounds (approximate)
-                fx_m = max(min_x, min(fx_m, max_x))
-                fy_m = max(min_y, min(fy_m, max_y))
-                fpx, fpy = _to_pdf(fx_m, fy_m)
-
-                # Draw fixture as circle with label
+            room_lights = [
+                device
+                for device in light_devices
+                if str(device.room_id or "") == str(rid)
+            ]
+            for device in room_lights:
+                fpx, fpy = _to_pdf(
+                    device.x_mm / MM_PER_M,
+                    device.y_mm / MM_PER_M,
+                )
                 c.setFillColorRGB(0.95, 0.85, 0.2)
                 c.setStrokeColorRGB(0.3, 0.3, 0.1)
                 c.setLineWidth(0.4)
                 c.circle(fpx, fpy, 3.0 * mm, fill=1, stroke=1)
                 c.setFont(_font(), 5)
                 c.setFillColorRGB(0.1, 0.1, 0.1)
-                c.drawCentredString(fpx, fpy - 1.5 * mm, f"F{fixture_counter}")
+                c.drawCentredString(
+                    fpx,
+                    fpy - 1.5 * mm,
+                    device.label or f"L-{str(device.id)[:6]}",
+                )
+                if device.circuit_id:
+                    c.drawCentredString(fpx, fpy - 5.0 * mm, str(device.circuit_id))
+
+            if not room_lights:
+                c.setFont(_font(bold=True), 5)
+                c.setFillColorRGB(0.75, 0.15, 0.15)
+                c.drawCentredString(
+                    cpx, cpy - 7.0 * mm, "LIGHTING PLACEMENT NEEDS DATA"
+                )
 
             # Draw ceiling grid (dashed lines at 600mm spacing)
             c.setStrokeColorRGB(0.75, 0.75, 0.75)
             c.setLineWidth(0.15)
             c.setDash(2, 2)  # dashed
             # Grid lines in X direction
-            x_start = math.floor(min_x / CEILING_GRID_SPACING_M) * CEILING_GRID_SPACING_M
+            room_min_x = min(v.x_m for v in verts)
+            room_max_x = max(v.x_m for v in verts)
+            room_min_y = min(v.y_m for v in verts)
+            room_max_y = max(v.y_m for v in verts)
+            x_start = (
+                math.floor(room_min_x / CEILING_GRID_SPACING_M) * CEILING_GRID_SPACING_M
+            )
             x_pos = x_start
-            while x_pos <= max_x:
-                if x_pos >= min_x:
-                    gx1, gy1 = _to_pdf(x_pos, min_y)
-                    gx2, gy2 = _to_pdf(x_pos, max_y)
+            while x_pos <= room_max_x:
+                if x_pos >= room_min_x:
+                    gx1, gy1 = _to_pdf(x_pos, room_min_y)
+                    gx2, gy2 = _to_pdf(x_pos, room_max_y)
                     c.line(gx1, gy1, gx2, gy2)
                 x_pos += CEILING_GRID_SPACING_M
             # Grid lines in Y direction
-            y_start = math.floor(min_y / CEILING_GRID_SPACING_M) * CEILING_GRID_SPACING_M
+            y_start = (
+                math.floor(room_min_y / CEILING_GRID_SPACING_M) * CEILING_GRID_SPACING_M
+            )
             y_pos = y_start
-            while y_pos <= max_y:
-                if y_pos >= min_y:
-                    gx1, gy1 = _to_pdf(min_x, y_pos)
-                    gx2, gy2 = _to_pdf(max_x, y_pos)
+            while y_pos <= room_max_y:
+                if y_pos >= room_min_y:
+                    gx1, gy1 = _to_pdf(room_min_x, y_pos)
+                    gx2, gy2 = _to_pdf(room_max_x, y_pos)
                     c.line(gx1, gy1, gx2, gy2)
                 y_pos += CEILING_GRID_SPACING_M
             c.setDash()  # solid
 
-            # Switch locations at room entries (small triangle)
-            switch_x = min_x + 0.3
-            switch_y = min_y + 0.3
-            spx, spy = _to_pdf(switch_x, switch_y)
-            c.setFillColorRGB(0.3, 0.3, 0.3)
-            # Small triangle
-            c.setLineWidth(0.3)
-            p = c.beginPath()
-            p.moveTo(spx, spy)
-            p.lineTo(spx - 2.0 * mm, spy - 3.0 * mm)
-            p.lineTo(spx + 2.0 * mm, spy - 3.0 * mm)
-            p.close()
-            c.drawPath(p, fill=1, stroke=1)
-            c.setFont(_font(), 5)
-            c.drawString(spx - 3.0 * mm, spy - 5.0 * mm, "S")
+            room_switches = [
+                device
+                for device in switch_devices
+                if str(device.room_id or "") == str(rid)
+            ]
+            for switch in room_switches:
+                spx, spy = _to_pdf(
+                    switch.x_mm / MM_PER_M,
+                    switch.y_mm / MM_PER_M,
+                )
+                c.setFillColorRGB(0.3, 0.3, 0.3)
+                c.setLineWidth(0.3)
+                p = c.beginPath()
+                p.moveTo(spx, spy)
+                p.lineTo(spx - 2.0 * mm, spy - 3.0 * mm)
+                p.lineTo(spx + 2.0 * mm, spy - 3.0 * mm)
+                p.close()
+                c.drawPath(p, fill=1, stroke=1)
+                c.setFont(_font(), 5)
+                c.drawString(spx - 3.0 * mm, spy - 5.0 * mm, switch.label or "S")
+
+                properties = (
+                    switch.properties if isinstance(switch.properties, dict) else {}
+                )
+                controlled_ids = properties.get("controlled_device_ids", [])
+                if not isinstance(controlled_ids, list):
+                    controlled_ids = []
+                for controlled_id in controlled_ids:
+                    controlled = light_by_id.get(str(controlled_id))
+                    if controlled is None:
+                        continue
+                    lpx, lpy = _to_pdf(
+                        controlled.x_mm / MM_PER_M,
+                        controlled.y_mm / MM_PER_M,
+                    )
+                    c.setStrokeColorRGB(0.35, 0.35, 0.35)
+                    c.setLineWidth(0.2)
+                    c.setDash(1, 2)
+                    c.line(spx, spy, lpx, lpy)
+                    c.setDash()
 
         # Legend
         legend_x = draw_left + 5.0 * mm
@@ -368,13 +497,26 @@ class LightingRCPGenerator(BaseGenerator):
         c.setFont(_font(bold=True), 7)
         c.setFillColorRGB(0.1, 0.1, 0.1)
         c.drawString(legend_x, legend_y, "F = Lighting Fixture   S = Switch")
-        c.drawString(legend_x, legend_y - 6.0 * mm, "RCP = Reflected Ceiling Plan with ceiling grid")
-        c.drawString(legend_x, legend_y - 3.0 * mm, f"Fixture spacing: {FIXTURE_SPACING_M2} m² per fixture")
+        c.drawString(
+            legend_x,
+            legend_y - 6.0 * mm,
+            "RCP = Reflected Ceiling Plan with ceiling grid",
+        )
+        c.drawString(
+            legend_x,
+            legend_y - 3.0 * mm,
+            "Fixture and switch positions: source-linked calculation placement model",
+        )
 
         # Title block
         self._draw_title_block(
-            c, page_size, input_data, audit_tag,
-            "LIGHTING RCP", 1, 1,
+            c,
+            page_size,
+            input_data,
+            audit_tag,
+            "LIGHTING RCP",
+            1,
+            1,
             source_status=source_status,
         )
 
@@ -382,7 +524,8 @@ class LightingRCPGenerator(BaseGenerator):
         c.setFont(_font(), 6)
         c.setFillColorRGB(0.35, 0.35, 0.35)
         c.drawString(
-            SHEET_MARGIN_MM * mm, 5.0 * mm,
+            SHEET_MARGIN_MM * mm,
+            5.0 * mm,
             f"Generated by SCAFFOLD. Preliminary until engineer sign-off. "
             f"Scale: 1:{DEFAULT_DRAWING_SCALE}. Grid: {int(CEILING_GRID_SPACING_M * 1000)}mm.",
         )
@@ -397,19 +540,6 @@ class LightingRCPGenerator(BaseGenerator):
             c.rotate(35)
             c.drawCentredString(0.0, 0.0, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
-
-    @staticmethod
-    def _polygon_area(vertices: list[tuple[float, float]]) -> float:
-        """Compute area of polygon using shoelace formula."""
-        n = len(vertices)
-        if n < 3:
-            return 0.0
-        area = 0.0
-        for i in range(n):
-            x1, y1 = vertices[i]
-            x2, y2 = vertices[(i + 1) % n]
-            area += x1 * y2 - x2 * y1
-        return abs(area) / 2.0
 
     def _draw_title_block(
         self,
@@ -437,7 +567,13 @@ class LightingRCPGenerator(BaseGenerator):
 
         fields = [
             ("LIGHTING RCP (E3)", _font(bold=True), 11),
-            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
+            (
+                input_data.project_name
+                or input_data.project_code
+                or "SCAFFOLD PROJECT",
+                _font(),
+                8,
+            ),
             (view_name, _font(), 7),
             (f"SHEET E-03 ({sheet_index}/{sheet_count})", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
@@ -447,4 +583,6 @@ class LightingRCPGenerator(BaseGenerator):
         for idx, (text, font, size) in enumerate(fields):
             c.setFont(font, size)
             c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (10.0 + idx * 10.5) * mm, str(text))
+            c.drawString(
+                tb_x + 4.0 * mm, tb_y + tb_h - (10.0 + idx * 10.5) * mm, str(text)
+            )

@@ -9,11 +9,14 @@ position from the source room geometry. No database rows are created here.
 from __future__ import annotations
 
 import math
-import re
 import uuid
 from dataclasses import replace
 from typing import Any, Iterable
 
+from app.services.cross_artifact_trace import (
+    canonical_dxf_route_type,
+    sanitary_slope_percent,
+)
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFDeviceInput,
@@ -285,9 +288,9 @@ def _map_sanitary_routes(
             DXFRouteInput(
                 route_id=route_id,
                 source_route_id=segment.segment_id,
-                route_type=_route_type(segment.system_class),
+                route_type=canonical_dxf_route_type(segment.system_class),
                 diameter_mm=float(segment.diameter_mm),
-                slope_percent=_slope_percent(segment.slope_label),
+                slope_percent=sanitary_slope_percent(segment.slope_label),
                 vertices=[
                     {
                         "role": (
@@ -396,36 +399,6 @@ def _device_type(circuit: ElectricalCircuitModel) -> str:
         if keyword in text:
             return device_type
     return "electrical_load"
-
-
-def _route_type(system_class: str) -> str:
-    normalized = system_class.strip().lower().replace("-", "_")
-    exact = {
-        "supply": "supply_cold",
-        "vent": "vent",
-        "soil": "drainage",
-        "drain": "drainage",
-    }.get(normalized)
-    if exact:
-        return exact
-    if normalized.startswith("supply"):
-        return "supply_cold"
-    if normalized.startswith("vent"):
-        return "vent"
-    if normalized.startswith(("soil", "drain", "waste")):
-        return "drainage"
-    return normalized
-
-
-def _slope_percent(label: str | None) -> float | None:
-    if not label:
-        return None
-    ratio = re.search(r"1\s*:\s*([0-9]+(?:\.[0-9]+)?)", label)
-    if ratio:
-        denominator = float(ratio.group(1))
-        return round(100.0 / denominator, 4) if denominator > 0 else None
-    percent = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*%", label)
-    return float(percent.group(1)) if percent else None
 
 
 def _semantic_uuid(run_id: uuid.UUID, entity_type: str, semantic_id: str) -> uuid.UUID:

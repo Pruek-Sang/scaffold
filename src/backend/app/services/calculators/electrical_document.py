@@ -656,7 +656,11 @@ def _resolve_circuit(
         conduit_size = 20.0 if wire <= 4.0 else 25.0
         notes.append(f"{circuit_id}: conduit derived by calculator compatibility projection.")
 
-    source_ref = deepcopy(row.get("source_ref")) if isinstance(row.get("source_ref"), dict) else {}
+    source_ref: dict[str, Any] = (
+        deepcopy(row["source_ref"])
+        if isinstance(row.get("source_ref"), dict)
+        else {}
+    )
     formula_profile = str(
         _first_present(
             row.get("voltage_drop_formula_profile"),

@@ -23,6 +23,7 @@ from openpyxl.cell import Cell
 from openpyxl.utils import get_column_letter
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
+from app.services.cross_artifact_trace import build_electrical_artifact_trace
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -193,8 +194,12 @@ class ScheduleGenerator(BaseGenerator):
         _write_text_cell(ws_meta, 5, 2, header["generated_at"])
 
         if self._type == "LOAD-SCHEDULE":
-            _topology, panel_model = build_electrical_models(input_data)
+            topology, panel_model = build_electrical_models(input_data)
             panel_payload = panel_model.to_payload()
+            artifact_trace = build_electrical_artifact_trace(
+                topology,
+                panel_model,
+            )
             _write_text_cell(ws_meta, 6, 1, "panel_schedule_model_hash")
             _write_text_cell(ws_meta, 6, 2, str(panel_payload["model_hash"]))
             _write_text_cell(ws_meta, 7, 1, "service_type")
@@ -284,6 +289,7 @@ class ScheduleGenerator(BaseGenerator):
                     "main_breaker_a": panel_model.main_breaker_a,
                     "panel_id": panel_model.panel_id,
                     "circuit_ids": [c.circuit_id for c in panel_model.circuits],
+                    "electrical_artifact_trace": artifact_trace,
                 },
             )
 
