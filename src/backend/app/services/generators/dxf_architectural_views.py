@@ -310,6 +310,10 @@ def draw_reflected_ceiling_view(
         )
     ]
     switch_devices = [device for device in all_floor_devices if _is_switch(device)]
+    # A room outline alone is not an RCP. Omit the sheet until the upstream
+    # electrical placement model supplies editable fixture or switch sources.
+    if not light_devices and not switch_devices:
+        return None
     entity_count = 0
     missing_light_room_count = 0
     fixture_statuses: list[str] = []

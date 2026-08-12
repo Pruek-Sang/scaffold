@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from app.services.generators.base import (
     DXFCompositionInput,
+    DXFDeviceInput,
     DXFFixtureInput,
     DXFFloorInput,
     GeneratorInput,
@@ -33,6 +34,12 @@ from app.services.generators.floor_plan_pdf_generator import (
 def _make_input(source_status: str = "preliminary") -> GeneratorInput:
     """Create a minimal GeneratorInput with 2 rooms for dimension testing."""
     import uuid
+
+    floor_one_light_id = uuid.uuid4()
+    floor_two_light_id = uuid.uuid4()
+    placement_model_hash = hashlib.sha256(
+        b"batch-b-source-complete-electrical-placement-model-v1"
+    ).hexdigest()
     return GeneratorInput(
         project_id=uuid.uuid4(),
         spec_id=uuid.uuid4(),
@@ -73,7 +80,96 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
                     openings=[],
                 ),
             ],
-            devices=[],
+            devices=[
+                DXFDeviceInput(
+                    id=floor_one_light_id,
+                    device_type="ceiling_light",
+                    mounting="ceiling",
+                    x_mm=2000.0,
+                    y_mm=2500.0,
+                    floor_number=1,
+                    label="LT-F1-01",
+                    circuit_id="LGT-F1-01",
+                    phase="A",
+                    breaker_a=10.0,
+                    wire_size_mm2=1.5,
+                    load_va=100.0,
+                    catalog_ref="LIGHT-LED-12W",
+                    source_status="calculated",
+                    source_ref={
+                        "source_table": "bim.electrical_device_placements",
+                        "source_id": str(floor_one_light_id),
+                        "source_model_hash": placement_model_hash,
+                    },
+                ),
+                DXFDeviceInput(
+                    id=uuid.uuid4(),
+                    device_type="switch_1way",
+                    mounting="wall",
+                    x_mm=300.0,
+                    y_mm=300.0,
+                    floor_number=1,
+                    label="SW-F1-01",
+                    circuit_id="LGT-F1-01",
+                    phase="A",
+                    breaker_a=10.0,
+                    wire_size_mm2=1.5,
+                    load_va=100.0,
+                    mounting_height_mm=1200.0,
+                    host_wall_segment_id="F1-WALL-ENTRY",
+                    properties={"controlled_device_ids": [str(floor_one_light_id)]},
+                    source_status="calculated",
+                    source_ref={
+                        "source_table": "bim.electrical_device_placements",
+                        "source_id": "SW-F1-01",
+                        "source_model_hash": placement_model_hash,
+                    },
+                ),
+                DXFDeviceInput(
+                    id=floor_two_light_id,
+                    device_type="ceiling_light",
+                    mounting="ceiling",
+                    x_mm=2500.0,
+                    y_mm=3000.0,
+                    floor_number=2,
+                    label="LT-F2-01",
+                    circuit_id="LGT-F2-01",
+                    phase="B",
+                    breaker_a=10.0,
+                    wire_size_mm2=1.5,
+                    load_va=100.0,
+                    catalog_ref="LIGHT-LED-12W",
+                    source_status="calculated",
+                    source_ref={
+                        "source_table": "bim.electrical_device_placements",
+                        "source_id": str(floor_two_light_id),
+                        "source_model_hash": placement_model_hash,
+                    },
+                ),
+                DXFDeviceInput(
+                    id=uuid.uuid4(),
+                    device_type="switch_1way",
+                    mounting="wall",
+                    x_mm=300.0,
+                    y_mm=300.0,
+                    floor_number=2,
+                    label="SW-F2-01",
+                    circuit_id="LGT-F2-01",
+                    phase="B",
+                    breaker_a=10.0,
+                    wire_size_mm2=1.5,
+                    load_va=100.0,
+                    mounting_height_mm=1200.0,
+                    host_wall_segment_id="F2-WALL-ENTRY",
+                    properties={"controlled_device_ids": [str(floor_two_light_id)]},
+                    source_status="calculated",
+                    source_ref={
+                        "source_table": "bim.electrical_device_placements",
+                        "source_id": "SW-F2-01",
+                        "source_model_hash": placement_model_hash,
+                    },
+                ),
+            ],
             fixtures=[
                 DXFFixtureInput(
                     id=uuid.uuid4(),
