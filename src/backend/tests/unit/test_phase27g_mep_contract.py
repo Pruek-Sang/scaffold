@@ -23,7 +23,7 @@ from scratch.post_test_oracles import (
     run_pipe_render_oracle,
     run_sld_render_oracle,
 )
-from app.services.calculators.orchestrator import calculate_house
+from app.services.calculators.orchestrator import _calc_sanitary, calculate_house
 from app.services.calculators.wire_sizer import select_wire_size_for_voltage_drop
 from app.services.exports import (
     _export_content_integrity_error,
@@ -44,7 +44,10 @@ from app.services.generators.pump_calculation_model import (
     build_pump_calculation_model,
 )
 from app.services.generators.sld_generator import SLDGenerator
-from app.services.house_source_ledger import build_house_manifest, build_house_source_ledger
+from app.services.house_source_ledger import (
+    build_house_manifest,
+    build_house_source_ledger,
+)
 from app.services.mep_design_basis import (
     DEFAULT_AMPACITY_DERATING_BASIS,
     DEFAULT_AMPACITY_DERATING_FACTOR,
@@ -60,7 +63,9 @@ def _leaf(value: object, source: str = "user") -> dict[str, object]:
     return {"value": value, "source": source, "confidence": 1.0}
 
 
-def _room(name: str, room_type: str, floor: int, width: float, length: float) -> SimpleNamespace:
+def _room(
+    name: str, room_type: str, floor: int, width: float, length: float
+) -> SimpleNamespace:
     return SimpleNamespace(
         id=f"{floor}-{name}",
         name=name,
@@ -95,7 +100,10 @@ def test_runtime_spec_preserves_mep_design_basis_and_room_lineage() -> None:
             },
         }
     )
-    rooms = [_room("Bath 1", "bathroom", 1, 2.5, 3.0), _room("Kitchen", "kitchen", 1, 3.0, 4.0)]
+    rooms = [
+        _room("Bath 1", "bathroom", 1, 2.5, 3.0),
+        _room("Kitchen", "kitchen", 1, 3.0, 4.0),
+    ]
 
     runtime = compile_runtime_house_spec(spec, rooms)
     payload = runtime.to_calculator_payload()
@@ -291,20 +299,62 @@ async def test_calculator_materializes_complete_residential_mep_inventory() -> N
         "has_ev": False,
         "has_solar": False,
         "rooms": [
-            {"id": "living-1", "name": "Living", "type": "living_room", "floor_number": 1, "width": 5.0, "length": 6.0},
-            {"id": "bed-1", "name": "Bedroom 1", "type": "bedroom", "floor_number": 2, "width": 4.0, "length": 4.0},
-            {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
-            {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+            {
+                "id": "living-1",
+                "name": "Living",
+                "type": "living_room",
+                "floor_number": 1,
+                "width": 5.0,
+                "length": 6.0,
+            },
+            {
+                "id": "bed-1",
+                "name": "Bedroom 1",
+                "type": "bedroom",
+                "floor_number": 2,
+                "width": 4.0,
+                "length": 4.0,
+            },
+            {
+                "id": "bath-1",
+                "name": "Bathroom 1",
+                "type": "bathroom",
+                "floor_number": 1,
+                "width": 2.5,
+                "length": 3.0,
+            },
+            {
+                "id": "kitchen-1",
+                "name": "Kitchen",
+                "type": "kitchen",
+                "floor_number": 1,
+                "width": 3.0,
+                "length": 4.0,
+            },
         ],
         "electrical": {
             "supply": {"voltage": 230, "phases": 1},
-            "outlets": {"per_living_room": 6, "per_bedroom": 4, "per_bathroom": 1, "per_kitchen": 8},
+            "outlets": {
+                "per_living_room": 6,
+                "per_bedroom": 4,
+                "per_bathroom": 1,
+                "per_kitchen": 8,
+            },
             "lighting": {"lights_per_room_per_sqm": 0.15, "lumens_per_watt_led": 100},
-            "load_calc": {"power_factor": 0.9, "demand_factor_general": 0.8, "demand_factor_lighting": 1.0},
+            "load_calc": {
+                "power_factor": 0.9,
+                "demand_factor_general": 0.8,
+                "demand_factor_lighting": 1.0,
+            },
             "hot_water": {"heater_power_kw": 3.5},
         },
         "sanitary": {
-            "drainage": {"pipe_size_waste": 50, "pipe_size_vent": 50, "pipe_size_soil": 100, "slope_min": "1:50"},
+            "drainage": {
+                "pipe_size_waste": 50,
+                "pipe_size_vent": 50,
+                "pipe_size_soil": 100,
+                "slope_min": "1:50",
+            },
             "water_supply": {"pipe_size_branch": 20},
         },
     }
@@ -314,7 +364,9 @@ async def test_calculator_materializes_complete_residential_mep_inventory() -> N
     sanitary = result.sanitary
 
     assert len(electrical["circuits"]) >= 5
-    assert len({row["circuit_id"] for row in electrical["circuits"]}) == len(electrical["circuits"])
+    assert len({row["circuit_id"] for row in electrical["circuits"]}) == len(
+        electrical["circuits"]
+    )
     assert {"lighting", "receptacle", "water_heater", "pump"}.issubset(
         {row["type"] for row in electrical["circuits"]}
     )
@@ -327,23 +379,45 @@ async def test_calculator_materializes_complete_residential_mep_inventory() -> N
         sum(row["demand_power_w"] for row in electrical["circuits"])
     )
     assert all(
-        row["source_status"] in {"calculated", "profile_default", "derived_preliminary", "needs_data"}
+        row["source_status"]
+        in {"calculated", "profile_default", "derived_preliminary", "needs_data"}
         for row in electrical["circuits"]
     )
     assert electrical["installation_derating_status"] == "PASS"
     assert electrical["engineer_review_required"] is True
-    assert all(
-        row["wire_ampacity_status"] == "PASS"
-        for row in electrical["circuits"]
-    )
+    assert all(row["wire_ampacity_status"] == "PASS" for row in electrical["circuits"])
     assert all(
         row["ampacity_derating_factor"] == DEFAULT_AMPACITY_DERATING_FACTOR
         and row["ampacity_derating_source_status"] == "profile_default"
         and row["ampacity_derating_basis"] == DEFAULT_AMPACITY_DERATING_BASIS
         for row in electrical["circuits"]
     )
-    assert all(row["voltage_drop_status"] == "NEEDS_DATA" for row in electrical["circuits"])
-    ac_circuits = [row for row in electrical["circuits"] if row["type"] == "air_conditioner"]
+    assert all(
+        row["voltage_drop_status"] == "NEEDS_DATA" for row in electrical["circuits"]
+    )
+    placeable_circuits = [
+        row
+        for row in electrical["circuits"]
+        if row["type"] in {"lighting", "receptacle"}
+    ]
+    assert all(
+        row["quantity"] == sum(row["device_counts_by_room"].values())
+        and set(row["room_ids"]) == set(row["device_counts_by_room"])
+        for row in placeable_circuits
+    )
+    assert (
+        sum(row["quantity"] for row in placeable_circuits if row["type"] == "lighting")
+        == 12
+    )
+    assert (
+        sum(
+            row["quantity"] for row in placeable_circuits if row["type"] == "receptacle"
+        )
+        == 19
+    )
+    ac_circuits = [
+        row for row in electrical["circuits"] if row["type"] == "air_conditioner"
+    ]
     assert ac_circuits
     assert all(row["room_ids"] and row["floor_number"] >= 1 for row in ac_circuits)
 
@@ -361,7 +435,9 @@ async def test_calculator_materializes_complete_residential_mep_inventory() -> N
 
 
 @pytest.mark.asyncio
-async def test_calculator_does_not_invent_lighting_area_for_dimensionless_rooms() -> None:
+async def test_calculator_does_not_invent_lighting_area_for_dimensionless_rooms() -> (
+    None
+):
     """A room type may drive profile outlets, but lighting needs measured area."""
     result = await calculate_house(
         {
@@ -387,10 +463,7 @@ async def test_calculator_does_not_invent_lighting_area_for_dimensionless_rooms(
     receptacles = [row for row in circuits if row["type"] == "receptacle"]
     assert len(receptacles) == 1
     assert receptacles[0]["source_status"] == "profile_default"
-    assert (
-        receptacles[0]["source_ref"]["source_field"]
-        == "rooms[*].type"
-    )
+    assert receptacles[0]["source_ref"]["source_field"] == "rooms[*].type"
 
 
 @pytest.mark.asyncio
@@ -401,13 +474,24 @@ async def test_three_phase_calculation_balances_single_phase_branches() -> None:
         "has_ev": True,
         "ev": {"charger_power_kw": 7.0},
         "rooms": [
-            {"id": f"room-{index}", "name": f"Room {index}", "type": "bedroom", "floor_number": (index % 3) + 1, "width": 4.0, "length": 4.0}
+            {
+                "id": f"room-{index}",
+                "name": f"Room {index}",
+                "type": "bedroom",
+                "floor_number": (index % 3) + 1,
+                "width": 4.0,
+                "length": 4.0,
+            }
             for index in range(1, 7)
         ],
         "electrical": {
             "supply": {"voltage": 230, "line_voltage": 400, "phases": 3},
             "outlets": {"per_bedroom": 4},
-            "load_calc": {"power_factor": 0.9, "demand_factor_general": 0.8, "demand_factor_lighting": 1.0},
+            "load_calc": {
+                "power_factor": 0.9,
+                "demand_factor_general": 0.8,
+                "demand_factor_lighting": 1.0,
+            },
         },
     }
 
@@ -430,9 +514,24 @@ async def test_three_phase_calculation_preserves_explicit_branch_phases() -> Non
             "electrical": {
                 "supply": {"voltage": 230, "line_voltage": 400, "phases": 3},
                 "loads": [
-                    {"circuit_id": "C-A", "name": "Phase A", "power_w": 920, "phase": "A"},
-                    {"circuit_id": "C-B", "name": "Phase B", "power_w": 690, "phase": "L2"},
-                    {"circuit_id": "C-C", "name": "Phase C", "power_w": 460, "phase": "C"},
+                    {
+                        "circuit_id": "C-A",
+                        "name": "Phase A",
+                        "power_w": 920,
+                        "phase": "A",
+                    },
+                    {
+                        "circuit_id": "C-B",
+                        "name": "Phase B",
+                        "power_w": 690,
+                        "phase": "L2",
+                    },
+                    {
+                        "circuit_id": "C-C",
+                        "name": "Phase C",
+                        "power_w": 460,
+                        "phase": "C",
+                    },
                 ],
             },
         }
@@ -507,9 +606,7 @@ async def test_unbalanced_three_phase_main_current_uses_max_demand_phase() -> No
         electrical=electrical,
         sanitary=result.sanitary,
     )
-    load_schedule = await ScheduleGenerator("LOAD-SCHEDULE").generate(
-        generator_input
-    )
+    load_schedule = await ScheduleGenerator("LOAD-SCHEDULE").generate(generator_input)
     sld = await SLDGenerator().generate(generator_input)
     for generated in (load_schedule, sld):
         assert generated.metadata["phase_demand_totals_va"] == {
@@ -584,9 +681,7 @@ async def test_pump_power_uses_unrounded_wsfu_flow_basis() -> None:
     assert sanitary["pump_basis"]["flow_m3_s"] == pytest.approx(
         exact_flow_lpm / 60_000.0
     )
-    assert sanitary["pump_power_w"] == pytest.approx(
-        round(expected_power_w, 1)
-    )
+    assert sanitary["pump_power_w"] == pytest.approx(round(expected_power_w, 1))
     assert (
         sanitary["pump_basis"]["hydraulic_power_formula"]
         == "P_W=rho_kg_m3*g_m_s2*Q_m3_s*H_m/eta"
@@ -594,7 +689,9 @@ async def test_pump_power_uses_unrounded_wsfu_flow_basis() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pump_calc_keeps_calculated_fixture_units_when_ledger_has_placement_only() -> None:
+async def test_pump_calc_keeps_calculated_fixture_units_when_ledger_has_placement_only() -> (
+    None
+):
     """Canvas/DXF positions cannot override the calculator's WSFU/DFU rows."""
     rooms = [
         {
@@ -606,9 +703,7 @@ async def test_pump_calc_keeps_calculated_fixture_units_when_ledger_has_placemen
             "length": 3.0,
         }
     ]
-    calculated = await calculate_house(
-        {"floors": 1, "occupants": 2, "rooms": rooms}
-    )
+    calculated = await calculate_house({"floors": 1, "occupants": 2, "rooms": rooms})
     generator_input = _generator_input(
         rooms=rooms,
         electrical=calculated.electrical,
@@ -631,9 +726,7 @@ async def test_pump_calc_keeps_calculated_fixture_units_when_ledger_has_placemen
     model = build_pump_calculation_model(generator_input)
 
     assert model.fixture_count == calculated.sanitary["fixture_count"]
-    assert model.total_wsfu == pytest.approx(
-        calculated.sanitary["wsfu"]["total_wsfu"]
-    )
+    assert model.total_wsfu == pytest.approx(calculated.sanitary["wsfu"]["total_wsfu"])
     assert model.total_dfu == pytest.approx(calculated.sanitary["dfu_total"])
 
 
@@ -645,8 +738,22 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
             "floors": 1,
             "occupants": 2,
             "rooms": [
-                {"id": "bed-1", "name": "Bedroom", "type": "bedroom", "floor_number": 1, "width": 4.0, "length": 4.0},
-                {"id": "bath-1", "name": "Bathroom", "type": "bathroom", "floor_number": 1, "width": 2.0, "length": 3.0},
+                {
+                    "id": "bed-1",
+                    "name": "Bedroom",
+                    "type": "bedroom",
+                    "floor_number": 1,
+                    "width": 4.0,
+                    "length": 4.0,
+                },
+                {
+                    "id": "bath-1",
+                    "name": "Bathroom",
+                    "type": "bathroom",
+                    "floor_number": 1,
+                    "width": 2.0,
+                    "length": 3.0,
+                },
             ],
             "standard_profile": {
                 "id": "profile-test",
@@ -690,16 +797,18 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
     )
 
     assert result.electrical["voltage_ln"] == 240
-    heater = next(row for row in result.electrical["circuits"] if row["type"] == "water_heater")
+    heater = next(
+        row for row in result.electrical["circuits"] if row["type"] == "water_heater"
+    )
     assert heater["power_w"] == 4500
     assert heater["ampacity_derating_factor"] == 0.7
     assert heater["ampacity_derating_source_status"] == "profile_default"
     assert heater["ampacity_derating_basis"] == "verified grouped branch conduit"
-    assert heater["effective_ampacity_a"] == pytest.approx(
-        heater["ampacity_a"] * 0.7
-    )
+    assert heater["effective_ampacity_a"] == pytest.approx(heater["ampacity_a"] * 0.7)
     assert result.electrical["installation_derating_status"] == "PASS"
-    receptacle = next(row for row in result.electrical["circuits"] if row["type"] == "receptacle")
+    receptacle = next(
+        row for row in result.electrical["circuits"] if row["type"] == "receptacle"
+    )
     assert receptacle["connected_load_va"] % 250 == 0
     assert result.sanitary["daily_demand_l"] == 350
     constraints = result.sanitary["route_constraints"]
@@ -708,17 +817,26 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
         "waste_diameter_mm": 65,
         "vent_diameter_mm": 40,
         "supply_diameter_mm": 25,
+        "riser_supply_diameter_mm": 25,
         "minimum_slope": "1:60",
+        "soil_slope_label": "1:110",
         "slope_by_diameter_mm": {
             "65": "1:65",
             "110": "1:110",
         },
+        "drain_material": "PVC",
+        "vent_material": "PVC",
+        "supply_material": "PPR",
+        "sewer_destination": "septic_tank_or_public",
+        "cleanout_required": True,
         "source_status": "profile_default",
     }
 
 
 @pytest.mark.asyncio
-async def test_explicit_electrical_quantity_drives_connected_and_demand_totals() -> None:
+async def test_explicit_electrical_quantity_drives_connected_and_demand_totals() -> (
+    None
+):
     result = await calculate_house(
         {
             "floors": 1,
@@ -766,7 +884,9 @@ async def test_explicit_electrical_quantity_drives_connected_and_demand_totals()
 
 
 @pytest.mark.asyncio
-async def test_explicit_system_load_types_suppress_cross_discipline_duplicates() -> None:
+async def test_explicit_system_load_types_suppress_cross_discipline_duplicates() -> (
+    None
+):
     result = await calculate_house(
         {
             "floors": 1,
@@ -834,7 +954,9 @@ async def test_explicit_system_load_types_suppress_cross_discipline_duplicates()
     )
 
 
-def test_sanitary_slope_resolver_uses_profile_thresholds_without_renderer_logic() -> None:
+def test_sanitary_slope_resolver_uses_profile_thresholds_without_renderer_logic() -> (
+    None
+):
     rules = {
         "minimum_slope": "1:60",
         "slope_by_diameter_mm": {"50": "1:50", "75": "1:100"},
@@ -852,6 +974,50 @@ def _generator_input(
     electrical: dict[str, object],
     sanitary: dict[str, object],
 ) -> GeneratorInput:
+    calculated_sanitary = _calc_sanitary(
+        {
+            "floors": max(
+                (int(room.get("floor_number", 1)) for room in rooms),
+                default=1,
+            ),
+            "occupants": max(1, len(rooms) * 2),
+            "rooms": rooms,
+        }
+    )
+    resolved_sanitary = {**calculated_sanitary, **sanitary}
+    calculated_constraints = calculated_sanitary.get("route_constraints", {})
+    supplied_constraints = sanitary.get("route_constraints", {})
+    resolved_sanitary["route_constraints"] = {
+        **(calculated_constraints if isinstance(calculated_constraints, dict) else {}),
+        **(supplied_constraints if isinstance(supplied_constraints, dict) else {}),
+    }
+    supplied_fixtures = sanitary.get("fixtures")
+    calculated_fixtures = calculated_sanitary.get("fixtures", [])
+    if isinstance(supplied_fixtures, list):
+        authoritative_by_type = {
+            str(row.get("fixture_type")): row
+            for row in calculated_fixtures
+            if isinstance(row, dict)
+        }
+        resolved_fixtures: list[dict[str, object]] = []
+        room_by_id = {str(room.get("id")): room for room in rooms}
+        for supplied in supplied_fixtures:
+            if not isinstance(supplied, dict):
+                continue
+            fixture_type = str(
+                supplied.get("fixture_type") or supplied.get("type") or ""
+            )
+            canonical_type = (
+                "water_closet" if fixture_type in {"toilet", "wc"} else fixture_type
+            )
+            authoritative = authoritative_by_type.get(canonical_type, {})
+            resolved = {**authoritative, **supplied}
+            if "fixture_id" not in supplied and "id" not in supplied:
+                resolved.pop("fixture_id", None)
+            room = room_by_id.get(str(supplied.get("room_id") or ""), {})
+            resolved.setdefault("floor_number", room.get("floor_number", 1))
+            resolved_fixtures.append(resolved)
+        resolved_sanitary["fixtures"] = resolved_fixtures
     return GeneratorInput(
         project_id=uuid.uuid4(),
         spec_id=uuid.uuid4(),
@@ -860,11 +1026,11 @@ def _generator_input(
         design_run_id=uuid.uuid4(),
         spec_version=1,
         rooms=rooms,
-        calc_results={"electrical": electrical, "sanitary": sanitary},
+        calc_results={"electrical": electrical, "sanitary": resolved_sanitary},
         house_ledger={
             "architecture": {"rooms": rooms},
             "electrical": electrical,
-            "sanitary": sanitary,
+            "sanitary": resolved_sanitary,
         },
     )
 
@@ -895,23 +1061,52 @@ def _bind_generated_export_metadata(
 
 
 @pytest.mark.asyncio
-async def test_sanitary_route_model_changes_with_wet_room_inventory_and_is_connected() -> None:
+async def test_sanitary_route_model_changes_with_wet_room_inventory_and_is_connected() -> (
+    None
+):
     base_rooms: list[dict[str, object]] = [
-        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
-        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        },
+        {
+            "id": "kitchen-1",
+            "name": "Kitchen",
+            "type": "kitchen",
+            "floor_number": 1,
+            "width": 3.0,
+            "length": 4.0,
+        },
     ]
     two_bath_rooms = [
         *base_rooms,
-        {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.2, "length": 2.8},
+        {
+            "id": "bath-2",
+            "name": "Bathroom 2",
+            "type": "bathroom",
+            "floor_number": 2,
+            "width": 2.2,
+            "length": 2.8,
+        },
     ]
 
     first = await calculate_house({"floors": 1, "occupants": 2, "rooms": base_rooms})
-    second = await calculate_house({"floors": 2, "occupants": 4, "rooms": two_bath_rooms})
+    second = await calculate_house(
+        {"floors": 2, "occupants": 4, "rooms": two_bath_rooms}
+    )
     first_model = build_sanitary_route_model(
-        _generator_input(rooms=base_rooms, electrical=first.electrical, sanitary=first.sanitary)
+        _generator_input(
+            rooms=base_rooms, electrical=first.electrical, sanitary=first.sanitary
+        )
     )
     second_model = build_sanitary_route_model(
-        _generator_input(rooms=two_bath_rooms, electrical=second.electrical, sanitary=second.sanitary)
+        _generator_input(
+            rooms=two_bath_rooms, electrical=second.electrical, sanitary=second.sanitary
+        )
     )
 
     assert len(first_model.fixtures) == 5
@@ -961,8 +1156,14 @@ async def test_sanitary_route_model_changes_with_wet_room_inventory_and_is_conne
         node for node in partial_riser_model.nodes if node.node_type == "main_stack"
     ]
     assert {node.floor_number for node in stack_nodes} == {1, 2}
-    assert next(node for node in stack_nodes if node.floor_number == 1).node_id == "STACK-EXPLICIT-F1"
-    assert next(node for node in stack_nodes if node.floor_number == 2).source_status == "derived_preliminary"
+    assert (
+        next(node for node in stack_nodes if node.floor_number == 1).node_id
+        == "STACK-EXPLICIT-F1"
+    )
+    assert (
+        next(node for node in stack_nodes if node.floor_number == 2).source_status
+        == "derived_preliminary"
+    )
     assert partial_riser_model.to_payload()["validation"]["is_complete"] is True
 
 
@@ -996,8 +1197,16 @@ def test_sanitary_room_geometry_uses_boundaries_and_floor_local_fallback() -> No
             electrical={},
             sanitary={
                 "fixtures": [
-                    {"fixture_id": "WC-F1", "fixture_type": "toilet", "room_id": rooms[0].id},
-                    {"fixture_id": "WC-F2", "fixture_type": "toilet", "room_id": rooms[1].id},
+                    {
+                        "fixture_id": "WC-F1",
+                        "fixture_type": "toilet",
+                        "room_id": rooms[0].id,
+                    },
+                    {
+                        "fixture_id": "WC-F2",
+                        "fixture_type": "toilet",
+                        "room_id": rooms[1].id,
+                    },
                 ]
             },
         )
@@ -1019,22 +1228,51 @@ def test_sanitary_room_geometry_uses_boundaries_and_floor_local_fallback() -> No
     fallback_model = build_sanitary_route_model(
         _generator_input(
             rooms=[
-                {"id": "bath-f1", "name": "Bathroom F1", "type": "bathroom", "floor_number": 1, "width": 2.0, "length": 3.0},
-                {"id": "bath-f2", "name": "Bathroom F2", "type": "bathroom", "floor_number": 2, "width": 2.0, "length": 3.0},
+                {
+                    "id": "bath-f1",
+                    "name": "Bathroom F1",
+                    "type": "bathroom",
+                    "floor_number": 1,
+                    "width": 2.0,
+                    "length": 3.0,
+                },
+                {
+                    "id": "bath-f2",
+                    "name": "Bathroom F2",
+                    "type": "bathroom",
+                    "floor_number": 2,
+                    "width": 2.0,
+                    "length": 3.0,
+                },
             ],
             electrical={},
             sanitary={
                 "fixtures": [
-                    {"fixture_id": "WC-F1", "fixture_type": "toilet", "room_id": "bath-f1"},
-                    {"fixture_id": "WC-F2", "fixture_type": "toilet", "room_id": "bath-f2"},
+                    {
+                        "fixture_id": "WC-F1",
+                        "fixture_type": "toilet",
+                        "room_id": "bath-f1",
+                    },
+                    {
+                        "fixture_id": "WC-F2",
+                        "fixture_type": "toilet",
+                        "room_id": "bath-f2",
+                    },
                 ]
             },
         )
     )
-    fallback_fixtures = {fixture.fixture_id: fixture for fixture in fallback_model.fixtures}
+    fallback_fixtures = {
+        fixture.fixture_id: fixture for fixture in fallback_model.fixtures
+    }
     assert fallback_fixtures["WC-F1"].y_m == fallback_fixtures["WC-F2"].y_m
-    assert all(room.source_status == "derived_preliminary" for room in fallback_model.rooms)
-    assert all(fixture.source_status == "derived_preliminary" for fixture in fallback_model.fixtures)
+    assert all(
+        room.source_status == "derived_preliminary" for room in fallback_model.rooms
+    )
+    assert all(
+        fixture.source_status == "derived_preliminary"
+        for fixture in fallback_model.fixtures
+    )
 
 
 @pytest.mark.asyncio
@@ -1061,10 +1299,7 @@ async def test_sanitary_route_model_moves_with_persisted_room_geometry() -> None
             "length": 4.0,
         },
     ]
-    right_rooms = [
-        {**room, "x": float(room["x"]) + 8.0}
-        for room in left_rooms
-    ]
+    right_rooms = [{**room, "x": float(room["x"]) + 8.0} for room in left_rooms]
     calculated = await calculate_house(
         {"floors": 1, "occupants": 3, "rooms": left_rooms}
     )
@@ -1084,11 +1319,15 @@ async def test_sanitary_route_model_moves_with_persisted_room_geometry() -> None
         )
     )
 
-    assert left_model.to_payload()["model_hash"] != right_model.to_payload()[
-        "model_hash"
-    ]
-    left_fixture_x = {fixture.fixture_id: fixture.x_m for fixture in left_model.fixtures}
-    right_fixture_x = {fixture.fixture_id: fixture.x_m for fixture in right_model.fixtures}
+    assert (
+        left_model.to_payload()["model_hash"] != right_model.to_payload()["model_hash"]
+    )
+    left_fixture_x = {
+        fixture.fixture_id: fixture.x_m for fixture in left_model.fixtures
+    }
+    right_fixture_x = {
+        fixture.fixture_id: fixture.x_m for fixture in right_model.fixtures
+    }
     assert right_fixture_x.keys() == left_fixture_x.keys()
     assert all(
         right_fixture_x[fixture_id] == pytest.approx(left_x + 8.0)
@@ -1101,12 +1340,24 @@ async def test_sanitary_route_model_moves_with_persisted_room_geometry() -> None
 async def test_sanitary_route_round_trip_preserves_vertical_riser_semantics() -> None:
     """Persisted route metadata must survive DB-ledger-model reconstruction."""
     rooms: list[dict[str, object]] = [
-        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
-        {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.5, "length": 3.0},
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        },
+        {
+            "id": "bath-2",
+            "name": "Bathroom 2",
+            "type": "bathroom",
+            "floor_number": 2,
+            "width": 2.5,
+            "length": 3.0,
+        },
     ]
-    calculated = await calculate_house(
-        {"floors": 2, "occupants": 4, "rooms": rooms}
-    )
+    calculated = await calculate_house({"floors": 2, "occupants": 4, "rooms": rooms})
     source_model = build_sanitary_route_model(
         _generator_input(
             rooms=rooms,
@@ -1135,8 +1386,7 @@ async def test_sanitary_route_round_trip_preserves_vertical_riser_semantics() ->
                 "start_floor_number": segment.start_floor_number,
                 "end_floor_number": segment.end_floor_number,
                 "points": [
-                    {"x_m": point[0], "y_m": point[1]}
-                    for point in segment.points
+                    {"x_m": point[0], "y_m": point[1]} for point in segment.points
                 ],
             },
         )
@@ -1187,6 +1437,8 @@ async def test_sanitary_route_round_trip_preserves_vertical_riser_semantics() ->
     validation = reconstructed.to_payload()["validation"]
     assert validation["is_complete"] is True, validation["errors"]
     assert "SOIL-RISER-F01-F02" not in validation["missing_slope_segment_ids"]
+    reconstructed_ids = [segment.segment_id for segment in reconstructed.segments]
+    assert len(reconstructed_ids) == len(set(reconstructed_ids))
 
     pipe_routes: list[SimpleNamespace] = []
     route_vertices: list[SimpleNamespace] = []
@@ -1285,10 +1537,16 @@ async def test_sanitary_route_round_trip_preserves_vertical_riser_semantics() ->
     assert reconstructed_riser.start_floor_number == 1
     assert reconstructed_riser.end_floor_number == 2
     assert reconstructed_pipe_routes.to_payload()["validation"]["is_complete"] is True
+    pipe_route_ids = [
+        segment.segment_id for segment in reconstructed_pipe_routes.segments
+    ]
+    assert len(pipe_route_ids) == len(set(pipe_route_ids))
 
 
 @pytest.mark.asyncio
-async def test_sanitary_route_model_rejects_tagged_but_disconnected_actual_route() -> None:
+async def test_sanitary_route_model_rejects_tagged_but_disconnected_actual_route() -> (
+    None
+):
     rooms: list[dict[str, object]] = [
         {
             "id": "bath-1",
@@ -1299,14 +1557,10 @@ async def test_sanitary_route_model_rejects_tagged_but_disconnected_actual_route
             "length": 3.0,
         }
     ]
-    calculated = await calculate_house(
-        {"floors": 1, "occupants": 2, "rooms": rooms}
-    )
+    calculated = await calculate_house({"floors": 1, "occupants": 2, "rooms": rooms})
     sanitary = dict(calculated.sanitary)
     fixture = sanitary["fixtures"][0]
-    drain_system = (
-        "soil" if int(fixture["drain_diameter_mm"]) >= 100 else "drain"
-    )
+    drain_system = "soil" if int(fixture["drain_diameter_mm"]) >= 100 else "drain"
     sanitary["pipe_routes"] = [
         {
             "route_id": "DISCONNECTED-01",
@@ -1356,9 +1610,7 @@ async def test_sanitary_route_model_requires_final_terminals_across_floors() -> 
             "length": 3.0,
         },
     ]
-    calculated = await calculate_house(
-        {"floors": 2, "occupants": 4, "rooms": rooms}
-    )
+    calculated = await calculate_house({"floors": 2, "occupants": 4, "rooms": rooms})
     model = build_sanitary_route_model(
         _generator_input(
             rooms=rooms,
@@ -1390,14 +1642,42 @@ async def test_sanitary_route_model_requires_final_terminals_across_floors() -> 
 @pytest.mark.asyncio
 async def test_sld_renders_every_calculated_branch_for_larger_house() -> None:
     rooms: list[dict[str, object]] = [
-        {"id": f"room-{index}", "name": f"Bedroom {index}", "type": "bedroom", "floor_number": 1 + index % 2, "width": 4.0, "length": 4.0}
+        {
+            "id": f"room-{index}",
+            "name": f"Bedroom {index}",
+            "type": "bedroom",
+            "floor_number": 1 + index % 2,
+            "width": 4.0,
+            "length": 4.0,
+        }
         for index in range(1, 8)
     ]
     rooms.extend(
         [
-            {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
-            {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.5, "length": 3.0},
-            {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+            {
+                "id": "bath-1",
+                "name": "Bathroom 1",
+                "type": "bathroom",
+                "floor_number": 1,
+                "width": 2.5,
+                "length": 3.0,
+            },
+            {
+                "id": "bath-2",
+                "name": "Bathroom 2",
+                "type": "bathroom",
+                "floor_number": 2,
+                "width": 2.5,
+                "length": 3.0,
+            },
+            {
+                "id": "kitchen-1",
+                "name": "Kitchen",
+                "type": "kitchen",
+                "floor_number": 1,
+                "width": 3.0,
+                "length": 4.0,
+            },
         ]
     )
     calculated = await calculate_house(
@@ -1407,7 +1687,9 @@ async def test_sld_renders_every_calculated_branch_for_larger_house() -> None:
             "rooms": rooms,
             "has_ev": True,
             "ev": {"charger_power_kw": 7.0},
-            "electrical": {"supply": {"voltage": 230, "line_voltage": 400, "phases": 3}},
+            "electrical": {
+                "supply": {"voltage": 230, "line_voltage": 400, "phases": 3}
+            },
         }
     )
     generated = await SLDGenerator().generate(
@@ -1450,9 +1732,30 @@ async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
     ]
     rooms.extend(
         [
-            {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
-            {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.5, "length": 3.0},
-            {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+            {
+                "id": "bath-1",
+                "name": "Bathroom 1",
+                "type": "bathroom",
+                "floor_number": 1,
+                "width": 2.5,
+                "length": 3.0,
+            },
+            {
+                "id": "bath-2",
+                "name": "Bathroom 2",
+                "type": "bathroom",
+                "floor_number": 2,
+                "width": 2.5,
+                "length": 3.0,
+            },
+            {
+                "id": "kitchen-1",
+                "name": "Kitchen",
+                "type": "kitchen",
+                "floor_number": 1,
+                "width": 3.0,
+                "length": 4.0,
+            },
         ]
     )
     calculated = await calculate_house(
@@ -1460,7 +1763,9 @@ async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
             "floors": 3,
             "occupants": 7,
             "rooms": rooms,
-            "electrical": {"supply": {"voltage": 230, "line_voltage": 400, "phases": 3}},
+            "electrical": {
+                "supply": {"voltage": 230, "line_voltage": 400, "phases": 3}
+            },
         }
     )
     generated = await SLDGenerator().generate(
@@ -1500,9 +1805,30 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
     ]
     rooms.extend(
         [
-            {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
-            {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.5, "length": 3.0},
-            {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+            {
+                "id": "bath-1",
+                "name": "Bathroom 1",
+                "type": "bathroom",
+                "floor_number": 1,
+                "width": 2.5,
+                "length": 3.0,
+            },
+            {
+                "id": "bath-2",
+                "name": "Bathroom 2",
+                "type": "bathroom",
+                "floor_number": 2,
+                "width": 2.5,
+                "length": 3.0,
+            },
+            {
+                "id": "kitchen-1",
+                "name": "Kitchen",
+                "type": "kitchen",
+                "floor_number": 1,
+                "width": 3.0,
+                "length": 4.0,
+            },
         ]
     )
     calculated = await calculate_house(
@@ -1513,7 +1839,9 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
             "has_solar": True,
             "ev": {"charger_power_kw": 7.0},
             "rooms": rooms,
-            "electrical": {"supply": {"voltage": 230, "line_voltage": 400, "phases": 3}},
+            "electrical": {
+                "supply": {"voltage": 230, "line_voltage": 400, "phases": 3}
+            },
             "standard_profile": {
                 "id": "phase27g-raster-proof",
                 "version": "1",
@@ -1772,7 +2100,10 @@ async def test_render_oracles_reject_blank_pdf_even_with_valid_lineage() -> None
     writer.write(blank)
     body = blank.getvalue()
 
-    for doc_code, model_hash_key in (("SLD", "topology_model_hash"), ("PIPE-LAYOUT", "route_model_hash")):
+    for doc_code, model_hash_key in (
+        ("SLD", "topology_model_hash"),
+        ("PIPE-LAYOUT", "route_model_hash"),
+    ):
         export_id = uuid.uuid4()
         body_sha = sha256(body).hexdigest()
         generator_metadata: dict[str, object] = {
@@ -1822,8 +2153,12 @@ def test_house_ledger_hash_is_stable_across_generation_time() -> None:
         "project_code": "LEDGER-1",
         "design_run_id": run_id,
         "spec_version": 2,
-        "rooms": [{"id": "room-1", "name": "Living", "type": "living_room", "floor_number": 1}],
-        "calc_results": {"electrical": {"circuits": [{"circuit_id": "C-01", "load_va": 500}]}},
+        "rooms": [
+            {"id": "room-1", "name": "Living", "type": "living_room", "floor_number": 1}
+        ],
+        "calc_results": {
+            "electrical": {"circuits": [{"circuit_id": "C-01", "load_va": 500}]}
+        },
         "boq_items": [],
         "spec_json": {},
     }
@@ -1865,7 +2200,9 @@ def test_mep_design_basis_hash_changes_with_brief_mep_input() -> None:
     }
 
 
-def test_mep_design_basis_hash_covers_formula_and_reference_table_fingerprints() -> None:
+def test_mep_design_basis_hash_covers_formula_and_reference_table_fingerprints() -> (
+    None
+):
     basis = build_mep_design_basis(
         {
             "floors": 1,
@@ -1984,18 +2321,24 @@ async def test_electrical_rejects_unimplemented_formula_profile() -> None:
 def test_export_integrity_requires_source_model_hash_for_phase27g_documents() -> None:
     body = b"%PDF-1.7\n" + (b"phase27g-vector-content\n" * 16)
 
-    assert _export_content_integrity_error(
-        content=body,
-        doc_code="SLD",
-        file_size_bytes=len(body),
-        generator_metadata={"topology_model_hash": "topology-sha256"},
-    ) is None
-    assert _export_content_integrity_error(
-        content=body,
-        doc_code="SLD",
-        file_size_bytes=len(body),
-        generator_metadata={},
-    ) == "document SLD is missing topology_model_hash lineage"
+    assert (
+        _export_content_integrity_error(
+            content=body,
+            doc_code="SLD",
+            file_size_bytes=len(body),
+            generator_metadata={"topology_model_hash": "topology-sha256"},
+        )
+        is None
+    )
+    assert (
+        _export_content_integrity_error(
+            content=body,
+            doc_code="SLD",
+            file_size_bytes=len(body),
+            generator_metadata={},
+        )
+        == "document SLD is missing topology_model_hash lineage"
+    )
 
 
 @pytest.mark.asyncio
@@ -2053,12 +2396,15 @@ async def test_abbreviated_geometry_children_load_through_selected_parent_ids() 
     assert [parent.id for parent in parent_rows] in parameter_values
 
     empty_db = AsyncMock()
-    assert await _load_child_geometry_rows(
-        empty_db,
-        RoofPlaneBoundaryVertex,
-        RoofPlaneBoundaryVertex.roof_plane_id,
-        [],
-    ) == []
+    assert (
+        await _load_child_geometry_rows(
+            empty_db,
+            RoofPlaneBoundaryVertex,
+            RoofPlaneBoundaryVertex.roof_plane_id,
+            [],
+        )
+        == []
+    )
     empty_db.execute.assert_not_awaited()
 
 
@@ -2265,7 +2611,9 @@ def test_geometry_enrichment_preserves_legacy_wire_when_provenance_is_missing() 
     )
 
 
-def test_geometry_enrichment_preserves_user_wire_and_reports_voltage_drop_failure() -> None:
+def test_geometry_enrichment_preserves_user_wire_and_reports_voltage_drop_failure() -> (
+    None
+):
     calculations = {
         "electrical": {
             "voltage_ln": 230,
@@ -2306,7 +2654,9 @@ def test_geometry_enrichment_preserves_user_wire_and_reports_voltage_drop_failur
 
 
 @pytest.mark.asyncio
-async def test_direct_calculation_preserves_explicit_wire_and_reports_failures() -> None:
+async def test_direct_calculation_preserves_explicit_wire_and_reports_failures() -> (
+    None
+):
     result = await calculate_house(
         {
             "floors": 1,
@@ -2367,7 +2717,9 @@ async def test_direct_calculation_upsizes_derived_wire_for_voltage_drop() -> Non
         }
     )
     circuit = next(
-        row for row in result.electrical["circuits"] if row["circuit_id"] == "C-DERIVED-01"
+        row
+        for row in result.electrical["circuits"]
+        if row["circuit_id"] == "C-DERIVED-01"
     )
 
     assert circuit["wire_mm2"] == 6.0
@@ -2420,7 +2772,9 @@ async def test_direct_calculation_recomputes_stale_oversized_derived_wire() -> N
 
 
 @pytest.mark.asyncio
-async def test_direct_explicit_wire_without_route_keeps_separate_missing_data_status() -> None:
+async def test_direct_explicit_wire_without_route_keeps_separate_missing_data_status() -> (
+    None
+):
     result = await calculate_house(
         {
             "floors": 1,
@@ -2443,7 +2797,9 @@ async def test_direct_explicit_wire_without_route_keeps_separate_missing_data_st
         }
     )
     circuit = next(
-        row for row in result.electrical["circuits"] if row["circuit_id"] == "C-NO-ROUTE-01"
+        row
+        for row in result.electrical["circuits"]
+        if row["circuit_id"] == "C-NO-ROUTE-01"
     )
 
     assert circuit["wire_mm2"] == 2.5
@@ -2456,7 +2812,9 @@ async def test_direct_explicit_wire_without_route_keeps_separate_missing_data_st
 
 
 @pytest.mark.asyncio
-async def test_direct_legacy_wire_without_provenance_is_preserved_as_needs_data() -> None:
+async def test_direct_legacy_wire_without_provenance_is_preserved_as_needs_data() -> (
+    None
+):
     result = await calculate_house(
         {
             "floors": 1,
@@ -2514,7 +2872,9 @@ async def test_direct_calculation_treats_lighting_type_case_insensitively() -> N
         }
     )
     circuit = next(
-        row for row in result.electrical["circuits"] if row["circuit_id"] == "C-LIGHT-01"
+        row
+        for row in result.electrical["circuits"]
+        if row["circuit_id"] == "C-LIGHT-01"
     )
 
     assert circuit["type"] == "lighting"
@@ -2525,8 +2885,22 @@ async def test_direct_calculation_treats_lighting_type_case_insensitively() -> N
 @pytest.mark.asyncio
 async def test_all_schedule_workbooks_use_public_hidden_metadata_contract() -> None:
     rooms = [
-        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
-        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        },
+        {
+            "id": "kitchen-1",
+            "name": "Kitchen",
+            "type": "kitchen",
+            "floor_number": 1,
+            "width": 3.0,
+            "length": 4.0,
+        },
     ]
     calculated = await calculate_house({"floors": 1, "occupants": 2, "rooms": rooms})
     generator_input = _generator_input(
@@ -2537,7 +2911,9 @@ async def test_all_schedule_workbooks_use_public_hidden_metadata_contract() -> N
 
     for document_code in ("LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE"):
         generated = await ScheduleGenerator(document_code).generate(generator_input)
-        workbook = openpyxl.load_workbook(io.BytesIO(generated.content), data_only=False)
+        workbook = openpyxl.load_workbook(
+            io.BytesIO(generated.content), data_only=False
+        )
 
         assert "metadata" in workbook.sheetnames, document_code
         assert "_metadata" not in workbook.sheetnames, document_code
@@ -2548,9 +2924,30 @@ async def test_all_schedule_workbooks_use_public_hidden_metadata_contract() -> N
 @pytest.mark.asyncio
 async def test_one_phase_230v_schedule_is_not_parsed_as_three_phase() -> None:
     rooms = [
-        {"id": "living-1", "name": "Living", "type": "living_room", "floor_number": 1, "width": 5.0, "length": 6.0},
-        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
-        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+        {
+            "id": "living-1",
+            "name": "Living",
+            "type": "living_room",
+            "floor_number": 1,
+            "width": 5.0,
+            "length": 6.0,
+        },
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        },
+        {
+            "id": "kitchen-1",
+            "name": "Kitchen",
+            "type": "kitchen",
+            "floor_number": 1,
+            "width": 3.0,
+            "length": 4.0,
+        },
     ]
     calculated = await calculate_house(
         {
@@ -2584,15 +2981,57 @@ async def test_one_phase_230v_schedule_is_not_parsed_as_three_phase() -> None:
 async def test_ab_brief_mutation_changes_every_mep_handoff_model() -> None:
     """Different house briefs must produce different source-driven deliverables."""
     raw_rooms_a = [
-        {"id": "living-1", "name": "Living", "type": "living_room", "floor_number": 1, "width": 4.0, "length": 5.0},
-        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.2, "length": 2.8},
-        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 3.5},
+        {
+            "id": "living-1",
+            "name": "Living",
+            "type": "living_room",
+            "floor_number": 1,
+            "width": 4.0,
+            "length": 5.0,
+        },
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.2,
+            "length": 2.8,
+        },
+        {
+            "id": "kitchen-1",
+            "name": "Kitchen",
+            "type": "kitchen",
+            "floor_number": 1,
+            "width": 3.0,
+            "length": 3.5,
+        },
     ]
     raw_rooms_b = [
         *raw_rooms_a,
-        {"id": "bed-1", "name": "Bedroom 1", "type": "bedroom", "floor_number": 2, "width": 3.8, "length": 4.0},
-        {"id": "bed-2", "name": "Bedroom 2", "type": "bedroom", "floor_number": 2, "width": 3.5, "length": 3.8},
-        {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.4, "length": 3.0},
+        {
+            "id": "bed-1",
+            "name": "Bedroom 1",
+            "type": "bedroom",
+            "floor_number": 2,
+            "width": 3.8,
+            "length": 4.0,
+        },
+        {
+            "id": "bed-2",
+            "name": "Bedroom 2",
+            "type": "bedroom",
+            "floor_number": 2,
+            "width": 3.5,
+            "length": 3.8,
+        },
+        {
+            "id": "bath-2",
+            "name": "Bathroom 2",
+            "type": "bathroom",
+            "floor_number": 2,
+            "width": 2.4,
+            "length": 3.0,
+        },
     ]
 
     def with_room_source(rows: list[dict[str, object]]) -> list[dict[str, object]]:
@@ -2692,8 +3131,7 @@ async def test_ab_brief_mutation_changes_every_mep_handoff_model() -> None:
         == calculated_b.electrical["total_connected_va"]
     )
     assert (
-        sld_a.metadata["topology_model_hash"]
-        != sld_b.metadata["topology_model_hash"]
+        sld_a.metadata["topology_model_hash"] != sld_b.metadata["topology_model_hash"]
     )
 
     snapshot_a = _load_schedule_snapshot(load_a.content)
@@ -2717,8 +3155,7 @@ async def test_ab_brief_mutation_changes_every_mep_handoff_model() -> None:
 
     assert pipe_b.metadata["fixture_count"] > pipe_a.metadata["fixture_count"]
     assert (
-        pipe_b.metadata["route_segment_count"]
-        > pipe_a.metadata["route_segment_count"]
+        pipe_b.metadata["route_segment_count"] > pipe_a.metadata["route_segment_count"]
     )
     assert pipe_a.metadata["route_model_hash"] != pipe_b.metadata["route_model_hash"]
     assert pipe_a.metadata["route_validation"]["is_complete"] is True
@@ -2728,17 +3165,39 @@ async def test_ab_brief_mutation_changes_every_mep_handoff_model() -> None:
     assert lsp_b.metadata["floor_count"] == 2
     assert lsp_b.metadata["room_count"] > lsp_a.metadata["room_count"]
     for key in ("sld", "load", "pipe", "lsp"):
-        assert sha256(output_a[key].content).hexdigest() != sha256(
-            output_b[key].content
-        ).hexdigest()
+        assert (
+            sha256(output_a[key].content).hexdigest()
+            != sha256(output_b[key].content).hexdigest()
+        )
 
 
 @pytest.mark.asyncio
 async def test_fixture_schedule_and_pipe_layout_share_exact_fixture_inventory() -> None:
     rooms = [
-        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
-        {"id": "bath-2", "name": "Bathroom 2", "type": "bathroom", "floor_number": 2, "width": 2.2, "length": 2.8},
-        {"id": "kitchen-1", "name": "Kitchen", "type": "kitchen", "floor_number": 1, "width": 3.0, "length": 4.0},
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        },
+        {
+            "id": "bath-2",
+            "name": "Bathroom 2",
+            "type": "bathroom",
+            "floor_number": 2,
+            "width": 2.2,
+            "length": 2.8,
+        },
+        {
+            "id": "kitchen-1",
+            "name": "Kitchen",
+            "type": "kitchen",
+            "floor_number": 1,
+            "width": 3.0,
+            "length": 4.0,
+        },
     ]
     calculated = await calculate_house({"floors": 2, "occupants": 4, "rooms": rooms})
     generator_input = _generator_input(
@@ -2783,9 +3242,18 @@ def test_service_phase_detection_requires_an_explicit_phase_token() -> None:
 
 
 @pytest.mark.asyncio
-async def test_sanitary_source_fails_closed_for_missing_or_duplicate_fixture_identity() -> None:
+async def test_sanitary_source_fails_closed_for_missing_or_duplicate_fixture_identity() -> (
+    None
+):
     rooms = [
-        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        },
     ]
     calculated = await calculate_house({"floors": 1, "occupants": 2, "rooms": rooms})
     fixture = dict(calculated.sanitary["fixtures"][0])
@@ -2846,7 +3314,14 @@ async def test_sanitary_source_fails_closed_for_missing_or_duplicate_fixture_ide
 @pytest.mark.asyncio
 async def test_pipe_pdf_preserves_readable_uuid_fixture_identity() -> None:
     rooms = [
-        {"id": "bath-1", "name": "Bathroom 1", "type": "bathroom", "floor_number": 1, "width": 2.5, "length": 3.0},
+        {
+            "id": "bath-1",
+            "name": "Bathroom 1",
+            "type": "bathroom",
+            "floor_number": 1,
+            "width": 2.5,
+            "length": 3.0,
+        },
     ]
     calculated = await calculate_house({"floors": 1, "occupants": 2, "rooms": rooms})
     fixtures = [dict(item) for item in calculated.sanitary["fixtures"]]

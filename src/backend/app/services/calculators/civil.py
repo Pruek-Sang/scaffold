@@ -11,6 +11,10 @@ from __future__ import annotations
 
 import logging
 import math
+import hashlib
+import json
+from copy import deepcopy
+from typing import Any
 
 logger = logging.getLogger("scaffold.calculators.civil")
 
@@ -27,6 +31,88 @@ LIVE_LOAD_TABLE: dict[str, float] = {
     "roof": 1.0,
     "parking": 2.5,
 }
+
+STRUCTURAL_PROFILE_SCHEMA = "scaffold.structural_calculation_profile/1"
+STRUCTURAL_EFFECTIVE_DEFAULTS: dict[str, Any] = {
+    "profile_id": "TH_RESIDENTIAL_PRELIMINARY_STRUCTURAL/1",
+    "source_status": "calculated_compatibility",
+    "reinforced_concrete_unit_weight_kn_m3": 24.0,
+    "superimposed_dead_load_kn_m2": {
+        "floor_finish": 1.0,
+        "ceiling_mep": 0.5,
+        "partition_allowance": 1.0,
+    },
+    "live_load_kn_m2": {
+        **LIVE_LOAD_TABLE,
+        "default": 2.0,
+    },
+    "load_combinations": {
+        "strength_dead_only": {"dead_factor": 1.4, "live_factor": 0.0},
+        "strength_dead_live": {"dead_factor": 1.2, "live_factor": 1.6},
+    },
+    "minimum_preliminary_column_count": 4,
+    "column_count_method": "max_room_half_minimum",
+    "soil_bearing_kpa_default": 80.0,
+    "soil_test_required": True,
+    "structural_system": "Reinforced Concrete (RC)",
+    "concrete_grade_ksc": 240.0,
+    "steel_grade": "SD40",
+}
+
+
+def resolve_structural_profile(spec: dict[str, Any]) -> dict[str, Any]:
+    """Resolve a frozen structural profile from the selected StandardProfile."""
+
+    resolved = deepcopy(STRUCTURAL_EFFECTIVE_DEFAULTS)
+    standard_profile = spec.get("standard_profile")
+    standard_profile = standard_profile if isinstance(standard_profile, dict) else {}
+    rules = standard_profile.get("rules")
+    rules = rules if isinstance(rules, dict) else {}
+    profile_rules = rules.get("structural")
+    if isinstance(profile_rules, dict):
+        _deep_merge(resolved, profile_rules)
+        resolved["source_status"] = "standard_profile"
+
+    legacy_factors = rules.get("load_factors")
+    if isinstance(legacy_factors, dict):
+        combinations = resolved.get("load_combinations")
+        if isinstance(combinations, dict):
+            dead_only = combinations.get("strength_dead_only")
+            dead_live = combinations.get("strength_dead_live")
+            if isinstance(dead_only, dict) and legacy_factors.get("dead_load_factor"):
+                dead_only["dead_factor"] = legacy_factors["dead_load_factor"]
+            if isinstance(dead_live, dict) and legacy_factors.get("live_load_factor"):
+                dead_live["live_factor"] = legacy_factors["live_load_factor"]
+
+    resolved["schema"] = STRUCTURAL_PROFILE_SCHEMA
+    resolved["standard_profile_id"] = str(standard_profile.get("id") or "")
+    resolved["standard_profile_name"] = str(standard_profile.get("name") or "")
+    resolved["standard_profile_version"] = str(
+        standard_profile.get("version") or ""
+    )
+    resolved["profile_hash"] = _hash_structural_payload(resolved)
+    return resolved
+
+
+def _deep_merge(target: dict[str, Any], source: dict[str, Any]) -> None:
+    for key, value in source.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _deep_merge(target[key], value)
+        else:
+            target[key] = deepcopy(value)
+
+
+def _hash_structural_payload(payload: dict[str, Any]) -> str:
+    stable = deepcopy(payload)
+    stable.pop("profile_hash", None)
+    encoded = json.dumps(
+        stable,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def dead_load_area(thickness_m: float, unit_weight_kn_m3: float = 24.0) -> float:

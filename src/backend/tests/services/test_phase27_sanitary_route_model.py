@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
@@ -11,7 +12,15 @@ from app.services.generators.sanitary_route_model import (
     SanitaryRouteModelError,
     build_sanitary_route_model,
 )
+from app.services.calculators.orchestrator import calculate_house
+from app.services.design_runs import _attach_calculation_evidence
 from app.services.house_source_ledger import build_house_source_ledger
+from app.services.mep_design_basis import build_mep_design_basis
+
+
+@pytest.fixture(autouse=True)
+def seed_roles() -> None:
+    """Keep this pure route-model suite independent from DB role seeding."""
 
 
 def _generator_input(*, bathrooms: int = 1, include_kitchen: bool = True) -> GeneratorInput:
@@ -59,13 +68,30 @@ def _generator_input(*, bathrooms: int = 1, include_kitchen: bool = True) -> Gen
                 "floor_name": "Ground Floor",
             }
         )
-    calc_results = {
-        "sanitary": {
-            "daily_demand_l": 800,
-            "fixture_count": bathrooms * 4 + (1 if include_kitchen else 0),
-            "dfu_total": bathrooms * 9 + (2 if include_kitchen else 0),
-        }
+    runtime_spec = {
+        "floors": 1,
+        "occupants": max(1, bathrooms * 2),
+        "rooms": [
+            {
+                **room,
+                "type": room["room_type"],
+                "width": room["width_m"],
+                "length": room["length_m"],
+            }
+            for room in rooms
+        ],
+        "electrical": {"supply": {"voltage": 230, "phases": 1}},
+        "standard_profile": {
+            "id": "phase28-route-model-test",
+            "version": "1",
+            "rules": {},
+        },
     }
+    runtime_spec["mep_design_basis"] = build_mep_design_basis(runtime_spec)
+    calculated = asyncio.run(calculate_house(runtime_spec))
+    calc_results = _attach_calculation_evidence(
+        calculated.to_dict(), runtime_spec
+    )
     ledger = build_house_source_ledger(
         project_id=project_id,
         project_name="Route Model House",
@@ -75,7 +101,7 @@ def _generator_input(*, bathrooms: int = 1, include_kitchen: bool = True) -> Gen
         rooms=rooms,
         calc_results=calc_results,
         boq_items=[],
-        spec_json={"version": 1},
+        spec_json={"version": 1, **runtime_spec},
     )
     return GeneratorInput(
         project_id=project_id,
@@ -85,8 +111,9 @@ def _generator_input(*, bathrooms: int = 1, include_kitchen: bool = True) -> Gen
         spec_version=1,
         rooms=rooms,
         calc_results=calc_results,
-        spec_json={"version": 1, "lod_level": 200},
+        spec_json={"version": 1, "lod_level": 200, **runtime_spec},
         house_ledger=ledger,
+        mep_design_basis=runtime_spec["mep_design_basis"],
     )
 
 
@@ -127,6 +154,32 @@ def test_two_bathrooms_produce_more_fixture_and_route_evidence() -> None:
 def test_no_fixture_or_wet_room_source_fails_instead_of_placeholder() -> None:
     with pytest.raises(SanitaryRouteModelError):
         build_sanitary_route_model(_generator_input(bathrooms=0, include_kitchen=False))
+
+
+def test_missing_calculator_fixture_value_fails_instead_of_using_renderer_default() -> None:
+    input_data = _generator_input(bathrooms=1, include_kitchen=False)
+    input_data.house_ledger["sanitary"]["fixtures"][0].pop("wsfu")
+
+    with pytest.raises(SanitaryRouteModelError, match="wsfu must be numeric"):
+        build_sanitary_route_model(input_data)
+
+
+def test_route_model_consumes_frozen_custom_slope_without_recalculating_it() -> None:
+    input_data = _generator_input(bathrooms=1, include_kitchen=False)
+    sanitary = input_data.house_ledger["sanitary"]
+    sanitary["fixtures"][0]["slope_label"] = "1:75"
+    sanitary["route_constraints"]["soil_slope_label"] = "1:75"
+
+    model = build_sanitary_route_model(input_data)
+
+    first_fixture_id = sanitary["fixtures"][0]["fixture_id"]
+    fixture_drain = next(
+        segment
+        for segment in model.segments
+        if segment.fixture_id == first_fixture_id
+        and segment.system_class in {"drain", "soil"}
+    )
+    assert fixture_drain.slope_label == "1:75"
 
 
 def test_every_fixture_has_supply_drain_or_soil_and_vent_coverage() -> None:

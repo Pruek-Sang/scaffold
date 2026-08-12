@@ -1,0 +1,483 @@
+"""Calculator-owned BOQ quantities and independent evidence verification."""
+
+from __future__ import annotations
+
+import json
+import math
+from copy import deepcopy
+from hashlib import sha256
+from typing import Any
+
+
+QUANTITY_EVIDENCE_SCHEMA = "scaffold.quantity_evidence_manifest/1"
+FLOOR_FINISH_WASTE_FACTOR = 1.05
+CABLE_WASTE_FACTOR = 1.10
+DEFAULT_SLAB_THICKNESS_M = 0.15
+
+
+class QuantityEvidenceError(ValueError):
+    """Raised when a quantity source cannot be reconciled honestly."""
+
+
+def resolve_quantity_evidence(
+    calc_results: dict[str, Any],
+    runtime_snapshot: dict[str, Any],
+) -> dict[str, Any]:
+    """Build BOQ rows from calculation and geometry sources only."""
+
+    architecture = _mapping(calc_results.get("architecture"))
+    electrical = _mapping(calc_results.get("electrical"))
+    rooms = [row for row in architecture.get("rooms", []) if isinstance(row, dict)]
+    if not rooms:
+        raise QuantityEvidenceError("BOQ quantity authority requires architecture rooms.")
+
+    entries: list[dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    room_area_inputs: list[dict[str, Any]] = []
+
+    for index, room in enumerate(rooms, start=1):
+        room_id = str(room.get("room_id") or room.get("id") or f"room-{index:03d}")
+        room_name = str(room.get("name") or room_id)
+        area_m2 = _positive_float(room.get("area_m2"), f"{room_id}.area_m2")
+        floor_number = max(int(room.get("floor_number") or 1), 1)
+        quantity = round(area_m2 * FLOOR_FINISH_WASTE_FACTOR, 2)
+        evidence_id = f"boq.floor_finish.{room_id}"
+        source_status = str(room.get("source_status") or "calculated")
+        entry = _entry(
+            evidence_id=evidence_id,
+            formula_id="scaffold.boq.quantity-from-area/1",
+            inputs={
+                "measured_area_m2": area_m2,
+                "waste_factor": FLOOR_FINISH_WASTE_FACTOR,
+                "room_id": room_id,
+                "floor_number": floor_number,
+            },
+            outputs={"quantity": quantity, "unit": "m2"},
+            source_refs=[
+                {
+                    "source_field": f"architecture.rooms[{room_id}].area_m2",
+                    "source_status": source_status,
+                }
+            ],
+            status=source_status,
+        )
+        entries.append(entry)
+        items.append(
+            {
+                "item_id": f"BOQ-ARCH-FLOOR-{room_id}",
+                "item": f"Floor finish {room_name}",
+                "description": f"Floor finish - {room_name}",
+                "discipline": "architecture",
+                "section": "floor_finish",
+                "kind": "floor_finish",
+                "quantity": quantity,
+                "unit": "m2",
+                "quantity_evidence_id": evidence_id,
+                "quantity_source_status": source_status,
+                "quantity_trace": {room_id: quantity},
+            }
+        )
+        room_area_inputs.append(
+            {
+                "room_id": room_id,
+                "area_m2": area_m2,
+                "floor_number": floor_number,
+            }
+        )
+
+    inventory_scope = str(
+        architecture.get("room_inventory_scope") or "per_floor_template"
+    )
+    floor_count = max(int(architecture.get("floor_count") or 1), 1)
+    slab_rows = _slab_rows(
+        room_area_inputs,
+        runtime_snapshot,
+        inventory_scope=inventory_scope,
+        floor_count=floor_count,
+    )
+    slab_quantity = round(
+        sum(row["area_m2"] * row["slab_thickness_m"] for row in slab_rows),
+        3,
+    )
+    slab_evidence_id = "boq.concrete.floor_slab"
+    entries.append(
+        _entry(
+            evidence_id=slab_evidence_id,
+            formula_id="scaffold.boq.concrete-volume/1",
+            inputs={
+                "room_slabs": slab_rows,
+                "room_inventory_scope": inventory_scope,
+                "floor_count": floor_count,
+            },
+            outputs={"quantity": slab_quantity, "unit": "m3"},
+            source_refs=[
+                {"source_field": "architecture.rooms[*].area_m2"},
+                {"source_field": "architecture_geometry.floors[*].slab_thickness_m"},
+            ],
+            status=_slab_source_status(runtime_snapshot),
+        )
+    )
+    slab_trace: dict[str, float] = {}
+    for row in slab_rows:
+        room_id = row["room_id"]
+        room_volume = row["area_m2"] * row["slab_thickness_m"]
+        slab_trace[room_id] = round(
+            slab_trace.get(room_id, 0.0) + room_volume,
+            3,
+        )
+    items.append(
+        {
+            "item_id": "BOQ-CONC-FLOOR-SLAB",
+            "item": "Concrete floor slab",
+            "description": "Concrete floor slab",
+            "discipline": "civil",
+            "section": "concrete",
+            "kind": "concrete",
+            "quantity": slab_quantity,
+            "unit": "m3",
+            "quantity_evidence_id": slab_evidence_id,
+            "quantity_source_status": _slab_source_status(runtime_snapshot),
+            "quantity_trace": slab_trace,
+        }
+    )
+
+    circuits = [row for row in electrical.get("circuits", []) if isinstance(row, dict)]
+    for index, circuit in enumerate(circuits, start=1):
+        circuit_id = str(circuit.get("circuit_id") or f"C-{index:02d}")
+        route_length = _optional_positive_float(circuit.get("route_length_m"))
+        if route_length is None:
+            warnings.append(
+                f"NEEDS_DATA: electrical.circuits[{circuit_id}].route_length_m"
+            )
+            continue
+        conductor_count = _positive_int(
+            circuit.get("conductor_count"),
+            f"{circuit_id}.conductor_count",
+        )
+        quantity = round(route_length * conductor_count * CABLE_WASTE_FACTOR, 2)
+        evidence_id = f"boq.electrical.cable.{circuit_id}"
+        room_ids = [str(value) for value in circuit.get("room_ids", []) if value]
+        route_status = str(circuit.get("route_source_status") or "needs_data")
+        entries.append(
+            _entry(
+                evidence_id=evidence_id,
+                formula_id="scaffold.boq.wire-route-length/1",
+                inputs={
+                    "circuit_id": circuit_id,
+                    "route_length_m": route_length,
+                    "conductor_count": conductor_count,
+                    "waste_factor": CABLE_WASTE_FACTOR,
+                },
+                outputs={"quantity": quantity, "unit": "m"},
+                source_refs=[
+                    {
+                        "source_field": (
+                            f"electrical.circuits[{circuit_id}].route_length_m"
+                        ),
+                        "source_status": route_status,
+                    }
+                ],
+                status=route_status,
+            )
+        )
+        wire_mm2 = _positive_float(circuit.get("wire_mm2"), f"{circuit_id}.wire_mm2")
+        items.append(
+            {
+                "item_id": f"BOQ-ELEC-CABLE-{circuit_id}",
+                "item": f"Cable {circuit_id}",
+                "description": (
+                    f"Cable {circuit_id} - {circuit.get('name') or 'branch'} - "
+                    f"{conductor_count}C x {wire_mm2:g} mm2"
+                ),
+                "discipline": "electrical",
+                "section": "wiring",
+                "kind": "cable",
+                "quantity": quantity,
+                "unit": "m",
+                "quantity_evidence_id": evidence_id,
+                "quantity_source_status": route_status,
+                "quantity_trace": _distributed_trace(room_ids, quantity),
+            }
+        )
+
+    manifest = {
+        "schema": QUANTITY_EVIDENCE_SCHEMA,
+        "discipline": "boq",
+        "design_basis_hash": str(
+            _mapping(runtime_snapshot.get("mep_design_basis")).get(
+                "design_basis_hash", ""
+            )
+        ),
+        "entries": entries,
+        "items": [
+            {
+                key: item.get(key)
+                for key in (
+                    "item_id",
+                    "discipline",
+                    "section",
+                    "quantity",
+                    "unit",
+                    "quantity_evidence_id",
+                )
+            }
+            for item in items
+        ],
+        "warnings": warnings,
+    }
+    manifest["manifest_hash"] = _hash_payload(manifest)
+    verification_errors = verify_quantity_evidence_manifest(manifest)
+    if verification_errors:
+        raise QuantityEvidenceError(
+            "Quantity evidence failed verification: "
+            + "; ".join(verification_errors)
+        )
+    return {
+        "items": items,
+        "item_count": len(items),
+        "warnings": warnings,
+        "source_status": "needs_data" if warnings else "calculated",
+        "quantity_evidence_manifest": manifest,
+    }
+
+
+def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
+    """Recompute every quantity and compare it with the item projection."""
+
+    errors: list[str] = []
+    if manifest.get("schema") != QUANTITY_EVIDENCE_SCHEMA:
+        errors.append("manifest schema is invalid")
+    if manifest.get("discipline") != "boq":
+        errors.append("manifest discipline is invalid")
+    entries = manifest.get("entries")
+    items = manifest.get("items")
+    if not isinstance(entries, list):
+        return ["manifest entries must be a list"]
+    if not isinstance(items, list):
+        return ["manifest items must be a list"]
+
+    quantities: dict[str, tuple[float, str]] = {}
+    for raw_entry in entries:
+        if not isinstance(raw_entry, dict):
+            errors.append("quantity entry is invalid")
+            continue
+        evidence_id = str(raw_entry.get("evidence_id") or "")
+        if not evidence_id or evidence_id in quantities:
+            errors.append(f"duplicate or missing evidence_id {evidence_id!r}")
+            continue
+        inputs = raw_entry.get("inputs")
+        outputs = raw_entry.get("outputs")
+        if not isinstance(inputs, dict) or not isinstance(outputs, dict):
+            errors.append(f"{evidence_id} inputs/outputs are invalid")
+            continue
+        formula_id = str(raw_entry.get("formula_id") or "")
+        expected = _oracle_quantity(formula_id, inputs, evidence_id, errors)
+        actual = _oracle_float(outputs.get("quantity"), evidence_id, errors)
+        unit = str(outputs.get("unit") or "")
+        if abs(actual - expected) > 0.011:
+            errors.append(f"{evidence_id} quantity does not reconcile")
+        if not unit:
+            errors.append(f"{evidence_id} unit is missing")
+        quantities[evidence_id] = (actual, unit)
+
+    projected_ids: set[str] = set()
+    for raw_item in items:
+        if not isinstance(raw_item, dict):
+            errors.append("quantity item projection is invalid")
+            continue
+        evidence_id = str(raw_item.get("quantity_evidence_id") or "")
+        if evidence_id in projected_ids:
+            errors.append(f"duplicate item evidence link {evidence_id}")
+        projected_ids.add(evidence_id)
+        if evidence_id not in quantities:
+            errors.append(f"item evidence link {evidence_id!r} is missing")
+            continue
+        expected_quantity, expected_unit = quantities[evidence_id]
+        actual_quantity = _oracle_float(
+            raw_item.get("quantity"), f"item.{evidence_id}", errors
+        )
+        if abs(actual_quantity - expected_quantity) > 0.011:
+            errors.append(f"item {evidence_id} quantity does not reconcile")
+        if str(raw_item.get("unit") or "") != expected_unit:
+            errors.append(f"item {evidence_id} unit does not reconcile")
+    if projected_ids != set(quantities):
+        errors.append("quantity entries and item projections do not match")
+
+    stable = deepcopy(manifest)
+    recorded_hash = str(stable.pop("manifest_hash", ""))
+    if recorded_hash != _hash_payload(stable):
+        errors.append("manifest_hash does not match payload")
+    return errors
+
+
+def _oracle_quantity(
+    formula_id: str,
+    inputs: dict[str, Any],
+    evidence_id: str,
+    errors: list[str],
+) -> float:
+    if formula_id == "scaffold.boq.quantity-from-area/1":
+        area = _oracle_float(inputs.get("measured_area_m2"), evidence_id, errors)
+        waste = _oracle_float(inputs.get("waste_factor"), evidence_id, errors)
+        return round(area * waste, 2)
+    if formula_id == "scaffold.boq.wire-route-length/1":
+        route = _oracle_float(inputs.get("route_length_m"), evidence_id, errors)
+        count = _oracle_float(inputs.get("conductor_count"), evidence_id, errors)
+        waste = _oracle_float(inputs.get("waste_factor"), evidence_id, errors)
+        if not count.is_integer() or count < 1:
+            errors.append(f"{evidence_id} conductor_count is invalid")
+        return round(route * count * waste, 2)
+    if formula_id == "scaffold.boq.concrete-volume/1":
+        rows = inputs.get("room_slabs")
+        if not isinstance(rows, list) or not rows:
+            errors.append(f"{evidence_id} room_slabs are invalid")
+            return 0.0
+        total = 0.0
+        for index, row in enumerate(rows, start=1):
+            if not isinstance(row, dict):
+                errors.append(f"{evidence_id} slab row {index} is invalid")
+                continue
+            area = _oracle_float(row.get("area_m2"), evidence_id, errors)
+            thickness = _oracle_float(
+                row.get("slab_thickness_m"), evidence_id, errors
+            )
+            total += area * thickness
+        return round(total, 3)
+    errors.append(f"{evidence_id} formula_id is unsupported")
+    return 0.0
+
+
+def _slab_rows(
+    room_rows: list[dict[str, Any]],
+    runtime_snapshot: dict[str, Any],
+    *,
+    inventory_scope: str,
+    floor_count: int,
+) -> list[dict[str, Any]]:
+    geometry = _mapping(runtime_snapshot.get("architecture_geometry"))
+    floor_thickness = {
+        max(int(row.get("floor_number") or 1), 1): _positive_float(
+            row.get("slab_thickness_m"),
+            f"floor-{row.get('floor_number') or 1}.slab_thickness_m",
+        )
+        for row in geometry.get("floors", [])
+        if isinstance(row, dict) and row.get("slab_thickness_m") not in (None, "")
+    }
+    civil = _mapping(runtime_snapshot.get("civil"))
+    default_thickness = _optional_positive_float(civil.get("slab_thickness_m"))
+    if default_thickness is None:
+        default_thickness = DEFAULT_SLAB_THICKNESS_M
+
+    rows: list[dict[str, Any]] = []
+    for room in room_rows:
+        repeats = 1 if inventory_scope == "all_floors" else floor_count
+        for repeat in range(repeats):
+            floor_number = (
+                int(room["floor_number"])
+                if inventory_scope == "all_floors"
+                else repeat + 1
+            )
+            rows.append(
+                {
+                    "room_id": str(room["room_id"]),
+                    "floor_number": floor_number,
+                    "area_m2": float(room["area_m2"]),
+                    "slab_thickness_m": floor_thickness.get(
+                        floor_number, default_thickness
+                    ),
+                }
+            )
+    return rows
+
+
+def _slab_source_status(runtime_snapshot: dict[str, Any]) -> str:
+    geometry = _mapping(runtime_snapshot.get("architecture_geometry"))
+    if any(
+        isinstance(row, dict) and row.get("slab_thickness_m") not in (None, "")
+        for row in geometry.get("floors", [])
+    ):
+        return "persisted_geometry"
+    if _optional_positive_float(
+        _mapping(runtime_snapshot.get("civil")).get("slab_thickness_m")
+    ) is not None:
+        return "user_or_profile_provided"
+    return "profile_default"
+
+
+def _distributed_trace(room_ids: list[str], quantity: float) -> dict[str, float]:
+    unique = list(dict.fromkeys(room_ids))
+    if not unique:
+        return {}
+    share = round(quantity / len(unique), 4)
+    trace = {room_id: share for room_id in unique}
+    trace[unique[-1]] = round(quantity - share * (len(unique) - 1), 4)
+    return trace
+
+
+def _entry(
+    *,
+    evidence_id: str,
+    formula_id: str,
+    inputs: dict[str, Any],
+    outputs: dict[str, Any],
+    source_refs: list[dict[str, Any]],
+    status: str,
+) -> dict[str, Any]:
+    return {
+        "evidence_id": evidence_id,
+        "formula_id": formula_id,
+        "inputs": inputs,
+        "outputs": outputs,
+        "source_refs": source_refs,
+        "status": status,
+    }
+
+
+def _mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _positive_float(value: Any, label: str) -> float:
+    parsed = _optional_positive_float(value)
+    if parsed is None:
+        raise QuantityEvidenceError(f"{label} must be a positive finite number.")
+    return parsed
+
+
+def _optional_positive_float(value: Any) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) and parsed > 0 else None
+
+
+def _positive_int(value: Any, label: str) -> int:
+    parsed = _positive_float(value, label)
+    if not parsed.is_integer():
+        raise QuantityEvidenceError(f"{label} must be an integer.")
+    return int(parsed)
+
+
+def _oracle_float(value: Any, label: str, errors: list[str]) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        errors.append(f"{label} must be numeric")
+        return 0.0
+    if not math.isfinite(parsed) or parsed <= 0:
+        errors.append(f"{label} must be positive and finite")
+        return 0.0
+    return parsed
+
+
+def _hash_payload(payload: Any) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()

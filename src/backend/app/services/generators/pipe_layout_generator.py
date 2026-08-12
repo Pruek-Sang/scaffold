@@ -17,6 +17,7 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas as pdf_canvas
 
+from app.services.cross_artifact_trace import build_sanitary_artifact_trace
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -48,6 +49,7 @@ class PipeLayoutGenerator(BaseGenerator):
         """Generate a PDF from a SanitaryRouteModel."""
         route_model = build_sanitary_route_model(input_data)
         model_payload = route_model.to_payload()
+        artifact_trace = build_sanitary_artifact_trace(route_model)
 
         buf = io.BytesIO()
         w, h = landscape(A3)
@@ -108,6 +110,7 @@ class PipeLayoutGenerator(BaseGenerator):
                 "wet_room_count": len(wet_rooms),
                 "sheet_count": 1 + detail_sheets,
                 "detail_sheet_count": detail_sheets,
+                "sanitary_artifact_trace": artifact_trace,
             },
         )
 

@@ -435,17 +435,43 @@ def _build_electrical_ledger(calc_results: dict[str, Any], spec_json: dict[str, 
                 "conduit_within_limit": circuit.get("conduit_within_limit"),
                 "route_length_m": _to_float(circuit.get("route_length_m")),
                 "voltage_drop_pct": _to_float(circuit.get("voltage_drop_pct")),
+                "voltage_drop_limit_pct": _to_float(
+                    circuit.get("voltage_drop_limit_pct")
+                ),
+                "voltage_drop_source_status": _stringify(
+                    circuit.get("voltage_drop_source_status") or "needs_data"
+                ),
+                "voltage_drop_formula_profile": _stringify(
+                    circuit.get("voltage_drop_formula_profile") or ""
+                ),
+                "power_factor": _to_float(circuit.get("power_factor")),
+                "conductor_temperature_c": _to_float(
+                    circuit.get("conductor_temperature_c")
+                ),
+                "reactance_ohm_per_km": _to_float(
+                    circuit.get("reactance_ohm_per_km")
+                ),
+                "wire_source_status": _stringify(
+                    circuit.get("wire_source_status") or "needs_data"
+                ),
                 "requires_rcd": bool(circuit.get("requires_rcd", False)),
                 "rcd_type": _stringify(circuit.get("rcd_type") or ""),
                 "source_status": _stringify(circuit.get("source_status") or "calculated"),
                 "utilization_pct": _to_float(circuit.get("utilization_pct")),
                 "ic_ka": _to_float(circuit.get("ic_ka") or circuit.get("interrupting_capacity_ka")),
-                "source_ref": LedgerSourceRef(
-                    "bim.calc_results",
-                    circuit_id,
-                    "electrical.circuits",
-                    _stringify(circuit.get("source_status") or "calculated"),
-                ).to_payload(),
+                "source_ref": {
+                    **LedgerSourceRef(
+                        "bim.calc_results",
+                        circuit_id,
+                        "electrical.circuits",
+                        _stringify(circuit.get("source_status") or "calculated"),
+                    ).to_payload(),
+                    **(
+                        dict(circuit["source_ref"])
+                        if isinstance(circuit.get("source_ref"), dict)
+                        else {}
+                    ),
+                },
             }
         )
 

@@ -2,9 +2,9 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Phase 24 COMPLETE ✅ — all 5 post-deploy gates GREEN (CD 26636047947). Phase 25 Brief Robustness + Cross-Artifact Consistency + UX Hardening unblocked. |
-| **Date** | 2026-05-29 |
-| **Next Recommended Action** | Start Phase 25 Wave A: add prompt robustness live E2E scenarios (incomplete/typo/partial-forgot brief) with regression harness locking existing chat behavior |
+| **Current Stage** | Phase 28 IN EXECUTION - Engineer-Ready CAD And Cross-Artifact Baseline. Phase 27 source-ledger/document work remains historical input. |
+| **Date** | 2026-08-09 |
+| **Next Recommended Action** | Complete Wave 28-0 reproducible baseline, then move calculation ownership out of drawing models in Wave 28-1. |
 | **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
 | **Phase 23.7 Acceptance** | commit `9fd4186`, CI `26502495796`, CD `26503039697` (17/17), Live Smoke Fast `26504313213` |
 

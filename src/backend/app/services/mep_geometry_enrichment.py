@@ -61,6 +61,8 @@ def enrich_mep_calculations_with_geometry(
             floor_number = int(circuit.get("floor_number", 1) or 1)
             floor_room_ids = [room_id for room_id, floor in floor_by_room.items() if floor == floor_number]
             targets = [centroids[room_id] for room_id in floor_room_ids if room_id in centroids]
+            if targets:
+                circuit["room_ids"] = floor_room_ids
         if not targets:
             continue
         horizontal = max(
@@ -118,10 +120,21 @@ def enrich_mep_calculations_with_geometry(
         circuit["ampacity_a"] = wire_result.ampacity_a
         circuit["effective_ampacity_a"] = wire_result.effective_ampacity_a
         ground_wire = min(max(wire_size, 1.5), 16.0)
+        conductor_count = int(
+            circuit.get("conductor_count") or (5 if is_three_phase else 3)
+        )
+        minimum_conductor_count = 5 if is_three_phase else 3
+        if conductor_count < minimum_conductor_count:
+            raise ValueError(
+                f"Circuit {circuit.get('circuit_id') or 'unknown'} has "
+                f"conductor_count={conductor_count}; minimum is "
+                f"{minimum_conductor_count}"
+            )
         conduit_size, fill_pct, conduit_within_limit = select_conduit(
-            [wire_size, wire_size, ground_wire]
+            [*[wire_size] * (conductor_count - 1), ground_wire]
         )
         circuit["ground_wire_mm2"] = ground_wire
+        circuit["conductor_count"] = conductor_count
         circuit["conduit_size_mm"] = conduit_size
         circuit["conduit_fill_pct"] = round(fill_pct, 2)
         circuit["conduit_within_limit"] = conduit_within_limit
@@ -149,6 +162,7 @@ def enrich_mep_calculations_with_geometry(
                 "ampacity_derating_factor": ampacity_derating_factor,
                 "ampacity_derating_source_status": derating_source_status,
                 "route_source_status": "derived_preliminary",
+                "conductor_count": conductor_count,
                 "voltage_drop_source_status": "calculated",
                 "voltage_drop_formula_profile": circuit.get(
                     "voltage_drop_formula_profile",

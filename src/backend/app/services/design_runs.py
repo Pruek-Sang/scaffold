@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.bim_core import Project, ProjectSpec, Room
-from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
+from app.models.catalog import CatalogEntry, PriceBookItem, StandardProfile
 from app.models.run_results import (
     BOQItem,
     CalcResult,
@@ -86,6 +86,114 @@ def _spec_slab_thickness_m(spec_json: dict[str, Any]) -> float | None:
             if raw_value is not None:
                 return raw_value if raw_value <= 1.0 else raw_value / 1000.0
     return None
+
+
+def _attach_calculation_evidence(
+    calc_results: dict[str, Any],
+    runtime_snapshot: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist calculator-owned evidence before DB rows and exports consume it."""
+
+    from app.services.calculators.electrical_document import (
+        resolve_electrical_document_source,
+        verify_electrical_evidence_manifest,
+    )
+    from app.services.calculators.quantity_evidence import (
+        resolve_quantity_evidence,
+        verify_quantity_evidence_manifest,
+    )
+    from app.services.calculators.sanitary_document import (
+        resolve_sanitary_document_source,
+        verify_sanitary_evidence_manifest,
+    )
+    from app.services.calculators.structural_document import (
+        resolve_structural_document_source,
+        verify_structural_evidence_manifest,
+    )
+
+    basis = runtime_snapshot.get("mep_design_basis")
+    if not isinstance(basis, dict):
+        raise ValueError("Design run has no frozen MEP design basis.")
+    effective_rules = basis.get("effective_rules")
+    electrical_rules = (
+        effective_rules.get("electrical")
+        if isinstance(effective_rules, dict)
+        else None
+    )
+    electrical = calc_results.get("electrical")
+    sanitary_rules = (
+        effective_rules.get("sanitary")
+        if isinstance(effective_rules, dict)
+        else None
+    )
+    sanitary = calc_results.get("sanitary")
+    if not isinstance(electrical_rules, dict) or not isinstance(electrical, dict):
+        raise ValueError("Design run has no electrical calculation authority.")
+    if not isinstance(sanitary_rules, dict) or not isinstance(sanitary, dict):
+        raise ValueError("Design run has no sanitary calculation authority.")
+
+    resolved = resolve_electrical_document_source(
+        electrical,
+        electrical_rules,
+        design_basis_hash=str(basis.get("design_basis_hash") or ""),
+    )
+    manifest = resolved.get("calculation_evidence_manifest")
+    if not isinstance(manifest, dict):
+        raise ValueError("Electrical calculation evidence manifest was not produced.")
+    evidence_errors = verify_electrical_evidence_manifest(manifest)
+    if evidence_errors:
+        raise ValueError(
+            "Electrical calculation evidence failed verification: "
+            + "; ".join(evidence_errors)
+        )
+
+    attached = dict(calc_results)
+    attached["electrical"] = resolved
+    resolved_sanitary = resolve_sanitary_document_source(
+        sanitary,
+        sanitary_rules,
+        design_basis_hash=str(basis.get("design_basis_hash") or ""),
+    )
+    sanitary_manifest = resolved_sanitary.get("calculation_evidence_manifest")
+    if not isinstance(sanitary_manifest, dict):
+        raise ValueError("Sanitary calculation evidence manifest was not produced.")
+    sanitary_errors = verify_sanitary_evidence_manifest(sanitary_manifest)
+    if sanitary_errors:
+        raise ValueError(
+            "Sanitary calculation evidence failed verification: "
+            + "; ".join(sanitary_errors)
+        )
+    attached["sanitary"] = resolved_sanitary
+    civil = attached.get("civil")
+    if not isinstance(civil, dict):
+        raise ValueError("Design run has no structural calculation authority.")
+    resolved_structural = resolve_structural_document_source(
+        civil,
+        runtime_snapshot,
+        design_basis_hash=str(basis.get("design_basis_hash") or ""),
+    )
+    structural_manifest = resolved_structural.get("calculation_evidence_manifest")
+    if not isinstance(structural_manifest, dict):
+        raise ValueError("Structural calculation evidence manifest was not produced.")
+    structural_errors = verify_structural_evidence_manifest(structural_manifest)
+    if structural_errors:
+        raise ValueError(
+            "Structural calculation evidence failed verification: "
+            + "; ".join(structural_errors)
+        )
+    attached["civil"] = resolved_structural
+    quantity_result = resolve_quantity_evidence(attached, runtime_snapshot)
+    quantity_manifest = quantity_result.get("quantity_evidence_manifest")
+    if not isinstance(quantity_manifest, dict):
+        raise ValueError("BOQ quantity evidence manifest was not produced.")
+    quantity_errors = verify_quantity_evidence_manifest(quantity_manifest)
+    if quantity_errors:
+        raise ValueError(
+            "BOQ quantity evidence failed verification: "
+            + "; ".join(quantity_errors)
+        )
+    attached["boq"] = quantity_result
+    return attached
 
 
 async def create_design_run(
@@ -374,6 +482,7 @@ async def execute_design_run(
             rooms=room_payload,
             geom_data={"room_boundary_vertices": room_boundary_vertices},
         )
+        calc_dict = _attach_calculation_evidence(calc_dict, runtime_snapshot)
 
         from app.services.mep_materializer import materialize_mep_results
 
@@ -435,43 +544,17 @@ async def execute_design_run(
 
         # ── 7. Persist BOQ items (from boq + other discipline outputs) ─────
         boq_data = calc_dict.get("boq", {})
-        boq_items_list: list[dict[str, Any]] = boq_data.get("items", []) if isinstance(boq_data, dict) else []
-        boq_warnings: list[str] = []
-
-        # Also extract BOQ-like items from architecture (floor finishes, etc.)
-        arch_data = calc_dict.get("architecture", {})
-        if isinstance(arch_data, dict):
-            arch_rooms = arch_data.get("rooms", [])
-            for room_info in arch_rooms:
-                rname = room_info.get("name", "room")
-                area_val = room_info.get("area_m2", 0)
-                boq_items_list.append({
-                    "item": f"พื้น {rname}",
-                    "quantity": area_val,
-                    "unit": "m²",
-                    "discipline": "architecture",
-                    "section": "floor_finish",
-                    "kind": "floor_finish",
-                    "description": f"Floor finish — {rname}",
-                })
-
-        # Try to extract electrical items from circuits
-        elec_data = calc_dict.get("electrical", {})
-        if isinstance(elec_data, dict):
-            circuits = elec_data.get("circuits", [])
-            for circ in circuits:
-                cname = circ.get("name", "circuit")
-                # Estimate cable length per circuit (rough: 15m per circuit)
-                est_length = 15.0
-                boq_items_list.append({
-                    "item": f"สายไฟ {cname}",
-                    "quantity": est_length,
-                    "unit": "m",
-                    "discipline": "electrical",
-                    "section": "wiring",
-                    "kind": "cable",
-                    "description": f"Cable — {cname}",
-                })
+        boq_items_list: list[dict[str, Any]] = (
+            list(boq_data.get("items", []))
+            if isinstance(boq_data, dict)
+            else []
+        )
+        boq_warnings: list[str] = (
+            list(boq_data.get("warnings", []))
+            if isinstance(boq_data, dict)
+            else []
+        )
+        rooms_by_id = {str(room.id): room for room in rooms}
 
         # Price book lookup
         price_book_id: uuid.UUID | None = run.price_book_id
@@ -487,68 +570,60 @@ async def execute_design_run(
 
             # Lookup catalog entry
             catalog_entry = await _find_catalog_entry(
-                db, discipline=discipline_name, kind=kind, code_hint=item_name
+                db,
+                discipline=discipline_name,
+                kind=kind,
+                code_hint=str(boq_entry.get("catalog_code") or ""),
             )
 
             # Price lookup
             unit_price = 0.0
-            price_snapshot: dict[str, Any] = {}
+            price_snapshot: dict[str, Any] = {
+                "price_source_status": "NEEDS_CATALOG_SOURCE",
+                "catalog_resolution": {
+                    "discipline": discipline_name,
+                    "kind": kind,
+                    "code_hint": boq_entry.get("catalog_code"),
+                },
+                "quantity_evidence_id": boq_entry.get("quantity_evidence_id"),
+                "quantity_source_status": boq_entry.get(
+                    "quantity_source_status",
+                    "needs_data",
+                ),
+            }
             if catalog_entry and price_book_id:
                 price_lookup = await _find_price(
                     db, catalog_entry.id, price_book_id
                 )
                 if price_lookup is not None:
                     unit_price = float(price_lookup["unit_price"])
-                    price_snapshot = price_lookup["snapshot"]
+                    price_snapshot.update(price_lookup["snapshot"])
+                    price_snapshot["price_source_status"] = "VERIFIED"
                 else:
+                    price_snapshot["price_source_status"] = "NO_PRICE_SOURCE"
                     boq_warnings.append(
                         f"No price found for {item_name} in price book {price_book_id}"
                     )
             elif catalog_entry:
-                # No price book — try any active price book
-                price_lookup = await _find_any_price(db, catalog_entry.id)
-                if price_lookup is not None:
-                    unit_price = float(price_lookup["unit_price"])
-                    price_snapshot = price_lookup["snapshot"]
-                else:
-                    boq_warnings.append(
-                        f"No price found for {item_name} (no price book specified)"
-                    )
+                price_snapshot["price_source_status"] = "NO_PRICE_BOOK_SELECTED"
+                price_snapshot["catalog_entry_id"] = str(catalog_entry.id)
+                boq_warnings.append(
+                    f"No price book selected for {item_name}"
+                )
             else:
                 boq_warnings.append(
-                    f"No catalog entry found for {item_name} (kind={kind})"
+                    "NEEDS_CATALOG_SOURCE: "
+                    f"{item_name} (discipline={discipline_name}, kind={kind})"
                 )
 
             total_price = qty * unit_price
 
-            # Resolve catalog_entry_id — must be a real FK row
-            if catalog_entry is not None:
-                resolved_catalog_id = catalog_entry.id
-            else:
-                # Fallback: find *any* active catalog entry (first match)
-                fallback_catalog_stmt = (
-                    select(CatalogEntry)
-                    .where(CatalogEntry.is_active.is_(True))  # type: ignore[attr-defined]
-                    .limit(1)
-                )
-                fallback_result = await db.execute(fallback_catalog_stmt)
-                fallback_entry = fallback_result.scalars().first()
-                if fallback_entry is not None:
-                    resolved_catalog_id = fallback_entry.id
-                else:
-                    # Last resort: create a generic catch-all catalog entry
-                    catch_all = CatalogEntry(
-                        kind=kind or "general",
-                        code=f"auto-{discipline_name}-{kind or 'general'}",
-                        name=f"Auto-created: {discipline_name}/{kind}",
-                        description=f"Auto-created catalog entry for {discipline_name}/{kind}",
-                        unit=unit_str,
-                        discipline=discipline_name,
-                        is_active=True,
-                    )
-                    db.add(catch_all)
-                    await db.flush()
-                    resolved_catalog_id = catch_all.id
+            # A calculated quantity can exist before an exact catalog product
+            # is selected. Persist that honest gap instead of borrowing or
+            # auto-creating an unrelated global catalog row.
+            resolved_catalog_id = (
+                catalog_entry.id if catalog_entry is not None else None
+            )
 
             # Create BOQItem
             boq_item = BOQItem(
@@ -570,16 +645,44 @@ async def execute_design_run(
             db.add(boq_item)
             await db.flush()
 
-            # Create QuantityTrace links to the corresponding CalcResult
-            calc_result_id = discipline_ids.get(discipline_name, discipline_ids.get("boq", run.id))
-            trace = QuantityTrace(
-                boq_item_id=boq_item.id,
-                calc_result_id=calc_result_id,
-                room_id=rooms[0].id if rooms else uuid.uuid4(),
-                quantity=qty,
-                unit=unit_str,
+            # Persist the calculator-owned room allocation instead of assigning
+            # every quantity to a sentinel room.
+            calc_result_id = discipline_ids.get(
+                discipline_name,
+                discipline_ids.get("boq", run.id),
             )
-            db.add(trace)
+            raw_trace = boq_entry.get("quantity_trace")
+            trace_rows: list[tuple[Room, float]] = []
+            if isinstance(raw_trace, dict):
+                for raw_room_id, raw_quantity in raw_trace.items():
+                    trace_room = rooms_by_id.get(str(raw_room_id))
+                    if trace_room is None:
+                        raise ValueError(
+                            "BOQ quantity trace references a room outside the "
+                            f"design run: {raw_room_id}"
+                        )
+                    trace_rows.append((trace_room, float(raw_quantity)))
+            if not trace_rows:
+                if not rooms:
+                    raise ValueError("BOQ quantity trace requires a persisted room.")
+                trace_rows = [(rooms[0], qty)]
+                boq_warnings.append(
+                    f"Quantity trace for {item_name} has project-level lineage only."
+                )
+            if abs(sum(value for _, value in trace_rows) - qty) > 0.011:
+                raise ValueError(
+                    f"BOQ quantity trace for {item_name} does not reconcile."
+                )
+            for trace_room, trace_quantity in trace_rows:
+                db.add(
+                    QuantityTrace(
+                        boq_item_id=boq_item.id,
+                        calc_result_id=calc_result_id,
+                        room_id=trace_room.id,
+                        quantity=trace_quantity,
+                        unit=unit_str,
+                    )
+                )
 
         # Merge BOQ warnings into all_warnings
         for bw in boq_warnings:
@@ -813,24 +916,18 @@ async def _find_catalog_entry(
     kind: str,
     code_hint: str = "",
 ) -> CatalogEntry | None:
-    """Find a matching catalog entry by discipline + kind (+ optional code)."""
+    """Resolve an exact selected catalog product without guessing."""
+    normalized_code = code_hint.strip()
+    if not normalized_code:
+        return None
     stmt = (
         select(CatalogEntry)
         .where(CatalogEntry.discipline == discipline)
         .where(CatalogEntry.kind == kind)
+        .where(CatalogEntry.code == normalized_code)
         .where(CatalogEntry.is_active.is_(True))  # type: ignore[attr-defined]
     )
-    if code_hint:
-        # Try exact code match first
-        normalized = code_hint.lower().replace(" ", "_").replace("—", "").replace(",", "")
-        code_stmt = stmt.where(CatalogEntry.code.ilike(f"%{normalized}%"))
-        code_result = await db.execute(code_stmt)
-        entry = code_result.scalars().first()
-        if entry is not None:
-            return entry
-
-    # Fallback: first active entry for this discipline+kind
-    result = await db.execute(stmt.limit(1))
+    result = await db.execute(stmt)
     return result.scalars().first()
 
 
@@ -857,37 +954,6 @@ async def _find_price(
         "snapshot": {
             "price_book_item_id": str(pbi.id),
             "price_book_id": str(price_book_id),
-            "catalog_entry_id": str(catalog_entry_id),
-            "unit_price": float(pbi.unit_price),
-            "currency": pbi.currency,
-            "source_meta": pbi.source_meta or {},
-        },
-    }
-
-
-async def _find_any_price(
-    db: AsyncSession,
-    catalog_entry_id: uuid.UUID,
-) -> dict[str, Any] | None:
-    """Lookup unit price from any active price book."""
-    stmt = (
-        select(PriceBookItem)
-        .join(PriceBook, PriceBook.id == PriceBookItem.price_book_id)
-        .where(PriceBookItem.catalog_entry_id == catalog_entry_id)
-        .where(PriceBook.is_active.is_(True))  # type: ignore[attr-defined]
-        .limit(1)
-    )
-    result = await db.execute(stmt)
-    pbi = result.scalars().first()
-    if pbi is None:
-        return None
-
-    return {
-        "unit_price": pbi.unit_price,
-        "currency": pbi.currency,
-        "snapshot": {
-            "price_book_item_id": str(pbi.id),
-            "price_book_id": str(pbi.price_book_id),
             "catalog_entry_id": str(catalog_entry_id),
             "unit_price": float(pbi.unit_price),
             "currency": pbi.currency,

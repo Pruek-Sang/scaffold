@@ -365,7 +365,7 @@ class ElevationGenerator(BaseGenerator):
                     v1, v2 = verts[i], verts[i + 1]
                     px1 = origin_x + ((v1[0] - min_x) / total_w_m) * (total_w_m * MM_PER_M / scale) * mm
                     py1 = origin_y + ((v1[2] - min_z) / total_h_m) * (total_h_m * MM_PER_M / scale) * mm
-                    px2 = origin_y + ((v2[0] - min_x) / total_w_m) * (total_w_m * MM_PER_M / scale) * mm
+                    px2 = origin_x + ((v2[0] - min_x) / total_w_m) * (total_w_m * MM_PER_M / scale) * mm
                     py2 = origin_y + ((v2[2] - min_z) / total_h_m) * (total_h_m * MM_PER_M / scale) * mm
                     c.line(px1, py1, px2, py2)
 

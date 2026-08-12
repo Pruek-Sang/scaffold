@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import uuid
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
 from app.models.drawing_export import Export
 from app.models.run_results import DesignRun
+from app.services.cross_artifact_trace import build_engineer_package_parity
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
@@ -272,6 +274,26 @@ async def build_project_package(
             missing_codes=missing_codes,
         )
 
+    cross_artifact_parity: dict[str, object] | None = None
+    if normalized_audience == "engineer":
+        cross_artifact_parity = build_engineer_package_parity(export_map)
+        if cross_artifact_parity["verdict"] != "PASS":
+            raw_parity_errors = cross_artifact_parity.get("errors")
+            parity_errors = [
+                str(error)
+                for error in (
+                    raw_parity_errors
+                    if isinstance(raw_parity_errors, list)
+                    else []
+                )
+            ]
+            raise PackageBundleError(
+                409,
+                "cross_artifact_mismatch",
+                "Engineer package cross-artifact parity failed: "
+                + "; ".join(parity_errors[:5]),
+            )
+
     buffer = io.BytesIO()
     with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as zip_file:
         # ── Step 1: Write cover.pdf as first entry (index 0) ────────
@@ -296,7 +318,7 @@ async def build_project_package(
                     missing_codes=[doc_code],
                 )
             if doc_code == "FLR-PLAN-DXF" and export_content.startswith(b"PK\x03\x04"):
-                dxf_filenames: list[str] = []
+                dxf_files: list[tuple[str, str, bytes]] = []
                 with ZipFile(io.BytesIO(export_content)) as sub_zip:
                     for sub_name in sub_zip.namelist():
                         sub_data = sub_zip.read(sub_name)
@@ -323,17 +345,26 @@ async def build_project_package(
                         else:
                             entry_path = f"{normalized_audience}/{sub_name}"
                             zip_file.writestr(entry_path, sub_data)
-                            dxf_filenames.append(entry_path)
+                            if sub_name.lower().endswith(".dxf"):
+                                dxf_files.append((sub_name, entry_path, sub_data))
                 # Add FLR-PLAN-DXF to manifest entries — one per concrete DXF file
                 extension = export.format or "dxf"
-                if dxf_filenames:
-                    for df_name in dxf_filenames:
-                        document_manifest_entries.append({
-                            "index": index,
-                            "doc_code": doc_code,
-                            "filename": df_name,
-                            "format": extension,
-                        })
+                if dxf_files:
+                    for source_name, dxf_name, dxf_data in dxf_files:
+                        document_manifest_entries.append(
+                            {
+                                "index": index,
+                                "doc_code": doc_code,
+                                "filename": dxf_name,
+                                "source_filename": source_name,
+                                "format": extension,
+                                **_manifest_export_fields(
+                                    export,
+                                    dxf_data,
+                                    container_content=export_content,
+                                ),
+                            }
+                        )
                 else:
                     # No DXF files found in sub-zip — skip manifest entry entirely.
                     # A manifest entry with a bare directory prefix is worse than none.
@@ -345,12 +376,15 @@ async def build_project_package(
                     f"{index:02d}_{doc_code}.{extension}"
                 )
                 zip_file.writestr(entry_name, export_content)
-                document_manifest_entries.append({
-                    "index": index,
-                    "doc_code": doc_code,
-                    "filename": entry_name,
-                    "format": extension,
-                })
+                document_manifest_entries.append(
+                    {
+                        "index": index,
+                        "doc_code": doc_code,
+                        "filename": entry_name,
+                        "format": extension,
+                        **_manifest_export_fields(export, export_content),
+                    }
+                )
 
         # ── Step 3: Write top-level manifest.json ───────────────────
         manifest = {
@@ -361,6 +395,8 @@ async def build_project_package(
             "document_count": len(document_manifest_entries),
             "documents": document_manifest_entries,
         }
+        if cross_artifact_parity is not None:
+            manifest["cross_artifact_parity"] = cross_artifact_parity
         zip_file.writestr("manifest.json", json.dumps(manifest, indent=2))
 
         # Write lineage as ZIP comment (uncompressed, always visible in raw bytes).
@@ -377,6 +413,34 @@ async def build_project_package(
         f"run-{str(design_run.id)[:8]}.zip"
     )
     return PackageBundle(content=buffer.getvalue(), filename=filename)
+
+
+def _manifest_export_fields(
+    export: Export,
+    content: bytes,
+    *,
+    container_content: bytes | None = None,
+) -> dict[str, object]:
+    """Bind a package entry to its persisted export and source lineage."""
+
+    metadata = (
+        export.export_metadata
+        if isinstance(export.export_metadata, dict)
+        else {}
+    )
+    fields: dict[str, object] = {
+        "export_id": str(export.id),
+        "design_run_id": str(export.design_run_id),
+        "bytes": len(content),
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "design_basis_hash": str(metadata.get("design_basis_hash") or ""),
+        "source_model_hash": str(metadata.get("source_model_hash") or ""),
+        "source_status": str(metadata.get("source_status") or ""),
+    }
+    if container_content is not None:
+        fields["container_bytes"] = len(container_content)
+        fields["container_sha256"] = hashlib.sha256(container_content).hexdigest()
+    return fields
 
 
 async def list_project_schedule(

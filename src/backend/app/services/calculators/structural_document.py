@@ -1,0 +1,559 @@
+"""Calculator-owned structural evidence for preliminary calculation documents.
+
+The civil calculator owns all numeric engineering decisions.  This module
+freezes those decisions into a verifiable manifest so PDF and CAD renderers can
+display the same values without repeating load, column, or footing formulas.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from copy import deepcopy
+from hashlib import sha256
+from typing import Any
+
+from app.services.calculators.civil import resolve_structural_profile
+
+
+EVIDENCE_SCHEMA = "scaffold.calculation_evidence_manifest/1"
+STRUCTURAL_FORMULA_ID = "scaffold.structural.preliminary-gravity-loads/1"
+
+
+class StructuralCalculationEvidenceError(ValueError):
+    """Raised when structural results cannot be reconciled to their basis."""
+
+
+def resolve_structural_document_source(
+    civil: dict[str, Any],
+    runtime_snapshot: dict[str, Any],
+    *,
+    design_basis_hash: str = "",
+) -> dict[str, Any]:
+    """Validate and freeze structural values consumed by downstream artifacts."""
+
+    resolved = deepcopy(civil)
+    existing_manifest = resolved.get("calculation_evidence_manifest")
+    if isinstance(existing_manifest, dict):
+        errors = verify_structural_evidence_manifest(existing_manifest)
+        if errors:
+            raise StructuralCalculationEvidenceError(
+                "Existing structural calculation evidence failed verification: "
+                + "; ".join(errors)
+            )
+
+    profile = _required_mapping(resolved.get("calculation_profile"), "calculation_profile")
+    _verify_profile_hash(profile)
+    _verify_frozen_profile(profile, runtime_snapshot)
+
+    rooms = _normalise_room_basis(resolved.get("room_loads"))
+    _verify_runtime_rooms(rooms, runtime_snapshot)
+    inventory_scope = _required_text(resolved.get("inventory_scope"), "inventory_scope")
+    inventory_multiplier = _positive_int(
+        resolved.get("inventory_multiplier"), "inventory_multiplier"
+    )
+    floor_count = _positive_int(resolved.get("floor_count"), "floor_count")
+    slab_thickness_m = _positive_float(
+        resolved.get("slab_thickness_m"), "slab_thickness_m"
+    )
+    footing = _required_mapping(resolved.get("footing"), "footing")
+    soil_bearing_kpa = _positive_float(
+        footing.get("soil_bearing_kpa"), "footing.soil_bearing_kpa"
+    )
+
+    water_tank = resolved.get("water_tank_load")
+    solar = resolved.get("solar_roof_load")
+    supplemental = {
+        "water_tank_design_kn": _mapping_float(
+            water_tank, "design_kn", "water_tank_load.design_kn"
+        ),
+        "solar_total_dead_kn": _mapping_float(
+            solar, "total_dead_kn", "solar_roof_load.total_dead_kn"
+        ),
+        "hvac_roof_load_kn": _nonnegative_float(
+            resolved.get("hvac_roof_load_kn", 0.0), "hvac_roof_load_kn"
+        ),
+    }
+    seismic_design = _normalise_seismic_design(
+        resolved.get("seismic_design"), runtime_snapshot
+    )
+    inputs = {
+        "calculation_profile": profile,
+        "inventory_scope": inventory_scope,
+        "inventory_multiplier": inventory_multiplier,
+        "floor_count": floor_count,
+        "slab_thickness_m": slab_thickness_m,
+        "rooms": rooms,
+        "supplemental_dead_loads_kn": supplemental,
+        "soil_bearing_kpa": soil_bearing_kpa,
+        "seismic_design": seismic_design,
+    }
+    expected = _calculate_expected_outputs(inputs)
+    _assert_structural_matches(resolved, expected)
+
+    resolved.update(deepcopy(expected))
+    resolved["water_tank_load"] = deepcopy(water_tank) if isinstance(water_tank, dict) else {}
+    resolved["solar_roof_load"] = deepcopy(solar) if isinstance(solar, dict) else {}
+    resolved["hvac_roof_load_kn"] = supplemental["hvac_roof_load_kn"]
+    resolved["calculation_profile"] = profile
+    resolved["inventory_scope"] = inventory_scope
+    resolved["inventory_multiplier"] = inventory_multiplier
+    resolved["floor_count"] = floor_count
+    resolved["slab_thickness_m"] = slab_thickness_m
+
+    manifest = {
+        "schema": EVIDENCE_SCHEMA,
+        "discipline": "structural",
+        "design_basis_hash": design_basis_hash,
+        "entries": [
+            {
+                "evidence_id": "structural.gravity_loads",
+                "formula_id": STRUCTURAL_FORMULA_ID,
+                "inputs": inputs,
+                "outputs": expected,
+                "unit": "mixed",
+                "source_refs": [
+                    {"source_field": "civil.calculation_profile"},
+                    {"source_field": "civil.room_loads"},
+                    {"source_field": "civil.water_tank_load"},
+                    {"source_field": "civil.solar_roof_load"},
+                    {"source_field": "civil.hvac_roof_load_kn"},
+                ],
+                "status": "calculated",
+            }
+        ],
+    }
+    manifest["manifest_hash"] = _hash_payload(manifest)
+    resolved["calculation_evidence_manifest"] = manifest
+    return resolved
+
+
+def verify_structural_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
+    """Independently recompute the structural manifest and report mismatches."""
+
+    errors: list[str] = []
+    if manifest.get("schema") != EVIDENCE_SCHEMA:
+        errors.append("manifest schema is invalid")
+    if manifest.get("discipline") != "structural":
+        errors.append("manifest discipline is invalid")
+    entries = manifest.get("entries")
+    if not isinstance(entries, list):
+        return ["manifest entries must be a list"]
+    aggregate = next(
+        (
+            entry
+            for entry in entries
+            if isinstance(entry, dict)
+            and entry.get("formula_id") == STRUCTURAL_FORMULA_ID
+        ),
+        None,
+    )
+    if not isinstance(aggregate, dict):
+        return ["structural aggregate evidence is missing"]
+    inputs = aggregate.get("inputs")
+    outputs = aggregate.get("outputs")
+    if not isinstance(inputs, dict) or not isinstance(outputs, dict):
+        return ["structural aggregate inputs/outputs are invalid"]
+
+    try:
+        profile = _required_mapping(
+            inputs.get("calculation_profile"), "calculation_profile"
+        )
+        _verify_profile_hash(profile)
+        expected = _calculate_expected_outputs(inputs)
+        _collect_output_mismatches(outputs, expected, errors)
+    except StructuralCalculationEvidenceError as exc:
+        errors.append(str(exc))
+
+    if manifest.get("manifest_hash") != _hash_payload(manifest):
+        errors.append("manifest_hash does not match payload")
+    return errors
+
+
+def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
+    profile = _required_mapping(inputs.get("calculation_profile"), "calculation_profile")
+    rooms = _normalise_room_basis(inputs.get("rooms"))
+    multiplier = _positive_int(inputs.get("inventory_multiplier"), "inventory_multiplier")
+    slab_thickness = _positive_float(inputs.get("slab_thickness_m"), "slab_thickness_m")
+    unit_weight = _positive_float(
+        profile.get("reinforced_concrete_unit_weight_kn_m3"),
+        "profile.reinforced_concrete_unit_weight_kn_m3",
+    )
+    superimposed = _required_mapping(
+        profile.get("superimposed_dead_load_kn_m2"),
+        "profile.superimposed_dead_load_kn_m2",
+    )
+    components = {"slab": round(slab_thickness * unit_weight, 3)}
+    for key in sorted(superimposed):
+        components[str(key)] = round(
+            _nonnegative_float(superimposed[key], f"profile.superimposed.{key}"),
+            3,
+        )
+    total_dead_per_area = sum(components.values())
+
+    live_table = _required_mapping(
+        profile.get("live_load_kn_m2"), "profile.live_load_kn_m2"
+    )
+    default_live = _nonnegative_float(
+        live_table.get("default"), "profile.live_load.default"
+    )
+    combinations = _required_mapping(
+        profile.get("load_combinations"), "profile.load_combinations"
+    )
+    dead_only_basis = _required_mapping(
+        combinations.get("strength_dead_only"), "profile.strength_dead_only"
+    )
+    dead_live_basis = _required_mapping(
+        combinations.get("strength_dead_live"), "profile.strength_dead_live"
+    )
+    dead_only_d = _positive_float(
+        dead_only_basis.get("dead_factor"), "profile.dead_only.dead_factor"
+    )
+    dead_only_l = _nonnegative_float(
+        dead_only_basis.get("live_factor", 0.0), "profile.dead_only.live_factor"
+    )
+    dead_live_d = _positive_float(
+        dead_live_basis.get("dead_factor"), "profile.dead_live.dead_factor"
+    )
+    dead_live_l = _positive_float(
+        dead_live_basis.get("live_factor"), "profile.dead_live.live_factor"
+    )
+
+    expected_rooms: list[dict[str, Any]] = []
+    base_dead = 0.0
+    base_live = 0.0
+    for room in rooms:
+        area = room["area_m2"]
+        room_type = room["room_type"]
+        live_per_area = _nonnegative_float(
+            live_table.get(room_type, default_live),
+            f"profile.live_load.{room_type}",
+        )
+        room_dead = area * total_dead_per_area
+        room_live = area * live_per_area
+        expected_rooms.append(
+            {
+                **room,
+                "dead_load_kn_m2": round(total_dead_per_area, 3),
+                "dead_load_kn": round(room_dead, 3),
+                "live_load_kn_m2": round(live_per_area, 3),
+                "live_load_kn": round(room_live, 3),
+                "combo_dead_only_kn": round(
+                    dead_only_d * room_dead + dead_only_l * room_live, 3
+                ),
+                "combo_dead_live_kn": round(
+                    dead_live_d * room_dead + dead_live_l * room_live, 3
+                ),
+            }
+        )
+        base_dead += room_dead
+        base_live += room_live
+
+    base_dead *= multiplier
+    base_live *= multiplier
+    supplemental = _required_mapping(
+        inputs.get("supplemental_dead_loads_kn"),
+        "supplemental_dead_loads_kn",
+    )
+    additional = sum(
+        _nonnegative_float(value, f"supplemental.{key}")
+        for key, value in supplemental.items()
+    )
+    total_dead = base_dead + additional
+    dead_only_total = dead_only_d * total_dead + dead_only_l * base_live
+    dead_live_total = dead_live_d * total_dead + dead_live_l * base_live
+
+    minimum_columns = _positive_int(
+        profile.get("minimum_preliminary_column_count"),
+        "profile.minimum_preliminary_column_count",
+    )
+    column_count = max(len(expected_rooms) * multiplier // 2, minimum_columns)
+    load_per_column = dead_live_total / column_count
+    soil = _positive_float(inputs.get("soil_bearing_kpa"), "soil_bearing_kpa")
+    area = load_per_column / soil
+    footing: dict[str, Any] = {
+        "area_m2": round(area, 3),
+        "width_m": round(math.sqrt(area), 3),
+        "required_area_m2": round(area, 3),
+        "soil_bearing_kpa": soil,
+        "load_per_column_kn": round(load_per_column, 3),
+        "source_status": "derived_preliminary",
+        "soil_test_required": bool(profile.get("soil_test_required", True)),
+    }
+    if soil < 50.0:
+        footing["warning"] = (
+            f"Allowable bearing capacity {soil:.0f} kPa is very low - "
+            "geotechnical engineer review recommended"
+        )
+
+    return {
+        "dead_load_components_kn_m2": components,
+        "total_dead_load_kn_m2": round(total_dead_per_area, 3),
+        "slab_dead_load_kn_m2": round(components["slab"], 2),
+        "room_loads": expected_rooms,
+        "room_live_loads": [
+            {"name": row["name"], "live_load_kn": row["live_load_kn"]}
+            for row in expected_rooms
+        ],
+        "total_live_load_kn": round(base_live, 2),
+        "total_dead_load_kn": round(total_dead, 2),
+        "additional_dead_load_kn": round(additional, 3),
+        "load_combinations": {
+            "strength_dead_only_kn": round(dead_only_total, 3),
+            "strength_dead_live_kn": round(dead_live_total, 3),
+        },
+        "floor_load_combination_kn": round(dead_live_total, 2),
+        "column_basis": {
+            "column_count": column_count,
+            "load_per_column_kn": round(load_per_column, 3),
+            "method": _required_text(
+                profile.get("column_count_method"), "profile.column_count_method"
+            ),
+            "source_status": "derived_preliminary",
+        },
+        "footing": footing,
+        "materials": {
+            "structural_system": _required_text(
+                profile.get("structural_system"), "profile.structural_system"
+            ),
+            "concrete_grade_ksc": _positive_float(
+                profile.get("concrete_grade_ksc"), "profile.concrete_grade_ksc"
+            ),
+            "steel_grade": _required_text(
+                profile.get("steel_grade"), "profile.steel_grade"
+            ),
+        },
+        "seismic_design": deepcopy(
+            _required_mapping(inputs.get("seismic_design"), "seismic_design")
+        ),
+    }
+
+
+def _normalise_room_basis(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or not value:
+        raise StructuralCalculationEvidenceError(
+            "Structural calculation authority must provide room_loads."
+        )
+    rooms: list[dict[str, Any]] = []
+    ids: set[str] = set()
+    for index, raw in enumerate(value, start=1):
+        row = _required_mapping(raw, f"room_loads[{index}]")
+        room_id = _required_text(row.get("room_id"), f"room_loads[{index}].room_id")
+        if room_id in ids:
+            raise StructuralCalculationEvidenceError(
+                f"Duplicate structural room_id {room_id!r}."
+            )
+        ids.add(room_id)
+        rooms.append(
+            {
+                "room_id": room_id,
+                "name": _required_text(row.get("name"), f"{room_id}.name"),
+                "room_type": _required_text(
+                    row.get("room_type"), f"{room_id}.room_type"
+                ),
+                "floor_number": _positive_int(
+                    row.get("floor_number"), f"{room_id}.floor_number"
+                ),
+                "area_m2": round(
+                    _positive_float(row.get("area_m2"), f"{room_id}.area_m2"), 3
+                ),
+                "source_status": _required_text(
+                    row.get("source_status"), f"{room_id}.source_status"
+                ),
+            }
+        )
+    return rooms
+
+
+def _verify_runtime_rooms(
+    room_basis: list[dict[str, Any]], runtime_snapshot: dict[str, Any]
+) -> None:
+    raw_rooms = runtime_snapshot.get("rooms")
+    if not isinstance(raw_rooms, list) or not raw_rooms:
+        return
+    runtime_by_id = {
+        str(room.get("id")): room
+        for room in raw_rooms
+        if isinstance(room, dict) and room.get("id")
+    }
+    for room in room_basis:
+        source = runtime_by_id.get(room["room_id"])
+        if source is None:
+            raise StructuralCalculationEvidenceError(
+                f"Structural room {room['room_id']!r} is absent from frozen Brief."
+            )
+        source_type = str(source.get("type") or source.get("room_type") or "")
+        if source_type and source_type != room["room_type"]:
+            raise StructuralCalculationEvidenceError(
+                f"Structural room {room['room_id']!r} type does not match frozen Brief."
+            )
+        source_area = _runtime_room_area(source)
+        if source_area is not None and not math.isclose(
+            source_area, room["area_m2"], rel_tol=0.0, abs_tol=0.01
+        ):
+            raise StructuralCalculationEvidenceError(
+                f"Structural room {room['room_id']!r} area does not match frozen Brief."
+            )
+
+
+def _runtime_room_area(room: dict[str, Any]) -> float | None:
+    for key in ("area_m2", "area_sqm"):
+        value = room.get(key)
+        if isinstance(value, (int, float)) and float(value) > 0:
+            return round(float(value), 3)
+    width = room.get("width") or room.get("width_m")
+    length = room.get("length") or room.get("length_m")
+    if isinstance(width, (int, float)) and isinstance(length, (int, float)):
+        area = float(width) * float(length)
+        return round(area, 3) if area > 0 else None
+    return None
+
+
+def _verify_frozen_profile(
+    profile: dict[str, Any], runtime_snapshot: dict[str, Any]
+) -> None:
+    standard_profile = runtime_snapshot.get("standard_profile")
+    rules = standard_profile.get("rules") if isinstance(standard_profile, dict) else None
+    if not isinstance(rules, dict) or not isinstance(rules.get("structural"), dict):
+        return
+    expected = resolve_structural_profile(runtime_snapshot)
+    if profile.get("profile_hash") != expected.get("profile_hash"):
+        raise StructuralCalculationEvidenceError(
+            "Structural calculation profile does not match the frozen StandardProfile."
+        )
+
+
+def _verify_profile_hash(profile: dict[str, Any]) -> None:
+    stable = deepcopy(profile)
+    actual = stable.pop("profile_hash", None)
+    if not actual or actual != _hash_payload(stable):
+        raise StructuralCalculationEvidenceError(
+            "Structural calculation profile hash is invalid."
+        )
+
+
+def _normalise_seismic_design(
+    value: Any, runtime_snapshot: dict[str, Any]
+) -> dict[str, Any]:
+    result = deepcopy(value) if isinstance(value, dict) else {"status": "NEEDS_SITE_DATA"}
+    civil = runtime_snapshot.get("civil")
+    source = civil.get("seismic") if isinstance(civil, dict) else None
+    if isinstance(source, dict):
+        if result != source:
+            raise StructuralCalculationEvidenceError(
+                "Seismic design does not match the frozen Brief input."
+            )
+    elif result != {"status": "NEEDS_SITE_DATA"}:
+        raise StructuralCalculationEvidenceError(
+            "Seismic values require explicit frozen site data."
+        )
+    return result
+
+
+def _assert_structural_matches(
+    actual: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    errors: list[str] = []
+    _collect_output_mismatches(actual, expected, errors)
+    if errors:
+        raise StructuralCalculationEvidenceError("; ".join(errors))
+
+
+def _collect_output_mismatches(
+    actual: dict[str, Any], expected: dict[str, Any], errors: list[str]
+) -> None:
+    for key, expected_value in expected.items():
+        if key not in actual:
+            errors.append(f"{key} is missing")
+            continue
+        _compare_value(actual[key], expected_value, key, errors)
+
+
+def _compare_value(actual: Any, expected: Any, path: str, errors: list[str]) -> None:
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict):
+            errors.append(f"{path} is not a mapping")
+            return
+        for key, value in expected.items():
+            if key not in actual:
+                errors.append(f"{path}.{key} is missing")
+            else:
+                _compare_value(actual[key], value, f"{path}.{key}", errors)
+        return
+    if isinstance(expected, list):
+        if not isinstance(actual, list) or len(actual) != len(expected):
+            errors.append(f"{path} length does not reconcile")
+            return
+        for index, value in enumerate(expected):
+            _compare_value(actual[index], value, f"{path}[{index}]", errors)
+        return
+    if isinstance(expected, (int, float)) and not isinstance(expected, bool):
+        try:
+            number = float(actual)
+        except (TypeError, ValueError):
+            errors.append(f"{path} is not numeric")
+            return
+        if not math.isclose(number, float(expected), rel_tol=0.0, abs_tol=0.011):
+            errors.append(f"{path} does not reconcile")
+        return
+    if actual != expected:
+        errors.append(f"{path} does not reconcile")
+
+
+def _mapping_float(value: Any, key: str, label: str) -> float:
+    if not isinstance(value, dict):
+        return 0.0
+    return _nonnegative_float(value.get(key, 0.0), label)
+
+
+def _required_mapping(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise StructuralCalculationEvidenceError(f"{label} must be a mapping.")
+    return deepcopy(value)
+
+
+def _required_text(value: Any, label: str) -> str:
+    text = str(value or "").strip()
+    if not text:
+        raise StructuralCalculationEvidenceError(f"{label} is required.")
+    return text
+
+
+def _positive_float(value: Any, label: str) -> float:
+    number = _nonnegative_float(value, label)
+    if number <= 0:
+        raise StructuralCalculationEvidenceError(f"{label} must be positive.")
+    return number
+
+
+def _nonnegative_float(value: Any, label: str) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise StructuralCalculationEvidenceError(f"{label} must be numeric.") from exc
+    if not math.isfinite(number) or number < 0:
+        raise StructuralCalculationEvidenceError(
+            f"{label} must be a finite non-negative number."
+        )
+    return number
+
+
+def _positive_int(value: Any, label: str) -> int:
+    number = _positive_float(value, label)
+    integer = int(number)
+    if not math.isclose(number, integer, rel_tol=0.0, abs_tol=1e-9):
+        raise StructuralCalculationEvidenceError(f"{label} must be an integer.")
+    return integer
+
+
+def _hash_payload(payload: dict[str, Any]) -> str:
+    stable = deepcopy(payload)
+    stable.pop("manifest_hash", None)
+    encoded = json.dumps(
+        stable,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()

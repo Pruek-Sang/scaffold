@@ -1,24 +1,9 @@
-"""
-Structural Calculation PDF Generator
-=======================================
-Generates a PDF with structural engineering calculations:
-  - Dead loads per room
-  - Live loads per room type
-  - Load combinations (1.4DL, 1.2DL+1.6LL)
-  - Column loads, footing areas
-  - Thai standard references: มยผ. 1332-57, มอก. 24-2559
-
-อ้างอิง:
-  - มยผ. 1332-57: การออกแบบอาคารต้านทานแผ่นดินไหว
-  - มอก. 24-2559: มาตรฐานงานคอนกรีตเสริมเหล็ก
-  - วสท. มาตรฐานกำลังอัด
-"""
+"""Render the calculator-owned preliminary structural calculation report."""
 
 from __future__ import annotations
 
 import io
-import logging
-import math
+from copy import deepcopy
 from typing import Any
 
 from reportlab.lib import colors
@@ -35,14 +20,14 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.services.generators.base import (
-    BaseGenerator,
-    GeneratorInput,
-    GeneratorResult,
+from app.services.calculators.structural_document import (
+    StructuralCalculationEvidenceError,
+    resolve_structural_document_source,
+    verify_structural_evidence_manifest,
 )
+from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
-logger = logging.getLogger("scaffold.generators.structural_calc")
 
 GOLD = colors.HexColor("#111827")
 PANEL_BG = colors.white
@@ -51,11 +36,10 @@ TEXT_COLOR = colors.HexColor("#111827")
 TEXT_SOFT = colors.HexColor("#374151")
 LINE_COLOR = colors.HexColor("#D1D5DB")
 HEADER_BG = colors.HexColor("#F3F4F6")
-GREEN = colors.HexColor("#4ADE80")
 
 
 class StructuralCalcGenerator(BaseGenerator):
-    """Generate structural calculation PDF."""
+    """Render STR-CALC without performing engineering calculations."""
 
     def document_code(self) -> str:
         return "STR-CALC"
@@ -67,377 +51,387 @@ class StructuralCalcGenerator(BaseGenerator):
         return "pdf"
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
-        """Generate structural calc PDF."""
-        buf = io.BytesIO()
-
-        is_prelim = self.is_preliminary(input_data.spec_json)
-
-        def _prelim_watermark(canvas: Any, _doc: Any) -> None:
-            if is_prelim:
-                canvas.saveState()
-                canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
-                canvas.setFont(get_pdf_font_name(bold=True), 72)
-                pw, ph = A4
-                canvas.translate(pw / 2, ph / 2)
-                canvas.rotate(45)
-                canvas.drawCentredString(0, 0, "PRELIMINARY")
-                canvas.restoreState()
-
-        doc = SimpleDocTemplate(
-            buf, pagesize=A4,
-            topMargin=20 * mm, bottomMargin=20 * mm,
-            leftMargin=20 * mm, rightMargin=20 * mm,
+        civil = input_data.calc_results.get("civil")
+        if not isinstance(civil, dict):
+            raise StructuralCalculationEvidenceError(
+                "STR-CALC requires calculator-owned civil results."
+            )
+        runtime_snapshot = deepcopy(input_data.spec_json)
+        if isinstance(input_data.mep_design_basis, dict):
+            runtime_snapshot["mep_design_basis"] = deepcopy(
+                input_data.mep_design_basis
+            )
+        resolved = resolve_structural_document_source(
+            civil,
+            runtime_snapshot,
+            design_basis_hash=str(
+                input_data.mep_design_basis.get("design_basis_hash")
+                if isinstance(input_data.mep_design_basis, dict)
+                else ""
+            ),
         )
+        manifest = resolved.get("calculation_evidence_manifest")
+        if not isinstance(manifest, dict):
+            raise StructuralCalculationEvidenceError(
+                "STR-CALC calculation evidence manifest is missing."
+            )
+        evidence_errors = verify_structural_evidence_manifest(manifest)
+        if evidence_errors:
+            raise StructuralCalculationEvidenceError(
+                "STR-CALC calculation evidence failed verification: "
+                + "; ".join(evidence_errors)
+            )
 
+        buf = io.BytesIO()
+        is_preliminary = self.is_preliminary(input_data.spec_json)
+        doc = SimpleDocTemplate(
+            buf,
+            pagesize=A4,
+            topMargin=18 * mm,
+            bottomMargin=18 * mm,
+            leftMargin=18 * mm,
+            rightMargin=18 * mm,
+            title=f"Structural Calculation - {input_data.project_code}",
+            author="SCAFFOLD",
+            creator="SCAFFOLD",
+        )
         styles = self._build_styles()
         story: list[Any] = []
-
-        # ── Title ────────────────────────────────────────────────────────
-        story.append(Paragraph("SCAFFOLD — Structural Calculation", styles["title"]))
-        story.append(Paragraph(
-            f"Project: {input_data.project_name} — {input_data.project_code}",
-            styles["subtitle"],
-        ))
+        self._append_title(story, styles, input_data, manifest, resolved)
+        self._append_system(story, styles, resolved)
+        story.append(PageBreak())
+        self._append_load_basis(story, styles, resolved)
+        story.append(PageBreak())
+        self._append_room_loads(story, styles, resolved)
+        story.append(PageBreak())
+        self._append_foundation_basis(story, styles, resolved)
+        story.append(PageBreak())
+        self._append_materials_and_seismic(story, styles, resolved)
         story.append(Spacer(1, 8 * mm))
-
-        civil_data = input_data.calc_results.get("civil", {})
-        rooms_data = input_data.calc_results.get("architecture", {})
-        rooms_list = rooms_data.get("rooms", []) if isinstance(rooms_data, dict) else []
-
-        # ── 0. Structural System ─────────────────────────────────────────
-        story.append(Paragraph("0. Structural System (ระบบโครงสร้าง)", styles["h1"]))
-        story.append(Spacer(1, 3 * mm))
-
-        # Determine structural system type: Timber/Brick/Concrete (TBC) default
-        structural_system = "Reinforced Concrete (RC)"
-        tbc_code = "RC"
-        if isinstance(civil_data, dict):
-            structural_system = civil_data.get("structural_system", str(
-                input_data.spec_json.get("structural", {}).get("system", "Reinforced Concrete (RC)")
-            ))
-        # Check spec_json for TBC designation
-        spec_struct = input_data.spec_json.get("structural", {})
-        if isinstance(spec_struct, dict):
-            s_type = spec_struct.get("system", "")
-            if s_type:
-                structural_system = s_type
-        # Compute TBC abbreviation
-        sys_lower = structural_system.lower()
-        if "timber" in sys_lower or "wood" in sys_lower:
-            tbc_code = "T"
-        elif "brick" in sys_lower or "masonry" in sys_lower or "block" in sys_lower:
-            tbc_code = "B"
-        elif "concrete" in sys_lower or "rc" in sys_lower or "reinforced" in sys_lower:
-            tbc_code = "C"
-        else:
-            tbc_code = "RC"
-
-        # Determine concrete grade early for system table
-        if isinstance(civil_data, dict):
-            concrete_ksc = civil_data.get("concrete_grade_ksc", 240)
-        else:
-            concrete_ksc = 240
-
-        sys_data: list[list[str]] = [
-            ["Parameter", "Value", "Designation"],
-            ["Structural System", structural_system, f"TBC: {tbc_code}"],
-            ["Concrete Grade", f"fc' = {concrete_ksc} KSC", "มอก. 24-2559"],
-            ["Steel Grade", "SD40 / SD50 (400-500 MPa)", "มอก. 24-2559"],
-            ["Seismic Category", "C (Residential)", "ASCE 7-16 Table 12.2-1"],
-        ]
-        sys_table = Table(sys_data, colWidths=[50 * mm, 60 * mm, 50 * mm])
-        sys_table.setStyle(self._table_style())
-        story.append(sys_table)
-        story.append(Spacer(1, 5 * mm))
-
-        # ── 1. Dead Loads per Room ──────────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("1. Dead Loads (น้ำหนักบรรทุกคงที่)", styles["h1"]))
-        story.append(Spacer(1, 3 * mm))
-        story.append(Paragraph(
-            "อ้างอิง: มยผ. 1332-57 ตารางที่ 4.1, วสท. มาตรฐานกำลังอัด",
-            styles["ref"],
-        ))
-
-        if isinstance(civil_data, dict):
-            slab_dead = civil_data.get("slab_dead_load_kn_m2", 3.6)
-        else:
-            slab_dead = 3.6
-
-        dl_data: list[list[str]] = [
-            ["Element", "Load (kN/m²)", "Source"],
-            ["Slab (150mm RC)", f"{slab_dead:.2f}", "มยผ. 1332-57 §4.1"],
-            ["Floor Finish", "1.00", "มยผ. 1332-57 ตาราง 4.2"],
-            ["Ceiling + MEP", "0.50", "มยผ. 1332-57 ตาราง 4.3"],
-            ["Partition Wall", "1.00", "มยผ. 1332-57 ตาราง 4.4"],
-            ["Total Dead Load", f"{slab_dead + 2.50:.2f}", "Sum"],
-        ]
-
-        dl_table = Table(dl_data, colWidths=[50 * mm, 40 * mm, 70 * mm])
-        dl_table.setStyle(self._table_style())
-        story.append(dl_table)
-
-        # ── 2. Live Loads per Room Type ─────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("2. Live Loads (น้ำหนักบรรทุกจร)", styles["h1"]))
-        story.append(Paragraph(
-            "อ้างอิง: มยผ. 1332-57 ตารางที่ 5.1, ข้อกำหนด วสท.",
-            styles["ref"],
-        ))
-
-        live_load_map: dict[str, float] = {
-            "living_room": 2.0,
-            "dining": 2.0,
-            "bedroom": 1.5,
-            "master": 1.5,
-            "kitchen": 3.0,
-            "bathroom": 1.5,
-            "study": 2.0,
-            "hallway": 3.0,
-            "stair": 3.0,
-            "roof": 1.0,
-            "parking": 2.5,
-        }
-
-        ll_data: list[list[str]] = [
-            ["Room Type", "Live Load (kN/m²)", "Reference"],
-        ]
-        for rtype, ll_val in sorted(live_load_map.items()):
-            ll_data.append([rtype, f"{ll_val:.2f}", "มยผ. 1332-57 ตาราง 5.1"])
-
-        ll_table = Table(ll_data, colWidths=[50 * mm, 40 * mm, 70 * mm])
-        ll_table.setStyle(self._table_style())
-        story.append(ll_table)
-
-        # ── 3. Room-by-Room Loads ───────────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("3. Room-by-Room Load Analysis", styles["h1"]))
-        story.append(Spacer(1, 3 * mm))
-
-        room_load_data: list[list[str]] = [
-            ["Room", "Area (m²)", "DL (kN)", "LL (kN)", "1.4DL", "1.2DL+1.6LL"],
-        ]
-        total_dl = 0.0
-        total_ll = 0.0
-
-        for room in rooms_list:
-            rname = room.get("name", "room")
-            rtype = room.get("type", "living_room")
-            area = float(room.get("area_m2", 0))
-            ll_per_m2 = live_load_map.get(rtype, 2.0)
-            dl_total = (slab_dead + 2.50) * area
-            ll_total = ll_per_m2 * area
-            combo1 = 1.4 * dl_total
-            combo2 = 1.2 * dl_total + 1.6 * ll_total
-            total_dl += dl_total
-            total_ll += ll_total
-
-            room_load_data.append([
-                rname, f"{area:.2f}", f"{dl_total:.2f}", f"{ll_total:.2f}",
-                f"{combo1:.2f}", f"{combo2:.2f}",
-            ])
-
-        # Total row
-        room_load_data.append([
-            "Total", "", f"{total_dl:.2f}", f"{total_ll:.2f}",
-            f"{1.4 * total_dl:.2f}", f"{1.2 * total_dl + 1.6 * total_ll:.2f}",
-        ])
-
-        rl_table = Table(room_load_data, colWidths=[30 * mm, 22 * mm, 22 * mm, 22 * mm, 22 * mm, 28 * mm])
-        rl_table.setStyle(self._table_style())
-        story.append(rl_table)
-
-        story.append(Spacer(1, 5 * mm))
-        story.append(Paragraph(
-            "Load combinations ตาม มยผ. 1332-57 ข้อ 6.2: "
-            "U = 1.4DL (กรณีทั่วไป), U = 1.2DL + 1.6LL (กรณีมีน้ำหนักจร)",
-            styles["ref"],
-        ))
-
-        # ── 4. Column Loads & Footings ──────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("4. Column Loads & Footing Design", styles["h1"]))
-        story.append(Paragraph(
-            "อ้างอิง: มอก. 24-2559 ข้อ 7.3, มยผ. 1332-57 ข้อ 8.2",
-            styles["ref"],
-        ))
-
-        floor_count = max(
-            len({r.get("floor_id") for r in input_data.rooms}),
-            1,
-        )
-        total_floor_load = (1.2 * total_dl + 1.6 * total_ll) * floor_count
-        column_count = max(len(rooms_list) // 2, 4)
-        load_per_column = total_floor_load / column_count
-
-        soil_bearing = 80.0  # kPa, default
-        if isinstance(civil_data, dict):
-            ft = civil_data.get("footing", {})
-            if isinstance(ft, dict):
-                soil_bearing = ft.get("soil_bearing_kpa", soil_bearing)
-
-        footing_area_req = (load_per_column * 1000) / (soil_bearing * 1000)
-        footing_size = math.sqrt(footing_area_req) if footing_area_req > 0 else 1.0
-
-        footing_data: list[list[str]] = [
-            ["Parameter", "Value", "Unit"],
-            ["Floors", str(floor_count), "-"],
-            ["Total Load per Floor", f"{total_dl + total_ll:.2f}", "kN"],
-            ["Load Combination (1.2DL+1.6LL)", f"{total_floor_load:.2f}", "kN"],
-            ["Number of Columns", str(column_count), "-"],
-            ["Load per Column", f"{load_per_column:.2f}", "kN"],
-            ["Soil Bearing Capacity", f"{soil_bearing:.0f}", "kPa"],
-            ["Required Footing Area", f"{footing_area_req:.2f}", "m²"],
-            ["Footing Size (square)", f"{footing_size:.2f} × {footing_size:.2f}", "m"],
-        ]
-
-        ft_table = Table(footing_data, colWidths=[60 * mm, 50 * mm, 50 * mm])
-        ft_table.setStyle(self._table_style())
-        story.append(ft_table)
-
-        # Please note: all load values are in kN (1 kN ≈ 101.97 kg)
-        # ── 5. Concrete Grade (P1) ──────────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("5. Concrete Grade (กำลังอัดคอนกรีต)", styles["h1"]))
-        story.append(Paragraph(
-            "อ้างอิง: มอก. 24-2559 §4.2, วสท. มาตรฐานกำลังอัดคอนกรีต",
-            styles["ref"],
-        ))
-        story.append(Paragraph(
-            "Concrete strength unit: kg/cm² (KSC) — 1 KSC = 0.09807 MPa",
-            styles["ref"],
-        ))
-
-        # Determine concrete grade from civil data or use a reasonable default
-        if isinstance(civil_data, dict):
-            concrete_grade_ksc = civil_data.get("concrete_grade_ksc", 240)
-        else:
-            concrete_grade_ksc = 240
-
-        conc_data: list[list[str]] = [
-            ["Parameter", "Value", "Standard"],
-            ["Specified Compressive Strength (fc')", f"{concrete_grade_ksc} KSC", "วสท. มาตรฐาน"],
-            ["Equivalent Cylinder Strength", f"{concrete_grade_ksc * 0.083:.1f} MPa", "ASTM C39"],
-            ["Modulus of Elasticity (Ec)", f"{4700 * (concrete_grade_ksc * 0.083 ** 0.5):.0f} MPa", "ACI 318-19"],
-            ["Concrete Type", "Normal Weight", "มอก. 24-2559"],
-        ]
-        conc_table = Table(conc_data, colWidths=[60 * mm, 50 * mm, 50 * mm])
-        conc_table.setStyle(self._table_style())
-        story.append(conc_table)
-
-        # ── 6. Seismic Design (P2) ──────────────────────────────────────
-        story.append(PageBreak())
-        story.append(Paragraph("6. Seismic Design (การออกแบบต้านแผ่นดินไหว)", styles["h1"]))
-        story.append(Paragraph(
-            "อ้างอิง: มยผ. 1332-57, ASCE 7-16, TIS 1301-2562",
-            styles["ref"],
-        ))
-
-        # Extract seismic parameters from civil data or use defaults for Thailand
-        if isinstance(civil_data, dict):
-            seismic_zone = civil_data.get("seismic_zone", "Zone 2")
-            pga = civil_data.get("pga_g", 0.20)
-            sds = civil_data.get("sds_g", 0.50)
-            sd1 = civil_data.get("sd1_g", 0.30)
-            site_class = civil_data.get("site_class", "D — Stiff Soil")
-        else:
-            seismic_zone = "Zone 2"
-            pga = 0.20
-            sds = 0.50
-            sd1 = 0.30
-            site_class = "D — Stiff Soil"
-
-        seismic_data: list[list[str]] = [
-            ["Parameter", "Value", "Reference"],
-            ["Seismic Zone", str(seismic_zone), "มยผ. 1332-57 §3.2"],
-            ["PGA (Peak Ground Acceleration)", f"{pga:.2f}g", "ASCE 7-16 §11.8.3"],
-            ["SDS (Short Period)", f"{sds:.2f}g", "ASCE 7-16 §11.4.4"],
-            ["SD1 (1-Second Period)", f"{sd1:.2f}g", "ASCE 7-16 §11.4.4"],
-            ["Site Class", site_class, "TIS 1301-2562"],
-            ["Seismic Design Category", "C", "ASCE 7-16 Table 11.6-1"],
-            ["Response Modification (R)", "5.0 (IMFs)", "ASCE 7-16 Table 12.2-1"],
-        ]
-        seismic_table = Table(seismic_data, colWidths=[55 * mm, 50 * mm, 55 * mm])
-        seismic_table.setStyle(self._table_style())
-        story.append(seismic_table)
-
-        # ── 7. Standards Reference Summary ──────────────────────────────
-        story.append(Spacer(1, 8 * mm))
-        story.append(Paragraph("Applicable Standards", styles["h1"]))
-        story.append(Spacer(1, 2 * mm))
-        standards_lines = [
-            "• มยผ. 1332-57: การออกแบบอาคารต้านทานแผ่นดินไหว (Seismic Design)",
-            "•  มอก. 24-2559: มาตรฐานงานคอนกรีตเสริมเหล็ก (Reinforced Concrete)",
-            "• TIS 1301-2562: แนวปฏิบัติการออกแบบต้านแผ่นดินไหว",
-            "• ASCE 7-16: Minimum Design Loads for Buildings",
-            "• ACI 318-19: Building Code Requirements for Structural Concrete",
-            "• วสท. มาตรฐานกำลังอัดคอนกรีต (Thailand Concrete Standard)",
-        ]
-        for line in standards_lines:
-            story.append(Paragraph(line, styles["ref"]))
-
-        # ── Disclaimer ──────────────────────────────────────────────────
-        story.append(Spacer(1, 20 * mm))
         story.append(Paragraph(self.get_disclaimer(), styles["small"]))
-        story.append(Paragraph(
-            "การคำนวณเบื้องต้น — ต้องตรวจสอบโดยวิศวกรโยธาที่มีใบอนุญาต",
-            styles["small"],
-        ))
+        story.append(
+            Paragraph(
+                "PRELIMINARY ENGINEERING BASIS: final member sizing, reinforcement, "
+                "soil capacity, lateral loads, seismic parameters, and construction "
+                "details require review by a licensed structural engineer.",
+                styles["notice"],
+            )
+        )
 
-        doc.build(story, onFirstPage=_prelim_watermark, onLaterPages=_prelim_watermark)
-        buf.seek(0)
+        def _decorate(canvas: Any, _doc: Any) -> None:
+            canvas.saveState()
+            if is_preliminary:
+                canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
+                canvas.setFont(get_pdf_font_name(bold=True), 68)
+                width, height = A4
+                canvas.translate(width / 2, height / 2)
+                canvas.rotate(45)
+                canvas.drawCentredString(0, 0, "PRELIMINARY")
+            canvas.restoreState()
+
+        doc.build(story, onFirstPage=_decorate, onLaterPages=_decorate)
         content = buf.getvalue()
-
+        footing = resolved["footing"]
+        columns = resolved["column_basis"]
+        materials = resolved["materials"]
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
-            file_format="pdf",
+            file_format=self.file_format(),
             content=content,
             file_size_bytes=len(content),
             metadata={
-                "total_dl_kn": round(total_dl, 2),
-                "total_ll_kn": round(total_ll, 2),
-                "column_count": column_count,
-                "footing_size_m": round(footing_size, 2),
+                "source_model_schema": manifest["schema"],
+                "source_model_hash": manifest["manifest_hash"],
+                "calculation_profile_id": resolved["calculation_profile"][
+                    "profile_id"
+                ],
+                "total_dl_kn": resolved["total_dead_load_kn"],
+                "total_ll_kn": resolved["total_live_load_kn"],
+                "strength_dead_live_kn": resolved["load_combinations"][
+                    "strength_dead_live_kn"
+                ],
+                "column_count": columns["column_count"],
+                "load_per_column_kn": columns["load_per_column_kn"],
+                "footing_size_m": footing["width_m"],
+                "soil_test_required": footing["soil_test_required"],
+                "structural_system": materials["structural_system"],
+                "seismic_status": resolved["seismic_design"].get(
+                    "status", "PROVIDED"
+                ),
+                "renderer_calculation_policy": "display_only",
             },
         )
+
+    def _append_title(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        input_data: GeneratorInput,
+        manifest: dict[str, Any],
+        civil: dict[str, Any],
+    ) -> None:
+        story.extend(
+            [
+                Paragraph("STRUCTURAL CALCULATION REPORT", styles["title"]),
+                Paragraph(
+                    f"Project: {input_data.project_name} | "
+                    f"Code: {input_data.project_code} | "
+                    f"Spec v{input_data.spec_version}",
+                    styles["subtitle"],
+                ),
+                Paragraph(
+                    f"Design run: {input_data.design_run_id} | "
+                    f"Evidence: {str(manifest['manifest_hash'])[:16]} | "
+                    f"Profile: {civil['calculation_profile']['profile_id']}",
+                    styles["audit"],
+                ),
+                Spacer(1, 5 * mm),
+            ]
+        )
+
+    def _append_system(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        civil: dict[str, Any],
+    ) -> None:
+        materials = civil["materials"]
+        footing = civil["footing"]
+        profile = civil["calculation_profile"]
+        story.append(Paragraph("0. Calculation Status", styles["h1"]))
+        data = [
+            ["Parameter", "Value", "Status"],
+            ["Structural system", materials["structural_system"], "Profile-owned"],
+            ["Concrete grade", f"{materials['concrete_grade_ksc']:g} KSC", "Profile-owned"],
+            ["Steel grade", materials["steel_grade"], "Profile-owned"],
+            ["Inventory scope", civil["inventory_scope"], "Frozen Design Run"],
+            ["Floors", str(civil["floor_count"]), "Frozen Design Run"],
+            ["Soil bearing", f"{footing['soil_bearing_kpa']:g} kPa", "Preliminary"],
+            ["Soil test", "REQUIRED" if footing["soil_test_required"] else "Provided", "Gate"],
+            ["Profile source", profile["source_status"], str(profile.get("standard_profile_version") or "compatibility")],
+        ]
+        self._append_table(story, data, [48 * mm, 66 * mm, 48 * mm])
+
+    def _append_load_basis(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        civil: dict[str, Any],
+    ) -> None:
+        story.append(Paragraph("1. Dead Load Basis", styles["h1"]))
+        dead_rows = [["Component", "Load (kN/m2)", "Authority"]]
+        for name, value in civil["dead_load_components_kn_m2"].items():
+            dead_rows.append([name.replace("_", " ").title(), f"{value:.3f}", "Calculator profile"])
+        dead_rows.append(["Total", f"{civil['total_dead_load_kn_m2']:.3f}", "Calculator aggregate"])
+        self._append_table(story, dead_rows, [64 * mm, 42 * mm, 56 * mm])
+
+        story.append(Spacer(1, 6 * mm))
+        story.append(Paragraph("2. Live Load Basis", styles["h1"]))
+        live_rows = [["Room type", "Live load (kN/m2)", "Authority"]]
+        live_table = civil["calculation_profile"]["live_load_kn_m2"]
+        for room_type in sorted(live_table):
+            live_rows.append(
+                [room_type, f"{float(live_table[room_type]):.3f}", "Calculator profile"]
+            )
+        self._append_table(story, live_rows, [64 * mm, 42 * mm, 56 * mm])
+
+        combinations = civil["calculation_profile"]["load_combinations"]
+        dead_only = combinations["strength_dead_only"]
+        dead_live = combinations["strength_dead_live"]
+        story.append(Spacer(1, 5 * mm))
+        story.append(
+            Paragraph(
+                "Frozen strength combinations: "
+                f"U1 = {dead_only['dead_factor']:g}D + {dead_only['live_factor']:g}L; "
+                f"U2 = {dead_live['dead_factor']:g}D + {dead_live['live_factor']:g}L.",
+                styles["ref"],
+            )
+        )
+
+    def _append_room_loads(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        civil: dict[str, Any],
+    ) -> None:
+        story.append(Paragraph("3. Room-by-Room Gravity Loads", styles["h1"]))
+        rows = [["Room", "Floor", "Area", "DL", "LL", "U1", "U2"]]
+        for room in civil["room_loads"]:
+            rows.append(
+                [
+                    room["name"],
+                    str(room["floor_number"]),
+                    f"{room['area_m2']:.2f}",
+                    f"{room['dead_load_kn']:.2f}",
+                    f"{room['live_load_kn']:.2f}",
+                    f"{room['combo_dead_only_kn']:.2f}",
+                    f"{room['combo_dead_live_kn']:.2f}",
+                ]
+            )
+        self._append_table(
+            story,
+            rows,
+            [38 * mm, 15 * mm, 20 * mm, 22 * mm, 22 * mm, 22 * mm, 24 * mm],
+        )
+
+        combo = civil["load_combinations"]
+        totals = [
+            ["Building aggregate", "Value", "Unit"],
+            ["Dead load including equipment", f"{civil['total_dead_load_kn']:.2f}", "kN"],
+            ["Additional tank/solar/HVAC dead load", f"{civil['additional_dead_load_kn']:.2f}", "kN"],
+            ["Live load", f"{civil['total_live_load_kn']:.2f}", "kN"],
+            ["U1 strength dead-only", f"{combo['strength_dead_only_kn']:.2f}", "kN"],
+            ["U2 strength dead-live", f"{combo['strength_dead_live_kn']:.2f}", "kN"],
+        ]
+        story.append(Spacer(1, 7 * mm))
+        self._append_table(story, totals, [84 * mm, 42 * mm, 36 * mm])
+
+    def _append_foundation_basis(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        civil: dict[str, Any],
+    ) -> None:
+        story.append(Paragraph("4. Preliminary Column and Footing Basis", styles["h1"]))
+        columns = civil["column_basis"]
+        footing = civil["footing"]
+        rows = [
+            ["Parameter", "Value", "Status"],
+            ["Column distribution method", columns["method"], columns["source_status"]],
+            ["Preliminary column count", str(columns["column_count"]), columns["source_status"]],
+            ["Load per column", f"{columns['load_per_column_kn']:.3f} kN", columns["source_status"]],
+            ["Allowable soil bearing", f"{footing['soil_bearing_kpa']:.3f} kPa", "Needs soil test"],
+            ["Required footing area", f"{footing['required_area_m2']:.3f} m2", footing["source_status"]],
+            ["Square footing width", f"{footing['width_m']:.3f} m", footing["source_status"]],
+        ]
+        self._append_table(story, rows, [70 * mm, 48 * mm, 44 * mm])
+        story.append(Spacer(1, 6 * mm))
+        story.append(
+            Paragraph(
+                "The column distribution and footing are preliminary allocation "
+                "checks, not construction member design. Soil testing and an "
+                "engineer-selected framing system remain mandatory.",
+                styles["notice"],
+            )
+        )
+
+    def _append_materials_and_seismic(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        civil: dict[str, Any],
+    ) -> None:
+        story.append(Paragraph("5. Material Basis", styles["h1"]))
+        materials = civil["materials"]
+        material_rows = [
+            ["Parameter", "Value", "Source"],
+            ["Structural system", materials["structural_system"], "StandardProfile"],
+            ["Specified concrete strength", f"{materials['concrete_grade_ksc']:g} KSC", "StandardProfile"],
+            ["Reinforcement grade", materials["steel_grade"], "StandardProfile"],
+        ]
+        self._append_table(story, material_rows, [62 * mm, 54 * mm, 46 * mm])
+
+        story.append(Spacer(1, 7 * mm))
+        story.append(Paragraph("6. Seismic and Site Data", styles["h1"]))
+        seismic = civil["seismic_design"]
+        if seismic.get("status") == "NEEDS_SITE_DATA":
+            rows = [
+                ["Parameter", "Status"],
+                ["Seismic hazard parameters", "NEEDS SITE DATA"],
+                ["Site class / soil profile", "NEEDS SITE DATA"],
+                ["Design category and response factor", "ENGINEER SELECTION REQUIRED"],
+            ]
+            self._append_table(story, rows, [82 * mm, 80 * mm])
+        else:
+            rows = [["Parameter", "Frozen value"]]
+            for key in sorted(seismic):
+                rows.append([key.replace("_", " ").title(), str(seismic[key])])
+            self._append_table(story, rows, [82 * mm, 80 * mm])
+
+    def _append_table(
+        self,
+        story: list[Any],
+        rows: list[list[str]],
+        widths: list[float],
+    ) -> None:
+        table = Table(rows, colWidths=widths, repeatRows=1)
+        table.setStyle(self._table_style())
+        story.append(table)
 
     def _build_styles(self) -> dict[str, ParagraphStyle]:
         return {
             "title": ParagraphStyle(
-                "Title", fontName=get_pdf_font_name(bold=True), fontSize=24,
-                textColor=GOLD, alignment=TA_CENTER, spaceAfter=4 * mm,
+                "Title",
+                fontName=get_pdf_font_name(bold=True),
+                fontSize=20,
+                textColor=GOLD,
+                alignment=TA_CENTER,
+                spaceAfter=4 * mm,
             ),
             "subtitle": ParagraphStyle(
-                "Subtitle", fontName=get_pdf_font_name(), fontSize=11,
-                textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=6 * mm,
+                "Subtitle",
+                fontName=get_pdf_font_name(),
+                fontSize=10,
+                textColor=TEXT_SOFT,
+                alignment=TA_CENTER,
+                spaceAfter=3 * mm,
+            ),
+            "audit": ParagraphStyle(
+                "Audit",
+                fontName=get_pdf_font_name(),
+                fontSize=7,
+                textColor=TEXT_SOFT,
+                alignment=TA_CENTER,
+                spaceAfter=4 * mm,
             ),
             "h1": ParagraphStyle(
-                "H1", fontName=get_pdf_font_name(bold=True), fontSize=16,
-                textColor=GOLD, spaceBefore=6 * mm, spaceAfter=3 * mm,
+                "H1",
+                fontName=get_pdf_font_name(bold=True),
+                fontSize=14,
+                textColor=GOLD,
+                spaceBefore=4 * mm,
+                spaceAfter=3 * mm,
             ),
             "ref": ParagraphStyle(
-                "Ref", fontName=get_pdf_font_name(), fontSize=8,
-                textColor=TEXT_SOFT, spaceAfter=2 * mm,
+                "Ref",
+                fontName=get_pdf_font_name(),
+                fontSize=8,
+                textColor=TEXT_SOFT,
+                spaceAfter=2 * mm,
             ),
             "small": ParagraphStyle(
-                "Small", fontName=get_pdf_font_name(), fontSize=8,
-                textColor=TEXT_SOFT, spaceAfter=1 * mm, leading=11,
+                "Small",
+                fontName=get_pdf_font_name(),
+                fontSize=8,
+                textColor=TEXT_SOFT,
+                spaceAfter=2 * mm,
+                leading=11,
+            ),
+            "notice": ParagraphStyle(
+                "Notice",
+                fontName=get_pdf_font_name(bold=True),
+                fontSize=8,
+                textColor=colors.HexColor("#7C2D12"),
+                leading=11,
+                spaceAfter=2 * mm,
             ),
         }
 
     def _table_style(self) -> TableStyle:
-        return TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-            ("TEXTCOLOR", (0, 0), (-1, 0), TEXT_COLOR),
-            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
-            ("FONTSIZE", (0, 0), (-1, 0), 9),
-            ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
-            ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-            ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name()),
-            ("FONTSIZE", (0, 1), (-1, -1), 9),
-            ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-            ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ])
+        return TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
+                ("TEXTCOLOR", (0, 0), (-1, 0), TEXT_COLOR),
+                ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
+                ("FONTSIZE", (0, 0), (-1, 0), 8),
+                ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
+                ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
+                ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name()),
+                ("FONTSIZE", (0, 1), (-1, -1), 8),
+                ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )

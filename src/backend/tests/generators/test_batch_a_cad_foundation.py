@@ -142,6 +142,25 @@ async def test_all_canonical_layers_present_with_correct_lineweight(
     assert not unexpected, f"Unexpected (non-canonical) layers present: {unexpected}"
 
 
+@pytest.mark.asyncio
+async def test_custom_linetype_pattern_lengths_are_autocad_valid(
+    drawing_input: GeneratorInput,
+) -> None:
+    """The first DXF pattern value must equal the absolute segment lengths."""
+    result = await DXFGenerator().generate(drawing_input)
+    doc = _load_dxf(result.content)
+
+    for name in ("CENTER", "DASHED", "DASHED2", "HIDDEN"):
+        tags = doc.linetypes.get(name).pattern_tags.tags
+        declared_length = float(next(tag.value for tag in tags if tag.code == 40))
+        segments = [float(tag.value) for tag in tags if tag.code == 49]
+        assert len(segments) >= 2, f"{name} must contain a dash and a gap"
+        segment_length = sum(abs(value) for value in segments)
+        assert declared_length == pytest.approx(segment_length), (
+            f"{name} declares {declared_length} but its segments total {segment_length}"
+        )
+
+
 # ── Test 2: Parser Test — DIMSTYLE Definitions ─────────────────────────────
 
 

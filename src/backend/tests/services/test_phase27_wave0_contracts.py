@@ -208,6 +208,59 @@ def test_house_source_ledger_does_not_fabricate_missing_room_provenance() -> Non
     assert ledger["source_status_summary"]["architecture"] == "needs_data"
 
 
+def test_electrical_ledger_preserves_calculation_formula_evidence() -> None:
+    ledger = build_house_source_ledger(
+        project_id=uuid.uuid4(),
+        project_name="Formula Evidence House",
+        project_code="FORMULA-001",
+        design_run_id=uuid.uuid4(),
+        spec_version=1,
+        rooms=[],
+        calc_results={
+            "electrical": {
+                "service_type": "1ph-230v",
+                "circuits": [
+                    {
+                        "circuit_id": "C-01",
+                        "description": "Kitchen outlets",
+                        "connected_load_va": 2400,
+                        "power_factor": 0.95,
+                        "current_a": 10.43,
+                        "wire_mm2": 4.0,
+                        "wire_source_status": "calculated",
+                        "conduit_size_mm": 25,
+                        "voltage_drop_pct": 1.234,
+                        "voltage_drop_limit_pct": 3.0,
+                        "voltage_drop_source_status": "calculated",
+                        "voltage_drop_formula_profile": "IEC-60364-5-52@project/1",
+                        "conductor_temperature_c": 35.0,
+                        "reactance_ohm_per_km": 0.08,
+                        "source_status": "calculated",
+                        "source_ref": {
+                            "source_table": "bim.project_specs",
+                            "source_field": "electrical.loads",
+                            "formula_id": "electrical.branch-circuit/1",
+                        },
+                    }
+                ],
+            }
+        },
+        boq_items=[],
+        spec_json={"version": 1},
+    )
+
+    circuit = ledger["electrical"]["circuits"][0]
+    assert circuit["wire_source_status"] == "calculated"
+    assert circuit["voltage_drop_pct"] == 1.234
+    assert circuit["voltage_drop_limit_pct"] == 3.0
+    assert circuit["voltage_drop_source_status"] == "calculated"
+    assert circuit["voltage_drop_formula_profile"] == "IEC-60364-5-52@project/1"
+    assert circuit["power_factor"] == 0.95
+    assert circuit["conductor_temperature_c"] == 35.0
+    assert circuit["reactance_ohm_per_km"] == 0.08
+    assert circuit["source_ref"]["formula_id"] == "electrical.branch-circuit/1"
+
+
 @pytest.mark.parametrize(
     "untrusted_status",
     ["needs_data", "unknown", "unverified", "none", "arbitrary_status"],

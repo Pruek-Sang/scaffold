@@ -16,6 +16,9 @@ from io import BytesIO, StringIO
 from typing import Any, cast
 
 from app.services.generators.cross_artifact_verifier import cross_artifact_verify
+from app.services.generators.drawing_sheet_scorecard import (
+    build_auxiliary_sheet_scorecards,
+)
 from app.services.generators.drawing_conventions import (
     CANONICAL_LAYER_BY_NAME,
     LEGACY_LAYER_NAMES,
@@ -220,6 +223,49 @@ def _check_floor_dxf_contract(
             f"Floor {floor_number}: invalid modelspace layers {invalid_model_layers}"
         )
 
+    electrical_entities = [
+        entity
+        for entity in doc.modelspace()
+        if str(getattr(entity.dxf, "layer", "")) in {"E-LIGHT", "E-POWER"}
+    ]
+    invalid_electrical_semantics: list[dict[str, str | None]] = []
+    for entity in electrical_entities:
+        semantic = {
+            key: _extract_xdata_value(entity, key)
+            for key in (
+                "circuit_id",
+                "phase",
+                "breaker_a",
+                "wire_size_mm2",
+                "load_va",
+                "source_status",
+                "source_table",
+                "source_id",
+                "source_model_hash",
+            )
+        }
+        if not all(semantic.values()):
+            invalid_electrical_semantics.append(
+                {
+                    "handle": str(entity.dxf.get("handle", "")),
+                    **semantic,
+                }
+            )
+    checks.append(
+        {
+            "check": "electrical_circuit_source_xdata",
+            "floor": floor_number,
+            "entity_count": len(electrical_entities),
+            "invalid": invalid_electrical_semantics,
+            "pass": not invalid_electrical_semantics,
+        }
+    )
+    if invalid_electrical_semantics:
+        errors.append(
+            f"Floor {floor_number}: electrical entities must carry complete "
+            f"calculation-model XDATA: {invalid_electrical_semantics}"
+        )
+
     sanitary_entities = [
         entity
         for entity in doc.modelspace()
@@ -229,17 +275,26 @@ def _check_floor_dxf_contract(
     for entity in sanitary_entities:
         layer_name = str(entity.dxf.layer)
         pipe_type = _extract_xdata_value(entity, "pipe_type")
+        route_id = _extract_xdata_value(entity, "route_id")
+        source_table = _extract_xdata_value(entity, "source_table")
+        source_id = _extract_xdata_value(entity, "source_id")
+        source_model_hash = _extract_xdata_value(entity, "source_model_hash")
         type_ok = (
             pipe_type in {"CW", "HW", "DR"}
             if layer_name == "S-PIPE"
             else pipe_type == "VT"
         )
-        if not type_ok:
+        source_ok = bool(route_id and source_table and source_id and source_model_hash)
+        if not type_ok or not source_ok:
             invalid_pipe_semantics.append(
                 {
                     "handle": str(entity.dxf.get("handle", "")),
                     "layer": layer_name,
                     "pipe_type": pipe_type,
+                    "route_id": route_id,
+                    "source_table": source_table,
+                    "source_id": source_id,
+                    "source_model_hash": source_model_hash,
                 }
             )
     checks.append(
@@ -279,12 +334,21 @@ def _check_floor_dxf_contract(
         source_table = _extract_xdata_value(entity, "source_table")
         source_id = _extract_xdata_value(entity, "source_id")
         source_status = _extract_xdata_value(entity, "source_status")
+        source_model_hash = _extract_xdata_value(entity, "source_model_hash")
         fixture_ok = (
             bool(fixture_id)
             and bool(fixture_type)
-            and source_table == "bim.plumbing_fixture_placements"
+            and source_table
+            in {
+                "bim.plumbing_fixture_placements",
+                "scaffold.sanitary_route_model",
+            }
             and bool(source_id)
             and source_status in valid_fixture_statuses
+            and (
+                source_table == "bim.plumbing_fixture_placements"
+                or bool(source_model_hash)
+            )
         )
         if not fixture_ok:
             invalid_fixture_semantics.append(
@@ -295,6 +359,7 @@ def _check_floor_dxf_contract(
                     "source_table": source_table,
                     "source_id": source_id,
                     "source_status": source_status,
+                    "source_model_hash": source_model_hash,
                 }
             )
     checks.append(
@@ -770,6 +835,17 @@ def verify_dxf_zip_quality(
     if not building_ok:
         errors.append(f"building_id must differ from design_run_id - both are '{building_id}'")
 
+    drawing_checks, drawing_errors = _check_drawing_set_proofs(manifest, bundle)
+    checks.extend(drawing_checks)
+    errors.extend(drawing_errors)
+
+    scorecard_checks, scorecard_errors = _check_sheet_scorecard_proof(
+        manifest,
+        bundle,
+    )
+    checks.extend(scorecard_checks)
+    errors.extend(scorecard_errors)
+
     for floor in manifest.get("floors", []):
         status = floor.get("source_status", "")
         if status == "verified":
@@ -955,3 +1031,263 @@ def verify_dxf_zip_quality(
         "warnings": cross_report.get("warnings", []),
         "cross_artifact": cross_report,
     }
+
+
+def _check_sheet_scorecard_proof(
+    manifest: dict[str, Any],
+    bundle: dict[str, bytes],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Verify the embedded scorecard hash and recompute it from DXF semantics."""
+
+    checks: list[dict[str, Any]] = []
+    errors: list[str] = []
+    auxiliary_sheet_count = int(manifest.get("auxiliary_sheet_count") or 0)
+    registry = manifest.get("sheet_scorecards")
+    if auxiliary_sheet_count <= 0 and not isinstance(registry, dict):
+        return checks, errors
+    if not isinstance(registry, dict):
+        return (
+            [{"check": "drawing_sheet_scorecard_registry", "pass": False}],
+            ["Manifest drawing_sheet_scorecard proof block is missing"],
+        )
+
+    proof_path = registry.get("proof")
+    proof_exists = isinstance(proof_path, str) and proof_path in bundle
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_proof_exists",
+            "path": proof_path,
+            "pass": proof_exists,
+        }
+    )
+    if not proof_exists:
+        return checks, ["Drawing sheet scorecard proof is missing from ZIP"]
+    if not isinstance(proof_path, str):
+        return checks, ["Drawing sheet scorecard proof path is invalid"]
+
+    proof_bytes = bundle[proof_path]
+    actual_hash = hashlib.sha256(proof_bytes).hexdigest()
+    hash_ok = actual_hash == registry.get("sha256")
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_hash",
+            "pass": hash_ok,
+        }
+    )
+    if not hash_ok:
+        errors.append("Drawing sheet scorecard proof hash mismatch")
+
+    try:
+        embedded = json.loads(proof_bytes)
+    except (json.JSONDecodeError, TypeError) as exc:
+        checks.append(
+            {"check": "drawing_sheet_scorecard_json", "pass": False}
+        )
+        errors.append(f"Drawing sheet scorecard proof is invalid JSON: {exc}")
+        return checks, errors
+    checks.append({"check": "drawing_sheet_scorecard_json", "pass": True})
+
+    recomputed = build_auxiliary_sheet_scorecards(manifest, bundle)
+    anti_forgery_ok = embedded == recomputed
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_anti_forgery",
+            "pass": anti_forgery_ok,
+        }
+    )
+    if not anti_forgery_ok:
+        errors.append("Drawing sheet scorecard does not match recomputed DXF semantics")
+
+    count_ok = (
+        int(embedded.get("sheet_count") or 0) == auxiliary_sheet_count
+        and registry.get("sheet_count") == auxiliary_sheet_count
+    )
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_count",
+            "expected": auxiliary_sheet_count,
+            "actual": embedded.get("sheet_count"),
+            "pass": count_ok,
+        }
+    )
+    if not count_ok:
+        errors.append("Drawing sheet scorecard count does not match manifest")
+
+    local_pass = embedded.get("local_verdict") == "PASS"
+    checks.append(
+        {
+            "check": "drawing_sheet_scorecard_local_contract",
+            "pass": local_pass,
+            "failed_sheets": [
+                scorecard.get("layout_name")
+                for scorecard in embedded.get("scorecards", [])
+                if scorecard.get("local_verdict") != "PASS"
+            ],
+        }
+    )
+    if auxiliary_sheet_count > 0 and not local_pass:
+        errors.extend(
+            str(message)
+            for message in embedded.get("errors", [])
+        )
+        if not embedded.get("errors"):
+            errors.append("Drawing sheet scorecard local contract did not pass")
+    return checks, errors
+
+
+def _check_drawing_set_proofs(
+    manifest: dict[str, Any],
+    bundle: dict[str, bytes],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Verify that the renderer consumed an intact validated drawing model."""
+
+    checks: list[dict[str, Any]] = []
+    errors: list[str] = []
+    drawing_set = manifest.get("drawing_set")
+    if not isinstance(drawing_set, dict):
+        return (
+            [{"check": "drawing_set_manifest", "pass": False}],
+            ["Manifest drawing_set proof block is missing"],
+        )
+
+    checks.append({"check": "drawing_set_manifest", "pass": True})
+    expected_schema = "scaffold.drawing_set_model/1"
+    schema_ok = drawing_set.get("schema") == expected_schema
+    checks.append(
+        {
+            "check": "drawing_set_schema",
+            "value": drawing_set.get("schema"),
+            "pass": schema_ok,
+        }
+    )
+    if not schema_ok:
+        errors.append(
+            f"Drawing set schema must be {expected_schema}; got {drawing_set.get('schema')!r}"
+        )
+
+    proof_paths = drawing_set.get("proofs")
+    proof_hashes = drawing_set.get("proof_hashes")
+    if not isinstance(proof_paths, dict) or not isinstance(proof_hashes, dict):
+        checks.append({"check": "drawing_set_proof_registry", "pass": False})
+        errors.append("Drawing set proofs/proof_hashes registry is missing")
+        return checks, errors
+    checks.append({"check": "drawing_set_proof_registry", "pass": True})
+
+    decoded: dict[str, dict[str, Any]] = {}
+    for proof_name in ("model", "validation", "source_map"):
+        path = proof_paths.get(proof_name)
+        expected_hash = proof_hashes.get(proof_name)
+        exists = isinstance(path, str) and path in bundle
+        checks.append(
+            {
+                "check": f"drawing_set_{proof_name}_exists",
+                "path": path,
+                "pass": exists,
+            }
+        )
+        if not exists:
+            errors.append(f"Drawing set {proof_name} proof is missing from ZIP")
+            continue
+        if not isinstance(path, str):
+            errors.append(f"Drawing set {proof_name} proof path is invalid")
+            continue
+        payload = bundle[path]
+        actual_hash = hashlib.sha256(payload).hexdigest()
+        hash_ok = isinstance(expected_hash, str) and actual_hash == expected_hash
+        checks.append(
+            {
+                "check": f"drawing_set_{proof_name}_hash",
+                "pass": hash_ok,
+            }
+        )
+        if not hash_ok:
+            errors.append(f"Drawing set {proof_name} proof hash mismatch")
+        try:
+            value = json.loads(payload)
+        except (json.JSONDecodeError, TypeError) as exc:
+            checks.append(
+                {
+                    "check": f"drawing_set_{proof_name}_json",
+                    "pass": False,
+                }
+            )
+            errors.append(f"Drawing set {proof_name} proof is invalid JSON: {exc}")
+            continue
+        if not isinstance(value, dict):
+            errors.append(f"Drawing set {proof_name} proof must be an object")
+            continue
+        checks.append(
+            {"check": f"drawing_set_{proof_name}_json", "pass": True}
+        )
+        decoded[proof_name] = value
+
+    model = decoded.get("model")
+    validation = decoded.get("validation")
+    source_map = decoded.get("source_map")
+    if model is not None:
+        semantic_payload = {
+            "schema": model.get("schema"),
+            "lineage": model.get("lineage"),
+            "source_status": model.get("source_status"),
+            "composition": model.get("composition"),
+        }
+        actual_model_hash = hashlib.sha256(
+            json.dumps(
+                semantic_payload,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=True,
+            ).encode("utf-8")
+        ).hexdigest()
+        model_hash_ok = (
+            actual_model_hash == model.get("model_hash")
+            and actual_model_hash == drawing_set.get("model_hash")
+        )
+        checks.append(
+            {"check": "drawing_set_semantic_hash", "pass": model_hash_ok}
+        )
+        if not model_hash_ok:
+            errors.append("Drawing set semantic model hash mismatch")
+        expected_lineage = {
+            "project_id": str(manifest.get("project_id") or ""),
+            "spec_id": str(manifest.get("spec_id") or ""),
+            "design_run_id": str(manifest.get("design_run_id") or ""),
+        }
+        lineage_ok = model.get("lineage") == expected_lineage
+        checks.append(
+            {"check": "drawing_set_lineage", "pass": lineage_ok}
+        )
+        if not lineage_ok:
+            errors.append("Drawing set lineage does not match DXF manifest")
+        if validation is not None and model.get("validation") != validation:
+            errors.append("Drawing set validation proof differs from model payload")
+        if source_map is not None and model.get("source_map") != source_map:
+            errors.append("Drawing set source map proof differs from model payload")
+
+    if validation is not None:
+        status = validation.get("status")
+        validation_ok = status in {"PASS", "PASS_WITH_WARNINGS"} and not validation.get("errors")
+        checks.append(
+            {
+                "check": "drawing_set_validation",
+                "status": status,
+                "pass": validation_ok,
+            }
+        )
+        if not validation_ok:
+            errors.append("Drawing set validation did not pass before rendering")
+
+    if source_map is not None:
+        entries = source_map.get("entries")
+        count_ok = (
+            source_map.get("schema") == "scaffold.drawing_set_source_map/1"
+            and isinstance(entries, list)
+            and source_map.get("entry_count") == len(entries)
+            and len(entries) > 0
+        )
+        checks.append(
+            {"check": "drawing_set_source_map", "pass": count_ok}
+        )
+        if not count_ok:
+            errors.append("Drawing set source map is incomplete")
+    return checks, errors

@@ -34,6 +34,37 @@ SCALE_BAR_MODEL_LENGTH_M = 5.0
 APPID_SCAFFOLD = "SCAFFOLD"
 
 
+def canonical_sanitary_pipe_type(route_type: str) -> str:
+    """Map route vocabulary to the locked sanitary DXF XDATA codes."""
+    normalized = route_type.strip().lower().replace("-", "_").replace(" ", "_")
+    if "vent" in normalized:
+        return "VT"
+    if normalized in {"hot_water", "hotwater", "supply_hot", "hw"}:
+        return "HW"
+    if normalized in {
+        "cold_water",
+        "coldwater",
+        "supply_cold",
+        "supply",
+        "supply_riser",
+        "water_supply",
+        "cw",
+    }:
+        return "CW"
+    if normalized in {
+        "drain",
+        "drainage",
+        "rainwater",
+        "soil",
+        "soil_riser",
+        "waste",
+        "sanitary",
+        "dr",
+    }:
+        return "DR"
+    return "UNKNOWN"
+
+
 def floor_plan_sheet_number(floor_number: int) -> str:
     """Return the canonical architecture plan sheet identifier."""
     return f"A1-{max(int(floor_number), 1):02d}"

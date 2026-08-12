@@ -14,8 +14,6 @@ from hashlib import sha256
 from typing import Any
 
 from app.services.generators.base import GeneratorInput
-from app.services.calculators.sanitary import DFU_TABLE, WSFU_TABLE
-from app.services.mep_design_basis import MEP_EFFECTIVE_DEFAULTS, sanitary_slope_for_diameter
 
 
 class SanitaryRouteModelError(ValueError):
@@ -29,11 +27,6 @@ Point = tuple[float, float]
 class FixtureRule:
     fixture_type: str
     label: str
-    drain_diameter_mm: int
-    supply_diameter_mm: int
-    vent_diameter_mm: int
-    dfu: float
-    wsfu: float
     drain_system: str = "drain"
     symbol: str = "circle"
 
@@ -66,6 +59,7 @@ class SanitaryFixture:
     vent_diameter_mm: int
     dfu: float
     wsfu: float
+    slope_label: str
     source_status: str
     source_ref: dict[str, Any] = field(default_factory=dict)
 
@@ -142,27 +136,17 @@ class SanitaryRouteModel:
 SCHEMA = "scaffold.sanitary_route_model/2"
 
 FIXTURE_RULES: dict[str, FixtureRule] = {
-    "water_closet": FixtureRule("water_closet", "WC", 100, 20, 50, DFU_TABLE["water_closet"], WSFU_TABLE["water_closet"], "soil", "toilet"),
-    "toilet": FixtureRule("water_closet", "WC", 100, 20, 50, DFU_TABLE["water_closet"], WSFU_TABLE["water_closet"], "soil", "toilet"),
-    "lavatory": FixtureRule("lavatory", "LAV", 50, 20, 50, DFU_TABLE["lavatory"], WSFU_TABLE["lavatory"], "drain", "lavatory"),
-    "sink": FixtureRule("kitchen_sink", "Sink", 50, 20, 50, DFU_TABLE["kitchen_sink"], WSFU_TABLE["kitchen_sink"], "drain", "sink"),
-    "kitchen_sink": FixtureRule("kitchen_sink", "Kitchen Sink", 50, 20, 50, DFU_TABLE["kitchen_sink"], WSFU_TABLE["kitchen_sink"], "drain", "sink"),
-    "shower": FixtureRule("shower", "Shower", 50, 20, 50, DFU_TABLE["shower"], WSFU_TABLE["shower"], "drain", "shower"),
-    "floor_drain": FixtureRule("floor_drain", "FD", 50, 0, 50, DFU_TABLE["floor_drain"], WSFU_TABLE["floor_drain"], "drain", "floor_drain"),
+    "water_closet": FixtureRule("water_closet", "WC", "soil", "toilet"),
+    "toilet": FixtureRule("water_closet", "WC", "soil", "toilet"),
+    "lavatory": FixtureRule("lavatory", "LAV", "drain", "lavatory"),
+    "sink": FixtureRule("kitchen_sink", "Sink", "drain", "sink"),
+    "kitchen_sink": FixtureRule("kitchen_sink", "Kitchen Sink", "drain", "sink"),
+    "shower": FixtureRule("shower", "Shower", "drain", "shower"),
+    "floor_drain": FixtureRule("floor_drain", "FD", "drain", "floor_drain"),
 }
 
 BATHROOM_KEYS = ("bath", "toilet", "wc", "restroom", "sanitary")
 KITCHEN_KEYS = ("kitchen", "pantry", "sink")
-
-
-def _sanitary_rules(input_data: GeneratorInput) -> dict[str, Any]:
-    rules = dict(MEP_EFFECTIVE_DEFAULTS["sanitary"])
-    basis = input_data.mep_design_basis
-    effective = basis.get("effective_rules") if isinstance(basis, dict) else None
-    sanitary = effective.get("sanitary") if isinstance(effective, dict) else None
-    if isinstance(sanitary, dict):
-        rules.update(sanitary)
-    return rules
 
 
 def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel:
@@ -174,22 +158,24 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     ledger = input_data.house_ledger if isinstance(input_data.house_ledger, dict) else {}
     architecture = ledger.get("architecture", {}) if isinstance(ledger.get("architecture"), dict) else {}
     sanitary = ledger.get("sanitary", {}) if isinstance(ledger.get("sanitary"), dict) else {}
-    rules = _sanitary_rules(input_data)
+    if not sanitary:
+        calc_results = (
+            input_data.calc_results
+            if isinstance(input_data.calc_results, dict)
+            else {}
+        )
+        calculated_sanitary = calc_results.get("sanitary")
+        if isinstance(calculated_sanitary, dict):
+            sanitary = calculated_sanitary
+    constraints = _required_route_constraints(sanitary.get("route_constraints"))
 
     rooms = _normalise_rooms(architecture.get("rooms") or input_data.rooms)
     fixtures = _normalise_fixtures(sanitary.get("fixtures"), rooms)
     source_notes: list[str] = []
 
     if not fixtures:
-        fixtures = _derive_fixtures_from_rooms(rooms)
-        if fixtures:
-            source_notes.append(
-                "Fixture points are deterministic draft derivations from wet-room source."
-            )
-
-    if not fixtures:
         raise SanitaryRouteModelError(
-            "PIPE-LAYOUT requires sanitary fixtures or wet rooms; refusing placeholder output."
+            "PIPE-LAYOUT requires calculator-owned sanitary fixtures; refusing placeholder output."
         )
 
     nodes = _build_fixture_nodes(fixtures)
@@ -215,16 +201,16 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     cleanout_node = SanitaryNode(
         node_id="CO-01",
         node_type="cleanout",
-        label="Cleanout (profile required)",
+        label="Cleanout",
         x_m=ground_stack.x_m - 0.55,
         y_m=ground_stack.y_m - 0.35,
         floor_number=ground_stack.floor_number,
-        source_status="profile_default",
+        source_status=_string(constraints.get("source_status")),
     )
     tank_node = SanitaryNode(
         node_id="ST-01",
         node_type="septic_tank",
-        label=_string(rules.get("sewer_destination")),
+        label=_string(constraints.get("sewer_destination")),
         x_m=ground_stack.x_m + 3.5,
         y_m=ground_stack.y_m - 1.2,
         floor_number=ground_stack.floor_number,
@@ -252,10 +238,8 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     segments = _normalise_route_segments(
         sanitary.get("pipe_routes"),
         fixtures,
-        rules,
+        constraints,
     )
-    constraints = sanitary.get("route_constraints", {}) if isinstance(sanitary.get("route_constraints"), dict) else {}
-    resolved_constraints = {**rules, **constraints}
     derived_segments = _synthesise_segments(
         fixtures,
         rooms,
@@ -263,7 +247,7 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         vent_by_floor,
         tank_node,
         supply_by_floor,
-        constraints=resolved_constraints,
+        constraints=constraints,
     )
     if not segments:
         segments = derived_segments
@@ -303,6 +287,7 @@ def _complete_fixture_routes(
     fixtures: list[SanitaryFixture],
 ) -> tuple[list[SanitarySegment], int]:
     """Fill only missing fixture/system links while preserving actual routes."""
+    actual_segment_ids = {segment.segment_id for segment in actual}
     required: set[tuple[str, str]] = set()
     for fixture in fixtures:
         required.add((fixture.fixture_id, "soil" if fixture.drain_diameter_mm >= 100 else "drain"))
@@ -322,8 +307,14 @@ def _complete_fixture_routes(
     additions = [
         segment
         for segment in derived
-        if segment.fixture_id is None
-        or (segment.fixture_id, segment.system_class) in required - present
+        if (
+            segment.fixture_id is None
+            and segment.segment_id not in actual_segment_ids
+        )
+        or (
+            segment.fixture_id is not None
+            and (segment.fixture_id, segment.system_class) in required - present
+        )
     ]
     return [*actual, *additions], len(additions)
 
@@ -570,7 +561,12 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
                     "grouped rows must be expanded into unique fixture IDs upstream."
                 )
         fixture_type = _canonical_fixture_type(raw_fixture_type)
-        rule = FIXTURE_RULES.get(fixture_type, FIXTURE_RULES["lavatory"])
+        rule = FIXTURE_RULES.get(fixture_type)
+        if rule is None:
+            raise SanitaryRouteModelError(
+                f"Sanitary fixture {raw_fixture_id} has unsupported fixture_type "
+                f"{raw_fixture_type!r}."
+            )
         room_id = _string(fixture.get("room_id") or "")
         room = room_by_id.get(room_id) or _find_room_for_fixture(fixture, rooms)
         if room is None:
@@ -588,12 +584,14 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
             # program-derived room. It is usable as a preliminary layout, but
             # must never masquerade as a surveyed fixture coordinate.
             source_status = "derived_preliminary"
+            calculation_source_ref = dict(source_ref)
             source_ref = {
-                **source_ref,
+                **calculation_source_ref,
                 "source_id": source_ref.get("source_id") or room.room_id,
                 "source_table": source_ref.get("source_table") or "bim.rooms",
-                "source_field": source_ref.get("source_field") or "fixture_layout_rule",
+                "source_field": "fixture_layout_rule",
                 "source_status": source_status,
+                "calculation_source_ref": calculation_source_ref,
             }
         fixtures.append(
             SanitaryFixture(
@@ -605,11 +603,27 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
                 floor_number=room.floor_number,
                 x_m=x_m,
                 y_m=y_m,
-                drain_diameter_mm=_int(fixture.get("drain_diameter_mm"), rule.drain_diameter_mm),
-                supply_diameter_mm=_int(fixture.get("supply_diameter_mm"), rule.supply_diameter_mm),
-                vent_diameter_mm=_int(fixture.get("vent_diameter_mm"), rule.vent_diameter_mm),
-                dfu=_float(fixture.get("dfu"), rule.dfu) or rule.dfu,
-                wsfu=_float(fixture.get("wsfu"), rule.wsfu) or rule.wsfu,
+                drain_diameter_mm=_required_positive_int(
+                    fixture.get("drain_diameter_mm"),
+                    f"{raw_fixture_id}.drain_diameter_mm",
+                ),
+                supply_diameter_mm=_required_nonnegative_int(
+                    fixture.get("supply_diameter_mm"),
+                    f"{raw_fixture_id}.supply_diameter_mm",
+                ),
+                vent_diameter_mm=_required_positive_int(
+                    fixture.get("vent_diameter_mm"),
+                    f"{raw_fixture_id}.vent_diameter_mm",
+                ),
+                dfu=_required_nonnegative_float(
+                    fixture.get("dfu"), f"{raw_fixture_id}.dfu"
+                ),
+                wsfu=_required_nonnegative_float(
+                    fixture.get("wsfu"), f"{raw_fixture_id}.wsfu"
+                ),
+                slope_label=_required_text(
+                    fixture.get("slope_label"), f"{raw_fixture_id}.slope_label"
+                ),
                 source_status=source_status,
                 source_ref=source_ref,
             )
@@ -626,46 +640,6 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
             + ", ".join(duplicates)
         )
     return fixtures
-
-
-def _derive_fixtures_from_rooms(rooms: list[SanitaryRoom]) -> list[SanitaryFixture]:
-    fixtures: list[SanitaryFixture] = []
-    for room in rooms:
-        room_key = f"{room.room_name} {room.room_type}".lower()
-        if _contains_any(room_key, BATHROOM_KEYS):
-            for fixture_type in ("water_closet", "lavatory", "shower", "floor_drain"):
-                fixtures.append(_derived_fixture(room, fixture_type, len(fixtures)))
-        elif _contains_any(room_key, KITCHEN_KEYS):
-            fixtures.append(_derived_fixture(room, "kitchen_sink", len(fixtures)))
-    return fixtures
-
-
-def _derived_fixture(room: SanitaryRoom, fixture_type: str, index: int) -> SanitaryFixture:
-    rule = FIXTURE_RULES[fixture_type]
-    x_m, y_m = _fixture_point_for_index(room, fixture_type, index)
-    fixture_id = f"FX-{room.room_id}-{rule.fixture_type}-{index + 1:02d}"
-    return SanitaryFixture(
-        fixture_id=fixture_id,
-        fixture_type=rule.fixture_type,
-        label=rule.label,
-        room_id=room.room_id,
-        room_name=room.room_name,
-        floor_number=room.floor_number,
-        x_m=x_m,
-        y_m=y_m,
-        drain_diameter_mm=rule.drain_diameter_mm,
-        supply_diameter_mm=rule.supply_diameter_mm,
-        vent_diameter_mm=rule.vent_diameter_mm,
-        dfu=rule.dfu,
-        wsfu=rule.wsfu,
-        source_status="derived_preliminary",
-        source_ref={
-            "source_table": "bim.rooms",
-            "source_id": room.room_id,
-            "source_field": "wet_room_program",
-            "source_status": "derived_preliminary",
-        },
-    )
 
 
 def _build_fixture_nodes(fixtures: list[SanitaryFixture]) -> list[SanitaryNode]:
@@ -764,8 +738,14 @@ def _normalise_route_segments(
         fixture_id: str | None = _string(route.get("fixture_id") or route.get("plumbing_fixture_id") or "")
         if fixture_id and fixture_id not in fixture_by_id:
             fixture_id = None
-        diameter = _int(route.get("diameter_mm"), 50)
+        diameter = _required_positive_int(
+            route.get("diameter_mm"),
+            f"Sanitary route {index + 1}.diameter_mm",
+        )
         slope = _float(route.get("slope_percent"), None)
+        explicit_slope_label = _string(
+            route.get("slope_label") or properties.get("slope_label")
+        )
         raw_source_ref = route.get("source_ref")
         source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
         floor_number = (
@@ -780,14 +760,17 @@ def _normalise_route_segments(
                 label=f"{system_class.title()} DN{diameter}",
                 points=points,
                 diameter_mm=diameter,
-                slope_label=_slope_label(slope) if slope is not None else None,
+                slope_label=(
+                    explicit_slope_label
+                    or (_slope_label(slope) if slope is not None else None)
+                ),
                 direction_label=_string(
                     route.get("direction_label")
                     or properties.get("direction_label")
                     or properties.get("direction")
                     or "toward stack"
                 ),
-                material=_string(
+                material=_required_text(
                     route.get("material")
                     or rules.get(
                         "supply_material"
@@ -795,7 +778,8 @@ def _normalise_route_segments(
                         else "vent_material"
                         if system_class == "vent"
                         else "drain_material"
-                    )
+                    ),
+                    f"Sanitary route {index + 1}.material",
                 ),
                 fixture_id=fixture_id or None,
                 source_status=_source_status_from_ref(source_ref, default="needs_data"),
@@ -824,18 +808,37 @@ def _synthesise_segments(
     *,
     constraints: dict[str, Any],
 ) -> list[SanitarySegment]:
-    default_slope_label = _string(constraints.get("minimum_slope")) or "1:50"
-    drain_material = _string(constraints.get("drain_material"))
-    vent_material = _string(constraints.get("vent_material"))
-    supply_material = _string(constraints.get("supply_material"))
-    soil_diameter = _int(constraints.get("soil_diameter_mm"), 100)
-    vent_diameter = _int(constraints.get("vent_diameter_mm"), 50)
-    riser_supply_diameter = max(
-        25,
-        _int(constraints.get("supply_diameter_mm"), 20),
+    drain_material = _required_text(
+        constraints.get("drain_material"), "route_constraints.drain_material"
+    )
+    vent_material = _required_text(
+        constraints.get("vent_material"), "route_constraints.vent_material"
+    )
+    supply_material = _required_text(
+        constraints.get("supply_material"), "route_constraints.supply_material"
+    )
+    soil_diameter = _required_positive_int(
+        constraints.get("soil_diameter_mm"),
+        "route_constraints.soil_diameter_mm",
+    )
+    vent_diameter = _required_positive_int(
+        constraints.get("vent_diameter_mm"),
+        "route_constraints.vent_diameter_mm",
+    )
+    riser_supply_diameter = _required_positive_int(
+        constraints.get("riser_supply_diameter_mm"),
+        "route_constraints.riser_supply_diameter_mm",
     )
     segments: list[SanitarySegment] = []
     room_by_id = {room.room_id: room for room in rooms}
+    system_route_source_ref = {
+        "source_table": "bim.rooms",
+        "source_ids": sorted(room_by_id),
+        "source_field": "boundary_vertices|floor_number",
+        "calculation": "deterministic_service_route_synthesis",
+        "route_constraints_hash": _hash_payload(constraints),
+        "source_status": "derived_preliminary",
+    }
     for index, fixture in enumerate(fixtures, start=1):
         room = room_by_id.get(fixture.room_id)
         stack_node = stack_by_floor[fixture.floor_number]
@@ -843,10 +846,7 @@ def _synthesise_segments(
         supply_node = supply_by_floor[fixture.floor_number]
         drain_system = "soil" if fixture.drain_diameter_mm >= 100 else "drain"
         if fixture.drain_diameter_mm > 0:
-            fixture_slope = sanitary_slope_for_diameter(
-                {**constraints, "minimum_slope": default_slope_label},
-                fixture.drain_diameter_mm,
-            )
+            fixture_slope = fixture.slope_label
             segments.append(
                 SanitarySegment(
                     segment_id=f"{drain_system.upper()}-{index:02d}",
@@ -897,9 +897,9 @@ def _synthesise_segments(
             )
         )
     ground_stack = stack_by_floor[min(stack_by_floor)]
-    stack_slope = sanitary_slope_for_diameter(
-        {**constraints, "minimum_slope": default_slope_label},
-        soil_diameter,
+    stack_slope = _required_text(
+        constraints.get("soil_slope_label"),
+        "route_constraints.soil_slope_label",
     )
     segments.append(
         SanitarySegment(
@@ -913,6 +913,7 @@ def _synthesise_segments(
             material=drain_material,
             fixture_id=None,
             source_status="derived_preliminary",
+            source_ref=system_route_source_ref,
             floor_number=ground_stack.floor_number,
         )
     )
@@ -954,6 +955,7 @@ def _synthesise_segments(
                     ),
                     fixture_id=None,
                     source_status="derived_preliminary",
+                    source_ref=system_route_source_ref,
                     floor_number=None,
                     start_floor_number=lower_floor,
                     end_floor_number=upper_floor,
@@ -1145,7 +1147,7 @@ def _canonical_fixture_type(value: Any) -> str:
         return "floor_drain"
     if "kitchen" in text or "sink" in text:
         return "kitchen_sink"
-    return text if text in FIXTURE_RULES else "lavatory"
+    return text
 
 
 def _route_type_to_system_class(route_type: str) -> str:
@@ -1189,6 +1191,74 @@ def _slope_label(slope_percent: float | None) -> str | None:
 
 def _contains_any(text: str, terms: tuple[str, ...]) -> bool:
     return any(term in text for term in terms)
+
+
+def _required_route_constraints(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise SanitaryRouteModelError(
+            "PIPE-LAYOUT requires calculator-owned route_constraints."
+        )
+    constraints = dict(raw)
+    for key in (
+        "soil_diameter_mm",
+        "waste_diameter_mm",
+        "vent_diameter_mm",
+        "supply_diameter_mm",
+        "riser_supply_diameter_mm",
+    ):
+        _required_positive_int(constraints.get(key), f"route_constraints.{key}")
+    for key in (
+        "minimum_slope",
+        "soil_slope_label",
+        "drain_material",
+        "vent_material",
+        "supply_material",
+        "sewer_destination",
+        "source_status",
+    ):
+        _required_text(constraints.get(key), f"route_constraints.{key}")
+    if not isinstance(constraints.get("slope_by_diameter_mm"), dict):
+        raise SanitaryRouteModelError(
+            "route_constraints.slope_by_diameter_mm must be a mapping."
+        )
+    if constraints.get("cleanout_required") is not True:
+        raise SanitaryRouteModelError(
+            "PIPE-LAYOUT baseline requires an explicit cleanout rule."
+        )
+    return constraints
+
+
+def _required_text(value: Any, label: str) -> str:
+    text = _string(value).strip()
+    if not text:
+        raise SanitaryRouteModelError(f"{label} is required.")
+    return text
+
+
+def _required_nonnegative_float(value: Any, label: str) -> float:
+    if isinstance(value, bool):
+        raise SanitaryRouteModelError(f"{label} must be numeric.")
+    try:
+        result = float(value)
+    except (TypeError, ValueError) as exc:
+        raise SanitaryRouteModelError(f"{label} must be numeric.") from exc
+    if not math.isfinite(result) or result < 0:
+        raise SanitaryRouteModelError(f"{label} must be non-negative.")
+    return result
+
+
+def _required_nonnegative_int(value: Any, label: str) -> int:
+    result = _required_nonnegative_float(value, label)
+    if not result.is_integer():
+        raise SanitaryRouteModelError(f"{label} must be a whole number.")
+    return int(result)
+
+
+def _required_positive_int(value: Any, label: str) -> int:
+    result = _required_nonnegative_int(value, label)
+    if result <= 0:
+        raise SanitaryRouteModelError(f"{label} must be positive.")
+    return result
 
 
 def _string(value: Any) -> str:

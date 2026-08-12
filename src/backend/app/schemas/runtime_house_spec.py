@@ -143,6 +143,7 @@ class RuntimeHouseSpec(BaseModel):
     rooms: list[RoomRuntime] = Field(default_factory=list)
     electrical: dict[str, Any] = Field(default_factory=dict)
     sanitary: dict[str, Any] = Field(default_factory=dict)
+    civil: dict[str, Any] = Field(default_factory=dict)
     solar: dict[str, Any] = Field(default_factory=dict)
     ev: dict[str, Any] = Field(default_factory=dict)
     standard_profile: dict[str, Any] = Field(default_factory=dict)
@@ -163,6 +164,7 @@ class RuntimeHouseSpec(BaseModel):
                 "rooms",
                 "electrical",
                 "sanitary",
+                "civil",
                 "solar",
                 "ev",
                 "standard_profile",
@@ -206,7 +208,14 @@ class RuntimeHouseSpec(BaseModel):
                     for r in self.rooms
                 ]
                 continue
-            if field_name in ("electrical", "sanitary", "solar", "ev", "standard_profile"):
+            if field_name in (
+                "electrical",
+                "sanitary",
+                "civil",
+                "solar",
+                "ev",
+                "standard_profile",
+            ):
                 payload[field_name] = getattr(self, field_name)
                 continue
             pv: ProvenancedValue | None = getattr(self, field_name, None)

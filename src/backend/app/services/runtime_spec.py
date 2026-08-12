@@ -144,6 +144,7 @@ def compile_runtime_house_spec(
         "engineer_overrides": {},
         "electrical": _unwrap_section(spec_json.get("electrical", {})),
         "sanitary": _unwrap_section(spec_json.get("sanitary", {})),
+        "civil": _unwrap_section(spec_json.get("civil", {})),
         "solar": _unwrap_section(spec_json.get("solar", {})),
         "ev": _unwrap_section(spec_json.get("ev", {})),
         "standard_profile": _unwrap_section(standard_profile or {}),

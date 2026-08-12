@@ -78,6 +78,64 @@ def test_refuses_sld_and_load_schedule_without_circuit_source() -> None:
         build_electrical_models(gen_input)
 
 
+def test_calculator_circuit_evidence_is_not_overwritten_by_normalized_ledger() -> None:
+    gen_input = _input_with_electrical(
+        [
+            {
+                "circuit_id": "C-01",
+                "name": "Kitchen outlets",
+                "type": "outlet",
+                "power_w": 2280,
+                "connected_load_va": 2400,
+                "current_a": 10.43,
+                "wire_mm2": 4.0,
+                "mcb_a": 20,
+                "conduit_size_mm": 25,
+                "voltage_drop_pct": 1.234,
+                "voltage_drop_limit_pct": 3.0,
+                "voltage_drop_formula_profile": "IEC-60364-5-52@project/1",
+                "power_factor": 0.95,
+                "conductor_temperature_c": 35.0,
+                "reactance_ohm_per_km": 0.08,
+                "source_status": "calculated",
+                "source_ref": {
+                    "source_table": "bim.calc_results",
+                    "formula_id": "electrical.branch-circuit/1",
+                },
+            }
+        ]
+    )
+    gen_input.calc_results["electrical"]["total_demand_va"] = 1920
+    gen_input.house_ledger = {
+        "electrical": {
+            "panel_id": "LP-1",
+            "circuits": [
+                {
+                    "circuit_id": "C-01",
+                    "load_va": 2400,
+                    "wire": 2.5,
+                    "conduit_size_mm": 20,
+                    "source_ref": {
+                        "source_id": "C-01",
+                        "source_field": "electrical.circuits",
+                    },
+                }
+            ],
+        }
+    }
+
+    topology, schedule = build_electrical_models(gen_input)
+
+    circuit = topology.circuits[0]
+    assert circuit.wire_size_mm2 == 4.0
+    assert circuit.conduit_size_mm == 25.0
+    assert circuit.voltage_drop_pct == 1.234
+    assert circuit.voltage_drop_formula_profile == "IEC-60364-5-52@project/1"
+    assert circuit.source_ref["formula_id"] == "electrical.branch-circuit/1"
+    assert circuit.source_ref["source_id"] == "C-01"
+    assert schedule.circuits == topology.circuits
+
+
 def test_refuses_source_main_current_that_conflicts_with_phase_demand() -> None:
     gen_input = _input_with_electrical(
         [

@@ -31,6 +31,17 @@ class DXFDeviceInput:
     label: str | None = None
     floor_number: int | None = None
     source_status: str = "needs_data"
+    circuit_id: str | None = None
+    phase: str | None = None
+    breaker_a: float | None = None
+    wire_size_mm2: float | None = None
+    load_va: float | None = None
+    room_id: str | None = None
+    host_wall_segment_id: str | None = None
+    mounting_height_mm: float | None = None
+    catalog_ref: str | None = None
+    properties: dict[str, Any] = field(default_factory=dict)
+    source_ref: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFDeviceInput:
@@ -42,8 +53,43 @@ class DXFDeviceInput:
             y_mm=float(data["y_mm"]),
             z_mm=float(data["z_mm"]) if data.get("z_mm") is not None else None,
             label=str(data["label"]) if data.get("label") is not None else None,
-            floor_number=int(data["floor_number"]) if data.get("floor_number") is not None else None,
+            floor_number=int(data["floor_number"])
+            if data.get("floor_number") is not None
+            else None,
             source_status=str(data.get("source_status") or "needs_data"),
+            circuit_id=(
+                str(data["circuit_id"]) if data.get("circuit_id") is not None else None
+            ),
+            phase=str(data["phase"]) if data.get("phase") is not None else None,
+            breaker_a=(
+                float(data["breaker_a"]) if data.get("breaker_a") is not None else None
+            ),
+            wire_size_mm2=(
+                float(data["wire_size_mm2"])
+                if data.get("wire_size_mm2") is not None
+                else None
+            ),
+            load_va=(
+                float(data["load_va"]) if data.get("load_va") is not None else None
+            ),
+            room_id=str(data["room_id"]) if data.get("room_id") is not None else None,
+            host_wall_segment_id=(
+                str(data["host_wall_segment_id"])
+                if data.get("host_wall_segment_id") is not None
+                else None
+            ),
+            mounting_height_mm=(
+                float(data["mounting_height_mm"])
+                if data.get("mounting_height_mm") is not None
+                else None
+            ),
+            catalog_ref=(
+                str(data["catalog_ref"])
+                if data.get("catalog_ref") is not None
+                else None
+            ),
+            properties=dict(data.get("properties", {})),
+            source_ref=dict(data.get("source_ref", {})),
         )
 
 
@@ -62,6 +108,7 @@ class DXFFixtureInput:
     drain_size_mm: float | None = None
     source_status: str = "needs_data"
     source_ref: dict[str, Any] = field(default_factory=dict)
+    fixture_id: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFFixtureInput:
@@ -99,6 +146,9 @@ class DXFFixtureInput:
             ),
             source_status=str(data.get("source_status") or "needs_data"),
             source_ref=dict(data.get("source_ref", {})),
+            fixture_id=(
+                str(data["fixture_id"]) if data.get("fixture_id") is not None else None
+            ),
         )
 
 
@@ -126,13 +176,21 @@ class DXFRouteInput:
             route_id=uuid.UUID(str(data["route_id"])),
             route_type=str(data["route_type"]),
             diameter_mm=float(data["diameter_mm"]),
-            slope_percent=float(data["slope_percent"]) if data.get("slope_percent") is not None else None,
+            slope_percent=float(data["slope_percent"])
+            if data.get("slope_percent") is not None
+            else None,
             vertices=list(data.get("vertices", [])),
             source_route_id=str(data.get("source_route_id") or data["route_id"]),
-            floor_number=int(data["floor_number"]) if data.get("floor_number") is not None else None,
-            material=str(data["material"]) if data.get("material") is not None else None,
+            floor_number=int(data["floor_number"])
+            if data.get("floor_number") is not None
+            else None,
+            material=str(data["material"])
+            if data.get("material") is not None
+            else None,
             label=str(data["label"]) if data.get("label") is not None else None,
-            fixture_id=str(data["fixture_id"]) if data.get("fixture_id") is not None else None,
+            fixture_id=str(data["fixture_id"])
+            if data.get("fixture_id") is not None
+            else None,
             direction_label=(
                 str(data["direction_label"])
                 if data.get("direction_label") is not None
@@ -162,6 +220,7 @@ class DXFFloorInput:
     rooms: list[dict[str, Any]]
     wall_segments: list[dict[str, Any]]
     openings: list[dict[str, Any]]
+    slab_thickness_mm: float | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFFloorInput:
@@ -169,10 +228,17 @@ class DXFFloorInput:
             floor_id=uuid.UUID(str(data["floor_id"])),
             floor_number=int(data["floor_number"]),
             level_z_mm=float(data["level_z_mm"]),
-            footprint=[(float(pt[0]), float(pt[1])) for pt in data.get("footprint", [])],
+            footprint=[
+                (float(pt[0]), float(pt[1])) for pt in data.get("footprint", [])
+            ],
             rooms=list(data.get("rooms", [])),
             wall_segments=list(data.get("wall_segments", [])),
             openings=list(data.get("openings", [])),
+            slab_thickness_mm=(
+                float(data["slab_thickness_mm"])
+                if data.get("slab_thickness_mm") is not None
+                else None
+            ),
         )
 
 
@@ -180,6 +246,10 @@ class DXFFloorInput:
 class DXFSiteBoundaryInput:
     vertices: list[tuple[float, float]]
     road_frontage_edges: list[tuple[int, int]] = field(default_factory=list)
+    road_frontages: list[dict[str, Any]] = field(default_factory=list)
+    utility_connections: list[dict[str, Any]] = field(default_factory=list)
+    access_points: list[dict[str, Any]] = field(default_factory=list)
+    drainage_routes: list[dict[str, Any]] = field(default_factory=list)
     setback_rules: dict[str, float] = field(default_factory=dict)
     source_status: str = "needs_data"
     source_ref: dict[str, Any] = field(default_factory=dict)
@@ -191,6 +261,26 @@ class DXFSiteBoundaryInput:
             road_frontage_edges=[
                 (int(edge[0]), int(edge[1]))
                 for edge in data.get("road_frontage_edges", [])
+            ],
+            road_frontages=[
+                dict(item)
+                for item in data.get("road_frontages", [])
+                if isinstance(item, dict)
+            ],
+            utility_connections=[
+                dict(item)
+                for item in data.get("utility_connections", [])
+                if isinstance(item, dict)
+            ],
+            access_points=[
+                dict(item)
+                for item in data.get("access_points", [])
+                if isinstance(item, dict)
+            ],
+            drainage_routes=[
+                dict(item)
+                for item in data.get("drainage_routes", [])
+                if isinstance(item, dict)
             ],
             setback_rules={
                 str(key): float(rule)
@@ -221,6 +311,31 @@ class DXFFootingInput:
 
 
 @dataclass
+class DXFSectionLineInput:
+    section_id: str
+    start_x_mm: float
+    start_y_mm: float
+    end_x_mm: float
+    end_y_mm: float
+    view_direction: str
+    source_status: str = "needs_data"
+    source_ref: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFSectionLineInput:
+        return cls(
+            section_id=str(data["section_id"]),
+            start_x_mm=float(data["start_x_mm"]),
+            start_y_mm=float(data["start_y_mm"]),
+            end_x_mm=float(data["end_x_mm"]),
+            end_y_mm=float(data["end_y_mm"]),
+            view_direction=str(data.get("view_direction") or "unspecified"),
+            source_status=str(data.get("source_status") or "needs_data"),
+            source_ref=dict(data.get("source_ref", {})),
+        )
+
+
+@dataclass
 class DXFCompositionInput:
     building_id: uuid.UUID
     profile: str
@@ -235,6 +350,7 @@ class DXFCompositionInput:
     site_boundary: DXFSiteBoundaryInput | None = None
     roof: DXFRoofInput | None = None
     footings: DXFFootingInput | None = None
+    section_lines: list[DXFSectionLineInput] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFCompositionInput:
@@ -245,16 +361,24 @@ class DXFCompositionInput:
             building_id=uuid.UUID(str(data["building_id"])),
             profile=str(data["profile"]),
             floor_count=int(data["floor_count"]),
-            stair_shaft=dict(data["stair_shaft"]) if data.get("stair_shaft") is not None else None,
+            stair_shaft=dict(data["stair_shaft"])
+            if data.get("stair_shaft") is not None
+            else None,
             riser_zones=list(data.get("riser_zones", [])),
             source_status=str(data["source_status"]),
             floors=[DXFFloorInput.from_dict(f) for f in data.get("floors", [])],
             devices=[DXFDeviceInput.from_dict(d) for d in data.get("devices", [])],
             fixtures=[DXFFixtureInput.from_dict(f) for f in data.get("fixtures", [])],
             routes=[DXFRouteInput.from_dict(r) for r in data.get("routes", [])],
-            site_boundary=DXFSiteBoundaryInput.from_dict(sb) if sb is not None else None,
+            site_boundary=DXFSiteBoundaryInput.from_dict(sb)
+            if sb is not None
+            else None,
             roof=DXFRoofInput.from_dict(rf) if rf is not None else None,
             footings=DXFFootingInput.from_dict(ft) if ft is not None else None,
+            section_lines=[
+                DXFSectionLineInput.from_dict(row)
+                for row in data.get("section_lines", [])
+            ],
         )
 
 
@@ -355,7 +479,6 @@ def required_generator_lineage(input_data: GeneratorInput) -> dict[str, str]:
     }
 
 
-
 @dataclass
 class GeneratorResult:
     """Result of a single document generation."""
@@ -387,7 +510,10 @@ class BaseGenerator(ABC):
         ...
 
     def get_common_header(
-        self, project_name: str, project_code: str, design_run_id: uuid.UUID,
+        self,
+        project_name: str,
+        project_code: str,
+        design_run_id: uuid.UUID,
         spec_version: int,
     ) -> dict[str, Any]:
         """Return common header metadata for all documents.
@@ -401,8 +527,7 @@ class BaseGenerator(ABC):
             "spec_version": spec_version,
             "run_id": str(design_run_id),
             "audit_tag": (
-                f"SCAFFOLD-RUN:{project_code}:"
-                f"v{spec_version}:run-{design_run_id}"
+                f"SCAFFOLD-RUN:{project_code}:v{spec_version}:run-{design_run_id}"
             ),
         }
 
@@ -411,10 +536,7 @@ class BaseGenerator(ABC):
 
         "เอกสารนี้จัดทำโดยระบบ SCAFFOLD — ยังไม่ได้รับการรับรองจากวิศวกรผู้มีใบอนุญาต"
         """
-        return (
-            "เอกสารนี้จัดทำโดยระบบ SCAFFOLD — "
-            "ยังไม่ได้รับการรับรองจากวิศวกรผู้มีใบอนุญาต"
-        )
+        return "เอกสารนี้จัดทำโดยระบบ SCAFFOLD — ยังไม่ได้รับการรับรองจากวิศวกรผู้มีใบอนุญาต"
 
     def is_preliminary(self, spec_json: dict[str, Any]) -> bool:
         """Check if the spec is at a preliminary LOD (< 300).
@@ -453,16 +575,14 @@ class BaseGenerator(ABC):
         if geo is not None and required_source_tables:
             table_statuses = getattr(geo, "db_row_statuses", {})
             is_db_backed = bool(getattr(geo, "is_db_backed", False))
-            has_complete_scope = (
-                isinstance(table_statuses, dict)
-                and all(table in table_statuses for table in required_source_tables)
+            has_complete_scope = isinstance(table_statuses, dict) and all(
+                table in table_statuses for table in required_source_tables
             )
             if is_db_backed and not has_complete_scope:
                 return "needs_data"
             if has_complete_scope:
                 scoped_statuses = [
-                    str(table_statuses[table])
-                    for table in required_source_tables
+                    str(table_statuses[table]) for table in required_source_tables
                 ]
                 if scoped_statuses:
                     trusted = {
@@ -493,7 +613,11 @@ class BaseGenerator(ABC):
             if geo.source_status == "needs_data":
                 return "needs_data"
         # If DB says verified AND all checks pass → verified
-        if geo is not None and hasattr(geo, "source_status") and geo.source_status == "verified":
+        if (
+            geo is not None
+            and hasattr(geo, "source_status")
+            and geo.source_status == "verified"
+        ):
             return "verified"
         return "preliminary"
 

@@ -25,9 +25,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.run_results import DesignRun
+from app.models.catalog import CatalogEntry
+from app.models.run_results import BOQItem, CalcResult, DesignRun
 from app.services.architecture_snapshot import ANCILLARY_GEOMETRY_FIELDS
 from app.services.design_runs import (
+    _find_catalog_entry,
     create_design_run,
     execute_design_run,
     get_boq_for_run,
@@ -391,6 +393,20 @@ class TestListDesignRuns:
 
 
 class TestExecuteDesignRun:
+    async def test_catalog_resolution_requires_exact_selected_code(
+        self,
+        fake_db: AsyncMock,
+    ) -> None:
+        assert (
+            await _find_catalog_entry(
+                fake_db,
+                discipline="civil",
+                kind="concrete_material",
+            )
+            is None
+        )
+        fake_db.execute.assert_not_awaited()
+
     """Service: execute_design_run() with mocked calculator engine."""
 
     @patch(
@@ -514,8 +530,59 @@ class TestExecuteDesignRun:
         from app.services.calculators.orchestrator import HouseCalculationResult
 
         calc_result = HouseCalculationResult()
-        calc_result.architecture = {"rooms": [], "warnings": []}
-        calc_result.electrical = {"circuits": [], "warnings": []}
+        calc_result.architecture = {
+            "rooms": [
+                {
+                    "room_id": str(mock_room.id),
+                    "name": mock_room.name,
+                    "area_m2": float(mock_room.area_sqm),
+                    "floor_number": mock_room.floor.floor_number,
+                    "source_status": "persisted_geometry",
+                }
+            ],
+            "floor_count": 1,
+            "room_inventory_scope": "all_floors",
+            "warnings": [],
+        }
+        calc_result.electrical = {
+            "service_type": "1ph-230v",
+            "phase_count": 1,
+            "phases": 1,
+            "voltage_ln": 230.0,
+            "voltage_ll": 230.0,
+            "panel_id": "LP-1",
+            "circuits": [
+                {
+                    "circuit_id": "C-01",
+                    "name": "Lighting",
+                    "description": "Lighting",
+                    "type": "lighting",
+                    "connected_load_va": 600.0,
+                    "load_va": 600.0,
+                    "demand_factor": 0.8,
+                    "demand_load_va": 480.0,
+                    "current_a": 2.61,
+                    "phase": "L1",
+                    "poles": 1,
+                    "wire_mm2": 1.5,
+                    "ampacity_a": 15.0,
+                    "mcb_a": 10.0,
+                    "breaker_a": 10.0,
+                    "conduit_size_mm": 20.0,
+                    "voltage_drop_formula_profile": (
+                        "schneider-eig-steady-load-rx/1"
+                    ),
+                    "source_status": "calculated",
+                }
+            ],
+            "total_connected_va": 600.0,
+            "total_demand_va": 480.0,
+            "demand_factor": 0.8,
+            "main_current_a": 2.09,
+            "main_current_basis": "single_phase_demand_va_over_voltage_ln",
+            "main_breaker_a": 10.0,
+            "warnings": [],
+        }
         calc_result.civil = {"warnings": []}
         calc_result.sanitary = {"warnings": []}
         calc_result.solar = {"skipped": True, "warnings": []}
@@ -551,6 +618,30 @@ class TestExecuteDesignRun:
         assert result.status == "completed"
         assert result.result_summary is not None
         assert result.result_summary["discipline_count"] == 9
+        electrical_result = next(
+            call.args[0]
+            for call in fake_db.add.call_args_list
+            if isinstance(call.args[0], CalcResult)
+            and call.args[0].discipline == "electrical"
+        )
+        assert (
+            electrical_result.output_data["calculation_evidence_manifest"][
+                "discipline"
+            ]
+            == "electrical"
+        )
+        added_objects = [call.args[0] for call in fake_db.add.call_args_list]
+        unselected_boq_items = [
+            item for item in added_objects if isinstance(item, BOQItem)
+        ]
+        assert unselected_boq_items
+        assert all(item.catalog_entry_id is None for item in unselected_boq_items)
+        assert all(
+            item.price_snapshot["price_source_status"]
+            == "NEEDS_CATALOG_SOURCE"
+            for item in unselected_boq_items
+        )
+        assert not any(isinstance(item, CatalogEntry) for item in added_objects)
 
     @patch(
         "app.services.calculators.orchestrator.calculate_house",

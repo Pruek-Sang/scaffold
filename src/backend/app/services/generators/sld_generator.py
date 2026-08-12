@@ -16,6 +16,7 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
+from app.services.cross_artifact_trace import build_electrical_artifact_trace
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.electrical_models import (
     ElectricalCircuitModel,
@@ -51,8 +52,9 @@ class SLDGenerator(BaseGenerator):
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         """Generate an A3 landscape SLD from the electrical topology model."""
-        topology, _schedule = build_electrical_models(input_data)
+        topology, schedule = build_electrical_models(input_data)
         payload = topology.to_payload()
+        artifact_trace = build_electrical_artifact_trace(topology, schedule)
 
         buf = io.BytesIO()
         w, h = landscape(A3)
@@ -135,6 +137,7 @@ class SLDGenerator(BaseGenerator):
                 "diagram_sheet_count": len(diagram_chunks),
                 "schedule_sheet_count": len(schedule_chunks),
                 "sheet_count": len(diagram_chunks) + len(schedule_chunks),
+                "electrical_artifact_trace": artifact_trace,
             },
         )
 

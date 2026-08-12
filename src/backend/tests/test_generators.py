@@ -28,6 +28,9 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 
 from app.services.exports import _build_generator_input
+from app.services.calculators.orchestrator import calculate_house
+from app.services.design_runs import _attach_calculation_evidence
+from app.services.mep_design_basis import build_mep_design_basis
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFDeviceInput,
@@ -244,7 +247,19 @@ def sample_input() -> GeneratorInput:
                     "waste_diameter_mm": 50,
                     "vent_diameter_mm": 50,
                     "supply_diameter_mm": 20,
+                    "riser_supply_diameter_mm": 25,
                     "minimum_slope": "1:50",
+                    "soil_slope_label": "1:100",
+                    "slope_by_diameter_mm": {
+                        "50": "1:50",
+                        "75": "1:100",
+                        "100": "1:100",
+                    },
+                    "drain_material": "PVC",
+                    "vent_material": "PVC",
+                    "supply_material": "PPR",
+                    "sewer_destination": "septic_tank_or_public",
+                    "cleanout_required": True,
                     "source_status": "profile_default",
                 },
                 "fixtures": [
@@ -253,9 +268,14 @@ def sample_input() -> GeneratorInput:
                         "room_id": str(bathroom_id),
                         "room_name": "Bathroom",
                         "fixture_type": "water_closet",
+                        "floor_number": 1,
                         "quantity": 1,
                         "wsfu": 2.5,
                         "dfu": 3.0,
+                        "drain_diameter_mm": 100,
+                        "supply_diameter_mm": 20,
+                        "vent_diameter_mm": 50,
+                        "slope_label": "1:100",
                         "source_status": "calculated",
                     },
                     {
@@ -263,9 +283,14 @@ def sample_input() -> GeneratorInput:
                         "room_id": str(bathroom_id),
                         "room_name": "Bathroom",
                         "fixture_type": "lavatory",
+                        "floor_number": 1,
                         "quantity": 1,
                         "wsfu": 1.0,
                         "dfu": 1.0,
+                        "drain_diameter_mm": 50,
+                        "supply_diameter_mm": 20,
+                        "vent_diameter_mm": 50,
+                        "slope_label": "1:50",
                         "source_status": "calculated",
                     },
                     {
@@ -273,9 +298,14 @@ def sample_input() -> GeneratorInput:
                         "room_id": str(bathroom_id),
                         "room_name": "Bathroom",
                         "fixture_type": "shower",
+                        "floor_number": 1,
                         "quantity": 1,
                         "wsfu": 2.0,
                         "dfu": 2.0,
+                        "drain_diameter_mm": 50,
+                        "supply_diameter_mm": 20,
+                        "vent_diameter_mm": 50,
+                        "slope_label": "1:50",
                         "source_status": "calculated",
                     },
                     {
@@ -283,9 +313,14 @@ def sample_input() -> GeneratorInput:
                         "room_id": str(bathroom_id),
                         "room_name": "Bathroom",
                         "fixture_type": "floor_drain",
+                        "floor_number": 1,
                         "quantity": 1,
                         "wsfu": 0.0,
                         "dfu": 2.0,
+                        "drain_diameter_mm": 50,
+                        "supply_diameter_mm": 0,
+                        "vent_diameter_mm": 50,
+                        "slope_label": "1:50",
                         "source_status": "calculated",
                     },
                 ],
@@ -825,6 +860,38 @@ class TestStructuralCalcGenerator:
     @pytest.mark.asyncio
     async def test_generates_valid_pdf(self, sample_input: GeneratorInput) -> None:
         """Should produce valid PDF with structural data."""
+        spec = deepcopy(sample_input.spec_json)
+        spec.update(
+            {
+                "floors": 1,
+                "occupants": 4,
+                "has_solar": False,
+                "rooms": [
+                    {
+                        "id": str(room["id"]),
+                        "name": room["name"],
+                        "type": room["type"],
+                        "floor_number": room["floor_number"],
+                        "width": room["width_m"],
+                        "length": room["length_m"],
+                    }
+                    for room in sample_input.rooms
+                ],
+                "standard_profile": {
+                    "id": "generator-structural-profile",
+                    "name": "Generator Structural Profile",
+                    "version": "1",
+                    "rules": {},
+                },
+            }
+        )
+        spec["mep_design_basis"] = build_mep_design_basis(spec)
+        calculated = await calculate_house(spec)
+        sample_input.calc_results = _attach_calculation_evidence(
+            calculated.to_dict(), spec
+        )
+        sample_input.spec_json = spec
+        sample_input.mep_design_basis = spec["mep_design_basis"]
         gen = StructuralCalcGenerator()
         result = await gen.generate(sample_input)
         assert isinstance(result, GeneratorResult)
@@ -832,6 +899,50 @@ class TestStructuralCalcGenerator:
         assert result.document_code == "STR-CALC"
         assert result.content[:4] == b"%PDF"
         assert "column_count" in result.metadata
+        assert result.metadata["renderer_calculation_policy"] == "display_only"
+        assert result.metadata["source_model_hash"]
+        text = _pdf_text(result.content)
+        assert "NEEDS SITE DATA" in text
+        assert "240 KSC" in text
+
+    @pytest.mark.asyncio
+    async def test_rejects_tampered_structural_manifest(
+        self, sample_input: GeneratorInput
+    ) -> None:
+        spec = {
+            "floors": 1,
+            "occupants": 2,
+            "rooms": [
+                {
+                    "id": "structural-room",
+                    "name": "Living",
+                    "type": "living_room",
+                    "floor_number": 1,
+                    "width": 4.0,
+                    "length": 5.0,
+                }
+            ],
+            "standard_profile": {
+                "id": "generator-structural-profile",
+                "name": "Generator Structural Profile",
+                "version": "1",
+                "rules": {},
+            },
+        }
+        spec["mep_design_basis"] = build_mep_design_basis(spec)
+        calculated = await calculate_house(spec)
+        sample_input.calc_results = _attach_calculation_evidence(
+            calculated.to_dict(), spec
+        )
+        sample_input.spec_json = spec
+        sample_input.mep_design_basis = spec["mep_design_basis"]
+        manifest = sample_input.calc_results["civil"][
+            "calculation_evidence_manifest"
+        ]
+        manifest["entries"][0]["outputs"]["footing"]["width_m"] += 1.0
+
+        with pytest.raises(ValueError, match="calculation evidence"):
+            await StructuralCalcGenerator().generate(sample_input)
 
 
 # ── Test: Pump Calc Generator ─────────────────────────────────────────────
