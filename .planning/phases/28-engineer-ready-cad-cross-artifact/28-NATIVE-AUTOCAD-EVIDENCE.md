@@ -41,12 +41,32 @@ For each floor:
 | floor 2 generated DXF | 600 | 0 | 0 | 0 |
 | floor 2 reopened DWG | 600 | 0 | 0 | 0 |
 
+## Deployed Native Closure
+
+The deployed baseline at main `858b97a45b1fad3bf25b12dfce04f405b76266f4`
+was downloaded from CD `31713595283` and audited with AutoCAD 2026:
+
+- project `02db37b5-fcf6-4899-a8b2-79570b5cce54`
+- design run `f18af84c-8bd5-4f37-9b48-8b6aa2124523`
+- DXF export `4475e277-78dc-4986-bad8-df6b00ed757b`
+- floor 1 source DXF SHA-256
+  `eb167eb8354d2de49401923fa38e77fc6b32237ecc479be1d74f04ff712a1a7e`
+- floor 2 source DXF SHA-256
+  `35fbc00efe39c95dc70adf8e65189e1adc854139d6da53535aa8dc057ee02ac8`
+- floor 1 saved DWG SHA-256
+  `f988427e155d3fc17c679f815411543020dfbab23d55bf1c608b5076c5143118`
+- floor 2 saved DWG SHA-256
+  `53de7648fddfb871cd6d0bfd8b542e42bf5f7d86a0f7a139d8658302371f0a31`
+- floor 1: `1300` objects, open/audit/save/reopen, `0 found / 0 fixed`
+- floor 2: `800` objects, open/audit/save/reopen, `0 found / 0 fixed`
+
 ## Verdict And Limits
 
-`NATIVE_LOCAL_PASS` for open/audit/save/reopen compatibility.
+`NATIVE_DEPLOYED_PASS` for the evidence-bound baseline bytes above.
 
-This is not the final Phase 28 native gate. After deployment, the exact DXF ZIP
-downloaded from the live export must be hashed, audited with the same procedure
-and reconciled with its live manifest/export IDs. Manual engineering/visual
-review is still required for layer usability, drafting quality and design
-fitness.
+The later SLD/XLSX refinement merged at `0536838` did not modify the DXF
+generator, so a native rerun was not required for that change. Native proof must
+be repeated when DXF generator behavior or deployed DXF bytes change. AutoCAD
+compatibility does not establish engineering approval, layer usability,
+coordination/clash freedom or construction fitness; manual engineer review is
+still required.

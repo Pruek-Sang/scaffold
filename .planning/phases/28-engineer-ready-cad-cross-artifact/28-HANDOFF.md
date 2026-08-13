@@ -10,19 +10,19 @@ Continue only in `D:\Linux_Work\SCAFFOLD_canvas_detail` on
 | 28-0 Contract/Baseline | COMPLETE | canonical plan, reference, layer and formula inventories |
 | 28-1 Calculation Authority | LOCAL_PASS | calculator evidence manifests, independent tamper checks, PostgreSQL migration to revision 028 |
 | 28-2 Drawing Models | LOCAL_PASS | DrawingSet model, validation, source map and semantic hashes |
-| 28-3 MEP Closure | LOCAL_PASS | electrical and sanitary model values mapped to SLD, XLSX, pipe PDF and DXF |
+| 28-3 MEP Closure | LIVE_PASS_WITH_LIMIT | deployed 1P SLD/XLSX and sanitary PDF oracles pass; 3P remains local/CI proven |
 | 28-4 Floor Plan/Canvas | BASELINE_LIVE_PASS | layout variants and deployed canvas/file evidence passed; production inputs remain preliminary |
 | 28-5 RCP/Roof/Site | PASS_WITH_SOURCE_LIMIT | source-rich input produces editable sheets >=80; missing production source remains explicit |
 | 28-6 Section/Elevation | PASS_WITH_SOURCE_LIMIT | section plus four elevations are editable/source-linked; engineer review remains required |
 | 28-7 Professional DXF | NATIVE_DEPLOYED_PASS | deployed bytes passed parser/oracle and AutoCAD 2026 open/audit/save/reopen |
 | 28-8 Cross-Artifact Parity | BASELINE_LIVE_PASS | exact trace, bytes, hashes and anti-tamper gates passed for baseline SHA/design run |
 | 28-9 Variation Matrix | LOCAL_PASS | four house scenarios cover 1/2 floors, 1P/3P, solar on/off, three layout variants and changing wet rooms |
-| 28-10 Refactor Review | BASELINE_COMPLETE | baseline review packet and exact-SHA gates passed; SLD/XLSX refinement is local-review ready |
-| 28-11 Native/CD/Live | BASELINE_COMPLETE | main `858b97a`, CI `31713050864`, CD `31713595283`; refinement HEAD still needs its own closure |
+| 28-10 Refactor Review | COMPLETE | review packet reconciles baseline and refinement exact-SHA evidence |
+| 28-11 Native/CD/Live | COMPLETE_WITH_DECLARED_LIMITS | main `0536838`, CI `31721056369`, CD `31721590904`, live gate `94528708716` |
 
-Phase 28 baseline verdict: `PASS_WITH_EVIDENCE` as a preliminary engineer-handoff
-baseline, not construction approval. Current SLD/XLSX refinement verdict:
-`LOCAL_PASS_AWAITING_EXACT_SHA_LIVE`.
+Phase 28 verdict: `PASS_WITH_EVIDENCE` as a preliminary engineer-handoff
+baseline, not construction approval. The deployed electrical scenario is
+1-phase; 3-phase remains local/CI proven until exercised by a live variation.
 
 ## Implemented Contract
 
@@ -65,18 +65,28 @@ Native package SHA-256:
 
 See `28-NATIVE-AUTOCAD-EVIDENCE.md` for exact file hashes and limits.
 
-## Required Next Steps
+## Closure Evidence
 
-1. Commit and push only the seven intended SLD/XLSX source-oracle-test files and
-   these Phase 28 status documents; do not stage existing untracked evidence.
-2. Monitor CI and CD for the refinement commit; do not accept skipped test bodies.
-3. Run the deployed UI path: Brief -> Run Design -> Generate -> Preview -> Download.
-4. Verify the deployed SLD and Load Schedule share circuit IDs, breaker, wire,
-   load, phase, source model hashes and design-run lineage.
-5. Require live XLSX parsing/formula/oracle evidence for actual row completeness,
-   odd/even wire/conduit parity and source-voltage formulas.
-6. Keep the refinement verdict `NEEDS_EVIDENCE` until live file-open, visual,
-   E2E, artifact-upload/existence/download and anti-forgery gates all pass.
+1. Merge SHA `0536838e9d638a0700e7512b0f87e202b3d782f8` passed CI
+   `31721056369` and CD `31721590904`.
+2. Production migration, canary readiness, smoke and 100% traffic promotion
+   passed for frontend `00203-rcd`, gateway `00243-79k` and RAG `00225-p6n`.
+3. Live file-open, visual, E2E and final anti-forgery gate passed; evidence
+   artifacts `9190435926`, `9190513386` and `9190585624` were downloaded.
+4. The live SLD and Load Schedule share all `22/22` circuit IDs with zero
+   breaker/wire/load/phase value mismatches; SLD formal-symbol count is `49`.
+5. The live 1-phase workbook contains `22` actual rows, no missing source row,
+   formula evidence and connected/demand totals of `26,515.04/25,075.04 VA`.
+6. Native AutoCAD proof remains valid for the deployed DXF baseline because
+   this refinement did not modify DXF generation. Repeat it when DXF bytes or
+   generator behavior changes.
+
+## Residual Follow-up
+
+1. Add a deployed 3-phase variation run before claiming 3-phase live closure.
+2. Obtain engineer visual/design sign-off; automated PASS is not construction
+   approval or clash/coordination certification.
+3. Re-run native AutoCAD on exact deployed bytes whenever DXF generation changes.
 
 ## Guardrails
 
@@ -84,4 +94,4 @@ See `28-NATIVE-AUTOCAD-EVIDENCE.md` for exact file hashes and limits.
 - no skip, bypass, `continue-on-error` or parser-only PASS
 - no production cleanup outside exact test project IDs created by the live run
 - no new worktree
-- no merge to `main` before exact-SHA CI/CD/live closure
+- no future PASS claim without exact-SHA CI/CD/live closure
