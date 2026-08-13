@@ -2,10 +2,11 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Phase 28 IN EXECUTION - Engineer-Ready CAD And Cross-Artifact Baseline. Phase 27 source-ledger/document work remains historical input. |
-| **Date** | 2026-08-09 |
-| **Next Recommended Action** | Complete Wave 28-0 reproducible baseline, then move calculation ownership out of drawing models in Wave 28-1. |
-| **Neon Revision** | `018_fix_voltage_230v (head)` — live on Neon |
+| **Current Stage** | Phase 28 CLOSED WITH DECLARED LIMITS - preliminary engineer-handoff CAD and cross-artifact baseline is deployed and evidence-bound. |
+| **Date** | 2026-08-14 |
+| **Next Recommended Action** | Exercise a deployed 3-phase variation and obtain engineer review; rerun native AutoCAD whenever DXF generation changes. |
+| **Neon Revision** | `028_structural_calculation_profile (head)` - production migration passed in CD `31721590904` |
+| **Phase 28 Acceptance** | main `0536838`, CI `31721056369`, CD `31721590904`, Live Smoke Fast `31724342520`; 1P live PASS, 3P local/CI PASS |
 | **Phase 23.7 Acceptance** | commit `9fd4186`, CI `26502495796`, CD `26503039697` (17/17), Live Smoke Fast `26504313213` |
 
 ## Current Snapshot — 2026-05-27 (all Phase 7-18 + Track C Phase 20-23.7 merged to main)

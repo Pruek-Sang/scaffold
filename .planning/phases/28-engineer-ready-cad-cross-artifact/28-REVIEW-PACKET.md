@@ -9,7 +9,7 @@
 - subsystem: electrical document models, PDF/XLSX renderers and live oracles
 - worktree: `D:\Linux_Work\SCAFFOLD_canvas_detail`
 - branch: `codex/phase28-engineer-ready-cad`
-- status: baseline deployed; refinement local-pass and awaiting exact-SHA live proof
+- status: baseline and electrical-document refinement deployed with exact-SHA live proof
 
 ## Authority References
 
@@ -54,12 +54,12 @@
 | Requirement | Level | Evidence | Verification | Status | Gap |
 |---|---|---|---|---|---|
 | `R1` | MUST | `PanelScheduleModel.circuits`; 1P 11 rows, 3P 22 rows | generator and MEP suites | PASS | none locally |
-| `R2` | MUST | shared topology/schedule model and live oracle code | semantic and golden contract suites | PASS | deployed refinement bytes pending |
-| `R3` | MUST | regenerated XLSX and Excel-exported one-page PDFs | visual inspection plus mirrored-size oracle | PASS | deployed workbook pending |
-| `R4` | MUST | formal-device metadata and PDF vector renderer | raster oracle, PDF render and visual inspection | PASS | deployed SLD pending |
+| `R2` | MUST | shared topology/schedule model and deployed oracle evidence | CI semantic gate plus live SLD/Load Schedule oracle | PASS | none for exercised 1-phase live scenario |
+| `R3` | MUST | regenerated XLSX, Excel-exported local PDFs and deployed workbook | visual inspection plus local 3P and live 1P parsing | PASS | 3-phase remains local/CI, not live-proven |
+| `R4` | MUST | formal-device metadata and deployed PDF vector renderer | live raster/vector oracle and UI Preview screenshot | PASS | none for exercised 1-phase live scenario |
 | `R5` | MUST | model-owned phase demand currents and calculator trace | code review, formula and tamper tests | PASS | none locally |
-| `R6` | MUST | 231 focused tests plus Ruff/mypy/diff check | commands in verification log | PASS | repository CI pending |
-| `R7` | MUST | no evidence exists for refinement commit yet | exact-SHA CI/CD/live | NEEDS_EVIDENCE | push, deploy and live proof required |
+| `R6` | MUST | 231 focused local tests plus exact-SHA repository gates | local commands, CI `31721056369`, CD backend/golden gates | PASS | none |
+| `R7` | MUST | merge `0536838`, CI/CD/live evidence and downloaded artifacts | CD `31721590904`, final live gate and evidence inspection | PASS | none for exercised live scenario |
 | `R8` | SHOULD | supplied reference structure and rendered screenshots | manual comparison | PASS | engineer visual sign-off remains useful |
 | `R9` | NON_GOAL | preliminary watermark/source status | document text and metadata | NOT_APPLICABLE | engineer approval remains external |
 
@@ -85,8 +85,9 @@ git diff --check                                                               -
 - `scratch/acceptance-runs/phase28-local-electrical-refinement/sld-3phase-page-1.png`
 - both workbook sheets were regenerated after the header patch and exported
   through desktop Excel before inspection
-- baseline production evidence and IDs are recorded under Baseline Production
-  Closure; those IDs do not certify the current refinement bytes
+- current deployed evidence was downloaded from artifacts `9190585624`,
+  `9190513386` and `9190435926` under
+  `scratch/acceptance-runs/phase28-live-31721590904/`
 
 ## Scope
 
@@ -139,7 +140,7 @@ remains `derived_preliminary` and must be reviewed by an engineer.
 | baseline CD/canary/migration | PASS | CD run `31713595283` and all required live jobs passed |
 | baseline deployed Brief-to-download | PASS | project/spec/design-run/export lineage recorded below |
 | baseline native AutoCAD on deployed bytes | PASS | both deployed floor DXFs audit/save/reopen with zero errors |
-| SLD/XLSX refinement exact-SHA CI/CD/live | NEEDS_EVIDENCE | local change is not deployed yet; previous evidence cannot certify new bytes |
+| SLD/XLSX refinement exact-SHA CI/CD/live | PASS | merge `0536838`; CI `31721056369`; CD `31721590904`; final live gate `94528708716` |
 
 ## Native Local Evidence
 
@@ -190,7 +191,7 @@ handoff baseline, not a construction-ready or engineer-approved claim.
 
 ## Post-Closure Electrical Document Refinement
 
-The current unmerged refinement closes the remaining SLD and Load Schedule
+The merged and deployed refinement closes the remaining SLD and Load Schedule
 presentation gaps without moving engineering authority into a renderer:
 
 - 1-phase workbook renders all `11/11` calculated circuits
@@ -215,26 +216,43 @@ Phase 28 calculation/model/DXF suites: 37 passed
 Ruff: PASS
 mypy, schedule + SLD generators: PASS
 git diff --check: PASS
+main CI 31721056369: PASS
+CD 31721590904: PASS
+Live Smoke Fast 31724342520: PASS
 ```
 
-This refinement remains `LOCAL_PASS_AWAITING_EXACT_SHA_LIVE` until its own
-commit passes CI, CD, deployed Preview/Download parsing and live oracles.
+Deployed live evidence for merge `0536838e9d638a0700e7512b0f87e202b3d782f8`:
 
-## Unverified Items
+- project `f371b91a-03e8-4c45-8adc-2f299be73298`
+- spec `5d8ce1df-f318-40b5-b2f9-8f2edde2543a`
+- design run `0643d61e-501e-4e9d-b0d5-d966159f8279`
+- SLD topology oracle: `23/23` assertions, `22/22` circuit IDs, no value mismatch
+- SLD render oracle: `22/22` assertions, objective score `100%`, `49` formal symbols
+- Load Schedule oracle: `28/28` assertions, `22` actual rows, connected
+  `26,515.04 VA`, demand `25,075.04 VA`
+- overall live verdict: `42/42` coverage rows, `0` failures and `0`
+  `NEEDS_EVIDENCE`
+- Preview screenshots and downloaded parser artifacts were produced by the same
+  deployed run; the final gate downloaded and validated the evidence artifacts
 
-- exact refinement commit has not yet run in repository CI
-- refined SLD/PDF and Load Schedule/XLSX bytes have not yet been downloaded
-  from the deployed product
-- deployed Preview and Download identity for the refined exports is not yet
-  proven by export ID, SHA-256 and model hash
-- native AutoCAD does not need to be rerun unless the deployed DXF bytes change;
-  this refinement does not modify the DXF generator
-- professional engineering approval and construction suitability remain outside
-  automated acceptance
+The deployed scenario is `1PH-230V`. The 3-phase odd/even layout and mirrored
+wire/conduit contract are covered by local rendering and repository CI, but are
+not represented as 3-phase live proof.
+
+## Residual Limits
+
+- 3-phase rendering is local/CI proven, not yet exercised by the deployed live
+  variation scenario
+- native AutoCAD was not rerun for this electrical-document-only refinement;
+  the DXF generator and DXF runtime contract did not change
+- source status remains `derived_preliminary` and every affected artifact still
+  requires engineer sign-off
+- professional engineering approval, coordination/clash review and construction
+  suitability remain outside automated acceptance
 
 ## GPT Secondary Review
 
-Review-only verification was run against the complete uncommitted scoped diff.
+Review-only verification was run against the complete pre-merge scoped diff.
 The reviewer made no file changes and returned:
 
 ```text
@@ -243,15 +261,15 @@ R1-R6: PASS
 R7: NEEDS_EVIDENCE
 ```
 
-The blocker is exact-SHA CI/CD/live evidence for the refinement. The reviewer
-explicitly rejected reusing baseline `858b97a` evidence for the new bytes and
-required deployed Preview/Download hashes, export IDs, model hashes, parser
-results, visual oracles and shared design-run lineage.
+The reviewer's only blocker was exact-SHA CI/CD/live evidence. That blocker is
+now closed by merge `0536838`, CI `31721056369`, CD `31721590904`, downloaded
+Preview/file-open/visual evidence and the shared project/spec/design-run
+lineage above. No reviewer code finding remained open.
 
 ## Delivery Verdict
 
-Baseline Phase 28: `PASS_WITH_EVIDENCE` for an engineer-handoff baseline.
-
-Current SLD/XLSX refinement: `REVIEW_READY_LOCAL`. Do not attribute the
-baseline production evidence to the refinement bytes; merge only after its own
-exact-SHA CI/CD/live closure.
+Phase 28 and the SLD/XLSX refinement: `PASS_WITH_EVIDENCE` for a preliminary
+engineer-handoff baseline. This verdict is evidence-bound to the exact SHAs and
+run IDs in this packet; it is not construction approval. The 3-phase document
+variant remains local/CI proven until a future deployed variation run exercises
+that service type.

@@ -917,7 +917,7 @@ rewrite. Every Wave D change is sliced behind regression guards.
 
 | Phase | Name | Status | Evidence |
 |-------|------|--------|----------|
-| **Phase 28** | Engineer-Ready CAD And Cross-Artifact Baseline | IN EXECUTION | Canonical plan and Wave 28-0 baseline under `.planning/phases/28-engineer-ready-cad-cross-artifact/` |
+| **Phase 28** | Engineer-Ready CAD And Cross-Artifact Baseline | COMPLETE WITH DECLARED LIMITS | main `0536838`; CI `31721056369`; CD/live `31721590904`; native deployed DXF proof; 3P live variation and engineer approval remain follow-up |
 | 1–6 | DB Schema + Migrations + ORM | ✅ COMPLETE | 43+ tables, 18 migrations, Neon live |
 | 7 | Auth + Session + Rate Limit + Policy | ✅ COMPLETE | Cloud Run deployed, 12 tests |
 | 7B-lite | Async Export (no Redis) | ✅ COMPLETE | BackgroundTasks, 5 tests |

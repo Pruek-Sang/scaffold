@@ -11,12 +11,12 @@ approved construction documents.
 | Site Plan | lot/road/utility/access/drainage/dimensions; missing source fails visibly | `LOCAL_PASS_WITH_SOURCE` | deployed site-source scenario |
 | Section/Elevations | section plus four elevations from shared geometry; editable/source-linked | `LOCAL_PASS_WITH_SOURCE` | deployed source scenario and visual sign-off |
 | Canvas | persisted/calculated layout variants and deployed visual evidence | `BASELINE_LIVE_PASS` | continue variation coverage as product inputs expand |
-| SLD | exact circuit trace plus formal utility/meter/MCCB/panel/branch/load/ground symbols | `REFINEMENT_LOCAL_PASS` | exact-SHA deployed visual/oracle proof for refinement bytes |
-| Load Schedule | 100% source completeness; 1P and mirrored 3P layouts render all actual rows | `REFINEMENT_LOCAL_PASS` | exact-SHA deployed XLSX formula/layout proof |
-| Pipe Layout | fixtures/routes/diameters/slopes share exact trace with DXF | `LOCAL_DATA_PASS` | deployed PDF visual and DXF native review |
-| Engineer package | all bytes/hashes/source IDs validated; re-hashed tampering rejected | `LOCAL_DB_PASS` | exact deployed package proof |
+| SLD | live 1P exact circuit trace plus formal utility/meter/MCCB/panel/branch/load/ground symbols | `LIVE_PASS_1P` | deploy a 3P live variation |
+| Load Schedule | live 1P source completeness; local/CI mirrored 3P layout renders all actual rows | `LIVE_PASS_1P_LOCAL_CI_PASS_3P` | deploy a 3P live variation |
+| Pipe Layout | deployed fixtures/routes/diameters/slopes share exact source lineage | `LIVE_PASS_PRELIMINARY` | engineer routing/coordination sign-off |
+| Engineer package | deployed bytes/hashes/source IDs validated; re-hashed tampering rejected | `LIVE_PASS` | engineer approval remains external |
 | Native AutoCAD | deployed floor DXFs audit/save/reopen with zero errors | `NATIVE_DEPLOYED_PASS` | repeat only when deployed DXF bytes change |
-| Production live | baseline main `858b97a` passed CI/CD/live gates | `BASELINE_LIVE_PASS` | SLD/XLSX refinement needs its own exact-SHA closure |
+| Production live | main `0536838` passed CI/CD/file-open/E2E/visual/anti-forgery gates | `LIVE_PASS_WITH_EVIDENCE` | 3P live variation and engineer approval |
 
 ## Objective Local Rubric
 
@@ -64,5 +64,14 @@ circuits. The 3-phase main sheet exposes source-backed wire and conduit values
 for both odd and even sides and keeps all panel rows on one readable page.
 
 Local focused closure: `231 passed`, Ruff PASS, mypy PASS and visual inspection
-of regenerated Excel-exported PDFs PASS. Production status for these new bytes
-remains `NEEDS_EVIDENCE` until exact-SHA CI/CD/live completes.
+of regenerated Excel-exported PDFs PASS. Exact-SHA production closure:
+
+- merge `0536838e9d638a0700e7512b0f87e202b3d782f8`
+- CI `31721056369`, CD `31721590904`, fast smoke `31724342520`
+- live verdict `42/42` coverage rows, no failure or `NEEDS_EVIDENCE`
+- SLD `22/22` circuits, `49` formal symbols, objective render score `100%`
+- Load Schedule `22` actual rows with formula/VD/compliance evidence
+- evidence artifacts `9190435926`, `9190513386`, `9190585624`
+
+The deployed scenario is 1-phase. The 3-phase odd/even layout remains local/CI
+proven and is not mislabeled as a 3-phase live PASS.
