@@ -40,6 +40,8 @@ _ELECTRICAL_REQUIRED_FIELDS = (
     "breaker_a",
     "breaker_type",
     "wire_size_mm2",
+    "conductor_count",
+    "ground_wire_mm2",
     "wire_label",
     "conduit_size_mm",
     "demand_load_va",
@@ -424,7 +426,14 @@ def _compare_electrical_to_dxf(
     actual_ids = set(actual_rows)
     values_ok = expected_ids == actual_ids
     mismatch_ids: list[str] = []
-    fields = ("phase", "breaker_a", "wire_size_mm2", "load_va")
+    fields = (
+        "phase",
+        "breaker_a",
+        "wire_size_mm2",
+        "conductor_count",
+        "ground_wire_mm2",
+        "load_va",
+    )
     for circuit_id in sorted(expected_ids & actual_ids):
         expected = expected_rows[circuit_id]
         if any(

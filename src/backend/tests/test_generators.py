@@ -512,6 +512,16 @@ class TestScheduleGenerator:
         assert "CB RATING (A) / AT" in all_text
         assert "mm²" in all_text
         assert "SPARE" in all_text
+        spare_row = next(
+            row for row in range(1, ws.max_row + 1) if ws.cell(row=row, column=2).value == "SPARE"
+        )
+        assert [ws.cell(row=spare_row, column=column).value for column in range(3, 8)] == [
+            "--",
+            "--",
+            "--",
+            "--",
+            "--",
+        ]
         assert "Lighting" in all_text
         assert "Living Power" in all_text
         assert 2000 in all_values
@@ -721,6 +731,12 @@ class TestScheduleGenerator:
         assert "A" in all_text and "B" in all_text and "C" in all_text
         assert "TOTAL CURRENT (A)" in all_text
         assert "MDB-1" in all_text
+        assert "4x4 mm² + G 4 mm²" in all_text
+        spare_row = next(
+            row for row in range(1, ws.max_row + 1) if ws.cell(row=row, column=1).value == "SPARE"
+        )
+        assert ws.cell(row=spare_row, column=2).value == "--"
+        assert ws.cell(row=spare_row, column=3).value == "--"
 
     @pytest.mark.asyncio
     async def test_load_schedule_three_phase_reconciles_source_voltage_and_rows(
@@ -903,6 +919,7 @@ class TestStructuralCalcGenerator:
         assert result.metadata["source_model_hash"]
         text = _pdf_text(result.content)
         assert "NEEDS SITE DATA" in text
+        assert "TBC 2562" in text
         assert "240 KSC" in text
 
     @pytest.mark.asyncio

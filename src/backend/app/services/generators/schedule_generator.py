@@ -533,7 +533,7 @@ class ScheduleGenerator(BaseGenerator):
             self._write_schedule_row(
                 ws,
                 row,
-                [spare_no, "SPARE", 1, 0, 0, "MCB", model.circuits[0].ic_ka if model.circuits else 6, "", "", "", "", 0],
+                [spare_no, "SPARE", "--", "--", "--", "--", "--", "", "", "", "", 0],
             )
             row += 1
 
@@ -641,8 +641,8 @@ class ScheduleGenerator(BaseGenerator):
             right_no = right.circuit_no if right is not None else pair_index * 2 + 2
             values: list[Any] = [
                 left.description if left else "SPARE",
-                left.breaker_a if left else 0,
-                left.poles if left else 1,
+                left.breaker_a if left else "--",
+                left.poles if left else "--",
                 left_no,
                 left.wire_label if left else "",
                 left.conduit_label if left else "",
@@ -653,8 +653,8 @@ class ScheduleGenerator(BaseGenerator):
                 left.phase_columns.get("C", 0.0) if left else 0.0,
                 right.phase_columns.get("C", 0.0) if right else 0.0,
                 right_no,
-                right.poles if right else 1,
-                right.breaker_a if right else 0,
+                right.poles if right else "--",
+                right.breaker_a if right else "--",
                 right.description if right else "SPARE",
             ]
             self._write_schedule_row(ws, row, values)
@@ -663,7 +663,28 @@ class ScheduleGenerator(BaseGenerator):
         while next_pair * 2 < capacity:
             left_no = next_pair * 2 + 1
             right_no = left_no + 1
-            self._write_schedule_row(ws, row, ["SPARE", 0, 1, left_no, "", "", 0, 0, 0, 0, 0, 0, right_no, 1, 0, "SPARE"])
+            self._write_schedule_row(
+                ws,
+                row,
+                [
+                    "SPARE",
+                    "--",
+                    "--",
+                    left_no,
+                    "",
+                    "",
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    right_no,
+                    "--",
+                    "--",
+                    "SPARE",
+                ],
+            )
             row += 1
             next_pair += 1
 

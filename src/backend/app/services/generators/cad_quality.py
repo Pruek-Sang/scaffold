@@ -237,6 +237,8 @@ def _check_floor_dxf_contract(
                 "phase",
                 "breaker_a",
                 "wire_size_mm2",
+                "conductor_count",
+                "ground_wire_mm2",
                 "load_va",
                 "source_status",
                 "source_table",

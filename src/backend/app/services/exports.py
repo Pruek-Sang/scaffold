@@ -935,8 +935,18 @@ def _map_dxf_composition(
         "right_m": ("setback_side", "side_setback_m", "setback_right_m"),
     }
     explicit_setbacks = dict(project_properties.get("setback_rules") or {})
+    persisted_setbacks = next(
+        (
+            dict(props["setback_rules"])
+            for props in site_vertex_properties
+            if isinstance(props.get("setback_rules"), dict)
+        ),
+        {},
+    )
     for target, keys in setback_sources.items():
         value = _extract_optional_float(explicit_setbacks.get(target))
+        if value is None:
+            value = _extract_optional_float(persisted_setbacks.get(target))
         if value is None:
             for key in keys:
                 value = _extract_optional_float(site_spec.get(key))

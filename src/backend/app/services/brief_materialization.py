@@ -266,6 +266,88 @@ def _derive_lot_dimensions(
     return None, None, "needs_data"
 
 
+def _site_design_intent(
+    spec_json: dict[str, Any], width_m: float, depth_m: float
+) -> dict[str, Any]:
+    """Build traceable preliminary site intent from the Brief-owned lot rectangle."""
+
+    def _first_site_value(*keys: str, default: float) -> float:
+        for key in keys:
+            value = _extract_float(spec_json, "site", key)
+            if value is not None:
+                return max(value, 0.0)
+        return default
+
+    front_m = _first_site_value(
+        "setback_front", "front_setback_m", "setback_front_m", default=3.0
+    )
+    rear_m = _first_site_value(
+        "setback_rear", "back_setback_m", "setback_rear_m", default=2.0
+    )
+    side_m = _first_site_value("setback_side", "side_setback_m", default=1.5)
+    # Clamp the profile defaults so small lots still have a drawable envelope.
+    front_m = min(front_m, max(depth_m * 0.3, 0.5))
+    rear_m = min(rear_m, max(depth_m * 0.2, 0.5))
+    side_m = min(side_m, max(width_m * 0.2, 0.5))
+
+    source_status = "derived_preliminary"
+    source_rule = "brief_materialization.site_design_intent/1"
+    frontage_y = 0.0
+    return {
+        "setback_rules": {
+            "front_m": round(front_m, 3),
+            "rear_m": round(rear_m, 3),
+            "left_m": round(side_m, 3),
+            "right_m": round(side_m, 3),
+        },
+        "utility_connections": [
+            {
+                "id": "utility-water-candidate",
+                "type": "water_service_candidate",
+                "label": "PRELIMINARY WATER CONNECTION",
+                "x_m": round(width_m * 0.15, 3),
+                "y_m": frontage_y,
+                "source_status": source_status,
+                "source_rule": source_rule,
+            },
+            {
+                "id": "utility-electrical-candidate",
+                "type": "electrical_service_candidate",
+                "label": "PRELIMINARY ELECTRICAL CONNECTION",
+                "x_m": round(width_m * 0.85, 3),
+                "y_m": frontage_y,
+                "source_status": source_status,
+                "source_rule": source_rule,
+            },
+        ],
+        "access_points": [
+            {
+                "id": "frontage-access-candidate",
+                "type": "driveway_candidate",
+                "label": "PRELIMINARY SITE ACCESS",
+                "x_m": round(width_m * 0.5, 3),
+                "y_m": frontage_y,
+                "source_status": source_status,
+                "source_rule": source_rule,
+            }
+        ],
+        "drainage_routes": [
+            {
+                "id": "site-drainage-candidate",
+                "type": "surface_drainage_candidate",
+                "label": "PRELIMINARY DRAINAGE - VERIFY GRADES",
+                "points": [
+                    {"x_m": round(width_m - side_m, 3), "y_m": round(depth_m - rear_m, 3)},
+                    {"x_m": round(width_m - side_m, 3), "y_m": round(front_m, 3)},
+                    {"x_m": round(width_m * 0.9, 3), "y_m": frontage_y},
+                ],
+                "source_status": source_status,
+                "source_rule": source_rule,
+            }
+        ],
+    }
+
+
 async def _project_wall_extent(
     db: AsyncSession,
     project_id: uuid.UUID,
@@ -326,6 +408,7 @@ async def _ensure_site_boundary(
         (3, width_m, depth_m, False),
         (4, 0.0, depth_m, False),
     ]
+    design_intent = _site_design_intent(project_spec.spec_json or {}, width_m, depth_m)
     if existing_vertices:
         by_order = {vertex.vertex_order: vertex for vertex in existing_vertices}
         if set(by_order) != {1, 2, 3, 4}:
@@ -346,6 +429,7 @@ async def _ensure_site_boundary(
                 "is_road_frontage": is_road_frontage,
                 "dimension_status": dimension_status,
                 "source_rule": "brief_materialization.site_rect",
+                **(design_intent if order == 1 else {}),
             }
             vertex.source_spec_id = project_spec.id
         return
@@ -364,6 +448,7 @@ async def _ensure_site_boundary(
                     "is_road_frontage": is_road_frontage,
                     "dimension_status": dimension_status,
                     "source_rule": "brief_materialization.site_rect",
+                    **(design_intent if order == 1 else {}),
                 },
                 source_spec_id=project_spec.id,
                 # This geometry belongs to the spec.  BriefMappingRun ids are

@@ -1331,6 +1331,16 @@ class ElectricalContributor:
                 if hasattr(dev, "wire_size_mm2")
                 else dev.get("wire_size_mm2")
             )
+            conductor_count = (
+                getattr(dev, "conductor_count", None)
+                if hasattr(dev, "conductor_count")
+                else dev.get("conductor_count")
+            )
+            ground_wire_mm2 = (
+                getattr(dev, "ground_wire_mm2", None)
+                if hasattr(dev, "ground_wire_mm2")
+                else dev.get("ground_wire_mm2")
+            )
             load_va = (
                 getattr(dev, "load_va", None)
                 if hasattr(dev, "load_va")
@@ -1357,6 +1367,8 @@ class ElectricalContributor:
                 f"phase={phase}",
                 f"breaker_a={breaker_a if breaker_a is not None else ''}",
                 f"wire_size_mm2={wire_size_mm2 if wire_size_mm2 is not None else ''}",
+                f"conductor_count={conductor_count if conductor_count is not None else ''}",
+                f"ground_wire_mm2={ground_wire_mm2 if ground_wire_mm2 is not None else ''}",
                 f"load_va={load_va if load_va is not None else ''}",
                 f"source_status={source_status}",
                 f"source_table={source_ref.get('source_table', '')}",

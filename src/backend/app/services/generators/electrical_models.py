@@ -39,6 +39,8 @@ class ElectricalCircuitModel:
     breaker_a: float
     breaker_type: str
     wire_size_mm2: float
+    conductor_count: int
+    ground_wire_mm2: float
     wire_label: str
     ampacity_a: float | None
     ampacity_derating_factor: float
@@ -496,6 +498,21 @@ def _normalise_circuit(
     poles = _poles(raw_phase, phase_count)
     phase = _phase_label(raw_phase, index=index, phase_count=phase_count, poles=poles)
     current = _required_float(raw.get("current_a"), f"Circuit {circuit_id} current")
+    conductor_count_value = _required_float(
+        raw.get("conductor_count"),
+        f"Circuit {circuit_id} conductor count",
+    )
+    if not conductor_count_value.is_integer():
+        raise ElectricalModelError(
+            f"Circuit {circuit_id} conductor count must be an integer."
+        )
+    conductor_count = int(conductor_count_value)
+    minimum_conductor_count = 5 if poles == 3 else 3
+    if conductor_count < minimum_conductor_count:
+        raise ElectricalModelError(
+            f"Circuit {circuit_id} conductor count {conductor_count} is below "
+            f"the {minimum_conductor_count}-conductor minimum."
+        )
 
     breaker = _required_float(
         raw.get("breaker_a"),
@@ -509,6 +526,14 @@ def _normalise_circuit(
     wire = _wire_size(raw)
     if wire is None:
         raise ElectricalModelError(f"Circuit {circuit_id} wire size is missing.")
+    ground_wire = _required_float(
+        raw.get("ground_wire_mm2"),
+        f"Circuit {circuit_id} ground conductor size",
+    )
+    if ground_wire <= 0:
+        raise ElectricalModelError(
+            f"Circuit {circuit_id} ground conductor size must be positive."
+        )
     ampacity = _to_float(raw.get("ampacity_a"), None)
     derating_factor = _to_float(raw.get("ampacity_derating_factor"), 1.0)
     if derating_factor is None or not 0 < derating_factor <= 1:
@@ -614,7 +639,12 @@ def _normalise_circuit(
         breaker_a=round(float(breaker), 2),
         breaker_type="MCCB" if float(breaker) > 63 else "MCB",
         wire_size_mm2=round(float(wire), 3),
-        wire_label=f"2x{_format_number(float(wire))} mm² + G 2.5 mm²",
+        conductor_count=conductor_count,
+        ground_wire_mm2=round(float(ground_wire), 3),
+        wire_label=(
+            f"{conductor_count - 1}x{_format_number(float(wire))} mm² "
+            f"+ G {_format_number(float(ground_wire))} mm²"
+        ),
         ampacity_a=round(float(ampacity), 3) if ampacity is not None else None,
         ampacity_derating_factor=round(float(derating_factor), 4),
         ampacity_derating_source_status=derating_source_status,

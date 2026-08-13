@@ -566,6 +566,26 @@ class TestBriefMaterialization:
         site_vertices = site_result.scalars().all()
         assert len(site_vertices) == 4
         assert site_vertices[0].properties["is_road_frontage"] is True
+        assert site_vertices[0].properties["setback_rules"] == {
+            "front_m": 3.0,
+            "rear_m": 2.0,
+            "left_m": 1.5,
+            "right_m": 1.5,
+        }
+        assert {
+            row["type"]
+            for row in site_vertices[0].properties["utility_connections"]
+        } == {"water_service_candidate", "electrical_service_candidate"}
+        assert site_vertices[0].properties["access_points"][0]["source_status"] == (
+            "derived_preliminary"
+        )
+        drainage = site_vertices[0].properties["drainage_routes"][0]
+        assert drainage["source_status"] == "derived_preliminary"
+        assert len(drainage["points"]) == 3
+        assert all(
+            "utility_connections" not in vertex.properties
+            for vertex in site_vertices[1:]
+        )
         assert all(vertex.status == "preliminary" for vertex in site_vertices)
 
         grid_result = await test_session.execute(

@@ -6,7 +6,10 @@ from copy import deepcopy
 from typing import Any, Sequence
 
 from app.services.calculators.conduit_sizer import select_conduit
-from app.services.calculators.wire_sizer import resolve_route_wire_sizing
+from app.services.calculators.wire_sizer import (
+    resolve_route_wire_sizing,
+    select_protective_conductor_size,
+)
 
 
 def _value(row: Any, key: str, default: Any = None) -> Any:
@@ -119,7 +122,7 @@ def enrich_mep_calculations_with_geometry(
         )
         circuit["ampacity_a"] = wire_result.ampacity_a
         circuit["effective_ampacity_a"] = wire_result.effective_ampacity_a
-        ground_wire = min(max(wire_size, 1.5), 16.0)
+        ground_wire = select_protective_conductor_size(wire_size)
         conductor_count = int(
             circuit.get("conductor_count") or (5 if is_three_phase else 3)
         )

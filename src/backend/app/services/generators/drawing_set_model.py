@@ -601,6 +601,8 @@ def _validate_mep_parity(
                         ("phase", device.phase),
                         ("breaker_a", device.breaker_a),
                         ("wire_size_mm2", device.wire_size_mm2),
+                        ("conductor_count", device.conductor_count),
+                        ("ground_wire_mm2", device.ground_wire_mm2),
                         ("load_va", device.load_va),
                     )
                     if value in (None, "")

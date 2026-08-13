@@ -43,6 +43,9 @@ def test_builds_shared_topology_and_panel_schedule_from_calculated_circuits() ->
     topology, schedule = build_electrical_models(gen_input)
 
     assert topology.circuits[0].circuit_id == "C-01"
+    assert topology.circuits[0].conductor_count == 3
+    assert topology.circuits[0].ground_wire_mm2 == 1.5
+    assert topology.circuits[0].wire_label == "2x1.5 mm² + G 1.5 mm²"
     assert topology.circuits[1].description == "Kitchen outlets"
     assert schedule.circuits == topology.circuits
     assert schedule.connected_load_va == 3000
@@ -69,6 +72,9 @@ def test_three_phase_model_has_abc_phase_columns() -> None:
     assert schedule.phase_totals_va["C"] > 0
     assert topology.circuits[0].phase == "ABC"
     assert topology.circuits[0].phase_columns == {"A": 3000.0, "B": 3000.0, "C": 3000.0}
+    assert topology.circuits[0].conductor_count == 5
+    assert topology.circuits[0].ground_wire_mm2 == 4.0
+    assert topology.circuits[0].wire_label == "4x4 mm² + G 4 mm²"
 
 
 def test_refuses_sld_and_load_schedule_without_circuit_source() -> None:
@@ -153,4 +159,25 @@ def test_refuses_source_main_current_that_conflicts_with_phase_demand() -> None:
     gen_input.calc_results["electrical"]["main_current_a"] = 99.0
 
     with pytest.raises(ElectricalModelError, match="does not reconcile"):
+        build_electrical_models(gen_input)
+
+
+def test_refuses_calculated_ground_conductor_that_conflicts_with_profile() -> None:
+    gen_input = _input_with_electrical(
+        [
+            {
+                "name": "Main AC",
+                "type": "air_conditioner",
+                "phase": "3ph",
+                "power_w": 9000,
+                "wire_mm2": 4,
+                "ground_wire_mm2": 2.5,
+                "mcb_a": 20,
+                "source_status": "calculated",
+            }
+        ],
+        service_type="3ph-400/230v",
+    )
+
+    with pytest.raises(ElectricalModelError, match="ground conductor does not reconcile"):
         build_electrical_models(gen_input)

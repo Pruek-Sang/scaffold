@@ -39,7 +39,61 @@ def _require_finite(**values: float) -> None:
         if not math.isfinite(float(value)):
             raise ValueError(f"{field} must be finite")
 
+
+def select_protective_conductor_size(phase_wire_size_mm2: float) -> float:
+    """Return the minimum standard PE conductor for a copper phase conductor.
+
+    The profile follows the PEA branch-circuit table: PE equals the phase
+    conductor through 10 mm2, is 16 mm2 for 16-35 mm2 phase conductors, and is
+    at least half the phase conductor above 35 mm2. Non-standard half sizes are
+    rounded up to the next conductor size supported by the calculation profile.
+    """
+
+    _require_finite(phase_wire_size_mm2=phase_wire_size_mm2)
+    if phase_wire_size_mm2 <= 0:
+        raise ValueError("Phase conductor size must be positive")
+    if phase_wire_size_mm2 not in AMPACITY_TABLE:
+        raise ValueError(
+            f"Phase conductor {phase_wire_size_mm2:g} mm2 is not in the "
+            "standard conductor table"
+        )
+
+    if phase_wire_size_mm2 <= 10.0:
+        required_mm2 = phase_wire_size_mm2
+    elif phase_wire_size_mm2 <= 35.0:
+        required_mm2 = 16.0
+    else:
+        required_mm2 = phase_wire_size_mm2 / 2.0
+
+    for standard_mm2 in sorted(AMPACITY_TABLE):
+        if standard_mm2 >= required_mm2:
+            return standard_mm2
+    raise ValueError(
+        f"No standard protective conductor satisfies {required_mm2:g} mm2"
+    )
+
 # ── Load Current Calculation ──────────────────────────────────────────────
+
+
+def resolve_minimum_branch_conductor_size(
+    load_type: str,
+    profile: dict[str, object],
+) -> float:
+    """Resolve the profile-owned conductor floor for a branch load class."""
+
+    raw_mapping = profile.get("minimum_branch_wire_mm2_by_load_type")
+    mapping = raw_mapping if isinstance(raw_mapping, dict) else {}
+    canonical_load_type = str(load_type or "default").strip().lower()
+    raw_minimum = mapping.get(canonical_load_type, mapping.get("default", 1.5))
+    minimum_mm2 = float(raw_minimum)
+    _require_finite(minimum_branch_wire_mm2=minimum_mm2)
+    if minimum_mm2 <= 0 or minimum_mm2 not in AMPACITY_TABLE:
+        raise ValueError(
+            "minimum_branch_wire_mm2_by_load_type must resolve to a positive "
+            f"standard conductor size; {canonical_load_type!r} resolved to "
+            f"{minimum_mm2:g} mm2"
+        )
+    return minimum_mm2
 
 
 def calculate_load_current(

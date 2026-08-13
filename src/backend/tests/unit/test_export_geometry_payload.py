@@ -557,6 +557,44 @@ def test_dxf_composition_maps_brief_setbacks_into_site_source() -> None:
             "source_status": "preliminary",
         }
     ]
+    persisted_site_intent = {
+        "setback_rules": {
+            "front_m": 3.0,
+            "rear_m": 2.0,
+            "left_m": 1.5,
+            "right_m": 1.5,
+        },
+        "utility_connections": [
+            {
+                "id": "utility-water-candidate",
+                "type": "water_service_candidate",
+                "x_m": 1.8,
+                "y_m": 0.0,
+                "source_status": "derived_preliminary",
+            }
+        ],
+        "access_points": [
+            {
+                "id": "frontage-access-candidate",
+                "type": "driveway_candidate",
+                "x_m": 6.0,
+                "y_m": 0.0,
+                "source_status": "derived_preliminary",
+            }
+        ],
+        "drainage_routes": [
+            {
+                "id": "site-drainage-candidate",
+                "type": "surface_drainage_candidate",
+                "points": [
+                    {"x_m": 10.5, "y_m": 16.0},
+                    {"x_m": 10.5, "y_m": 3.0},
+                    {"x_m": 10.8, "y_m": 0.0},
+                ],
+                "source_status": "derived_preliminary",
+            }
+        ],
+    }
     site_rows = [
         SimpleNamespace(
             id=uuid.uuid4(),
@@ -564,7 +602,10 @@ def test_dxf_composition_maps_brief_setbacks_into_site_source() -> None:
             x_m=Decimal(str(x_m)),
             y_m=Decimal(str(y_m)),
             status="user_provided",
-            properties={"is_road_frontage": index == 0},
+            properties={
+                "is_road_frontage": index == 0,
+                **(persisted_site_intent if index == 0 else {}),
+            },
         )
         for index, (x_m, y_m) in enumerate(
             [(0, 0), (12, 0), (12, 18), (0, 18)]
@@ -593,6 +634,15 @@ def test_dxf_composition_maps_brief_setbacks_into_site_source() -> None:
         "right_m": 1.5,
     }
     assert composition.site_boundary.road_frontage_edges == [(0, 1)]
+    assert len(composition.site_boundary.utility_connections) == 1
+    assert composition.site_boundary.utility_connections[0]["x_mm"] == 1800.0
+    assert len(composition.site_boundary.access_points) == 1
+    assert composition.site_boundary.access_points[0]["x_mm"] == 6000.0
+    assert len(composition.site_boundary.drainage_routes) == 1
+    assert composition.site_boundary.drainage_routes[0]["points"][-1] == (
+        10800.0,
+        0.0,
+    )
 
 
 def test_build_generator_input_maps_c4_structural_source_data() -> None:
