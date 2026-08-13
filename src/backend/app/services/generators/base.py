@@ -35,6 +35,8 @@ class DXFDeviceInput:
     phase: str | None = None
     breaker_a: float | None = None
     wire_size_mm2: float | None = None
+    conductor_count: int | None = None
+    ground_wire_mm2: float | None = None
     load_va: float | None = None
     room_id: str | None = None
     host_wall_segment_id: str | None = None
@@ -67,6 +69,16 @@ class DXFDeviceInput:
             wire_size_mm2=(
                 float(data["wire_size_mm2"])
                 if data.get("wire_size_mm2") is not None
+                else None
+            ),
+            conductor_count=(
+                int(data["conductor_count"])
+                if data.get("conductor_count") is not None
+                else None
+            ),
+            ground_wire_mm2=(
+                float(data["ground_wire_mm2"])
+                if data.get("ground_wire_mm2") is not None
                 else None
             ),
             load_va=(

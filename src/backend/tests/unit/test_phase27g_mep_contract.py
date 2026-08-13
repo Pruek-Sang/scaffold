@@ -810,6 +810,11 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
         row for row in result.electrical["circuits"] if row["type"] == "receptacle"
     )
     assert receptacle["connected_load_va"] % 250 == 0
+    assert receptacle["wire_mm2"] >= 2.5
+    assert receptacle["minimum_wire_size_mm2"] == 2.5
+    assert receptacle["source_ref"]["minimum_wire_profile"] == (
+        "minimum_branch_wire_mm2_by_load_type"
+    )
     assert result.sanitary["daily_demand_l"] == 350
     constraints = result.sanitary["route_constraints"]
     assert constraints == {

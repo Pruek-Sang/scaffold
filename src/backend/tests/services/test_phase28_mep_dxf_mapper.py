@@ -384,6 +384,12 @@ async def test_dxf_xdata_reconciles_with_calculation_models() -> None:
         for key, value in _xdata(entity).items()
         if key == "circuit_id" and value
     }
+    electrical_xdata = [
+        _xdata(entity)
+        for doc in docs
+        for entity in doc.modelspace()
+        if str(entity.dxf.get("layer", "")) in {"E-LIGHT", "E-POWER"}
+    ]
     fixture_ids = {
         data["fixture_id"]
         for doc in docs
@@ -402,6 +408,14 @@ async def test_dxf_xdata_reconciles_with_calculation_models() -> None:
     }
 
     assert electrical_ids == {circuit.circuit_id for circuit in topology.circuits}
+    circuit_by_id = {circuit.circuit_id: circuit for circuit in topology.circuits}
+    assert all(
+        int(data["conductor_count"])
+        == circuit_by_id[data["circuit_id"]].conductor_count
+        and float(data["ground_wire_mm2"])
+        == circuit_by_id[data["circuit_id"]].ground_wire_mm2
+        for data in electrical_xdata
+    )
     assert fixture_ids == {fixture.fixture_id for fixture in route_model.fixtures}
     assert route_ids == {segment.segment_id for segment in route_model.segments}
     assert all(

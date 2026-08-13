@@ -13,12 +13,66 @@ import math
 
 import pytest
 
-from app.services.calculators.constants import AMPACITY_TABLE
 from app.services.calculators.wire_sizer import (
     calculate_load_current,
+    resolve_minimum_branch_conductor_size,
+    select_protective_conductor_size,
     select_wire_size,
     select_wire_size_for_voltage_drop,
 )
+
+
+def test_resolve_minimum_branch_conductor_size_uses_profile_load_class() -> None:
+    profile: dict[str, object] = {
+        "minimum_branch_wire_mm2_by_load_type": {
+            "default": 1.5,
+            "lighting": 1.5,
+            "receptacle": 2.5,
+        }
+    }
+
+    assert resolve_minimum_branch_conductor_size("lighting", profile) == 1.5
+    assert resolve_minimum_branch_conductor_size("receptacle", profile) == 2.5
+    assert resolve_minimum_branch_conductor_size("unknown", profile) == 1.5
+
+
+@pytest.mark.parametrize("minimum", [0, -1, 12, float("nan")])
+def test_resolve_minimum_branch_conductor_size_rejects_invalid_profile(
+    minimum: float,
+) -> None:
+    profile: dict[str, object] = {
+        "minimum_branch_wire_mm2_by_load_type": {"default": minimum}
+    }
+
+    with pytest.raises(ValueError):
+        resolve_minimum_branch_conductor_size("general", profile)
+
+
+@pytest.mark.parametrize(
+    ("phase_mm2", "expected_pe_mm2"),
+    [
+        (1.5, 1.5),
+        (10.0, 10.0),
+        (16.0, 16.0),
+        (25.0, 16.0),
+        (35.0, 16.0),
+        (50.0, 25.0),
+        (95.0, 50.0),
+        (120.0, 70.0),
+    ],
+)
+def test_select_protective_conductor_size(
+    phase_mm2: float, expected_pe_mm2: float
+) -> None:
+    assert select_protective_conductor_size(phase_mm2) == expected_pe_mm2
+
+
+@pytest.mark.parametrize("phase_mm2", [0.0, -1.0, 12.0, float("nan")])
+def test_select_protective_conductor_size_rejects_invalid_profile_input(
+    phase_mm2: float,
+) -> None:
+    with pytest.raises(ValueError):
+        select_protective_conductor_size(phase_mm2)
 
 
 class TestCalculateLoadCurrent:

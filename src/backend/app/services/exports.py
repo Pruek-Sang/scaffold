@@ -80,10 +80,41 @@ from app.services.house_source_ledger import (
 from app.services.architecture_snapshot import (
     load_architecture_geometry_snapshot,
 )
+from app.services.calculators.wire_sizer import select_protective_conductor_size
 
 logger = logging.getLogger("scaffold.services.exports")
 
 MIN_EXPORT_CONTENT_BYTES = 100
+
+
+def _resolve_dxf_conductor_profile(
+    circuit: Any | None,
+    result_json: dict[str, Any],
+) -> tuple[int | None, float | None]:
+    """Carry persisted conductor evidence into DXF, including legacy rows."""
+
+    if circuit is None:
+        return None, None
+
+    poles = int(getattr(circuit, "poles", None) or result_json.get("poles") or 1)
+    raw_count = result_json.get("conductor_count")
+    conductor_count = int(raw_count) if raw_count is not None else (5 if poles == 3 else 3)
+
+    raw_ground = getattr(circuit, "ground_size_mm2", None)
+    if raw_ground is None:
+        raw_ground = result_json.get("ground_wire_mm2")
+    if raw_ground is not None:
+        return conductor_count, float(raw_ground)
+
+    raw_wire = getattr(circuit, "wire_size_mm2", None)
+    if raw_wire is None:
+        raw_wire = result_json.get("wire_mm2")
+    ground_wire_mm2 = (
+        select_protective_conductor_size(float(raw_wire))
+        if raw_wire is not None
+        else None
+    )
+    return conductor_count, ground_wire_mm2
 
 
 async def _load_geometry_rows(
@@ -612,6 +643,10 @@ def _map_dxf_composition(
         result_json = dict(getattr(circuit, "result_json", None) or {})
         lineage = dict(result_json.get("lineage") or {})
         dev_properties = dict(getattr(dev, "properties", None) or {})
+        conductor_count, ground_wire_mm2 = _resolve_dxf_conductor_profile(
+            circuit,
+            result_json,
+        )
         devices.append(
             DXFDeviceInput(
                 id=dev.id,
@@ -639,6 +674,8 @@ def _map_dxf_composition(
                     if circuit is not None and circuit.wire_size_mm2 is not None
                     else None
                 ),
+                conductor_count=conductor_count,
+                ground_wire_mm2=ground_wire_mm2,
                 load_va=(
                     float(circuit.connected_load_va)
                     if circuit is not None and circuit.connected_load_va is not None
@@ -935,8 +972,18 @@ def _map_dxf_composition(
         "right_m": ("setback_side", "side_setback_m", "setback_right_m"),
     }
     explicit_setbacks = dict(project_properties.get("setback_rules") or {})
+    persisted_setbacks = next(
+        (
+            dict(props["setback_rules"])
+            for props in site_vertex_properties
+            if isinstance(props.get("setback_rules"), dict)
+        ),
+        {},
+    )
     for target, keys in setback_sources.items():
         value = _extract_optional_float(explicit_setbacks.get(target))
+        if value is None:
+            value = _extract_optional_float(persisted_setbacks.get(target))
         if value is None:
             for key in keys:
                 value = _extract_optional_float(site_spec.get(key))

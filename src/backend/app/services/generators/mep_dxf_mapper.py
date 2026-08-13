@@ -118,7 +118,8 @@ def _map_electrical_devices(
             "source_table": "scaffold.electrical_topology_model",
             "source_id": circuit.circuit_id,
             "source_field": (
-                "circuits.circuit_id/phase/breaker_a/wire_size_mm2/load_va"
+                "circuits.circuit_id/phase/breaker_a/wire_size_mm2/"
+                "conductor_count/ground_wire_mm2/load_va"
             ),
             "source_status": circuit.source_status,
             "source_model_hash": model_hash,
@@ -137,6 +138,8 @@ def _map_electrical_devices(
                         phase=circuit.phase,
                         breaker_a=circuit.breaker_a,
                         wire_size_mm2=circuit.wire_size_mm2,
+                        conductor_count=circuit.conductor_count,
+                        ground_wire_mm2=circuit.ground_wire_mm2,
                         load_va=circuit.load_va,
                         source_ref={**device.source_ref, **source_ref},
                     )
@@ -176,6 +179,8 @@ def _map_electrical_devices(
                     phase=circuit.phase,
                     breaker_a=circuit.breaker_a,
                     wire_size_mm2=circuit.wire_size_mm2,
+                    conductor_count=circuit.conductor_count,
+                    ground_wire_mm2=circuit.ground_wire_mm2,
                     load_va=circuit.load_va,
                     source_ref={
                         **source_ref,

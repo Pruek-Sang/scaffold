@@ -248,6 +248,15 @@ class StructuralCalcGenerator(BaseGenerator):
                 styles["ref"],
             )
         )
+        story.append(
+            Paragraph(
+                "Reference status: TBC 2562 applicability and the selected load "
+                "combination profile require licensed structural engineer confirmation. "
+                "The renderer displays the frozen calculator profile without changing "
+                "its factors.",
+                styles["ref"],
+            )
+        )
 
     def _append_room_loads(
         self,

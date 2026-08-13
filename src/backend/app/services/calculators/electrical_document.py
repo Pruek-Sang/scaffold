@@ -22,7 +22,10 @@ from app.services.calculators.constants import (
     AMPACITY_TABLE,
     MCB_RATINGS,
 )
-from app.services.calculators.wire_sizer import select_wire_size
+from app.services.calculators.wire_sizer import (
+    select_protective_conductor_size,
+    select_wire_size,
+)
 
 
 EVIDENCE_SCHEMA = "scaffold.calculation_evidence_manifest/1"
@@ -455,6 +458,13 @@ def _verify_branch_entry(
     wire = _oracle_float(outputs.get("wire_mm2"), f"{circuit_id}.wire_mm2", errors)
     if wire not in AMPACITY_TABLE:
         errors.append(f"{circuit_id}.wire_mm2 is not a standard conductor size")
+    _oracle_compare_scalar(
+        outputs.get("ground_wire_mm2"),
+        select_protective_conductor_size(wire),
+        f"{circuit_id}.ground_wire_mm2",
+        errors,
+        tolerance=0.001,
+    )
     conduit = _oracle_float(
         outputs.get("conduit_size_mm"), f"{circuit_id}.conduit_size_mm", errors
     )
@@ -631,6 +641,26 @@ def _resolve_circuit(
         ampacity = ampacity if ampacity is not None else selected_ampacity
         notes.append(f"{circuit_id}: wire derived by calculator compatibility projection.")
 
+    expected_ground_wire = select_protective_conductor_size(float(wire))
+    ground_wire = _to_float(row.get("ground_wire_mm2"), None)
+    if ground_wire is None:
+        ground_wire = expected_ground_wire
+        notes.append(
+            f"{circuit_id}: ground conductor derived by calculator compatibility projection."
+        )
+    elif abs(ground_wire - expected_ground_wire) > 0.001:
+        source_status = str(row.get("source_status") or "").lower()
+        if source_status in {"calculated", "user_provided", "engineer_verified"}:
+            raise ElectricalCalculationEvidenceError(
+                f"Circuit {circuit_id} ground conductor does not reconcile "
+                "with the electrical sizing profile."
+            )
+        ground_wire = expected_ground_wire
+        notes.append(
+            f"{circuit_id}: unverified legacy ground conductor replaced by "
+            "calculator projection."
+        )
+
     derating_factor = _to_float(row.get("ampacity_derating_factor"), 1.0)
     if derating_factor is None or not 0 < derating_factor <= 1:
         raise ElectricalCalculationEvidenceError(
@@ -688,6 +718,7 @@ def _resolve_circuit(
             "current_a": round(current, 2),
             "breaker_a": round(float(breaker), 2),
             "wire_mm2": round(float(wire), 3),
+            "ground_wire_mm2": round(float(ground_wire), 3),
             "conduit_size_mm": round(float(conduit_size), 2),
             "demand_load_va": round(float(demand_load_va), 2),
             "conductor_count": conductor_count,
@@ -712,6 +743,7 @@ def _resolve_circuit(
             "mcb_a": round(float(breaker), 2),
             "utilization_pct": round(float(utilization or 0.0), 1),
             "wire_mm2": round(float(wire), 3),
+            "ground_wire_mm2": round(float(ground_wire), 3),
             "ampacity_a": round(float(ampacity), 3) if ampacity is not None else None,
             "ampacity_derating_factor": round(float(derating_factor), 4),
             "ampacity_derating_source_status": str(

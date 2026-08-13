@@ -481,6 +481,8 @@ def _calc_electrical(
     from app.services.calculators.voltage_drop import resolve_voltage_drop_profile
     from app.services.calculators.wire_sizer import (
         resolve_route_wire_sizing,
+        resolve_minimum_branch_conductor_size,
+        select_protective_conductor_size,
         select_wire_size,
     )
 
@@ -737,6 +739,7 @@ def _calc_electrical(
             else connected_va / voltage_ln
         )
         load_type = str(load.get("type") or "general").strip().lower()
+        minimum_wire_size = resolve_minimum_branch_conductor_size(load_type, profile)
         continuous = load_type == "lighting"
         breaker_a, utilization = select_breaker(current_a, continuous=continuous)
         derating_raw = load.get("ampacity_derating_factor")
@@ -798,6 +801,12 @@ def _calc_electrical(
                 raise ValueError(
                     f"Electrical load {load_name!r} has unsupported wire_mm2={wire_size:g}"
                 )
+            if wire_size < minimum_wire_size:
+                raise ValueError(
+                    f"Electrical load {load_name!r} specifies wire_mm2={wire_size:g}, "
+                    f"below the {load_type!r} profile minimum "
+                    f"{minimum_wire_size:g} mm2"
+                )
             ampacity = AMPACITY_TABLE[wire_size]
         else:
             wire_size, ampacity = select_wire_size(
@@ -805,6 +814,9 @@ def _calc_electrical(
                 continuous=continuous,
                 ampacity_derating_factor=ampacity_derating_factor,
             )
+            if wire_size < minimum_wire_size:
+                wire_size = minimum_wire_size
+                ampacity = AMPACITY_TABLE[wire_size]
         floor_number = max(int(load.get("floor_number", 1) or 1), 1)
         route_length_raw = load.get("route_length_m")
         route_length: float | None = None
@@ -836,6 +848,8 @@ def _calc_electrical(
                     wire_size
                     if has_explicit_wire
                     and wire_source_status in {"user_provided", "needs_data"}
+                    else minimum_wire_size
+                    if not has_explicit_wire
                     else None
                 ),
                 wire_source_status=wire_source_status,
@@ -855,7 +869,7 @@ def _calc_electrical(
             vd_within_limit = wire_result.voltage_drop_within_limit
             vd_limit_pct = wire_result.voltage_drop_limit_pct
             wire_sizing_basis = wire_result.sizing_basis
-        ground_wire = min(max(wire_size, 1.5), 16.0)
+        ground_wire = select_protective_conductor_size(wire_size)
         conductor_count = int(
             load.get("conductor_count")
             or profile.get(
@@ -924,6 +938,8 @@ def _calc_electrical(
                 "phase": "3PH" if is_three_phase else canonical_phase,
                 "poles": 3 if is_three_phase else 1,
                 "wire_mm2": wire_size,
+                "minimum_wire_size_mm2": minimum_wire_size,
+                "minimum_wire_profile": "minimum_branch_wire_mm2_by_load_type",
                 "wire_source_status": wire_source_status,
                 "wire_ampacity_status": wire_ampacity_status,
                 "ampacity_derating_factor": round(ampacity_derating_factor, 4),
@@ -975,6 +991,10 @@ def _calc_electrical(
                     **load_source_ref,
                     "wire_source_status": wire_source_status,
                     "wire_sizing_basis": wire_sizing_basis,
+                    "minimum_wire_size_mm2": minimum_wire_size,
+                    "minimum_wire_profile": (
+                        "minimum_branch_wire_mm2_by_load_type"
+                    ),
                     "ampacity_derating_factor": round(
                         ampacity_derating_factor,
                         4,
