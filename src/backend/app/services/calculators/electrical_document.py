@@ -134,11 +134,7 @@ def resolve_electrical_document_source(
         if phase_count == 3
         else phase_demand_currents.get("L1", 0.0)
     )
-    _assert_scalar_matches(
-        resolved.get("main_current_a"),
-        main_current,
-        label="main current",
-    )
+    _assert_main_current_matches(resolved.get("main_current_a"), main_current)
     raw_basis = str(resolved.get("main_current_basis") or main_current_basis)
     if raw_basis != main_current_basis:
         raise ElectricalCalculationEvidenceError(
@@ -960,6 +956,20 @@ def _assert_scalar_matches(raw: Any, derived: float, *, label: str) -> None:
     if value is None or abs(value - derived) > 0.05:
         raise ElectricalCalculationEvidenceError(
             f"Electrical {label} does not reconcile: source={raw!r}, derived={derived:g}."
+        )
+
+
+def _assert_main_current_matches(raw: Any, derived: float) -> None:
+    """Report aggregate current drift in the same engineering terms as the SLD."""
+
+    if raw in (None, ""):
+        return
+    value = _to_float(raw, None)
+    if value is None or abs(value - derived) > 0.05:
+        source_label = f"{value:g}" if value is not None else repr(raw)
+        raise ElectricalCalculationEvidenceError(
+            "Electrical main current does not reconcile with circuit phase demand: "
+            f"source={source_label} A, derived={derived:.2f} A."
         )
 
 

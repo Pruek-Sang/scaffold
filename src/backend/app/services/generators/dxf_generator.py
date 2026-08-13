@@ -139,6 +139,20 @@ def _is_vertical_sanitary_riser(route: Any) -> bool:
         return False
 
 
+def _requires_per_floor_riser_sheet(route: Any) -> bool:
+    """Keep direct persisted risers available in every standalone floor file."""
+    if not _is_vertical_sanitary_riser(route):
+        return False
+    source_ref = (
+        route.get("source_ref")
+        if isinstance(route, dict)
+        else getattr(route, "source_ref", None)
+    )
+    if not isinstance(source_ref, dict):
+        return False
+    return source_ref.get("source_table") != "scaffold.sanitary_route_model"
+
+
 def _floor_discipline_source_status(
     input_data: GeneratorInput,
     floor_number: int,
@@ -2306,7 +2320,13 @@ class DXFGenerator(BaseGenerator):
                         start_offset_x=paper_bounds[2] + 5000.0,
                         include_roof=floor.floor_number == highest_floor_number,
                         include_site=floor.floor_number == lowest_floor_number,
-                        include_sanitary=(floor.floor_number == lowest_floor_number),
+                        include_sanitary=(
+                            floor.floor_number == lowest_floor_number
+                            or any(
+                                _requires_per_floor_riser_sheet(route)
+                                for route in input_data.dxf_composition.routes
+                            )
+                        ),
                         building_floors=floors,
                         include_sections=(floor.floor_number == lowest_floor_number),
                         include_elevations=(floor.floor_number == lowest_floor_number),

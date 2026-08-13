@@ -583,11 +583,30 @@ class TestExecuteDesignRun:
             "main_breaker_a": 10.0,
             "warnings": [],
         }
-        calc_result.civil = {"warnings": []}
-        calc_result.sanitary = {"warnings": []}
+        from app.services.calculators.orchestrator import _calc_civil, _calc_sanitary
+
+        calculation_spec = {
+            "floors": 1,
+            "occupants": 2,
+            "has_water_tank": False,
+            "has_solar": False,
+            "rooms": [
+                {
+                    "id": str(mock_room.id),
+                    "name": mock_room.name,
+                    "type": mock_room.room_type,
+                    "room_type": mock_room.room_type,
+                    "area_m2": float(mock_room.area_sqm),
+                    "floor_number": mock_room.floor.floor_number,
+                    "source_status": "persisted_geometry",
+                }
+            ],
+        }
+        calc_result.sanitary = _calc_sanitary(calculation_spec)
         calc_result.solar = {"skipped": True, "warnings": []}
-        calc_result.boq = {"items": [], "warnings": []}
         calc_result.hvac = {"ac_rooms": [], "warnings": []}
+        calc_result.civil = _calc_civil(calculation_spec, calc_result)
+        calc_result.boq = {"items": [], "warnings": []}
         calc_result.earthing = {"warnings": []}
         calc_result.rcd_compliance = {"warnings": []}
         calc_result.duration_ms = 1234
