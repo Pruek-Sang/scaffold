@@ -132,6 +132,38 @@ def _write_text_cell(
     return cell
 
 
+def _write_merged_cell(
+    ws: Any,
+    row: int,
+    start_col: int,
+    end_col: int,
+    value: str | int | float,
+    *,
+    font: Font,
+    fill: PatternFill | None = None,
+    number_format: str | None = None,
+    horizontal: str = "center",
+) -> Cell:
+    """Write one bordered summary value across a stable column span."""
+    ws.merge_cells(
+        start_row=row,
+        start_column=start_col,
+        end_row=row,
+        end_column=end_col,
+    )
+    cell = ws.cell(row=row, column=start_col)
+    cell.value = value
+    cell.font = font
+    cell.alignment = Alignment(horizontal=horizontal, vertical="center", wrap_text=True)
+    if fill is not None:
+        cell.fill = fill
+    if number_format is not None:
+        cell.number_format = number_format
+    for col in range(start_col, end_col + 1):
+        ws.cell(row=row, column=col).border = THIN_BORDER
+    return cell
+
+
 class ScheduleGenerator(BaseGenerator):
     """Generate schedule XLSX documents by type."""
 
@@ -601,7 +633,7 @@ class ScheduleGenerator(BaseGenerator):
         header: dict[str, Any],
         input_data: GeneratorInput,
     ) -> None:
-        ws.merge_cells("A1:P1")
+        ws.merge_cells("A1:R1")
         _write_text_cell(
             ws,
             1,
@@ -611,7 +643,7 @@ class ScheduleGenerator(BaseGenerator):
             fill=HEADER_FILL,
             alignment=Alignment(horizontal="center"),
         )
-        ws.merge_cells("A2:P2")
+        ws.merge_cells("A2:R2")
         _write_text_cell(
             ws,
             2,
@@ -620,13 +652,14 @@ class ScheduleGenerator(BaseGenerator):
             font=BODY_FONT,
             alignment=Alignment(horizontal="center"),
         )
-        self._write_panel_header_block(ws, model, input_data, end_col=16)
+        self._write_panel_header_block(ws, model, input_data, end_col=18)
 
         header_row = 7
         headers = [
-            "LOAD DESCRIPTION (ODD)", "BKR-ODD", "P-ODD", "CKT-ODD", "WIRE", "CONDUIT",
+            "LOAD DESCRIPTION (ODD)", "BKR-ODD", "P-ODD", "CKT-ODD", "WIRE-ODD", "CONDUIT-ODD",
             "A-ODD", "A-EVEN", "B-ODD", "B-EVEN", "C-ODD", "C-EVEN",
-            "CKT-EVEN", "P-EVEN", "BKR-EVEN", "LOAD DESCRIPTION (EVEN)",
+            "WIRE-EVEN", "CONDUIT-EVEN", "CKT-EVEN", "P-EVEN", "BKR-EVEN",
+            "LOAD DESCRIPTION (EVEN)",
         ]
         self._write_header_row(ws, header_row, headers)
         row = header_row + 1
@@ -652,6 +685,8 @@ class ScheduleGenerator(BaseGenerator):
                 right.phase_columns.get("B", 0.0) if right else 0.0,
                 left.phase_columns.get("C", 0.0) if left else 0.0,
                 right.phase_columns.get("C", 0.0) if right else 0.0,
+                right.wire_label if right else "",
+                right.conduit_label if right else "",
                 right_no,
                 right.poles if right else "--",
                 right.breaker_a if right else "--",
@@ -679,6 +714,8 @@ class ScheduleGenerator(BaseGenerator):
                     0,
                     0,
                     0,
+                    "",
+                    "",
                     right_no,
                     "--",
                     "--",
@@ -689,66 +726,154 @@ class ScheduleGenerator(BaseGenerator):
             next_pair += 1
 
         total_row = row + 1
-        _write_text_cell(ws, total_row, 4, "TOTAL LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
-        for col_pair, phase in zip(((7, 8), (9, 10), (11, 12)), ("A", "B", "C"), strict=True):
-            col = col_pair[0]
-            cell = ws.cell(row=total_row, column=col)
-            left_col, right_col = map(get_column_letter, col_pair)
-            cell.value = f"=SUM({left_col}{header_row + 1}:{right_col}{row - 1})"
-            cell.number_format = "#,##0"
-            cell.font = TOTAL_FONT
-            cell.border = THIN_BORDER
-            ws.cell(row=total_row + 1, column=col).value = (
-                f"={get_column_letter(col)}{total_row}/{model.voltage_ln:g}"
+        _write_merged_cell(
+            ws, total_row, 1, 6, "PANEL PHASE TOTALS", font=HEADER_FONT, fill=HEADER_FILL
+        )
+        for start_col, phase in zip((7, 9, 11), ("A", "B", "C"), strict=True):
+            _write_merged_cell(
+                ws,
+                total_row,
+                start_col,
+                start_col + 1,
+                f"PHASE {phase}",
+                font=HEADER_FONT,
+                fill=HEADER_FILL,
             )
-            ws.cell(row=total_row + 1, column=col).number_format = "#,##0.00"
-            ws.cell(row=total_row + 1, column=col).font = TOTAL_FONT
-            ws.cell(row=total_row + 1, column=col).border = THIN_BORDER
-            _write_text_cell(ws, total_row + 2, col, f"{phase} demand", font=BODY_FONT_MUTED, border=THIN_BORDER)
-        _write_text_cell(ws, total_row + 1, 4, "TOTAL CURRENT (A):", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_text_cell(ws, total_row + 3, 4, "DEMAND LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_text_cell(ws, total_row + 3, 15, "DEMAND FACTOR:", font=TOTAL_FONT, border=THIN_BORDER)
-        demand_factor_cell = ws.cell(row=total_row + 3, column=16)
-        demand_factor_cell.value = model.demand_factor
-        demand_factor_cell.number_format = "0%"
-        demand_factor_cell.font = TOTAL_FONT
-        demand_factor_cell.border = THIN_BORDER
-        per_room_total = len(model.circuits) + 5
-        for col, source_col in zip((7, 9, 11), (13, 14, 15), strict=True):
-            cell = ws.cell(row=total_row + 3, column=col)
-            cell.value = f"='PER-ROOM-LOAD'!{get_column_letter(source_col)}{per_room_total}"
-            cell.number_format = "#,##0.00"
-            cell.font = TOTAL_FONT
-            cell.border = THIN_BORDER
+        _write_merged_cell(
+            ws, total_row, 13, 16, "PANEL SUMMARY", font=HEADER_FONT, fill=HEADER_FILL
+        )
+        _write_merged_cell(
+            ws, total_row, 17, 18, "VALUE", font=HEADER_FONT, fill=HEADER_FILL
+        )
 
-        class_start = total_row + 5
-        _write_text_cell(ws, class_start, 1, "LOAD CLASSIFICATION", font=HEADER_FONT, fill=HEADER_FILL, border=THIN_BORDER)
-        _write_text_cell(ws, class_start, 4, "CONNECTED", font=HEADER_FONT, fill=HEADER_FILL, border=THIN_BORDER)
-        _write_text_cell(ws, class_start, 6, "DEMAND", font=HEADER_FONT, fill=HEADER_FILL, border=THIN_BORDER)
-        _write_text_cell(ws, class_start, 9, "PANEL TOTALS", font=HEADER_FONT, fill=HEADER_FILL, border=THIN_BORDER)
+        summary_rows = (
+            (total_row + 1, "CONNECTED LOAD (VA)", "CONNECTED LOAD (VA)", model.connected_load_va, "#,##0"),
+            (total_row + 2, "TOTAL CURRENT (A)", "DEMAND FACTOR", model.demand_factor, "0%"),
+            (total_row + 3, "DEMAND LOAD (VA)", "ESTIMATED DEMAND (VA)", model.demand_load_va, "#,##0.00"),
+            (total_row + 4, "DEMAND CURRENT (A)", "MAIN BREAKER (A)", model.main_breaker_a, "#,##0"),
+        )
+        for summary_row, phase_label, panel_label, panel_value, panel_format in summary_rows:
+            _write_merged_cell(
+                ws, summary_row, 1, 6, phase_label, font=TOTAL_FONT, horizontal="left"
+            )
+            _write_merged_cell(
+                ws, summary_row, 13, 16, panel_label, font=TOTAL_FONT, horizontal="left"
+            )
+            _write_merged_cell(
+                ws,
+                summary_row,
+                17,
+                18,
+                panel_value,
+                font=TOTAL_FONT,
+                number_format=panel_format,
+                horizontal="right",
+            )
+
+        per_room_total = len(model.circuits) + 5
+        for start_col, source_col, phase in zip(
+            (7, 9, 11), (13, 14, 15), ("A", "B", "C"), strict=True
+        ):
+            phase_total = _write_merged_cell(
+                ws,
+                total_row + 1,
+                start_col,
+                start_col + 1,
+                f"=SUM({get_column_letter(start_col)}{header_row + 1}:{get_column_letter(start_col + 1)}{row - 1})",
+                font=TOTAL_FONT,
+                number_format="#,##0",
+                horizontal="right",
+            )
+            _write_merged_cell(
+                ws,
+                total_row + 2,
+                start_col,
+                start_col + 1,
+                f"={phase_total.coordinate}/{model.voltage_ln:g}",
+                font=TOTAL_FONT,
+                number_format="#,##0.00",
+                horizontal="right",
+            )
+            _write_merged_cell(
+                ws,
+                total_row + 3,
+                start_col,
+                start_col + 1,
+                f"='PER-ROOM-LOAD'!{get_column_letter(source_col)}{per_room_total}",
+                font=TOTAL_FONT,
+                number_format="#,##0.00",
+                horizontal="right",
+            )
+            _write_merged_cell(
+                ws,
+                total_row + 4,
+                start_col,
+                start_col + 1,
+                model.phase_demand_currents_a.get(phase, 0.0),
+                font=TOTAL_FONT,
+                number_format="#,##0.00",
+                horizontal="right",
+            )
+
+        class_start = total_row + 6
+        _write_merged_cell(
+            ws, class_start, 1, 4, "LOAD CLASSIFICATION", font=HEADER_FONT, fill=HEADER_FILL
+        )
+        _write_merged_cell(
+            ws, class_start, 5, 6, "CONNECTED VA", font=HEADER_FONT, fill=HEADER_FILL
+        )
+        _write_merged_cell(
+            ws, class_start, 7, 8, "DEMAND VA", font=HEADER_FONT, fill=HEADER_FILL
+        )
         class_row = class_start + 1
         for label, value in sorted(model.load_classification.items()):
-            _write_text_cell(ws, class_row, 1, label, font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(ws, class_row, 4, value, "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_numeric_cell(
+            _write_merged_cell(
+                ws, class_row, 1, 4, label, font=BODY_FONT, horizontal="left"
+            )
+            _write_merged_cell(
                 ws,
                 class_row,
+                5,
                 6,
-                model.demand_load_classification.get(label, 0.0),
-                "#,##0.00",
+                value,
                 font=BODY_FONT,
-                border=THIN_BORDER,
+                number_format="#,##0",
+                horizontal="right",
+            )
+            _write_merged_cell(
+                ws,
+                class_row,
+                7,
+                8,
+                model.demand_load_classification.get(label, 0.0),
+                font=BODY_FONT,
+                number_format="#,##0.00",
+                horizontal="right",
             )
             class_row += 1
-        _write_text_cell(ws, class_start + 1, 9, "CONNECTED LOAD:", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_numeric_cell(ws, class_start + 1, 11, model.connected_load_va, "#,##0", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_text_cell(ws, class_start + 2, 9, "ESTIMATED DEMAND:", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_numeric_cell(ws, class_start + 2, 11, model.demand_load_va, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_text_cell(ws, class_start + 3, 9, "MAIN BREAKER:", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_numeric_cell(ws, class_start + 3, 11, model.main_breaker_a, "#,##0", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_text_cell(ws, class_start + 4, 9, "MAX PHASE DEMAND CURRENT:", font=TOTAL_FONT, border=THIN_BORDER)
-        _write_numeric_cell(ws, class_start + 4, 11, model.main_current_a, "#,##0.00", font=TOTAL_FONT, border=THIN_BORDER)
-        self._format_load_schedule_columns(ws, [26, 8, 6, 7, 16, 14, 10, 10, 10, 10, 10, 10, 7, 6, 8, 26])
+        _write_merged_cell(
+            ws,
+            class_start + 1,
+            10,
+            16,
+            "MAX PHASE DEMAND CURRENT (A)",
+            font=TOTAL_FONT,
+            horizontal="left",
+        )
+        _write_merged_cell(
+            ws,
+            class_start + 1,
+            17,
+            18,
+            model.main_current_a,
+            font=TOTAL_FONT,
+            number_format="#,##0.00",
+            horizontal="right",
+        )
+        self._format_load_schedule_columns(
+            ws,
+            [24, 7, 5, 6, 14, 12, 8, 8, 8, 8, 8, 8, 14, 12, 6, 5, 7, 24],
+        )
 
     def _write_panel_header_block(
         self,
@@ -769,16 +894,49 @@ class ScheduleGenerator(BaseGenerator):
             ("IC >=", f"{model.main_ic_ka:g} kA"),
             ("MOUNTING", model.panel_mounting),
         ]
-        row = 3
-        col = 1
-        for label, value in labels:
-            _write_text_cell(ws, row, col, label, font=HEADER_FONT, fill=SUBHEADER_FILL, border=THIN_BORDER)
-            _write_text_cell(ws, row, col + 1, f": {value}", font=BODY_FONT, border=THIN_BORDER)
-            col += 2
-            if col >= end_col:
-                row += 1
-                col = 1
+        fields_per_row = 3
+        field_width = end_col // fields_per_row
+        label_width = 2
+        for index, (label, value) in enumerate(labels):
+            row = 3 + (index // fields_per_row)
+            field_start = 1 + (index % fields_per_row) * field_width
+            field_end = field_start + field_width - 1
+            label_end = field_start + label_width - 1
+            value_start = label_end + 1
+
+            ws.merge_cells(
+                start_row=row,
+                start_column=field_start,
+                end_row=row,
+                end_column=label_end,
+            )
+            ws.merge_cells(
+                start_row=row,
+                start_column=value_start,
+                end_row=row,
+                end_column=field_end,
+            )
+            _write_text_cell(
+                ws,
+                row,
+                field_start,
+                label,
+                font=HEADER_FONT,
+                fill=SUBHEADER_FILL,
+                border=THIN_BORDER,
+                alignment=Alignment(vertical="center", wrap_text=True),
+            )
+            _write_text_cell(
+                ws,
+                row,
+                value_start,
+                f": {value}",
+                font=BODY_FONT,
+                border=THIN_BORDER,
+                alignment=Alignment(vertical="center", wrap_text=True),
+            )
         for r in range(3, 6):
+            ws.row_dimensions[r].height = 24
             for c in range(1, end_col + 1):
                 ws.cell(row=r, column=c).border = THIN_BORDER
 
@@ -821,7 +979,7 @@ class ScheduleGenerator(BaseGenerator):
 
     def _write_load_schedule_metadata_sheet_note(self, ws: Any, model: PanelScheduleModel) -> None:
         note_row = ws.max_row + 2
-        end_col = 16 if model.phase_count == 3 else 12
+        end_col = 18 if model.phase_count == 3 else 12
         ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=end_col)
         _write_text_cell(
             ws,

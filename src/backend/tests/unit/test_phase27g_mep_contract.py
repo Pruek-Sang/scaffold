@@ -1717,6 +1717,16 @@ async def test_sld_renders_every_calculated_branch_for_larger_house() -> None:
         "PV inverter tie-in (engineer verify interconnection)",
         "EV charger dedicated circuit",
     ]
+    assert set(generated.metadata["formal_device_types"]) == {
+        "utility",
+        "meter",
+        "main_breaker",
+        "panel",
+        "branch_breaker",
+        "load_terminal",
+        "ground",
+    }
+    assert generated.metadata["formal_symbol_count"] == 5 + (2 * len(expected_ids))
     assert generated.metadata["connected_load_va"] == pytest.approx(
         sum(row["connected_load_va"] for row in calculated.electrical["circuits"])
     )

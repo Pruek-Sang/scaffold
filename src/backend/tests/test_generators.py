@@ -731,6 +731,19 @@ class TestScheduleGenerator:
         assert "A" in all_text and "B" in all_text and "C" in all_text
         assert "TOTAL CURRENT (A)" in all_text
         assert "MDB-1" in all_text
+        merged_ranges = {str(cell_range) for cell_range in ws.merged_cells.ranges}
+        assert {
+            "A3:B3",
+            "C3:F3",
+            "G3:H3",
+            "I3:L3",
+            "M3:N3",
+            "O3:R3",
+            "A4:B4",
+            "C4:F4",
+            "A5:B5",
+            "C5:F5",
+        }.issubset(merged_ranges)
         assert "4x4 mm² + G 4 mm²" in all_text
         spare_row = next(
             row for row in range(1, ws.max_row + 1) if ws.cell(row=row, column=1).value == "SPARE"

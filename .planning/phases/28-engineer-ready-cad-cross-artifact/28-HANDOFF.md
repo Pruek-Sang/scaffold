@@ -11,16 +11,18 @@ Continue only in `D:\Linux_Work\SCAFFOLD_canvas_detail` on
 | 28-1 Calculation Authority | LOCAL_PASS | calculator evidence manifests, independent tamper checks, PostgreSQL migration to revision 028 |
 | 28-2 Drawing Models | LOCAL_PASS | DrawingSet model, validation, source map and semantic hashes |
 | 28-3 MEP Closure | LOCAL_PASS | electrical and sanitary model values mapped to SLD, XLSX, pipe PDF and DXF |
-| 28-4 Floor Plan/Canvas | PARTIAL | layout variants and source-driven floor geometry exist; deployed objective score is pending |
-| 28-5 RCP/Roof/Site | LOCAL_PASS_WITH_SOURCE | source-rich test input produces editable sheets with every rubric category >=80%; production source coverage is pending |
-| 28-6 Section/Elevation | LOCAL_PASS_WITH_SOURCE | section plus four elevations are editable/source-linked; production source coverage is pending |
-| 28-7 Professional DXF | NATIVE_LOCAL_PASS | parser/oracle plus AutoCAD 2026 open/audit/save/reopen pass on both floors |
-| 28-8 Cross-Artifact Parity | LOCAL_DB_PASS | exact electrical and sanitary trace, bytes, hashes and anti-tamper checks pass |
+| 28-4 Floor Plan/Canvas | BASELINE_LIVE_PASS | layout variants and deployed canvas/file evidence passed; production inputs remain preliminary |
+| 28-5 RCP/Roof/Site | PASS_WITH_SOURCE_LIMIT | source-rich input produces editable sheets >=80; missing production source remains explicit |
+| 28-6 Section/Elevation | PASS_WITH_SOURCE_LIMIT | section plus four elevations are editable/source-linked; engineer review remains required |
+| 28-7 Professional DXF | NATIVE_DEPLOYED_PASS | deployed bytes passed parser/oracle and AutoCAD 2026 open/audit/save/reopen |
+| 28-8 Cross-Artifact Parity | BASELINE_LIVE_PASS | exact trace, bytes, hashes and anti-tamper gates passed for baseline SHA/design run |
 | 28-9 Variation Matrix | LOCAL_PASS | four house scenarios cover 1/2 floors, 1P/3P, solar on/off, three layout variants and changing wet rooms |
-| 28-10 Refactor Review | IN_PROGRESS | static gates and regressions pass; review packet updated, remote review/CI pending |
-| 28-11 Native/CD/Live | NEEDS_EVIDENCE | local native pass exists; deployed Brief-to-download and native audit of deployed bytes remain required |
+| 28-10 Refactor Review | BASELINE_COMPLETE | baseline review packet and exact-SHA gates passed; SLD/XLSX refinement is local-review ready |
+| 28-11 Native/CD/Live | BASELINE_COMPLETE | main `858b97a`, CI `31713050864`, CD `31713595283`; refinement HEAD still needs its own closure |
 
-Phase verdict: `REVIEW_READY_LOCAL`, not `PASS`.
+Phase 28 baseline verdict: `PASS_WITH_EVIDENCE` as a preliminary engineer-handoff
+baseline, not construction approval. Current SLD/XLSX refinement verdict:
+`LOCAL_PASS_AWAITING_EXACT_SHA_LIVE`.
 
 ## Implemented Contract
 
@@ -65,16 +67,16 @@ See `28-NATIVE-AUTOCAD-EVIDENCE.md` for exact file hashes and limits.
 
 ## Required Next Steps
 
-1. Commit and push only the intended Phase 28 source, tests, migration and docs.
-2. Monitor CI and CD for the exact pushed SHA; do not accept skipped test bodies.
+1. Commit and push only the seven intended SLD/XLSX source-oracle-test files and
+   these Phase 28 status documents; do not stage existing untracked evidence.
+2. Monitor CI and CD for the refinement commit; do not accept skipped test bodies.
 3. Run the deployed UI path: Brief -> Run Design -> Generate -> Preview -> Download.
-4. Verify PDF/XLSX/DXF bytes from the same design run/export IDs and package hash.
-5. Download the deployed DXF ZIP and run native AutoCAD open/audit/save/reopen on
-   those exact bytes.
-6. Keep the final verdict `NEEDS_EVIDENCE` until live file-open, visual, E2E,
-   artifact-upload/existence/download and anti-forgery gates all pass.
-7. Only after Phase 28 closes, perform the requested SLD and Load Schedule visual
-   refinement without changing calculator ownership or exact trace parity.
+4. Verify the deployed SLD and Load Schedule share circuit IDs, breaker, wire,
+   load, phase, source model hashes and design-run lineage.
+5. Require live XLSX parsing/formula/oracle evidence for actual row completeness,
+   odd/even wire/conduit parity and source-voltage formulas.
+6. Keep the refinement verdict `NEEDS_EVIDENCE` until live file-open, visual,
+   E2E, artifact-upload/existence/download and anti-forgery gates all pass.
 
 ## Guardrails
 

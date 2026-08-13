@@ -10,13 +10,13 @@ approved construction documents.
 | Roof Plan | source-linked area, dimensions, gutter/downspout/drain flow; score >=80 when source exists | `LOCAL_PASS_WITH_SOURCE` | deployed roof-source scenario |
 | Site Plan | lot/road/utility/access/drainage/dimensions; missing source fails visibly | `LOCAL_PASS_WITH_SOURCE` | deployed site-source scenario |
 | Section/Elevations | section plus four elevations from shared geometry; editable/source-linked | `LOCAL_PASS_WITH_SOURCE` | deployed source scenario and visual sign-off |
-| Canvas | persisted/calculated layout variants exist | `PARTIAL` | objective deployed score across the variation matrix |
-| SLD | shares exact circuit trace with Load Schedule and DXF | `LOCAL_DATA_PASS` | deployed visual rubric and final requested polish |
-| Load Schedule | source completeness oracle is 100% in all four local scenarios | `LOCAL_DATA_PASS` | deployed 1P/3P workbook formula/layout proof |
+| Canvas | persisted/calculated layout variants and deployed visual evidence | `BASELINE_LIVE_PASS` | continue variation coverage as product inputs expand |
+| SLD | exact circuit trace plus formal utility/meter/MCCB/panel/branch/load/ground symbols | `REFINEMENT_LOCAL_PASS` | exact-SHA deployed visual/oracle proof for refinement bytes |
+| Load Schedule | 100% source completeness; 1P and mirrored 3P layouts render all actual rows | `REFINEMENT_LOCAL_PASS` | exact-SHA deployed XLSX formula/layout proof |
 | Pipe Layout | fixtures/routes/diameters/slopes share exact trace with DXF | `LOCAL_DATA_PASS` | deployed PDF visual and DXF native review |
 | Engineer package | all bytes/hashes/source IDs validated; re-hashed tampering rejected | `LOCAL_DB_PASS` | exact deployed package proof |
-| Native AutoCAD | both generated floors audit/save/reopen with zero errors | `NATIVE_LOCAL_PASS` | repeat on downloaded production bytes |
-| Production live | not executed for the current Phase 28 HEAD | `NEEDS_EVIDENCE` | CI/CD plus live file-open/E2E/visual/anti-forgery gates |
+| Native AutoCAD | deployed floor DXFs audit/save/reopen with zero errors | `NATIVE_DEPLOYED_PASS` | repeat only when deployed DXF bytes change |
+| Production live | baseline main `858b97a` passed CI/CD/live gates | `BASELINE_LIVE_PASS` | SLD/XLSX refinement needs its own exact-SHA closure |
 
 ## Objective Local Rubric
 
@@ -54,3 +54,15 @@ native AutoCAD: floor 1 and floor 2, DXF + reopened DWG, 0 errors
 Pre-existing whole-test-tree Ruff debt is not counted as Phase 28 PASS or FAIL;
 the Phase 28 changed/new files pass. CI remains authoritative for repository
 policy.
+
+## Electrical Refinement Checkpoint
+
+The current refinement adds no reference-image values. It consumes calculator
+and ledger values through `ElectricalTopologyModel` and `PanelScheduleModel`.
+Local rendered evidence covers 11 actual 1-phase circuits and 22 actual 3-phase
+circuits. The 3-phase main sheet exposes source-backed wire and conduit values
+for both odd and even sides and keeps all panel rows on one readable page.
+
+Local focused closure: `231 passed`, Ruff PASS, mypy PASS and visual inspection
+of regenerated Excel-exported PDFs PASS. Production status for these new bytes
+remains `NEEDS_EVIDENCE` until exact-SHA CI/CD/live completes.

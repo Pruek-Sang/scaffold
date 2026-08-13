@@ -611,6 +611,19 @@ def _as_float(value: Any) -> float | None:
         return None
 
 
+def _wire_size_from_label(value: Any) -> float | None:
+    match = re.search(
+        r"(?:\d+\s*[xX]\s*)?(\d+(?:\.\d+)?)\s*mm(?:2|²)",
+        str(value or ""),
+    )
+    return float(match.group(1)) if match else None
+
+
+def _conduit_size_from_label(value: Any) -> float | None:
+    match = re.search(r"(\d+(?:\.\d+)?)\s*mm\b", str(value or ""))
+    return float(match.group(1)) if match else None
+
+
 def _normalise_string_list(value: Any) -> list[str]:
     if isinstance(value, list):
         return [str(item).strip() for item in value if str(item).strip()]
@@ -705,16 +718,18 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
     main_rows_by_id: dict[str, dict[str, Any]] = {}
     main_row_ids: list[str] = []
     main_connected_by_id: dict[str, float] = {}
+    main_wire_sizes_by_id: dict[str, float | None] = {}
+    main_conduit_sizes_by_id: dict[str, float | None] = {}
     main_phase_totals = {"A": 0.0, "B": 0.0, "C": 0.0}
     if "LOAD-SCHEDULE" in values_wb.sheetnames:
         main_ws = values_wb["LOAD-SCHEDULE"]
         main_headers = [str(cell.value or "").strip().upper() for cell in main_ws[7]]
         for values in main_ws.iter_rows(min_row=8, values_only=True):
             # One-phase schedules place CKT in column A. Three-phase schedules
-            # pair odd/even circuits and place their CKT numbers in columns D/M.
+            # pair odd/even circuits and place their CKT numbers in columns D/O.
             # Parse both sides independently so a SPARE on one side cannot hide
             # a real circuit on the other side.
-            circuit_columns = (3, 12) if is_three_phase else (0,)
+            circuit_columns = (3, 14) if is_three_phase else (0,)
             row_values = {
                 main_headers[index]: value
                 for index, value in enumerate(values)
@@ -735,6 +750,17 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
                         "C": _as_float(values[10 + side_offset]) or 0.0,
                     }
                     main_connected_by_id[circuit_id] = sum(phase_values.values())
+                    wire_index, conduit_index = (
+                        (4, 5) if column_index == 3 else (12, 13)
+                    )
+                    main_wire_sizes_by_id[circuit_id] = _wire_size_from_label(
+                        values[wire_index] if len(values) > wire_index else None
+                    )
+                    main_conduit_sizes_by_id[circuit_id] = _conduit_size_from_label(
+                        values[conduit_index]
+                        if len(values) > conduit_index
+                        else None
+                    )
                     for phase, phase_value in phase_values.items():
                         main_phase_totals[phase] += phase_value
                 else:
@@ -759,6 +785,8 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
         "main_rows_by_id": main_rows_by_id,
         "main_row_ids": main_row_ids,
         "main_connected_by_id": main_connected_by_id,
+        "main_wire_sizes_by_id": main_wire_sizes_by_id,
+        "main_conduit_sizes_by_id": main_conduit_sizes_by_id,
         "main_phase_totals": {
             phase: round(value, 4) for phase, value in main_phase_totals.items()
         },
@@ -924,6 +952,8 @@ def run_load_schedule_oracle(
         "main_headers": snapshot["main_headers"],
         "main_row_ids": snapshot["main_row_ids"],
         "main_connected_by_id": snapshot["main_connected_by_id"],
+        "main_wire_sizes_by_id": snapshot["main_wire_sizes_by_id"],
+        "main_conduit_sizes_by_id": snapshot["main_conduit_sizes_by_id"],
         "main_phase_totals": snapshot["main_phase_totals"],
     }
     _add_export_lineage_assertions(
@@ -1027,6 +1057,49 @@ def run_load_schedule_oracle(
         f"service_type={snapshot['service_type']!r}, headers={snapshot['main_headers']}",
     )
     if is_three_phase:
+        required_mirrored_headers = {
+            "WIRE-ODD",
+            "CONDUIT-ODD",
+            "WIRE-EVEN",
+            "CONDUIT-EVEN",
+        }
+        _add_assertion(
+            evidence,
+            "load_schedule_three_phase_has_mirrored_conductor_columns",
+            required_mirrored_headers.issubset(header_set),
+            f"required={sorted(required_mirrored_headers)}, headers={snapshot['main_headers']}",
+        )
+        supporting_wire_by_id = {
+            str(row.get("Circuit ID")): _as_float(row.get("Wire Size (mm²)"))
+            for row in snapshot["actual_rows"]
+        }
+        supporting_conduit_by_id = {
+            str(row.get("Circuit ID")): _as_float(row.get("Conduit Size (mm)"))
+            for row in snapshot["actual_rows"]
+        }
+        mirrored_sizes_match = bool(circuit_ids) and all(
+            snapshot["main_wire_sizes_by_id"].get(circuit_id) is not None
+            and snapshot["main_conduit_sizes_by_id"].get(circuit_id) is not None
+            and abs(
+                float(snapshot["main_wire_sizes_by_id"][circuit_id])
+                - float(supporting_wire_by_id.get(circuit_id) or -1.0)
+            )
+            <= 0.001
+            and abs(
+                float(snapshot["main_conduit_sizes_by_id"][circuit_id])
+                - float(supporting_conduit_by_id.get(circuit_id) or -1.0)
+            )
+            <= 0.001
+            for circuit_id in circuit_ids
+        )
+        _add_assertion(
+            evidence,
+            "load_schedule_three_phase_mirrored_sizes_match_supporting_rows",
+            mirrored_sizes_match,
+            "main wire/conduit sizes must be visible for odd and even circuits and "
+            f"equal supporting rows; wire={snapshot['main_wire_sizes_by_id']}, "
+            f"conduit={snapshot['main_conduit_sizes_by_id']}",
+        )
         expected_phase_totals_raw = load_metadata.get("phase_totals_va")
         expected_phase_totals = (
             expected_phase_totals_raw
@@ -1378,7 +1451,17 @@ def run_sld_render_oracle(
         artifacts={"SLD": {"sha256": sld_sha, "byte_size": len(sld_body)}},
     )
     metrics = _pdf_render_metrics(sld_body)
+    sld_text = _extract_pdf_text(sld_body).upper()
+    formal_device_types = set(
+        _normalise_string_list(sld_metadata.get("formal_device_types"))
+    )
+    formal_symbol_count = int(sld_metadata.get("formal_symbol_count") or 0)
+    branch_count = int(sld_metadata.get("branch_count") or 0)
     evidence["extracted_values"]["render_metrics"] = metrics
+    evidence["extracted_values"]["formal_device_types"] = sorted(
+        formal_device_types
+    )
+    evidence["extracted_values"]["formal_symbol_count"] = formal_symbol_count
     evidence["rendered_evidence"] = [
         {
             "filename": (
@@ -1402,6 +1485,37 @@ def run_sld_render_oracle(
         export_id=sld_export_id,
         sha256=sld_sha,
         model_hash_key="topology_model_hash",
+    )
+    required_device_types = {
+        "utility",
+        "meter",
+        "main_breaker",
+        "panel",
+        "branch_breaker",
+        "load_terminal",
+        "ground",
+    }
+    _add_assertion(
+        evidence,
+        "sld_formal_device_model_complete",
+        branch_count > 0
+        and required_device_types.issubset(formal_device_types)
+        and formal_symbol_count == 5 + (2 * branch_count),
+        f"branches={branch_count}, formal_symbol_count={formal_symbol_count}, "
+        f"device_types={sorted(formal_device_types)}",
+    )
+    required_drawing_labels = {
+        "FROM ELECTRICAL PUBLIC",
+        "KWH",
+        "MCCB",
+        "PANEL",
+        "GROUND",
+    }
+    _add_assertion(
+        evidence,
+        "sld_formal_device_labels_rendered",
+        all(label in sld_text for label in required_drawing_labels),
+        f"required_labels={sorted(required_drawing_labels)}",
     )
 
     pages = metrics["pages"]
