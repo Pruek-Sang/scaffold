@@ -2322,9 +2322,12 @@ class DXFGenerator(BaseGenerator):
                         include_site=floor.floor_number == lowest_floor_number,
                         include_sanitary=(
                             floor.floor_number == lowest_floor_number
-                            or any(
-                                _requires_per_floor_riser_sheet(route)
-                                for route in input_data.dxf_composition.routes
+                            or (
+                                input_data.dxf_composition is not None
+                                and any(
+                                    _requires_per_floor_riser_sheet(route)
+                                    for route in input_data.dxf_composition.routes
+                                )
                             )
                         ),
                         building_floors=floors,
