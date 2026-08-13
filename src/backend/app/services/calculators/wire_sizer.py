@@ -85,6 +85,12 @@ def resolve_minimum_branch_conductor_size(
     mapping = raw_mapping if isinstance(raw_mapping, dict) else {}
     canonical_load_type = str(load_type or "default").strip().lower()
     raw_minimum = mapping.get(canonical_load_type, mapping.get("default", 1.5))
+    if isinstance(raw_minimum, bool) or not isinstance(
+        raw_minimum, (int, float, str)
+    ):
+        raise ValueError(
+            "minimum_branch_wire_mm2_by_load_type values must be numeric"
+        )
     minimum_mm2 = float(raw_minimum)
     _require_finite(minimum_branch_wire_mm2=minimum_mm2)
     if minimum_mm2 <= 0 or minimum_mm2 not in AMPACITY_TABLE:
