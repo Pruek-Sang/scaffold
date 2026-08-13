@@ -205,6 +205,8 @@ class StructuralCalcGenerator(BaseGenerator):
             ["Structural system", materials["structural_system"], "Profile-owned"],
             ["Concrete grade", f"{materials['concrete_grade_ksc']:g} KSC", "Profile-owned"],
             ["Steel grade", materials["steel_grade"], "Profile-owned"],
+            ["Length input unit", "m", "Calculator unit convention"],
+            ["Optional equipment mass input unit", "kg", "Calculator unit convention"],
             ["Inventory scope", civil["inventory_scope"], "Frozen Design Run"],
             ["Floors", str(civil["floor_count"]), "Frozen Design Run"],
             ["Soil bearing", f"{footing['soil_bearing_kpa']:g} kPa", "Preliminary"],

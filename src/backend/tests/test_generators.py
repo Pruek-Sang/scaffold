@@ -921,6 +921,8 @@ class TestStructuralCalcGenerator:
         assert "NEEDS SITE DATA" in text
         assert "TBC 2562" in text
         assert "240 KSC" in text
+        assert "Optional equipment mass input unit" in text
+        assert "kg" in text
 
     @pytest.mark.asyncio
     async def test_rejects_tampered_structural_manifest(
