@@ -1413,9 +1413,14 @@ def _build_generator_input(
         calc_results_dict[cr.discipline] = cr.output_data
 
     boq_items_list: list[dict[str, Any]] = []
-    for b in boq_items:
+    for index, b in enumerate(boq_items, start=1):
+        raw_item_id = getattr(b, "id", None)
+        raw_catalog_entry_id = getattr(b, "catalog_entry_id", None)
+        raw_source_id = getattr(b, "source_id", None)
+        raw_snapshot = getattr(b, "price_snapshot", None)
+        price_snapshot = dict(raw_snapshot) if isinstance(raw_snapshot, dict) else {}
         item: dict[str, Any] = {
-            "item_id": str(b.id),
+            "item_id": str(raw_item_id or f"legacy-boq-{index:03d}"),
             "discipline": b.discipline,
             "section": b.section or "",
             "description": b.description,
@@ -1424,11 +1429,13 @@ def _build_generator_input(
             "unit_price_thb": b.unit_price_thb,
             "total_price_thb": b.total_price_thb,
             "catalog_entry_id": (
-                str(b.catalog_entry_id) if b.catalog_entry_id is not None else None
+                str(raw_catalog_entry_id)
+                if raw_catalog_entry_id is not None
+                else None
             ),
-            "source_table": b.source_table,
-            "source_id": str(b.source_id),
-            "price_snapshot": dict(b.price_snapshot or {}),
+            "source_table": getattr(b, "source_table", None),
+            "source_id": str(raw_source_id) if raw_source_id is not None else None,
+            "price_snapshot": price_snapshot,
         }
         item["quantity_evidence_id"] = item["price_snapshot"].get(
             "quantity_evidence_id"

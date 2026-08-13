@@ -21,8 +21,9 @@ Mapping rules
 """
 from __future__ import annotations
 
-import uuid
 import math
+import uuid
+from copy import deepcopy
 from typing import Any
 
 from app.services.artifacts.cair_schema import (
@@ -53,6 +54,10 @@ from app.services.artifacts.cair_schema import (
 from app.services.artifacts.deterministic import deterministic_uuid
 from app.services.calculators.sanitary import resolve_sanitary_profiles
 from app.services.generators.base import GeneratorInput
+from app.services.mep_design_basis import (
+    MEP_EFFECTIVE_DEFAULTS,
+    sanitary_slope_for_diameter,
+)
 
 # ---------------------------------------------------------------------------
 # CAIR hydrator -- convert a nested dict back into frozen dataclasses
@@ -483,6 +488,50 @@ def _circuit_description(
     return f"{circuit_type.title()} circuit"
 
 
+def _cair_structural_calculation(
+    rooms: list[dict[str, Any]],
+    *,
+    floor_count: int,
+    engineering: EngineeringIR,
+) -> dict[str, Any]:
+    """Run CAIR room/engineering inputs through the civil calculator authority."""
+
+    # The adapter intentionally delegates formulas to the same calculator used
+    # by DesignRun. CAIR has no tank/HVAC/solar structural-load basis, so those
+    # supplemental loads remain absent instead of being invented here.
+    from app.services.calculators.orchestrator import (
+        HouseCalculationResult,
+        _calc_civil,
+    )
+
+    pass_one = HouseCalculationResult()
+    pass_one.sanitary = {}
+    pass_one.solar = {"skipped": True}
+    pass_one.hvac = {}
+    slab_thickness_mm = float(engineering.slab_thickness_mm)
+    runtime_spec = {
+        "floors": max(floor_count, 1),
+        "rooms": deepcopy(rooms),
+        "has_water_tank": False,
+        "has_solar": False,
+        "civil": {
+            "slab_thickness_m": slab_thickness_mm / 1000.0,
+            "soil_bearing_kpa": float(engineering.soil_bearing_capacity_kpa),
+        },
+    }
+    result = _calc_civil(runtime_spec, pass_one)
+    result.update(
+        {
+            "concrete_grade": engineering.concrete_grade,
+            "steel_grade": engineering.steel_grade,
+            "slab_thickness_mm": engineering.slab_thickness_mm,
+            "beam_size_mm": engineering.beam_size_mm,
+            "column_size_mm": engineering.column_size_mm,
+        }
+    )
+    return result
+
+
 def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
     """Convert a ``CanonicalArtifactIR`` into a ``GeneratorInput``.
 
@@ -666,8 +715,14 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
     sanitary_profiles = resolve_sanitary_profiles(None)
     wsfu_table = sanitary_profiles["wsfu_fixture_units"]
     dfu_table = sanitary_profiles["dfu_fixture_units"]
+    sanitary_rules = deepcopy(MEP_EFFECTIVE_DEFAULTS["sanitary"])
     room_type_by_id = {
         room.room_id: room.room_type.lower()
+        for floor in cair.spatial_ir.floors
+        for room in floor.rooms
+    }
+    room_floor_by_id = {
+        room.room_id: floor.floor_number
         for floor in cair.spatial_ir.floors
         for room in floor.rooms
     }
@@ -721,16 +776,37 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
                     if comp.quantity == 1
                     else f"{comp.component_id}-{instance + 1:02d}"
                 )
+                drain_diameter_mm = int(
+                    sanitary_rules[
+                        "soil_diameter_mm"
+                        if fixture_type == "water_closet"
+                        else "waste_diameter_mm"
+                    ]
+                )
                 sanitary_fixtures.append(
                     {
                         "fixture_id": fixture_id,
                         "fixture_type": fixture_type,
                         "object_type": comp.object_type,
                         "room_id": comp.room_id,
+                        "floor_number": int(room_floor_by_id.get(comp.room_id, 1)),
                         "quantity": 1,
                         "description": comp.description,
                         "wsfu": wsfu_table[fixture_type],
                         "dfu": dfu_table[fixture_type],
+                        "drain_diameter_mm": drain_diameter_mm,
+                        "supply_diameter_mm": (
+                            0
+                            if fixture_type == "floor_drain"
+                            else int(sanitary_rules["supply_diameter_mm"])
+                        ),
+                        "vent_diameter_mm": int(
+                            sanitary_rules["vent_diameter_mm"]
+                        ),
+                        "slope_label": sanitary_slope_for_diameter(
+                            sanitary_rules,
+                            drain_diameter_mm,
+                        ),
                         "source_ref": source_ref,
                     }
                 )
@@ -758,6 +834,12 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
 
     # Civil engineering
     eng = cair.engineering_ir
+    floor_count = max(len(cair.spatial_ir.floors), 1)
+    civil_calculation = _cair_structural_calculation(
+        rooms,
+        floor_count=floor_count,
+        engineering=eng,
+    )
 
     # Solar / EV detection
     has_solar = False
@@ -826,6 +908,14 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
                     "wsfu_fixture_checksum"
                 ],
             },
+            "route_constraints": {
+                **sanitary_rules,
+                "soil_slope_label": sanitary_slope_for_diameter(
+                    sanitary_rules,
+                    int(sanitary_rules["soil_diameter_mm"]),
+                ),
+                "source_status": "profile_default",
+            },
             "source_status": "derived_preliminary",
             "calculation_readiness": {
                 "pipe_layout": "ready_preliminary",
@@ -839,13 +929,7 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
                 ],
             },
         },
-        "civil": {
-            "concrete_grade": eng.concrete_grade,
-            "steel_grade": eng.steel_grade,
-            "slab_thickness_mm": eng.slab_thickness_mm,
-            "beam_size_mm": eng.beam_size_mm,
-            "column_size_mm": eng.column_size_mm,
-        },
+        "civil": civil_calculation,
         "solar": solar_data,
     }
 
@@ -896,6 +980,13 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
         "roof": {
             "type": eng.roof_type,
             "slope": eng.roof_pitch_deg,
+        },
+        "floors": floor_count,
+        "rooms": deepcopy(rooms),
+        "has_water_tank": False,
+        "civil": {
+            "slab_thickness_m": float(eng.slab_thickness_mm) / 1000.0,
+            "soil_bearing_kpa": float(eng.soil_bearing_capacity_kpa),
         },
         "lod_level": 100,  # default preliminary LOD
     }
