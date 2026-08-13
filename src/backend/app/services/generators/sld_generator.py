@@ -134,6 +134,16 @@ class SLDGenerator(BaseGenerator):
                 "source_status": topology.source_status,
                 "circuit_ids": [circuit.circuit_id for circuit in topology.circuits],
                 "optional_equipment": list(topology.optional_equipment),
+                "formal_device_types": [
+                    "utility",
+                    "meter",
+                    "main_breaker",
+                    "panel",
+                    "branch_breaker",
+                    "load_terminal",
+                    "ground",
+                ],
+                "formal_symbol_count": 5 + (2 * len(topology.circuits)),
                 "diagram_sheet_count": len(diagram_chunks),
                 "schedule_sheet_count": len(schedule_chunks),
                 "sheet_count": len(diagram_chunks) + len(schedule_chunks),
@@ -195,25 +205,37 @@ class SLDGenerator(BaseGenerator):
 
         top = y + bh - 24 * mm
         center_x = x + bw * 0.34
-        node_gap = 22 * mm
+        node_gap = 24 * mm
         main_nodes = [
             ("UTILITY", "From Electrical Public"),
             ("METER", topology.meter_label),
-            ("MAIN", f"Main {topology.main_breaker_a:g}A {topology.voltage_label}"),
+            ("MAIN", f"MCCB {topology.main_breaker_a:g}A | {topology.voltage_label}"),
             ("PANEL", f"{topology.panel_id} Panel / {topology.service_type}"),
         ]
 
         c.setFont(get_pdf_font_name(), 8)
-        node_points: dict[str, tuple[float, float]] = {}
+        node_points: dict[str, tuple[float, float, float]] = {}
         for idx, (node_id, label) in enumerate(main_nodes):
             ny = top - idx * node_gap
-            node_points[node_id] = (center_x, ny)
-            self._draw_node_box(c, center_x, ny, 42 * mm, 10 * mm, label)
+            node_height = 12 * mm if node_id == "PANEL" else 10 * mm
+            node_points[node_id] = (center_x, ny, node_height)
+            self._draw_primary_device(
+                c,
+                center_x,
+                ny,
+                42 * mm,
+                node_height,
+                device_type=node_id,
+                label=label,
+            )
             if idx > 0:
-                prev_y = top - (idx - 1) * node_gap - 5 * mm
+                prev_cy = node_points[main_nodes[idx - 1][0]][1]
+                prev_height = node_points[main_nodes[idx - 1][0]][2]
+                prev_y = prev_cy - prev_height / 2
+                current_top = ny + node_height / 2
                 c.setStrokeColor(colors.black)
-                c.line(center_x, prev_y, center_x, ny + 5 * mm)
-                self._draw_arrow(c, center_x, ny + 9 * mm, center_x, ny + 5 * mm)
+                c.line(center_x, prev_y, center_x, current_top)
+                self._draw_arrow(c, center_x, current_top + 4 * mm, center_x, current_top)
 
         panel_y = node_points["PANEL"][1]
         # Split larger residential panels into deterministic branch columns.
@@ -223,7 +245,7 @@ class SLDGenerator(BaseGenerator):
             max(1, math.ceil(len(topology.circuits) / MAX_DIAGRAM_CIRCUITS_PER_COLUMN)),
         )
         rows_per_column = math.ceil(len(topology.circuits) / column_count)
-        branch_top = panel_y - 14 * mm
+        branch_top = panel_y - 20 * mm
         branch_bottom = y + 34 * mm
         branch_spacing = min(
             11 * mm,
@@ -265,10 +287,18 @@ class SLDGenerator(BaseGenerator):
         c.setStrokeColor(colors.black)
         c.setFillColor(colors.black)
         c.setLineWidth(0.75)
-        c.line(bus_x, y, branch_x - 34 * mm, y)
-        breaker_x = branch_x - 28 * mm
-        c.rect(breaker_x, y - 3 * mm, 8 * mm, 6 * mm, fill=0)
-        c.line(breaker_x + 8 * mm, y, branch_x, y)
+        breaker_x = branch_x - 30 * mm
+        c.line(bus_x, y, breaker_x, y)
+        c.circle(breaker_x + 1.2 * mm, y, 0.8 * mm, fill=1, stroke=0)
+        c.circle(breaker_x + 8.2 * mm, y, 0.8 * mm, fill=1, stroke=0)
+        c.line(
+            breaker_x + 1.9 * mm,
+            y + 0.7 * mm,
+            breaker_x + 7.0 * mm,
+            y + 3.5 * mm,
+        )
+        c.line(breaker_x + 9 * mm, y, branch_x, y)
+        c.circle(branch_x, y, 1.1 * mm, fill=0, stroke=1)
         self._draw_arrow(c, branch_x - 4 * mm, y, branch_x, y)
         c.setFont(get_pdf_font_name(), 5.7)
         c.drawString(
@@ -278,26 +308,62 @@ class SLDGenerator(BaseGenerator):
         )
         c.drawString(
             branch_x + 2 * mm,
-            y - 4.0 * mm,
+            y - 2.5 * mm,
             f"{circuit.breaker_type} {circuit.breaker_a:g}A | {circuit.wire_label} | "
             f"{circuit.load_va:g}VA | {circuit.phase}",
         )
 
-    def _draw_node_box(
+    def _draw_primary_device(
         self,
         c: pdf_canvas.Canvas,
         cx: float,
         cy: float,
         width: float,
         height: float,
+        *,
+        device_type: str,
         label: str,
     ) -> None:
         c.setStrokeColor(colors.black)
         c.setFillColor(colors.white)
-        c.roundRect(cx - width / 2, cy - height / 2, width, height, 2 * mm, fill=0)
-        c.setFillColor(TEXT_COLOR)
-        c.setFont(get_pdf_font_name(bold=True), 6.5)
-        c.drawCentredString(cx, cy - 2, label[:42])
+        c.setLineWidth(0.9)
+        if device_type == "UTILITY":
+            c.line(cx - width * 0.28, cy, cx + width * 0.28, cy)
+            c.line(cx - width * 0.24, cy, cx - width * 0.19, cy + 4 * mm)
+            c.line(cx + width * 0.24, cy, cx + width * 0.19, cy + 4 * mm)
+        elif device_type == "METER":
+            c.circle(cx, cy, 4.5 * mm, fill=0, stroke=1)
+            c.setFillColor(TEXT_COLOR)
+            c.setFont(get_pdf_font_name(bold=True), 5.2)
+            c.drawCentredString(cx, cy - 1.8, "kWh")
+        elif device_type == "MAIN":
+            c.line(cx, cy + height / 2, cx, cy + 1.8 * mm)
+            c.circle(cx, cy + 1.2 * mm, 0.7 * mm, fill=1, stroke=0)
+            c.circle(cx, cy - 3.5 * mm, 0.7 * mm, fill=1, stroke=0)
+            c.line(cx + 0.5 * mm, cy + 0.5 * mm, cx + 4 * mm, cy - 2.7 * mm)
+            c.line(cx, cy - 4.2 * mm, cx, cy - height / 2)
+        else:
+            c.rect(cx - width / 2, cy - height / 2, width, height, fill=0)
+            c.setLineWidth(1.4)
+            c.line(cx - width * 0.38, cy + 1.5 * mm, cx - width * 0.12, cy + 1.5 * mm)
+            c.line(cx - width * 0.38, cy - 1.5 * mm, cx - width * 0.12, cy - 1.5 * mm)
+            c.setLineWidth(0.9)
+        if device_type == "PANEL":
+            panel_name, _, service = label.partition(" / ")
+            label_x = cx + width * 0.16
+            c.setFillColor(TEXT_COLOR)
+            c.setFont(get_pdf_font_name(bold=True), 6.5)
+            c.drawCentredString(label_x, cy + 0.5 * mm, panel_name[:24])
+            c.setFont(get_pdf_font_name(), 5.5)
+            c.drawCentredString(label_x, cy - 2.5 * mm, service[:28])
+        elif device_type == "UTILITY":
+            c.setFillColor(TEXT_COLOR)
+            c.setFont(get_pdf_font_name(bold=True), 6.5)
+            c.drawCentredString(cx, cy + 6 * mm, label[:42])
+        else:
+            c.setFillColor(TEXT_COLOR)
+            c.setFont(get_pdf_font_name(bold=True), 6.5)
+            c.drawString(cx + 7 * mm, cy - 2, label[:42])
 
     def _draw_ground_symbol(
         self,
@@ -341,22 +407,56 @@ class SLDGenerator(BaseGenerator):
         c.setFont(get_pdf_font_name(bold=True), 7)
         c.drawCentredString(x + w / 2, y + h - 6 * mm, "Electrical System Symbols")
         rows = [
-            ("Utility", "Incoming public supply"),
-            ("Meter", "MEA/PEA energy meter"),
-            ("MCCB", "Main breaker"),
-            ("MCB", "Branch circuit breaker"),
-            ("MDB/LP", "Distribution panel"),
-            ("Ground", "Grounding / earthing"),
-            ("Load", "Branch circuit load"),
+            ("UTILITY", "Utility", "Incoming public supply"),
+            ("METER", "Meter", "MEA/PEA energy meter"),
+            ("MAIN", "MCCB", "Main breaker"),
+            ("BRANCH", "MCB", "Branch circuit breaker"),
+            ("PANEL", "MDB/LP", "Distribution panel"),
+            ("GROUND", "Ground", "Grounding / earthing"),
+            ("LOAD", "Load", "Branch circuit load"),
         ]
         row_y = y + h - 16 * mm
         c.setFont(get_pdf_font_name(), 6)
-        for symbol, desc in rows:
-            c.line(x + 5 * mm, row_y + 1.5 * mm, x + 18 * mm, row_y + 1.5 * mm)
-            c.rect(x + 10 * mm, row_y - 1.5 * mm, 4 * mm, 5 * mm, fill=0)
+        for symbol_type, symbol, desc in rows:
+            self._draw_legend_symbol(c, x + 12 * mm, row_y + 1.5 * mm, symbol_type)
             c.drawString(x + 21 * mm, row_y, symbol)
             c.drawString(x + 39 * mm, row_y, desc[:27])
             row_y -= 8 * mm
+
+    def _draw_legend_symbol(
+        self,
+        c: pdf_canvas.Canvas,
+        x: float,
+        y: float,
+        symbol_type: str,
+    ) -> None:
+        c.setStrokeColor(colors.black)
+        c.setFillColor(colors.black)
+        c.setLineWidth(0.7)
+        if symbol_type == "UTILITY":
+            c.line(x - 6 * mm, y, x + 6 * mm, y)
+            c.line(x - 5 * mm, y, x - 3.5 * mm, y + 2.5 * mm)
+            c.line(x + 5 * mm, y, x + 3.5 * mm, y + 2.5 * mm)
+        elif symbol_type == "METER":
+            c.circle(x, y, 2.3 * mm, fill=0, stroke=1)
+        elif symbol_type in {"MAIN", "BRANCH"}:
+            c.line(x - 5 * mm, y, x - 1.5 * mm, y)
+            c.circle(x - 1 * mm, y, 0.5 * mm, fill=1, stroke=0)
+            c.circle(x + 3 * mm, y, 0.5 * mm, fill=1, stroke=0)
+            c.line(x - 0.5 * mm, y + 0.5 * mm, x + 2.2 * mm, y + 2.0 * mm)
+            c.line(x + 3.5 * mm, y, x + 6 * mm, y)
+        elif symbol_type == "PANEL":
+            c.rect(x - 4 * mm, y - 2.5 * mm, 8 * mm, 5 * mm, fill=0)
+            c.line(x - 2.5 * mm, y + 0.7 * mm, x + 2.5 * mm, y + 0.7 * mm)
+            c.line(x - 2.5 * mm, y - 0.7 * mm, x + 2.5 * mm, y - 0.7 * mm)
+        elif symbol_type == "GROUND":
+            c.line(x, y + 3 * mm, x, y)
+            c.line(x - 3 * mm, y, x + 3 * mm, y)
+            c.line(x - 2 * mm, y - 1.2 * mm, x + 2 * mm, y - 1.2 * mm)
+            c.line(x - 1 * mm, y - 2.3 * mm, x + 1 * mm, y - 2.3 * mm)
+        else:
+            c.circle(x, y, 1.4 * mm, fill=0, stroke=1)
+            self._draw_arrow(c, x + 1.4 * mm, y, x + 6 * mm, y)
 
     def _draw_grounding_notes(
         self,

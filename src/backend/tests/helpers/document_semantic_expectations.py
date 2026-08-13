@@ -53,9 +53,9 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
                     ],
                     [
                         "LOAD DESCRIPTION (ODD)", "BKR-ODD", "P-ODD", "CKT-ODD",
-                        "WIRE", "CONDUIT", "A-ODD", "A-EVEN", "B-ODD", "B-EVEN",
-                        "C-ODD", "C-EVEN", "CKT-EVEN", "P-EVEN", "BKR-EVEN",
-                        "LOAD DESCRIPTION (EVEN)",
+                        "WIRE-ODD", "CONDUIT-ODD", "A-ODD", "A-EVEN", "B-ODD",
+                        "B-EVEN", "C-ODD", "C-EVEN", "WIRE-EVEN", "CONDUIT-EVEN",
+                        "CKT-EVEN", "P-EVEN", "BKR-EVEN", "LOAD DESCRIPTION (EVEN)",
                     ],
                 ],
             },
