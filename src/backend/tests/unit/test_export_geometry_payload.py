@@ -8,7 +8,30 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.exports import _build_generator_input, _map_dxf_composition
+from app.services.exports import (
+    _build_generator_input,
+    _map_dxf_composition,
+    _resolve_dxf_conductor_profile,
+)
+
+
+def test_resolve_dxf_conductor_profile_preserves_and_repairs_legacy_rows() -> None:
+    persisted = SimpleNamespace(
+        poles=3,
+        wire_size_mm2=Decimal("50.0"),
+        ground_size_mm2=Decimal("25.0"),
+    )
+    assert _resolve_dxf_conductor_profile(
+        persisted,
+        {"conductor_count": 5, "ground_wire_mm2": 25.0},
+    ) == (5, 25.0)
+
+    legacy = SimpleNamespace(
+        poles=1,
+        wire_size_mm2=Decimal("2.5"),
+        ground_size_mm2=None,
+    )
+    assert _resolve_dxf_conductor_profile(legacy, {}) == (3, 2.5)
 
 
 def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
