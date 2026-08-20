@@ -232,7 +232,7 @@ def _boq_ir_from_dict(data: dict[str, Any]) -> BoqIR:
     )
 
 
-_CAIR_BOQ_DISCIPLINE_ALIASES = {
+_CAIR_BOQ_DISCIPLINE_ALIASES: dict[str, str] = {
     "arch": "architecture",
     "architecture": "architecture",
     "elec": "electrical",
@@ -583,7 +583,7 @@ def _cair_structural_calculation(
             "soil_bearing_kpa": float(engineering.soil_bearing_capacity_kpa),
         },
     }
-    result = _calc_civil(runtime_spec, pass_one)
+    result: dict[str, Any] = _calc_civil(runtime_spec, pass_one)
     result.update(
         {
             "concrete_grade": engineering.concrete_grade,
@@ -1000,9 +1000,7 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
     # -- BOQ items ----------------------------------------------------------
     boq_items: list[dict[str, Any]] = []
     for item in cair.boq_ir.items:
-        quantity_evidence_id = (
-            f"cair-boq:{cair.brief_hash}:{item.item_id}"
-        )
+        quantity_evidence_id = f"cair-boq:{cair.brief_hash}:{item.item_id}"
         boq_items.append({
             "item_id": item.item_id,
             "discipline": _normalized_cair_boq_discipline(item),
