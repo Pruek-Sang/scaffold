@@ -290,8 +290,10 @@ def _parse_solar(text: str) -> dict[str, Any]:
         (
             "ac_hours_per_day",
             (
-                r"(?:\bAC\b|air\s*condition(?:er|ing)?s?).{0,20}?"
-                r"(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s*/?\s*day",
+                (
+                    r"(?:\bAC\b|air\s*condition(?:er|ing)?s?).{0,20}?"
+                    r"(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s*/?\s*day"
+                ),
             ),
         ),
         (
@@ -317,8 +319,10 @@ def _parse_solar(text: str) -> dict[str, Any]:
         (
             "roof_area_m2",
             (
-                r"(?:usable\s*)?(?:solar\s*)?roof\s*area.{0,8}?"
-                r"(\d+(?:\.\d+)?)\s*(?:m2|m²|sqm)",
+                (
+                    r"(?:usable\s*)?(?:solar\s*)?roof\s*area.{0,8}?"
+                    r"(\d+(?:\.\d+)?)\s*(?:m2|m²|sqm)"
+                ),
             ),
         ),
         (
