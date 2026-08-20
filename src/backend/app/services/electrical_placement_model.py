@@ -165,20 +165,50 @@ def _stable_id(
 
 
 def _model_hash(placements: Sequence[ElectricalPlacementDraft]) -> str:
+    semantic_key_by_id = {
+        str(item.id): _placement_semantic_key(item) for item in placements
+    }
     payload = [
         {
-            "id": str(item.id),
             "circuit_key": item.circuit_key,
             "room_id": item.room_id,
             "device_type": item.device_type,
+            "device_index": int(item.properties.get("device_index", 1)),
+            "mounting": item.mounting,
+            "label": item.label,
             "x_m": round(item.x_m, 4),
             "y_m": round(item.y_m, 4),
-            "controls": item.properties.get("controlled_device_ids", []),
+            "controls": sorted(
+                semantic_key_by_id[controlled_id]
+                for controlled_id in item.properties.get(
+                    "controlled_device_ids", []
+                )
+                if controlled_id in semantic_key_by_id
+            ),
         }
         for item in placements
     ]
+    payload.sort(
+        key=lambda row: (
+            row["circuit_key"],
+            row["room_id"],
+            row["device_type"],
+            row["device_index"],
+        )
+    )
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _placement_semantic_key(item: ElectricalPlacementDraft) -> str:
+    return ":".join(
+        (
+            item.circuit_key,
+            item.room_id,
+            item.device_type,
+            str(int(item.properties.get("device_index", 1))),
+        )
+    )
 
 
 def build_electrical_placement_model(
@@ -291,8 +321,13 @@ def build_electrical_placement_model(
                         source_status="derived_preliminary",
                         properties={
                             **common_properties,
+                            "device_index": 1,
                             "controlled_device_ids": [
                                 str(item.id) for item in room_devices
+                            ],
+                            "controlled_device_keys": [
+                                _placement_semantic_key(item)
+                                for item in room_devices
                             ],
                             "mounting_height_status": "needs_data",
                             "host_wall_status": "needs_data",

@@ -140,6 +140,7 @@ jobs:
         run: |
           cd "${GITHUB_WORKSPACE}"
           python src/database/seeds/seed_roles.py
+          python src/database/seeds/seed_standard_profiles.py
           python src/database/seeds/seed_catalog_price_v2.py
         env:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}

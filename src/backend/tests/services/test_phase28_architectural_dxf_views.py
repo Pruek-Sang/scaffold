@@ -466,6 +466,34 @@ async def test_section_and_elevation_sheets_are_editable_and_source_linked() -> 
 
 
 @pytest.mark.asyncio
+async def test_section_projects_nearest_source_opening_and_footing_when_cut_misses() -> (
+    None
+):
+    input_data = _architectural_input()
+    assert input_data.dxf_composition is not None
+    section = input_data.dxf_composition.section_lines[0]
+    section.start_x_mm = 4_500.0
+    section.end_x_mm = 4_500.0
+    footing = input_data.dxf_composition.footings.footings[0]
+    footing["wall_segment_id"] = None
+    footing["column_id"] = _stable_uuid("column-1")
+    footing["x_mm"] = 0.0
+    footing["y_mm"] = 0.0
+
+    generated = await DXFGenerator().generate(input_data)
+    _manifest, document = _read_floor_one(generated.content)
+
+    assert _entities_with_xdata(document, "projection_status=projected")
+    assert _entities_with_xdata(
+        document, "opening_id=" + str(_stable_uuid("floor-1-opening-south"))
+    )
+    assert _entities_with_xdata(
+        document, "footing_id=" + str(_stable_uuid("footing-1"))
+    )
+    assert verify_dxf_zip_quality(generated.content)["errors"] == []
+
+
+@pytest.mark.asyncio
 async def test_section_and_elevation_geometry_changes_with_source_values() -> None:
     first = await DXFGenerator().generate(
         _architectural_input(

@@ -276,11 +276,12 @@ class TestXLSXCellTypeIntegrity:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """BOQ-ARCH quantity and price columns must have data_type='n'.
+        """BOQ-ARCH inputs are numeric and Amount is an exact Excel formula.
 
         This is a regression test for TD-016: the read-excel-file npm
         library fails on cells with t="inlineStr". Numeric cells must
-        be proper Excel number cells (data_type='n').
+        be proper Excel number cells (data_type='n'). Phase 28H requires the
+        Amount column to remain a formula with a cached numeric result.
         """
         content = await _download_boq_export(
             async_client=async_client,
@@ -304,18 +305,19 @@ class TestXLSXCellTypeIntegrity:
             "Could not find header row with 'quantity' in BOQ-ARCH"
         )
 
-        # Check data rows: columns 5(Quantity), 7(Unit Price), 8(Total) must be numeric
+        # Check data rows: Quantity and Unit Price are numeric inputs; Amount
+        # is the locked Quantity x Unit Price formula for that same row.
         numeric_violations: list[str] = []
+        formula_violations: list[str] = []
         for row_idx in range(header_row_idx + 1, ws.max_row + 1):
             cell_no = ws.cell(row=row_idx, column=1)
-            # Skip section headers (non-numeric No. column) and empty rows
-            if cell_no.value is None or cell_no.data_type not in ("n", "s"):
-                continue
-            # Skip if it's a text description (section header)
-            if cell_no.data_type == "s" and str(cell_no.value).startswith("---"):
+            # A BOQ item row is identified by its numeric sequence number.
+            # Section headers, spacer rows, totals, and disclaimers are not
+            # item rows and therefore do not carry per-row Amount formulas.
+            if cell_no.value is None or cell_no.data_type != "n":
                 continue
 
-            for col_idx in (5, 7, 8):  # Quantity, Unit Price, Total
+            for col_idx in (5, 7):  # Quantity, Unit Price
                 cell = ws.cell(row=row_idx, column=col_idx)
                 if cell.value is not None and cell.data_type != "n":
                     numeric_violations.append(
@@ -323,9 +325,26 @@ class TestXLSXCellTypeIntegrity:
                         f"value={cell.value!r}, data_type={cell.data_type!r}"
                     )
 
+            amount_cell = ws.cell(row=row_idx, column=8)
+            expected_formula = f"=E{row_idx}*G{row_idx}"
+            if (
+                amount_cell.data_type != "f"
+                or str(amount_cell.value).upper() != expected_formula.upper()
+            ):
+                formula_violations.append(
+                    f"Row {row_idx}, Col 8: value={amount_cell.value!r}, "
+                    f"data_type={amount_cell.data_type!r}, "
+                    f"expected={expected_formula!r}"
+                )
+
         assert len(numeric_violations) == 0, (
             "TD-016 regression: Found non-numeric cells in BOQ-ARCH "
             "numeric columns:\n" + "\n".join(numeric_violations[:10])
+        )
+        assert len(formula_violations) == 0, (
+            "Phase 28H regression: BOQ-ARCH Amount cells must use the exact "
+            "Quantity x Unit Price formula:\n"
+            + "\n".join(formula_violations[:10])
         )
 
     async def test_boq_arch_no_inline_str_cells(

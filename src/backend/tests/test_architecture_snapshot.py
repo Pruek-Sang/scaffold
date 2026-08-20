@@ -243,3 +243,49 @@ def test_snapshot_preserves_textual_ancillary_identifiers() -> None:
     assert isinstance(section.project_id, uuid.UUID)
     assert section.section_id == "A-A"
     assert isinstance(section.section_id, str)
+
+
+def test_snapshot_orders_site_vertices_before_freezing_run_geometry() -> None:
+    project_id, spec_id, run_id, rooms, boundaries, walls, openings = _source_rows()
+    coordinates = {
+        1: (0, 0),
+        2: (12, 0),
+        3: (12, 16),
+        4: (0, 16),
+    }
+    site_rows = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            vertex_order=order,
+            x_m=Decimal(str(coordinates[order][0])),
+            y_m=Decimal(str(coordinates[order][1])),
+            is_curved=False,
+            bearing_deg=None,
+            distance_to_next_m=None,
+            properties={},
+            source_spec_id=spec_id,
+            design_run_id=None,
+            status="preliminary",
+            source="ai",
+            confidence=Decimal("0.8"),
+        )
+        for order in (3, 1, 4, 2)
+    ]
+
+    payload = build_architecture_geometry_snapshot(
+        project_id=project_id,
+        spec_id=spec_id,
+        design_run_id=run_id,
+        rooms=rooms,
+        boundaries=boundaries,
+        walls=walls,
+        openings=openings,
+        lineage_by_room={rooms[0].id: "baseline_room_unit"},
+        ancillary_geometry={"site_boundary_vertices": site_rows},
+    )
+
+    assert [
+        row["vertex_order"]
+        for row in payload["ancillary_geometry"]["site_boundary_vertices"]
+    ] == [1, 2, 3, 4]

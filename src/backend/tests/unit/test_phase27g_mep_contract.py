@@ -875,17 +875,33 @@ async def test_explicit_electrical_quantity_drives_connected_and_demand_totals()
         }
     )
 
-    assert len(result.electrical["circuits"]) == 1
-    circuit = result.electrical["circuits"][0]
+    ac_circuits = [
+        row
+        for row in result.electrical["circuits"]
+        if row["type"] == "air_conditioner"
+    ]
+    assert len(ac_circuits) == 1
+    circuit = ac_circuits[0]
     assert circuit["quantity"] == 3
     assert circuit["unit_power_w"] == 1200
     assert circuit["unit_connected_load_va"] == 1500
     assert circuit["power_w"] == 3600
     assert circuit["connected_load_va"] == 4500
     assert circuit["demand_load_va"] == 3375
-    assert result.electrical["total_connected_w"] == 3600
-    assert result.electrical["total_connected_va"] == 4500
-    assert result.electrical["total_demand_va"] == 3375
+    assert result.electrical["total_connected_w"] == pytest.approx(
+        sum(row["power_w"] for row in result.electrical["circuits"])
+    )
+    assert result.electrical["total_connected_va"] == pytest.approx(
+        sum(row["connected_load_va"] for row in result.electrical["circuits"])
+    )
+    assert result.electrical["total_demand_va"] == pytest.approx(
+        sum(row["demand_load_va"] for row in result.electrical["circuits"])
+    )
+    assert {row["type"] for row in result.electrical["circuits"]} == {
+        "air_conditioner",
+        "lighting",
+        "receptacle",
+    }
 
 
 @pytest.mark.asyncio
@@ -978,6 +994,8 @@ def _generator_input(
     rooms: list[dict[str, object]],
     electrical: dict[str, object],
     sanitary: dict[str, object],
+    solar: dict[str, object] | None = None,
+    spec_json: dict[str, object] | None = None,
 ) -> GeneratorInput:
     calculated_sanitary = _calc_sanitary(
         {
@@ -1031,11 +1049,17 @@ def _generator_input(
         design_run_id=uuid.uuid4(),
         spec_version=1,
         rooms=rooms,
-        calc_results={"electrical": electrical, "sanitary": resolved_sanitary},
+        calc_results={
+            "electrical": electrical,
+            "sanitary": resolved_sanitary,
+            **({"solar": solar} if solar is not None else {}),
+        },
+        spec_json=spec_json or {},
         house_ledger={
             "architecture": {"rooms": rooms},
             "electrical": electrical,
             "sanitary": resolved_sanitary,
+            **({"solar": solar} if solar is not None else {}),
         },
     )
 
@@ -1685,27 +1709,37 @@ async def test_sld_renders_every_calculated_branch_for_larger_house() -> None:
             },
         ]
     )
-    calculated = await calculate_house(
-        {
-            "floors": 2,
-            "occupants": 6,
-            "rooms": rooms,
-            "has_ev": True,
-            "ev": {"charger_power_kw": 7.0},
-            "electrical": {
-                "supply": {"voltage": 230, "line_voltage": 400, "phases": 3}
-            },
-        }
+    house_spec = {
+        "floors": 2,
+        "occupants": 6,
+        "rooms": rooms,
+        "has_ev": True,
+        "ev": {"charger_power_kw": 7.0, "daily_energy_kwh": 14.0},
+        "solar_intent": "ready",
+        "solar_system_type": "on_grid",
+        "solar": {
+            "peak_sun_hours": 5.0,
+            "derate": 0.8,
+            "panel_watt": 550.0,
+            "roof_area_m2": 80.0,
+        },
+        "electrical": {
+            "supply": {"voltage": 230, "line_voltage": 400, "phases": 3}
+        },
+    }
+    calculated = await calculate_house(house_spec)
+    generator_input = _generator_input(
+        rooms=rooms,
+        electrical=calculated.electrical,
+        sanitary=calculated.sanitary,
     )
     generated = await SLDGenerator().generate(
         replace(
-            _generator_input(
-                rooms=rooms,
-                electrical=calculated.electrical,
-                sanitary=calculated.sanitary,
-            ),
+            generator_input,
+            calc_results=calculated.to_dict(),
+            spec_json=house_spec,
             has_ev=True,
-            has_solar=True,
+            has_solar=False,
         )
     )
     expected_ids = [row["circuit_id"] for row in calculated.electrical["circuits"]]
@@ -1714,19 +1748,36 @@ async def test_sld_renders_every_calculated_branch_for_larger_house() -> None:
     assert generated.metadata["branch_count"] == len(expected_ids)
     assert generated.metadata["circuit_ids"] == expected_ids
     assert generated.metadata["optional_equipment"] == [
-        "PV inverter tie-in (engineer verify interconnection)",
+        "PV-ready reserved tie-in (preliminary; not installed)",
         "EV charger dedicated circuit",
     ]
-    assert set(generated.metadata["formal_device_types"]) == {
-        "utility",
-        "meter",
+    assert {
+        "utility_supply",
+        "fuse",
+        "energy_meter",
+        "current_transformer",
         "main_breaker",
-        "panel",
+        "panel_bus",
         "branch_breaker",
         "load_terminal",
-        "ground",
+        "phase_indicator",
+        "neutral_bus",
+        "ground_bus",
+        "earth",
+        "future_connection",
+    } <= set(generated.metadata["formal_device_types"])
+    assert generated.metadata["formal_symbol_count"] == len(
+        generated.metadata["topology_devices"]
+    )
+    assert generated.metadata["formal_connection_count"] == len(
+        generated.metadata["topology_connections"]
+    )
+    topology_device_ids = {
+        device["device_id"] for device in generated.metadata["topology_devices"]
     }
-    assert generated.metadata["formal_symbol_count"] == 5 + (2 * len(expected_ids))
+    for circuit_id in expected_ids:
+        assert f"BREAKER-{circuit_id}" in topology_device_ids
+        assert f"LOAD-{circuit_id}" in topology_device_ids
     assert generated.metadata["connected_load_va"] == pytest.approx(
         sum(row["connected_load_va"] for row in calculated.electrical["circuits"])
     )
@@ -1795,7 +1846,7 @@ async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
     extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages)
 
     assert len(circuit_ids) > 24
-    assert generated.metadata["diagram_sheet_count"] == (len(circuit_ids) + 23) // 24
+    assert generated.metadata["diagram_sheet_count"] == (len(circuit_ids) + 11) // 12
     assert generated.metadata["schedule_sheet_count"] == (len(circuit_ids) + 27) // 28
     assert len(reader.pages) == generated.metadata["sheet_count"]
     assert set(circuit_ids).issubset(extracted_text.split())
@@ -1846,28 +1897,36 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
             },
         ]
     )
-    calculated = await calculate_house(
-        {
-            "floors": 2,
-            "occupants": 6,
-            "has_ev": True,
-            "has_solar": True,
-            "ev": {"charger_power_kw": 7.0},
-            "rooms": rooms,
-            "electrical": {
-                "supply": {"voltage": 230, "line_voltage": 400, "phases": 3}
+    house_spec = {
+        "floors": 2,
+        "occupants": 6,
+        "has_ev": True,
+        "has_solar": True,
+        "solar_intent": "installed",
+        "solar_system_type": "on_grid",
+        "ev": {"charger_power_kw": 7.0, "daily_energy_kwh": 14.0},
+        "solar": {
+            "peak_sun_hours": 5.0,
+            "derate": 0.8,
+            "panel_watt": 550.0,
+            "roof_area_m2": 100.0,
+        },
+        "rooms": rooms,
+        "electrical": {
+            "supply": {"voltage": 230, "line_voltage": 400, "phases": 3}
+        },
+        "standard_profile": {
+            "id": "phase27g-raster-proof",
+            "version": "1",
+            "rules": {
+                "electrical": {
+                    "ampacity_derating_factor": 0.8,
+                }
             },
-            "standard_profile": {
-                "id": "phase27g-raster-proof",
-                "version": "1",
-                "rules": {
-                    "electrical": {
-                        "ampacity_derating_factor": 0.8,
-                    }
-                },
-            },
-        }
-    )
+        },
+    }
+    calculated = await calculate_house(house_spec)
+    assert calculated.discipline_results["solar"] == "ok"
     vertices = []
     for room_index, room in enumerate(rooms):
         origin_x = float((room_index % 4) * 6)
@@ -1884,7 +1943,11 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
             )
         )
     enriched = enrich_mep_calculations_with_geometry(
-        {"electrical": calculated.electrical, "sanitary": calculated.sanitary},
+        {
+            "electrical": calculated.electrical,
+            "sanitary": calculated.sanitary,
+            "solar": calculated.solar,
+        },
         rooms=rooms,
         geom_data={"room_boundary_vertices": vertices},
     )
@@ -1898,7 +1961,7 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
         rooms=rooms,
         calc_results=enriched,
         boq_items=[],
-        spec_json={"floors": 2, "has_ev": True, "has_solar": True},
+        spec_json=house_spec,
     )
     manifest = build_house_manifest(
         project_id=project_id,
@@ -1920,7 +1983,7 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
         calc_results=enriched,
         has_solar=True,
         has_ev=True,
-        spec_json={"floors": 2, "has_ev": True, "has_solar": True},
+        spec_json=house_spec,
         house_ledger=ledger,
         house_manifest=manifest,
     )
@@ -1994,7 +2057,11 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
         if not assertion.get("passed")
     ]
     assert sld_evidence["verdict"] == "PASS", failed_sld_assertions
-    assert sld_evidence["objective_rubric"]["percent"] >= 80
+    assert sld_evidence["weighted_rubric"]["weighted_percent"] >= 80
+    assert all(
+        category["percent"] >= 80
+        for category in sld_evidence["weighted_rubric"]["categories"].values()
+    )
     failed_pipe_assertions = [
         assertion
         for assertion in pipe_evidence["assertions"]
@@ -2156,7 +2223,12 @@ async def test_render_oracles_reject_blank_pdf_even_with_valid_lineage() -> None
                 pipe_sha=body_sha,
             )
         assert evidence["verdict"] == "FAIL"
-        assert evidence["objective_rubric"]["percent"] < 80
+        rubric_percent = (
+            evidence["weighted_rubric"]["weighted_percent"]
+            if doc_code == "SLD"
+            else evidence["objective_rubric"]["percent"]
+        )
+        assert rubric_percent < 80
 
 
 def test_house_ledger_hash_is_stable_across_generation_time() -> None:
@@ -3110,6 +3182,12 @@ async def test_ab_brief_mutation_changes_every_mep_handoff_model() -> None:
             rooms=rooms_b,
             electrical=calculated_b.electrical,
             sanitary=calculated_b.sanitary,
+            solar=calculated_b.solar,
+            spec_json={
+                "solar_intent": "installed",
+                "solar_system_type": "on_grid",
+                "has_solar": True,
+            },
         ),
         **lineage,
         has_solar=True,

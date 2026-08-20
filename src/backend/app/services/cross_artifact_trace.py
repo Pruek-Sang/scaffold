@@ -44,6 +44,13 @@ _ELECTRICAL_REQUIRED_FIELDS = (
     "ground_wire_mm2",
     "wire_label",
     "conduit_size_mm",
+    "conduit_label",
+    "route_length_m",
+    "voltage_drop_pct",
+    "rcd_type",
+    "requires_rcd",
+    "ic_ka",
+    "demand_factor",
     "demand_load_va",
     "source_status",
     "source_ref",
@@ -128,6 +135,9 @@ def build_electrical_artifact_trace(
         "phase_demand_totals_va": dict(panel.phase_demand_totals_va),
         "phase_demand_currents_a": dict(panel.phase_demand_currents_a),
         "circuits": topology_circuits,
+        "devices": topology_payload["devices"],
+        "connections": topology_payload["connections"],
+        "solar": topology_payload["solar"],
     }
     payload["actual_source_completeness_pct"] = _source_completeness(
         payload["circuits"],
@@ -427,12 +437,27 @@ def _compare_electrical_to_dxf(
     values_ok = expected_ids == actual_ids
     mismatch_ids: list[str] = []
     fields = (
+        "description",
+        "load_type",
         "phase",
+        "poles",
+        "load_va",
+        "demand_factor",
+        "demand_load_va",
+        "current_a",
+        "breaker_type",
         "breaker_a",
+        "ic_ka",
         "wire_size_mm2",
         "conductor_count",
         "ground_wire_mm2",
-        "load_va",
+        "wire_label",
+        "conduit_label",
+        "conduit_size_mm",
+        "route_length_m",
+        "voltage_drop_pct",
+        "rcd_type",
+        "requires_rcd",
     )
     for circuit_id in sorted(expected_ids & actual_ids):
         expected = expected_rows[circuit_id]
@@ -452,10 +477,40 @@ def _compare_electrical_to_dxf(
             "missing_ids": sorted(expected_ids - actual_ids),
             "extra_ids": sorted(actual_ids - expected_ids),
             "mismatch_ids": mismatch_ids,
+            "compared_fields": list(fields),
         }
     )
     if not values_ok:
         errors.append("DXF electrical entities differ from the shared circuit trace")
+
+    expected_topology_devices: dict[str, str] = {}
+    for raw_device in _sequence(trace.get("devices")):
+        device = _mapping(raw_device)
+        device_id = str(device.get("device_id") or "")
+        if device_id.startswith("PV-"):
+            expected_topology_devices[device_id] = str(
+                device.get("semantic_type") or ""
+            )
+    actual_topology_devices = {
+        str(row.get("topology_device_id") or ""): str(
+            row.get("semantic_type") or ""
+        )
+        for row in (_mapping(raw) for raw in devices)
+        if str(row.get("topology_device_id") or "")
+    }
+    topology_devices_ok = (
+        expected_topology_devices == actual_topology_devices
+    )
+    checks.append(
+        {
+            "check": "electrical_dxf_topology_devices",
+            "pass": topology_devices_ok,
+            "expected": expected_topology_devices,
+            "actual": actual_topology_devices,
+        }
+    )
+    if not topology_devices_ok:
+        errors.append("DXF Solar topology devices differ from the shared SLD model")
 
     expected_hash = str(trace.get("topology_model_hash") or "")
     source_hashes = {
@@ -474,6 +529,27 @@ def _compare_electrical_to_dxf(
     )
     if not source_hash_ok:
         errors.append("DXF electrical source-model hash is inconsistent")
+
+    topology_source_hashes = {
+        str(_mapping(row.get("source_ref")).get("source_model_hash") or "")
+        for row in (_mapping(raw) for raw in devices)
+        if str(row.get("topology_device_id") or "")
+    }
+    topology_source_hash_ok = (
+        topology_source_hashes == {expected_hash}
+        if expected_topology_devices
+        else not topology_source_hashes
+    )
+    checks.append(
+        {
+            "check": "electrical_dxf_topology_source_model_hash",
+            "pass": topology_source_hash_ok,
+            "expected": expected_hash if expected_topology_devices else None,
+            "actual": sorted(topology_source_hashes),
+        }
+    )
+    if not topology_source_hash_ok:
+        errors.append("DXF Solar topology source-model hash is inconsistent")
 
 
 def _compare_sanitary_to_dxf(

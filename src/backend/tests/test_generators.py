@@ -127,6 +127,39 @@ def _read_primary_dxf(
     return ezdxf.read(io.StringIO(result.content.decode("utf-8"))), None
 
 
+def _with_truth_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Complete persisted BOQ fixtures; the renderer may not invent lineage."""
+    completed: list[dict[str, Any]] = []
+    for raw_row in rows:
+        row = dict(raw_row)
+        source_id = uuid.uuid4()
+        unit_price = float(row["unit_price_thb"])
+        row.update(
+            {
+                "item_id": str(uuid.uuid4()),
+                "source_table": "calc_results",
+                "source_id": str(source_id),
+                "quantity_evidence_id": f"QTY-{source_id}",
+                "quantity_source_status": "calculated",
+                "price_snapshot": {
+                    "price_source_status": "PROVISIONAL",
+                    "unit_price": unit_price,
+                    "currency": "THB",
+                    "source_meta": {
+                        "supplier": "Generator Test Catalog",
+                        "source_url": "https://example.com/generator-test-catalog",
+                        "captured_date": "2026-08-14",
+                        "region": "TH",
+                        "vat_basis": "VAT_INCLUDED",
+                        "status": "PROVISIONAL",
+                    },
+                },
+            }
+        )
+        completed.append(row)
+    return completed
+
+
 # ── Fixtures ───────────────────────────────────────────────────────────────
 
 
@@ -148,34 +181,91 @@ def sample_input() -> GeneratorInput:
         spec_id=spec_id,
         export_id=uuid.uuid4(),
         rooms=[
-            {"id": living_id, "name": "Living", "width_m": 5.0, "length_m": 6.0,
-             "type": "living_room", "area_m2": 30.0,
-             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1,
-             "source_spec_id": spec_id, "floor_source_spec_id": spec_id,
-             "source_status": "user_provided",
-             "source_ref": {"source_table": "bim.rooms", "source_id": str(living_id),
-                            "source_field": "program", "source_status": "user_provided"}},
-            {"id": master_id, "name": "Master", "width_m": 4.0, "length_m": 5.0,
-             "type": "master", "area_m2": 20.0,
-             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1,
-             "source_spec_id": spec_id, "floor_source_spec_id": spec_id,
-             "source_status": "user_provided",
-             "source_ref": {"source_table": "bim.rooms", "source_id": str(master_id),
-                            "source_field": "program", "source_status": "user_provided"}},
-            {"id": bathroom_id, "name": "Bathroom", "width_m": 2.5, "length_m": 3.0,
-             "type": "bathroom", "area_m2": 7.5,
-             "floor_id": floor_id, "floor_name": "Floor 1", "floor_number": 1,
-             "source_spec_id": spec_id, "floor_source_spec_id": spec_id,
-             "source_status": "user_provided",
-             "source_ref": {"source_table": "bim.rooms", "source_id": str(bathroom_id),
-                            "source_field": "program", "source_status": "user_provided"}},
+            {
+                "id": living_id,
+                "name": "Living",
+                "width_m": 5.0,
+                "length_m": 6.0,
+                "type": "living_room",
+                "area_m2": 30.0,
+                "floor_id": floor_id,
+                "floor_name": "Floor 1",
+                "floor_number": 1,
+                "source_spec_id": spec_id,
+                "floor_source_spec_id": spec_id,
+                "source_status": "user_provided",
+                "source_ref": {
+                    "source_table": "bim.rooms",
+                    "source_id": str(living_id),
+                    "source_field": "program",
+                    "source_status": "user_provided",
+                },
+            },
+            {
+                "id": master_id,
+                "name": "Master",
+                "width_m": 4.0,
+                "length_m": 5.0,
+                "type": "master",
+                "area_m2": 20.0,
+                "floor_id": floor_id,
+                "floor_name": "Floor 1",
+                "floor_number": 1,
+                "source_spec_id": spec_id,
+                "floor_source_spec_id": spec_id,
+                "source_status": "user_provided",
+                "source_ref": {
+                    "source_table": "bim.rooms",
+                    "source_id": str(master_id),
+                    "source_field": "program",
+                    "source_status": "user_provided",
+                },
+            },
+            {
+                "id": bathroom_id,
+                "name": "Bathroom",
+                "width_m": 2.5,
+                "length_m": 3.0,
+                "type": "bathroom",
+                "area_m2": 7.5,
+                "floor_id": floor_id,
+                "floor_name": "Floor 1",
+                "floor_number": 1,
+                "source_spec_id": spec_id,
+                "floor_source_spec_id": spec_id,
+                "source_status": "user_provided",
+                "source_ref": {
+                    "source_table": "bim.rooms",
+                    "source_id": str(bathroom_id),
+                    "source_field": "program",
+                    "source_status": "user_provided",
+                },
+            },
         ],
         calc_results={
             "architecture": {
                 "rooms": [
-                    {"name": "Living", "width_m": 5.0, "length_m": 6.0, "area_m2": 30.0, "type": "living_room"},
-                    {"name": "Master", "width_m": 4.0, "length_m": 5.0, "area_m2": 20.0, "type": "master"},
-                    {"name": "Bathroom", "width_m": 2.5, "length_m": 3.0, "area_m2": 7.5, "type": "bathroom"},
+                    {
+                        "name": "Living",
+                        "width_m": 5.0,
+                        "length_m": 6.0,
+                        "area_m2": 30.0,
+                        "type": "living_room",
+                    },
+                    {
+                        "name": "Master",
+                        "width_m": 4.0,
+                        "length_m": 5.0,
+                        "area_m2": 20.0,
+                        "type": "master",
+                    },
+                    {
+                        "name": "Bathroom",
+                        "width_m": 2.5,
+                        "length_m": 3.0,
+                        "area_m2": 7.5,
+                        "type": "bathroom",
+                    },
                 ],
                 "gfa_m2": 57.5,
                 "floor_count": 1,
@@ -183,10 +273,24 @@ def sample_input() -> GeneratorInput:
             },
             "electrical": {
                 "circuits": [
-                    {"name": "Living Power", "type": "general", "power_w": 2000, "current_a": 9.1,
-                     "wire_mm2": "2.5", "mcb_a": 16, "utilization_pct": 57},
-                    {"name": "Lighting", "type": "lighting", "power_w": 500, "current_a": 2.3,
-                     "wire_mm2": "1.5", "mcb_a": 10, "utilization_pct": 23},
+                    {
+                        "name": "Living Power",
+                        "type": "general",
+                        "power_w": 2000,
+                        "current_a": 9.1,
+                        "wire_mm2": "2.5",
+                        "mcb_a": 16,
+                        "utilization_pct": 57,
+                    },
+                    {
+                        "name": "Lighting",
+                        "type": "lighting",
+                        "power_w": 500,
+                        "current_a": 2.3,
+                        "wire_mm2": "1.5",
+                        "mcb_a": 10,
+                        "utilization_pct": 23,
+                    },
                 ],
                 "main_breaker_a": 40,
                 "total_demand_w": 2200,
@@ -333,24 +437,82 @@ def sample_input() -> GeneratorInput:
             },
             "boq": {"items": []},
         },
-        boq_items=[
-            {"discipline": "architecture", "section": "floor_finish", "description": "Floor finish Living",
-             "quantity": 30.0, "unit": "m²", "unit_price_thb": 450.0, "total_price_thb": 13500.0},
-            {"discipline": "architecture", "section": "floor_finish", "description": "Floor finish Master",
-             "quantity": 20.0, "unit": "m²", "unit_price_thb": 450.0, "total_price_thb": 9000.0},
-            {"discipline": "electrical", "section": "wiring", "description": "Cable Living Power",
-             "quantity": 15.0, "unit": "m", "unit_price_thb": 85.0, "total_price_thb": 1275.0},
-            {"discipline": "sanitary", "section": "fixture", "description": "Water Closet",
-             "quantity": 2.0, "unit": "ea", "unit_price_thb": 3500.0, "total_price_thb": 7000.0},
-        ],
-        has_solar=True,
-        has_ev=True,
+        boq_items=_with_truth_rows(
+            [
+                {
+                    "discipline": "architecture",
+                    "section": "floor_finish",
+                    "description": "Floor finish Living",
+                    "quantity": 30.0,
+                    "unit": "m²",
+                    "unit_price_thb": 450.0,
+                    "total_price_thb": 13500.0,
+                },
+                {
+                    "discipline": "architecture",
+                    "section": "floor_finish",
+                    "description": "Floor finish Master",
+                    "quantity": 20.0,
+                    "unit": "m²",
+                    "unit_price_thb": 450.0,
+                    "total_price_thb": 9000.0,
+                },
+                {
+                    "discipline": "electrical",
+                    "section": "wiring",
+                    "description": "Cable Living Power",
+                    "quantity": 15.0,
+                    "unit": "m",
+                    "unit_price_thb": 85.0,
+                    "total_price_thb": 1275.0,
+                },
+                {
+                    "discipline": "sanitary",
+                    "section": "fixture",
+                    "description": "Water Closet",
+                    "quantity": 2.0,
+                    "unit": "ea",
+                    "unit_price_thb": 3500.0,
+                    "total_price_thb": 7000.0,
+                },
+                {
+                    "discipline": "civil",
+                    "section": "concrete",
+                    "description": "Concrete floor slab",
+                    "quantity": 8.5,
+                    "unit": "m3",
+                    "unit_price_thb": 2800.0,
+                    "total_price_thb": 23800.0,
+                },
+                {
+                    "discipline": "door_window",
+                    "section": "doors",
+                    "description": "D1 timber door",
+                    "quantity": 3.0,
+                    "unit": "ea",
+                    "unit_price_thb": 5500.0,
+                    "total_price_thb": 16500.0,
+                },
+                {
+                    "discipline": "door_window",
+                    "section": "windows",
+                    "description": "W1 aluminium window",
+                    "quantity": 5.0,
+                    "unit": "ea",
+                    "unit_price_thb": 4200.0,
+                    "total_price_thb": 21000.0,
+                },
+            ]
+        ),
+        has_solar=False,
+        has_ev=False,
         spec_json={
             "version": 1,
             "occupants": 4,
-            "ev": {"charger_power_kw": 7.0},
-            "has_solar": True,
-            "has_ev": True,
+            "has_solar": False,
+            "has_ev": False,
+            "solar_intent": "none",
+            "solar_system_type": "on_grid",
             "lod_level": 200,
         },
     )
@@ -416,13 +578,16 @@ class TestGeneratorInput:
 class TestBOQGenerators:
     """Tests for BOQ XLSX generators."""
 
-    @pytest.mark.parametrize("generator_fn,doc_code", [
-        (generate_arch_boq, "BOQ-ARCH"),
-        (generate_elec_boq, "BOQ-ELEC"),
-        (generate_san_boq, "BOQ-SAN"),
-        (generate_concrete_boq, "BOQ-CONC"),
-        (generate_door_window_boq, "BOQ-DW"),
-    ])
+    @pytest.mark.parametrize(
+        "generator_fn,doc_code",
+        [
+            (generate_arch_boq, "BOQ-ARCH"),
+            (generate_elec_boq, "BOQ-ELEC"),
+            (generate_san_boq, "BOQ-SAN"),
+            (generate_concrete_boq, "BOQ-CONC"),
+            (generate_door_window_boq, "BOQ-DW"),
+        ],
+    )
     @pytest.mark.asyncio
     async def test_generates_valid_xlsx(
         self, generator_fn: Any, doc_code: str, sample_input: GeneratorInput
@@ -455,15 +620,102 @@ class TestBOQGenerators:
     async def test_boq_generator_with_solar_and_ev(
         self, sample_input: GeneratorInput
     ) -> None:
-        """BOQ with solar and EV should include those sections."""
-        result = await generate_arch_boq(sample_input)
+        """Calculated Solar and EV rows must route only to BOQ-ELEC."""
+        solar_spec = {
+            "floors": 1,
+            "rooms": [
+                {
+                    "id": "living-1",
+                    "name": "Living",
+                    "type": "living_room",
+                    "width": 5.0,
+                    "length": 6.0,
+                    "floor_number": 1,
+                },
+                {
+                    "id": "bathroom-1",
+                    "name": "Bathroom",
+                    "type": "bathroom",
+                    "width": 2.5,
+                    "length": 3.0,
+                    "floor_number": 1,
+                },
+            ],
+            "occupants": 4,
+            "has_ev": True,
+            "has_water_tank": True,
+            "has_solar": True,
+            "solar_intent": "installed",
+            "solar_system_type": "on_grid",
+            "electrical": {
+                "voltage": 230.0,
+                "phases": 1,
+                "loads": [
+                    {
+                        "id": "AC-LIVING",
+                        "name": "AC Living",
+                        "type": "air_conditioner",
+                        "room_id": "living-1",
+                        "power_w": 1800.0,
+                        "quantity": 1,
+                        "source": "user",
+                    }
+                ],
+            },
+            "solar": {
+                "target_load_ids": ["AC-LIVING"],
+                "ac_hours_per_day": {"AC-LIVING": 8.0},
+                "ev_kwh_per_day": 14.0,
+                "peak_sun_hours": 5.0,
+                "derate": 0.8,
+                "panel_watt": 550.0,
+                "roof_area_m2": 40.0,
+            },
+            "ev": {"charger_power_kw": 7.0},
+            "civil": {"soil_bearing_kpa": 80.0, "slab_thickness_m": 0.15},
+        }
+        calculated = await calculate_house(solar_spec)
+        assert calculated.discipline_results["solar"] == "ok"
+
+        installed = deepcopy(sample_input)
+        installed.has_solar = True
+        installed.has_ev = True
+        installed.spec_json = solar_spec
+        installed.calc_results = calculated.to_dict()
+        calculated_electrical = [
+            item
+            for item in calculated.boq["items"]
+            if item["discipline"] == "electrical"
+        ]
+        assert {item.get("system") for item in calculated_electrical} >= {
+            "solar_installed",
+            "ev",
+        }
+        installed.boq_items = _with_truth_rows(
+            [
+                {
+                    **item,
+                    "unit_price_thb": 1000.0,
+                    "total_price_thb": float(item["quantity"]) * 1000.0,
+                }
+                for item in calculated_electrical
+            ]
+            + [
+                item
+                for item in sample_input.boq_items
+                if item["discipline"] != "electrical"
+            ]
+        )
+
+        result = await generate_arch_boq(installed)
         assert isinstance(result, GeneratorResult)
         assert len(result.content) > 0
 
-        # BOQ-ARCH does not include solar (solar is separate) — just verify it runs
-        result_elec = await generate_elec_boq(sample_input)
+        result_elec = await generate_elec_boq(installed)
         assert isinstance(result_elec, GeneratorResult)
         assert len(result_elec.content) > 0
+        assert result.metadata["item_count"] == 2
+        assert result_elec.metadata["item_count"] == len(calculated_electrical)
 
 
 # ── Test: Schedule Generator ──────────────────────────────────────────────
@@ -472,9 +724,14 @@ class TestBOQGenerators:
 class TestScheduleGenerator:
     """Tests for schedule XLSX generators."""
 
-    @pytest.mark.parametrize("schedule_type", [
-        "LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE",
-    ])
+    @pytest.mark.parametrize(
+        "schedule_type",
+        [
+            "LOAD-SCHEDULE",
+            "FIXTURE-SCHEDULE",
+            "REBAR-SCHEDULE",
+        ],
+    )
     @pytest.mark.asyncio
     async def test_generates_valid_xlsx(
         self, schedule_type: str, sample_input: GeneratorInput
@@ -499,7 +756,12 @@ class TestScheduleGenerator:
         ws = wb.active
         meta = wb["metadata"]
 
-        all_values = [cell.value for row in ws.iter_rows() for cell in row if cell.value is not None]
+        all_values = [
+            cell.value
+            for row in ws.iter_rows()
+            for cell in row
+            if cell.value is not None
+        ]
         all_text = " ".join(str(value) for value in all_values)
 
         assert "PANEL BOARD SCHEDULE" in all_text
@@ -513,9 +775,13 @@ class TestScheduleGenerator:
         assert "mm²" in all_text
         assert "SPARE" in all_text
         spare_row = next(
-            row for row in range(1, ws.max_row + 1) if ws.cell(row=row, column=2).value == "SPARE"
+            row
+            for row in range(1, ws.max_row + 1)
+            if ws.cell(row=row, column=2).value == "SPARE"
         )
-        assert [ws.cell(row=spare_row, column=column).value for column in range(3, 8)] == [
+        assert [
+            ws.cell(row=spare_row, column=column).value for column in range(3, 8)
+        ] == [
             "--",
             "--",
             "--",
@@ -575,10 +841,15 @@ class TestScheduleGenerator:
             for row in range(4, wb["DEMAND-CALC"].max_row + 1)
             for column in (2, 3, 4)
             if isinstance(wb["DEMAND-CALC"].cell(row=row, column=column).value, str)
-            and str(wb["DEMAND-CALC"].cell(row=row, column=column).value).startswith("=")
+            and str(wb["DEMAND-CALC"].cell(row=row, column=column).value).startswith(
+                "="
+            )
         ]
         assert demand_formulas
-        assert all("SUMIF" not in formula and "IF(" not in formula for formula in demand_formulas)
+        assert all(
+            "SUMIF" not in formula and "IF(" not in formula
+            for formula in demand_formulas
+        )
         assert any("'PER-ROOM-LOAD'!$E$" in formula for formula in demand_formulas)
         assert any("'PER-ROOM-LOAD'!$G$" in formula for formula in demand_formulas)
         per_room_text = " ".join(
@@ -697,7 +968,12 @@ class TestScheduleGenerator:
         validate_xlsx_format(result.content)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
         ws = wb.active
-        all_values = [cell.value for row in ws.iter_rows() for cell in row if cell.value is not None]
+        all_values = [
+            cell.value
+            for row in ws.iter_rows()
+            for cell in row
+            if cell.value is not None
+        ]
 
         assert 4200 in all_values
         assert 25 in all_values
@@ -716,15 +992,31 @@ class TestScheduleGenerator:
             "total_demand_w": 9600,
             "demand_factor": 0.8,
             "circuits": [
-                {"name": "AC living", "type": "air_conditioner", "phase": "3ph", "power_w": 9000, "wire_mm2": 4, "mcb_a": 20},
-                {"name": "Lighting", "type": "lighting", "phase": "A", "power_w": 600, "wire_mm2": 1.5, "mcb_a": 10},
+                {
+                    "name": "AC living",
+                    "type": "air_conditioner",
+                    "phase": "3ph",
+                    "power_w": 9000,
+                    "wire_mm2": 4,
+                    "mcb_a": 20,
+                },
+                {
+                    "name": "Lighting",
+                    "type": "lighting",
+                    "phase": "A",
+                    "power_w": 600,
+                    "wire_mm2": 1.5,
+                    "mcb_a": 10,
+                },
             ],
         }
         result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
         validate_xlsx_format(result.content)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
         ws = wb.active
-        all_text = " ".join(str(cell.value or "") for row in ws.iter_rows() for cell in row)
+        all_text = " ".join(
+            str(cell.value or "") for row in ws.iter_rows() for cell in row
+        )
 
         assert result.metadata["phase_count"] == 3
         assert "PANELBOARD" in all_text
@@ -746,7 +1038,9 @@ class TestScheduleGenerator:
         }.issubset(merged_ranges)
         assert "4x4 mm² + G 4 mm²" in all_text
         spare_row = next(
-            row for row in range(1, ws.max_row + 1) if ws.cell(row=row, column=1).value == "SPARE"
+            row
+            for row in range(1, ws.max_row + 1)
+            if ws.cell(row=row, column=1).value == "SPARE"
         )
         assert ws.cell(row=spare_row, column=2).value == "--"
         assert ws.cell(row=spare_row, column=3).value == "--"
@@ -806,7 +1100,8 @@ class TestScheduleGenerator:
             str(cell.value)
             for row in ws.iter_rows()
             for cell in row
-            if isinstance(cell.value, str) and re.fullmatch(r"=[GIK]\d+/240", cell.value)
+            if isinstance(cell.value, str)
+            and re.fullmatch(r"=[GIK]\d+/240", cell.value)
         ]
         assert len(current_formulas) == 3
         assert not any(
@@ -968,9 +1263,7 @@ class TestStructuralCalcGenerator:
         )
         sample_input.spec_json = spec
         sample_input.mep_design_basis = spec["mep_design_basis"]
-        manifest = sample_input.calc_results["civil"][
-            "calculation_evidence_manifest"
-        ]
+        manifest = sample_input.calc_results["civil"]["calculation_evidence_manifest"]
         manifest["entries"][0]["outputs"]["footing"]["width_m"] += 1.0
 
         with pytest.raises(ValueError, match="calculation evidence"):
@@ -1051,13 +1344,15 @@ class TestSLDGenerator:
         assert result.metadata["connected_load_va"] == 2500
         assert result.metadata["connected_power_kw"] == pytest.approx(2.5)
         assert result.metadata["demand_power_kw"] == pytest.approx(1.8)
-        assert "From Electrical Public" in text
+        assert "FROM ELECTRICAL PUBLIC" in text
         assert "Meter" in text
         assert "Main" in text
         assert "Panel" in text
         assert "Ground" in text
         assert "C-01" in text and "C-02" in text
         assert "Living Power" in text and "Lighting" in text
+        assert "Panel / Load Summary" in text
+        assert "Grounding / Protection" in text
         assert "2.5 kW" in text
         assert "1.8 kW" in text
         assert "System Overview" not in text
@@ -1119,7 +1414,9 @@ class TestFloorPlanPDFGenerator:
         assert "sheet a1-01" in text
         drawing_scales = result.metadata["drawing_scales"]
         assert drawing_scales
-        assert all(scale in {50, 75, 100, 150, 200, 250, 500} for scale in drawing_scales)
+        assert all(
+            scale in {50, 75, 100, 150, 200, 250, 500} for scale in drawing_scales
+        )
         assert f"scale 1:{drawing_scales[0]}" in text
 
 
@@ -1311,9 +1608,7 @@ class TestDXFGenerator:
             }
 
             for floor_manifest in manifest["floors"]:
-                dxf_text = bundle.read(floor_manifest["dxf_file"]).decode(
-                    "utf-8"
-                )
+                dxf_text = bundle.read(floor_manifest["dxf_file"]).decode("utf-8")
                 document = ezdxf.read(io.StringIO(dxf_text))
                 layout = document.layout("Layout1")
                 lineage_values = [
@@ -1322,40 +1617,28 @@ class TestDXFGenerator:
                     if entity.has_xdata("SCAFFOLD")
                     for tag in entity.get_xdata("SCAFFOLD")
                 ]
-                assert (
-                    f"project_id:{sample_input.project_id}" in lineage_values
-                )
+                assert f"project_id:{sample_input.project_id}" in lineage_values
                 assert f"spec_id:{sample_input.spec_id}" in lineage_values
-                assert (
-                    f"design_run_id:{sample_input.design_run_id}"
-                    in lineage_values
-                )
+                assert f"design_run_id:{sample_input.design_run_id}" in lineage_values
                 viewports = [
                     entity
                     for entity in layout
-                    if entity.dxftype() == "VIEWPORT"
-                    and entity.has_xdata("SCAFFOLD")
+                    if entity.dxftype() == "VIEWPORT" and entity.has_xdata("SCAFFOLD")
                 ]
                 assert len(viewports) == 1
                 viewport = viewports[0]
                 assert float(viewport.dxf.width) >= 400.0
                 assert float(viewport.dxf.center.y) > 100.0
                 assert (
-                    float(viewport.dxf.center.y)
-                    - (float(viewport.dxf.height) / 2.0)
+                    float(viewport.dxf.center.y) - (float(viewport.dxf.height) / 2.0)
                     >= 100.0
                 )
                 viewport_xdata = " ".join(
-                    str(tag.value)
-                    for tag in viewport.get_xdata("SCAFFOLD")
+                    str(tag.value) for tag in viewport.get_xdata("SCAFFOLD")
                 )
-                assert (
-                    f"scale={floor_manifest['drawing_scale']}"
-                    in viewport_xdata
-                )
+                assert f"scale={floor_manifest['drawing_scale']}" in viewport_xdata
                 title_block = next(
-                    entity
-                    for entity in layout.query('INSERT[layer=="X-TBLK"]')
+                    entity for entity in layout.query('INSERT[layer=="X-TBLK"]')
                 )
                 attributes = {
                     attribute.dxf.tag: attribute.dxf.text
@@ -1393,7 +1676,11 @@ class TestDXFGenerator:
                     "source_model_hash": "sanitary-riser-model",
                 },
             )
-            for route_type, diameter_mm in (("soil", 100.0), ("vent", 50.0), ("supply", 25.0))
+            for route_type, diameter_mm in (
+                ("soil", 100.0),
+                ("vent", 50.0),
+                ("supply", 25.0),
+            )
         ]
         sample_input.dxf_composition = DXFCompositionInput(
             building_id=sample_input.project_id,
@@ -1454,9 +1741,7 @@ class TestDXFGenerator:
                     io.StringIO(bundle.read(floor["dxf_file"]).decode("utf-8"))
                 )
                 assert "SAN-RISER" in document.layout_names_in_taborder()
-                riser_markers = list(
-                    document.modelspace().query('*[layer=="S-RISER"]')
-                )
+                riser_markers = list(document.modelspace().query('*[layer=="S-RISER"]'))
                 assert len(riser_markers) == len(routes) * 2
                 assert all(marker.dxftype() == "CIRCLE" for marker in riser_markers)
                 for route in routes:
@@ -1465,22 +1750,17 @@ class TestDXFGenerator:
                         entity
                         for entity in document.modelspace()
                         if entity.has_xdata("SCAFFOLD")
-                        and f"route_id={semantic_id}" in {
-                            str(tag.value)
-                            for tag in entity.get_xdata("SCAFFOLD")
-                        }
+                        and f"route_id={semantic_id}"
+                        in {str(tag.value) for tag in entity.get_xdata("SCAFFOLD")}
                     ]
                     assert len(route_entities) == 4
                     for entity in route_entities:
                         values = {
-                            str(tag.value)
-                            for tag in entity.get_xdata("SCAFFOLD")
+                            str(tag.value) for tag in entity.get_xdata("SCAFFOLD")
                         }
                         assert "sheet_layout=SAN-RISER" in values
                         assert "direction=vertical riser" in values
-                        assert any(
-                            value.startswith("pipe_type=") for value in values
-                        )
+                        assert any(value.startswith("pipe_type=") for value in values)
                 assert not any(
                     entity.dxftype() == "CIRCLE"
                     and entity.has_xdata("SCAFFOLD")
@@ -1572,8 +1852,7 @@ class TestDXFGenerator:
         assert len(modelspace.query('LWPOLYLINE[layer=="S-PIPE"]')) >= 1
         assert len(modelspace.query('LWPOLYLINE[layer=="S-VENT"]')) >= 1
         labels = [
-            entity.dxf.text
-            for entity in modelspace.query('TEXT[layer=="S-TEXT"]')
+            entity.dxf.text for entity in modelspace.query('TEXT[layer=="S-TEXT"]')
         ]
         assert any("BATHROOM DRAIN DN50 PVC S=1%" in label for label in labels)
         assert any("VENT TO ROOF DN50 PVC" in label for label in labels)
@@ -1646,8 +1925,7 @@ class TestDXFGenerator:
         pipe_routes = list(modelspace.query('LWPOLYLINE[layer=="S-PIPE"]'))
         vent_routes = list(modelspace.query('LWPOLYLINE[layer=="S-VENT"]'))
         labels = [
-            entity.dxf.text
-            for entity in modelspace.query('TEXT[layer=="S-TEXT"]')
+            entity.dxf.text for entity in modelspace.query('TEXT[layer=="S-TEXT"]')
         ]
 
         assert len(pipe_routes) == 2
@@ -1884,15 +2162,21 @@ class TestDXFArchitecturalBaseline:
         assert len(modelspace.query('*[layer=="C-SITE"]')) == 1
         assert len(modelspace.query('*[layer=="C-ROAD"]')) == 1
         assert len(modelspace.query('*[layer=="C-SETBACK"]')) == 1
-        assert all(len(doc.layout(name).query("VIEWPORT")) == 1 for name in layout_names if name != "Model")
+        assert all(
+            len(doc.layout(name).query("VIEWPORT")) == 1
+            for name in layout_names
+            if name != "Model"
+        )
 
-        text_values = [
-            entity.dxf.text
-            for entity in modelspace.query("TEXT")
-        ]
+        text_values = [entity.dxf.text for entity in modelspace.query("TEXT")]
         assert "Living 1 / CLG 2.70m" in text_values
-        assert any("HIP ROOF / SLOPE 25 DEG / METAL SHEET" in value for value in text_values)
-        assert any("LOT 12.00 x 18.00m / 216.00m2 / 54.00 sq.wah" in value for value in text_values)
+        assert any(
+            "HIP ROOF / SLOPE 25 DEG / METAL SHEET" in value for value in text_values
+        )
+        assert any(
+            "LOT 12.00 x 18.00m / 216.00m2 / 54.00 sq.wah" in value
+            for value in text_values
+        )
         assert "SETBACK F3 R2 L1.5 R1.5 m" in text_values
         assert any("VERIFY SURVEY" in value for value in text_values)
 
@@ -1920,8 +2204,12 @@ class TestDXFArchitecturalBaseline:
         second = await DXFGenerator().generate(second_input)
         first_doc, _first_manifest = _read_primary_dxf(first)
         second_doc, _second_manifest = _read_primary_dxf(second)
-        first_text = {entity.dxf.text for entity in first_doc.modelspace().query("TEXT")}
-        second_text = {entity.dxf.text for entity in second_doc.modelspace().query("TEXT")}
+        first_text = {
+            entity.dxf.text for entity in first_doc.modelspace().query("TEXT")
+        }
+        second_text = {
+            entity.dxf.text for entity in second_doc.modelspace().query("TEXT")
+        }
 
         assert any("LOT 12.00 x 18.00m" in value for value in first_text)
         assert any("LOT 15.00 x 18.00m" in value for value in second_text)
@@ -1942,12 +2230,20 @@ class TestDXFArchitecturalBaseline:
         assert result.file_format == "zip"
         with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            first_doc = ezdxf.read(io.StringIO(archive.read("dxf/floor-1.dxf").decode("utf-8")))
-            second_doc = ezdxf.read(io.StringIO(archive.read("dxf/floor-2.dxf").decode("utf-8")))
+            first_doc = ezdxf.read(
+                io.StringIO(archive.read("dxf/floor-1.dxf").decode("utf-8"))
+            )
+            second_doc = ezdxf.read(
+                io.StringIO(archive.read("dxf/floor-2.dxf").decode("utf-8"))
+            )
 
         assert manifest["auxiliary_sheet_count"] == 4
-        assert {sheet["layout_name"] for sheet in manifest["floors"][0]["auxiliary_sheets"]} == {"RCP-F1", "SITE-PLAN"}
-        assert {sheet["layout_name"] for sheet in manifest["floors"][1]["auxiliary_sheets"]} == {"RCP-F2", "ROOF-PLAN"}
+        assert {
+            sheet["layout_name"] for sheet in manifest["floors"][0]["auxiliary_sheets"]
+        } == {"RCP-F1", "SITE-PLAN"}
+        assert {
+            sheet["layout_name"] for sheet in manifest["floors"][1]["auxiliary_sheets"]
+        } == {"RCP-F2", "ROOF-PLAN"}
         assert {"RCP-F1", "SITE-PLAN"} <= set(first_doc.layout_names_in_taborder())
         assert {"RCP-F2", "ROOF-PLAN"} <= set(second_doc.layout_names_in_taborder())
 
@@ -2215,13 +2511,10 @@ class TestDXFSourceGeometry:
         )
 
         def xdata_text(entity: Any) -> str:
-            return " ".join(
-                str(tag.value) for tag in entity.get_xdata("SCAFFOLD")
-            )
+            return " ".join(str(tag.value) for tag in entity.get_xdata("SCAFFOLD"))
 
         wall_xdata = {
-            xdata_text(entity)
-            for entity in modelspace.query('LINE[layer=="A-WALL"]')
+            xdata_text(entity) for entity in modelspace.query('LINE[layer=="A-WALL"]')
         }
         assert all(
             any(f"wall_id={wall_id}" in text for text in wall_xdata)
@@ -2231,7 +2524,9 @@ class TestDXFSourceGeometry:
         window_entities = list(modelspace.query('*[layer=="A-WIND"]'))
         assert len(door_entities) == 3
         assert len(window_entities) == 3
-        assert all(f"opening_id={door_id}" in xdata_text(entity) for entity in door_entities)
+        assert all(
+            f"opening_id={door_id}" in xdata_text(entity) for entity in door_entities
+        )
         assert all(
             f"host_wall_id={wall_ids[0]}" in xdata_text(entity)
             for entity in door_entities
@@ -2260,8 +2555,7 @@ class TestDXFSourceGeometry:
             for entity in window_entities
         )
         assert any(
-            entity.dxf.start.x == pytest.approx(5200.0)
-            for entity in window_entities
+            entity.dxf.start.x == pytest.approx(5200.0) for entity in window_entities
         )
 
     @pytest.mark.asyncio
@@ -2357,14 +2651,22 @@ class TestPipeLayoutGenerator:
         assert result.metadata["route_validation"]["is_complete"] is True
         assert result.metadata["fixture_count"] >= 4
         assert result.metadata["route_segment_count"] > result.metadata["fixture_count"]
-        assert {"supply", "drain", "soil", "vent"}.issubset(set(result.metadata["system_classes"]))
+        assert {"supply", "drain", "soil", "vent"}.issubset(
+            set(result.metadata["system_classes"])
+        )
         assert result.metadata["sheet_count"] == len(reader.pages)
         assert result.metadata["sheet_count"] >= 2
         assert result.metadata["detail_sheet_count"] >= 1
         assert _pdf_vector_operator_count(result.content) >= 80
         for expected in ["Main Stack", "Cleanout", "Vent to roof", "DN100", "1:100"]:
             assert expected in text
-        for expected in ["Wet-Room Details", "Route schedule", "Fixtures", "SUPPLY DN", "VENT DN"]:
+        for expected in [
+            "Wet-Room Details",
+            "Route schedule",
+            "Fixtures",
+            "SUPPLY DN",
+            "VENT DN",
+        ]:
             assert expected in text
         assert "2F Bathroom" not in text
 
@@ -2446,13 +2748,9 @@ class TestAutoLISPGenerator:
         text = result.content.decode("utf-8")
 
         assert "12500.000 7250.000 3200.000 2400.000" in text
-        source_path = (
-            f"bim.room_boundary_vertices:{room_id}:boundary/geometry"
-        )
+        source_path = f"bim.room_boundary_vertices:{room_id}:boundary/geometry"
         assert f"Geometry Sources: {source_path}" in text
-        assert result.metadata["source_paths"] == [
-            source_path
-        ]
+        assert result.metadata["source_paths"] == [source_path]
         assert result.metadata["source_statuses"] == ["verified"]
         assert "scaffold:linetype-or-continuous" in text
 

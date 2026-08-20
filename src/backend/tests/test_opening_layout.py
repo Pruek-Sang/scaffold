@@ -69,6 +69,7 @@ def test_openings_follow_adjacency_and_exterior_walls() -> None:
         (window.room_id, window.wall_order) not in adjacency_keys for window in windows
     )
     assert any(window.room_id == bathroom.room_id for window in windows)
+    assert {window.width_m for window in windows} == {0.6, 1.2, 1.8}
 
 
 def test_layout_change_changes_opening_topology_without_changing_room_program() -> None:

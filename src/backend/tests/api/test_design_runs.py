@@ -206,6 +206,8 @@ class TestCreateDesignRun:
         mock_profile.id = uuid.uuid4()
         mock_profile.name = "WST 2001-56"
         mock_profile.is_active = True
+        mock_price_book = MagicMock()
+        mock_price_book.id = uuid.uuid4()
 
         mock_spec = SimpleNamespace(
             id=sample_spec_id,
@@ -214,6 +216,7 @@ class TestCreateDesignRun:
         fake_db.execute = AsyncMock(side_effect=[
             _scalar_result(first=mock_spec),
             _scalar_result(first=mock_profile),
+            _scalar_result(first=mock_price_book),
         ])
 
         # Mock commit + refresh
@@ -233,7 +236,7 @@ class TestCreateDesignRun:
         assert run.spec_id == sample_spec_id
         assert run.created_by == sample_user_id
         assert run.standard_profile_id == mock_profile.id
-        assert run.price_book_id is None
+        assert run.price_book_id == mock_price_book.id
 
     async def test_create_run_with_price_book(
         self,
@@ -429,7 +432,7 @@ class TestExecuteDesignRun:
         mock_run.project_id = project_id
         mock_run.spec_id = spec_id
         mock_run.standard_profile_id = uuid.uuid4()
-        mock_run.price_book_id = None
+        mock_run.price_book_id = uuid.uuid4()
         mock_run.status = "pending"
         mock_run.input_snapshot = {}
         mock_run.result_summary = None
@@ -619,6 +622,8 @@ class TestExecuteDesignRun:
 
         # ── Execute ───────────────────────────────────────────────────
         empty_ancillary = {key: [] for key in ANCILLARY_GEOMETRY_FIELDS}
+        priced_catalog = MagicMock(spec=CatalogEntry)
+        priced_catalog.id = uuid.uuid4()
         with (
             patch(
                 "app.services.geometry_selection.load_atomic_room_geometry",
@@ -629,6 +634,27 @@ class TestExecuteDesignRun:
                 "app.services.architecture_snapshot.load_architecture_ancillary_geometry",
                 new_callable=AsyncMock,
                 return_value=empty_ancillary,
+            ),
+            patch(
+                "app.services.design_runs._resolve_boq_catalog_price",
+                new_callable=AsyncMock,
+                return_value=(
+                    priced_catalog,
+                    100.0,
+                    {
+                        "price_source_status": "PROVISIONAL",
+                        "unit_price": 100.0,
+                        "currency": "THB",
+                        "source_meta": {
+                            "supplier": "Test supplier",
+                            "source_url": "https://example.com/item",
+                            "captured_date": "2026-08-14",
+                            "region": "TH-CENTRAL",
+                            "vat_basis": "VAT_INCLUDED",
+                            "status": "PROVISIONAL",
+                        },
+                    },
+                ),
             ),
         ):
             result = await execute_design_run(fake_db, run_id)
@@ -650,15 +676,17 @@ class TestExecuteDesignRun:
             == "electrical"
         )
         added_objects = [call.args[0] for call in fake_db.add.call_args_list]
-        unselected_boq_items = [
+        priced_boq_items = [
             item for item in added_objects if isinstance(item, BOQItem)
         ]
-        assert unselected_boq_items
-        assert all(item.catalog_entry_id is None for item in unselected_boq_items)
+        assert priced_boq_items
+        assert all(
+            item.catalog_entry_id == priced_catalog.id for item in priced_boq_items
+        )
         assert all(
             item.price_snapshot["price_source_status"]
-            == "NEEDS_CATALOG_SOURCE"
-            for item in unselected_boq_items
+            == "PROVISIONAL"
+            for item in priced_boq_items
         )
         assert not any(isinstance(item, CatalogEntry) for item in added_objects)
 
@@ -682,7 +710,7 @@ class TestExecuteDesignRun:
         mock_run.project_id = project_id
         mock_run.spec_id = spec_id
         mock_run.standard_profile_id = uuid.uuid4()
-        mock_run.price_book_id = None
+        mock_run.price_book_id = uuid.uuid4()
         mock_run.status = "pending"
         mock_run.input_snapshot = {}
         mock_run.result_summary = None

@@ -1291,6 +1291,53 @@ def _json_ready(value: Any) -> Any:
     return value
 
 
+_RUN_SCOPED_SOURCE_REF_KEYS = {
+    "created_at",
+    "design_run_id",
+    "export_id",
+    "generated_at",
+    "project_id",
+    "source_id",
+    "source_ids",
+    "spec_id",
+    "updated_at",
+}
+
+
+def _semantic_json_ready(value: Any, *, inside_source_ref: bool = False) -> Any:
+    """Remove persistence identity only from route-model hash material.
+
+    Full source references remain in the payload for audit and DXF XDATA. A
+    repeated design run may create new database row UUIDs, but those UUIDs are
+    not an engineering change and therefore must not alter the semantic hash.
+    """
+
+    if isinstance(value, dict):
+        result: dict[str, Any] = {}
+        for raw_key, item in value.items():
+            key = str(raw_key)
+            if inside_source_ref and key in _RUN_SCOPED_SOURCE_REF_KEYS:
+                continue
+            result[key] = _semantic_json_ready(
+                item,
+                inside_source_ref=(
+                    inside_source_ref
+                    or key in {"source_ref", "calculation_source_ref"}
+                ),
+            )
+        return result
+    if isinstance(value, (list, tuple)):
+        return [
+            _semantic_json_ready(item, inside_source_ref=inside_source_ref)
+            for item in value
+        ]
+    return value
+
+
 def _hash_payload(payload: dict[str, Any]) -> str:
-    encoded = json.dumps(_json_ready(payload), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    encoded = json.dumps(
+        _semantic_json_ready(payload),
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
     return sha256(encoded).hexdigest()

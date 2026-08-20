@@ -148,20 +148,11 @@ def build_drawing_set_model(
     composition_payload = _canonical_composition_payload(composition)
     source_status = _composition_source_status(composition)
     source_map = _build_source_map(composition, lineage)
-    semantic_payload = {
-        "schema": SCHEMA,
-        "lineage": lineage,
-        "source_status": source_status,
-        "composition": composition_payload,
-    }
-    model_hash = hashlib.sha256(
-        json.dumps(
-            semantic_payload,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=True,
-        ).encode("utf-8")
-    ).hexdigest()
+    model_hash = drawing_set_semantic_hash(
+        schema=SCHEMA,
+        source_status=source_status,
+        composition=composition_payload,
+    )
     return DrawingSetModel(
         schema=SCHEMA,
         lineage=lineage,
@@ -171,6 +162,90 @@ def build_drawing_set_model(
         validation=report,
         model_hash=model_hash,
     )
+
+
+def drawing_set_semantic_hash(
+    *,
+    schema: Any,
+    source_status: Any,
+    composition: Any,
+) -> str:
+    """Hash drawing meaning while keeping run lineage independently auditable."""
+
+    semantic_payload = {
+        "schema": schema,
+        "source_status": source_status,
+        "composition": _drawing_semantic_value(composition),
+    }
+    return hashlib.sha256(
+        json.dumps(
+            semantic_payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+_RUN_SCOPED_DRAWING_KEYS = {
+    "audit_tag",
+    "created_at",
+    "design_run_id",
+    "export_id",
+    "generated_at",
+    "source_geometry_design_run_id",
+    "updated_at",
+}
+_RUN_SCOPED_SOURCE_REF_KEYS = {
+    *_RUN_SCOPED_DRAWING_KEYS,
+    "source_id",
+    "source_ids",
+}
+
+
+def _drawing_semantic_value(
+    value: Any,
+    *,
+    inside_source_ref: bool = False,
+) -> Any:
+    """Canonicalize hash material without deleting audit data from the model."""
+
+    if isinstance(value, dict):
+        has_semantic_entity_id = any(
+            value.get(key)
+            for key in ("circuit_id", "topology_device_id", "fixture_id")
+        )
+        has_semantic_route_id = bool(value.get("source_route_id"))
+        has_semantic_control_keys = bool(value.get("controlled_device_keys"))
+        result: dict[str, Any] = {}
+        for raw_key, item in value.items():
+            key = str(raw_key)
+            if key in _RUN_SCOPED_DRAWING_KEYS:
+                continue
+            if inside_source_ref and key in _RUN_SCOPED_SOURCE_REF_KEYS:
+                continue
+            if key == "id" and has_semantic_entity_id:
+                continue
+            if key == "plumbing_fixture_id" and value.get("fixture_id"):
+                continue
+            if key == "route_id" and has_semantic_route_id:
+                continue
+            if key == "controlled_device_ids" and has_semantic_control_keys:
+                continue
+            result[key] = _drawing_semantic_value(
+                item,
+                inside_source_ref=(
+                    inside_source_ref
+                    or key in {"source_ref", "calculation_source_ref"}
+                ),
+            )
+        return result
+    if isinstance(value, (list, tuple)):
+        return [
+            _drawing_semantic_value(item, inside_source_ref=inside_source_ref)
+            for item in value
+        ]
+    return value
 
 
 def _validate_composition(
@@ -583,8 +658,79 @@ def _validate_mep_parity(
                 label="electrical circuit",
                 issues=issues,
             )
+            expected_topology_devices = {
+                device.device_id: device.semantic_type
+                for device in topology.devices
+                if device.device_id.startswith("PV-")
+            }
+            actual_topology_devices = {
+                str(device.topology_device_id): str(device.semantic_type or "")
+                for device in composition.devices
+                if device.topology_device_id
+            }
+            counts["expected_electrical_topology_devices"] = len(
+                expected_topology_devices
+            )
+            counts["mapped_electrical_topology_devices"] = len(
+                actual_topology_devices
+            )
+            _validate_exact_semantic_ids(
+                set(expected_topology_devices),
+                set(actual_topology_devices),
+                code="electrical_topology_device_parity",
+                source_path="dxf_composition.devices",
+                label="electrical topology device",
+                issues=issues,
+            )
+            for topology_device_id in sorted(
+                set(expected_topology_devices) & set(actual_topology_devices)
+            ):
+                if (
+                    actual_topology_devices[topology_device_id]
+                    != expected_topology_devices[topology_device_id]
+                ):
+                    issues.append(
+                        _error(
+                            "electrical_topology_semantic_mismatch",
+                            "dxf_composition.devices",
+                            "topology semantic type differs from the shared model",
+                            topology_device_id,
+                        )
+                    )
             for index, device in enumerate(composition.devices):
                 path = f"dxf_composition.devices[{index}]"
+                if device.topology_device_id:
+                    if device.circuit_id:
+                        issues.append(
+                            _error(
+                                "electrical_topology_device_has_circuit",
+                                path,
+                                "non-circuit topology devices must not invent circuit IDs",
+                                device.topology_device_id,
+                            )
+                        )
+                    if not device.semantic_type:
+                        issues.append(
+                            _error(
+                                "electrical_topology_semantic_missing",
+                                path,
+                                "topology devices require a renderer-neutral semantic type",
+                                device.topology_device_id,
+                            )
+                        )
+                    if (
+                        str(device.source_ref.get("source_model_hash") or "")
+                        != topology_hash
+                    ):
+                        issues.append(
+                            _error(
+                                "electrical_model_hash_mismatch",
+                                path,
+                                "topology device does not reference the current model hash",
+                                device.topology_device_id,
+                            )
+                        )
+                    continue
                 if not device.circuit_id:
                     issues.append(
                         _error(
@@ -924,8 +1070,17 @@ def _canonical_composition_payload(composition: DXFCompositionInput) -> dict[str
         floor["rooms"] = sorted(floor.get("rooms", []), key=_entity_sort_key)
         floor["wall_segments"] = sorted(floor.get("wall_segments", []), key=_entity_sort_key)
         floor["openings"] = sorted(floor.get("openings", []), key=_entity_sort_key)
-    payload["devices"] = sorted(payload.get("devices", []), key=_entity_sort_key)
-    payload["fixtures"] = sorted(payload.get("fixtures", []), key=_entity_sort_key)
+    payload["devices"] = sorted(
+        payload.get("devices", []),
+        key=_device_semantic_sort_key,
+    )
+    payload["fixtures"] = sorted(
+        payload.get("fixtures", []),
+        key=lambda row: (
+            int(row.get("floor_number") or 0),
+            str(row.get("fixture_id") or row.get("id") or ""),
+        ),
+    )
     payload["routes"] = sorted(
         payload.get("routes", []),
         key=lambda row: str(row.get("source_route_id") or row.get("route_id") or ""),
@@ -939,6 +1094,24 @@ def _canonical_composition_payload(composition: DXFCompositionInput) -> dict[str
     if isinstance(payload.get("footings"), dict):
         payload["footings"]["footings"] = sorted(payload["footings"].get("footings", []), key=_entity_sort_key)
     return payload
+
+
+def _device_semantic_sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
+    """Order repeated circuit placements without depending on DB identity."""
+
+    source_ref = row.get("source_ref")
+    if not isinstance(source_ref, dict):
+        source_ref = {}
+    return (
+        int(row.get("floor_number") or 0),
+        str(row.get("circuit_id") or row.get("topology_device_id") or ""),
+        str(row.get("room_id") or source_ref.get("room_id") or ""),
+        str(row.get("semantic_type") or row.get("device_type") or ""),
+        float(row.get("x_mm") or 0.0),
+        float(row.get("y_mm") or 0.0),
+        float(row.get("z_mm") or 0.0),
+        str(row.get("label") or ""),
+    )
 
 
 def _build_source_map(

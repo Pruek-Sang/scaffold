@@ -65,7 +65,7 @@ async def _provision_design_run(
         ProjectSpec,
         Room,
     )
-    from app.models.catalog import StandardProfile
+    from app.models.catalog import CatalogEntry, StandardProfile
 
     # Create user
     user = User(
@@ -95,6 +95,18 @@ async def _provision_design_run(
         rules_json={},
     )
     test_session.add(std)
+    await test_session.flush()
+
+    catalog_entry = CatalogEntry(
+        kind="floor_finish",
+        code=f"EXP-ARCH-FLOOR-{uuid.uuid4().hex[:8].upper()}",
+        name="Export test floor finish",
+        description="Source-backed catalog row for export persistence tests",
+        unit="sqm",
+        discipline="architecture",
+        is_active=True,
+    )
+    test_session.add(catalog_entry)
     await test_session.flush()
 
     # Create project spec with minimal input_snapshot
@@ -151,7 +163,7 @@ async def _provision_design_run(
     )
 
     # Create design run
-    from app.models.run_results import DesignRun
+    from app.models.run_results import BOQItem, DesignRun
     design_run = DesignRun(
         id=design_run_id,
         project_id=project.id,
@@ -168,6 +180,50 @@ async def _provision_design_run(
         },
     )
     test_session.add(design_run)
+    await test_session.flush()
+
+    # Persist one source-backed row so BOQ export tests exercise the strict
+    # Phase 28H truth contract instead of relying on the removed empty-BOQ
+    # fallback path.
+    unit_price_thb = 650.0
+    quantity = float(room.area_sqm)
+    test_session.add(
+        BOQItem(
+            design_run_id=design_run.id,
+            project_id=project.id,
+            catalog_entry_id=catalog_entry.id,
+            price_book_id=None,
+            discipline="architecture",
+            section="floor_finishes",
+            description="Living room floor finish",
+            quantity=quantity,
+            unit="sqm",
+            unit_price_thb=unit_price_thb,
+            total_price_thb=quantity * unit_price_thb,
+            source_table="rooms",
+            source_id=room.id,
+            price_snapshot={
+                "unit_price": unit_price_thb,
+                "currency": "THB",
+                "price_source_status": "PROVISIONAL",
+                "quantity_evidence_id": f"rooms:{room.id}:area_sqm",
+                "quantity_source_status": "persisted_geometry",
+                "catalog_resolution": {
+                    "discipline": "architecture",
+                    "kind": "floor_finish",
+                    "code_hint": catalog_entry.code,
+                },
+                "source_meta": {
+                    "supplier": "Test reference catalog",
+                    "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+                    "captured_date": "2026-08-14",
+                    "region": "TH-CENTRAL",
+                    "vat_basis": "VAT_INCLUDED",
+                    "status": "PROVISIONAL",
+                },
+            },
+        )
+    )
     await test_session.flush()
 
     run_id: uuid.UUID = design_run.id

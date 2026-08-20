@@ -30,17 +30,22 @@ No DB tables are touched. No mocks. Real API calls only.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import json
 import os
 import re
 import secrets
+import shutil
+import subprocess
+import tempfile
 import time
 import zipfile
 from datetime import datetime, timezone
 from io import BytesIO
 import io
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -62,6 +67,9 @@ from tests.helpers.document_semantic_expectations import (  # noqa: E402
     DOCUMENT_SEMANTIC_EXPECTATIONS,
     validate_document_semantics,
 )
+from app.services.cross_artifact_trace import (  # noqa: E402
+    build_engineer_package_parity,
+)
 
 # ── Post-deploy domain/cross-document oracles ──────────────────────
 _SCRATCH_DIR = os.path.dirname(__file__)
@@ -71,6 +79,7 @@ if _SCRATCH_DIR not in sys.path:
 
 from post_test_oracles import (  # noqa: E402
     render_pdf_page_png,
+    run_boq_truth_oracle,
     run_load_schedule_oracle,
     run_pipe_render_oracle,
     run_sld_topology_oracle,
@@ -92,11 +101,14 @@ def _load_cad_quality_oracle():
         "generators",
         "cad_quality.py",
     )
-    spec = importlib.util.spec_from_file_location("scaffold_cad_quality_oracle", module_path)
+    spec = importlib.util.spec_from_file_location(
+        "scaffold_cad_quality_oracle", module_path
+    )
     assert spec and spec.loader, f"Cannot load CAD quality oracle from {module_path}"
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.verify_dxf_zip_quality
+
 
 # ── External parsers (installed on CI runner) ─────────────────────
 try:
@@ -121,13 +133,16 @@ POST_URL = os.environ.get("LIVE_API_URL", "")
 POST_GATE = os.environ.get("SCAFFOLD_POST_TEST") == "1"
 SEED_EMAIL = os.environ.get("SMOKE_SEED_EMAIL", "e2e-live@scaffold-ci.example.com")
 SEED_PASSWORD = os.environ.get("SMOKE_SEED_PASSWORD", "E2eLive!2026")
-ISOLATION_EMAIL = os.environ.get("SMOKE_ISOLATION_EMAIL", "e2e-isolation@scaffold-ci.example.com")
+ISOLATION_EMAIL = os.environ.get(
+    "SMOKE_ISOLATION_EMAIL", "e2e-isolation@scaffold-ci.example.com"
+)
 ISOLATION_PASSWORD = os.environ.get("SMOKE_ISOLATION_PASSWORD", "E2eIsolation!2026")
 
 TIMEOUT = 15
 RAG_STATUS_TIMEOUT = 35
 AI_TIMEOUT = 60
 DESIGN_RUN_TIMEOUT = 300
+
 
 # ── Per-class skipif (NOT module-level) ──────────────────────────
 # This prevents module-level skipif from hiding TestEnvGuard.
@@ -224,6 +239,7 @@ def _ACCEPTED_NEEDS_EVIDENCE_SCOPE() -> set[str]:
     """
     return set()
 
+
 # ── Coverage tracking globals ────────────────────────────────────
 _coverage_rows: list[dict] = []
 _artifact_index: list[dict] = []
@@ -263,6 +279,31 @@ CANONICAL_BRIEF = (
     "4 occupants, 1 parking space"
 )
 
+PHASE28H_BASE_BRIEF = (
+    "one-story detached house, 3 bedrooms, 3 bathrooms, facing north, "
+    "50 square wah lot, 3.5 million THB budget, 4 occupants, 1 parking space, "
+    "architecture, electrical, sanitary, structural, and BOQ documents"
+)
+PHASE28H_FULL_DOCUMENTS: tuple[str, ...] = (
+    "SLD",
+    "LOAD-SCHEDULE",
+    "FLR-PLAN-DXF",
+    "FLR-PLAN-PDF",
+    "PIPE-LAYOUT",
+    "BOQ-ARCH",
+    "BOQ-ELEC",
+    "BOQ-SAN",
+    "BOQ-CONC",
+    "BOQ-DW",
+)
+PHASE28H_REPEAT_DOCUMENTS: tuple[str, ...] = (
+    "SLD",
+    "LOAD-SCHEDULE",
+    "FLR-PLAN-DXF",
+    "PIPE-LAYOUT",
+    "BOQ-ELEC",
+)
+
 
 # ── Mojibake guard ───────────────────────────────────────────────
 def _assert_no_mojibake(text: str, label: str = "text") -> None:
@@ -276,11 +317,13 @@ def _assert_no_mojibake(text: str, label: str = "text") -> None:
     for marker, desc in markers:
         assert marker not in text, (
             f"Mojibake in {label}: {desc} marker {marker!r}. "
-            f"Context: ...{text[max(0, text.find(marker)-20):text.find(marker)+20]}..."
+            f"Context: ...{text[max(0, text.find(marker) - 20) : text.find(marker) + 20]}..."
         )
 
 
-def assert_required_unit_labels(text: str, expected_units: list[str], label: str = "document") -> None:
+def assert_required_unit_labels(
+    text: str, expected_units: list[str], label: str = "document"
+) -> None:
     """Assert that required unit labels are present in the text."""
     missing = []
     for unit in expected_units:
@@ -289,54 +332,73 @@ def assert_required_unit_labels(text: str, expected_units: list[str], label: str
     assert not missing, f"{label} is missing required unit labels: {missing}"
 
 
-def assert_pdf_page_contract(reader: pypdf.PdfReader, expected_size: str = "A3", expected_orientation: str = "landscape") -> None:
+def assert_pdf_page_contract(
+    reader: pypdf.PdfReader,
+    expected_size: str = "A3",
+    expected_orientation: str = "landscape",
+) -> None:
     """Assert page dimensions and orientation for PDF document."""
     assert len(reader.pages) >= 1, "PDF has no pages"
     for idx, page in enumerate(reader.pages):
         mediabox = page.mediabox
         width = float(mediabox.width)
         height = float(mediabox.height)
-        
+
         # A3: 1190.55 x 841.89 pt (landscape) or 841.89 x 1190.55 pt (portrait)
         # A4: 595.27 x 841.89 pt (portrait) or 841.89 x 595.27 pt (landscape)
         if expected_size.upper() == "A3":
             if expected_orientation.lower() == "landscape":
-                assert abs(width - 1190.55) < 15 and abs(height - 841.89) < 15, \
+                assert abs(width - 1190.55) < 15 and abs(height - 841.89) < 15, (
                     f"Page {idx + 1} size {width}x{height} pt is not A3 Landscape"
+                )
             else:
-                assert abs(width - 841.89) < 15 and abs(height - 1190.55) < 15, \
+                assert abs(width - 841.89) < 15 and abs(height - 1190.55) < 15, (
                     f"Page {idx + 1} size {width}x{height} pt is not A3 Portrait"
+                )
         elif expected_size.upper() == "A4":
             if expected_orientation.lower() == "portrait":
-                assert abs(width - 595.27) < 15 and abs(height - 841.89) < 15, \
+                assert abs(width - 595.27) < 15 and abs(height - 841.89) < 15, (
                     f"Page {idx + 1} size {width}x{height} pt is not A4 Portrait"
+                )
             else:
-                assert abs(width - 841.89) < 15 and abs(height - 595.27) < 15, \
+                assert abs(width - 841.89) < 15 and abs(height - 595.27) < 15, (
                     f"Page {idx + 1} size {width}x{height} pt is not A4 Landscape"
+                )
 
 
-def assert_xlsx_table_contract(ws, required_headers: list[str], required_units: list[str] = None) -> None:
+def assert_xlsx_table_contract(
+    ws, required_headers: list[str], required_units: list[str] = None
+) -> None:
     """Assert XLSX worksheet has valid table structure, required headers, consistent units, no inlineStr."""
     rows = list(ws.iter_rows())
     assert len(rows) > 0, f"Worksheet '{ws.title}' is empty"
-    
+
     # Scan the first 15 rows for header terms
     header_text = ""
     for r in rows[:15]:
         header_text += " ".join(str(c.value or "").lower() for c in r) + " "
-        
+
     missing_headers = []
     for req in required_headers:
         if req.lower() not in header_text:
             missing_headers.append(req)
-    assert not missing_headers, f"Worksheet '{ws.title}' missing required header terms: {missing_headers}. Found header text: {header_text[:400]}"
-    
+    assert not missing_headers, (
+        f"Worksheet '{ws.title}' missing required header terms: {missing_headers}. Found header text: {header_text[:400]}"
+    )
+
     # For BOQ sheets, enforce description/item, quantity, and price/amount/total columns
     if "boq" in ws.title.lower():
-        assert any(t in header_text for t in ("description", "item", "รายการ")), f"BOQ sheet '{ws.title}' missing Description/Item column header"
-        assert any(t in header_text for t in ("quantity", "qty", "จำนวน")), f"BOQ sheet '{ws.title}' missing Quantity column header"
-        assert any(t in header_text for t in ("price", "rate", "amount", "total", "subtotal", "ราคา", "เงิน")), f"BOQ sheet '{ws.title}' missing Price/Amount/Total column header"
-    
+        assert any(t in header_text for t in ("description", "item", "รายการ")), (
+            f"BOQ sheet '{ws.title}' missing Description/Item column header"
+        )
+        assert any(t in header_text for t in ("quantity", "qty", "จำนวน")), (
+            f"BOQ sheet '{ws.title}' missing Quantity column header"
+        )
+        assert any(
+            t in header_text
+            for t in ("price", "rate", "amount", "total", "subtotal", "ราคา", "เงิน")
+        ), f"BOQ sheet '{ws.title}' missing Price/Amount/Total column header"
+
     has_numbers = False
     has_formula = False
     for r in rows[6:]:
@@ -347,34 +409,50 @@ def assert_xlsx_table_contract(ws, required_headers: list[str], required_units: 
             val = cell.value
             if val is not None:
                 if isinstance(val, str):
-                    _assert_no_mojibake(val, label=f"Cell {cell.coordinate} in sheet '{ws.title}'")
+                    _assert_no_mojibake(
+                        val, label=f"Cell {cell.coordinate} in sheet '{ws.title}'"
+                    )
                     if val.startswith("="):
                         has_formula = True
                 if isinstance(val, (int, float)):
                     has_numbers = True
 
     if "boq" in ws.title.lower() or "schedule" in ws.title.lower():
-        assert has_numbers, f"Worksheet '{ws.title}' is a schedule/BOQ but contains no numeric data"
+        assert has_numbers, (
+            f"Worksheet '{ws.title}' is a schedule/BOQ but contains no numeric data"
+        )
         # Verify that calculated worksheets actually contain formulas where supported
-        if "metadata" not in ws.title.lower() and "cover" not in ws.title.lower() and "fixture" not in ws.title.lower():
-            assert has_formula, f"Worksheet '{ws.title}' is a calculated BOQ/Schedule but contains no Excel formulas"
-        
+        if (
+            "metadata" not in ws.title.lower()
+            and "cover" not in ws.title.lower()
+            and "fixture" not in ws.title.lower()
+        ):
+            assert has_formula, (
+                f"Worksheet '{ws.title}' is a calculated BOQ/Schedule but contains no Excel formulas"
+            )
+
     if required_units:
         all_text = " ".join(str(c.value or "") for r in rows for c in r)
         missing_units = [u for u in required_units if u not in all_text]
-        assert not missing_units, f"Worksheet '{ws.title}' missing required units/labels: {missing_units}"
+        assert not missing_units, (
+            f"Worksheet '{ws.title}' missing required units/labels: {missing_units}"
+        )
 
 
-def assert_dxf_unit_contract(doc, required_layers: list[str], required_units: list[str] = None) -> None:
+def assert_dxf_unit_contract(
+    doc, required_layers: list[str], required_units: list[str] = None
+) -> None:
     """Assert DXF CAD drawing properties, layers, and text attributes."""
     insunits = doc.header.get("$INSUNITS")
     assert insunits == 4, f"DXF $INSUNITS must be 4 (millimeters), got {insunits}"
-    assert doc.dxfversion >= "AC1024", f"DXF version must be R2010 (AC1024) or later, got {doc.dxfversion}"
-    
+    assert doc.dxfversion >= "AC1024", (
+        f"DXF version must be R2010 (AC1024) or later, got {doc.dxfversion}"
+    )
+
     msp = doc.modelspace()
     found_layers = set()
     found_text = []
-    
+
     for entity in msp:
         layer = entity.dxf.layer
         found_layers.add(layer)
@@ -390,35 +468,55 @@ def assert_dxf_unit_contract(doc, required_layers: list[str], required_units: li
 
     if "A-WALL" in required_layers:
         assert "A-WALL" in found_layers, "DXF missing required A-WALL layer"
-        
+
     if required_units:
         joined_text = " ".join(found_text)
         missing_units = [u for u in required_units if u not in joined_text]
-        assert not missing_units, f"DXF missing required unit labels: {missing_units}. Extracted text: {joined_text}"
+        assert not missing_units, (
+            f"DXF missing required unit labels: {missing_units}. Extracted text: {joined_text}"
+        )
 
 
-def assert_manifest_contract(zf: zipfile.ZipFile, manifest: dict, expected_audience: str, expected_docs: list[str]) -> None:
+def assert_manifest_contract(
+    zf: zipfile.ZipFile,
+    manifest: dict,
+    expected_audience: str,
+    expected_docs: list[str],
+) -> None:
     """Assert manifest structure matches expected audience policies and zip archive layout."""
     audience = manifest.get("audience", manifest.get("role", "")).lower()
-    assert expected_audience.lower() in audience, f"Manifest audience mismatch: '{audience}' vs expected '{expected_audience}'"
-    
-    docs = manifest.get("documents", manifest.get("files", manifest.get("file_list", [])))
+    assert expected_audience.lower() in audience, (
+        f"Manifest audience mismatch: '{audience}' vs expected '{expected_audience}'"
+    )
+
+    docs = manifest.get(
+        "documents", manifest.get("files", manifest.get("file_list", []))
+    )
     assert isinstance(docs, list), "Manifest documents must be a list"
-    
+
     names = zf.namelist()
     for doc in docs:
         if isinstance(doc, dict):
             file_path = doc.get("file_path") or doc.get("path") or doc.get("filename")
             expected_sha = doc.get("sha256") or doc.get("hash")
             expected_size = doc.get("byte_size") or doc.get("size")
-            
+
             if file_path:
-                matched_path = next((n for n in names if n.replace("\\", "/").endswith(file_path.replace("\\", "/"))), None)
-                assert matched_path, f"Manifest references '{file_path}' but it is missing from ZIP"
-                
+                matched_path = next(
+                    (
+                        n
+                        for n in names
+                        if n.replace("\\", "/").endswith(file_path.replace("\\", "/"))
+                    ),
+                    None,
+                )
+                assert matched_path, (
+                    f"Manifest references '{file_path}' but it is missing from ZIP"
+                )
+
                 content = zf.read(matched_path)
                 assert len(content) > 0, f"ZIP entry '{matched_path}' is empty"
-                
+
                 if expected_size:
                     assert len(content) == int(expected_size), (
                         f"ZIP entry '{matched_path}' size mismatch: {len(content)} vs manifest {expected_size}"
@@ -462,8 +560,12 @@ def _save_evidence_json(test_name: str, evidence: dict) -> None:
 
 def _save_canonical_evidence_json(filename: str, evidence: dict) -> None:
     """Write a required evidence file using the exact anti-forgery filename."""
-    assert filename.endswith(".json"), f"Canonical evidence filename must be JSON: {filename}"
-    assert os.path.basename(filename) == filename, f"Nested evidence paths are not allowed: {filename}"
+    assert filename.endswith(".json"), (
+        f"Canonical evidence filename must be JSON: {filename}"
+    )
+    assert os.path.basename(filename) == filename, (
+        f"Nested evidence paths are not allowed: {filename}"
+    )
     _ensure_dirs()
     path = os.path.join(EVIDENCE_DIR, filename)
     with open(path, "w", encoding="utf-8") as fh:
@@ -478,10 +580,16 @@ def _save_oracle_evidence(filename: str, test_name: str, evidence: dict) -> None
 
 def _save_binary_evidence(filename: str, body: bytes) -> None:
     """Store exact rendered evidence bytes under a stable anti-forgery filename."""
-    assert os.path.basename(filename) == filename, f"Nested evidence paths are not allowed: {filename}"
+    assert os.path.basename(filename) == filename, (
+        f"Nested evidence paths are not allowed: {filename}"
+    )
     assert filename.endswith(".png"), f"Rendered evidence must be PNG: {filename}"
-    assert body.startswith(b"\x89PNG\r\n\x1a\n"), f"Rendered evidence is not PNG: {filename}"
-    assert len(body) > 1000, f"Rendered evidence is suspiciously small: {filename} ({len(body)} bytes)"
+    assert body.startswith(b"\x89PNG\r\n\x1a\n"), (
+        f"Rendered evidence is not PNG: {filename}"
+    )
+    assert len(body) > 1000, (
+        f"Rendered evidence is suspiciously small: {filename} ({len(body)} bytes)"
+    )
     _ensure_dirs()
     with open(os.path.join(EVIDENCE_DIR, filename), "wb") as handle:
         handle.write(body)
@@ -489,16 +597,24 @@ def _save_binary_evidence(filename: str, body: bytes) -> None:
 
 def _save_downloaded_artifact(filename: str, body: bytes) -> str:
     """Persist a live export byte-for-byte so a failed parser verdict is reproducible."""
-    assert os.path.basename(filename) == filename, f"Nested artifact paths are not allowed: {filename}"
-    assert len(body) > 100, f"Downloaded artifact is suspiciously small: {filename} ({len(body)} bytes)"
+    assert os.path.basename(filename) == filename, (
+        f"Nested artifact paths are not allowed: {filename}"
+    )
+    assert len(body) > 100, (
+        f"Downloaded artifact is suspiciously small: {filename} ({len(body)} bytes)"
+    )
     _ensure_dirs()
     path = os.path.join(ARTIFACT_DIR, filename)
     with open(path, "wb") as handle:
         handle.write(body)
     with open(path, "rb") as handle:
         persisted = handle.read()
-    assert len(persisted) == len(body), f"Artifact byte-size mismatch after persistence: {filename}"
-    assert _sha256(persisted) == _sha256(body), f"Artifact hash mismatch after persistence: {filename}"
+    assert len(persisted) == len(body), (
+        f"Artifact byte-size mismatch after persistence: {filename}"
+    )
+    assert _sha256(persisted) == _sha256(body), (
+        f"Artifact hash mismatch after persistence: {filename}"
+    )
     return path
 
 
@@ -509,7 +625,9 @@ def _sha256(data: bytes) -> str:
 def _save_pdf_render_evidence(pdf_body: bytes, evidence: dict) -> None:
     """Render and bind every page to the hashes declared by the oracle JSON."""
     rendered = evidence.get("rendered_evidence")
-    assert isinstance(rendered, list) and rendered, "Render oracle must bind at least one PNG page"
+    assert isinstance(rendered, list) and rendered, (
+        "Render oracle must bind at least one PNG page"
+    )
     for item in rendered:
         assert isinstance(item, dict), "Rendered evidence entry must be an object"
         filename = str(item.get("filename") or "")
@@ -525,28 +643,36 @@ def _save_pdf_render_evidence(pdf_body: bytes, evidence: dict) -> None:
 
 
 def _record_coverage(doc_code: str, status: str, rationale: str = "") -> None:
-    _coverage_rows.append({
-        "doc_code": doc_code,
-        "status": status,
-        "evidence_file": "",
-        "rationale": rationale,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    })
+    _coverage_rows.append(
+        {
+            "doc_code": doc_code,
+            "status": status,
+            "evidence_file": "",
+            "rationale": rationale,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
 
 def _record_artifact(
-    doc_code: str, file_type: str, byte_size: int,
-    sha256: str, lineage: dict, parser_result: str = "PASS",
+    doc_code: str,
+    file_type: str,
+    byte_size: int,
+    sha256: str,
+    lineage: dict,
+    parser_result: str = "PASS",
 ) -> None:
-    _artifact_index.append({
-        "doc_code": doc_code,
-        "file_type": file_type,
-        "byte_size": byte_size,
-        "sha256": sha256,
-        "lineage": lineage,
-        "parser_result": parser_result,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    })
+    _artifact_index.append(
+        {
+            "doc_code": doc_code,
+            "file_type": file_type,
+            "byte_size": byte_size,
+            "sha256": sha256,
+            "lineage": lineage,
+            "parser_result": parser_result,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
 
 def _record_lineage(record: dict) -> None:
@@ -562,22 +688,28 @@ def _record_db_contract(doc_code: str, source_data: dict) -> None:
         v is not None and v != "" and v != {} and v != [] and v != () and v != set()
         for v in source_data.values()
     )
-    _db_contracts.append({
-        "doc_code": doc_code,
-        "source_data_keys": sorted(source_data.keys()),
-        "has_required_data": has_real_data,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    })
+    _db_contracts.append(
+        {
+            "doc_code": doc_code,
+            "source_data_keys": sorted(source_data.keys()),
+            "has_required_data": has_real_data,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
 
-def _record_negative_control(test: str, status_code: int, expected: str, passed: bool) -> None:
-    _negative_controls.append({
-        "test": test,
-        "status_code": status_code,
-        "expected": expected,
-        "passed": passed,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    })
+def _record_negative_control(
+    test: str, status_code: int, expected: str, passed: bool
+) -> None:
+    _negative_controls.append(
+        {
+            "test": test,
+            "status_code": status_code,
+            "expected": expected,
+            "passed": passed,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
 
 def _ensure_required_post_deploy_coverage_rows() -> None:
@@ -632,6 +764,7 @@ _EVIDENCE_INDEX_ENTRIES: list[str] = [
     "sld-render-oracle.json",
     "sld-render-oracle.png",
     "load-schedule-oracle.json",
+    "boq-truth-oracle.json",
     "pipe-route-oracle.json",
     "pipe-render-oracle.json",
     "pipe-render-oracle.png",
@@ -639,6 +772,7 @@ _EVIDENCE_INDEX_ENTRIES: list[str] = [
     "pdf-sheet-contract-oracle.json",
     "thai-render-proof.json",
     "x2-full-consistency-oracle.json",
+    "phase28h-live-variation-oracle.json",
 ]
 
 # Oracle verdict accumulator — if any oracle FAILs, final verdict must FAIL
@@ -657,9 +791,13 @@ def _resolve_pipeline_setup_ids() -> dict:
     return {"project_id": "", "spec_id": "", "design_run_id": ""}
 
 
-def _verify_level_c_test_boundary(test_file_path: str, contract_fragments: list[str]) -> bool:
+def _verify_level_c_test_boundary(
+    test_file_path: str, contract_fragments: list[str]
+) -> bool:
     """Verify the referenced test file exists and contains the expected contract fragments."""
-    filepath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", test_file_path)
+    filepath = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", test_file_path
+    )
     if not os.path.isfile(filepath):
         return False
     try:
@@ -708,16 +846,22 @@ def _compute_pipeline_performance_proof() -> dict:
                 continue
             ts_str = a.get("timestamp", "")
             if not ts_str:
-                artifact_timestamp_errors.append(f"{doc_code}: missing artifact timestamp")
+                artifact_timestamp_errors.append(
+                    f"{doc_code}: missing artifact timestamp"
+                )
                 continue
             try:
                 canonical_timestamps.append(datetime.fromisoformat(str(ts_str)))
                 timestamped_codes.add(doc_code)
             except (ValueError, TypeError):
-                artifact_timestamp_errors.append(f"{doc_code}: unparseable artifact timestamp {ts_str!r}")
+                artifact_timestamp_errors.append(
+                    f"{doc_code}: unparseable artifact timestamp {ts_str!r}"
+                )
         for code in sorted(generated_codes.intersection(CANONICAL_DOCUMENT_CODES)):
             if code not in timestamped_codes:
-                artifact_timestamp_errors.append(f"{code}: no parseable canonical artifact timestamp")
+                artifact_timestamp_errors.append(
+                    f"{code}: no parseable canonical artifact timestamp"
+                )
         # Use latest canonical doc timestamp as end point
         if canonical_timestamps:
             end_dt = max(canonical_timestamps)
@@ -726,8 +870,13 @@ def _compute_pipeline_performance_proof() -> dict:
     # Pipeline stage timestamps for audit trail
     pipeline_stage_timestamps: dict[str, str | None] = {
         k: _pipeline_timings.get(k)
-        for k in ("started_at", "project_created_at", "brief_submitted_at",
-                  "spec_resolved_at", "design_run_completed_at")
+        for k in (
+            "started_at",
+            "project_created_at",
+            "brief_submitted_at",
+            "spec_resolved_at",
+            "design_run_completed_at",
+        )
     }
 
     # Build proof
@@ -760,7 +909,9 @@ def _compute_pipeline_performance_proof() -> dict:
         rationale = started_parse_error
     elif artifact_timestamp_errors:
         coverage_verdict = "FAIL"
-        rationale = f"Canonical artifact timestamp proof failed: {artifact_timestamp_errors}"
+        rationale = (
+            f"Canonical artifact timestamp proof failed: {artifact_timestamp_errors}"
+        )
     elif missing_codes:
         coverage_verdict = "FAIL"
         rationale = f"Missing canonical document codes: {missing_codes}"
@@ -777,19 +928,23 @@ def _compute_pipeline_performance_proof() -> dict:
     # Record as a coverage row BEFORE verdict.json is computed
     existing = [r for r in _coverage_rows if r["doc_code"] == "Q5-PIPELINE-PERFORMANCE"]
     if not existing:
-        _coverage_rows.append({
-            "doc_code": "Q5-PIPELINE-PERFORMANCE",
-            "status": coverage_verdict,
-            "evidence_file": "pipeline-performance-proof.json",
-            "rationale": rationale,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        })
+        _coverage_rows.append(
+            {
+                "doc_code": "Q5-PIPELINE-PERFORMANCE",
+                "status": coverage_verdict,
+                "evidence_file": "pipeline-performance-proof.json",
+                "rationale": rationale,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
 
     proof["verdict"] = coverage_verdict
     return proof
 
 
-def _upsert_coverage_row(doc_code: str, status: str, rationale: str, evidence_file: str = "") -> None:
+def _upsert_coverage_row(
+    doc_code: str, status: str, rationale: str, evidence_file: str = ""
+) -> None:
     """Insert or update a coverage row so derived proofs affect verdict.json once."""
     for row in _coverage_rows:
         if row.get("doc_code") == doc_code:
@@ -798,21 +953,32 @@ def _upsert_coverage_row(doc_code: str, status: str, rationale: str, evidence_fi
             row["rationale"] = rationale
             row["timestamp"] = datetime.now(timezone.utc).isoformat()
             return
-    _coverage_rows.append({
-        "doc_code": doc_code,
-        "status": status,
-        "evidence_file": evidence_file,
-        "rationale": rationale,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    })
+    _coverage_rows.append(
+        {
+            "doc_code": doc_code,
+            "status": status,
+            "evidence_file": evidence_file,
+            "rationale": rationale,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
 
 def _build_data_pollution_level_a_proof() -> dict:
     """Build Level A run-tagging/cleanup proof from actual cleanup outcome."""
     setup_ids = _resolve_pipeline_setup_ids()
-    shared_pipeline_row = next((r for r in _coverage_rows if r["doc_code"] == "shared_pipeline"), None)
-    quota_exceeded = shared_pipeline_row is not None and "quota" in shared_pipeline_row.get("rationale", "").lower()
-    has_ids = bool(setup_ids.get("project_id") and setup_ids.get("spec_id") and setup_ids.get("design_run_id"))
+    shared_pipeline_row = next(
+        (r for r in _coverage_rows if r["doc_code"] == "shared_pipeline"), None
+    )
+    quota_exceeded = (
+        shared_pipeline_row is not None
+        and "quota" in shared_pipeline_row.get("rationale", "").lower()
+    )
+    has_ids = bool(
+        setup_ids.get("project_id")
+        and setup_ids.get("spec_id")
+        and setup_ids.get("design_run_id")
+    )
     cleanup_attempted = bool(_cleanup_result.get("attempted"))
     cleanup_succeeded = bool(_cleanup_result.get("succeeded"))
 
@@ -821,16 +987,22 @@ def _build_data_pollution_level_a_proof() -> dict:
         rationale = "AI quota exceeded before complete pipeline IDs could be proven."
     elif not has_ids:
         verdict = "NEEDS_EVIDENCE"
-        rationale = "Missing project_id/spec_id/design_run_id for Level A lineage proof."
+        rationale = (
+            "Missing project_id/spec_id/design_run_id for Level A lineage proof."
+        )
     elif not cleanup_attempted:
         verdict = "FAIL"
-        rationale = "Cleanup was not attempted; live test data pollution cannot be ruled out."
+        rationale = (
+            "Cleanup was not attempted; live test data pollution cannot be ruled out."
+        )
     elif not cleanup_succeeded:
         verdict = "FAIL"
         rationale = f"Cleanup failed: {_cleanup_result.get('error') or _cleanup_result.get('status_code')}"
     else:
         verdict = "PASS"
-        rationale = "Run IDs and teardown cleanup were proven for the shared live pipeline."
+        rationale = (
+            "Run IDs and teardown cleanup were proven for the shared live pipeline."
+        )
 
     _upsert_coverage_row(
         "T2-DATA-POLLUTION-LEVEL-A",
@@ -862,12 +1034,14 @@ def _build_data_pollution_level_c_proof() -> dict:
         "test_rag_sources_are_active_curated_document_types",
     ]
     level_c_reference_path = "src/backend/tests/rag/test_corpus_boundary.py"
-    level_c_verified = _verify_level_c_test_boundary(level_c_reference_path, level_c_contract_fragments)
+    level_c_verified = _verify_level_c_test_boundary(
+        level_c_reference_path, level_c_contract_fragments
+    )
     verdict = "PASS" if level_c_verified else "NEEDS_EVIDENCE"
     rationale = (
         "Static CI/RAG boundary coverage verified by existing test. Not a live-run claim."
-        if level_c_verified else
-        f"Reference test file {level_c_reference_path} missing or missing contract fragments."
+        if level_c_verified
+        else f"Reference test file {level_c_reference_path} missing or missing contract fragments."
     )
     _upsert_coverage_row(
         "T2-DATA-POLLUTION-LEVEL-C",
@@ -893,16 +1067,28 @@ def _write_evidence_summary() -> None:
 
     # ── Q5 pipeline performance proof (R2) — compute BEFORE verdict.json ──
     perf_proof = _compute_pipeline_performance_proof()
-    with open(os.path.join(EVIDENCE_DIR, "pipeline-performance-proof.json"), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(EVIDENCE_DIR, "pipeline-performance-proof.json"),
+        "w",
+        encoding="utf-8",
+    ) as f:
         json.dump(perf_proof, f, indent=2, ensure_ascii=False)
 
     # ── T2 data-pollution proofs — compute BEFORE coverage/verdict files ──
     level_a_proof = _build_data_pollution_level_a_proof()
-    with open(os.path.join(EVIDENCE_DIR, "data-pollution-level-a-proof.json"), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(EVIDENCE_DIR, "data-pollution-level-a-proof.json"),
+        "w",
+        encoding="utf-8",
+    ) as f:
         json.dump(level_a_proof, f, indent=2, ensure_ascii=False)
 
     level_c_proof = _build_data_pollution_level_c_proof()
-    with open(os.path.join(EVIDENCE_DIR, "data-pollution-level-c-proof.json"), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(EVIDENCE_DIR, "data-pollution-level-c-proof.json"),
+        "w",
+        encoding="utf-8",
+    ) as f:
         json.dump(level_c_proof, f, indent=2, ensure_ascii=False)
 
     # run-context.json (with binding fields — R4)
@@ -914,28 +1100,63 @@ def _write_evidence_summary() -> None:
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "seed_email": SEED_EMAIL,
     }
-    with open(os.path.join(EVIDENCE_DIR, "run-context.json"), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(EVIDENCE_DIR, "run-context.json"), "w", encoding="utf-8"
+    ) as f:
         json.dump(run_context, f, indent=2, ensure_ascii=False)
 
     # coverage-matrix.json
-    with open(os.path.join(EVIDENCE_DIR, "coverage-matrix.json"), "w", encoding="utf-8") as f:
-        json.dump({"rows": _coverage_rows, "total": len(_coverage_rows)}, f, indent=2, ensure_ascii=False)
+    with open(
+        os.path.join(EVIDENCE_DIR, "coverage-matrix.json"), "w", encoding="utf-8"
+    ) as f:
+        json.dump(
+            {"rows": _coverage_rows, "total": len(_coverage_rows)},
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
 
     # artifact-index.json
-    with open(os.path.join(EVIDENCE_DIR, "artifact-index.json"), "w", encoding="utf-8") as f:
-        json.dump({"artifacts": _artifact_index, "total": len(_artifact_index)}, f, indent=2, ensure_ascii=False)
+    with open(
+        os.path.join(EVIDENCE_DIR, "artifact-index.json"), "w", encoding="utf-8"
+    ) as f:
+        json.dump(
+            {"artifacts": _artifact_index, "total": len(_artifact_index)},
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
 
     # lineage.json
     with open(os.path.join(EVIDENCE_DIR, "lineage.json"), "w", encoding="utf-8") as f:
-        json.dump({"records": _lineage_records, "total": len(_lineage_records)}, f, indent=2, ensure_ascii=False)
+        json.dump(
+            {"records": _lineage_records, "total": len(_lineage_records)},
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
 
     # db-contract.json
-    with open(os.path.join(EVIDENCE_DIR, "db-contract.json"), "w", encoding="utf-8") as f:
-        json.dump({"contracts": _db_contracts, "total": len(_db_contracts)}, f, indent=2, ensure_ascii=False)
+    with open(
+        os.path.join(EVIDENCE_DIR, "db-contract.json"), "w", encoding="utf-8"
+    ) as f:
+        json.dump(
+            {"contracts": _db_contracts, "total": len(_db_contracts)},
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
 
     # negative-controls.json
-    with open(os.path.join(EVIDENCE_DIR, "negative-controls.json"), "w", encoding="utf-8") as f:
-        json.dump({"controls": _negative_controls, "total": len(_negative_controls)}, f, indent=2, ensure_ascii=False)
+    with open(
+        os.path.join(EVIDENCE_DIR, "negative-controls.json"), "w", encoding="utf-8"
+    ) as f:
+        json.dump(
+            {"controls": _negative_controls, "total": len(_negative_controls)},
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
 
     # verdict.json (with binding fields — R4)
     fails = [r for r in _coverage_rows if r["status"] == "FAIL"]
@@ -968,21 +1189,29 @@ def _write_evidence_summary() -> None:
         if missing_fields:
             invalid_accepted.append(f"{code}: missing fields {missing_fields}")
             continue
-        empty_fields = [field for field in required_fields if not meta.get(field, "").strip()]
+        empty_fields = [
+            field for field in required_fields if not meta.get(field, "").strip()
+        ]
         if empty_fields:
             invalid_accepted.append(f"{code}: empty fields {empty_fields}")
             continue
         try:
             datetime.strptime(meta["accepted_at"], "%Y-%m-%d").date()
         except ValueError:
-            invalid_accepted.append(f"{code}: invalid accepted_at format '{meta['accepted_at']}'")
+            invalid_accepted.append(
+                f"{code}: invalid accepted_at format '{meta['accepted_at']}'"
+            )
             continue
         try:
             expires = datetime.strptime(meta["expires_at"], "%Y-%m-%d").date()
             if expires < now_utc:
-                invalid_accepted.append(f"{code}: expired on {meta['expires_at']} (UTC now {now_utc})")
+                invalid_accepted.append(
+                    f"{code}: expired on {meta['expires_at']} (UTC now {now_utc})"
+                )
         except ValueError:
-            invalid_accepted.append(f"{code}: invalid expires_at format '{meta['expires_at']}'")
+            invalid_accepted.append(
+                f"{code}: invalid expires_at format '{meta['expires_at']}'"
+            )
         metadata_report[code] = meta
 
     verdict_data = {
@@ -1000,7 +1229,9 @@ def _write_evidence_summary() -> None:
         "accepted_needs_evidence_metadata": metadata_report,
         "invalid_accepted_needs_evidence": invalid_accepted,
         "unaccepted_needs_evidence": sorted(
-            r["doc_code"] for r in needs if r["doc_code"] not in _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
+            r["doc_code"]
+            for r in needs
+            if r["doc_code"] not in _ACCEPTED_NEEDS_EVIDENCE_SCOPE()
         ),
         "total_artifacts": len(_artifact_index),
         "total_lineage_records": len(_lineage_records),
@@ -1008,7 +1239,9 @@ def _write_evidence_summary() -> None:
         "total_negative_controls": len(_negative_controls),
         "pipeline_performance_verdict": perf_proof.get("verdict", "UNKNOWN"),
         "pipeline_performance_elapsed_ms": perf_proof.get("elapsed_ms", 0),
-        "pipeline_performance_limit_ms": perf_proof.get("limit_ms", PIPELINE_PERFORMANCE_LIMIT_MS),
+        "pipeline_performance_limit_ms": perf_proof.get(
+            "limit_ms", PIPELINE_PERFORMANCE_LIMIT_MS
+        ),
         "oracle_verdicts": dict(_oracle_verdicts),
         "oracle_fail_list": oracle_fails,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -1019,12 +1252,19 @@ def _write_evidence_summary() -> None:
     # REVIEW_PACKET.md
     lines = [
         f"# Post-Test Review Packet — {RUN_TIMESTAMP}",
-        "", f"**Verdict:** {verdict}", f"**Gateway:** {POST_URL}",
-        "", "## Coverage Matrix", "",
-        "| Doc Code | Status | Rationale |", "|----------|--------|-----------|",
+        "",
+        f"**Verdict:** {verdict}",
+        f"**Gateway:** {POST_URL}",
+        "",
+        "## Coverage Matrix",
+        "",
+        "| Doc Code | Status | Rationale |",
+        "|----------|--------|-----------|",
     ]
     for row in _coverage_rows:
-        lines.append(f"| {row['doc_code']} | {row['status']} | {row['rationale'][:80]} |")
+        lines.append(
+            f"| {row['doc_code']} | {row['status']} | {row['rationale'][:80]} |"
+        )
     lines.extend(["", "## Artifact Index", f"Total: {len(_artifact_index)}", ""])
     for art in _artifact_index:
         lines.append(
@@ -1033,20 +1273,35 @@ def _write_evidence_summary() -> None:
         )
     lines.extend(["", "## Negative Controls", f"Total: {len(_negative_controls)}", ""])
     for nc in _negative_controls:
-        lines.append(f"- {nc['test']}: status={nc['status_code']}, expected={nc['expected']}, passed={nc['passed']}")
-    lines.extend(["", "## Pipeline Performance (Q5)", f"Verdict: {perf_proof.get('verdict', 'UNKNOWN')}"])
-    lines.append(f"Elapsed: {perf_proof.get('elapsed_ms', 0)}ms / Limit: {perf_proof.get('limit_ms', PIPELINE_PERFORMANCE_LIMIT_MS)}ms")
+        lines.append(
+            f"- {nc['test']}: status={nc['status_code']}, expected={nc['expected']}, passed={nc['passed']}"
+        )
+    lines.extend(
+        [
+            "",
+            "## Pipeline Performance (Q5)",
+            f"Verdict: {perf_proof.get('verdict', 'UNKNOWN')}",
+        ]
+    )
+    lines.append(
+        f"Elapsed: {perf_proof.get('elapsed_ms', 0)}ms / Limit: {perf_proof.get('limit_ms', PIPELINE_PERFORMANCE_LIMIT_MS)}ms"
+    )
     if perf_proof.get("missing_document_codes"):
         lines.append(f"Missing documents: {perf_proof['missing_document_codes']}")
 
-    with open(os.path.join(EVIDENCE_DIR, "REVIEW_PACKET.md"), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(EVIDENCE_DIR, "REVIEW_PACKET.md"), "w", encoding="utf-8"
+    ) as f:
         f.write("\n".join(lines))
 
     # ── R3: live-acceptance-proof-index.json ────────────────────────────
-    _EVIDENCE_INDEX_ENTRIES_ACTUAL = sorted(set(_EVIDENCE_INDEX_ENTRIES) | {
-        "data-pollution-level-a-proof.json",
-        "data-pollution-level-c-proof.json",
-    })
+    _EVIDENCE_INDEX_ENTRIES_ACTUAL = sorted(
+        set(_EVIDENCE_INDEX_ENTRIES)
+        | {
+            "data-pollution-level-a-proof.json",
+            "data-pollution-level-c-proof.json",
+        }
+    )
     proof_index: dict = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "run_id": f"post-test-{RUN_TIMESTAMP}",
@@ -1062,7 +1317,11 @@ def _write_evidence_summary() -> None:
         "verdict": verdict,
         "pipeline_performance_verdict": perf_proof.get("verdict", "UNKNOWN"),
     }
-    with open(os.path.join(EVIDENCE_DIR, "live-acceptance-proof-index.json"), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(EVIDENCE_DIR, "live-acceptance-proof-index.json"),
+        "w",
+        encoding="utf-8",
+    ) as f:
         json.dump(proof_index, f, indent=2, ensure_ascii=False)
 
     # ── R3: LIVE_ACCEPTANCE_SUMMARY.md ──────────────────────────────────
@@ -1093,16 +1352,21 @@ def _write_evidence_summary() -> None:
     ]
     for entry in _EVIDENCE_INDEX_ENTRIES_ACTUAL:
         summary_lines.append(f"- {entry}")
-    summary_lines.extend([
-        "",
-        "**Note:** This summary reflects post-deploy evidence. "
-        "Verdict MUST be PASS for acceptance. NEEDS_EVIDENCE is not a pass.",
-    ])
-    with open(os.path.join(EVIDENCE_DIR, "LIVE_ACCEPTANCE_SUMMARY.md"), "w", encoding="utf-8") as f:
+    summary_lines.extend(
+        [
+            "",
+            "**Note:** This summary reflects post-deploy evidence. "
+            "Verdict MUST be PASS for acceptance. NEEDS_EVIDENCE is not a pass.",
+        ]
+    )
+    with open(
+        os.path.join(EVIDENCE_DIR, "LIVE_ACCEPTANCE_SUMMARY.md"), "w", encoding="utf-8"
+    ) as f:
         f.write("\n".join(summary_lines))
 
 
 # ── API helpers ──────────────────────────────────────────────────
+
 
 def _login(email: str, password: str) -> str:
     """Login and return access token. Strict 200 only."""
@@ -1115,6 +1379,51 @@ def _login(email: str, password: str) -> str:
         f"Login failed for {email}: HTTP {res.status_code} {res.text[:200]}"
     )
     return res.json()["access_token"]
+
+
+def _access_token_seconds_remaining(headers: dict[str, str]) -> float:
+    """Read the JWT expiry without trusting it as an authentication verdict."""
+
+    authorization = str(headers.get("Authorization") or "")
+    token = authorization.removeprefix("Bearer ").strip()
+    try:
+        payload_part = token.split(".")[1]
+        padding = "=" * (-len(payload_part) % 4)
+        payload = json.loads(
+            base64.urlsafe_b64decode(payload_part + padding).decode("utf-8")
+        )
+        return float(payload["exp"]) - time.time()
+    except (IndexError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+        return 0.0
+
+
+def _ensure_seed_headers_current(
+    headers: dict[str, str],
+    *,
+    stage: str,
+    renewal_events: list[dict[str, object]],
+    minimum_remaining_seconds: float = 300.0,
+) -> None:
+    """Renew the real seed login before a long oracle run outlives its JWT."""
+
+    remaining = _access_token_seconds_remaining(headers)
+    if remaining > minimum_remaining_seconds:
+        return
+    headers["Authorization"] = f"Bearer {_login(SEED_EMAIL, SEED_PASSWORD)}"
+    renewed_remaining = _access_token_seconds_remaining(headers)
+    assert renewed_remaining > minimum_remaining_seconds, (
+        "Seed credential renewal did not provide enough runtime: "
+        f"stage={stage!r}, remaining={renewed_remaining:.1f}s"
+    )
+    renewal_events.append(
+        {
+            "stage": stage,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "seconds_remaining_before": round(remaining, 1),
+            "seconds_remaining_after": round(renewed_remaining, 1),
+            "method": "public_api_login",
+        }
+    )
 
 
 def _create_project(headers: dict, user_id: str, cleanup: list) -> str:
@@ -1168,7 +1477,8 @@ def _resolve_spec_id(headers: dict, pid: str, brief_resp: dict) -> str:
             continue
         specs_body = res.json()
         specs_list: list[dict] = (
-            specs_body if isinstance(specs_body, list)
+            specs_body
+            if isinstance(specs_body, list)
             else specs_body.get("items", specs_body.get("data", []))
         )
         if specs_list:
@@ -1194,6 +1504,71 @@ def _create_design_run(headers: dict, pid: str, spec_id: str) -> dict:
         f"Design run failed: HTTP {res.status_code} {res.text[:200]}"
     )
     return res.json()
+
+
+def _revise_spec(
+    headers: dict[str, str],
+    pid: str,
+    spec_id: str,
+    edits: dict,
+) -> dict:
+    """Create a persisted spec revision through the same API used by the UI."""
+
+    res = requests.post(
+        f"{POST_URL}/api/v1/projects/{pid}/specs/{spec_id}/revise",
+        headers=headers,
+        json={"edits": edits},
+        timeout=TIMEOUT,
+    )
+    assert res.status_code == 200, (
+        f"Spec revision failed: HTTP {res.status_code} {res.text[:500]}"
+    )
+    body = res.json()
+    assert body.get("project_id") == pid, body
+    assert body.get("is_latest") is True, body
+    assert body.get("id"), body
+    return body
+
+
+def _get_calculation_results(
+    headers: dict[str, str],
+    design_run_id: str,
+) -> dict[str, dict]:
+    """Read persisted calculation outputs through the public API."""
+
+    res = requests.get(
+        f"{POST_URL}/api/v1/design-runs/{design_run_id}/calc-results",
+        headers=headers,
+        timeout=TIMEOUT,
+    )
+    assert res.status_code == 200, (
+        f"Calculation results failed: HTTP {res.status_code} {res.text[:500]}"
+    )
+    rows = res.json()
+    assert isinstance(rows, list) and rows, rows
+    calculations = {
+        str(row["discipline"]): row["output_data"]
+        for row in rows
+        if isinstance(row, dict)
+    }
+    assert "electrical" in calculations and "solar" in calculations, calculations
+    return calculations
+
+
+def _get_boq(headers: dict[str, str], design_run_id: str) -> dict:
+    """Read the persisted BOQ truth rows through the public API."""
+
+    res = requests.get(
+        f"{POST_URL}/api/v1/design-runs/{design_run_id}/boq",
+        headers=headers,
+        timeout=TIMEOUT,
+    )
+    assert res.status_code == 200, (
+        f"BOQ read failed: HTTP {res.status_code} {res.text[:500]}"
+    )
+    body = res.json()
+    assert isinstance(body.get("items"), list) and body["items"], body
+    return body
 
 
 def _generate_export(headers: dict, dr_id: str, doc_code: str) -> dict:
@@ -1235,6 +1610,37 @@ def _download_export(headers: dict, export_id: str) -> requests.Response:
         headers=headers,
         timeout=TIMEOUT,
     )
+
+
+def _generate_artifact_registry(
+    headers: dict[str, str],
+    design_run_id: str,
+    document_codes: tuple[str, ...],
+) -> dict[str, dict]:
+    """Generate each requested export once and retain its exact deployed bytes."""
+
+    artifacts: dict[str, dict] = {}
+    for doc_code in document_codes:
+        generated = _generate_export(headers, design_run_id, doc_code)
+        export_id = str(generated.get("id") or "")
+        metadata = generated.get("metadata")
+        assert export_id, f"Export generation missing 'id' for {doc_code}"
+        assert isinstance(metadata, dict) and metadata, (
+            f"{doc_code} export missing source/manifest metadata"
+        )
+        downloaded = _download_export(headers, export_id)
+        assert downloaded.status_code == 200, (
+            f"{doc_code} download: HTTP {downloaded.status_code}"
+        )
+        body = downloaded.content
+        assert len(body) > 100, f"{doc_code} body too small: {len(body)} bytes"
+        artifacts[doc_code] = {
+            "body": body,
+            "export_id": export_id,
+            "sha256": _sha256(body),
+            "metadata": metadata,
+        }
+    return artifacts
 
 
 def _find_export_id(headers: dict, dr_id: str, doc_code: str) -> str:
@@ -1283,43 +1689,52 @@ def _run_full_pipeline(headers: dict, pid: str) -> dict:
 # AND the quota-exceeded yield path. Previously the quota-exceeded path
 # returned before _write_evidence_summary(), leaving verdict.json, Q5 proof,
 # proof index, and T2 Level A/C proofs unemitted.
-def _attempt_project_cleanup(headers: dict[str, str], pid: str) -> None:
-    """Attempt cleanup and prove the project is hidden from active access."""
-    _cleanup_result.update({
+def _cleanup_project(headers: dict[str, str], pid: str) -> dict[str, object]:
+    """Delete one owned test project and prove it is no longer readable."""
+
+    result: dict[str, object] = {
         "attempted": True,
         "succeeded": False,
         "status_code": None,
         "post_cleanup_get_status_code": None,
         "error": "cleanup_not_completed",
         "timestamp": datetime.now(timezone.utc).isoformat(),
-    })
+        "project_id": pid,
+    }
     try:
         response = requests.delete(
             f"{POST_URL}/api/v1/projects/{pid}",
             headers=headers,
             timeout=TIMEOUT,
         )
-        _cleanup_result["status_code"] = response.status_code
+        result["status_code"] = response.status_code
         delete_ok = response.status_code in {200, 202, 204, 404}
         get_response = requests.get(
             f"{POST_URL}/api/v1/projects/{pid}",
             headers=headers,
             timeout=TIMEOUT,
         )
-        _cleanup_result["post_cleanup_get_status_code"] = get_response.status_code
+        result["post_cleanup_get_status_code"] = get_response.status_code
         hidden_ok = get_response.status_code == 404
-        _cleanup_result["succeeded"] = delete_ok and hidden_ok
-        if _cleanup_result["succeeded"]:
-            _cleanup_result["error"] = ""
+        result["succeeded"] = delete_ok and hidden_ok
+        if result["succeeded"]:
+            result["error"] = ""
         elif not delete_ok:
-            _cleanup_result["error"] = response.text[:300]
+            result["error"] = response.text[:300]
         else:
-            _cleanup_result["error"] = (
+            result["error"] = (
                 "cleanup did not hide project from active GET; "
                 f"GET returned HTTP {get_response.status_code}: {get_response.text[:200]}"
             )
     except Exception as exc:
-        _cleanup_result["error"] = str(exc)
+        result["error"] = str(exc)
+    return result
+
+
+def _attempt_project_cleanup(headers: dict[str, str], pid: str) -> None:
+    """Update the canonical cleanup proof for the shared live project."""
+
+    _cleanup_result.update(_cleanup_project(headers, pid))
 
 
 def _finalize_and_cleanup(headers: dict[str, str], pid: str) -> None:
@@ -1347,14 +1762,18 @@ def _finalize_and_cleanup(headers: dict[str, str], pid: str) -> None:
         if missing_fields:
             invalid_metadata_codes.append(f"{code}: missing fields {missing_fields}")
             continue
-        empty_fields = [field for field in required_fields if not meta.get(field, "").strip()]
+        empty_fields = [
+            field for field in required_fields if not meta.get(field, "").strip()
+        ]
         if empty_fields:
             invalid_metadata_codes.append(f"{code}: empty fields {empty_fields}")
             continue
         try:
             datetime.strptime(meta["accepted_at"], "%Y-%m-%d").date()
         except ValueError:
-            invalid_metadata_codes.append(f"{code}: invalid accepted_at format '{meta['accepted_at']}'")
+            invalid_metadata_codes.append(
+                f"{code}: invalid accepted_at format '{meta['accepted_at']}'"
+            )
             continue
         try:
             expires = datetime.strptime(meta["expires_at"], "%Y-%m-%d").date()
@@ -1363,7 +1782,9 @@ def _finalize_and_cleanup(headers: dict[str, str], pid: str) -> None:
                     f"{code}: expired on {meta['expires_at']} (UTC now {now_utc})"
                 )
         except ValueError:
-            invalid_metadata_codes.append(f"{code}: invalid expires_at format '{meta['expires_at']}'")
+            invalid_metadata_codes.append(
+                f"{code}: invalid expires_at format '{meta['expires_at']}'"
+            )
 
     validation_errors: list[str] = []
     if fails:
@@ -1392,6 +1813,7 @@ def _finalize_and_cleanup(headers: dict[str, str], pid: str) -> None:
 # Guardian: FAILS if env vars missing — no module-level skipif
 # ══════════════════════════════════════════════════════════════════
 
+
 class TestEnvGuard:
     """Fail loudly if post-deploy env is not configured."""
 
@@ -1412,6 +1834,7 @@ class TestEnvGuard:
 # ══════════════════════════════════════════════════════════════════
 # Project member helper — used by audience ZIP tests
 # ══════════════════════════════════════════════════════════════════
+
 
 def _add_project_member(
     owner_headers: dict[str, str],
@@ -1457,6 +1880,7 @@ def _add_project_member(
 # Session fixtures (shared by all live test classes)
 # ══════════════════════════════════════════════════════════════════
 
+
 @pytest.fixture(scope="session")
 def post_token() -> str:
     return _login(SEED_EMAIL, SEED_PASSWORD)
@@ -1479,6 +1903,7 @@ def post_user_id(post_headers: dict[str, str]) -> str:
 # project+brief+design_run (≈7 AI calls → quota exhaustion), we create
 # ONE project and ONE brief turn shared across the entire session.
 # This reduces AI quota consumption from ~7 to exactly 1.
+
 
 @pytest.fixture(scope="session")
 def shared_pipeline(
@@ -1505,17 +1930,25 @@ def shared_pipeline(
         err_msg = str(exc)
         if "429" in err_msg or "quota" in err_msg.lower():
             _record_coverage(
-                "shared_pipeline", "NEEDS_EVIDENCE",
+                "shared_pipeline",
+                "NEEDS_EVIDENCE",
                 f"AI quota exceeded during shared pipeline setup: {err_msg[:200]}. "
                 "Owner: infra-team. Unblock: wait for quota reset or increase quota.",
             )
-            _save_evidence_json("shared_pipeline_quota_exceeded", {
-                "status": "NEEDS_EVIDENCE",
-                "error": err_msg[:500],
-                "project_id": pid,
-            })
+            _save_evidence_json(
+                "shared_pipeline_quota_exceeded",
+                {
+                    "status": "NEEDS_EVIDENCE",
+                    "error": err_msg[:500],
+                    "project_id": pid,
+                },
+            )
             try:
-                yield {"quota_exceeded": True, "project_id": pid, "headers": post_headers}
+                yield {
+                    "quota_exceeded": True,
+                    "project_id": pid,
+                    "headers": post_headers,
+                }
             finally:
                 _finalize_and_cleanup(post_headers, pid)
             return
@@ -1525,20 +1958,24 @@ def shared_pipeline(
     spec_id = _resolve_spec_id(post_headers, pid, brief_resp)
     _pipeline_timings["spec_resolved_at"] = datetime.now(timezone.utc).isoformat()
     dr = _create_design_run(post_headers, pid, spec_id)
-    _pipeline_timings["design_run_completed_at"] = datetime.now(timezone.utc).isoformat()
+    _pipeline_timings["design_run_completed_at"] = datetime.now(
+        timezone.utc
+    ).isoformat()
     dr_id = dr.get("id", "")
     assert dr_id, f"Design run missing 'id': {list(dr.keys())}"
     assert dr.get("status", "").lower() == "completed", (
         f"Design run {dr_id} status='{dr.get('status')}', expected 'completed'. Response: {dr}"
     )
 
-    _record_lineage({
-        "project_id": pid,
-        "spec_id": spec_id,
-        "design_run_id": dr_id,
-        "action": "shared_pipeline_setup",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    })
+    _record_lineage(
+        {
+            "project_id": pid,
+            "spec_id": spec_id,
+            "design_run_id": dr_id,
+            "action": "shared_pipeline_setup",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
     finalize_headers = post_headers  # capture before yield
     finalize_pid = pid
@@ -1557,10 +1994,112 @@ def shared_pipeline(
         _finalize_and_cleanup(finalize_headers, finalize_pid)
 
 
-
 # ══════════════════════════════════════════════════════════════════
 # PT-RUN-001: Runner + health evidence
 # ══════════════════════════════════════════════════════════════════
+
+
+@pytest.fixture(scope="session")
+def shared_artifact_registry(shared_pipeline: dict) -> dict:
+    """Generate each domain-oracle artifact once and reuse its exact bytes."""
+
+    if shared_pipeline.get("quota_exceeded"):
+        return {"quota_exceeded": True, "artifacts": {}}
+
+    headers = shared_pipeline["headers"]
+    design_run_id = shared_pipeline["dr_id"]
+    document_codes = (
+        "FLR-PLAN-DXF",
+        "FLR-PLAN-PDF",
+        "BOQ-ARCH",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "BOQ-CONC",
+        "BOQ-DW",
+        "SLD",
+        "LOAD-SCHEDULE",
+        "PIPE-LAYOUT",
+        "FIXTURE-SCHEDULE",
+        "PUMP-CALC",
+    )
+    artifacts = _generate_artifact_registry(headers, design_run_id, document_codes)
+
+    evidence_index = {
+        doc_code: {
+            "export_id": artifact["export_id"],
+            "sha256": artifact["sha256"],
+            "byte_size": len(artifact["body"]),
+        }
+        for doc_code, artifact in artifacts.items()
+    }
+    _save_evidence_json(
+        "shared_artifact_registry",
+        {
+            "project_id": shared_pipeline["project_id"],
+            "spec_id": shared_pipeline.get("spec_id", ""),
+            "design_run_id": design_run_id,
+            "artifacts": evidence_index,
+        },
+    )
+    _record_lineage(
+        {
+            "project_id": shared_pipeline["project_id"],
+            "spec_id": shared_pipeline.get("spec_id", ""),
+            "design_run_id": design_run_id,
+            "action": "shared_domain_artifact_registry",
+            "artifacts": evidence_index,
+        }
+    )
+    return {"quota_exceeded": False, "artifacts": artifacts}
+
+
+def _recalculate_xlsx_with_libreoffice(body: bytes, doc_code: str) -> bytes:
+    """Recalculate deployed workbook formulas in a real spreadsheet engine."""
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    assert soffice, "LibreOffice/soffice is required for the live BOQ truth gate"
+    with tempfile.TemporaryDirectory(prefix="scaffold-boq-recalc-") as temp_dir:
+        source_dir = os.path.join(temp_dir, "source")
+        output_dir = os.path.join(temp_dir, "output")
+        profile_dir = os.path.join(temp_dir, "profile")
+        os.makedirs(source_dir)
+        os.makedirs(output_dir)
+        os.makedirs(profile_dir)
+        source_path = os.path.join(source_dir, f"{doc_code}.xlsx")
+        with open(source_path, "wb") as handle:
+            handle.write(body)
+        profile_uri = "file:///" + profile_dir.replace("\\", "/")
+        completed = subprocess.run(
+            [
+                soffice,
+                "--headless",
+                f"-env:UserInstallation={profile_uri}",
+                "--convert-to",
+                "xlsx",
+                "--outdir",
+                output_dir,
+                source_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert completed.returncode == 0, (
+            f"LibreOffice recalc failed for {doc_code}: "
+            f"stdout={completed.stdout!r}, stderr={completed.stderr!r}"
+        )
+        output_path = os.path.join(output_dir, f"{doc_code}.xlsx")
+        assert os.path.isfile(output_path), (
+            f"LibreOffice did not create recalculated workbook for {doc_code}: "
+            f"stdout={completed.stdout!r}, stderr={completed.stderr!r}"
+        )
+        with open(output_path, "rb") as handle:
+            recalculated = handle.read()
+        assert len(recalculated) > 200, (
+            f"LibreOffice recalculated workbook is too small for {doc_code}"
+        )
+        return recalculated
+
 
 class TestRunnerEvidence:
     """Prove where the post-test ran and gateway is alive."""
@@ -1570,10 +2109,13 @@ class TestRunnerEvidence:
     def test_gateway_url_resolved(self) -> None:
         """PT-RUN-001: LIVE_API_URL is a valid https URL."""
         assert POST_URL.startswith("https://"), f"Invalid LIVE_API_URL: {POST_URL}"
-        _save_evidence_json("PT-RUN-001_gateway_url", {
-            "test": "test_gateway_url_resolved",
-            "gateway_url": POST_URL,
-        })
+        _save_evidence_json(
+            "PT-RUN-001_gateway_url",
+            {
+                "test": "test_gateway_url_resolved",
+                "gateway_url": POST_URL,
+            },
+        )
 
     def test_health_check_passed(self) -> None:
         """PT-RUN-001: Health check proves gateway is reachable."""
@@ -1583,12 +2125,15 @@ class TestRunnerEvidence:
         assert body.get("status") == "alive", (
             f"Health status: {body.get('status')!r}, expected 'alive'"
         )
-        _save_evidence_json("PT-RUN-001_health_check", {
-            "test": "test_health_check_passed",
-            "gateway_url": POST_URL,
-            "status_code": res.status_code,
-            "status": body.get("status"),
-        })
+        _save_evidence_json(
+            "PT-RUN-001_health_check",
+            {
+                "test": "test_health_check_passed",
+                "gateway_url": POST_URL,
+                "status_code": res.status_code,
+                "status": body.get("status"),
+            },
+        )
 
     def test_rag_has_sources(self, post_headers: dict) -> None:
         """PT-RUN-001: RAG has loaded knowledge sources."""
@@ -1603,18 +2148,22 @@ class TestRunnerEvidence:
         body = res.json()
         source_count = body.get("source_count", 0)
         assert source_count > 0, f"RAG source_count={source_count}, expected > 0"
-        _save_evidence_json("PT-RUN-001_rag_status", {
-            "test": "test_rag_has_sources",
-            "source_count": source_count,
-            "latency_seconds": round(latency_seconds, 3),
-            "timeout_seconds": RAG_STATUS_TIMEOUT,
-            "rag_status_keys": sorted(body.keys()),
-        })
+        _save_evidence_json(
+            "PT-RUN-001_rag_status",
+            {
+                "test": "test_rag_has_sources",
+                "source_count": source_count,
+                "latency_seconds": round(latency_seconds, 3),
+                "timeout_seconds": RAG_STATUS_TIMEOUT,
+                "rag_status_keys": sorted(body.keys()),
+            },
+        )
 
 
 # ══════════════════════════════════════════════════════════════════
 # PT-DOC-002: Brief mapping proof
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestBriefMapping:
     """Prove brief creates project with real mapping values.
@@ -1625,20 +2174,26 @@ class TestBriefMapping:
     pytestmark = _live_skipif()
 
     def test_brief_creates_project_with_mapping(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-DOC-002: brief -> mapping -> spec with strict value checks."""
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
-                "brief_mapping", "NEEDS_EVIDENCE",
+                "brief_mapping",
+                "NEEDS_EVIDENCE",
                 "AI quota exceeded — cannot test brief mapping this session.",
             )
-            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
+            pytest.fail(
+                "AI quota exceeded -- cannot verify acceptance, evidence is incomplete"
+            )
             return  # pragma: no cover
 
         brief_resp = shared_pipeline["brief_resp"]
         mapping = brief_resp.get("mapping", {})
-        assert mapping, f"Brief response missing 'mapping'. Keys: {list(brief_resp.keys())}"
+        assert mapping, (
+            f"Brief response missing 'mapping'. Keys: {list(brief_resp.keys())}"
+        )
 
         program = mapping.get("program", {})
         assert program, f"No 'program' in mapping: {list(mapping.keys())}"
@@ -1651,7 +2206,8 @@ class TestBriefMapping:
             assert float(bed) == 3, f"bedroom_count={bed!r}, expected 3"
         else:
             _record_coverage(
-                "mapping.bedroom_count", "NEEDS_EVIDENCE",
+                "mapping.bedroom_count",
+                "NEEDS_EVIDENCE",
                 "LLM did not extract bedroom_count from canonical brief. "
                 "Owner: AI-team. Unblock: improve brief extraction prompt.",
             )
@@ -1664,7 +2220,8 @@ class TestBriefMapping:
             assert float(floor) == 2, f"floor_count={floor!r}, expected 2"
         else:
             _record_coverage(
-                "mapping.floor_count", "NEEDS_EVIDENCE",
+                "mapping.floor_count",
+                "NEEDS_EVIDENCE",
                 "LLM did not extract floor_count from canonical brief. "
                 "Owner: AI-team. Unblock: improve brief extraction prompt.",
             )
@@ -1680,7 +2237,8 @@ class TestBriefMapping:
             )
         else:
             _record_coverage(
-                "mapping.front_orientation", "NEEDS_EVIDENCE",
+                "mapping.front_orientation",
+                "NEEDS_EVIDENCE",
                 "LLM did not extract front_orientation. Owner: AI-team.",
             )
 
@@ -1688,38 +2246,47 @@ class TestBriefMapping:
         spec_generated = brief_resp.get("spec_generated", False)
         if not spec_generated:
             _record_coverage(
-                "mapping.spec_generated", "NEEDS_EVIDENCE",
+                "mapping.spec_generated",
+                "NEEDS_EVIDENCE",
                 "Brief did not generate spec. Owner: AI-team.",
             )
 
         spec_id = brief_resp.get("spec_id")
         if not spec_id:
             _record_coverage(
-                "mapping.spec_id", "NEEDS_EVIDENCE",
+                "mapping.spec_id",
+                "NEEDS_EVIDENCE",
                 "Brief did not return spec_id. Owner: AI-team.",
             )
 
-        _record_lineage({
-            "project_id": shared_pipeline["project_id"], "spec_id": spec_id,
-            "action": "brief_mapping",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        })
+        _record_lineage(
+            {
+                "project_id": shared_pipeline["project_id"],
+                "spec_id": spec_id,
+                "action": "brief_mapping",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
 
-        _save_evidence_json("PT-DOC-002_brief_mapping", {
-            "test": "test_brief_creates_project_with_mapping",
-            "project_id": shared_pipeline["project_id"],
-            "spec_id": spec_id,
-            "mapping_program_keys": sorted(program.keys()),
-            "bedroom_count": bed,
-            "floor_count": floor,
-            "front_orientation": orientation,
-            "spec_generated": spec_generated,
-        })
+        _save_evidence_json(
+            "PT-DOC-002_brief_mapping",
+            {
+                "test": "test_brief_creates_project_with_mapping",
+                "project_id": shared_pipeline["project_id"],
+                "spec_id": spec_id,
+                "mapping_program_keys": sorted(program.keys()),
+                "bedroom_count": bed,
+                "floor_count": floor,
+                "front_orientation": orientation,
+                "spec_generated": spec_generated,
+            },
+        )
 
 
 # ══════════════════════════════════════════════════════════════════
 # PT-DOC-002: PDF file-open proof (OWNER-SUMMARY)
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestPDFExport:
     """Prove PDF exports are real, parseable, contain expected content.
@@ -1730,20 +2297,27 @@ class TestPDFExport:
     pytestmark = _live_skipif()
 
     def _validate_pdf_export(
-        self, shared_pipeline: dict, doc_code: str, expected_paper_size: str, expected_orientation: str = "landscape", check_font: str | None = "Sarabun"
+        self,
+        shared_pipeline: dict,
+        doc_code: str,
+        expected_paper_size: str,
+        expected_orientation: str = "landscape",
+        check_font: str | None = "Sarabun",
     ) -> None:
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
-                doc_code, "NEEDS_EVIDENCE",
+                doc_code,
+                "NEEDS_EVIDENCE",
                 f"AI quota exceeded — cannot generate {doc_code} export.",
             )
-            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
+            pytest.fail(
+                "AI quota exceeded -- cannot verify acceptance, evidence is incomplete"
+            )
             return
 
         headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
-        spec_id = shared_pipeline["spec_id"]
 
         try:
             gen = _generate_export(headers, dr_id, doc_code)
@@ -1751,7 +2325,8 @@ class TestPDFExport:
             err_msg = str(exc)
             if "404" in err_msg:
                 _record_coverage(
-                    doc_code, "FAIL",
+                    doc_code,
+                    "FAIL",
                     f"Export endpoint returned 404 for {doc_code}. "
                     "Required current post-deploy documents must not pass on 404.",
                 )
@@ -1762,21 +2337,29 @@ class TestPDFExport:
         assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
 
         dl = _download_export(headers, export_id)
-        assert dl.status_code == 200, f"{doc_code} download failed: HTTP {dl.status_code}"
+        assert dl.status_code == 200, (
+            f"{doc_code} download failed: HTTP {dl.status_code}"
+        )
 
         body: bytes = dl.content
         assert len(body) > 1024, f"{doc_code} body too small: {len(body)} bytes"
-        
+
         # Format-level validation using imported helper
-        validate_pdf_format(body, expected_paper_size=expected_paper_size, check_font=check_font)
+        validate_pdf_format(
+            body, expected_paper_size=expected_paper_size, check_font=check_font
+        )
 
         # Validate document semantics using central expectations map
         validate_document_semantics(body, doc_code)
 
         # Parse with pypdf to check text and mojibake
         reader = pypdf.PdfReader(BytesIO(body))
-        assert_pdf_page_contract(reader, expected_size=expected_paper_size, expected_orientation=expected_orientation)
-        
+        assert_pdf_page_contract(
+            reader,
+            expected_size=expected_paper_size,
+            expected_orientation=expected_orientation,
+        )
+
         full_text = "\n".join(page.extract_text() or "" for page in reader.pages)
         assert len(full_text.strip()) > 0, f"{doc_code} PDF has empty extracted text"
         _assert_no_mojibake(full_text, label=f"{doc_code} PDF")
@@ -1805,25 +2388,36 @@ class TestPDFExport:
             expected_units = ["kN", "m"]
 
         if expected_units:
-            assert_required_unit_labels(full_text, expected_units, label=f"{doc_code} PDF")
+            assert_required_unit_labels(
+                full_text, expected_units, label=f"{doc_code} PDF"
+            )
 
         sha = _sha256(body)
         lineage = {"project_id": pid, "design_run_id": dr_id, "export_id": export_id}
         _record_artifact(doc_code, "PDF", len(body), sha, lineage, "PASS")
-        _record_coverage(doc_code, "PASS", f"validate_pdf_format passed ({expected_paper_size}), no mojibake")
+        _record_coverage(
+            doc_code,
+            "PASS",
+            f"validate_pdf_format passed ({expected_paper_size}), no mojibake",
+        )
         _record_lineage({**lineage, "action": "pdf_export", "doc_code": doc_code})
 
-        _save_evidence_json(f"PT-DOC-002_{doc_code.lower().replace('-', '_')}_pdf", {
-            "test": f"test_{doc_code.lower().replace('-', '_')}_pdf_opens_and_has_content",
-            "document_code": doc_code,
-            "byte_size": len(body),
-            "sha256": sha,
-            "pdf_page_count": len(reader.pages),
-            "mojibake_check": "PASS",
-            "lineage": lineage,
-        })
+        _save_evidence_json(
+            f"PT-DOC-002_{doc_code.lower().replace('-', '_')}_pdf",
+            {
+                "test": f"test_{doc_code.lower().replace('-', '_')}_pdf_opens_and_has_content",
+                "document_code": doc_code,
+                "byte_size": len(body),
+                "sha256": sha,
+                "pdf_page_count": len(reader.pages),
+                "mojibake_check": "PASS",
+                "lineage": lineage,
+            },
+        )
 
-    def test_owner_summary_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+    def test_owner_summary_pdf_opens_and_has_content(
+        self, shared_pipeline: dict
+    ) -> None:
         self._validate_pdf_export(shared_pipeline, "OWNER-SUMMARY", "A4", "portrait")
 
     def test_str_calc_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
@@ -1841,25 +2435,36 @@ class TestPDFExport:
     def test_pipe_layout_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
         self._validate_pdf_export(shared_pipeline, "PIPE-LAYOUT", "A3", "landscape")
 
-    def test_a2_elevations_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+    def test_a2_elevations_pdf_opens_and_has_content(
+        self, shared_pipeline: dict
+    ) -> None:
         self._validate_pdf_export(shared_pipeline, "A2", "A3", "landscape")
 
-    def test_e3_lighting_rcp_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+    def test_e3_lighting_rcp_pdf_opens_and_has_content(
+        self, shared_pipeline: dict
+    ) -> None:
         self._validate_pdf_export(shared_pipeline, "E3", "A3", "landscape")
 
-    def test_e4_receptacle_plan_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+    def test_e4_receptacle_plan_pdf_opens_and_has_content(
+        self, shared_pipeline: dict
+    ) -> None:
         self._validate_pdf_export(shared_pipeline, "E4", "A3", "landscape")
 
-    def test_c3_load_combinations_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+    def test_c3_load_combinations_pdf_opens_and_has_content(
+        self, shared_pipeline: dict
+    ) -> None:
         self._validate_pdf_export(shared_pipeline, "C3", "A4", "portrait")
 
-    def test_x2_validation_report_pdf_opens_and_has_content(self, shared_pipeline: dict) -> None:
+    def test_x2_validation_report_pdf_opens_and_has_content(
+        self, shared_pipeline: dict
+    ) -> None:
         self._validate_pdf_export(shared_pipeline, "X2", "A3", "landscape")
 
 
 # ══════════════════════════════════════════════════════════════════
 # PT-DOC-002: XLSX file-open proof (BOQ-ARCH, BOQ-ELEC, BOQ-SAN, etc.)
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestXLSXExport:
     """Prove XLSX exports are real, parseable, contain expected content.
@@ -1870,40 +2475,54 @@ class TestXLSXExport:
     pytestmark = _live_skipif()
 
     def _validate_xlsx_export(
-        self, shared_pipeline: dict, doc_code: str
+        self,
+        shared_pipeline: dict,
+        doc_code: str,
+        shared_artifact_registry: dict | None = None,
     ) -> None:
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
-                doc_code, "NEEDS_EVIDENCE",
+                doc_code,
+                "NEEDS_EVIDENCE",
                 f"AI quota exceeded — cannot generate {doc_code} export.",
             )
-            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
+            pytest.fail(
+                "AI quota exceeded -- cannot verify acceptance, evidence is incomplete"
+            )
             return
 
         headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
 
-        try:
-            gen = _generate_export(headers, dr_id, doc_code)
-        except AssertionError as exc:
-            err_msg = str(exc)
-            if "404" in err_msg:
-                _record_coverage(
-                    doc_code, "FAIL",
-                    f"Export endpoint returned 404 for {doc_code}. "
-                    "Required current post-deploy XLSX documents must not pass on 404.",
-                )
-                pytest.fail(f"{doc_code} required post-deploy export returned 404")
-            raise
+        registry_artifact = (
+            (shared_artifact_registry or {}).get("artifacts", {}).get(doc_code)
+        )
+        if registry_artifact:
+            export_id = registry_artifact["export_id"]
+            body = registry_artifact["body"]
+        else:
+            try:
+                gen = _generate_export(headers, dr_id, doc_code)
+            except AssertionError as exc:
+                err_msg = str(exc)
+                if "404" in err_msg:
+                    _record_coverage(
+                        doc_code,
+                        "FAIL",
+                        f"Export endpoint returned 404 for {doc_code}. "
+                        "Required current post-deploy XLSX documents must not pass on 404.",
+                    )
+                    pytest.fail(f"{doc_code} required post-deploy export returned 404")
+                raise
 
-        export_id = gen.get("id", "")
-        assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
-
-        dl = _download_export(headers, export_id)
-        assert dl.status_code == 200, f"{doc_code} download failed: HTTP {dl.status_code}"
-
-        body: bytes = dl.content
+            export_id = gen.get("id", "")
+            assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
+            dl = _download_export(headers, export_id)
+            assert dl.status_code == 200, (
+                f"{doc_code} download failed: HTTP {dl.status_code}"
+            )
+            body = dl.content
         assert len(body) > 200, f"{doc_code} body too small: {len(body)} bytes"
 
         # Format-level validation using imported helper
@@ -1914,27 +2533,41 @@ class TestXLSXExport:
 
         # Parse with openpyxl to check table contract
         wb = openpyxl.load_workbook(BytesIO(body))
-        
+
         # Verify metadata sheet exists
-        assert "metadata" in wb.sheetnames, f"{doc_code} XLSX is missing required 'metadata' sheet"
+        assert "metadata" in wb.sheetnames, (
+            f"{doc_code} XLSX is missing required 'metadata' sheet"
+        )
 
         # Define expected headers by document type
         required_headers = []
         required_units = []
         if "BOQ" in doc_code:
-            required_headers = ["description" if doc_code == "BOQ-ARCH" else "item", "unit", "price" if doc_code == "BOQ-ARCH" else "amount"]
+            required_headers = [
+                "description" if doc_code == "BOQ-ARCH" else "item",
+                "unit",
+                "price" if doc_code == "BOQ-ARCH" else "amount",
+            ]
             required_units = ["THB" if doc_code == "BOQ-ARCH" else "Baht"]
         elif doc_code == "LOAD-SCHEDULE":
             expectations = DOCUMENT_SEMANTIC_EXPECTATIONS[doc_code]
             required_headers = list(expectations.get("required_headers", []))
             required_units = list(expectations.get("required_units", []))
         elif doc_code == "FIXTURE-SCHEDULE":
-            required_headers = ["fixture" if doc_code == "BOQ-ARCH" else "type", "location"]
+            required_headers = [
+                "fixture" if doc_code == "BOQ-ARCH" else "type",
+                "location",
+            ]
         elif doc_code == "REBAR-SCHEDULE":
-            required_headers = ["bar" if doc_code == "BOQ-ARCH" else "size", "weight" if doc_code == "BOQ-ARCH" else "length"]
+            required_headers = [
+                "bar" if doc_code == "BOQ-ARCH" else "size",
+                "weight" if doc_code == "BOQ-ARCH" else "length",
+            ]
             required_units = ["kg" if doc_code == "BOQ-ARCH" else "mm"]
 
-        visible_sheets = [s for s in wb.worksheets if s.sheet_state not in ("hidden", "veryHidden")]
+        visible_sheets = [
+            s for s in wb.worksheets if s.sheet_state not in ("hidden", "veryHidden")
+        ]
         assert len(visible_sheets) >= 1, f"{doc_code} XLSX has no visible sheets"
 
         for ws in visible_sheets:
@@ -1957,44 +2590,74 @@ class TestXLSXExport:
         _record_coverage(doc_code, "PASS", "validate_xlsx_format passed, no mojibake")
         _record_lineage({**lineage, "action": "xlsx_export", "doc_code": doc_code})
 
-        _save_evidence_json(f"PT-DOC-002_{doc_code.lower().replace('-', '_')}_xlsx", {
-            "test": f"test_{doc_code.lower().replace('-', '_')}_xlsx_opens_and_has_content",
-            "document_code": doc_code,
-            "byte_size": len(body),
-            "sha256": sha,
-            "sheet_names": wb.sheetnames,
-            "mojibake_check": "PASS",
-            "lineage": lineage,
-        })
+        _save_evidence_json(
+            f"PT-DOC-002_{doc_code.lower().replace('-', '_')}_xlsx",
+            {
+                "test": f"test_{doc_code.lower().replace('-', '_')}_xlsx_opens_and_has_content",
+                "document_code": doc_code,
+                "byte_size": len(body),
+                "sha256": sha,
+                "sheet_names": wb.sheetnames,
+                "mojibake_check": "PASS",
+                "lineage": lineage,
+            },
+        )
 
-    def test_boq_arch_xlsx_opens_and_has_content(self, shared_pipeline: dict) -> None:
-        self. _validate_xlsx_export(shared_pipeline, "BOQ-ARCH")
+    def test_boq_arch_xlsx_opens_and_has_content(
+        self, shared_pipeline: dict, shared_artifact_registry: dict
+    ) -> None:
+        self._validate_xlsx_export(
+            shared_pipeline, "BOQ-ARCH", shared_artifact_registry
+        )
 
-    def test_boq_elec_xlsx_opens_and_has_content(self, shared_pipeline: dict) -> None:
-        self._validate_xlsx_export(shared_pipeline, "BOQ-ELEC")
+    def test_boq_elec_xlsx_opens_and_has_content(
+        self, shared_pipeline: dict, shared_artifact_registry: dict
+    ) -> None:
+        self._validate_xlsx_export(
+            shared_pipeline, "BOQ-ELEC", shared_artifact_registry
+        )
 
-    def test_boq_san_xlsx_opens_and_has_content(self, shared_pipeline: dict) -> None:
-        self._validate_xlsx_export(shared_pipeline, "BOQ-SAN")
+    def test_boq_san_xlsx_opens_and_has_content(
+        self, shared_pipeline: dict, shared_artifact_registry: dict
+    ) -> None:
+        self._validate_xlsx_export(shared_pipeline, "BOQ-SAN", shared_artifact_registry)
 
-    def test_boq_conc_xlsx_opens_and_has_content(self, shared_pipeline: dict) -> None:
-        self._validate_xlsx_export(shared_pipeline, "BOQ-CONC")
+    def test_boq_conc_xlsx_opens_and_has_content(
+        self, shared_pipeline: dict, shared_artifact_registry: dict
+    ) -> None:
+        self._validate_xlsx_export(
+            shared_pipeline, "BOQ-CONC", shared_artifact_registry
+        )
 
-    def test_boq_dw_xlsx_opens_and_has_content(self, shared_pipeline: dict) -> None:
-        self._validate_xlsx_export(shared_pipeline, "BOQ-DW")
+    def test_boq_dw_xlsx_opens_and_has_content(
+        self, shared_pipeline: dict, shared_artifact_registry: dict
+    ) -> None:
+        self._validate_xlsx_export(shared_pipeline, "BOQ-DW", shared_artifact_registry)
 
-    def test_load_schedule_xlsx_opens_and_has_content(self, shared_pipeline: dict) -> None:
-        self._validate_xlsx_export(shared_pipeline, "LOAD-SCHEDULE")
+    def test_load_schedule_xlsx_opens_and_has_content(
+        self, shared_pipeline: dict, shared_artifact_registry: dict
+    ) -> None:
+        self._validate_xlsx_export(
+            shared_pipeline, "LOAD-SCHEDULE", shared_artifact_registry
+        )
 
-    def test_fixture_schedule_xlsx_opens_and_has_content(self, shared_pipeline: dict) -> None:
-        self._validate_xlsx_export(shared_pipeline, "FIXTURE-SCHEDULE")
+    def test_fixture_schedule_xlsx_opens_and_has_content(
+        self, shared_pipeline: dict, shared_artifact_registry: dict
+    ) -> None:
+        self._validate_xlsx_export(
+            shared_pipeline, "FIXTURE-SCHEDULE", shared_artifact_registry
+        )
 
-    def test_rebar_schedule_xlsx_opens_and_has_content(self, shared_pipeline: dict) -> None:
+    def test_rebar_schedule_xlsx_opens_and_has_content(
+        self, shared_pipeline: dict
+    ) -> None:
         self._validate_xlsx_export(shared_pipeline, "REBAR-SCHEDULE")
 
 
 # ══════════════════════════════════════════════════════════════════
 # PT-DOC-002: DXF file-open proof (FLR-PLAN-DXF)
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestDXFExport:
     """Prove DXF exports are real, parseable, contain expected content.
@@ -2005,7 +2668,9 @@ class TestDXFExport:
     pytestmark = _live_skipif()
 
     def test_flr_plan_dxf_opens_and_has_content(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
+        shared_artifact_registry: dict,
     ) -> None:
         """PT-DOC-002: Generate FLR-PLAN-DXF, download, validate structure.
 
@@ -2014,24 +2679,20 @@ class TestDXFExport:
         """
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
-                "FLR-PLAN-DXF", "NEEDS_EVIDENCE",
+                "FLR-PLAN-DXF",
+                "NEEDS_EVIDENCE",
                 "AI quota exceeded — cannot generate DXF exports.",
             )
-            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
+            pytest.fail(
+                "AI quota exceeded -- cannot verify acceptance, evidence is incomplete"
+            )
             return  # pragma: no cover
 
-        headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
-
-        gen = _generate_export(headers, dr_id, "FLR-PLAN-DXF")
-        export_id = gen.get("id", "")
-        assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
-
-        dl = _download_export(headers, export_id)
-        assert dl.status_code == 200, f"DXF download: HTTP {dl.status_code}"
-
-        body: bytes = dl.content
+        artifact = shared_artifact_registry["artifacts"]["FLR-PLAN-DXF"]
+        export_id = artifact["export_id"]
+        body: bytes = artifact["body"]
         assert len(body) > 100, f"DXF body too small: {len(body)} bytes"
 
         # Validate document semantics using central expectations map
@@ -2046,49 +2707,67 @@ class TestDXFExport:
 
             for dxf_name in dxf_names:
                 dxf_bytes = zf.read(dxf_name)
-                assert len(dxf_bytes) > 100, f"{dxf_name} too small: {len(dxf_bytes)} bytes"
+                assert len(dxf_bytes) > 100, (
+                    f"{dxf_name} too small: {len(dxf_bytes)} bytes"
+                )
                 validate_dxf_format(dxf_bytes)
-                doc = ezdxf.read(io.StringIO(dxf_bytes.decode("utf-8", errors="replace")))
-                assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM"], required_units=["m"])
+                doc = ezdxf.read(
+                    io.StringIO(dxf_bytes.decode("utf-8", errors="replace"))
+                )
+                assert_dxf_unit_contract(
+                    doc, required_layers=["A-WALL", "A-ROOM"], required_units=["m"]
+                )
                 dxf_text = dxf_bytes.decode("utf-8", errors="replace")
                 _assert_no_mojibake(dxf_text, label=dxf_name)
 
             # Also validate manifest.json exists in ZIP
-            assert "manifest.json" in zf.namelist(), "Mode 1 ZIP must contain manifest.json"
+            assert "manifest.json" in zf.namelist(), (
+                "Mode 1 ZIP must contain manifest.json"
+            )
             zf.close()
             text = body.decode("utf-8", errors="replace")  # for evidence record
         else:
             # Single-floor: raw DXF
             validate_dxf_format(body)
             doc = ezdxf.read(io.StringIO(body.decode("utf-8", errors="replace")))
-            assert_dxf_unit_contract(doc, required_layers=["A-WALL", "A-ROOM"], required_units=["m"])
+            assert_dxf_unit_contract(
+                doc, required_layers=["A-WALL", "A-ROOM"], required_units=["m"]
+            )
             text = body.decode("utf-8", errors="replace")
             _assert_no_mojibake(text, label="FLR-PLAN-DXF")
         sha = _sha256(body)
 
         lineage = {"project_id": pid, "design_run_id": dr_id, "export_id": export_id}
         _record_artifact("FLR-PLAN-DXF", "DXF", len(body), sha, lineage, "PASS")
-        _record_coverage("FLR-PLAN-DXF", "PASS", "validate_dxf_format passed, ezdxf parsed, layer and unit contracts verified, no mojibake")
+        _record_coverage(
+            "FLR-PLAN-DXF",
+            "PASS",
+            "validate_dxf_format passed, ezdxf parsed, layer and unit contracts verified, no mojibake",
+        )
         _record_lineage({**lineage, "action": "dxf_export", "doc_code": "FLR-PLAN-DXF"})
 
-        _save_evidence_json("PT-DOC-002_flr_plan_dxf", {
-            "test": "test_flr_plan_dxf_opens_and_has_content",
-            "document_code": "FLR-PLAN-DXF",
-            "byte_size": len(body),
-            "sha256": sha,
-            "has_section": True,
-            "has_eof": True,
-            "has_ac1024_or_start_0": True,
-            "has_insunits": True,
-            "text_sample": text[:500],
-            "mojibake_check": "PASS",
-            "lineage": lineage,
-        })
+        _save_evidence_json(
+            "PT-DOC-002_flr_plan_dxf",
+            {
+                "test": "test_flr_plan_dxf_opens_and_has_content",
+                "document_code": "FLR-PLAN-DXF",
+                "byte_size": len(body),
+                "sha256": sha,
+                "has_section": True,
+                "has_eof": True,
+                "has_ac1024_or_start_0": True,
+                "has_insunits": True,
+                "text_sample": text[:500],
+                "mojibake_check": "PASS",
+                "lineage": lineage,
+            },
+        )
 
 
 # ══════════════════════════════════════════════════════════════════
 # PT-DOC-002: LSP file-open proof (AUTOLISP)
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestLSPExport:
     """Prove AUTOLISP exports are real, parseable, and contain expected Lisp content."""
@@ -2102,10 +2781,13 @@ class TestLSPExport:
         """
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
-                "AUTOLISP", "NEEDS_EVIDENCE",
+                "AUTOLISP",
+                "NEEDS_EVIDENCE",
                 "AI quota exceeded — cannot generate AUTOLISP export.",
             )
-            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
+            pytest.fail(
+                "AI quota exceeded -- cannot verify acceptance, evidence is incomplete"
+            )
             return
 
         headers = shared_pipeline["headers"]
@@ -2131,7 +2813,9 @@ class TestLSPExport:
 
         text = body.decode("utf-8", errors="replace")
         metadata = gen.get("metadata", {})
-        assert isinstance(metadata, dict), "AUTOLISP generation response missing metadata"
+        assert isinstance(metadata, dict), (
+            "AUTOLISP generation response missing metadata"
+        )
 
         # Basic Lisp structural markers
         assert "(" in text, "AutoLISP file missing opening parenthesis '('"
@@ -2144,9 +2828,7 @@ class TestLSPExport:
         assert f"Design Run ID: {dr_id}" in text, (
             "AutoLISP missing exact design-run lineage"
         )
-        assert f"Spec ID: {spec_id}" in text, (
-            "AutoLISP missing exact spec lineage"
-        )
+        assert f"Spec ID: {spec_id}" in text, "AutoLISP missing exact spec lineage"
         assert "Geometry Sources:" in text, "AutoLISP missing geometry source trace"
         assert "AutoCAD Runtime Status: NOT_EXECUTED" in text, (
             "AutoLISP must not imply AutoCAD runtime validation"
@@ -2196,8 +2878,8 @@ class TestLSPExport:
 
         room_row_pattern = re.compile(
             r'^\((?P<floor>\d+)\s+"(?P<room_id>(?:\\.|[^"])*)"\s+'
-            r'(?P<x>-?\d+(?:\.\d+)?)\s+(?P<y>-?\d+(?:\.\d+)?)\s+'
-            r'(?P<width>\d+(?:\.\d+)?)\s+(?P<length>\d+(?:\.\d+)?)\s+'
+            r"(?P<x>-?\d+(?:\.\d+)?)\s+(?P<y>-?\d+(?:\.\d+)?)\s+"
+            r"(?P<width>\d+(?:\.\d+)?)\s+(?P<length>\d+(?:\.\d+)?)\s+"
             r'"(?P<name>(?:\\.|[^"])*)"\s+"(?P<room_type>(?:\\.|[^"])*)"\s+'
             r'"(?P<status>(?:\\.|[^"])*)"\s+"(?P<source>(?:\\.|[^"])*)"\)$'
         )
@@ -2373,38 +3055,45 @@ class TestLSPExport:
         lineage = {"project_id": pid, "design_run_id": dr_id, "export_id": export_id}
         _record_artifact("AUTOLISP", "LSP", len(body), sha, lineage, "PASS")
         _record_coverage(
-            "AUTOLISP", "PASS",
+            "AUTOLISP",
+            "PASS",
             "AutoLISP opened with run lineage, geometry source, millimetre units, "
             "engineer helper commands, and no mojibake",
         )
-        _record_lineage({**lineage, "action": "autolisp_export", "doc_code": "AUTOLISP"})
+        _record_lineage(
+            {**lineage, "action": "autolisp_export", "doc_code": "AUTOLISP"}
+        )
 
-        _save_evidence_json("PT-DOC-002_autolisp", {
-            "test": "test_autolisp_opens_and_has_content",
-            "document_code": "AUTOLISP",
-            "byte_size": len(body),
-            "sha256": sha,
-            "has_parentheses": True,
-            "has_design_run_lineage": True,
-            "has_geometry_source": True,
-            "drawing_units": "millimeters",
-            "canonical_cad_output": "FLR-PLAN-DXF",
-            "room_count": room_count,
-            "floor_count": floor_count,
-            "source_paths": source_paths,
-            "source_statuses": source_statuses,
-            "parsed_room_rows": len(parsed_room_rows),
-            "parsed_floor_count": parsed_floor_count,
-            "parsed_room_identities": sorted(parsed_by_id),
-            "independent_source_lineage": parsed_lineage_rows,
-            "mojibake_check": "PASS",
-            "lineage": lineage,
-        })
+        _save_evidence_json(
+            "PT-DOC-002_autolisp",
+            {
+                "test": "test_autolisp_opens_and_has_content",
+                "document_code": "AUTOLISP",
+                "byte_size": len(body),
+                "sha256": sha,
+                "has_parentheses": True,
+                "has_design_run_lineage": True,
+                "has_geometry_source": True,
+                "drawing_units": "millimeters",
+                "canonical_cad_output": "FLR-PLAN-DXF",
+                "room_count": room_count,
+                "floor_count": floor_count,
+                "source_paths": source_paths,
+                "source_statuses": source_statuses,
+                "parsed_room_rows": len(parsed_room_rows),
+                "parsed_floor_count": parsed_floor_count,
+                "parsed_room_identities": sorted(parsed_by_id),
+                "independent_source_lineage": parsed_lineage_rows,
+                "mojibake_check": "PASS",
+                "lineage": lineage,
+            },
+        )
 
 
 # ══════════════════════════════════════════════════════════════════
 # PT-DOC-003~006: A6/A7/C4/X3 live proof + source-data evidence
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestAdvancedDocumentProof:
     """Prove A6/A7/C4/X3 have real source data or mark NEEDS_EVIDENCE.
@@ -2442,17 +3131,21 @@ class TestAdvancedDocumentProof:
         """
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
-                doc_code, "FAIL",
+                doc_code,
+                "FAIL",
                 f"AI quota exceeded — cannot test {doc_code} export.",
             )
             _record_db_contract(doc_code, {})
-            _save_evidence_json(f"PT-DOC-003_{doc_code}_quota", {
-                "test": f"_try_export_with_source_data_{doc_code}",
-                "document_code": doc_code,
-                "status": "FAIL",
-                "rationale": "AI quota exceeded",
-                "required_source_keys": required_source_keys,
-            })
+            _save_evidence_json(
+                f"PT-DOC-003_{doc_code}_quota",
+                {
+                    "test": f"_try_export_with_source_data_{doc_code}",
+                    "document_code": doc_code,
+                    "status": "FAIL",
+                    "rationale": "AI quota exceeded",
+                    "required_source_keys": required_source_keys,
+                },
+            )
             return
 
         headers = shared_pipeline["headers"]
@@ -2469,37 +3162,45 @@ class TestAdvancedDocumentProof:
         if res.status_code == 404:
             # Export type not registered in product yet — current doc gap.
             _record_coverage(
-                doc_code, "FAIL",
+                doc_code,
+                "FAIL",
                 f"Export endpoint returned 404 for {doc_code}. "
                 f"Product does not support this document type yet. "
                 f"Owner: backend-team. Unblock: implement {doc_code} generator.",
             )
             _record_db_contract(doc_code, {})
-            _save_evidence_json(f"PT-DOC-003_{doc_code}_needs_evidence", {
-                "test": f"_try_export_with_source_data_{doc_code}",
-                "document_code": doc_code,
-                "status": "FAIL",
-                "generation_status_code": res.status_code,
-                "rationale": f"Export endpoint 404 — product gap. "
-                f"Required source keys: {required_source_keys}",
-                "required_source_keys": required_source_keys,
-            })
+            _save_evidence_json(
+                f"PT-DOC-003_{doc_code}_needs_evidence",
+                {
+                    "test": f"_try_export_with_source_data_{doc_code}",
+                    "document_code": doc_code,
+                    "status": "FAIL",
+                    "generation_status_code": res.status_code,
+                    "rationale": f"Export endpoint 404 — product gap. "
+                    f"Required source keys: {required_source_keys}",
+                    "required_source_keys": required_source_keys,
+                },
+            )
             return
 
         if res.status_code != 200:
             _record_coverage(
-                doc_code, "FAIL",
+                doc_code,
+                "FAIL",
                 f"Export generation returned HTTP {res.status_code} for {doc_code}. "
                 f"Response: {res.text[:200]}",
             )
             _record_db_contract(doc_code, {})
-            _save_evidence_json(f"PT-DOC-003_{doc_code}_error", {
-                "test": f"_try_export_with_source_data_{doc_code}",
-                "document_code": doc_code,
-                "status": "FAIL",
-                "generation_status_code": res.status_code,
-                "response_text": res.text[:300],
-            })
+            _save_evidence_json(
+                f"PT-DOC-003_{doc_code}_error",
+                {
+                    "test": f"_try_export_with_source_data_{doc_code}",
+                    "document_code": doc_code,
+                    "status": "FAIL",
+                    "generation_status_code": res.status_code,
+                    "response_text": res.text[:300],
+                },
+            )
             return
 
         # Export generated — download it
@@ -2529,13 +3230,15 @@ class TestAdvancedDocumentProof:
         # Validate document semantics using central expectations map
         validate_document_semantics(body, doc_code)
         reader = pypdf.PdfReader(BytesIO(body))
-        
+
         # Enforce page size and orientation contract (A3 landscape)
-        assert_pdf_page_contract(reader, expected_size="A3", expected_orientation="landscape")
-        
+        assert_pdf_page_contract(
+            reader, expected_size="A3", expected_orientation="landscape"
+        )
+
         full_text = "\n".join(page.extract_text() or "" for page in reader.pages)
         _assert_no_mojibake(full_text, label=f"{doc_code} PDF")
-        
+
         # Enforce expected unit labels in PDF text
         expected_units = []
         if doc_code.startswith("A6"):
@@ -2550,7 +3253,9 @@ class TestAdvancedDocumentProof:
             expected_units = []
 
         if expected_units:
-            assert_required_unit_labels(full_text, expected_units, label=f"{doc_code} PDF")
+            assert_required_unit_labels(
+                full_text, expected_units, label=f"{doc_code} PDF"
+            )
 
         lineage = {"project_id": pid, "design_run_id": dr_id, "export_id": export_id}
 
@@ -2614,7 +3319,13 @@ class TestAdvancedDocumentProof:
                 missing_contract_sources.append("source_data_contract.data_present")
 
             contract_key_map = {
-                "A6": ["section_lines", "floors", "exterior_walls", "openings", "roof_planes"],
+                "A6": [
+                    "section_lines",
+                    "floors",
+                    "exterior_walls",
+                    "openings",
+                    "roof_planes",
+                ],
                 "A7": ["roof_planes", "roof_plane_boundary_vertices"],
                 "C4": ["structural_grids", "footings", "bearing_capacity"],
             }
@@ -2629,14 +3340,16 @@ class TestAdvancedDocumentProof:
 
         if has_required:
             _record_coverage(
-                doc_code, "PASS",
+                doc_code,
+                "PASS",
                 f"Export generated + source data present. Keys: {sorted(source_data.keys())}",
             )
             _record_db_contract(doc_code, source_data)
             _record_artifact(doc_code, "PDF", len(body), sha, lineage, "PASS")
         else:
             _record_coverage(
-                doc_code, "FAIL",
+                doc_code,
+                "FAIL",
                 f"Export generated but no source data found for {doc_code}. "
                 f"Missing mapping keys: {missing_source_keys}. "
                 f"Missing source contract groups: {missing_contract_sources}. "
@@ -2648,61 +3361,80 @@ class TestAdvancedDocumentProof:
 
         _record_lineage({**lineage, "action": "advanced_export", "doc_code": doc_code})
 
-        _save_evidence_json(f"PT-DOC-003_{doc_code}_proof", {
-            "test": f"_try_export_with_source_data_{doc_code}",
-            "document_code": doc_code,
-            "byte_size": len(body),
-            "sha256": sha,
-            "source_data": source_data,
-            "source_data_contract": source_contract,
-            "missing_source_keys": missing_source_keys,
-            "missing_contract_sources": missing_contract_sources,
-            "has_required_source_data": has_required,
-            "lineage": lineage,
-        })
+        _save_evidence_json(
+            f"PT-DOC-003_{doc_code}_proof",
+            {
+                "test": f"_try_export_with_source_data_{doc_code}",
+                "document_code": doc_code,
+                "byte_size": len(body),
+                "sha256": sha,
+                "source_data": source_data,
+                "source_data_contract": source_contract,
+                "missing_source_keys": missing_source_keys,
+                "missing_contract_sources": missing_contract_sources,
+                "has_required_source_data": has_required,
+                "lineage": lineage,
+            },
+        )
 
     def test_a6_section_has_source_data(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-DOC-003: A6-SECTION must have wall/section source data."""
         self._try_export_with_source_data(
-            shared_pipeline, "A6",
+            shared_pipeline,
+            "A6",
             ["wall_layers", "wall_thickness", "floor_thickness"],
         )
 
     def test_a7_roof_plan_has_source_data(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-DOC-004: A7-ROOF-PLAN must have roof source data."""
         self._try_export_with_source_data(
-            shared_pipeline, "A7",
+            shared_pipeline,
+            "A7",
             ["roof_type", "roof_slope", "roof_material"],
         )
 
     def test_c4_foundation_has_source_data(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-DOC-005: C4-FOUNDATION must have footing/grid/soil source data."""
         self._try_export_with_source_data(
-            shared_pipeline, "C4",
+            shared_pipeline,
+            "C4",
             ["footings", "structural_grids", "bearing_capacity"],
         )
 
     def test_x3_site_plan_has_source_data(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-DOC-006: X3-SITE-PLAN must have lot/setback source data."""
         self._try_export_with_source_data(
-            shared_pipeline, "X3",
-            ["lot_area_sqwah", "lot_width", "lot_depth", "setback_front", "setback_side"],
+            shared_pipeline,
+            "X3",
+            [
+                "lot_area_sqwah",
+                "lot_width",
+                "lot_depth",
+                "setback_front",
+                "setback_side",
+            ],
         )
 
     def test_x2_validation_report_has_source_data(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-DOC-007: X2-VALIDATION-REPORT must have validation source data."""
         self._try_export_with_source_data(
-            shared_pipeline, "X2",
+            shared_pipeline,
+            "X2",
             ["validation_status"],
         )
 
@@ -2710,6 +3442,7 @@ class TestAdvancedDocumentProof:
 # ══════════════════════════════════════════════════════════════════
 # PT-ZIP-001: Audience ZIP Package Proof
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestAudienceZipPackages:
     """Prove audience ZIP packages download and contain expected structure.
@@ -2749,8 +3482,11 @@ class TestAudienceZipPackages:
     CONTRACTOR_PASSWORD = "E2eContractor!2026"
 
     def _validate_zip_package(
-        self, audience: str, shared_pipeline: dict,
-        *, auth_token: str | None = None,
+        self,
+        audience: str,
+        shared_pipeline: dict,
+        *,
+        auth_token: str | None = None,
         expect_409_contractor_locked: bool = False,
     ) -> None:
         """Download and deeply validate an audience ZIP package.
@@ -2767,10 +3503,13 @@ class TestAudienceZipPackages:
         """
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
-                f"{audience}.zip", "NEEDS_EVIDENCE",
+                f"{audience}.zip",
+                "NEEDS_EVIDENCE",
                 "AI quota exceeded — cannot generate exports for ZIP package.",
             )
-            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
+            pytest.fail(
+                "AI quota exceeded -- cannot verify acceptance, evidence is incomplete"
+            )
             return  # pragma: no cover
 
         headers = shared_pipeline["headers"]
@@ -2787,7 +3526,8 @@ class TestAudienceZipPackages:
                 self._generate_export_silent(headers, dr_id, doc_code)
             except AssertionError as exc:
                 _record_coverage(
-                    f"{audience}.zip/export_{doc_code}", "NEEDS_EVIDENCE",
+                    f"{audience}.zip/export_{doc_code}",
+                    "NEEDS_EVIDENCE",
                     f"Export generation failed for {doc_code} before {audience} package download. "
                     f"Error: {exc}. "
                     "Package may be incomplete. Owner: backend-team.",
@@ -2815,9 +3555,13 @@ class TestAudienceZipPackages:
             if error_body:
                 code_val = error_body.get("code", "")
                 error_code = str(code_val) if code_val is not None else ""
-            if "contractor_pack_locked" in error_code or "contractor_pack_locked" in body_text:
+            if (
+                "contractor_pack_locked" in error_code
+                or "contractor_pack_locked" in body_text
+            ):
                 _record_coverage(
-                    f"{audience}.zip", "PASS",
+                    f"{audience}.zip",
+                    "PASS",
                     "Contractor package correctly locked (409 contractor_pack_locked). "
                     "This is the EXPECTED behavior when signoff is not complete.",
                 )
@@ -2833,19 +3577,25 @@ class TestAudienceZipPackages:
                         "JSON parse of response body failed — confirmed via body_text fallback."
                     )
                 else:
-                    rationale = "Contractor package correctly locked until signoff completes"
-                _save_evidence_json(f"PT-ZIP-001_{audience}_locked_expected", {
-                    "test": f"test_{audience}_zip_opens_and_has_content",
-                    "audience": audience,
-                    "status_code": res.status_code,
-                    "response": body_text,
-                    "json_parse_failed": json_parse_failed,
-                    "rationale": rationale,
-                })
+                    rationale = (
+                        "Contractor package correctly locked until signoff completes"
+                    )
+                _save_evidence_json(
+                    f"PT-ZIP-001_{audience}_locked_expected",
+                    {
+                        "test": f"test_{audience}_zip_opens_and_has_content",
+                        "audience": audience,
+                        "status_code": res.status_code,
+                        "response": body_text,
+                        "json_parse_failed": json_parse_failed,
+                        "rationale": rationale,
+                    },
+                )
                 return
             # 409 but not contractor_pack_locked — different issue
             _record_coverage(
-                f"{audience}.zip", "NEEDS_EVIDENCE",
+                f"{audience}.zip",
+                "NEEDS_EVIDENCE",
                 f"{audience} package returned 409 but not contractor_pack_locked. "
                 f"Response: {body_text}",
             )
@@ -2855,7 +3605,8 @@ class TestAudienceZipPackages:
         if res.status_code == 403:
             body_text = res.text[:300]
             _record_coverage(
-                f"{audience}.zip", "NEEDS_EVIDENCE",
+                f"{audience}.zip",
+                "NEEDS_EVIDENCE",
                 f"Seed account cannot download {audience} package (403). "
                 f"Response: {body_text}. "
                 f"Owner: backend-team. Unblock: ensure engineer/contractor seed accounts exist with correct roles.",
@@ -2866,28 +3617,35 @@ class TestAudienceZipPackages:
                 "200 (but 403 acceptable for role restriction)",
                 True,
             )
-            _save_evidence_json(f"PT-ZIP-001_{audience}_role_restricted", {
-                "test": f"test_{audience}_zip_opens_and_has_content",
-                "audience": audience,
-                "status_code": res.status_code,
-                "response": body_text,
-                "rationale": "Seed account lacks required role for this package",
-            })
+            _save_evidence_json(
+                f"PT-ZIP-001_{audience}_role_restricted",
+                {
+                    "test": f"test_{audience}_zip_opens_and_has_content",
+                    "audience": audience,
+                    "status_code": res.status_code,
+                    "response": body_text,
+                    "rationale": "Seed account lacks required role for this package",
+                },
+            )
             return
 
         if res.status_code == 409 and not expect_409_contractor_locked:
             body_text = res.text[:300]
             _record_coverage(
-                f"{audience}.zip", "NEEDS_EVIDENCE",
+                f"{audience}.zip",
+                "NEEDS_EVIDENCE",
                 f"{audience} package incomplete (409). Response: {body_text}. "
                 f"Owner: backend-team. Unblock: ensure all required exports are generated before package download.",
             )
-            _save_evidence_json(f"PT-ZIP-001_{audience}_incomplete", {
-                "test": f"test_{audience}_zip_opens_and_has_content",
-                "audience": audience,
-                "status_code": res.status_code,
-                "response": body_text,
-            })
+            _save_evidence_json(
+                f"PT-ZIP-001_{audience}_incomplete",
+                {
+                    "test": f"test_{audience}_zip_opens_and_has_content",
+                    "audience": audience,
+                    "status_code": res.status_code,
+                    "response": body_text,
+                },
+            )
             return
 
         assert res.status_code == 200, (
@@ -2924,7 +3682,8 @@ class TestAudienceZipPackages:
             if not has_manifest:
                 # Record as NEEDS_EVIDENCE — manifest is required per DoD §4.4
                 _record_coverage(
-                    f"{audience}.zip", "NEEDS_EVIDENCE",
+                    f"{audience}.zip",
+                    "NEEDS_EVIDENCE",
                     f"ZIP package missing manifest.json. "
                     f"Files: {names[:10]}. Owner: backend-team. "
                     f"Unblock: add manifest.json to {audience} ZIP generation.",
@@ -2941,26 +3700,39 @@ class TestAudienceZipPackages:
                     assert isinstance(manifest_data, dict), (
                         f"{audience} manifest.json is not a dict: {type(manifest_data)}"
                     )
-                    
+
                     expected_docs = []
                     if audience == "owner":
                         expected_docs = ["OWNER-SUMMARY", "BOQ-ARCH", "FLR-PLAN-PDF"]
                     elif audience == "engineer":
-                        expected_docs = ["OWNER-SUMMARY", "BOQ-ARCH", "FLR-PLAN-PDF", "STR-CALC", "FLR-PLAN-DXF"]
+                        expected_docs = [
+                            "OWNER-SUMMARY",
+                            "BOQ-ARCH",
+                            "FLR-PLAN-PDF",
+                            "STR-CALC",
+                            "FLR-PLAN-DXF",
+                        ]
                     elif audience == "contractor":
                         expected_docs = ["BOQ-ARCH", "FLR-PLAN-DXF", "FLR-PLAN-PDF"]
 
                     # Enforce strict manifest validation contract
-                    assert_manifest_contract(zf, manifest_data, expected_audience=audience, expected_docs=expected_docs)
-                    
+                    assert_manifest_contract(
+                        zf,
+                        manifest_data,
+                        expected_audience=audience,
+                        expected_docs=expected_docs,
+                    )
+
                     _record_coverage(
-                        f"{audience}.zip", "PASS",
+                        f"{audience}.zip",
+                        "PASS",
                         f"ZIP valid, manifest.json parsed and verified audience docs. "
                         f"File count: {len(names)}.",
                     )
                 except Exception as exc:
                     _record_coverage(
-                        f"{audience}.zip", "FAIL",
+                        f"{audience}.zip",
+                        "FAIL",
                         f"manifest.json validation failed: {exc}",
                     )
                     raise AssertionError(
@@ -2974,7 +3746,8 @@ class TestAudienceZipPackages:
             if not has_cover:
                 # Record as NEEDS_EVIDENCE
                 _record_coverage(
-                    f"{audience}.zip/cover.pdf", "NEEDS_EVIDENCE",
+                    f"{audience}.zip/cover.pdf",
+                    "NEEDS_EVIDENCE",
                     f"ZIP package missing cover.pdf. Files: {names[:10]}. "
                     f"Owner: backend-team. Unblock: add cover.pdf generation.",
                 )
@@ -2989,15 +3762,24 @@ class TestAudienceZipPackages:
                     assert len(cover_bytes) > 1024, "cover.pdf in ZIP is too small"
                     cover_reader = pypdf.PdfReader(BytesIO(cover_bytes))
                     assert len(cover_reader.pages) >= 1, "cover.pdf in ZIP has no pages"
-                    cover_text = "\n".join(page.extract_text() or "" for page in cover_reader.pages)
-                    assert len(cover_text.strip()) > 0, "cover.pdf in ZIP has empty text"
+                    cover_text = "\n".join(
+                        page.extract_text() or "" for page in cover_reader.pages
+                    )
+                    assert len(cover_text.strip()) > 0, (
+                        "cover.pdf in ZIP has empty text"
+                    )
                     _assert_no_mojibake(cover_text, label="cover.pdf in ZIP")
-                    
+
                     # Verify page size of cover PDF (A4 Portrait)
-                    assert_pdf_page_contract(cover_reader, expected_size="A4", expected_orientation="portrait")
+                    assert_pdf_page_contract(
+                        cover_reader,
+                        expected_size="A4",
+                        expected_orientation="portrait",
+                    )
                 except Exception as exc:
                     _record_coverage(
-                        f"{audience}.zip/cover.pdf", "FAIL",
+                        f"{audience}.zip/cover.pdf",
+                        "FAIL",
                         f"cover.pdf validation failed: {exc}",
                     )
                     raise AssertionError(
@@ -3007,13 +3789,22 @@ class TestAudienceZipPackages:
             # Check forbidden files (audience isolation enforcement)
             forbidden_codes = []
             if audience == "owner":
-                forbidden_codes = ["STR-CALC", "PUMP-CALC", "SLD", "PIPE-LAYOUT", "VALIDATION-REPORT", "AUTOLISP"]
+                forbidden_codes = [
+                    "STR-CALC",
+                    "PUMP-CALC",
+                    "SLD",
+                    "PIPE-LAYOUT",
+                    "VALIDATION-REPORT",
+                    "AUTOLISP",
+                ]
             elif audience == "contractor":
                 forbidden_codes = ["STR-CALC", "PUMP-CALC", "SLD", "VALIDATION-REPORT"]
-            
+
             for code in forbidden_codes:
                 for name in names:
-                    assert code.lower().replace("-", "_") not in name.lower().replace("-", "_"), (
+                    assert code.lower().replace("-", "_") not in name.lower().replace(
+                        "-", "_"
+                    ), (
                         f"ZIP package for '{audience}' contains forbidden document '{code}': {name}"
                     )
 
@@ -3027,33 +3818,45 @@ class TestAudienceZipPackages:
         lineage = {"project_id": pid, "audience": audience}
 
         _record_artifact(
-            f"{audience}.zip", "ZIP", len(body), sha, lineage, "PASS",
+            f"{audience}.zip",
+            "ZIP",
+            len(body),
+            sha,
+            lineage,
+            "PASS",
         )
         _record_lineage({**lineage, "action": "zip_package"})
 
-        _save_evidence_json(f"PT-ZIP-001_{audience}_package", {
-            "test": f"test_{audience}_zip_opens_and_has_content",
-            "audience": audience,
-            "byte_size": len(body),
-            "sha256": sha,
-            "file_count": len(names),
-            "file_names": names,
-            "file_hashes_sample": {k: v[:16] + "..." for k, v in list(file_hashes.items())[:5]},
-            "has_manifest": has_manifest,
-            "has_cover_pdf": has_cover,
-            "content_type": content_type,
-            "mojibake_check": "PASS",
-            "lineage": lineage,
-        })
+        _save_evidence_json(
+            f"PT-ZIP-001_{audience}_package",
+            {
+                "test": f"test_{audience}_zip_opens_and_has_content",
+                "audience": audience,
+                "byte_size": len(body),
+                "sha256": sha,
+                "file_count": len(names),
+                "file_names": names,
+                "file_hashes_sample": {
+                    k: v[:16] + "..." for k, v in list(file_hashes.items())[:5]
+                },
+                "has_manifest": has_manifest,
+                "has_cover_pdf": has_cover,
+                "content_type": content_type,
+                "mojibake_check": "PASS",
+                "lineage": lineage,
+            },
+        )
 
     def test_owner_zip_opens_and_has_content(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-ZIP-001: Owner package is valid ZIP with manifest + cover."""
         self._validate_zip_package("owner", shared_pipeline)
 
     def test_engineer_zip_opens_and_has_content(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-ZIP-001: Engineer package is valid ZIP with manifest + cover.
 
@@ -3063,7 +3866,8 @@ class TestAudienceZipPackages:
             eng_token = _login(self.ENGINEER_EMAIL, self.ENGINEER_PASSWORD)
         except AssertionError:
             _record_coverage(
-                "engineer.zip", "NEEDS_EVIDENCE",
+                "engineer.zip",
+                "NEEDS_EVIDENCE",
                 "Engineer seed account login failed. "
                 "Owner: backend-team. Unblock: seed engineer account in CD pipeline.",
             )
@@ -3080,19 +3884,22 @@ class TestAudienceZipPackages:
             )
         except AssertionError:
             _record_coverage(
-                "engineer.zip", "NEEDS_EVIDENCE",
+                "engineer.zip",
+                "NEEDS_EVIDENCE",
                 "Failed to add engineer as project member. "
                 "Owner: backend-team. Unblock: ensure engineer seed account exists and members API is deployed.",
             )
             return
 
         self._validate_zip_package(
-            "engineer", shared_pipeline,
+            "engineer",
+            shared_pipeline,
             auth_token=eng_token,
         )
 
     def test_contractor_zip_locked_without_signoff(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-ZIP-001: Contractor package is locked (409) until signoff.
 
@@ -3104,7 +3911,8 @@ class TestAudienceZipPackages:
             con_token = _login(self.CONTRACTOR_EMAIL, self.CONTRACTOR_PASSWORD)
         except AssertionError:
             _record_coverage(
-                "contractor.zip", "NEEDS_EVIDENCE",
+                "contractor.zip",
+                "NEEDS_EVIDENCE",
                 "Contractor seed account login failed. "
                 "Owner: backend-team. Unblock: seed contractor account in CD pipeline.",
             )
@@ -3121,20 +3929,23 @@ class TestAudienceZipPackages:
             )
         except AssertionError:
             _record_coverage(
-                "contractor.zip", "NEEDS_EVIDENCE",
+                "contractor.zip",
+                "NEEDS_EVIDENCE",
                 "Failed to add contractor as project member. "
                 "Owner: backend-team. Unblock: ensure contractor seed account exists and members API is deployed.",
             )
             return
 
         self._validate_zip_package(
-            "contractor", shared_pipeline,
+            "contractor",
+            shared_pipeline,
             auth_token=con_token,
             expect_409_contractor_locked=True,
         )
 
     def test_unauthorized_user_cannot_download_other_users_package(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-ZIP-001: Cross-user ZIP download is blocked.
 
@@ -3142,7 +3953,9 @@ class TestAudienceZipPackages:
         -> assert 401/403/404 only.
         """
         if shared_pipeline.get("quota_exceeded"):
-            pytest.fail("AI quota exceeded -- cannot verify acceptance, evidence is incomplete")
+            pytest.fail(
+                "AI quota exceeded -- cannot verify acceptance, evidence is incomplete"
+            )
             return  # pragma: no cover
 
         pid = shared_pipeline["project_id"]
@@ -3169,17 +3982,21 @@ class TestAudienceZipPackages:
             True,
         )
 
-        _save_evidence_json("PT-ZIP-001_cross_user_zip_blocked", {
-            "test": "test_unauthorized_user_cannot_download_other_users_package",
-            "project_id": pid,
-            "status_code": res.status_code,
-            "expected": "401/403/404",
-        })
+        _save_evidence_json(
+            "PT-ZIP-001_cross_user_zip_blocked",
+            {
+                "test": "test_unauthorized_user_cannot_download_other_users_package",
+                "project_id": pid,
+                "status_code": res.status_code,
+                "expected": "401/403/404",
+            },
+        )
 
 
 # ══════════════════════════════════════════════════════════════════
 # PT-NEG-001: Negative Controls
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestNegativeControls:
     """Prove auth and isolation are enforced. Strict: no 200 on failures."""
@@ -3198,10 +4015,13 @@ class TestNegativeControls:
         )
         _record_negative_control("invalid_token", res.status_code, "401/403", True)
 
-        _save_evidence_json("PT-NEG-001_invalid_token", {
-            "test": "test_invalid_token_returns_401",
-            "status_code": res.status_code,
-        })
+        _save_evidence_json(
+            "PT-NEG-001_invalid_token",
+            {
+                "test": "test_invalid_token_returns_401",
+                "status_code": res.status_code,
+            },
+        )
 
     def test_nonexistent_project_returns_404(self, post_headers: dict) -> None:
         """PT-NEG-001: Non-existent project returns 404/403. NOT 200."""
@@ -3214,16 +4034,22 @@ class TestNegativeControls:
         assert res.status_code in (404, 403), (
             f"Non-existent project returned HTTP {res.status_code}, expected 404/403."
         )
-        _record_negative_control("nonexistent_project", res.status_code, "404/403", True)
+        _record_negative_control(
+            "nonexistent_project", res.status_code, "404/403", True
+        )
 
-        _save_evidence_json("PT-NEG-001_nonexistent_project", {
-            "test": "test_nonexistent_project_returns_404",
-            "status_code": res.status_code,
-            "project_id": fake_id,
-        })
+        _save_evidence_json(
+            "PT-NEG-001_nonexistent_project",
+            {
+                "test": "test_nonexistent_project_returns_404",
+                "status_code": res.status_code,
+                "project_id": fake_id,
+            },
+        )
 
     def test_cross_account_isolation(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
     ) -> None:
         """PT-NEG-001: Isolation user cannot access live user's project.
 
@@ -3246,20 +4072,26 @@ class TestNegativeControls:
             f"Cross-account isolation broken: HTTP {res.status_code}. "
             f"Isolation user accessed live user's project {pid}."
         )
-        _record_negative_control("cross_account_project_access", res.status_code, "404/403", True)
+        _record_negative_control(
+            "cross_account_project_access", res.status_code, "404/403", True
+        )
 
-        _save_evidence_json("PT-NEG-001_cross_account_isolation", {
-            "test": "test_cross_account_isolation",
-            "project_id": pid,
-            "status_code": res.status_code,
-            "expected": "404/403",
-        })
+        _save_evidence_json(
+            "PT-NEG-001_cross_account_isolation",
+            {
+                "test": "test_cross_account_isolation",
+                "project_id": pid,
+                "status_code": res.status_code,
+                "expected": "404/403",
+            },
+        )
 
 
 # ══════════════════════════════════════════════════════════════════
 # PT-CAD-QC-001: Post-deploy-live CAD Quality Gate
 # Per SCAFFOLD_CAD_QUALITY_GATE_HARDENING.md §9 row 14 + §8
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestCADQualityLive:
     """Post-deploy CAD quality gate against real live FLR-PLAN-DXF artifact.
@@ -3281,7 +4113,9 @@ class TestCADQualityLive:
     pytestmark = _live_skipif()
 
     def test_flr_plan_dxf_cad_quality_gate(
-        self, shared_pipeline: dict,
+        self,
+        shared_pipeline: dict,
+        shared_artifact_registry: dict,
     ) -> None:
         """PT-CAD-QC-001: Run cad_quality oracle against live FLR-PLAN-DXF.
 
@@ -3298,44 +4132,32 @@ class TestCADQualityLive:
         """
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
-                "FLR-PLAN-DXF-CAD-QC", "NEEDS_EVIDENCE",
+                "FLR-PLAN-DXF-CAD-QC",
+                "NEEDS_EVIDENCE",
                 "AI quota exceeded — cannot run CAD quality gate.",
             )
             pytest.fail("AI quota exceeded — cannot verify CAD quality")
             return  # pragma: no cover
 
-        headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
         spec_id = shared_pipeline["spec_id"]
 
-        # Generate and download both canonical floor-plan artifacts. The paired
-        # oracle prevents a locally valid DXF from passing while the user-facing
-        # PDF describes a different house or design run.
-        gen = _generate_export(headers, dr_id, "FLR-PLAN-DXF")
-        export_id = gen.get("id", "")
-        assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
-
-        dl = _download_export(headers, export_id)
-        assert dl.status_code == 200, f"DXF download: HTTP {dl.status_code}"
-        body: bytes = dl.content
-        assert len(body) > 100, f"DXF body too small: {len(body)} bytes"
+        # Reuse the exact deployed artifacts already generated for file-open
+        # proof. Native and cross-artifact gates must never validate a second
+        # export that Preview/Download did not expose.
+        dxf_artifact = shared_artifact_registry["artifacts"]["FLR-PLAN-DXF"]
+        pdf_artifact = shared_artifact_registry["artifacts"]["FLR-PLAN-PDF"]
+        export_id = dxf_artifact["export_id"]
+        body: bytes = dxf_artifact["body"]
         dxf_filename_extension = "zip" if body[:4] == b"PK\x03\x04" else "dxf"
         dxf_artifact_path = _save_downloaded_artifact(
             f"PT-CAD-QC-001_FLR-PLAN-DXF_{export_id}.{dxf_filename_extension}",
             body,
         )
 
-        pdf_gen = _generate_export(headers, dr_id, "FLR-PLAN-PDF")
-        pdf_export_id = pdf_gen.get("id", "")
-        assert pdf_export_id, (
-            f"Floor Plan PDF generation missing 'id': {list(pdf_gen.keys())}"
-        )
-        pdf_dl = _download_export(headers, pdf_export_id)
-        assert pdf_dl.status_code == 200, (
-            f"Floor Plan PDF download: HTTP {pdf_dl.status_code}"
-        )
-        floor_plan_pdf: bytes = pdf_dl.content
+        pdf_export_id = pdf_artifact["export_id"]
+        floor_plan_pdf: bytes = pdf_artifact["body"]
         assert floor_plan_pdf.startswith(b"%PDF-"), "Floor Plan PDF signature missing"
         assert len(floor_plan_pdf) > 1_000, (
             f"Floor Plan PDF body too small: {len(floor_plan_pdf)} bytes"
@@ -3352,12 +4174,10 @@ class TestCADQualityLive:
             "design_run_id": str(dr_id),
         }
         for artifact_name, export_record in (
-            ("FLR-PLAN-DXF", gen),
-            ("FLR-PLAN-PDF", pdf_gen),
+            ("FLR-PLAN-DXF", {"metadata": dxf_artifact["metadata"]}),
+            ("FLR-PLAN-PDF", {"metadata": pdf_artifact["metadata"]}),
         ):
-            manifest = (
-                export_record.get("metadata", {}).get("house_manifest", {})
-            )
+            manifest = export_record.get("metadata", {}).get("house_manifest", {})
             assert manifest, f"{artifact_name} export metadata has no house_manifest"
             for lineage_key, expected_value in expected_lineage.items():
                 assert str(manifest.get(lineage_key, "")) == expected_value, (
@@ -3390,15 +4210,20 @@ class TestCADQualityLive:
                 "to handle single-DXF mode."
             )
             _record_coverage(
-                "FLR-PLAN-DXF-CAD-QC", "FAIL", message,
+                "FLR-PLAN-DXF-CAD-QC",
+                "FAIL",
+                message,
             )
-            _save_evidence_json("PT-CAD-QC-001_single_dxf_mode", {
-                "test": "test_flr_plan_dxf_cad_quality_gate",
-                "status": "FAIL",
-                "rationale": message,
-                "byte_size": len(body),
-                "lineage": lineage,
-            })
+            _save_evidence_json(
+                "PT-CAD-QC-001_single_dxf_mode",
+                {
+                    "test": "test_flr_plan_dxf_cad_quality_gate",
+                    "status": "FAIL",
+                    "rationale": message,
+                    "byte_size": len(body),
+                    "lineage": lineage,
+                },
+            )
             pytest.fail(message)
 
         # ── ZIP mode: run full CAD quality oracle ──────────────────
@@ -3427,61 +4252,81 @@ class TestCADQualityLive:
         if "manifest.json" in names:
             manifest_data = json.loads(zf.read("manifest.json"))
             artifact_evidence["manifest"] = manifest_data
-            _save_evidence_json("PT-CAD-QC-001_manifest", {
-                "test": "test_flr_plan_dxf_cad_quality_gate",
-                "manifest": manifest_data,
-                "lineage": lineage,
-            })
+            _save_evidence_json(
+                "PT-CAD-QC-001_manifest",
+                {
+                    "test": "test_flr_plan_dxf_cad_quality_gate",
+                    "manifest": manifest_data,
+                    "lineage": lineage,
+                },
+            )
 
         # Extract dim_source_map files
-        ds_map_files = sorted(n for n in names if "dim_source_map" in n and n.endswith(".json"))
+        ds_map_files = sorted(
+            n for n in names if "dim_source_map" in n and n.endswith(".json")
+        )
         for ds_path in ds_map_files:
             ds_data = json.loads(zf.read(ds_path))
-            _save_evidence_json(f"PT-CAD-QC-001_{ds_path.replace('/', '_')}", {
-                "test": "test_flr_plan_dxf_cad_quality_gate",
-                "file": ds_path,
-                "data": ds_data,
-                "lineage": lineage,
-            })
+            _save_evidence_json(
+                f"PT-CAD-QC-001_{ds_path.replace('/', '_')}",
+                {
+                    "test": "test_flr_plan_dxf_cad_quality_gate",
+                    "file": ds_path,
+                    "data": ds_data,
+                    "lineage": lineage,
+                },
+            )
 
         # Extract DXF floor files — save SHA-256 for parser log evidence
         dxf_files = sorted(n for n in names if n.endswith(".dxf"))
         dxf_parser_log = []
         for dxf_path in dxf_files:
             dxf_bytes = zf.read(dxf_path)
-            dxf_parser_log.append({
-                "file": dxf_path,
-                "byte_size": len(dxf_bytes),
-                "sha256": hashlib.sha256(dxf_bytes).hexdigest(),
-            })
+            dxf_parser_log.append(
+                {
+                    "file": dxf_path,
+                    "byte_size": len(dxf_bytes),
+                    "sha256": hashlib.sha256(dxf_bytes).hexdigest(),
+                }
+            )
         artifact_evidence["dxf_parser_log"] = dxf_parser_log
-        _save_evidence_json("PT-CAD-QC-001_zip_artifact_summary", {
-            "test": "test_flr_plan_dxf_cad_quality_gate",
-            **artifact_evidence,
-        })
-        _save_evidence_json("PT-CAD-QC-001_dxf_parser_log", {
-            "test": "test_flr_plan_dxf_cad_quality_gate",
-            "dxf_parser_log": dxf_parser_log,
-            "lineage": lineage,
-        })
+        _save_evidence_json(
+            "PT-CAD-QC-001_zip_artifact_summary",
+            {
+                "test": "test_flr_plan_dxf_cad_quality_gate",
+                **artifact_evidence,
+            },
+        )
+        _save_evidence_json(
+            "PT-CAD-QC-001_dxf_parser_log",
+            {
+                "test": "test_flr_plan_dxf_cad_quality_gate",
+                "dxf_parser_log": dxf_parser_log,
+                "lineage": lineage,
+            },
+        )
 
         zf.close()
 
         # ── Save oracle verdict ────────────────────────────────────
-        _save_evidence_json("PT-CAD-QC-001_cad_quality_verdict", {
-            "test": "test_flr_plan_dxf_cad_quality_gate",
-            "verdict": report["verdict"],
-            "checks": report["checks"],
-            "errors": report["errors"],
-            "warnings": report.get("warnings", []),
-            "cross_artifact": report.get("cross_artifact", {}),
-            "lineage": lineage,
-        })
+        _save_evidence_json(
+            "PT-CAD-QC-001_cad_quality_verdict",
+            {
+                "test": "test_flr_plan_dxf_cad_quality_gate",
+                "verdict": report["verdict"],
+                "checks": report["checks"],
+                "errors": report["errors"],
+                "warnings": report.get("warnings", []),
+                "cross_artifact": report.get("cross_artifact", {}),
+                "lineage": lineage,
+            },
+        )
 
         # ── Record coverage ────────────────────────────────────────
         if report["verdict"] == "PASS":
             _record_coverage(
-                "FLR-PLAN-DXF-CAD-QC", "PASS",
+                "FLR-PLAN-DXF-CAD-QC",
+                "PASS",
                 f"CAD quality oracle PASS. "
                 f"Checks: {len(report['checks'])}. "
                 f"Floors: {len(dxf_files)}. "
@@ -3489,46 +4334,502 @@ class TestCADQualityLive:
                 f"All HARDENING §9 row 14 requirements verified against live artifact.",
             )
             _record_artifact(
-                "FLR-PLAN-DXF-CAD-QC", "DXF-ZIP", len(body),
-                _sha256(body), lineage, "PASS",
+                "FLR-PLAN-DXF-CAD-QC",
+                "DXF-ZIP",
+                len(body),
+                _sha256(body),
+                lineage,
+                "PASS",
             )
             _record_artifact(
-                "FLR-PLAN-PDF-CAD-QC", "PDF", len(floor_plan_pdf),
-                _sha256(floor_plan_pdf), lineage, "PASS",
+                "FLR-PLAN-PDF-CAD-QC",
+                "PDF",
+                len(floor_plan_pdf),
+                _sha256(floor_plan_pdf),
+                lineage,
+                "PASS",
             )
         else:
             error_summary = "; ".join(report["errors"][:5])
             _record_coverage(
-                "FLR-PLAN-DXF-CAD-QC", "FAIL",
+                "FLR-PLAN-DXF-CAD-QC",
+                "FAIL",
                 f"CAD quality oracle FAIL. "
                 f"Errors ({len(report['errors'])}): {error_summary}",
             )
             _record_artifact(
-                "FLR-PLAN-DXF-CAD-QC", "DXF-ZIP", len(body),
-                _sha256(body), lineage, "FAIL",
+                "FLR-PLAN-DXF-CAD-QC",
+                "DXF-ZIP",
+                len(body),
+                _sha256(body),
+                lineage,
+                "FAIL",
             )
             _record_artifact(
-                "FLR-PLAN-PDF-CAD-QC", "PDF", len(floor_plan_pdf),
-                _sha256(floor_plan_pdf), lineage, "FAIL",
+                "FLR-PLAN-PDF-CAD-QC",
+                "PDF",
+                len(floor_plan_pdf),
+                _sha256(floor_plan_pdf),
+                lineage,
+                "FAIL",
             )
 
-        _record_lineage({
-            **lineage,
-            "action": "paired_floor_plan_cad_quality_gate",
-            "doc_codes": ["FLR-PLAN-DXF", "FLR-PLAN-PDF"],
-        })
+        _record_lineage(
+            {
+                **lineage,
+                "action": "paired_floor_plan_cad_quality_gate",
+                "doc_codes": ["FLR-PLAN-DXF", "FLR-PLAN-PDF"],
+            }
+        )
 
         # ── Assert oracle PASS (this makes it a gate, not just a monitor) ──
         assert report["verdict"] == "PASS", (
             f"CAD quality gate FAILED. "
-            f"{len(report['errors'])} error(s): "
-            + "; ".join(report["errors"][:10])
+            f"{len(report['errors'])} error(s): " + "; ".join(report["errors"][:10])
         )
+
+
+def _phase28h_ac_loads() -> list[dict]:
+    return [
+        {
+            "id": load_id,
+            "name": name,
+            "type": "air_conditioner",
+            "power_w": 1800.0,
+            "quantity": 1,
+            "source": "user",
+        }
+        for load_id, name in (
+            ("AC-LIVING", "AC Living"),
+            ("AC-BEDROOM-2", "AC Bedroom 2"),
+            ("AC-BEDROOM-3", "AC Bedroom 3"),
+        )
+    ]
+
+
+def _phase28h_scenario_edits() -> dict[str, dict]:
+    ac_loads = _phase28h_ac_loads()
+    installed_base = {
+        "program.floor_count": 1,
+        "program.bedroom_count": 3,
+        "program.bathroom_count": 3,
+        "program.has_ev": True,
+        "electrical.phases": 3,
+        "electrical.voltage": 230.0,
+        "electrical.voltage_ll": 400.0,
+        "electrical.loads": ac_loads,
+        "solar.intent": "installed",
+        "solar.system_type": "on_grid",
+        "solar.target_load_ids": [load["id"] for load in ac_loads],
+        "solar.peak_sun_hours": 5.0,
+        "solar.derate": 0.8,
+        "ev.charger_power_kw": 7.0,
+    }
+    return {
+        "A": {
+            "program.floor_count": 1,
+            "program.bedroom_count": 2,
+            "program.bathroom_count": 1,
+            "program.has_ev": False,
+            "electrical.phases": 1,
+            "electrical.voltage": 230.0,
+            "electrical.voltage_ll": 230.0,
+            "electrical.loads": [ac_loads[0]],
+            "solar.target_load_ids": ["AC-LIVING"],
+            "solar.ac_hours_per_day": {"AC-LIVING": 8.0},
+            "solar.peak_sun_hours": 5.0,
+            "solar.derate": 0.8,
+            "solar.panel_watt": 550.0,
+            "solar.roof_area_m2": 40.0,
+        },
+        "B": {
+            "program.floor_count": 1,
+            "program.bedroom_count": 2,
+            "program.bathroom_count": 2,
+            "program.has_ev": False,
+            "electrical.phases": 1,
+            "electrical.voltage": 230.0,
+            "electrical.voltage_ll": 230.0,
+            "electrical.loads": [ac_loads[0]],
+            "solar.intent": "none",
+            "solar.system_type": "on_grid",
+        },
+        "C": {
+            **installed_base,
+            "solar.ac_hours_per_day": {load["id"]: 8.0 for load in ac_loads},
+            "solar.ev_kwh_per_day": 14.0,
+            "solar.panel_watt": 550.0,
+            "solar.roof_area_m2": 80.0,
+        },
+        "D": {
+            **installed_base,
+            "solar.ac_hours_per_day": {
+                "AC-LIVING": 6.0,
+                "AC-BEDROOM-2": 10.0,
+                "AC-BEDROOM-3": 12.0,
+            },
+            "solar.ev_kwh_per_day": 18.0,
+            "solar.panel_watt": 450.0,
+            "solar.roof_area_m2": 120.0,
+        },
+        "E": {
+            "program.floor_count": 1,
+            "program.bathroom_count": 1,
+            "electrical.loads": [ac_loads[0]],
+            "solar.intent": "installed",
+            "solar.system_type": "off_grid",
+            "solar.target_load_ids": ["AC-LIVING"],
+        },
+        "F": {
+            "program.floor_count": 1,
+            "program.bathroom_count": 2,
+            "program.has_solar": False,
+            "electrical.phases": 1,
+        },
+    }
+
+
+def _phase28h_add_assertion(
+    assertions: list[dict],
+    name: str,
+    passed: bool,
+    *,
+    expected: object,
+    actual: object,
+) -> None:
+    assertions.append(
+        {
+            "name": name,
+            "passed": bool(passed),
+            "expected": expected,
+            "actual": actual,
+        }
+    )
+
+
+def _phase28h_same_value(left: object, right: object) -> bool:
+    if left is None or right is None:
+        return left is None and right is None
+    if (
+        isinstance(left, (int, float))
+        and not isinstance(left, bool)
+        and isinstance(right, (int, float))
+        and not isinstance(right, bool)
+    ):
+        return abs(float(left) - float(right)) <= 1e-6
+    return left == right
+
+
+def _phase28h_calc_trace_assertions(
+    scenario: str,
+    calculations: dict[str, dict],
+    sld_metadata: dict,
+) -> list[dict]:
+    """Compare persisted calculation rows to the exact SLD trace field by field."""
+
+    assertions: list[dict] = []
+    calc_rows = calculations.get("electrical", {}).get("circuits", [])
+    trace = sld_metadata.get("electrical_artifact_trace", {})
+    trace_rows = trace.get("circuits", []) if isinstance(trace, dict) else []
+    calc_by_id = {
+        str(row.get("circuit_id") or ""): row
+        for row in calc_rows
+        if isinstance(row, dict) and row.get("circuit_id")
+    }
+    trace_by_id = {
+        str(row.get("circuit_id") or ""): row
+        for row in trace_rows
+        if isinstance(row, dict) and row.get("circuit_id")
+    }
+    _phase28h_add_assertion(
+        assertions,
+        f"{scenario}.calculation_sld.circuit_ids",
+        bool(calc_by_id) and set(calc_by_id) == set(trace_by_id),
+        expected=sorted(calc_by_id),
+        actual=sorted(trace_by_id),
+    )
+    fields = {
+        "description": "description",
+        "type": "load_type",
+        "load_va": "load_va",
+        "demand_load_va": "demand_load_va",
+        "current_a": "current_a",
+        "phase": "phase",
+        "poles": "poles",
+        "breaker_a": "breaker_a",
+        "ic_ka": "ic_ka",
+        "wire_mm2": "wire_size_mm2",
+        "conductor_count": "conductor_count",
+        "ground_wire_mm2": "ground_wire_mm2",
+        "conduit_size_mm": "conduit_size_mm",
+        "route_length_m": "route_length_m",
+        "voltage_drop_pct": "voltage_drop_pct",
+        "rcd_type": "rcd_type",
+        "requires_rcd": "requires_rcd",
+    }
+    for circuit_id in sorted(set(calc_by_id) & set(trace_by_id)):
+        calc_row = calc_by_id[circuit_id]
+        trace_row = trace_by_id[circuit_id]
+        for calc_field, trace_field in fields.items():
+            expected = calc_row.get(calc_field)
+            actual = trace_row.get(trace_field)
+            _phase28h_add_assertion(
+                assertions,
+                f"{scenario}.calculation_sld.{circuit_id}.{trace_field}",
+                _phase28h_same_value(expected, actual),
+                expected=expected,
+                actual=actual,
+            )
+    return assertions
+
+
+def _phase28h_export_map(
+    artifacts: dict[str, dict],
+    design_run_id: str,
+) -> dict[str, SimpleNamespace]:
+    formats = {
+        "SLD": "PDF",
+        "LOAD-SCHEDULE": "XLSX",
+        "PIPE-LAYOUT": "PDF",
+        "FLR-PLAN-DXF": "DXF",
+    }
+    return {
+        code: SimpleNamespace(
+            id=artifacts[code]["export_id"],
+            design_run_id=design_run_id,
+            format=formats[code],
+            content=artifacts[code]["body"],
+            export_metadata=artifacts[code]["metadata"],
+        )
+        for code in formats
+    }
+
+
+def _phase28h_solar_kinds(boq: dict) -> set[str]:
+    accepted = {
+        "pv_module",
+        "solar_inverter",
+        "solar_protection",
+        "solar_mounting",
+    }
+    return {
+        str(
+            row.get("price_snapshot", {}).get("catalog_resolution", {}).get("kind")
+            or ""
+        )
+        for row in boq.get("items", [])
+        if str(
+            row.get("price_snapshot", {}).get("catalog_resolution", {}).get("kind")
+            or ""
+        )
+        in accepted
+    }
+
+
+def _phase28h_semantic_result_hash(
+    calculations: dict[str, dict],
+    boq: dict,
+) -> str:
+    boq_rows = sorted(
+        (
+            {
+                "discipline": row.get("discipline"),
+                "item_code": row.get("item_code"),
+                "description": row.get("description"),
+                "unit": row.get("unit"),
+                "quantity": row.get("quantity"),
+                "unit_price_thb": row.get("unit_price_thb"),
+                "total_price_thb": row.get("total_price_thb"),
+                "catalog_kind": row.get("price_snapshot", {})
+                .get("catalog_resolution", {})
+                .get("kind"),
+            }
+            for row in boq.get("items", [])
+        ),
+        key=lambda row: (
+            str(row["discipline"]),
+            str(row["item_code"]),
+            str(row["description"]),
+        ),
+    )
+    payload = {
+        "electrical": calculations.get("electrical", {}),
+        "solar": calculations.get("solar", {}),
+        "boq_rows": boq_rows,
+        "boq_total": boq.get("grand_total_thb"),
+    }
+    return hashlib.sha256(
+        json.dumps(
+            payload,
+            sort_keys=True,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            default=str,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _phase28h_artifact_semantic_hash(
+    document_code: str,
+    artifact: dict,
+) -> str:
+    """Return the stable model/truth hash while excluding audit lineage IDs."""
+
+    semantic_key = {
+        "SLD": "topology_model_hash",
+        "LOAD-SCHEDULE": "panel_schedule_model_hash",
+        "PIPE-LAYOUT": "route_model_hash",
+        "FLR-PLAN-DXF": "drawing_set_model_hash",
+        "BOQ-ELEC": "boq_truth_hash",
+    }[document_code]
+    value = str(artifact.get("metadata", {}).get(semantic_key) or "")
+    assert len(value) == 64, f"{document_code} missing stable {semantic_key}: {value!r}"
+    return value
+
+
+def _phase28h_run_artifact_oracles(
+    *,
+    scenario: str,
+    project_id: str,
+    spec_id: str,
+    design_run_id: str,
+    calculations: dict[str, dict],
+    artifacts: dict[str, dict],
+) -> tuple[list[dict], dict]:
+    """Run structural, visual, formula, CAD, and parity checks on one registry."""
+
+    sld = artifacts["SLD"]
+    load = artifacts["LOAD-SCHEDULE"]
+    dxf = artifacts["FLR-PLAN-DXF"]
+    floor_pdf = artifacts["FLR-PLAN-PDF"]
+    oracle_outputs: dict[str, dict] = {}
+    oracle_outputs["sld_topology"] = run_sld_topology_oracle(
+        sld_body=sld["body"],
+        load_schedule_body=load["body"],
+        sld_metadata=sld["metadata"],
+        load_metadata=load["metadata"],
+        project_id=project_id,
+        spec_id=spec_id,
+        design_run_id=design_run_id,
+        sld_export_id=sld["export_id"],
+        load_export_id=load["export_id"],
+        sld_sha=sld["sha256"],
+        load_sha=load["sha256"],
+    )
+    oracle_outputs["sld_render"] = run_sld_render_oracle(
+        sld_body=sld["body"],
+        sld_metadata=sld["metadata"],
+        project_id=project_id,
+        spec_id=spec_id,
+        design_run_id=design_run_id,
+        sld_export_id=sld["export_id"],
+        sld_sha=sld["sha256"],
+    )
+    oracle_outputs["load_schedule"] = run_load_schedule_oracle(
+        load_schedule_body=load["body"],
+        load_metadata=load["metadata"],
+        sld_metadata=sld["metadata"],
+        project_id=project_id,
+        spec_id=spec_id,
+        design_run_id=design_run_id,
+        load_export_id=load["export_id"],
+        load_sha=load["sha256"],
+    )
+    boq_outputs: dict[str, dict] = {}
+    for doc_code in (
+        "BOQ-ARCH",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "BOQ-CONC",
+        "BOQ-DW",
+    ):
+        artifact = artifacts[doc_code]
+        recalculated = _recalculate_xlsx_with_libreoffice(
+            artifact["body"], f"P28H-{scenario}-{doc_code}"
+        )
+        boq_outputs[doc_code] = run_boq_truth_oracle(
+            document_code=doc_code,
+            workbook_body=artifact["body"],
+            recalculated_body=recalculated,
+            export_metadata=artifact["metadata"],
+            project_id=project_id,
+            spec_id=spec_id,
+            design_run_id=design_run_id,
+            export_id=artifact["export_id"],
+            sha256=artifact["sha256"],
+            require_recalculated=True,
+        )
+    oracle_outputs["boq"] = boq_outputs
+    verify_dxf_zip_quality = _load_cad_quality_oracle()
+    oracle_outputs["cad"] = verify_dxf_zip_quality(
+        dxf["body"], floor_plan_pdf_bytes=floor_pdf["body"]
+    )
+    oracle_outputs["parity"] = build_engineer_package_parity(
+        _phase28h_export_map(artifacts, design_run_id)
+    )
+
+    assertions = _phase28h_calc_trace_assertions(
+        scenario, calculations, sld["metadata"]
+    )
+    for oracle_name in ("sld_topology", "sld_render", "load_schedule"):
+        output = oracle_outputs[oracle_name]
+        _phase28h_add_assertion(
+            assertions,
+            f"{scenario}.{oracle_name}.verdict",
+            output.get("verdict") == "PASS",
+            expected="PASS",
+            actual=output.get("verdict"),
+        )
+        for assertion in output.get("assertions", []):
+            _phase28h_add_assertion(
+                assertions,
+                f"{scenario}.{oracle_name}.{assertion.get('name', 'unnamed')}",
+                assertion.get("passed") is True,
+                expected=assertion.get("expected", True),
+                actual=assertion.get("actual", assertion.get("detail")),
+            )
+    for doc_code, output in boq_outputs.items():
+        _phase28h_add_assertion(
+            assertions,
+            f"{scenario}.{doc_code}.truth",
+            output.get("verdict") == "PASS",
+            expected="PASS",
+            actual=output.get("failure_reasons", []),
+        )
+    cad = oracle_outputs["cad"]
+    _phase28h_add_assertion(
+        assertions,
+        f"{scenario}.dxf.cad_quality",
+        cad.get("verdict") == "PASS",
+        expected="PASS",
+        actual=cad.get("errors", []),
+    )
+    parity = oracle_outputs["parity"]
+    _phase28h_add_assertion(
+        assertions,
+        f"{scenario}.cross_artifact.parity",
+        parity.get("verdict") == "PASS",
+        expected="PASS",
+        actual=parity.get("errors", []),
+    )
+    summary = {
+        "sld_topology": oracle_outputs["sld_topology"].get("verdict"),
+        "sld_render": oracle_outputs["sld_render"].get("verdict"),
+        "sld_render_score": oracle_outputs["sld_render"].get("weighted_rubric"),
+        "load_schedule": oracle_outputs["load_schedule"].get("verdict"),
+        "boq": {code: output.get("verdict") for code, output in boq_outputs.items()},
+        "cad": cad.get("verdict"),
+        "cad_errors": cad.get("errors", []),
+        "parity": parity.get("verdict"),
+        "parity_errors": parity.get("errors", []),
+    }
+    return assertions, summary
 
 
 # ══════════════════════════════════════════════════════════════════
 # PT-DOMAIN-001~006: Post-deploy domain/cross-document oracle proofs
 # ══════════════════════════════════════════════════════════════════
+
 
 class TestDomainCrossDocOracles:
     """Post-deploy domain/cross-document oracle proofs.
@@ -3557,7 +4858,10 @@ class TestDomainCrossDocOracles:
 
     # ── Shared oracle download helper ──────────────────────────────
     def _download_artifact(
-        self, headers: dict, dr_id: str, doc_code: str,
+        self,
+        headers: dict,
+        dr_id: str,
+        doc_code: str,
     ) -> tuple[bytes, str, str]:
         """Generate + download an export. Returns (body, export_id, sha256).
 
@@ -3573,7 +4877,10 @@ class TestDomainCrossDocOracles:
         return body, export_id, _sha256(body)
 
     def _download_artifact_with_metadata(
-        self, headers: dict, dr_id: str, doc_code: str,
+        self,
+        headers: dict,
+        dr_id: str,
+        doc_code: str,
     ) -> tuple[bytes, str, str, dict]:
         """Download deployed bytes and the metadata returned for that export."""
         gen = _generate_export(headers, dr_id, doc_code)
@@ -3589,8 +4896,104 @@ class TestDomainCrossDocOracles:
         assert len(body) > 100, f"{doc_code} body too small: {len(body)} bytes"
         return body, export_id, _sha256(body), metadata
 
+    def test_boq_truth_oracle(
+        self,
+        shared_pipeline: dict,
+        shared_artifact_registry: dict,
+    ) -> None:
+        """PT-DOMAIN-000: deployed BOQs pass strict routing/price/formula truth."""
+        if shared_pipeline.get("quota_exceeded"):
+            _record_coverage("BOQ-TRUTH-ORACLE", "FAIL", "AI quota exceeded")
+            _oracle_verdicts["BOQ-TRUTH-ORACLE"] = "FAIL"
+            pytest.fail("AI quota exceeded")
+
+        documents: dict[str, dict] = {}
+        for doc_code in (
+            "BOQ-ARCH",
+            "BOQ-ELEC",
+            "BOQ-SAN",
+            "BOQ-CONC",
+            "BOQ-DW",
+        ):
+            artifact = shared_artifact_registry["artifacts"][doc_code]
+            recalculated = _recalculate_xlsx_with_libreoffice(
+                artifact["body"], doc_code
+            )
+            documents[doc_code] = run_boq_truth_oracle(
+                document_code=doc_code,
+                workbook_body=artifact["body"],
+                recalculated_body=recalculated,
+                export_metadata=artifact["metadata"],
+                project_id=shared_pipeline["project_id"],
+                spec_id=shared_pipeline.get("spec_id", ""),
+                design_run_id=shared_pipeline["dr_id"],
+                export_id=artifact["export_id"],
+                sha256=artifact["sha256"],
+                require_recalculated=True,
+            )
+
+        failed = [
+            doc_code
+            for doc_code, evidence in documents.items()
+            if evidence["verdict"] != "PASS"
+        ]
+        combined_assertions = [
+            {**assertion, "name": f"{doc_code}:{assertion['name']}"}
+            for doc_code, evidence in documents.items()
+            for assertion in evidence["assertions"]
+        ]
+        combined = {
+            "schema": "scaffold.live.boq-truth.v1",
+            "oracle": "boq-truth-oracle",
+            "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+            "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+            "project_id": shared_pipeline["project_id"],
+            "spec_id": shared_pipeline.get("spec_id", ""),
+            "design_run_id": shared_pipeline["dr_id"],
+            "export_ids": {
+                doc_code: artifact["export_id"]
+                for doc_code, artifact in shared_artifact_registry["artifacts"].items()
+                if doc_code.startswith("BOQ-")
+            },
+            "artifacts": {
+                doc_code: {
+                    "sha256": artifact["sha256"],
+                    "byte_size": len(artifact["body"]),
+                }
+                for doc_code, artifact in shared_artifact_registry["artifacts"].items()
+                if doc_code.startswith("BOQ-")
+            },
+            "assertions": combined_assertions,
+            "extracted_values": {"documents": documents},
+            "verdict": "PASS" if not failed else "FAIL",
+            "failure_reasons": [
+                f"{doc_code}:{reason}"
+                for doc_code, evidence in documents.items()
+                for reason in evidence["failure_reasons"]
+            ],
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        _save_oracle_evidence(
+            "boq-truth-oracle.json",
+            "PT-DOMAIN-000_boq_truth_oracle",
+            combined,
+        )
+        _oracle_verdicts["BOQ-TRUTH-ORACLE"] = combined["verdict"]
+        _record_coverage(
+            "BOQ-TRUTH-ORACLE",
+            combined["verdict"],
+            "All deployed BOQs passed independent formula and LibreOffice recalc"
+            if not failed
+            else f"Failed BOQs: {', '.join(failed)}",
+        )
+        assert not failed, f"BOQ truth oracle failed: {', '.join(failed)}"
+
     # ── Oracle 1: SLD topology ────────────────────────────────────
-    def test_sld_topology_oracle(self, shared_pipeline: dict) -> None:
+    def test_sld_topology_oracle(
+        self,
+        shared_pipeline: dict,
+        shared_artifact_registry: dict,
+    ) -> None:
         """PT-DOMAIN-001: SLD topology cross-checks with LOAD-SCHEDULE.
 
         Proves the SLD describes a real electrical graph (meter→main→panel→circuits)
@@ -3602,30 +5005,24 @@ class TestDomainCrossDocOracles:
             pytest.fail("AI quota exceeded")
             return
 
-        headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
         spec_id = shared_pipeline.get("spec_id", "")
-
-        sld_body, sld_eid, sld_sha, sld_metadata = self._download_artifact_with_metadata(
-            headers, dr_id, "SLD"
-        )
-        load_body, load_eid, load_sha, load_metadata = self._download_artifact_with_metadata(
-            headers, dr_id, "LOAD-SCHEDULE"
-        )
+        sld = shared_artifact_registry["artifacts"]["SLD"]
+        load = shared_artifact_registry["artifacts"]["LOAD-SCHEDULE"]
 
         evidence = run_sld_topology_oracle(
-            sld_body=sld_body,
-            load_schedule_body=load_body,
-            sld_metadata=sld_metadata,
-            load_metadata=load_metadata,
+            sld_body=sld["body"],
+            load_schedule_body=load["body"],
+            sld_metadata=sld["metadata"],
+            load_metadata=load["metadata"],
             project_id=pid,
             spec_id=spec_id,
             design_run_id=dr_id,
-            sld_export_id=sld_eid,
-            load_export_id=load_eid,
-            sld_sha=sld_sha,
-            load_sha=load_sha,
+            sld_export_id=sld["export_id"],
+            load_export_id=load["export_id"],
+            sld_sha=sld["sha256"],
+            load_sha=load["sha256"],
         )
 
         _save_oracle_evidence(
@@ -3636,38 +5033,47 @@ class TestDomainCrossDocOracles:
         _oracle_verdicts["SLD-TOPOLOGY-ORACLE"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":
-            _record_coverage("SLD-TOPOLOGY-ORACLE", "PASS", evidence["failure_reasons"] or "All SLD topology assertions passed")
+            _record_coverage(
+                "SLD-TOPOLOGY-ORACLE",
+                "PASS",
+                evidence["failure_reasons"] or "All SLD topology assertions passed",
+            )
         else:
-            _record_coverage("SLD-TOPOLOGY-ORACLE", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+            _record_coverage(
+                "SLD-TOPOLOGY-ORACLE",
+                "FAIL",
+                "; ".join(evidence["failure_reasons"][:5]),
+            )
 
         assert evidence["verdict"] == "PASS", (
             f"SLD topology oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
         )
 
-    def test_sld_render_oracle(self, shared_pipeline: dict) -> None:
+    def test_sld_render_oracle(
+        self,
+        shared_pipeline: dict,
+        shared_artifact_registry: dict,
+    ) -> None:
         """PT-DOMAIN-001R: rasterise the deployed SLD and prove readable coverage."""
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage("SLD-RENDER-ORACLE", "FAIL", "AI quota exceeded")
             _oracle_verdicts["SLD-RENDER-ORACLE"] = "FAIL"
             pytest.fail("AI quota exceeded")
 
-        headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
         spec_id = shared_pipeline.get("spec_id", "")
-        sld_body, sld_eid, sld_sha, sld_metadata = self._download_artifact_with_metadata(
-            headers, dr_id, "SLD"
-        )
+        sld = shared_artifact_registry["artifacts"]["SLD"]
         evidence = run_sld_render_oracle(
-            sld_body=sld_body,
-            sld_metadata=sld_metadata,
+            sld_body=sld["body"],
+            sld_metadata=sld["metadata"],
             project_id=pid,
             spec_id=spec_id,
             design_run_id=dr_id,
-            sld_export_id=sld_eid,
-            sld_sha=sld_sha,
+            sld_export_id=sld["export_id"],
+            sld_sha=sld["sha256"],
         )
-        _save_pdf_render_evidence(sld_body, evidence)
+        _save_pdf_render_evidence(sld["body"], evidence)
         _save_oracle_evidence(
             "sld-render-oracle.json",
             "PT-DOMAIN-001R_sld_render_oracle",
@@ -3685,31 +5091,32 @@ class TestDomainCrossDocOracles:
             f"SLD render oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
         )
 
-    def test_load_schedule_oracle(self, shared_pipeline: dict) -> None:
+    def test_load_schedule_oracle(
+        self,
+        shared_pipeline: dict,
+        shared_artifact_registry: dict,
+    ) -> None:
         """PT-DOMAIN-001B: every live circuit/formula/VD row matches SLD metadata."""
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage("LOAD-SCHEDULE-ORACLE", "FAIL", "AI quota exceeded")
             _oracle_verdicts["LOAD-SCHEDULE-ORACLE"] = "FAIL"
             pytest.fail("AI quota exceeded")
 
-        headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
         spec_id = shared_pipeline.get("spec_id", "")
-        load_body, load_eid, load_sha, load_metadata = self._download_artifact_with_metadata(
-            headers, dr_id, "LOAD-SCHEDULE"
-        )
-        _, _, _, sld_metadata = self._download_artifact_with_metadata(headers, dr_id, "SLD")
+        load = shared_artifact_registry["artifacts"]["LOAD-SCHEDULE"]
+        sld = shared_artifact_registry["artifacts"]["SLD"]
 
         evidence = run_load_schedule_oracle(
-            load_schedule_body=load_body,
-            load_metadata=load_metadata,
-            sld_metadata=sld_metadata,
+            load_schedule_body=load["body"],
+            load_metadata=load["metadata"],
+            sld_metadata=sld["metadata"],
             project_id=pid,
             spec_id=spec_id,
             design_run_id=dr_id,
-            load_export_id=load_eid,
-            load_sha=load_sha,
+            load_export_id=load["export_id"],
+            load_sha=load["sha256"],
         )
         _save_oracle_evidence(
             "load-schedule-oracle.json",
@@ -3729,7 +5136,11 @@ class TestDomainCrossDocOracles:
         )
 
     # ── Oracle 2: Pipe route ──────────────────────────────────────
-    def test_pipe_route_oracle(self, shared_pipeline: dict) -> None:
+    def test_pipe_route_oracle(
+        self,
+        shared_pipeline: dict,
+        shared_artifact_registry: dict,
+    ) -> None:
         """PT-DOMAIN-002: Pipe route cross-checks with FIXTURE-SCHEDULE + PUMP-CALC.
 
         Proves PIPE-LAYOUT has supply/drain/vent/riser/slope/diameter labels,
@@ -3741,37 +5152,29 @@ class TestDomainCrossDocOracles:
             pytest.fail("AI quota exceeded")
             return
 
-        headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
         spec_id = shared_pipeline.get("spec_id", "")
-
-        pipe_body, pipe_eid, pipe_sha, pipe_metadata = self._download_artifact_with_metadata(
-            headers, dr_id, "PIPE-LAYOUT"
-        )
-        fixture_body, fixture_eid, fixture_sha, fixture_metadata = self._download_artifact_with_metadata(
-            headers, dr_id, "FIXTURE-SCHEDULE"
-        )
-        pump_body, pump_eid, pump_sha, pump_metadata = self._download_artifact_with_metadata(
-            headers, dr_id, "PUMP-CALC"
-        )
+        pipe = shared_artifact_registry["artifacts"]["PIPE-LAYOUT"]
+        fixture = shared_artifact_registry["artifacts"]["FIXTURE-SCHEDULE"]
+        pump = shared_artifact_registry["artifacts"]["PUMP-CALC"]
 
         evidence = run_pipe_route_oracle(
-            pipe_body=pipe_body,
-            fixture_body=fixture_body,
-            pump_body=pump_body,
-            pipe_metadata=pipe_metadata,
-            fixture_metadata=fixture_metadata,
-            pump_metadata=pump_metadata,
+            pipe_body=pipe["body"],
+            fixture_body=fixture["body"],
+            pump_body=pump["body"],
+            pipe_metadata=pipe["metadata"],
+            fixture_metadata=fixture["metadata"],
+            pump_metadata=pump["metadata"],
             project_id=pid,
             spec_id=spec_id,
             design_run_id=dr_id,
-            pipe_export_id=pipe_eid,
-            fixture_export_id=fixture_eid,
-            pump_export_id=pump_eid,
-            pipe_sha=pipe_sha,
-            fixture_sha=fixture_sha,
-            pump_sha=pump_sha,
+            pipe_export_id=pipe["export_id"],
+            fixture_export_id=fixture["export_id"],
+            pump_export_id=pump["export_id"],
+            pipe_sha=pipe["sha256"],
+            fixture_sha=fixture["sha256"],
+            pump_sha=pump["sha256"],
         )
 
         _save_oracle_evidence(
@@ -3782,38 +5185,43 @@ class TestDomainCrossDocOracles:
         _oracle_verdicts["PIPE-ROUTE-ORACLE"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":
-            _record_coverage("PIPE-ROUTE-ORACLE", "PASS", "All pipe route oracle assertions passed")
+            _record_coverage(
+                "PIPE-ROUTE-ORACLE", "PASS", "All pipe route oracle assertions passed"
+            )
         else:
-            _record_coverage("PIPE-ROUTE-ORACLE", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+            _record_coverage(
+                "PIPE-ROUTE-ORACLE", "FAIL", "; ".join(evidence["failure_reasons"][:5])
+            )
 
         assert evidence["verdict"] == "PASS", (
             f"Pipe route oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
         )
 
-    def test_pipe_render_oracle(self, shared_pipeline: dict) -> None:
+    def test_pipe_render_oracle(
+        self,
+        shared_pipeline: dict,
+        shared_artifact_registry: dict,
+    ) -> None:
         """PT-DOMAIN-002R: rasterise deployed PIPE-LAYOUT pages and prove room fit."""
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage("PIPE-RENDER-ORACLE", "FAIL", "AI quota exceeded")
             _oracle_verdicts["PIPE-RENDER-ORACLE"] = "FAIL"
             pytest.fail("AI quota exceeded")
 
-        headers = shared_pipeline["headers"]
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
         spec_id = shared_pipeline.get("spec_id", "")
-        pipe_body, pipe_eid, pipe_sha, pipe_metadata = self._download_artifact_with_metadata(
-            headers, dr_id, "PIPE-LAYOUT"
-        )
+        pipe = shared_artifact_registry["artifacts"]["PIPE-LAYOUT"]
         evidence = run_pipe_render_oracle(
-            pipe_body=pipe_body,
-            pipe_metadata=pipe_metadata,
+            pipe_body=pipe["body"],
+            pipe_metadata=pipe["metadata"],
             project_id=pid,
             spec_id=spec_id,
             design_run_id=dr_id,
-            pipe_export_id=pipe_eid,
-            pipe_sha=pipe_sha,
+            pipe_export_id=pipe["export_id"],
+            pipe_sha=pipe["sha256"],
         )
-        _save_pdf_render_evidence(pipe_body, evidence)
+        _save_pdf_render_evidence(pipe["body"], evidence)
         _save_oracle_evidence(
             "pipe-render-oracle.json",
             "PT-DOMAIN-002R_pipe_render_oracle",
@@ -3851,7 +5259,9 @@ class TestDomainCrossDocOracles:
 
         c3_body, c3_eid, c3_sha = self._download_artifact(headers, dr_id, "C3")
         str_body, str_eid, str_sha = self._download_artifact(headers, dr_id, "STR-CALC")
-        rebar_body, rebar_eid, rebar_sha = self._download_artifact(headers, dr_id, "REBAR-SCHEDULE")
+        rebar_body, rebar_eid, rebar_sha = self._download_artifact(
+            headers, dr_id, "REBAR-SCHEDULE"
+        )
 
         # C4 may not be generated yet — handle gracefully
         c4_body: bytes | None = None
@@ -3863,7 +5273,8 @@ class TestDomainCrossDocOracles:
             pass  # C4 not available — oracle will record FAIL for this
 
         export_ids = {
-            "C3": c3_eid, "STR-CALC": str_eid,
+            "C3": c3_eid,
+            "STR-CALC": str_eid,
             "REBAR-SCHEDULE": rebar_eid,
         }
         if c4_eid:
@@ -3897,9 +5308,17 @@ class TestDomainCrossDocOracles:
         _oracle_verdicts["STRUCTURAL-CROSS-DOC-ORACLE"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":
-            _record_coverage("STRUCTURAL-CROSS-DOC-ORACLE", "PASS", "All structural cross-doc assertions passed")
+            _record_coverage(
+                "STRUCTURAL-CROSS-DOC-ORACLE",
+                "PASS",
+                "All structural cross-doc assertions passed",
+            )
         else:
-            _record_coverage("STRUCTURAL-CROSS-DOC-ORACLE", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+            _record_coverage(
+                "STRUCTURAL-CROSS-DOC-ORACLE",
+                "FAIL",
+                "; ".join(evidence["failure_reasons"][:5]),
+            )
 
         assert evidence["verdict"] == "PASS", (
             f"Structural cross-doc oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
@@ -3924,8 +5343,13 @@ class TestDomainCrossDocOracles:
         spec_id = shared_pipeline.get("spec_id", "")
 
         drawing_doc_codes = [
-            "FLR-PLAN-PDF", "A2", "E3", "E4", "C3",
-            "PIPE-LAYOUT", "SLD",
+            "FLR-PLAN-PDF",
+            "A2",
+            "E3",
+            "E4",
+            "C3",
+            "PIPE-LAYOUT",
+            "SLD",
         ]
 
         all_failures: list[str] = []
@@ -3935,7 +5359,9 @@ class TestDomainCrossDocOracles:
 
         for doc_code in drawing_doc_codes:
             try:
-                pdf_body, export_id, pdf_sha = self._download_artifact(headers, dr_id, doc_code)
+                pdf_body, export_id, pdf_sha = self._download_artifact(
+                    headers, dr_id, doc_code
+                )
             except AssertionError:
                 per_doc_results[doc_code] = "DOWNLOAD_FAILED"
                 all_failures.append(f"{doc_code}: download failed (404 or error)")
@@ -3952,7 +5378,10 @@ class TestDomainCrossDocOracles:
                 export_id=export_id,
                 pdf_sha=pdf_sha,
             )
-            _save_evidence_json(f"PT-DOMAIN-004_pdf_sheet_{doc_code.lower().replace('-', '_')}", evidence)
+            _save_evidence_json(
+                f"PT-DOMAIN-004_pdf_sheet_{doc_code.lower().replace('-', '_')}",
+                evidence,
+            )
             per_doc_results[doc_code] = evidence["verdict"]
             if evidence["verdict"] == "FAIL":
                 all_failures.extend(evidence["failure_reasons"][:3])
@@ -3992,9 +5421,15 @@ class TestDomainCrossDocOracles:
         )
 
         if overall == "PASS":
-            _record_coverage("PDF-SHEET-CONTRACT-ORACLE", "PASS", f"All {len(drawing_doc_codes)} drawing PDFs passed sheet contract")
+            _record_coverage(
+                "PDF-SHEET-CONTRACT-ORACLE",
+                "PASS",
+                f"All {len(drawing_doc_codes)} drawing PDFs passed sheet contract",
+            )
         else:
-            _record_coverage("PDF-SHEET-CONTRACT-ORACLE", "FAIL", "; ".join(all_failures[:5]))
+            _record_coverage(
+                "PDF-SHEET-CONTRACT-ORACLE", "FAIL", "; ".join(all_failures[:5])
+            )
 
         assert overall == "PASS", (
             f"PDF sheet contract oracle FAIL: {'; '.join(all_failures[:5])}"
@@ -4053,7 +5488,8 @@ class TestDomainCrossDocOracles:
                     {
                         "name": "required_thai_docs_downloadable",
                         "passed": False,
-                        "message": "Missing required docs: " + ", ".join(missing_doc_codes),
+                        "message": "Missing required docs: "
+                        + ", ".join(missing_doc_codes),
                     }
                 ],
                 "failure_reasons": missing_reasons,
@@ -4065,8 +5501,12 @@ class TestDomainCrossDocOracles:
                 evidence,
             )
             _oracle_verdicts["THAI-RENDER-PROOF"] = "FAIL"
-            _record_coverage("THAI-RENDER-PROOF", "FAIL", "; ".join(missing_reasons[:5]))
-            pytest.fail(f"Thai render proof missing required docs: {', '.join(missing_doc_codes)}")
+            _record_coverage(
+                "THAI-RENDER-PROOF", "FAIL", "; ".join(missing_reasons[:5])
+            )
+            pytest.fail(
+                f"Thai render proof missing required docs: {', '.join(missing_doc_codes)}"
+            )
 
         assert doc_bodies, "No Thai render docs could be downloaded"
 
@@ -4087,9 +5527,15 @@ class TestDomainCrossDocOracles:
         _oracle_verdicts["THAI-RENDER-PROOF"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":
-            _record_coverage("THAI-RENDER-PROOF", "PASS", "Thai font/text proof passed (Sarabun, extractable text, no mojibake)")
+            _record_coverage(
+                "THAI-RENDER-PROOF",
+                "PASS",
+                "Thai font/text proof passed (Sarabun, extractable text, no mojibake)",
+            )
         else:
-            _record_coverage("THAI-RENDER-PROOF", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+            _record_coverage(
+                "THAI-RENDER-PROOF", "FAIL", "; ".join(evidence["failure_reasons"][:5])
+            )
 
         assert evidence["verdict"] == "PASS", (
             f"Thai render proof FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
@@ -4135,12 +5581,568 @@ class TestDomainCrossDocOracles:
         _oracle_verdicts["X2-FULL-CONSISTENCY-ORACLE"] = evidence["verdict"]
 
         if evidence["verdict"] == "PASS":
-            _record_coverage("X2-FULL-CONSISTENCY-ORACLE", "PASS", "X2 consistency oracle passed")
+            _record_coverage(
+                "X2-FULL-CONSISTENCY-ORACLE", "PASS", "X2 consistency oracle passed"
+            )
         else:
-            _record_coverage("X2-FULL-CONSISTENCY-ORACLE", "FAIL", "; ".join(evidence["failure_reasons"][:5]))
+            _record_coverage(
+                "X2-FULL-CONSISTENCY-ORACLE",
+                "FAIL",
+                "; ".join(evidence["failure_reasons"][:5]),
+            )
 
         assert evidence["verdict"] == "PASS", (
             f"X2 consistency oracle FAIL: {'; '.join(evidence['failure_reasons'][:5])}"
+        )
+
+
+class TestPhase28HLiveVariationMatrix:
+    """Strict deployed A-F matrix plus G determinism proof on exact bytes."""
+
+    pytestmark = _live_skipif()
+
+    def test_phase28h_live_variation_oracle(
+        self,
+        post_headers: dict[str, str],
+        post_user_id: str,
+    ) -> None:
+        assertions: list[dict] = []
+        failures: list[str] = []
+        scenario_results: dict[str, dict] = {}
+        artifact_bindings: dict[str, dict] = {}
+        runtime: dict[str, dict] = {}
+        cleanup_results: list[dict[str, object]] = []
+        project_ids: list[str] = []
+        auth_renewals: list[dict[str, object]] = []
+
+        try:
+            edits_by_scenario = _phase28h_scenario_edits()
+
+            for scenario in ("A", "B", "C", "D", "F"):
+                _ensure_seed_headers_current(
+                    post_headers,
+                    stage=f"before_scenario_{scenario}",
+                    renewal_events=auth_renewals,
+                )
+                scenario_project_id = _create_project(post_headers, post_user_id, [])
+                project_ids.append(scenario_project_id)
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.live_project.created_via_public_api",
+                    bool(scenario_project_id),
+                    expected="non-empty project ID",
+                    actual=scenario_project_id,
+                )
+                brief_response = _submit_brief(
+                    post_headers,
+                    scenario_project_id,
+                    PHASE28H_BASE_BRIEF,
+                )
+                base_spec_id = _resolve_spec_id(
+                    post_headers, scenario_project_id, brief_response
+                )
+                spec = _revise_spec(
+                    post_headers,
+                    scenario_project_id,
+                    base_spec_id,
+                    edits_by_scenario[scenario],
+                )
+                design_run = _create_design_run(
+                    post_headers, scenario_project_id, spec["id"]
+                )
+                design_run_id = str(design_run.get("id") or "")
+                assert design_run_id, design_run
+                assert design_run.get("status", "").lower() == "completed", design_run
+                calculations = _get_calculation_results(post_headers, design_run_id)
+                boq = _get_boq(post_headers, design_run_id)
+                artifacts = _generate_artifact_registry(
+                    post_headers,
+                    design_run_id,
+                    PHASE28H_FULL_DOCUMENTS,
+                )
+                runtime[scenario] = {
+                    "project_id": scenario_project_id,
+                    "spec_id": spec["id"],
+                    "design_run_id": design_run_id,
+                    "calculations": calculations,
+                    "boq": boq,
+                    "artifacts": artifacts,
+                }
+
+                for doc_code, artifact in artifacts.items():
+                    second_download = _download_export(
+                        post_headers, artifact["export_id"]
+                    )
+                    same_download = (
+                        second_download.status_code == 200
+                        and second_download.content == artifact["body"]
+                    )
+                    _phase28h_add_assertion(
+                        assertions,
+                        f"{scenario}.{doc_code}.preview_download_same_bytes",
+                        same_download,
+                        expected=artifact["sha256"],
+                        actual=(
+                            _sha256(second_download.content)
+                            if second_download.status_code == 200
+                            else f"HTTP {second_download.status_code}"
+                        ),
+                    )
+                    artifact_bindings[f"{scenario}:{doc_code}"] = {
+                        "project_id": scenario_project_id,
+                        "export_id": artifact["export_id"],
+                        "sha256": artifact["sha256"],
+                        "byte_size": len(artifact["body"]),
+                        "design_run_id": design_run_id,
+                    }
+                    if doc_code in PHASE28H_REPEAT_DOCUMENTS:
+                        artifact_bindings[f"{scenario}:{doc_code}"]["semantic_hash"] = (
+                            _phase28h_artifact_semantic_hash(doc_code, artifact)
+                        )
+
+                if scenario in {"A", "B", "C"}:
+                    dxf = artifacts["FLR-PLAN-DXF"]
+                    _save_downloaded_artifact(
+                        f"PT-P28H-{scenario}_FLR-PLAN-DXF_{dxf['export_id']}.zip",
+                        dxf["body"],
+                    )
+                    sld = artifacts["SLD"]
+                    png = render_pdf_page_png(sld["body"], page_index=0)
+                    png_filename = f"PT-P28H-{scenario}_SLD_{sld['export_id']}.png"
+                    _save_downloaded_artifact(png_filename, png)
+                    artifact_bindings[f"{scenario}:SLD-RENDER"] = {
+                        "filename": png_filename,
+                        "sha256": _sha256(png),
+                        "byte_size": len(png),
+                        "source_pdf_sha256": sld["sha256"],
+                    }
+
+                scenario_assertions, oracle_summary = _phase28h_run_artifact_oracles(
+                    scenario=scenario,
+                    project_id=scenario_project_id,
+                    spec_id=spec["id"],
+                    design_run_id=design_run_id,
+                    calculations=calculations,
+                    artifacts=artifacts,
+                )
+                assertions.extend(scenario_assertions)
+                circuits = calculations["electrical"].get("circuits", [])
+                circuit_ids = [str(row.get("circuit_id") or "") for row in circuits]
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.electrical.circuit_ids_unique",
+                    bool(circuit_ids) and len(circuit_ids) == len(set(circuit_ids)),
+                    expected="non-empty unique circuit IDs",
+                    actual=circuit_ids,
+                )
+                lineage_ok = all(
+                    isinstance(row.get("source_ref"), dict)
+                    and bool(row["source_ref"])
+                    and str(row.get("source_status") or "").lower()
+                    not in {"", "mock", "placeholder", "unknown", "needs_data"}
+                    for row in circuits
+                )
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.electrical.circuit_lineage_complete",
+                    lineage_ok,
+                    expected="source_ref and accepted source_status on every circuit",
+                    actual=[
+                        {
+                            "id": row.get("circuit_id"),
+                            "source_status": row.get("source_status"),
+                            "has_source_ref": bool(row.get("source_ref")),
+                        }
+                        for row in circuits
+                    ],
+                )
+                independently_recomputed = sum(
+                    float(row["quantity"]) * float(row["unit_price_thb"])
+                    for row in boq["items"]
+                )
+                boq_rows_valid = all(
+                    float(row.get("quantity") or 0) > 0
+                    and float(row.get("unit_price_thb") or 0) > 0
+                    and abs(
+                        float(row.get("total_price_thb") or 0)
+                        - float(row["quantity"]) * float(row["unit_price_thb"])
+                    )
+                    <= 0.01
+                    and bool(row.get("price_snapshot", {}).get("source_meta"))
+                    for row in boq["items"]
+                )
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.boq.api_truth",
+                    boq_rows_valid
+                    and abs(float(boq["grand_total_thb"]) - independently_recomputed)
+                    <= 0.01,
+                    expected=round(independently_recomputed, 2),
+                    actual=boq.get("grand_total_thb"),
+                )
+
+                solar = calculations["solar"]
+                electrical = calculations["electrical"]
+                formal_types = set(
+                    artifacts["SLD"]["metadata"].get("formal_device_types", [])
+                )
+                expected_intent = {
+                    "A": "ready",
+                    "B": "none",
+                    "C": "installed",
+                    "D": "installed",
+                    "F": "none",
+                }[scenario]
+                expected_phase = 3 if scenario in {"C", "D"} else 1
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.solar.intent",
+                    solar.get("intent") == expected_intent,
+                    expected=expected_intent,
+                    actual=solar.get("intent"),
+                )
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.electrical.phase_count",
+                    electrical.get("phase_count") == expected_phase,
+                    expected=expected_phase,
+                    actual=electrical.get("phase_count"),
+                )
+                heater_count = sum(
+                    row.get("type") == "water_heater" for row in circuits
+                )
+                expected_heaters = {"A": 1, "B": 2, "C": 3, "D": 3, "F": 2}[scenario]
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.electrical.water_heater_count",
+                    heater_count == expected_heaters,
+                    expected=expected_heaters,
+                    actual=heater_count,
+                )
+                if scenario in {"A", "B", "F"}:
+                    _phase28h_add_assertion(
+                        assertions,
+                        f"{scenario}.boq.no_installed_solar_cost",
+                        not _phase28h_solar_kinds(boq),
+                        expected=[],
+                        actual=sorted(_phase28h_solar_kinds(boq)),
+                    )
+                if scenario == "A":
+                    _phase28h_add_assertion(
+                        assertions,
+                        "A.sld.future_tie_only",
+                        "future_connection" in formal_types
+                        and not formal_types.intersection(
+                            {
+                                "pv_array",
+                                "dc_isolator",
+                                "inverter",
+                                "ac_isolator",
+                                "pv_protection",
+                            }
+                        ),
+                        expected="future_connection only",
+                        actual=sorted(formal_types),
+                    )
+                elif scenario in {"B", "F"}:
+                    _phase28h_add_assertion(
+                        assertions,
+                        f"{scenario}.sld.no_solar_symbols",
+                        not formal_types.intersection(
+                            {
+                                "future_connection",
+                                "pv_array",
+                                "dc_isolator",
+                                "inverter",
+                                "ac_isolator",
+                                "pv_protection",
+                            }
+                        ),
+                        expected="no Solar symbols",
+                        actual=sorted(formal_types),
+                    )
+                else:
+                    required_installed = {
+                        "pv_array",
+                        "dc_isolator",
+                        "inverter",
+                        "ac_isolator",
+                        "pv_protection",
+                    }
+                    _phase28h_add_assertion(
+                        assertions,
+                        f"{scenario}.sld.installed_solar_chain",
+                        required_installed.issubset(formal_types),
+                        expected=sorted(required_installed),
+                        actual=sorted(formal_types),
+                    )
+                    _phase28h_add_assertion(
+                        assertions,
+                        f"{scenario}.boq.installed_solar_catalog",
+                        _phase28h_solar_kinds(boq)
+                        == {
+                            "pv_module",
+                            "solar_inverter",
+                            "solar_protection",
+                            "solar_mounting",
+                        },
+                        expected=[
+                            "pv_module",
+                            "solar_inverter",
+                            "solar_mounting",
+                            "solar_protection",
+                        ],
+                        actual=sorted(_phase28h_solar_kinds(boq)),
+                    )
+
+                scenario_results[scenario] = {
+                    "project_id": scenario_project_id,
+                    "spec_id": spec["id"],
+                    "design_run_id": design_run_id,
+                    "input_edits": edits_by_scenario[scenario],
+                    "solar": {
+                        key: solar.get(key)
+                        for key in (
+                            "intent",
+                            "system_type",
+                            "calculation_status",
+                            "target_daily_kwh",
+                            "pv_kw",
+                            "panel_count",
+                            "inverter_kw",
+                        )
+                    },
+                    "phase_count": electrical.get("phase_count"),
+                    "circuit_count": len(circuits),
+                    "water_heater_count": heater_count,
+                    "boq_total_thb": boq.get("grand_total_thb"),
+                    "boq_solar_kinds": sorted(_phase28h_solar_kinds(boq)),
+                    "oracle_summary": oracle_summary,
+                }
+
+            c = runtime["C"]
+            d = runtime["D"]
+            for field in ("target_daily_kwh", "pv_kw", "panel_count"):
+                _phase28h_add_assertion(
+                    assertions,
+                    f"C_D.solar.{field}.changes",
+                    c["calculations"]["solar"].get(field)
+                    != d["calculations"]["solar"].get(field),
+                    expected=f"C {field} != D {field}",
+                    actual={
+                        "C": c["calculations"]["solar"].get(field),
+                        "D": d["calculations"]["solar"].get(field),
+                    },
+                )
+            for doc_code in ("SLD", "BOQ-ELEC", "FLR-PLAN-DXF"):
+                _phase28h_add_assertion(
+                    assertions,
+                    f"C_D.{doc_code}.hash_changes",
+                    c["artifacts"][doc_code]["sha256"]
+                    != d["artifacts"][doc_code]["sha256"],
+                    expected="different SHA-256",
+                    actual={
+                        "C": c["artifacts"][doc_code]["sha256"],
+                        "D": d["artifacts"][doc_code]["sha256"],
+                    },
+                )
+
+            # E must fail before artifact generation because required off-grid
+            # autonomy, battery, and critical-load inputs were omitted.
+            _ensure_seed_headers_current(
+                post_headers,
+                stage="before_scenario_E",
+                renewal_events=auth_renewals,
+            )
+            project_e_id = _create_project(post_headers, post_user_id, [])
+            project_ids.append(project_e_id)
+            brief_e = _submit_brief(post_headers, project_e_id, PHASE28H_BASE_BRIEF)
+            base_spec_e_id = _resolve_spec_id(post_headers, project_e_id, brief_e)
+            spec_e = _revise_spec(
+                post_headers,
+                project_e_id,
+                base_spec_e_id,
+                edits_by_scenario["E"],
+            )
+            e_response = requests.post(
+                f"{POST_URL}/api/v1/projects/{project_e_id}/design-runs",
+                headers=post_headers,
+                json={"spec_id": spec_e["id"], "price_book_id": None},
+                timeout=DESIGN_RUN_TIMEOUT,
+            )
+            e_detail = e_response.json().get("detail", {})
+            e_passed = (
+                e_response.status_code == 409
+                and isinstance(e_detail, dict)
+                and e_detail.get("code") == "NEEDS_ENGINEER_INPUT"
+            )
+            _phase28h_add_assertion(
+                assertions,
+                "E.off_grid.fail_closed",
+                e_passed,
+                expected={"status": 409, "code": "NEEDS_ENGINEER_INPUT"},
+                actual={"status": e_response.status_code, "detail": e_detail},
+            )
+            _record_negative_control(
+                "phase28h-off-grid-missing-engineer-input",
+                e_response.status_code,
+                "409 NEEDS_ENGINEER_INPUT",
+                e_passed,
+            )
+            scenario_results["E"] = {
+                "project_id": project_e_id,
+                "spec_id": spec_e["id"],
+                "input_edits": edits_by_scenario["E"],
+                "status_code": e_response.status_code,
+                "detail": e_detail,
+            }
+
+            # G repeats C's exact persisted spec. IDs must differ while every
+            # selected generated byte stream and the engineering result hash stay equal.
+            _ensure_seed_headers_current(
+                post_headers,
+                stage="before_scenario_G",
+                renewal_events=auth_renewals,
+            )
+            run_g = _create_design_run(post_headers, c["project_id"], c["spec_id"])
+            run_g_id = str(run_g.get("id") or "")
+            calculations_g = _get_calculation_results(post_headers, run_g_id)
+            boq_g = _get_boq(post_headers, run_g_id)
+            artifacts_g = _generate_artifact_registry(
+                post_headers,
+                run_g_id,
+                PHASE28H_REPEAT_DOCUMENTS,
+            )
+            _phase28h_add_assertion(
+                assertions,
+                "G.design_run_id.differs",
+                run_g_id != c["design_run_id"],
+                expected=f"not {c['design_run_id']}",
+                actual=run_g_id,
+            )
+            _phase28h_add_assertion(
+                assertions,
+                "G.semantic_result_hash.deterministic",
+                _phase28h_semantic_result_hash(calculations_g, boq_g)
+                == _phase28h_semantic_result_hash(c["calculations"], c["boq"]),
+                expected=_phase28h_semantic_result_hash(c["calculations"], c["boq"]),
+                actual=_phase28h_semantic_result_hash(calculations_g, boq_g),
+            )
+            for doc_code, artifact_g in artifacts_g.items():
+                artifact_c = c["artifacts"][doc_code]
+                repeated_download = _download_export(
+                    post_headers, artifact_g["export_id"]
+                )
+                _phase28h_add_assertion(
+                    assertions,
+                    f"G.{doc_code}.preview_download_same_bytes",
+                    repeated_download.status_code == 200
+                    and repeated_download.content == artifact_g["body"],
+                    expected=artifact_g["sha256"],
+                    actual=(
+                        _sha256(repeated_download.content)
+                        if repeated_download.status_code == 200
+                        else f"HTTP {repeated_download.status_code}"
+                    ),
+                )
+                _phase28h_add_assertion(
+                    assertions,
+                    f"G.{doc_code}.export_id_differs",
+                    artifact_g["export_id"] != artifact_c["export_id"],
+                    expected=f"not {artifact_c['export_id']}",
+                    actual=artifact_g["export_id"],
+                )
+                _phase28h_add_assertion(
+                    assertions,
+                    f"G.{doc_code}.semantic_content_hash_deterministic",
+                    _phase28h_artifact_semantic_hash(doc_code, artifact_g)
+                    == _phase28h_artifact_semantic_hash(doc_code, artifact_c),
+                    expected=_phase28h_artifact_semantic_hash(doc_code, artifact_c),
+                    actual=_phase28h_artifact_semantic_hash(doc_code, artifact_g),
+                )
+                artifact_bindings[f"G:{doc_code}"] = {
+                    "project_id": c["project_id"],
+                    "export_id": artifact_g["export_id"],
+                    "sha256": artifact_g["sha256"],
+                    "semantic_hash": _phase28h_artifact_semantic_hash(
+                        doc_code, artifact_g
+                    ),
+                    "byte_size": len(artifact_g["body"]),
+                    "design_run_id": run_g_id,
+                }
+            scenario_results["G"] = {
+                "project_id": c["project_id"],
+                "spec_id": c["spec_id"],
+                "design_run_id": run_g_id,
+                "semantic_result_hash": _phase28h_semantic_result_hash(
+                    calculations_g, boq_g
+                ),
+                "repeated_scenario": "C",
+            }
+        except Exception as exc:
+            failures.append(f"{type(exc).__name__}: {exc}")
+        finally:
+            try:
+                _ensure_seed_headers_current(
+                    post_headers,
+                    stage="before_cleanup",
+                    renewal_events=auth_renewals,
+                )
+            except Exception as exc:
+                failures.append(f"cleanup_auth_{type(exc).__name__}: {exc}")
+            cleanup_results = [
+                _cleanup_project(post_headers, project_id) for project_id in project_ids
+            ]
+
+        _phase28h_add_assertion(
+            assertions,
+            "phase28h.test_projects.cleanup",
+            bool(project_ids)
+            and len(cleanup_results) == len(project_ids)
+            and all(result.get("succeeded") is True for result in cleanup_results),
+            expected="every created project DELETE accepted and subsequent GET is 404",
+            actual=cleanup_results,
+        )
+        failed_assertions = [
+            str(assertion.get("name") or "unnamed")
+            for assertion in assertions
+            if assertion.get("passed") is not True
+        ]
+        failure_reasons = failures + failed_assertions
+        evidence = {
+            "schema": "scaffold.live.phase28h-variation/1",
+            "oracle": "phase28h-live-variation-oracle",
+            "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+            "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+            "gateway_url": POST_URL,
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "project_id": project_ids[0] if project_ids else "",
+            "project_ids": project_ids,
+            "artifacts": artifact_bindings,
+            "assertions": assertions,
+            "extracted_values": {
+                "scenarios": scenario_results,
+                "cleanup": cleanup_results,
+                "auth_renewals": auth_renewals,
+            },
+            "failure_reasons": failure_reasons,
+            "verdict": "PASS" if not failure_reasons else "FAIL",
+        }
+        _save_oracle_evidence(
+            "phase28h-live-variation-oracle.json",
+            "PT-PHASE28H_live_variation_oracle",
+            evidence,
+        )
+        _oracle_verdicts["PHASE28H-LIVE-VARIATION"] = evidence["verdict"]
+        _record_coverage(
+            "PHASE28H-LIVE-VARIATION",
+            evidence["verdict"],
+            "A/B/C/D/F deployed artifact oracles, E fail-closed, G determinism, and cleanup"
+            if evidence["verdict"] == "PASS"
+            else "; ".join(failure_reasons[:5]),
+        )
+        assert evidence["verdict"] == "PASS", (
+            "Phase 28H live variation gate failed: " + "; ".join(failure_reasons[:20])
         )
 
 

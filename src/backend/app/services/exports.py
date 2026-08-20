@@ -950,7 +950,13 @@ def _map_dxf_composition(
         )
 
     # 4. Site boundary
-    site_rows = list(geom_data.get("site_boundary_vertices", []))
+    # Snapshot rows can originate from legacy queries without ORDER BY. Polygon
+    # order is semantic: sorting by the persisted vertex order prevents a valid
+    # rectangular lot from becoming a self-intersecting/zero-area boundary.
+    site_rows = sorted(
+        geom_data.get("site_boundary_vertices", []),
+        key=lambda row: int(getattr(row, "vertex_order", 0)),
+    )
     site_verts = []
     road_frontage_edges: list[tuple[int, int]] = []
     site_vertex_properties: list[dict[str, Any]] = []
@@ -1118,6 +1124,8 @@ def _map_dxf_composition(
                 "footing_type": ft.footing_type,
                 "column_id": ft.column_id,
                 "wall_segment_id": ft.wall_segment_id,
+                "x_mm": float(ft.x_m) * 1000.0,
+                "y_mm": float(ft.y_m) * 1000.0,
                 "width_mm": footing_dimension_mm("width_m"),
                 "length_mm": footing_dimension_mm("length_m"),
                 "depth_mm": footing_dimension_mm("depth_m"),
@@ -1334,7 +1342,10 @@ def _geometry_payload_from_loaded_rows(
                 "y_m": float(v.y_m),
                 "properties": v.properties or {},
             }
-            for v in geom_data.get("site_boundary_vertices", [])
+            for v in sorted(
+                geom_data.get("site_boundary_vertices", []),
+                key=lambda row: int(getattr(row, "vertex_order", 0)),
+            )
         ],
         "structural_grids": [
             {

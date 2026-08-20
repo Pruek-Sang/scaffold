@@ -61,6 +61,37 @@ def test_canonical_english_brief_maps_floor_roof_structure_and_site_proof() -> N
     assert structure["floor_thickness"] == 150.0
 
 
+def test_solar_ready_brief_maps_structured_energy_inputs() -> None:
+    result = map_brief_text(
+        "one-story house, solar-ready on-grid, AC 8 hours/day, "
+        "EV 14 kWh/day, peak sun hours 5, derate 80%, "
+        "550 W panels, usable solar roof area 40 m2"
+    )
+
+    assert result.mapping["solar"] == {
+        "intent": "ready",
+        "system_type": "on_grid",
+        "ac_hours_per_day": 8.0,
+        "ev_kwh_per_day": 14.0,
+        "peak_sun_hours": 5.0,
+        "derate": 0.8,
+        "panel_watt": 550.0,
+        "roof_area_m2": 40.0,
+    }
+
+
+def test_explicit_no_solar_and_off_grid_are_not_conflated() -> None:
+    no_solar = map_brief_text("บ้าน 1 ชั้น ไม่ติด solar")
+    off_grid = map_brief_text("บ้าน 1 ชั้น ติด solar แบบ off-grid")
+
+    assert no_solar.mapping["solar"] == {
+        "intent": "none",
+        "system_type": "on_grid",
+    }
+    assert off_grid.mapping["solar"]["intent"] == "installed"
+    assert off_grid.mapping["solar"]["system_type"] == "off_grid"
+
+
 def test_rag_corpus_excludes_eval_and_handoff_artifacts() -> None:
     documents, chunks = build_knowledge_chunks()
 

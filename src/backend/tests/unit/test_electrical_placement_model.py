@@ -51,6 +51,18 @@ def test_placement_model_preserves_calculated_room_inventory_and_controls() -> N
         controlled = set(switch.properties["controlled_device_ids"])
         expected = {str(item.id) for item in lights if item.room_id == switch.room_id}
         assert controlled == expected
+        assert switch.properties["controlled_device_keys"] == [
+            ":".join(
+                (
+                    item.circuit_key,
+                    item.room_id,
+                    item.device_type,
+                    str(item.properties["device_index"]),
+                )
+            )
+            for item in lights
+            if item.room_id == switch.room_id
+        ]
     assert model.issues == ()
     assert len(model.model_hash) == 64
 
@@ -91,6 +103,33 @@ def test_placement_model_is_deterministic_but_moves_with_room_geometry() -> None
         item.x_m for item in moved.placements
     ]
     assert first.model_hash != moved.model_hash
+
+
+def test_placement_model_hash_is_stable_across_design_run_ids() -> None:
+    circuit = {
+        "circuit_id": "C-L1",
+        "type": "lighting",
+        "quantity": 2,
+        "room_ids": ["room-a"],
+        "device_counts_by_room": {"room-a": 2},
+    }
+    first = build_electrical_placement_model(
+        design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000010"),
+        circuits=[circuit],
+        rooms=[_room("room-a", x_m=0.0, width_m=4.0)],
+        source_model_hash="electrical-model-v1",
+    )
+    rerun = build_electrical_placement_model(
+        design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000099"),
+        circuits=[circuit],
+        rooms=[_room("room-a", x_m=0.0, width_m=4.0)],
+        source_model_hash="electrical-model-v1",
+    )
+
+    assert [item.id for item in first.placements] != [
+        item.id for item in rerun.placements
+    ]
+    assert first.model_hash == rerun.model_hash
 
 
 def test_placement_model_reports_missing_geometry_without_inventing_coordinates() -> (

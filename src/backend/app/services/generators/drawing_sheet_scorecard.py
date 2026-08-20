@@ -95,6 +95,28 @@ _ENGINEERING_MARKERS: dict[str, tuple[tuple[str, frozenset[str]], ...]] = {
         ("roof_profile", frozenset({"ELEVATION_ROOF_PROFILE"})),
         ("view_identity", frozenset({"ELEVATION_TITLE"})),
     ),
+    "electrical_single_line_diagram": (
+        (
+            "service_chain",
+            frozenset({"E_SLD_UTILITY_SUPPLY", "E_SLD_FUSE", "E_SLD_ENERGY_METER"}),
+        ),
+        (
+            "metering_and_main_protection",
+            frozenset({"E_SLD_CURRENT_TRANSFORMER", "E_SLD_MAIN_BREAKER"}),
+        ),
+        (
+            "panel_and_branch_distribution",
+            frozenset({"E_SLD_PANEL_BUS", "E_SLD_BRANCH_BREAKER"}),
+        ),
+        (
+            "neutral_ground_and_earth",
+            frozenset({"E_SLD_NEUTRAL_BUS", "E_SLD_GROUND_BUS", "E_SLD_EARTH"}),
+        ),
+        (
+            "connected_load_branches",
+            frozenset({"E_SLD_CONNECTION", "E_SLD_LOAD_TERMINAL"}),
+        ),
+    ),
 }
 
 _DRAFTING_MARKERS: dict[str, frozenset[str]] = {
@@ -104,6 +126,7 @@ _DRAFTING_MARKERS: dict[str, frozenset[str]] = {
     "site_plan": frozenset({"SITE_DIMENSION"}),
     "building_section": frozenset({"SECTION_LEVEL"}),
     "building_elevation": frozenset({"ELEVATION_LEVEL"}),
+    "electrical_single_line_diagram": frozenset({"E_SLD_CONNECTION"}),
 }
 
 _ANNOTATION_MARKERS: dict[str, frozenset[str]] = {
@@ -113,6 +136,7 @@ _ANNOTATION_MARKERS: dict[str, frozenset[str]] = {
     "site_plan": frozenset({"SITE_NORTH", "SITE_NOTE"}),
     "building_section": frozenset({"SECTION_TITLE"}),
     "building_elevation": frozenset({"ELEVATION_TITLE"}),
+    "electrical_single_line_diagram": frozenset({"E_SLD_LABEL", "E_SLD_NOTE"}),
 }
 
 

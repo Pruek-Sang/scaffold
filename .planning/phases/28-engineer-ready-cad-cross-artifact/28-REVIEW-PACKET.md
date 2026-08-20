@@ -273,3 +273,33 @@ engineer-handoff baseline. This verdict is evidence-bound to the exact SHAs and
 run IDs in this packet; it is not construction approval. The 3-phase document
 variant remains local/CI proven until a future deployed variation run exercises
 that service type.
+
+## Phase 28H Pre-Commit Review Packet
+
+Status: `LOCAL_PASS / LIVE_NEEDS_EVIDENCE`.
+
+This section supersedes any older Phase 28 closure claim for the Phase 28H
+changes. The earlier `42/42` live result does not cover the new Solar, BOQ,
+SLD-symbol, electrical-DXF or native-deployed-byte contracts.
+
+| Gate | Result | Evidence |
+|---|---:|---|
+| Focused Solar/BOQ/SLD/DXF contracts | PASS | `56 passed`, plus `5 passed` SLD/DXF and `65 passed` golden live-contract tests |
+| Local A-G DB/API variation | PASS | `1837/1837` assertions; scoped cleanup PASS |
+| Full backend regression | PASS | `2057 passed`, `90 skipped`, `4 xfailed`; `0` Phase 28H skips |
+| Frontend regression | PASS | lint PASS, `109` tests PASS, production build PASS |
+| Python static checks | PASS | app Ruff and mypy (`193` files) PASS; final scoped changed-file Ruff still required after documentation patch |
+| Native AutoCAD local | PASS | 4 packages, 5 floors, `23/23`; DXF open/AUDIT/save DWG/reopen/AUDIT with `0 found / 0 fixed` |
+| Native runner availability | PASS | private repository runner `SCAFFOLD-AutoCAD-2026` online with `Windows/X64/autocad` labels |
+| Exact-SHA CI/CD/live/native | NEEDS_EVIDENCE | no Phase 28H commit or deployed run exists yet |
+
+Local artifact anchors:
+
+- variation: `scratch/acceptance-runs/phase28h-local-rerun-auth-25690820-193027`
+- native: `scratch/acceptance-runs/phase28h-native-auth-25690820-195046/native-autocad-verdict.json`
+- full backend JUnit: `D:/Linux_Work/scratch/phase28h-full-backend.xml`
+
+The allowed final verdict remains `NEEDS_EVIDENCE` until one exact commit SHA
+passes CI, migration/canary/traffic promotion, live A-G truth oracles, Preview
+and Download byte binding, native AutoCAD on the downloaded deployed packages,
+evidence upload/download, scoped cleanup and the final anti-forgery gate.

@@ -31,6 +31,37 @@ from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
 
 
+def _with_truth_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    completed: list[dict[str, object]] = []
+    for raw_row in rows:
+        row = dict(raw_row)
+        source_id = uuid.uuid4()
+        unit_price = float(row["unit_price_thb"])
+        row.update(
+            {
+                "item_id": str(uuid.uuid4()),
+                "source_table": "calc_results",
+                "source_id": str(source_id),
+                "quantity_evidence_id": f"QTY-{source_id}",
+                "quantity_source_status": "calculated",
+                "price_snapshot": {
+                    "price_source_status": "PROVISIONAL",
+                    "unit_price": unit_price,
+                    "currency": "THB",
+                    "source_meta": {
+                        "supplier": "Wave C Test Catalog",
+                        "source_url": "https://example.com/wave-c-test-catalog",
+                        "captured_date": "2026-08-14",
+                        "region": "TH",
+                        "vat_basis": "VAT_INCLUDED",
+                    },
+                },
+            }
+        )
+        completed.append(row)
+    return completed
+
+
 def _make_boq_input() -> GeneratorInput:
     """Create a GeneratorInput with realistic BOQ items and DXF composition."""
     design_run_id = uuid.uuid4()
@@ -42,7 +73,7 @@ def _make_boq_input() -> GeneratorInput:
         project_name="Wave C Test House",
         spec_version=2,
         export_id=uuid.uuid4(),
-        boq_items=[
+        boq_items=_with_truth_rows([
             {
                 "discipline": "architecture",
                 "section": "wall_finish",
@@ -88,7 +119,7 @@ def _make_boq_input() -> GeneratorInput:
                 "unit_price_thb": 85.0,
                 "total_price_thb": 10200.0,
             },
-        ],
+        ]),
         calc_results={
             "architecture": {
                 "gfa_m2": 120.0,

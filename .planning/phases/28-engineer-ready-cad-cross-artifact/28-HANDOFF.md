@@ -95,3 +95,30 @@ See `28-NATIVE-AUTOCAD-EVIDENCE.md` for exact file hashes and limits.
 - no production cleanup outside exact test project IDs created by the live run
 - no new worktree
 - no future PASS claim without exact-SHA CI/CD/live closure
+
+## Phase 28H Active Handoff
+
+Continue in this same worktree and branch. Do not treat the older Phase 28
+production closure above as proof for the uncommitted Phase 28H changes.
+
+Completed locally:
+
+1. Structured Solar intent/system/provenance and legacy compatibility.
+2. Calculation-owned appliance inventory and load-driven PV sizing.
+3. Source-backed provisional catalog migration and strict BOQ routing/formulas.
+4. Shared SLD symbol/port vocabulary and exact circuit-field trace.
+5. Electrical/Solar DXF blocks, XDATA, parser geometry/port validation.
+6. A-G DB/API variation matrix with off-grid fail-closed and deterministic G.
+7. AutoCAD 2026 native local gate over 4 packages/5 floors.
+8. Full backend regression `2057 passed`; no Phase 28H skip.
+9. Private native runner `SCAFFOLD-AutoCAD-2026` is online.
+
+Still mandatory:
+
+1. Scoped static/diff audit after final edits.
+2. Commit and push one exact Phase 28H SHA.
+3. CI and CD migration/deploy/canary/traffic PASS.
+4. Live A-G artifact truth evidence from fresh projects only.
+5. Native AutoCAD job consumes the exact downloaded deployed DXF ZIPs.
+6. Evidence existence/download and final anti-forgery PASS.
+7. Merge only that verified SHA to main and verify production revision/traffic.

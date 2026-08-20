@@ -18,6 +18,9 @@ from app.services.calculators.electrical_document import (
     verify_electrical_evidence_manifest,
 )
 from app.services.generators.base import GeneratorInput
+from app.services.generators.electrical_symbol_registry import (
+    get_electrical_symbol,
+)
 from app.services.mep_design_basis import MEP_EFFECTIVE_DEFAULTS
 
 
@@ -71,6 +74,27 @@ class ElectricalCircuitModel:
 
 
 @dataclass(frozen=True)
+class ElectricalDeviceModel:
+    device_id: str
+    semantic_type: str
+    label: str
+    source_status: str
+    attributes: dict[str, Any] = field(default_factory=dict)
+    source_ref: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ElectricalConnectionModel:
+    connection_id: str
+    from_device_id: str
+    from_port: str
+    to_device_id: str
+    to_port: str
+    line_style: str = "solid"
+    source_ref: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class ElectricalTopologyModel:
     schema: str
     source_status: str
@@ -91,6 +115,9 @@ class ElectricalTopologyModel:
     spare_capacity_pct: float
     circuits: list[ElectricalCircuitModel]
     grounding: dict[str, Any]
+    devices: list[ElectricalDeviceModel] = field(default_factory=list)
+    connections: list[ElectricalConnectionModel] = field(default_factory=list)
+    solar: dict[str, Any] = field(default_factory=dict)
     optional_equipment: list[str] = field(default_factory=list)
     source_notes: list[str] = field(default_factory=list)
 
@@ -99,7 +126,13 @@ class ElectricalTopologyModel:
         payload["model_hash"] = _hash_payload(payload)
         payload["counts"] = {
             "circuits": len(self.circuits),
-            "branch_edges": len(self.circuits),
+            "devices": len(self.devices),
+            "connections": len(self.connections),
+            "branch_edges": sum(
+                1
+                for connection in self.connections
+                if connection.connection_id.startswith("EDGE-CIRCUIT-")
+            ),
             "phase_count": self.phase_count,
         }
         return payload
@@ -312,6 +345,16 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         "earth_resistance_ohm": _to_float(rules.get("earth_resistance_ohm"), None),
         "elcb_rcd": _string(rules.get("wet_area_protection")),
     }
+    solar = _solar_contract(input_data)
+    devices, connections = _build_topology_graph(
+        circuits=circuits,
+        panel_id=panel_id,
+        meter_label=_meter_label(electrical, rules),
+        main_breaker_a=round(main_breaker, 2),
+        phase_count=phase_count,
+        grounding=grounding,
+        solar=solar,
+    )
     topology = ElectricalTopologyModel(
         schema=SCHEMA_TOPOLOGY,
         source_status=source_status,
@@ -332,7 +375,10 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         spare_capacity_pct=round(spare_pct, 1),
         circuits=circuits,
         grounding=grounding,
-        optional_equipment=_optional_equipment(input_data, circuits),
+        devices=devices,
+        connections=connections,
+        solar=solar,
+        optional_equipment=_optional_equipment(solar, circuits),
         source_notes=source_notes,
     )
     schedule = PanelScheduleModel(
@@ -452,20 +498,339 @@ def _raw_circuits(electrical: dict[str, Any]) -> list[dict[str, Any]]:
     return [item for item in value if isinstance(item, dict)]
 
 
+def _solar_contract(input_data: GeneratorInput) -> dict[str, Any]:
+    """Resolve the structured Solar state without using it as load credit."""
+
+    calculation = input_data.calc_results.get("solar")
+    solar = dict(calculation) if isinstance(calculation, dict) else {}
+    spec_solar = input_data.spec_json.get("solar")
+    if not isinstance(spec_solar, dict):
+        program = input_data.spec_json.get("program")
+        spec_solar = program.get("solar") if isinstance(program, dict) else None
+    if isinstance(spec_solar, dict):
+        for key, value in spec_solar.items():
+            if key not in solar and value not in (None, "", [], {}):
+                solar[key] = value
+
+    intent = _string(solar.get("intent"))
+    if not intent:
+        intent = "installed" if input_data.has_solar else "none"
+    system_type = _string(solar.get("system_type") or "on_grid")
+    if intent not in {"none", "ready", "installed"}:
+        raise ElectricalModelError(f"Unsupported Solar intent: {intent!r}.")
+    if system_type not in {"on_grid", "off_grid"}:
+        raise ElectricalModelError(f"Unsupported Solar system type: {system_type!r}.")
+
+    if intent != "none" and system_type == "off_grid":
+        missing = [
+            key
+            for key in ("critical_load_ids", "autonomy_hours", "battery")
+            if not solar.get(key)
+        ]
+        if missing:
+            raise ElectricalModelError(
+                "NEEDS_ENGINEER_INPUT: off-grid Solar requires "
+                + ", ".join(missing)
+            )
+
+    pv_kw = _to_float(solar.get("pv_kw") or solar.get("system_kw"), None)
+    panel_count = int(_to_float(solar.get("panel_count"), 0.0) or 0)
+    if intent in {"ready", "installed"} and (pv_kw is None or pv_kw <= 0):
+        raise ElectricalModelError(
+            f"Solar intent {intent!r} requires calculation-owned PV capacity."
+        )
+    if intent in {"ready", "installed"} and panel_count <= 0:
+        raise ElectricalModelError(
+            f"Solar intent {intent!r} requires calculation-owned panel count."
+        )
+
+    return {
+        **solar,
+        "intent": intent,
+        "system_type": system_type,
+        "installed": intent == "installed",
+        "pv_kw": round(float(pv_kw), 3) if pv_kw is not None else 0.0,
+        "panel_count": panel_count,
+        "source_status": _string(solar.get("source_status") or "derived_preliminary"),
+    }
+
+
+def _build_topology_graph(
+    *,
+    circuits: list[ElectricalCircuitModel],
+    panel_id: str,
+    meter_label: str,
+    main_breaker_a: float,
+    phase_count: int,
+    grounding: dict[str, Any],
+    solar: dict[str, Any],
+) -> tuple[list[ElectricalDeviceModel], list[ElectricalConnectionModel]]:
+    """Build explicit devices, semantic ports, and connections for renderers."""
+
+    devices: list[ElectricalDeviceModel] = []
+    connections: list[ElectricalConnectionModel] = []
+
+    def add_device(
+        device_id: str,
+        semantic_type: str,
+        label: str,
+        *,
+        source_status: str = "engineer_verified",
+        attributes: dict[str, Any] | None = None,
+        source_ref: dict[str, Any] | None = None,
+    ) -> None:
+        get_electrical_symbol(semantic_type)
+        devices.append(
+            ElectricalDeviceModel(
+                device_id=device_id,
+                semantic_type=semantic_type,
+                label=label,
+                source_status=source_status,
+                attributes=dict(attributes or {}),
+                source_ref=dict(source_ref or {}),
+            )
+        )
+
+    def connect(
+        connection_id: str,
+        from_device_id: str,
+        from_port: str,
+        to_device_id: str,
+        to_port: str,
+        *,
+        line_style: str = "solid",
+        source_ref: dict[str, Any] | None = None,
+    ) -> None:
+        connections.append(
+            ElectricalConnectionModel(
+                connection_id=connection_id,
+                from_device_id=from_device_id,
+                from_port=from_port,
+                to_device_id=to_device_id,
+                to_port=to_port,
+                line_style=line_style,
+                source_ref=dict(source_ref or {}),
+            )
+        )
+
+    main_ref = {"source_path": "calc_results.electrical"}
+    add_device("UTILITY", "utility_supply", "FROM ELECTRICAL PUBLIC", source_ref=main_ref)
+    add_device("INCOMING-FUSE", "fuse", "INCOMING FUSE", source_ref=main_ref)
+    add_device("METER", "energy_meter", f"kWh {meter_label}", source_ref=main_ref)
+    add_device(
+        "CT",
+        "current_transformer",
+        "CT METERING" if phase_count == 3 else "CURRENT SENSING",
+        source_ref=main_ref,
+    )
+    add_device(
+        "MAIN-BREAKER",
+        "main_breaker",
+        f"MCCB {main_breaker_a:g} A",
+        attributes={"breaker_a": main_breaker_a, "poles": 3 if phase_count == 3 else 2},
+        source_ref=main_ref,
+    )
+    add_device(
+        "PANEL-BUS",
+        "panel_bus",
+        f"PANEL {panel_id} BUS",
+        source_ref=main_ref,
+    )
+    add_device(
+        "PHASE-INDICATOR",
+        "phase_indicator",
+        "R/Y/B INDICATOR" if phase_count == 3 else "SUPPLY INDICATOR",
+        source_ref=main_ref,
+    )
+    add_device("NEUTRAL-BUS", "neutral_bus", "N BUS", source_ref=main_ref)
+    add_device("GROUND-BUS", "ground_bus", "G BUS", source_ref=main_ref)
+    add_device(
+        "EARTH",
+        "earth",
+        f"EARTH <= {grounding['earth_resistance_ohm']:g} ohm",
+        source_ref=main_ref,
+    )
+    incoming = ("UTILITY", "INCOMING-FUSE", "METER", "CT", "MAIN-BREAKER", "PANEL-BUS")
+    for index, (source, target) in enumerate(zip(incoming, incoming[1:]), start=1):
+        connect(
+            f"EDGE-INCOMING-{index:02d}",
+            source,
+            "outgoing",
+            target,
+            "incoming",
+            source_ref=main_ref,
+        )
+    connect("EDGE-INDICATOR", "PANEL-BUS", "branch", "PHASE-INDICATOR", "incoming", source_ref=main_ref)
+    connect("EDGE-NEUTRAL", "PANEL-BUS", "neutral", "NEUTRAL-BUS", "incoming", source_ref=main_ref)
+    connect("EDGE-GROUND-BUS", "PANEL-BUS", "ground", "GROUND-BUS", "incoming", source_ref=main_ref)
+    connect("EDGE-EARTH", "GROUND-BUS", "outgoing", "EARTH", "incoming", source_ref=main_ref)
+
+    for circuit in circuits:
+        exact_fields = asdict(circuit)
+        breaker_id = f"BREAKER-{circuit.circuit_id}"
+        load_id = f"LOAD-{circuit.circuit_id}"
+        add_device(
+            breaker_id,
+            "branch_breaker",
+            f"{circuit.circuit_id} {circuit.breaker_type} {circuit.breaker_a:g} A",
+            source_status=circuit.source_status,
+            attributes=exact_fields,
+            source_ref=circuit.source_ref,
+        )
+        add_device(
+            load_id,
+            "load_terminal",
+            f"{circuit.description} | {circuit.load_va:g} VA",
+            source_status=circuit.source_status,
+            attributes=exact_fields,
+            source_ref=circuit.source_ref,
+        )
+        first_target = breaker_id
+        connect(
+            f"EDGE-CIRCUIT-{circuit.circuit_id}-BUS",
+            "PANEL-BUS",
+            "branch",
+            first_target,
+            "incoming",
+            source_ref=circuit.source_ref,
+        )
+        previous = breaker_id
+        if circuit.requires_rcd:
+            rcd_id = f"RCD-{circuit.circuit_id}"
+            add_device(
+                rcd_id,
+                "rcd",
+                f"{circuit.rcd_type} | {circuit.circuit_id}",
+                source_status=circuit.source_status,
+                attributes={"circuit_id": circuit.circuit_id, "rcd_type": circuit.rcd_type},
+                source_ref=circuit.source_ref,
+            )
+            connect(
+                f"EDGE-CIRCUIT-{circuit.circuit_id}-RCD",
+                breaker_id,
+                "outgoing",
+                rcd_id,
+                "incoming",
+                source_ref=circuit.source_ref,
+            )
+            previous = rcd_id
+        connect(
+            f"EDGE-CIRCUIT-{circuit.circuit_id}-LOAD",
+            previous,
+            "outgoing",
+            load_id,
+            "incoming",
+            source_ref=circuit.source_ref,
+        )
+
+    solar_ref = {
+        "source_path": "calc_results.solar",
+        "source_status": solar.get("source_status"),
+    }
+    solar_label = f"{float(solar.get('pv_kw') or 0):g} kWp / {int(solar.get('panel_count') or 0)} modules"
+    if solar["intent"] == "ready":
+        add_device(
+            "PV-FUTURE",
+            "future_connection",
+            f"PV READY: {solar_label}",
+            source_status=str(solar["source_status"]),
+            attributes={
+                "intent": "ready",
+                "reserved_panel_space": bool(solar.get("reserved_panel_space")),
+                "reserved_conduit": bool(solar.get("reserved_conduit")),
+                "roof_area": solar.get("roof_area"),
+            },
+            source_ref=solar_ref,
+        )
+        connect(
+            "EDGE-PV-FUTURE",
+            "PV-FUTURE",
+            "outgoing",
+            "PANEL-BUS",
+            "solar",
+            line_style="dashed",
+            source_ref=solar_ref,
+        )
+    elif solar["intent"] == "installed":
+        if solar["system_type"] != "on_grid":
+            raise ElectricalModelError(
+                "Installed off-grid SLD requires a battery topology model not yet approved."
+            )
+        solar_devices = (
+            ("PV-ARRAY", "pv_array", f"PV ARRAY {solar_label}"),
+            ("PV-DC-ISOLATOR", "dc_isolator", "DC ISOLATOR / PROTECTION"),
+            ("PV-INVERTER", "inverter", "ON-GRID INVERTER"),
+            ("PV-AC-ISOLATOR", "ac_isolator", "AC ISOLATOR"),
+            ("PV-AC-PROTECTION", "pv_protection", "PV AC PROTECTION"),
+        )
+        for device_id, semantic_type, label in solar_devices:
+            add_device(
+                device_id,
+                semantic_type,
+                label,
+                source_status=str(solar["source_status"]),
+                attributes=dict(solar),
+                source_ref=solar_ref,
+            )
+        connect("EDGE-PV-DC-1", "PV-ARRAY", "dc_out", "PV-DC-ISOLATOR", "incoming", source_ref=solar_ref)
+        connect("EDGE-PV-DC-2", "PV-DC-ISOLATOR", "outgoing", "PV-INVERTER", "dc_in", source_ref=solar_ref)
+        connect("EDGE-PV-AC-1", "PV-INVERTER", "ac_out", "PV-AC-ISOLATOR", "incoming", source_ref=solar_ref)
+        connect("EDGE-PV-AC-2", "PV-AC-ISOLATOR", "outgoing", "PV-AC-PROTECTION", "incoming", source_ref=solar_ref)
+        connect("EDGE-PV-TIE", "PV-AC-PROTECTION", "outgoing", "PANEL-BUS", "solar", source_ref=solar_ref)
+        connect("EDGE-PV-EARTH", "PV-ARRAY", "ground", "GROUND-BUS", "incoming", source_ref=solar_ref)
+
+    _validate_topology_graph(devices, connections)
+    return devices, connections
+
+
+def _validate_topology_graph(
+    devices: list[ElectricalDeviceModel],
+    connections: list[ElectricalConnectionModel],
+) -> None:
+    by_id = {device.device_id: device for device in devices}
+    if len(by_id) != len(devices):
+        raise ElectricalModelError("Electrical topology contains duplicate device IDs.")
+    for connection in connections:
+        source = by_id.get(connection.from_device_id)
+        target = by_id.get(connection.to_device_id)
+        if source is None or target is None:
+            raise ElectricalModelError(
+                f"Connection {connection.connection_id} references an unknown device."
+            )
+        source_ports = {
+            port.name for port in get_electrical_symbol(source.semantic_type).ports
+        }
+        target_ports = {
+            port.name for port in get_electrical_symbol(target.semantic_type).ports
+        }
+        if connection.from_port not in source_ports:
+            raise ElectricalModelError(
+                f"Connection {connection.connection_id} uses missing source port "
+                f"{connection.from_port!r}."
+            )
+        if connection.to_port not in target_ports:
+            raise ElectricalModelError(
+                f"Connection {connection.connection_id} uses missing target port "
+                f"{connection.to_port!r}."
+            )
+        if connection.line_style not in {"solid", "dashed"}:
+            raise ElectricalModelError(
+                f"Connection {connection.connection_id} has invalid line style."
+            )
+
+
 def _optional_equipment(
-    input_data: GeneratorInput,
+    solar: dict[str, Any],
     circuits: list[ElectricalCircuitModel],
 ) -> list[str]:
     """Describe optional run equipment without inventing branch load values."""
     equipment: list[str] = []
-    solar_result = input_data.calc_results.get("solar")
-    has_solar_result = isinstance(solar_result, dict) and (
-        float(solar_result.get("system_kw") or solar_result.get("pv_kw") or 0.0) > 0
-        or int(solar_result.get("panel_count") or 0) > 0
-    )
-    if input_data.has_solar or has_solar_result:
-        equipment.append("PV inverter tie-in (engineer verify interconnection)")
-    if input_data.has_ev or any(
+    intent = str(solar.get("intent") or "none")
+    if intent == "ready":
+        equipment.append("PV-ready reserved tie-in (preliminary; not installed)")
+    elif intent == "installed":
+        equipment.append("PV on-grid branch (preliminary; utility approval required)")
+    if any(
         "ev" in circuit.load_type.lower() or "ev" in circuit.description.lower()
         for circuit in circuits
     ):

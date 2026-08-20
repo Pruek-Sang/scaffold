@@ -27,6 +27,8 @@ from app.services.generators.base import (
 )
 from app.services.generators.electrical_models import (
     ElectricalCircuitModel,
+    ElectricalDeviceModel,
+    ElectricalTopologyModel,
     build_electrical_models,
 )
 from app.services.generators.sanitary_route_model import (
@@ -62,7 +64,7 @@ def synchronize_dxf_composition_with_mep(
         devices = _map_electrical_devices(
             input_data,
             composition,
-            topology.circuits,
+            topology,
             str(topology_payload["model_hash"]),
         )
 
@@ -94,9 +96,10 @@ def synchronize_dxf_composition_with_mep(
 def _map_electrical_devices(
     input_data: GeneratorInput,
     composition: DXFCompositionInput,
-    circuits: list[ElectricalCircuitModel],
+    topology: ElectricalTopologyModel,
     model_hash: str,
 ) -> list[DXFDeviceInput]:
+    circuits = topology.circuits
     existing_by_circuit: dict[str, list[DXFDeviceInput]] = {}
     for device in composition.devices:
         circuit_id = str(device.circuit_id or "").strip()
@@ -118,8 +121,11 @@ def _map_electrical_devices(
             "source_table": "scaffold.electrical_topology_model",
             "source_id": circuit.circuit_id,
             "source_field": (
-                "circuits.circuit_id/phase/breaker_a/wire_size_mm2/"
-                "conductor_count/ground_wire_mm2/load_va"
+                "circuits.circuit_id/description/load_type/phase/poles/load_va/"
+                "demand_load_va/current_a/breaker_type/breaker_a/ic_ka/"
+                "wire_size_mm2/conductor_count/ground_wire_mm2/wire_label/"
+                "conduit_label/conduit_size_mm/route_length_m/voltage_drop_pct/"
+                "rcd_type/requires_rcd"
             ),
             "source_status": circuit.source_status,
             "source_model_hash": model_hash,
@@ -141,6 +147,21 @@ def _map_electrical_devices(
                         conductor_count=circuit.conductor_count,
                         ground_wire_mm2=circuit.ground_wire_mm2,
                         load_va=circuit.load_va,
+                        description=circuit.description,
+                        load_type=circuit.load_type,
+                        poles=circuit.poles,
+                        current_a=circuit.current_a,
+                        breaker_type=circuit.breaker_type,
+                        ic_ka=circuit.ic_ka,
+                        demand_factor=circuit.demand_factor,
+                        demand_load_va=circuit.demand_load_va,
+                        wire_label=circuit.wire_label,
+                        conduit_label=circuit.conduit_label,
+                        conduit_size_mm=circuit.conduit_size_mm,
+                        route_length_m=circuit.route_length_m,
+                        voltage_drop_pct=circuit.voltage_drop_pct,
+                        rcd_type=circuit.rcd_type,
+                        requires_rcd=circuit.requires_rcd,
                         source_ref={**device.source_ref, **source_ref},
                     )
                 )
@@ -174,6 +195,7 @@ def _map_electrical_devices(
                     y_mm=y_mm,
                     label=circuit.circuit_id,
                     floor_number=circuit.floor_number,
+                    room_id=room_key or None,
                     source_status="derived_preliminary",
                     circuit_id=circuit.circuit_id,
                     phase=circuit.phase,
@@ -182,6 +204,21 @@ def _map_electrical_devices(
                     conductor_count=circuit.conductor_count,
                     ground_wire_mm2=circuit.ground_wire_mm2,
                     load_va=circuit.load_va,
+                    description=circuit.description,
+                    load_type=circuit.load_type,
+                    poles=circuit.poles,
+                    current_a=circuit.current_a,
+                    breaker_type=circuit.breaker_type,
+                    ic_ka=circuit.ic_ka,
+                    demand_factor=circuit.demand_factor,
+                    demand_load_va=circuit.demand_load_va,
+                    wire_label=circuit.wire_label,
+                    conduit_label=circuit.conduit_label,
+                    conduit_size_mm=circuit.conduit_size_mm,
+                    route_length_m=circuit.route_length_m,
+                    voltage_drop_pct=circuit.voltage_drop_pct,
+                    rcd_type=circuit.rcd_type,
+                    requires_rcd=circuit.requires_rcd,
                     source_ref={
                         **source_ref,
                         "source_status": "derived_preliminary",
@@ -190,7 +227,90 @@ def _map_electrical_devices(
                     },
                 )
             )
-    return sorted(mapped, key=lambda device: (device.floor_number or 0, device.circuit_id or "", str(device.id)))
+    mapped.extend(
+        _map_solar_topology_devices(
+            input_data,
+            composition,
+            topology.devices,
+            model_hash,
+        )
+    )
+    return sorted(
+        mapped,
+        key=lambda device: (
+            device.floor_number or 0,
+            device.circuit_id or device.topology_device_id or "",
+            str(device.id),
+        ),
+    )
+
+
+def _map_solar_topology_devices(
+    input_data: GeneratorInput,
+    composition: DXFCompositionInput,
+    topology_devices: list[ElectricalDeviceModel],
+    model_hash: str,
+) -> list[DXFDeviceInput]:
+    """Project calculated Solar devices into the editable E-SLD contract.
+
+    These rows are semantic diagram entities, not floor-plan placements.  The
+    dedicated E-SLD renderer lays them out from topology ports; the coordinates
+    here only preserve a deterministic service-zone anchor for the DrawingSet.
+    """
+
+    solar_devices = [
+        device
+        for device in topology_devices
+        if device.device_id.startswith("PV-")
+    ]
+    if not solar_devices:
+        return []
+
+    floor_number = min(
+        (floor.floor_number for floor in composition.floors),
+        default=1,
+    )
+    anchor_x, anchor_y = _derived_room_point(
+        composition.floors,
+        floor_number=floor_number,
+        room_id="",
+        index=0,
+        count=1,
+    )
+    mapped: list[DXFDeviceInput] = []
+    for index, device in enumerate(solar_devices):
+        source_status = str(device.source_status or "needs_data")
+        mapped.append(
+            DXFDeviceInput(
+                id=_semantic_uuid(
+                    input_data.design_run_id,
+                    "electrical-topology-device",
+                    device.device_id,
+                ),
+                device_type=device.semantic_type,
+                mounting="diagram",
+                x_mm=anchor_x + index * 500.0,
+                y_mm=anchor_y,
+                label=device.label,
+                floor_number=floor_number,
+                source_status=source_status,
+                topology_device_id=device.device_id,
+                semantic_type=device.semantic_type,
+                properties={
+                    **dict(device.attributes),
+                    "render_scope": "electrical_sld",
+                },
+                source_ref={
+                    "source_table": "scaffold.electrical_topology_model",
+                    "source_id": device.device_id,
+                    "source_field": "devices.device_id/semantic_type/attributes",
+                    "source_status": source_status,
+                    "source_model_hash": model_hash,
+                    "calculation_source_ref": dict(device.source_ref),
+                },
+            )
+        )
+    return mapped
 
 
 def _map_sanitary_fixtures(

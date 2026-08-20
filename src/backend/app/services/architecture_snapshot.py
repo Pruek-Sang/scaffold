@@ -470,6 +470,8 @@ def build_architecture_geometry_snapshot(
     normalized_ancillary: dict[str, list[dict[str, Any]]] = {}
     for key, fields in ANCILLARY_GEOMETRY_FIELDS.items():
         rows = list(ancillary_geometry.get(key, []))
+        if key == "site_boundary_vertices":
+            rows.sort(key=lambda row: int(getattr(row, "vertex_order", 0)))
         for row in rows:
             row_spec_id = getattr(row, "source_spec_id", spec_id)
             if row_spec_id is not None and row_spec_id != spec_id:

@@ -31,16 +31,26 @@ from app.services.generators.cross_artifact_verifier import (
     build_cross_artifact_verdict,
 )
 from app.services.generators.drawing_set_model import build_drawing_set_model
+from app.services.generators.electrical_symbol_registry import (
+    DXF_SYMBOL_UNIT_MM,
+    SYMBOL_REGISTRY,
+    get_electrical_symbol,
+)
 from app.services.generators.drawing_sheet_scorecard import (
     build_auxiliary_sheet_scorecards,
 )
 from app.services.generators.dim_label_map_emit import build_dim_label_map
 from app.services.generators.dxf_architectural_views import (
     ArchitecturalSheetView,
+    draw_electrical_sld_view,
     draw_reflected_ceiling_view,
     draw_roof_plan_view,
     draw_sanitary_riser_view,
     draw_site_plan_view,
+)
+from app.services.generators.electrical_models import (
+    ElectricalTopologyModel,
+    build_electrical_models,
 )
 from app.services.generators.dxf_section_elevation_views import (
     draw_elevation_views,
@@ -516,6 +526,43 @@ class CompositeAssembler:
             win_block.add_line((-300, 100), (300, 100), dxfattribs={"layer": "0"})
             win_block.add_line((300, 100), (300, 0), dxfattribs={"layer": "0"})
             win_block.add_line((-300, 50), (300, 50), dxfattribs={"layer": "0"})
+
+        symbol_scale = DXF_SYMBOL_UNIT_MM
+        for definition in SYMBOL_REGISTRY.values():
+            if self.doc.blocks.get(definition.dxf_block_name) is not None:
+                continue
+            block = self.doc.blocks.new(definition.dxf_block_name)
+            for primitive in definition.primitives:
+                if primitive.kind == "line" and len(primitive.points) == 2:
+                    start, end = primitive.points
+                    block.add_line(
+                        (start[0] * symbol_scale, start[1] * symbol_scale),
+                        (end[0] * symbol_scale, end[1] * symbol_scale),
+                        dxfattribs={"layer": "0"},
+                    )
+                elif primitive.kind == "circle":
+                    block.add_circle(
+                        (0.0, 0.0),
+                        primitive.radius * symbol_scale,
+                        dxfattribs={"layer": "0"},
+                    )
+                elif primitive.kind == "rect":
+                    half_width = primitive.width * symbol_scale / 2.0
+                    half_height = primitive.height * symbol_scale / 2.0
+                    block.add_lwpolyline(
+                        (
+                            (-half_width, -half_height),
+                            (half_width, -half_height),
+                            (half_width, half_height),
+                            (-half_width, half_height),
+                        ),
+                        close=True,
+                        dxfattribs={"layer": "0"},
+                    )
+                else:
+                    raise ValueError(
+                        f"Unsupported DXF electrical primitive {primitive.kind!r}."
+                    )
 
         self._create_title_block_def()
 
@@ -1267,7 +1314,7 @@ class ArchitecturalDetailContributor:
 
 
 class ElectricalContributor:
-    """Draws electrical symbol points and text labels."""
+    """Draw traceable electrical blocks from the shared circuit model."""
 
     def contribute(
         self,
@@ -1283,6 +1330,21 @@ class ElectricalContributor:
             if dev_floor is None and isinstance(dev, dict):
                 dev_floor = dev.get("floor_number")
             if dev_floor != floor_number and dev_floor is not None:
+                continue
+            topology_device_id = (
+                getattr(dev, "topology_device_id", None)
+                if hasattr(dev, "topology_device_id")
+                else dev.get("topology_device_id")
+            )
+            properties = (
+                getattr(dev, "properties", {})
+                if hasattr(dev, "properties")
+                else dev.get("properties", {})
+            )
+            if topology_device_id or (
+                isinstance(properties, dict)
+                and properties.get("render_scope") == "electrical_sld"
+            ):
                 continue
 
             x_mm = float(
@@ -1346,6 +1408,36 @@ class ElectricalContributor:
                 if hasattr(dev, "load_va")
                 else dev.get("load_va")
             )
+            description = str(
+                getattr(dev, "description", "")
+                if hasattr(dev, "description")
+                else dev.get("description", "")
+            )
+            load_type = str(
+                getattr(dev, "load_type", "")
+                if hasattr(dev, "load_type")
+                else dev.get("load_type", "")
+            )
+            exact_values = {
+                name: (
+                    getattr(dev, name, None) if hasattr(dev, name) else dev.get(name)
+                )
+                for name in (
+                    "poles",
+                    "current_a",
+                    "breaker_type",
+                    "ic_ka",
+                    "demand_factor",
+                    "demand_load_va",
+                    "wire_label",
+                    "conduit_label",
+                    "conduit_size_mm",
+                    "route_length_m",
+                    "voltage_drop_pct",
+                    "rcd_type",
+                    "requires_rcd",
+                )
+            }
             source_status = str(
                 getattr(dev, "source_status", "needs_data")
                 if hasattr(dev, "source_status")
@@ -1370,19 +1462,58 @@ class ElectricalContributor:
                 f"conductor_count={conductor_count if conductor_count is not None else ''}",
                 f"ground_wire_mm2={ground_wire_mm2 if ground_wire_mm2 is not None else ''}",
                 f"load_va={load_va if load_va is not None else ''}",
+                f"description={description}",
+                f"load_type={load_type}",
+                *(
+                    f"{name}={value if value is not None else ''}"
+                    for name, value in exact_values.items()
+                ),
                 f"source_status={source_status}",
                 f"source_table={source_ref.get('source_table', '')}",
                 f"source_id={source_ref.get('source_id', circuit_id)}",
                 f"source_model_hash={source_ref.get('source_model_hash', '') or ''}",
                 audit_tag,
             )
-            pt = msp.add_point((dx, dy), dxfattribs={"layer": layer})
-            pt.set_xdata(APPID_SCAFFOLD, xdata)
+
+            semantic_source = f"{load_type} {dev_type}".strip().lower()
+            if "light" in semantic_source:
+                semantic_type = "lighting_fixture"
+            elif any(token in semantic_source for token in ("recept", "outlet")):
+                semantic_type = "outlet"
+            elif any(
+                token in semantic_source
+                for token in ("air_condition", "air condition", "ac_", "a/c")
+            ):
+                semantic_type = "ac_unit"
+            elif "heater" in semantic_source:
+                semantic_type = "water_heater"
+            elif "pump" in semantic_source:
+                semantic_type = "water_pump"
+            elif "ev" in semantic_source:
+                semantic_type = "ev_charger"
+            elif any(token in semantic_source for token in ("solar", "inverter", "pv")):
+                semantic_type = "solar_inverter"
+            else:
+                semantic_type = "electrical_load"
+
+            definition = get_electrical_symbol(semantic_type)
+            symbol = msp.add_blockref(
+                definition.dxf_block_name,
+                (dx, dy),
+                dxfattribs={"layer": layer},
+            )
+            symbol.set_xdata(
+                APPID_SCAFFOLD,
+                [*xdata, (1000, f"semantic_type={semantic_type}")],
+            )
 
             label_text = dev_label or circuit_id or dev_type.upper()[:4]
             lbl = msp.add_text(label_text, dxfattribs={"layer": layer, "height": 100})
             lbl.set_placement(Vec2(dx + 100, dy + 100))
-            lbl.set_xdata(APPID_SCAFFOLD, xdata)
+            lbl.set_xdata(
+                APPID_SCAFFOLD,
+                [*xdata, (1000, f"semantic_type={semantic_type}")],
+            )
 
 
 class SanitaryContributor:
@@ -1720,6 +1851,36 @@ class DXFGenerator(BaseGenerator):
             floors_override=floors,
         )
         drawing_set_payload = drawing_set_model.to_payload()
+        electrical_topology: ElectricalTopologyModel | None = None
+        ledger = (
+            input_data.house_ledger if isinstance(input_data.house_ledger, dict) else {}
+        )
+        electrical_sources = [
+            input_data.calc_results.get("electrical"),
+            ledger.get("electrical"),
+        ]
+        has_circuit_authority = any(
+            isinstance(source, dict)
+            and any(
+                isinstance(source.get(key), list) and bool(source.get(key))
+                for key in ("circuits", "circuit_loads", "panel_schedule")
+            )
+            for source in electrical_sources
+        )
+        if (
+            has_circuit_authority
+            and input_data.dxf_composition
+            and any(
+                device.circuit_id or device.topology_device_id
+                for device in input_data.dxf_composition.devices
+            )
+        ):
+            electrical_topology, _panel = build_electrical_models(input_data)
+        electrical_topology_payload = (
+            electrical_topology.to_payload()
+            if electrical_topology is not None
+            else None
+        )
 
         # Mode 1 always carries its DXF files and machine-readable proofs in a
         # ZIP package, including one-floor projects. A raw physical DXF is only
@@ -1847,6 +2008,7 @@ class DXFGenerator(BaseGenerator):
                 start_offset_x=paper_bounds[2] + 5000.0,
                 include_roof=True,
                 include_site=True,
+                electrical_topology=electrical_topology,
             )
             asm.add_anchor(
                 (0.0, 0.0),
@@ -2040,6 +2202,7 @@ class DXFGenerator(BaseGenerator):
                 start_offset_x=paper_bounds[2] + 5000.0,
                 include_roof=True,
                 include_site=True,
+                electrical_topology=electrical_topology,
             )
             self._draw_paper_space(
                 asm.doc,
@@ -2124,6 +2287,15 @@ class DXFGenerator(BaseGenerator):
                 indent=2,
                 sort_keys=True,
             ).encode("utf-8")
+            electrical_topology_json = (
+                json.dumps(
+                    electrical_topology_payload,
+                    indent=2,
+                    sort_keys=True,
+                ).encode("utf-8")
+                if electrical_topology_payload is not None
+                else None
+            )
             drawing_set_proofs = {
                 "model": "proofs/drawing_set_model.json",
                 "validation": "proofs/drawing_set_validation.json",
@@ -2150,6 +2322,11 @@ class DXFGenerator(BaseGenerator):
                     drawing_set_proofs["source_map"],
                     drawing_set_source_map_json,
                 )
+                if electrical_topology_json is not None:
+                    zf.writestr(
+                        "proofs/electrical_topology_model.json",
+                        electrical_topology_json,
+                    )
                 for floor in floors:
                     asm = CompositeAssembler()
 
@@ -2332,6 +2509,8 @@ class DXFGenerator(BaseGenerator):
                         start_offset_x=paper_bounds[2] + 5000.0,
                         include_roof=floor.floor_number == highest_floor_number,
                         include_site=floor.floor_number == lowest_floor_number,
+                        include_electrical=(floor.floor_number == lowest_floor_number),
+                        electrical_topology=electrical_topology,
                         include_sanitary=(
                             floor.floor_number == lowest_floor_number
                             or (
@@ -2443,6 +2622,24 @@ class DXFGenerator(BaseGenerator):
                         "proofs": drawing_set_proofs,
                         "proof_hashes": drawing_set_proof_hashes,
                     },
+                    "electrical_topology": (
+                        {
+                            "schema": electrical_topology_payload["schema"],
+                            "model_hash": electrical_topology_payload["model_hash"],
+                            "proof": "proofs/electrical_topology_model.json",
+                            "sha256": hashlib.sha256(
+                                electrical_topology_json or b""
+                            ).hexdigest(),
+                            "device_count": len(
+                                electrical_topology_payload.get("devices", [])
+                            ),
+                            "connection_count": len(
+                                electrical_topology_payload.get("connections", [])
+                            ),
+                        }
+                        if electrical_topology_payload is not None
+                        else None
+                    ),
                     "floors": file_manifests,
                     "auxiliary_sheet_count": auxiliary_sheet_count,
                 }
@@ -2996,9 +3193,11 @@ class DXFGenerator(BaseGenerator):
         include_roof: bool,
         include_site: bool,
         include_sanitary: bool = True,
+        include_electrical: bool = True,
         building_floors: list[Any] | None = None,
         include_sections: bool = True,
         include_elevations: bool = True,
+        electrical_topology: ElectricalTopologyModel | None = None,
     ) -> list[dict[str, Any]]:
         """Add source-driven auxiliary views and matching paper layouts."""
 
@@ -3011,6 +3210,17 @@ class DXFGenerator(BaseGenerator):
             or _spec_number(input_data.spec_json, "program", "ceiling_height_m")
             or _spec_number(input_data.spec_json, "engineering", "ceiling_height_m")
         )
+
+        if include_electrical and electrical_topology is not None:
+            electrical_view = draw_electrical_sld_view(
+                asm.msp,
+                electrical_topology,
+                offset_x=cursor_x,
+                offset_y=0.0,
+                audit_tag=audit_tag,
+            )
+            views.append(electrical_view)
+            cursor_x = electrical_view.bounds[2] + 5000.0
 
         for floor in floors:
             view = draw_reflected_ceiling_view(
@@ -3094,6 +3304,7 @@ class DXFGenerator(BaseGenerator):
 
         for view in views:
             drawing_scale = _select_drawing_scale(view.bounds)
+            manifest_source_status = _normalize_source_status(view.source_status)
             self._draw_paper_space(
                 asm.doc,
                 input_data,
@@ -3107,7 +3318,7 @@ class DXFGenerator(BaseGenerator):
                 layout_name=view.layout_name,
                 sheet_number=view.sheet_number,
                 drawing_title=view.drawing_title,
-                source_status=view.source_status,
+                source_status=manifest_source_status,
             )
             summaries.append(
                 {
@@ -3116,7 +3327,7 @@ class DXFGenerator(BaseGenerator):
                     "sheet_number": view.sheet_number,
                     "drawing_scale": f"1:{drawing_scale}",
                     "entity_count": view.entity_count,
-                    "source_status": view.source_status,
+                    "source_status": manifest_source_status,
                     "source_refs": list(view.source_refs),
                     "model_kind": view.model_kind,
                 }

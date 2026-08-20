@@ -235,9 +235,10 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
 
-      - name: Seed reference data (roles + catalog)
+      - name: Seed reference data (roles + standards + catalog)
         run: |
           python src/database/seeds/seed_roles.py
+          python src/database/seeds/seed_standard_profiles.py
           python src/database/seeds/seed_catalog_price_v2.py
         env:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
@@ -1391,6 +1392,11 @@ jobs:
           python-version: "3.12"
       - name: Install deps (httpx + file parsers)
         run: pip install httpx requests pytest pytest-asyncio openpyxl ezdxf pypdf PyMuPDF numpy redis reportlab "sqlalchemy[asyncio]>=2.0.0,<3.0.0"
+      - name: Install LibreOffice calculation engine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-calc
+          soffice --version
       - name: Reset rate limit via Redis (test acceleration)
         run: |
           echo "Resetting rate limit buckets via Redis for test acceleration..."
@@ -1416,6 +1422,51 @@ jobs:
         with:
           name: post-test-evidence-${{ github.run_id }}
           path: scratch/acceptance-runs/post-test-${{ github.run_id }}/
+          retention-days: 30
+
+  # ===========================================================================
+  # Post-deploy 2B: Native AutoCAD truth gate (BLOCKING)
+  #
+  # Consumes the exact FLR-PLAN-DXF ZIP produced by post-deploy-live-file-open.
+  # A Windows runner with a licensed AutoCAD Core Console must open/AUDIT/save
+  # every DXF as DWG, then reopen/AUDIT the saved DWG. Missing native tooling is
+  # a hard failure; parser-only evidence cannot substitute for this job.
+  # ===========================================================================
+
+  post-deploy-native-autocad:
+    name: "📐 post-deploy-native-autocad"
+    needs: [deploy, post-deploy-live-file-open]
+    if: always() && needs.deploy.result == 'success' && needs.post-deploy-live-file-open.result == 'success'
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_AUTOCAD_RUNNER_LABELS || '["self-hosted","Windows","X64","autocad"]') }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact deployed SHA
+        uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - name: Download deployed file-open evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: post-test-evidence-${{ github.run_id }}
+          path: post-test-evidence
+
+      - name: Run native AutoCAD open/AUDIT/save/reopen gate
+        shell: pwsh
+        run: |
+          ./scratch/run_native_autocad_gate.ps1 `
+            -EvidenceDir "post-test-evidence" `
+            -OutputDir "native-autocad-evidence" `
+            -CommitSha "${{ github.sha }}" `
+            -RunId "${{ github.run_id }}" `
+            -GatewayUrl "${{ needs.deploy.outputs.gateway_url }}"
+
+      - name: Upload native AutoCAD evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-autocad-evidence-${{ github.run_id }}
+          path: native-autocad-evidence/
           retention-days: 30
 
   # ===========================================================================
@@ -1679,7 +1730,7 @@ jobs:
 
   post-deploy-live-gate:
     name: "✅ post-deploy-live-gate"
-    needs: [deploy, post-deploy-smoke, post-deploy-live-file-open, post-deploy-live-e2e, post-deploy-catalog-guard, post-deploy-live-visual]
+    needs: [deploy, post-deploy-smoke, post-deploy-live-file-open, post-deploy-native-autocad, post-deploy-live-e2e, post-deploy-catalog-guard, post-deploy-live-visual]
     if: always() && needs.deploy.result == 'success'
     runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
@@ -1700,6 +1751,12 @@ jobs:
           name: post-test-evidence-${{ github.run_id }}
           path: post-test-evidence
 
+      - name: Download native AutoCAD evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: native-autocad-evidence-${{ github.run_id }}
+          path: post-test-evidence
+
       - name: Live acceptance gate status
         run: |
           echo "==========================================="
@@ -1707,6 +1764,7 @@ jobs:
           echo "==========================================="
           echo "post-deploy-smoke:          ${{ needs.post-deploy-smoke.result }}"
           echo "post-deploy-live-file-open: ${{ needs.post-deploy-live-file-open.result }}"
+          echo "post-deploy-native-autocad: ${{ needs.post-deploy-native-autocad.result }}"
           echo "post-deploy-live-e2e:       ${{ needs.post-deploy-live-e2e.result }}"
           echo "post-deploy-catalog-guard:  ${{ needs.post-deploy-catalog-guard.result }}"
           echo "post-deploy-live-visual:    ${{ needs.post-deploy-live-visual.result }}"
@@ -1720,6 +1778,10 @@ jobs:
           fi
           if [ "${{ needs.post-deploy-live-file-open.result }}" != "success" ]; then
             echo "::error::post-deploy-live-file-open did not pass (${{ needs.post-deploy-live-file-open.result }})"
+            exit 1
+          fi
+          if [ "${{ needs.post-deploy-native-autocad.result }}" != "success" ]; then
+            echo "::error::post-deploy-native-autocad did not pass (${{ needs.post-deploy-native-autocad.result }})"
             exit 1
           fi
           if [ "${{ needs.post-deploy-live-e2e.result }}" != "success" ]; then
@@ -1792,9 +1854,9 @@ jobs:
           echo "==========================================="
           echo "LIVE ACCEPTANCE GATE — ALL CHECKS PASSED"
           echo "==========================================="
-          echo "Smoke: ✅  File-open: ✅  E2E: ✅  Catalog-guard: ✅  Visual: ✅"
+          echo "Smoke: ✅  File-open: ✅  Native AutoCAD: ✅  E2E: ✅  Catalog-guard: ✅  Visual: ✅"
           echo "200 OK is not acceptance."
-          echo "All 5 post-deploy jobs verified + verdict.json checked."
+          echo "All 6 post-deploy jobs verified + verdict.json checked."
           echo "==========================================="
 
           echo "ALL LIVE GATES PASSED."

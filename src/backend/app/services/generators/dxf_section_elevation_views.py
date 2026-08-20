@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
+from typing import Any
 
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.layouts import Modelspace
@@ -233,6 +234,11 @@ def draw_section_views(
         statuses = [section.source_status]
         source_refs = [str(section.source_ref.get("source_id") or section.section_id)]
         cut_walls: dict[str, tuple[float, DXFFloorInput, object]] = {}
+        rendered_opening_ids: set[str] = set()
+        rendered_footing_ids: set[str] = set()
+        projected_opening_candidates: list[
+            tuple[float, float, DXFFloorInput, dict[str, Any], float, float]
+        ] = []
 
         ground_xdata = xdata_strings(
             "SECTION_GROUND",
@@ -350,9 +356,20 @@ def draw_section_views(
                     wall_start[1] + (wall_end[1] - wall_start[1]) * ratio,
                 )
                 opening_width = _number(_value(opening, "width_mm"))
-                if _distance_to_line(center, start, unit) > opening_width / 2.0:
-                    continue
+                offset_from_cut = _distance_to_line(center, start, unit)
                 distance = _projection_distance(center, start, unit)
+                projected_opening_candidates.append(
+                    (
+                        offset_from_cut,
+                        distance,
+                        floor,
+                        opening,
+                        level_y,
+                        opening_width,
+                    )
+                )
+                if offset_from_cut > opening_width / 2.0:
+                    continue
                 sill = _number(_value(opening, "sill_height_mm"))
                 height = _number(_value(opening, "height_mm"))
                 opening_type = str(_value(opening, "opening_type", "opening"))
@@ -364,6 +381,7 @@ def draw_section_views(
                     )
                 )
                 statuses.append(opening_status)
+                opening_id = str(_value(opening, "id", ""))
                 _add_rectangle(
                     msp,
                     (
@@ -376,41 +394,206 @@ def draw_section_views(
                     xdata=xdata_strings(
                         "SECTION_OPENING",
                         f"sheet_layout=SECTION-{section.section_id}",
-                        f"opening_id={_value(opening, 'id', '')}",
+                        f"opening_id={opening_id}",
                         f"wall_id={wall_id}",
+                        "projection_status=cut",
                         f"source_status={opening_status}",
                         audit_tag,
                     ),
                 )
+                rendered_opening_ids.add(opening_id)
                 entity_count += 1
 
+        # A section may legitimately miss every opening. Show the nearest
+        # persisted opening in projection and label that fact instead of
+        # inventing an opening on the cut plane.
+        if not rendered_opening_ids and projected_opening_candidates:
+            (
+                offset_from_cut,
+                distance,
+                floor,
+                opening,
+                level_y,
+                opening_width,
+            ) = min(projected_opening_candidates, key=lambda row: row[0])
+            opening_id = str(_value(opening, "id", ""))
+            sill = _number(_value(opening, "sill_height_mm"))
+            height = _number(_value(opening, "height_mm"))
+            opening_type = str(_value(opening, "opening_type", "opening"))
+            opening_status = str(
+                _value(
+                    opening,
+                    "source_status",
+                    _value(opening, "status", "needs_data"),
+                )
+            )
+            statuses.append(opening_status)
+            _add_rectangle(
+                msp,
+                (
+                    cursor_x + distance - opening_width / 2.0,
+                    level_y + sill,
+                    cursor_x + distance + opening_width / 2.0,
+                    level_y + sill + height,
+                ),
+                layer="A-DOOR" if "door" in opening_type.casefold() else "A-WIND",
+                xdata=xdata_strings(
+                    "SECTION_OPENING",
+                    f"sheet_layout=SECTION-{section.section_id}",
+                    f"opening_id={opening_id}",
+                    f"wall_id={_value(opening, 'host_wall_segment_id', '')}",
+                    "projection_status=projected",
+                    f"offset_from_cut_mm={offset_from_cut:.1f}",
+                    f"source_status={opening_status}",
+                    audit_tag,
+                ),
+            )
+            projection_note = msp.add_text(
+                "OPENING IN PROJECTION",
+                dxfattribs={"layer": "A-ANNO", "height": 110.0},
+            )
+            projection_note.set_placement(
+                Vec2(
+                    cursor_x + distance - opening_width / 2.0,
+                    level_y + sill + height + 100.0,
+                )
+            )
+            projection_note.set_xdata(
+                APPID_SCAFFOLD,
+                xdata_strings(
+                    "SECTION_NOTE",
+                    f"sheet_layout=SECTION-{section.section_id}",
+                    f"opening_id={opening_id}",
+                    "projection_status=projected",
+                    audit_tag,
+                ),
+            )
+            rendered_opening_ids.add(opening_id)
+            entity_count += 2
+
         for footing in footing_rows:
+            footing_id = str(_value(footing, "id", ""))
             wall_id = str(_value(footing, "wall_segment_id", ""))
             cut = cut_walls.get(wall_id)
-            if cut is None:
-                continue
-            distance, floor, _wall = cut
             width = _number(_value(footing, "width_mm"))
+            length_mm = _number(_value(footing, "length_mm"), width)
             depth = _number(_value(footing, "depth_mm"))
+            projection_status = "cut"
+            offset_from_cut = 0.0
+            if cut is not None:
+                distance, floor, _wall = cut
+                level_z_mm = floor.level_z_mm
+            elif (
+                _value(footing, "x_mm") is not None
+                and _value(footing, "y_mm") is not None
+            ):
+                center = (
+                    _number(_value(footing, "x_mm")),
+                    _number(_value(footing, "y_mm")),
+                )
+                offset_from_cut = _distance_to_line(center, start, unit)
+                if offset_from_cut > max(width, length_mm) / 2.0:
+                    continue
+                distance = _projection_distance(center, start, unit)
+                level_z_mm = min((floor.level_z_mm for floor in floors), default=0.0)
+            else:
+                continue
             _add_rectangle(
                 msp,
                 (
                     cursor_x + distance - width / 2.0,
-                    base_y + floor.level_z_mm - depth,
+                    base_y + level_z_mm - depth,
                     cursor_x + distance + width / 2.0,
-                    base_y + floor.level_z_mm,
+                    base_y + level_z_mm,
                 ),
                 layer="C-FOOT",
                 xdata=xdata_strings(
                     "SECTION_FOOTING",
                     f"sheet_layout=SECTION-{section.section_id}",
-                    f"footing_id={_value(footing, 'id', '')}",
+                    f"footing_id={footing_id}",
                     f"wall_id={wall_id}",
+                    f"projection_status={projection_status}",
+                    f"offset_from_cut_mm={offset_from_cut:.1f}",
                     f"source_status={_value(footing, 'source_status', 'needs_data')}",
                     audit_tag,
                 ),
             )
+            rendered_footing_ids.add(footing_id)
             entity_count += 1
+
+        if not rendered_footing_ids:
+            coordinate_footings = [
+                footing
+                for footing in footing_rows
+                if _value(footing, "x_mm") is not None
+                and _value(footing, "y_mm") is not None
+            ]
+            if coordinate_footings:
+                footing = min(
+                    coordinate_footings,
+                    key=lambda item: _distance_to_line(
+                        (
+                            _number(_value(item, "x_mm")),
+                            _number(_value(item, "y_mm")),
+                        ),
+                        start,
+                        unit,
+                    ),
+                )
+                center = (
+                    _number(_value(footing, "x_mm")),
+                    _number(_value(footing, "y_mm")),
+                )
+                distance = _projection_distance(center, start, unit)
+                offset_from_cut = _distance_to_line(center, start, unit)
+                width = _number(_value(footing, "width_mm"))
+                depth = _number(_value(footing, "depth_mm"))
+                footing_id = str(_value(footing, "id", ""))
+                level_z_mm = min(
+                    (floor.level_z_mm for floor in floors),
+                    default=0.0,
+                )
+                _add_rectangle(
+                    msp,
+                    (
+                        cursor_x + distance - width / 2.0,
+                        base_y + level_z_mm - depth,
+                        cursor_x + distance + width / 2.0,
+                        base_y + level_z_mm,
+                    ),
+                    layer="C-FOOT",
+                    xdata=xdata_strings(
+                        "SECTION_FOOTING",
+                        f"sheet_layout=SECTION-{section.section_id}",
+                        f"footing_id={footing_id}",
+                        "projection_status=projected",
+                        f"offset_from_cut_mm={offset_from_cut:.1f}",
+                        f"source_status={_value(footing, 'source_status', 'needs_data')}",
+                        audit_tag,
+                    ),
+                )
+                projection_note = msp.add_text(
+                    "FOUNDATION IN PROJECTION",
+                    dxfattribs={"layer": "A-ANNO", "height": 110.0},
+                )
+                projection_note.set_placement(
+                    Vec2(
+                        cursor_x + distance - width / 2.0,
+                        base_y + level_z_mm - depth - 180.0,
+                    )
+                )
+                projection_note.set_xdata(
+                    APPID_SCAFFOLD,
+                    xdata_strings(
+                        "SECTION_NOTE",
+                        f"sheet_layout=SECTION-{section.section_id}",
+                        f"footing_id={footing_id}",
+                        "projection_status=projected",
+                        audit_tag,
+                    ),
+                )
+                rendered_footing_ids.add(footing_id)
+                entity_count += 2
 
         if roof_levels:
             eave, ridge = roof_levels
