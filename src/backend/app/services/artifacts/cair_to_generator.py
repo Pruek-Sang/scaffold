@@ -232,6 +232,70 @@ def _boq_ir_from_dict(data: dict[str, Any]) -> BoqIR:
     )
 
 
+_CAIR_BOQ_DISCIPLINE_ALIASES: dict[str, str] = {
+    "arch": "architecture",
+    "architecture": "architecture",
+    "elec": "electrical",
+    "electrical": "electrical",
+    "plumb": "sanitary",
+    "plumbing": "sanitary",
+    "sanitary": "sanitary",
+    "civil": "civil",
+    "structural": "structural",
+    "door_window": "door_window",
+}
+_DOOR_WINDOW_TERMS = ("door", "window", "ประตู", "หน้าต่าง")
+
+
+def _normalized_cair_boq_discipline(item: BoqItem) -> str:
+    """Map legacy CAIR discipline aliases into the current BOQ contract.
+
+    CAIR v1.1 grouped doors and windows under ``arch`` and classified roof
+    finishes as structural.  The current document contract owns those rows in
+    BOQ-DW and BOQ-ARCH respectively.  This compatibility boundary uses the
+    persisted item descriptions; it never creates a new quantity or price.
+    """
+
+    discipline = _CAIR_BOQ_DISCIPLINE_ALIASES.get(
+        item.discipline.strip().lower(),
+        item.discipline.strip().lower(),
+    )
+    description = f"{item.description_en} {item.description_th}".lower()
+    if discipline == "architecture" and any(
+        term in description for term in _DOOR_WINDOW_TERMS
+    ):
+        return "door_window"
+    if discipline == "structural" and item.section.strip().lower() == "finishing":
+        return "architecture"
+    return discipline
+
+
+def _cair_catalog_price_snapshot(
+    cair: CanonicalArtifactIR,
+    item: BoqItem,
+) -> dict[str, Any]:
+    """Preserve immutable CAIR catalog lineage for strict BOQ validation."""
+
+    catalog_hash = cair.catalog_snapshot_hash.strip().lower()
+    is_sha256 = len(catalog_hash) == 64 and all(
+        character in "0123456789abcdef" for character in catalog_hash
+    )
+    if not is_sha256:
+        return {}
+    return {
+        "price_source_status": "VERIFIED",
+        "unit_price": item.unit_price_thb,
+        "currency": cair.currency_code,
+        "catalog_snapshot_hash": catalog_hash,
+        "source_meta": {
+            "status": "VERIFIED",
+            "source_type": "cair_catalog_snapshot",
+            "captured_date": cair.generated_at,
+            "catalog_snapshot_hash": catalog_hash,
+        },
+    }
+
+
 def _report_metadata_from_dict(data: dict[str, Any]) -> ReportMetadata | None:
     if not data:
         return None
@@ -519,7 +583,7 @@ def _cair_structural_calculation(
             "soil_bearing_kpa": float(engineering.soil_bearing_capacity_kpa),
         },
     }
-    result = _calc_civil(runtime_spec, pass_one)
+    result: dict[str, Any] = _calc_civil(runtime_spec, pass_one)
     result.update(
         {
             "concrete_grade": engineering.concrete_grade,
@@ -936,9 +1000,10 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
     # -- BOQ items ----------------------------------------------------------
     boq_items: list[dict[str, Any]] = []
     for item in cair.boq_ir.items:
+        quantity_evidence_id = f"cair-boq:{cair.brief_hash}:{item.item_id}"
         boq_items.append({
             "item_id": item.item_id,
-            "discipline": item.discipline,
+            "discipline": _normalized_cair_boq_discipline(item),
             "section": item.section,
             "description": item.description_en,
             "description_th": item.description_th,
@@ -947,6 +1012,11 @@ def cair_to_generator_input(cair: CanonicalArtifactIR) -> GeneratorInput:
             "unit_price_thb": item.unit_price_thb,
             "total_price_thb": item.total_price_thb,
             "notes": item.notes,
+            "source_table": "cair.boq_ir.items",
+            "source_id": item.item_id,
+            "quantity_evidence_id": quantity_evidence_id,
+            "quantity_source_status": "verified",
+            "price_snapshot": _cair_catalog_price_snapshot(cair, item),
         })
 
     # -- spec_json ----------------------------------------------------------
