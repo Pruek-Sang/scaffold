@@ -12,6 +12,7 @@ import pytest
 
 from app.services.generators.base import (
     DXFCompositionInput,
+    DXFDeviceInput,
     DXFFixtureInput,
     DXFFloorInput,
     GeneratorInput,
@@ -128,6 +129,145 @@ def test_geometry_change_changes_semantic_hash() -> None:
     changed = build_drawing_set_model(_input(rooms=[changed_room]))
 
     assert baseline.model_hash != changed.model_hash
+
+
+def test_run_lineage_change_does_not_change_drawing_semantic_hash() -> None:
+    baseline_input = _input()
+    rerun_input = _input()
+    rerun_input.design_run_id = uuid.UUID("30000000-0000-0000-0000-000000000099")
+    rerun_input.export_id = uuid.UUID("40000000-0000-0000-0000-000000000099")
+
+    baseline = build_drawing_set_model(baseline_input)
+    rerun = build_drawing_set_model(rerun_input)
+
+    assert baseline.lineage != rerun.lineage
+    assert baseline.model_hash == rerun.model_hash
+
+
+def test_device_persistence_id_does_not_change_drawing_semantic_hash() -> None:
+    baseline_input = _input()
+    rerun_input = _input()
+    assert baseline_input.dxf_composition is not None
+    assert rerun_input.dxf_composition is not None
+    baseline_input.dxf_composition.devices = [
+        DXFDeviceInput(
+            id=uuid.UUID("a0000000-0000-0000-0000-000000000001"),
+            device_type="air_conditioner",
+            mounting="wall",
+            x_mm=1_000.0,
+            y_mm=2_000.0,
+            circuit_id="C-01",
+            load_va=1_800.0,
+            source_ref={"source_id": "db-row-a", "source_table": "bim.devices"},
+        )
+    ]
+    rerun_input.dxf_composition.devices = [
+        DXFDeviceInput(
+            id=uuid.UUID("a0000000-0000-0000-0000-000000000099"),
+            device_type="air_conditioner",
+            mounting="wall",
+            x_mm=1_000.0,
+            y_mm=2_000.0,
+            circuit_id="C-01",
+            load_va=1_800.0,
+            source_ref={"source_id": "db-row-b", "source_table": "bim.devices"},
+        )
+    ]
+
+    baseline = build_drawing_set_model(baseline_input)
+    rerun = build_drawing_set_model(rerun_input)
+
+    assert baseline.composition["devices"][0]["id"] != (
+        rerun.composition["devices"][0]["id"]
+    )
+    assert baseline.model_hash == rerun.model_hash
+
+    rerun_input.dxf_composition.devices[0].load_va = 2_400.0
+    assert build_drawing_set_model(rerun_input).model_hash != baseline.model_hash
+
+
+def test_repeated_circuit_devices_sort_by_semantic_placement_not_uuid() -> None:
+    baseline_input = _input()
+    rerun_input = _input()
+    assert baseline_input.dxf_composition is not None
+    assert rerun_input.dxf_composition is not None
+
+    def device(device_id: str, room_id: str, x_mm: float) -> DXFDeviceInput:
+        return DXFDeviceInput(
+            id=uuid.UUID(device_id),
+            device_type="lighting_outlet",
+            mounting="ceiling",
+            x_mm=x_mm,
+            y_mm=2_000.0,
+            circuit_id="C-01",
+            room_id=room_id,
+            load_va=100.0,
+            source_ref={
+                "source_id": device_id,
+                "source_table": "bim.devices",
+                "room_id": room_id,
+            },
+        )
+
+    baseline_input.dxf_composition.devices = [
+        device("a0000000-0000-0000-0000-000000000001", "ROOM-A", 1_000.0),
+        device("a0000000-0000-0000-0000-000000000002", "ROOM-B", 3_000.0),
+    ]
+    rerun_input.dxf_composition.devices = [
+        device("a0000000-0000-0000-0000-000000000099", "ROOM-B", 3_000.0),
+        device("a0000000-0000-0000-0000-000000000098", "ROOM-A", 1_000.0),
+    ]
+
+    baseline = build_drawing_set_model(baseline_input)
+    rerun = build_drawing_set_model(rerun_input)
+
+    assert [row["room_id"] for row in baseline.composition["devices"]] == [
+        "ROOM-A",
+        "ROOM-B",
+    ]
+    assert [row["room_id"] for row in rerun.composition["devices"]] == [
+        "ROOM-A",
+        "ROOM-B",
+    ]
+    assert baseline.model_hash == rerun.model_hash
+
+
+def test_fixture_row_ids_do_not_change_drawing_semantic_hash() -> None:
+    baseline_input = _input()
+    rerun_input = _input()
+    assert baseline_input.dxf_composition is not None
+    assert rerun_input.dxf_composition is not None
+
+    baseline_input.dxf_composition.fixtures = [
+        DXFFixtureInput(
+            id=uuid.UUID("b0000000-0000-0000-0000-000000000001"),
+            fixture_id="SAN-FX-01",
+            fixture_type="toilet",
+            x_mm=1_000.0,
+            y_mm=1_500.0,
+            plumbing_fixture_id="fixture-row-a",
+            source_ref={"source_id": "placement-row-a"},
+        )
+    ]
+    rerun_input.dxf_composition.fixtures = [
+        DXFFixtureInput(
+            id=uuid.UUID("b0000000-0000-0000-0000-000000000099"),
+            fixture_id="SAN-FX-01",
+            fixture_type="toilet",
+            x_mm=1_000.0,
+            y_mm=1_500.0,
+            plumbing_fixture_id="fixture-row-b",
+            source_ref={"source_id": "placement-row-b"},
+        )
+    ]
+
+    baseline = build_drawing_set_model(baseline_input)
+    rerun = build_drawing_set_model(rerun_input)
+
+    assert baseline.composition["fixtures"][0]["plumbing_fixture_id"] != (
+        rerun.composition["fixtures"][0]["plumbing_fixture_id"]
+    )
+    assert baseline.model_hash == rerun.model_hash
 
 
 def test_non_contiguous_floors_fail_before_rendering() -> None:

@@ -12,6 +12,7 @@ from typing import Any
 QUANTITY_EVIDENCE_SCHEMA = "scaffold.quantity_evidence_manifest/1"
 FLOOR_FINISH_WASTE_FACTOR = 1.05
 CABLE_WASTE_FACTOR = 1.10
+CONDUIT_WASTE_FACTOR = 1.10
 DEFAULT_SLAB_THICKNESS_M = 0.15
 
 
@@ -71,6 +72,7 @@ def resolve_quantity_evidence(
                 "discipline": "architecture",
                 "section": "floor_finish",
                 "kind": "floor_finish",
+                "catalog_code": "ARCH-FLOOR-FINISH-GENERIC",
                 "quantity": quantity,
                 "unit": "m2",
                 "quantity_evidence_id": evidence_id,
@@ -134,6 +136,7 @@ def resolve_quantity_evidence(
             "discipline": "civil",
             "section": "concrete",
             "kind": "concrete",
+            "catalog_code": "CIV-CONCRETE-FLOOR-SLAB",
             "quantity": slab_quantity,
             "unit": "m3",
             "quantity_evidence_id": slab_evidence_id,
@@ -193,6 +196,7 @@ def resolve_quantity_evidence(
                 "discipline": "electrical",
                 "section": "wiring",
                 "kind": "cable",
+                "catalog_code": f"ELEC-CABLE-THW-{wire_mm2:g}MM2",
                 "quantity": quantity,
                 "unit": "m",
                 "quantity_evidence_id": evidence_id,
@@ -200,6 +204,119 @@ def resolve_quantity_evidence(
                 "quantity_trace": _distributed_trace(room_ids, quantity),
             }
         )
+
+        conduit_size_mm = _positive_float(
+            circuit.get("conduit_size_mm"),
+            f"{circuit_id}.conduit_size_mm",
+        )
+        conduit_quantity = round(route_length * CONDUIT_WASTE_FACTOR, 2)
+        conduit_evidence_id = f"boq.electrical.conduit.{circuit_id}"
+        entries.append(
+            _entry(
+                evidence_id=conduit_evidence_id,
+                formula_id="scaffold.boq.conduit-route-length/1",
+                inputs={
+                    "circuit_id": circuit_id,
+                    "route_length_m": route_length,
+                    "waste_factor": CONDUIT_WASTE_FACTOR,
+                },
+                outputs={"quantity": conduit_quantity, "unit": "m"},
+                source_refs=[
+                    {
+                        "source_field": (
+                            f"electrical.circuits[{circuit_id}].route_length_m"
+                        ),
+                        "source_status": route_status,
+                    },
+                    {
+                        "source_field": (
+                            f"electrical.circuits[{circuit_id}].conduit_size_mm"
+                        ),
+                        "source_status": route_status,
+                    },
+                ],
+                status=route_status,
+            )
+        )
+        items.append(
+            {
+                "item_id": f"BOQ-ELEC-CONDUIT-{circuit_id}",
+                "item": f"Conduit {circuit_id}",
+                "description": (
+                    f"PVC conduit {conduit_size_mm:g} mm for {circuit_id}"
+                ),
+                "discipline": "electrical",
+                "section": "conduit",
+                "kind": "conduit",
+                "catalog_code": f"ELEC-CONDUIT-PVC-{conduit_size_mm:g}MM",
+                "quantity": conduit_quantity,
+                "unit": "m",
+                "quantity_evidence_id": conduit_evidence_id,
+                "quantity_source_status": route_status,
+                "quantity_trace": _distributed_trace(room_ids, conduit_quantity),
+            }
+        )
+
+    # The discipline calculator owns equipment, protection, openings, fixtures,
+    # and Solar inventory. Attach independent evidence without replacing those
+    # rows with a second, incomplete BOQ implementation.
+    authoritative_boq = _mapping(calc_results.get("boq"))
+    for index, raw_item in enumerate(authoritative_boq.get("items", []), start=1):
+        if not isinstance(raw_item, dict):
+            raise QuantityEvidenceError(
+                f"BOQ calculator item {index} must be a mapping."
+            )
+        if str(raw_item.get("kind") or "") in {"floor_finish", "concrete"}:
+            continue
+        quantity = _positive_float(
+            raw_item.get("quantity"),
+            f"boq.items[{index}].quantity",
+        )
+        unit = str(raw_item.get("unit") or "").strip()
+        if not unit:
+            raise QuantityEvidenceError(f"boq.items[{index}].unit is required.")
+        discipline = str(raw_item.get("discipline") or "").strip().lower()
+        kind = str(raw_item.get("kind") or "general").strip().lower()
+        catalog_code = str(raw_item.get("catalog_code") or "").strip()
+        if not discipline or not catalog_code:
+            raise QuantityEvidenceError(
+                f"boq.items[{index}] requires discipline and catalog_code."
+            )
+        evidence_id = str(
+            raw_item.get("quantity_evidence_id")
+            or f"boq.{discipline}.{kind}.{index:03d}"
+        )
+        source_refs = raw_item.get("quantity_source_refs")
+        if not isinstance(source_refs, list) or not source_refs:
+            raise QuantityEvidenceError(
+                f"boq.items[{index}] requires quantity_source_refs."
+            )
+        source_status = str(
+            raw_item.get("quantity_source_status") or "needs_data"
+        )
+        entries.append(
+            _entry(
+                evidence_id=evidence_id,
+                formula_id="scaffold.boq.authoritative-quantity/1",
+                inputs={
+                    "quantity": quantity,
+                    "unit": unit,
+                    "catalog_code": catalog_code,
+                },
+                outputs={"quantity": quantity, "unit": unit},
+                source_refs=[dict(ref) for ref in source_refs if isinstance(ref, dict)],
+                status=source_status,
+            )
+        )
+        item = deepcopy(raw_item)
+        item["item_id"] = str(
+            item.get("item_id") or f"BOQ-{discipline.upper()}-{kind.upper()}-{index:03d}"
+        )
+        item["quantity"] = quantity
+        item["unit"] = unit
+        item["quantity_evidence_id"] = evidence_id
+        item["quantity_source_status"] = source_status
+        items.append(item)
 
     manifest = {
         "schema": QUANTITY_EVIDENCE_SCHEMA,
@@ -217,6 +334,8 @@ def resolve_quantity_evidence(
                     "item_id",
                     "discipline",
                     "section",
+                    "kind",
+                    "catalog_code",
                     "quantity",
                     "unit",
                     "quantity_evidence_id",
@@ -328,6 +447,12 @@ def _oracle_quantity(
         if not count.is_integer() or count < 1:
             errors.append(f"{evidence_id} conductor_count is invalid")
         return round(route * count * waste, 2)
+    if formula_id == "scaffold.boq.conduit-route-length/1":
+        route = _oracle_float(inputs.get("route_length_m"), evidence_id, errors)
+        waste = _oracle_float(inputs.get("waste_factor"), evidence_id, errors)
+        return round(route * waste, 2)
+    if formula_id == "scaffold.boq.authoritative-quantity/1":
+        return _oracle_float(inputs.get("quantity"), evidence_id, errors)
     if formula_id == "scaffold.boq.concrete-volume/1":
         rows = inputs.get("room_slabs")
         if not isinstance(rows, list) or not rows:

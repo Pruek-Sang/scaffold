@@ -303,6 +303,29 @@ class TestSpecCompilerUserOverrides:
         assert spec["roof"]["roof_slope"]["value"] == 25.0
         assert spec["roof"]["roof_material"]["value"] == "metal_sheet"
 
+    def test_solar_contract_preserves_user_provenance(self, compiler: SpecCompiler) -> None:
+        spec = compiler.compile(
+            {
+                "program": {"floor_count": 1},
+                "site": {},
+                "catalog": {},
+                "solar": {
+                    "intent": "installed",
+                    "system_type": "on_grid",
+                    "ev_kwh_per_day": 14.0,
+                },
+            },
+            {"overall": 0.96},
+        )
+
+        assert spec["solar"]["intent"] == {
+            "value": "installed",
+            "source": "user",
+            "confidence": 0.96,
+        }
+        assert spec["solar"]["system_type"]["value"] == "on_grid"
+        assert spec["solar"]["ev_kwh_per_day"]["value"] == 14.0
+
     def test_partial_user_values_mixed_with_defaults(self, compiler: SpecCompiler) -> None:
         """Partial user values → mix of user + defaults."""
         mapping: dict[str, Any] = {

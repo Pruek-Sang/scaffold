@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 from sqlalchemy import func, select
@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.bim_core import Project, ProjectSpec, Room
-from app.models.catalog import CatalogEntry, PriceBookItem, StandardProfile
+from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
 from app.models.run_results import (
     BOQItem,
     CalcResult,
@@ -52,40 +52,149 @@ _DISCIPLINE_MAP: dict[str, str] = {
 }
 
 
-def _scalar_value(value: Any) -> Any:
-    if isinstance(value, dict) and "value" in value:
-        return value["value"]
-    return value
+def _raise_for_blocking_calculation_errors(calc_results: dict[str, Any]) -> None:
+    """Fail the design run before persistence when an engineer decision is required."""
+
+    errors = calc_results.get("errors")
+    if not isinstance(errors, list):
+        return
+    blockers = [
+        error
+        for error in errors
+        if isinstance(error, dict)
+        and str(error.get("error") or "").startswith("NEEDS_ENGINEER_INPUT:")
+    ]
+    if blockers:
+        details = "; ".join(
+            f"{error.get('discipline', 'unknown')}: {error.get('error')}"
+            for error in blockers
+        )
+        raise ValueError(details)
 
 
-def _float_value(value: Any) -> float | None:
-    value = _scalar_value(value)
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
-        try:
-            return float(value.strip())
-        except ValueError:
-            return None
-    return None
+async def _resolve_active_price_book_id(db: AsyncSession) -> uuid.UUID:
+    """Select one effective active price book for an auditable design run."""
+
+    today = date.today()
+    stmt = (
+        select(PriceBook)
+        .where(PriceBook.is_active.is_(True))  # type: ignore[attr-defined]
+        .where(PriceBook.effective_from <= today)
+        .where(
+            (PriceBook.effective_to.is_(None))
+            | (PriceBook.effective_to >= today)
+        )
+        .order_by(
+            PriceBook.effective_from.desc(),
+            PriceBook.created_at.desc(),
+            PriceBook.id.desc(),
+        )
+        .limit(1)
+    )
+    result = await db.execute(stmt)
+    price_book = result.scalars().first()
+    if price_book is None:
+        raise ValueError(
+            "NO_PRICE_BOOK_SELECTED: no effective active BOQ price book exists."
+        )
+    return price_book.id
 
 
-def _spec_slab_thickness_m(spec_json: dict[str, Any]) -> float | None:
-    civil = spec_json.get("civil")
-    if isinstance(civil, dict):
-        civil_value = _float_value(civil.get("slab_thickness_m"))
-        if civil_value is not None:
-            return civil_value if civil_value <= 1.0 else civil_value / 1000.0
+def _normalized_boq_unit(value: str) -> str:
+    aliases = {"ea": "each", "pcs": "each", "pc": "each"}
+    normalized = value.strip().lower()
+    return aliases.get(normalized, normalized)
 
-    structure = spec_json.get("structure")
-    if isinstance(structure, dict):
-        for key in ("floor_thickness", "slab_thickness_mm"):
-            raw_value = _float_value(structure.get(key))
-            if raw_value is not None:
-                return raw_value if raw_value <= 1.0 else raw_value / 1000.0
-    return None
+
+def _validated_price_snapshot(
+    *,
+    price_lookup: dict[str, Any],
+    item_name: str,
+) -> tuple[float, dict[str, Any]]:
+    """Reject incomplete catalog pricing before it can enter an export."""
+
+    unit_price = float(price_lookup.get("unit_price") or 0.0)
+    currency = str(price_lookup.get("currency") or "").upper()
+    snapshot = price_lookup.get("snapshot")
+    if unit_price <= 0:
+        raise ValueError(f"NO_PRICE_SOURCE: {item_name} has no positive unit price.")
+    if currency != "THB":
+        raise ValueError(
+            f"NO_PRICE_SOURCE: {item_name} price currency must be THB, got {currency}."
+        )
+    if not isinstance(snapshot, dict):
+        raise ValueError(f"NO_PRICE_SOURCE: {item_name} has no immutable snapshot.")
+    source_meta = snapshot.get("source_meta")
+    if not isinstance(source_meta, dict):
+        raise ValueError(f"NO_PRICE_SOURCE: {item_name} has no source metadata.")
+    required_fields = (
+        "supplier",
+        "source_url",
+        "captured_date",
+        "region",
+        "vat_basis",
+        "status",
+    )
+    missing = [field for field in required_fields if not source_meta.get(field)]
+    if missing:
+        raise ValueError(
+            f"NO_PRICE_SOURCE: {item_name} is missing {', '.join(missing)}."
+        )
+    price_status = str(source_meta["status"]).upper()
+    if price_status not in {"PROVISIONAL", "VERIFIED"}:
+        raise ValueError(
+            f"NO_PRICE_SOURCE: {item_name} has unsupported status {price_status}."
+        )
+    resolved_snapshot = dict(snapshot)
+    resolved_snapshot["source_meta"] = dict(source_meta)
+    resolved_snapshot["price_source_status"] = price_status
+    return unit_price, resolved_snapshot
+
+
+async def _resolve_boq_catalog_price(
+    db: AsyncSession,
+    *,
+    boq_entry: dict[str, Any],
+    price_book_id: uuid.UUID,
+) -> tuple[CatalogEntry, float, dict[str, Any]]:
+    """Resolve one exact catalog row and its source-backed price."""
+
+    item_name = str(boq_entry.get("item") or boq_entry.get("description") or "item")
+    discipline = str(boq_entry.get("discipline") or "").strip().lower()
+    kind = str(boq_entry.get("kind") or "").strip().lower()
+    catalog_code = str(boq_entry.get("catalog_code") or "").strip()
+    if not discipline or not kind or not catalog_code:
+        raise ValueError(
+            f"NEEDS_CATALOG_SOURCE: {item_name} requires discipline, kind, and code."
+        )
+    catalog_entry = await _find_catalog_entry(
+        db,
+        discipline=discipline,
+        kind=kind,
+        code_hint=catalog_code,
+    )
+    if catalog_entry is None:
+        raise ValueError(
+            "NEEDS_CATALOG_SOURCE: "
+            f"{item_name} has no exact active catalog row for {catalog_code}."
+        )
+    expected_unit = _normalized_boq_unit(str(boq_entry.get("unit") or ""))
+    catalog_unit = _normalized_boq_unit(str(catalog_entry.unit or ""))
+    if not expected_unit or expected_unit != catalog_unit:
+        raise ValueError(
+            f"CATALOG_UNIT_MISMATCH: {catalog_code} uses {catalog_entry.unit!r}, "
+            f"but calculation uses {boq_entry.get('unit')!r}."
+        )
+    price_lookup = await _find_price(db, catalog_entry.id, price_book_id)
+    if price_lookup is None:
+        raise ValueError(
+            f"NO_PRICE_SOURCE: {catalog_code} is absent from price book {price_book_id}."
+        )
+    unit_price, price_snapshot = _validated_price_snapshot(
+        price_lookup=price_lookup,
+        item_name=item_name,
+    )
+    return catalog_entry, unit_price, price_snapshot
 
 
 def _attach_calculation_evidence(
@@ -233,11 +342,21 @@ async def create_design_run(
             detail="No active StandardProfile found — cannot create design run",
         )
 
+    resolved_price_book_id = price_book_id
+    if resolved_price_book_id is None:
+        try:
+            resolved_price_book_id = await _resolve_active_price_book_id(db)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+
     run = DesignRun(
         project_id=project_id,
         spec_id=spec_id,
         standard_profile_id=profile.id,
-        price_book_id=price_book_id,
+        price_book_id=resolved_price_book_id,
         created_by=user_id,
         status="pending",
         input_snapshot={},
@@ -286,6 +405,9 @@ async def execute_design_run(
         )
 
     # ── 2. Mark running ──────────────────────────────────────────────────
+    if run.price_book_id is None:
+        run.price_book_id = await _resolve_active_price_book_id(db)
+
     run.status = "running"
     run.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await db.commit()
@@ -431,8 +553,7 @@ async def execute_design_run(
             project_id=run.project_id,
             spec_id=run.spec_id,
         )
-        runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = (
-            build_architecture_geometry_snapshot(
+        architecture_snapshot = build_architecture_geometry_snapshot(
                 project_id=run.project_id,
                 spec_id=run.spec_id,
                 design_run_id=run.id,
@@ -443,7 +564,10 @@ async def execute_design_run(
                 lineage_by_room=architecture_geometry.lineage_by_room,
                 ancillary_geometry=ancillary_geometry,
             )
-        )
+        runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = architecture_snapshot
+        # BOQ counts doors/windows from the same immutable geometry consumed by
+        # PDF and DXF. The calculator never synthesizes openings independently.
+        house_spec["openings"] = list(architecture_snapshot.get("openings", []))
         run.input_snapshot = runtime_snapshot
         run.assumptions = runtime_spec.assumptions()
         await db.flush()
@@ -456,6 +580,7 @@ async def execute_design_run(
 
         calc_result: HouseCalculationResult = await calculate_house(house_spec)
         calc_dict = calc_result.to_dict()
+        _raise_for_blocking_calculation_errors(calc_dict)
 
         # Materialize the same geometry-enriched calculation snapshot that
         # document generators consume.  This prevents typed DB rows and export
@@ -556,8 +681,11 @@ async def execute_design_run(
         )
         rooms_by_id = {str(room.id): room for room in rooms}
 
-        # Price book lookup
-        price_book_id: uuid.UUID | None = run.price_book_id
+        # Price book selection is frozen on the design run. Legacy pending
+        # runs are upgraded before calculation and cannot export unpriced rows.
+        price_book_id = run.price_book_id
+        if price_book_id is None:
+            raise ValueError("NO_PRICE_BOOK_SELECTED: design run has no price book.")
 
         for idx, boq_entry in enumerate(boq_items_list):
             item_name = boq_entry.get("item", f"item_{idx}")
@@ -568,18 +696,15 @@ async def execute_design_run(
             kind = boq_entry.get("kind", "general")
             description = boq_entry.get("description", item_name)
 
-            # Lookup catalog entry
-            catalog_entry = await _find_catalog_entry(
-                db,
-                discipline=discipline_name,
-                kind=kind,
-                code_hint=str(boq_entry.get("catalog_code") or ""),
+            catalog_entry, unit_price, price_snapshot = (
+                await _resolve_boq_catalog_price(
+                    db,
+                    boq_entry=boq_entry,
+                    price_book_id=price_book_id,
+                )
             )
-
-            # Price lookup
-            unit_price = 0.0
-            price_snapshot: dict[str, Any] = {
-                "price_source_status": "NEEDS_CATALOG_SOURCE",
+            price_snapshot.update(
+                {
                 "catalog_resolution": {
                     "discipline": discipline_name,
                     "kind": kind,
@@ -590,46 +715,16 @@ async def execute_design_run(
                     "quantity_source_status",
                     "needs_data",
                 ),
-            }
-            if catalog_entry and price_book_id:
-                price_lookup = await _find_price(
-                    db, catalog_entry.id, price_book_id
-                )
-                if price_lookup is not None:
-                    unit_price = float(price_lookup["unit_price"])
-                    price_snapshot.update(price_lookup["snapshot"])
-                    price_snapshot["price_source_status"] = "VERIFIED"
-                else:
-                    price_snapshot["price_source_status"] = "NO_PRICE_SOURCE"
-                    boq_warnings.append(
-                        f"No price found for {item_name} in price book {price_book_id}"
-                    )
-            elif catalog_entry:
-                price_snapshot["price_source_status"] = "NO_PRICE_BOOK_SELECTED"
-                price_snapshot["catalog_entry_id"] = str(catalog_entry.id)
-                boq_warnings.append(
-                    f"No price book selected for {item_name}"
-                )
-            else:
-                boq_warnings.append(
-                    "NEEDS_CATALOG_SOURCE: "
-                    f"{item_name} (discipline={discipline_name}, kind={kind})"
-                )
+                }
+            )
 
             total_price = qty * unit_price
-
-            # A calculated quantity can exist before an exact catalog product
-            # is selected. Persist that honest gap instead of borrowing or
-            # auto-creating an unrelated global catalog row.
-            resolved_catalog_id = (
-                catalog_entry.id if catalog_entry is not None else None
-            )
 
             # Create BOQItem
             boq_item = BOQItem(
                 design_run_id=run.id,
                 project_id=run.project_id,
-                catalog_entry_id=resolved_catalog_id,
+                catalog_entry_id=catalog_entry.id,
                 price_book_id=price_book_id,
                 discipline=discipline_name,
                 section=section,
@@ -815,99 +910,6 @@ async def get_calc_results_for_run(
 
 
 # ── Internal helpers ──────────────────────────────────────────────────────
-
-
-def _build_house_spec(
-    spec_json: dict[str, Any],
-    rooms: list[Room],
-) -> dict[str, Any]:
-    """Build a HouseSpec-compatible dict from spec_json + Room list.
-
-    The spec_json from ProjectSpec already contains structured BIM data.
-    We merge room dimensions into the rooms array for the calculator engine.
-    """
-    house_spec = dict(spec_json)
-
-    # Convert Room ORM objects to dicts the calculator engine understands
-    room_dicts: list[dict[str, Any]] = []
-    for room in rooms:
-        room_dicts.append({
-            "name": room.name,
-            "width": float(room.width_m) if room.width_m else 3.0,
-            "length": float(room.length_m) if room.length_m else 4.0,
-            "type": room.room_type,
-        })
-
-    house_spec["rooms"] = room_dicts
-
-    # Ensure floor count is present
-    if "floors" not in house_spec:
-        # Deduplicate by floor_id
-        floor_ids = {r.floor_id for r in rooms}
-        house_spec["floors"] = max(len(floor_ids), 1)
-
-    # Set sensible defaults for optional top-level fields
-    defaults: dict[str, Any] = {
-        "occupants": 4,
-        "orientation": "south",
-        "has_solar": False,
-        "has_ev": False,
-        "has_pool": False,
-        "has_water_tank": True,
-        "land_area_sqw": 80.0,
-        "rcd_installed": True,
-    }
-    for key, val in defaults.items():
-        if key not in house_spec:
-            house_spec[key] = val
-
-    # Ensure nested specs exist
-    nested_defaults: dict[str, dict[str, Any]] = {
-        "electrical": {
-            "voltage": 220.0,
-            "phases": 1,
-            "pf": 0.85,
-            "loads": [],
-        },
-        "solar": {
-            "target_kwh_month": 1000,
-            "panel_watt": 400,
-            "roof_area_m2": 30.0,
-        },
-        "ev": {
-            "charger_power_kw": 7.0,
-        },
-        "civil": {
-            "soil_bearing_kpa": 80.0,
-            "slab_thickness_m": 0.15,
-        },
-        "earthing": {
-            "rod_length_m": 3.0,
-            "rod_diameter_m": 0.016,
-            "soil_resistivity_ohm_m": 100.0,
-            "system_type": "TT",
-            "has_rcd": True,
-            "spacing_m": 3.0,
-            "fault_current_a": 1000.0,
-            "disconnect_time_s": 1.0,
-        },
-        "hvac": {
-            "occupants_per_room": 2,
-        },
-    }
-    for key, nd in nested_defaults.items():
-        if key not in house_spec or not isinstance(house_spec.get(key), dict):
-            house_spec[key] = nd
-        else:
-            for nk, nv in nd.items():
-                if nk not in house_spec[key]:
-                    house_spec[key][nk] = nv
-
-    slab_thickness_m = _spec_slab_thickness_m(spec_json)
-    if slab_thickness_m is not None and isinstance(house_spec.get("civil"), dict):
-        house_spec["civil"]["slab_thickness_m"] = slab_thickness_m
-
-    return house_spec
 
 
 async def _find_catalog_entry(

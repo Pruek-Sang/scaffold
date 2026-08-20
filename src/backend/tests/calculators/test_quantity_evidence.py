@@ -24,6 +24,7 @@ def _calc_results(*, route_length_m: float | None = 12.0) -> dict:
         "name": "Living lighting",
         "wire_mm2": 1.5,
         "conductor_count": 3,
+        "conduit_size_mm": 20.0,
         "room_ids": ["room-f1"],
         "route_source_status": "derived_preliminary",
     }
@@ -89,6 +90,7 @@ def test_quantities_come_from_room_area_slab_and_route_sources() -> None:
     assert by_id["BOQ-ARCH-FLOOR-room-f2"]["quantity"] == 15.75
     assert by_id["BOQ-CONC-FLOOR-SLAB"]["quantity"] == pytest.approx(4.75)
     assert by_id["BOQ-ELEC-CABLE-C-01"]["quantity"] == 39.6
+    assert by_id["BOQ-ELEC-CONDUIT-C-01"]["quantity"] == 13.2
     assert verify_quantity_evidence_manifest(
         result["quantity_evidence_manifest"]
     ) == []
@@ -108,8 +110,16 @@ def test_cable_quantity_changes_with_geometry_route_length() -> None:
         row for row in short["items"] if row["kind"] == "cable"
     )
     long_cable = next(row for row in long["items"] if row["kind"] == "cable")
+    short_conduit = next(
+        row for row in short["items"] if row["kind"] == "conduit"
+    )
+    long_conduit = next(
+        row for row in long["items"] if row["kind"] == "conduit"
+    )
     assert short_cable["quantity"] == 26.4
     assert long_cable["quantity"] == 59.4
+    assert short_conduit["quantity"] == 8.8
+    assert long_conduit["quantity"] == 19.8
     assert short["quantity_evidence_manifest"]["manifest_hash"] != (
         long["quantity_evidence_manifest"]["manifest_hash"]
     )

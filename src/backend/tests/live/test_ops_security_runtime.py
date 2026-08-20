@@ -1,4 +1,4 @@
-"""Tests for migration 009_ops_security_runtime.
+"""Tests for migration 009_ops_security_runtime on the current schema head.
 
 Live tests require DATABASE_URL to be set.
 Static migration-source tests run anywhere.
@@ -17,6 +17,7 @@ from sqlalchemy import create_engine, inspect, text
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 MIGRATIONS_DIR = PROJECT_ROOT / "src" / "database" / "migrations" / "versions"
+CURRENT_ALEMBIC_HEAD = "029_phase28h_provisional_catalog"
 
 EXPECTED_TABLES: dict[str, set[str]] = {
     "admin": {
@@ -178,10 +179,10 @@ class TestOpsSecurityLiveDatabase:
         finally:
             engine.dispose()
 
-    def test_alembic_head_is_009(self, engine: sa.Engine) -> None:
+    def test_alembic_head_is_current(self, engine: sa.Engine) -> None:
         with engine.connect() as conn:
             version = conn.execute(text("select version_num from public.alembic_version")).scalar_one()
-        assert version == "009_ops_security_runtime"
+        assert version == CURRENT_ALEMBIC_HEAD
 
     @pytest.mark.parametrize(
         ("schema", "table"),

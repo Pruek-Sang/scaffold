@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from dataclasses import replace
 
 import pytest
 
@@ -149,6 +150,47 @@ def test_two_bathrooms_produce_more_fixture_and_route_evidence() -> None:
     assert len(two_baths.fixtures) > len(one_bath.fixtures)
     assert len(two_baths.segments) > len(one_bath.segments)
     assert two_baths.to_payload()["model_hash"] != one_bath.to_payload()["model_hash"]
+
+
+def test_route_model_hash_ignores_run_scoped_source_ids_but_keeps_audit_refs() -> None:
+    baseline = build_sanitary_route_model(
+        _generator_input(bathrooms=1, include_kitchen=True)
+    )
+    baseline_fixture = baseline.fixtures[0]
+    changed_source_ref = {
+        **baseline_fixture.source_ref,
+        "source_id": str(uuid.uuid4()),
+        "design_run_id": str(uuid.uuid4()),
+    }
+    rerun = replace(
+        baseline,
+        fixtures=[
+            replace(baseline_fixture, source_ref=changed_source_ref),
+            *baseline.fixtures[1:],
+        ],
+    )
+
+    assert baseline.to_payload()["model_hash"] == rerun.to_payload()["model_hash"]
+    assert rerun.to_payload()["fixtures"][0]["source_ref"] == changed_source_ref
+
+
+def test_route_model_hash_changes_when_engineering_content_changes() -> None:
+    baseline = build_sanitary_route_model(
+        _generator_input(bathrooms=1, include_kitchen=True)
+    )
+    baseline_fixture = baseline.fixtures[0]
+    changed = replace(
+        baseline,
+        fixtures=[
+            replace(
+                baseline_fixture,
+                drain_diameter_mm=baseline_fixture.drain_diameter_mm + 25,
+            ),
+            *baseline.fixtures[1:],
+        ],
+    )
+
+    assert baseline.to_payload()["model_hash"] != changed.to_payload()["model_hash"]
 
 
 def test_no_fixture_or_wet_room_source_fails_instead_of_placeholder() -> None:

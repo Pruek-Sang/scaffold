@@ -1,17 +1,12 @@
 """
 House Calculator Orchestrator — Parallel Multi-Discipline Calculation
 =====================================================================
-Runs all discipline calculators for a complete house design using a
-2-pass approach:
+Runs all discipline calculators in source-dependency order:
 
-Pass 1 (parallel): Architecture, Sanitary, Solar — no external dependencies.
-Pass 2 (dependent): Uses Pass 1 results —
-  - Civil: reads Solar panel_count → solar_roof_load; reads HVAC outdoor unit weight
-  - Electrical: reads Sanitary pump power + HVAC AC power → adds to circuits
-  - HVAC: room-level BTU calculation
-  - Earthing: earth system design
-  - RCD: compliance checking
-  - BOQ: reads all results for quantity calculations
+Pass 1: Architecture, Sanitary, HVAC, Earthing and RCD source calculations.
+Pass 2: Electrical consumes Sanitary and HVAC.
+Pass 3: Solar consumes authoritative Electrical circuits.
+Pass 4: Civil and BOQ consume the completed discipline result.
 
 Input: HouseSpec (dict with all project parameters)
 Output: HouseCalculationResult (aggregated results from all disciplines)
@@ -70,10 +65,7 @@ class HouseCalculationResult:
 
 async def calculate_house(spec: dict[str, Any]) -> HouseCalculationResult:
     """
-    Run all discipline calculators using a 2-pass approach.
-
-    Pass 1: Independent disciplines (architecture, sanitary, solar)
-    Pass 2: Dependent disciplines (civil, electrical, hvac, earthing, rcd, boq)
+    Run all discipline calculators in source-dependency order.
 
     Errors in one discipline do NOT affect others — captured and reported.
     """
@@ -98,17 +90,20 @@ async def calculate_house(spec: dict[str, Any]) -> HouseCalculationResult:
     await asyncio.gather(
         _run_discipline("architecture", _calc_architecture, spec),
         _run_discipline("sanitary", _calc_sanitary, spec),
-        _run_discipline("solar", _calc_solar, spec),
         _run_discipline("hvac", _calc_hvac, spec),
         _run_discipline("earthing", _calc_earthing, spec),
         _run_discipline("rcd_compliance", _calc_rcd, spec),
     )
 
-    # ── Pass 2: Dependent disciplines (uses Pass 1 results) ─────────────
+    # Electrical is the source consumed by Solar, SLD and schedules.
+    await _run_discipline("electrical", _calc_electrical, spec, result)
+    await _run_discipline("solar", _calc_solar, spec, result)
+
+    # Civil and BOQ consume completed discipline outputs. They do not repeat
+    # electrical or sanitary engineering calculations.
     await asyncio.gather(
-        _run_discipline("electrical", _calc_electrical, spec, result),
         _run_discipline("civil", _calc_civil, spec, result),
-        _run_discipline("boq", _calc_boq, spec),
+        _run_discipline("boq", _calc_boq, spec, result),
     )
 
     result.duration_ms = int((time.monotonic() - start) * 1000)
@@ -551,12 +546,25 @@ def _calc_electrical(
                 "source_field": f"electrical.loads[{source_index}]",
             },
         )
+        if normalized.get("room_id") and not normalized.get("room_ids"):
+            normalized["room_ids"] = [str(normalized["room_id"])]
+        normalized.setdefault("source_status", "user_provided")
         explicit.append(normalized)
     explicit_types = {
         str(item.get("type") or "general").strip().lower() for item in explicit
     }
     suppressed_derived_types: set[str] = set()
-    loads = explicit or _derived_residential_loads(spec, elec)
+    derived_base = _derived_residential_loads(spec, elec)
+    loads = explicit + [
+        item
+        for item in derived_base
+        if str(item.get("type") or "general").strip().lower() not in explicit_types
+    ]
+    suppressed_derived_types.update(
+        str(item.get("type") or "general").strip().lower()
+        for item in derived_base
+        if str(item.get("type") or "general").strip().lower() in explicit_types
+    )
     derived_ac_rooms = pass1_result.hvac.get("ac_rooms", [])
     if derived_ac_rooms and "air_conditioner" in explicit_types:
         suppressed_derived_types.add("air_conditioner")
@@ -742,6 +750,21 @@ def _calc_electrical(
         minimum_wire_size = resolve_minimum_branch_conductor_size(load_type, profile)
         continuous = load_type == "lighting"
         breaker_a, utilization = select_breaker(current_a, continuous=continuous)
+        interrupting_capacity_raw = (
+            load.get("ic_ka")
+            or load.get("interrupting_capacity_ka")
+            or profile.get("branch_interrupting_capacity_ka")
+        )
+        if interrupting_capacity_raw in (None, ""):
+            raise ValueError(
+                f"Electrical load {load_name!r} has no branch interrupting-capacity basis"
+            )
+        interrupting_capacity_ka = float(interrupting_capacity_raw)
+        if not math.isfinite(interrupting_capacity_ka) or interrupting_capacity_ka <= 0:
+            raise ValueError(
+                f"Electrical load {load_name!r} has invalid "
+                f"interrupting_capacity_ka={interrupting_capacity_ka}"
+            )
         derating_raw = load.get("ampacity_derating_factor")
         derating_source_status = "user_provided"
         derating_basis = str(
@@ -919,11 +942,18 @@ def _calc_electrical(
         )
         circuits.append(
             {
+                "load_id": str(
+                    load.get("id")
+                    or load.get("load_id")
+                    or load.get("circuit_id")
+                    or f"LOAD-{index:02d}"
+                ),
                 "circuit_id": str(load.get("circuit_id") or f"C-{index:02d}"),
                 "circuit_no": index,
                 "name": load_name,
                 "description": str(load.get("description") or load_name),
                 "type": load_type,
+                "load_type": load_type,
                 "quantity": quantity,
                 "unit_power_w": round(unit_power_w, 2),
                 "unit_connected_load_va": round(unit_connected_va, 2),
@@ -951,6 +981,7 @@ def _calc_electrical(
                 "ampacity_a": ampacity,
                 "mcb_a": breaker_a,
                 "breaker_a": breaker_a,
+                "ic_ka": round(interrupting_capacity_ka, 2),
                 "utilization_pct": round(utilization, 1),
                 "conduit_size_mm": conduit_size,
                 "conduit": str(profile["conduit_material"]),
@@ -976,6 +1007,7 @@ def _calc_electrical(
                 ),
                 "floor_number": floor_number,
                 "room_ids": list(load.get("room_ids", [])),
+                "source_room_ids": list(load.get("room_ids", [])),
                 "device_counts_by_room": dict(load.get("device_counts_by_room", {})),
                 "source_status": source_status,
                 "route_source_status": route_source_status,
@@ -992,8 +1024,13 @@ def _calc_electrical(
                     "wire_source_status": wire_source_status,
                     "wire_sizing_basis": wire_sizing_basis,
                     "minimum_wire_size_mm2": minimum_wire_size,
-                    "minimum_wire_profile": (
-                        "minimum_branch_wire_mm2_by_load_type"
+                    "minimum_wire_profile": ("minimum_branch_wire_mm2_by_load_type"),
+                    "interrupting_capacity_ka": round(
+                        interrupting_capacity_ka,
+                        2,
+                    ),
+                    "interrupting_capacity_profile": (
+                        "branch_interrupting_capacity_ka"
                     ),
                     "ampacity_derating_factor": round(
                         ampacity_derating_factor,
@@ -1298,7 +1335,10 @@ def _calc_civil(
     # Solar structural load — read from Pass 1 solar result
     solar_load: dict[str, Any] = {}
     solar_result = pass1_result.solar
-    if solar_result.get("skipped") is not True:
+    if (
+        solar_result.get("installed") is True
+        and solar_result.get("calculation_status") == "calculated"
+    ):
         panel_count_val = solar_result.get("panel_count")
         if panel_count_val is None:
             raise ValueError("Civil calculation requires calculated solar panel_count.")
@@ -1668,8 +1708,11 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
 # ── Solar Discipline ───────────────────────────────────────────────────────
 
 
-def _calc_solar(spec: dict[str, Any]) -> dict[str, Any]:
-    """Calculate solar PV results."""
+def _calc_solar(
+    spec: dict[str, Any],
+    calculation_result: HouseCalculationResult,
+) -> dict[str, Any]:
+    """Size preliminary Solar provision from authoritative circuit energy."""
     from app.services.calculators.solar import (
         inverter_sizing,
         mppt_check,
@@ -1679,27 +1722,150 @@ def _calc_solar(spec: dict[str, Any]) -> dict[str, Any]:
         string_voc,
     )
 
-    if not spec.get("has_solar"):
-        return {"skipped": True, "warnings": []}
-
     solar_spec = spec.get("solar", {})
+    solar_spec = solar_spec if isinstance(solar_spec, dict) else {}
+    intent = (
+        str(
+            spec.get("solar_intent")
+            or solar_spec.get("intent")
+            or ("installed" if spec.get("has_solar") else "none")
+        )
+        .strip()
+        .lower()
+    )
+    system_type = (
+        str(spec.get("solar_system_type") or solar_spec.get("system_type") or "on_grid")
+        .strip()
+        .lower()
+    )
+    if intent not in {"none", "ready", "installed"}:
+        raise ValueError(f"Solar intent is invalid: {intent!r}")
+    if system_type not in {"on_grid", "off_grid"}:
+        raise ValueError(f"Solar system_type is invalid: {system_type!r}")
+    if intent == "none":
+        return {
+            "intent": intent,
+            "system_type": system_type,
+            "installed": False,
+            "skipped": True,
+            "warnings": [],
+        }
+    if system_type == "off_grid":
+        required = ("critical_load_ids", "autonomy_hours", "battery")
+        missing = [key for key in required if not solar_spec.get(key)]
+        if missing:
+            raise ValueError(
+                "NEEDS_ENGINEER_INPUT: off-grid Solar requires " + ", ".join(missing)
+            )
+
     warnings: list[str] = []
+    circuits = calculation_result.electrical.get("circuits", [])
+    if not isinstance(circuits, list) or not circuits:
+        return {
+            "intent": intent,
+            "system_type": system_type,
+            "installed": intent == "installed",
+            "calculation_status": "NEEDS_ELECTRICAL_RESULT",
+            "target_loads": [],
+            "warnings": [
+                "Solar sizing was not performed because the authoritative "
+                "electrical circuit result is unavailable."
+            ],
+        }
+    target_ids = {
+        str(value) for value in solar_spec.get("target_load_ids", []) if value
+    }
+    hours_input = solar_spec.get("ac_hours_per_day", 8.0)
+    target_loads: list[dict[str, Any]] = []
+    daily_kwh = 0.0
+    matched_ids: set[str] = set()
+    for circuit in circuits:
+        if not isinstance(circuit, dict) or circuit.get("type") != "air_conditioner":
+            continue
+        identities = {
+            str(circuit.get("load_id") or ""),
+            str(circuit.get("circuit_id") or ""),
+            str(circuit.get("name") or ""),
+        }
+        if target_ids and identities.isdisjoint(target_ids):
+            continue
+        if isinstance(hours_input, dict):
+            hours = next(
+                (
+                    float(hours_input[key])
+                    for key in identities
+                    if key and key in hours_input
+                ),
+                8.0,
+            )
+        else:
+            hours = float(hours_input)
+        if not math.isfinite(hours) or not 0 <= hours <= 24:
+            raise ValueError(f"Solar AC hours/day is invalid: {hours}")
+        energy = float(circuit["power_w"]) * hours / 1000.0
+        load_id = str(circuit.get("load_id") or circuit["circuit_id"])
+        target_loads.append(
+            {
+                "load_id": load_id,
+                "circuit_id": str(circuit["circuit_id"]),
+                "type": "air_conditioner",
+                "power_w": float(circuit["power_w"]),
+                "hours_per_day": hours,
+                "daily_kwh": round(energy, 4),
+                "source_ref": "electrical.circuits",
+            }
+        )
+        matched_ids.update(identities & target_ids)
+        daily_kwh += energy
+    unmatched = target_ids - matched_ids
+    if unmatched:
+        raise ValueError(
+            "Solar target_load_ids do not match calculated AC circuits: "
+            + ", ".join(sorted(unmatched))
+        )
 
-    # Target energy
-    target_kwh_month = solar_spec.get("target_kwh_month", 1000)
-    daily_kwh = target_kwh_month / 30.0
+    ev_circuit = next(
+        (
+            circuit
+            for circuit in circuits
+            if isinstance(circuit, dict) and circuit.get("type") == "ev_charger"
+        ),
+        None,
+    )
+    if ev_circuit is not None:
+        ev_kwh = float(solar_spec.get("ev_kwh_per_day") or 14.0)
+        if not math.isfinite(ev_kwh) or ev_kwh < 0:
+            raise ValueError(f"Solar EV kWh/day is invalid: {ev_kwh}")
+        target_loads.append(
+            {
+                "load_id": "EV-CHARGER",
+                "circuit_id": str(ev_circuit["circuit_id"]),
+                "type": "ev_charger",
+                "power_w": float(ev_circuit["power_w"]),
+                "daily_kwh": round(ev_kwh, 4),
+                "source_ref": "solar.ev_kwh_per_day",
+            }
+        )
+        daily_kwh += ev_kwh
+    if daily_kwh <= 0:
+        raise ValueError(
+            "NEEDS_ENGINEER_INPUT: Solar ready/installed requires AC target loads "
+            "or EV daily energy."
+        )
 
-    # PV sizing
-    pv = pv_size_kw(daily_kwh)
+    peak_sun_hours = float(solar_spec.get("peak_sun_hours") or 5.0)
+    derate = float(solar_spec.get("derate") or 0.8)
+    pv = pv_size_kw(daily_kwh, peak_sun_hours, derate)
 
     # Panel count
-    panels = panel_count(pv, solar_spec.get("panel_watt", 400))
+    panel_watt = float(solar_spec.get("panel_watt") or 550.0)
+    panels = panel_count(pv, panel_watt)
 
     # Roof area
     roof_req = roof_area_required(panels)
 
     # Check against available roof
-    available_roof = solar_spec.get("roof_area_m2", 30.0)
+    available_roof = float(solar_spec.get("roof_area_m2") or 30.0)
     if roof_req["required_m2"] > available_roof:
         warnings.append(
             f"Roof area required {roof_req['required_m2']:.1f}m² "
@@ -1717,6 +1883,17 @@ def _calc_solar(spec: dict[str, Any]) -> dict[str, Any]:
     mppt = mppt_check(panels_series)
 
     return {
+        "intent": intent,
+        "system_type": system_type,
+        "installed": intent == "installed",
+        "calculation_status": "calculated",
+        "reserved_panel_space": True,
+        "reserved_conduit": True,
+        "target_daily_kwh": round(daily_kwh, 4),
+        "target_loads": target_loads,
+        "peak_sun_hours": peak_sun_hours,
+        "derate": derate,
+        "panel_watt": panel_watt,
         "pv_kw": round(pv, 2),
         "panel_count": panels,
         "roof_area": roof_req,
@@ -1724,6 +1901,11 @@ def _calc_solar(spec: dict[str, Any]) -> dict[str, Any]:
         "string_voc": voc,
         "mppt": mppt,
         "daily_kwh": round(daily_kwh, 2),
+        "formula_profile_ids": [
+            "solar_target_energy_from_circuits@1",
+            "solar_pv_size_psh_derate@1",
+        ],
+        "source_status": "derived_preliminary",
         "warnings": warnings,
     }
 
@@ -1933,71 +2115,309 @@ def _calc_rcd(spec: dict[str, Any]) -> dict[str, Any]:
 # ── BOQ Discipline ─────────────────────────────────────────────────────────
 
 
-def _calc_boq(spec: dict[str, Any]) -> dict[str, Any]:
-    """Calculate pre-geometry BOQ quantities for direct calculator callers."""
-    from app.services.calculators.boq import (
-        concrete_volume,
-        qty_from_area,
-    )
+def _calc_boq(
+    spec: dict[str, Any],
+    calculation_result: HouseCalculationResult,
+) -> dict[str, Any]:
+    """Assemble BOQ quantity evidence from completed discipline results."""
+    from app.services.calculators.boq import concrete_volume, qty_from_area
 
-    rooms = spec.get("rooms", [])
+    rooms = [room for room in spec.get("rooms", []) if isinstance(room, dict)]
     floors = max(int(spec.get("floors", 1) or 1), 1)
     floor_lineage_flags = [
-        isinstance(room, dict) and ("floor_number" in room or "floor_level" in room)
-        for room in rooms
+        "floor_number" in room or "floor_level" in room for room in rooms
     ]
     if any(floor_lineage_flags) and not all(floor_lineage_flags):
         raise ValueError("BOQ rooms have mixed floor lineage.")
     has_floor_lineage = all(floor_lineage_flags) and bool(floor_lineage_flags)
-
     items: list[dict[str, Any]] = []
     room_areas: list[float] = []
 
-    # Floor finish
+    def add_item(
+        *,
+        item: str,
+        description: str,
+        quantity: float,
+        unit: str,
+        discipline: str,
+        section: str,
+        kind: str,
+        catalog_code: str,
+        source_field: str,
+        source_status: str = "calculated",
+        system: str | None = None,
+        quantity_trace: dict[str, float] | None = None,
+    ) -> None:
+        if not math.isfinite(quantity) or quantity <= 0:
+            raise ValueError(f"BOQ item {item!r} has invalid quantity={quantity}")
+        row: dict[str, Any] = {
+            "item": item,
+            "description": description,
+            "quantity": round(quantity, 3),
+            "unit": unit,
+            "discipline": discipline,
+            "section": section,
+            "kind": kind,
+            "catalog_code": catalog_code,
+            "quantity_source_status": source_status,
+            "source_status": source_status,
+            "quantity_source_refs": [
+                {
+                    "source_table": "bim.calc_results",
+                    "source_field": source_field,
+                }
+            ],
+        }
+        if system is not None:
+            row["system"] = system
+        if quantity_trace:
+            row["quantity_trace"] = quantity_trace
+        items.append(row)
+
     for index, room in enumerate(rooms, start=1):
         area = _room_area(room)
         if area is None:
             raise ValueError(f"BOQ room {room.get('name') or index} has no valid area.")
         room_areas.append(area)
-        qty = qty_from_area(area)
+        quantity = qty_from_area(area)
         room_id = str(room.get("id") or f"room-{index:03d}")
-        items.append(
-            {
-                "item": f"พื้น {room.get('name', 'room')}",
-                "quantity": round(qty, 2),
-                "unit": "m2",
-                "discipline": "architecture",
-                "section": "floor_finish",
-                "kind": "floor_finish",
-                "description": f"Floor finish - {room.get('name', 'room')}",
-                "quantity_source_status": str(
-                    room.get("source_status") or "calculated"
-                ),
-                "quantity_trace": {room_id: round(qty, 2)},
-            }
+        add_item(
+            item=f"Floor finish - {room.get('name', 'room')}",
+            description=f"Floor finish - {room.get('name', 'room')}",
+            quantity=quantity,
+            unit="m2",
+            discipline="architecture",
+            section="floor_finish",
+            kind="floor_finish",
+            catalog_code="ARCH-FLOOR-FINISH-GENERIC",
+            source_field=f"architecture.rooms[{room_id}].area_m2",
+            source_status="derived_preliminary",
+            quantity_trace={room_id: round(quantity, 3)},
         )
 
-    # Concrete slab
     total_area = sum(room_areas)
     civil_spec = spec.get("civil", {})
-    slab_t = civil_spec.get("slab_thickness_m", 0.15)
+    civil_spec = civil_spec if isinstance(civil_spec, dict) else {}
+    slab_t = float(civil_spec.get("slab_thickness_m") or 0.15)
     repeats = 1 if has_floor_lineage else floors
-    concrete = concrete_volume(1.0, slab_t, total_area) * repeats
-    items.append(
-        {
-            "item": "คอนกรีตพื้น",
-            "quantity": round(concrete, 2),
-            "unit": "m3",
-            "discipline": "civil",
-            "section": "concrete",
-            "kind": "concrete",
-            "description": "Concrete floor slab",
-            "quantity_source_status": "calculated",
-        }
+    add_item(
+        item="Concrete floor slab",
+        description="Concrete floor slab",
+        quantity=concrete_volume(1.0, slab_t, total_area) * repeats,
+        unit="m3",
+        discipline="civil",
+        section="concrete",
+        kind="concrete",
+        catalog_code="CIV-CONCRETE-FLOOR-SLAB",
+        source_field="civil.room_loads|slab_thickness_m",
     )
 
-    return {
-        "items": items,
-        "item_count": len(items),
-        "warnings": [],
+    warnings: list[str] = []
+    circuits = calculation_result.electrical.get("circuits", [])
+    if not isinstance(circuits, list):
+        circuits = []
+    if circuits:
+        add_item(
+            item="Main distribution panel",
+            description="Main distribution panel with main protective device",
+            quantity=1.0,
+            unit="set",
+            discipline="electrical",
+            section="panel",
+            kind="distribution_panel",
+            catalog_code="ELEC-MDB-RESIDENTIAL",
+            source_field="electrical.main_breaker_a|phase_count",
+            system="house_electrical",
+        )
+    else:
+        warnings.append(
+            "Electrical BOQ rows were not assembled because the authoritative "
+            "electrical circuit result is unavailable."
+        )
+    load_catalog = {
+        "air_conditioner": "ELEC-AC-UNIT",
+        "water_heater": "ELEC-WATER-HEATER",
+        "pump": "ELEC-WATER-PUMP",
+        "ev_charger": "ELEC-EV-CHARGER",
     }
+    for circuit in circuits:
+        if not isinstance(circuit, dict):
+            continue
+        circuit_id = str(circuit["circuit_id"])
+        load_type = str(circuit.get("type") or "general")
+        add_item(
+            item=f"Branch breaker {circuit_id}",
+            description=(
+                f"{int(circuit['poles'])}P {float(circuit['breaker_a']):g}A "
+                "branch protective device"
+            ),
+            quantity=1.0,
+            unit="each",
+            discipline="electrical",
+            section="branch_protection",
+            kind="branch_breaker",
+            catalog_code=(
+                f"ELEC-MCB-{int(circuit['poles'])}P-{float(circuit['breaker_a']):g}A"
+            ),
+            source_field=f"electrical.circuits[{circuit_id}].breaker_a",
+            system="house_electrical",
+        )
+        if load_type in load_catalog:
+            add_item(
+                item=str(circuit.get("name") or load_type),
+                description=str(circuit.get("description") or load_type),
+                quantity=float(circuit.get("quantity") or 1.0),
+                unit="each",
+                discipline="electrical",
+                section="connected_equipment",
+                kind=load_type,
+                catalog_code=load_catalog[load_type],
+                source_field=f"electrical.circuits[{circuit_id}].quantity",
+                system="ev" if load_type == "ev_charger" else "house_electrical",
+            )
+
+    fixtures = calculation_result.sanitary.get("fixtures", [])
+    fixture_counts: dict[str, int] = {}
+    for fixture in fixtures if isinstance(fixtures, list) else []:
+        if isinstance(fixture, dict):
+            fixture_type = str(fixture.get("fixture_type") or "fixture")
+            fixture_counts[fixture_type] = fixture_counts.get(fixture_type, 0) + 1
+    for fixture_type, quantity in sorted(fixture_counts.items()):
+        add_item(
+            item=fixture_type.replace("_", " ").title(),
+            description=f"Sanitary fixture: {fixture_type}",
+            quantity=float(quantity),
+            unit="each",
+            discipline="sanitary",
+            section="fixtures",
+            kind=fixture_type,
+            catalog_code=f"SAN-FIXTURE-{fixture_type.upper()}",
+            source_field="sanitary.fixtures",
+            source_status="derived_preliminary",
+            system="sanitary",
+        )
+
+    opening_groups: dict[tuple[str, str, float, float], dict[str, Any]] = {}
+    for index, opening in enumerate(spec.get("openings", []), start=1):
+        if not isinstance(opening, dict):
+            continue
+        opening_type = str(opening.get("opening_type") or "").strip().lower()
+        if opening_type not in {"door", "window"}:
+            continue
+        subtype = str(opening.get("opening_subtype") or "generic").strip().lower()
+        width_m = round(float(opening.get("width_m") or 0.0), 3)
+        height_m = round(float(opening.get("height_m") or 0.0), 3)
+        if width_m <= 0 or height_m <= 0:
+            raise ValueError(
+                f"BOQ opening {opening.get('id') or index} has invalid dimensions."
+            )
+        key = (opening_type, subtype, width_m, height_m)
+        group = opening_groups.setdefault(
+            key,
+            {"quantity": 0, "room_trace": {}, "source_statuses": set()},
+        )
+        group["quantity"] += 1
+        room_id = str(opening.get("room_id") or "")
+        if room_id:
+            group["room_trace"][room_id] = group["room_trace"].get(room_id, 0) + 1
+        group["source_statuses"].add(
+            str(opening.get("status") or opening.get("source") or "derived_preliminary")
+        )
+    tag_counters = {"door": 0, "window": 0}
+    for key, group in sorted(opening_groups.items()):
+        opening_type, subtype, width_m, height_m = key
+        tag_counters[opening_type] += 1
+        tag = f"{opening_type[0].upper()}{tag_counters[opening_type]}"
+        width_mm = int(round(width_m * 1000.0))
+        height_mm = int(round(height_m * 1000.0))
+        source_status = (
+            "persisted_geometry"
+            if any(
+                status in {"user", "engineer", "confirmed", "persisted_geometry"}
+                for status in group["source_statuses"]
+            )
+            else "derived_preliminary"
+        )
+        add_item(
+            item=f"{tag} {opening_type.title()}",
+            description=(
+                f"{tag} {opening_type.title()} {subtype}; "
+                f"{width_mm}x{height_mm} mm ({width_m:g} x {height_m:g} m)"
+            ),
+            quantity=float(group["quantity"]),
+            unit="each",
+            discipline="door_window",
+            section="doors" if opening_type == "door" else "windows",
+            kind=opening_type,
+            catalog_code=(
+                "ARCH-DOOR-GENERIC" if opening_type == "door" else "ARCH-WINDOW-GENERIC"
+            ),
+            source_field="architecture_geometry.openings",
+            source_status=source_status,
+            quantity_trace={
+                room_id: float(quantity)
+                for room_id, quantity in group["room_trace"].items()
+            },
+        )
+
+    solar = calculation_result.solar
+    if (
+        solar.get("installed") is True
+        and solar.get("calculation_status") == "calculated"
+    ):
+        add_item(
+            item="PV module",
+            description=f"PV module {float(solar['panel_watt']):g} W",
+            quantity=float(solar["panel_count"]),
+            unit="each",
+            discipline="electrical",
+            section="solar",
+            kind="pv_module",
+            catalog_code="ELEC-SOLAR-PV-MODULE",
+            source_field="solar.panel_count",
+            system="solar_installed",
+        )
+        for item, description, kind, catalog_code, source_field in (
+            (
+                "PV DC/AC protection set",
+                "DC isolator, surge protection, AC isolation and PV breaker",
+                "solar_protection",
+                "ELEC-SOLAR-PROTECTION-SET",
+                "solar.protection",
+            ),
+            (
+                "PV mounting set",
+                "Preliminary roof mounting set for calculated PV array",
+                "solar_mounting",
+                "ELEC-SOLAR-MOUNTING-SET",
+                "solar.panel_count",
+            ),
+        ):
+            add_item(
+                item=item,
+                description=description,
+                quantity=1.0,
+                unit="set",
+                discipline="electrical",
+                section="solar",
+                kind=kind,
+                catalog_code=catalog_code,
+                source_field=source_field,
+                source_status="derived_preliminary",
+                system="solar_installed",
+            )
+        add_item(
+            item="On-grid inverter",
+            description="Preliminary on-grid inverter",
+            quantity=1.0,
+            unit="each",
+            discipline="electrical",
+            section="solar",
+            kind="solar_inverter",
+            catalog_code="ELEC-SOLAR-INVERTER-ON-GRID",
+            source_field="solar.inverter",
+            source_status="derived_preliminary",
+            system="solar_installed",
+        )
+
+    return {"items": items, "item_count": len(items), "warnings": warnings}

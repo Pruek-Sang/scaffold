@@ -81,12 +81,19 @@ def _add_assertion(
     name: str,
     passed: bool,
     detail: str,
+    *,
+    category: str | None = None,
+    blocking: bool = True,
 ) -> None:
-    evidence["assertions"].append({
+    assertion = {
         "name": name,
         "passed": passed,
         "detail": detail,
-    })
+        "blocking": blocking,
+    }
+    if category is not None:
+        assertion["category"] = category
+    evidence["assertions"].append(assertion)
     if not passed:
         evidence["failure_reasons"].append(f"{name}: {detail}")
 
@@ -98,7 +105,9 @@ def _finalise_verdict(evidence: dict) -> dict:
     return evidence
 
 
-def _finalise_objective_rubric(evidence: dict, *, minimum_percent: float = 80.0) -> dict:
+def _finalise_objective_rubric(
+    evidence: dict, *, minimum_percent: float = 80.0
+) -> dict:
     """Record an objective score while keeping every mandatory assertion blocking."""
     assertions = list(evidence["assertions"])
     passed = sum(1 for assertion in assertions if assertion["passed"])
@@ -119,6 +128,71 @@ def _finalise_objective_rubric(evidence: dict, *, minimum_percent: float = 80.0)
     return _finalise_verdict(evidence)
 
 
+def _finalise_weighted_rubric(
+    evidence: dict,
+    *,
+    category_weights: dict[str, float],
+    minimum_percent: float = 80.0,
+) -> dict:
+    """Score named categories while preserving fail-closed mandatory checks."""
+
+    category_scores: dict[str, dict[str, float | int]] = {}
+    for category, weight in category_weights.items():
+        assertions = [
+            assertion
+            for assertion in evidence["assertions"]
+            if assertion.get("category") == category
+        ]
+        passed = sum(1 for assertion in assertions if assertion["passed"])
+        percent = round(100.0 * passed / max(len(assertions), 1), 2)
+        category_scores[category] = {
+            "passed": passed,
+            "total": len(assertions),
+            "percent": percent,
+            "weight": weight,
+        }
+
+    total_weight = sum(category_weights.values())
+    weighted_percent = round(
+        sum(
+            float(category_scores[category]["percent"]) * weight
+            for category, weight in category_weights.items()
+        )
+        / max(total_weight, 1.0),
+        2,
+    )
+    mandatory_failures = [
+        assertion["name"]
+        for assertion in evidence["assertions"]
+        if assertion.get("blocking", True) and not assertion["passed"]
+    ]
+    category_failures = [
+        category
+        for category, score in category_scores.items()
+        if int(score["total"]) == 0 or float(score["percent"]) < minimum_percent
+    ]
+    evidence["weighted_rubric"] = {
+        "categories": category_scores,
+        "weighted_percent": weighted_percent,
+        "minimum_percent": minimum_percent,
+        "mandatory_failures": mandatory_failures,
+        "category_failures": category_failures,
+    }
+    passed = (
+        weighted_percent >= minimum_percent
+        and not mandatory_failures
+        and not category_failures
+    )
+    if not passed:
+        evidence["failure_reasons"].append(
+            "weighted_rubric: "
+            f"score={weighted_percent}, category_failures={category_failures}, "
+            f"mandatory_failures={mandatory_failures}"
+        )
+    evidence["verdict"] = "PASS" if passed else "FAIL"
+    return evidence
+
+
 # ---------------------------------------------------------------------------
 # Numeric extraction helpers
 # ---------------------------------------------------------------------------
@@ -129,10 +203,80 @@ _SLOPE_RE = re.compile(
     r"(?:slope|gradient)\b[^\n\r\d]{0,40}(\d+(?:\.\d+)?)(?:\s*(?:%|:|/)\s*(\d+(?:\.\d+)?))?",
     re.IGNORECASE,
 )
-_DIAMETER_RE = re.compile(r"(?:DN|dn|pipe|dia\.?)\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|m|inch|in)?", re.IGNORECASE)
+_DIAMETER_RE = re.compile(
+    r"(?:DN|dn|pipe|dia\.?)\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|m|inch|in)?", re.IGNORECASE
+)
 _GRID_LABEL_RE = re.compile(r"\b([A-Z]\d+)\b")
 _FOOTING_LABEL_RE = re.compile(r"\bF(\d+)\b", re.IGNORECASE)
 _REBAR_SIZE_RE = re.compile(r"\b(DB|RB|db|rb)\s*(\d+(?:\.\d+)?)\b")
+
+_ELECTRICAL_TRACE_SCHEMA = "scaffold.electrical_artifact_trace/1"
+_SLD_SYMBOL_PORTS: dict[str, set[str]] = {
+    "utility_supply": {"outgoing"},
+    "fuse": {"incoming", "outgoing"},
+    "energy_meter": {"incoming", "outgoing"},
+    "current_transformer": {"incoming", "outgoing"},
+    "main_breaker": {"incoming", "outgoing"},
+    "panel_bus": {"incoming", "branch", "neutral", "ground", "solar"},
+    "branch_breaker": {"incoming", "outgoing"},
+    "rcd": {"incoming", "outgoing"},
+    "load_terminal": {"incoming"},
+    "phase_indicator": {"incoming"},
+    "neutral_bus": {"incoming", "outgoing"},
+    "ground_bus": {"incoming", "outgoing"},
+    "earth": {"incoming"},
+    "future_connection": {"incoming", "outgoing"},
+    "pv_array": {"dc_out", "ground"},
+    "dc_isolator": {"incoming", "outgoing"},
+    "inverter": {"dc_in", "ac_out"},
+    "ac_isolator": {"incoming", "outgoing"},
+    "pv_protection": {"incoming", "outgoing"},
+}
+_SLD_SYMBOL_PRIMITIVE_MINIMUM = {
+    "utility_supply": 3,
+    "fuse": 3,
+    "energy_meter": 1,
+    "current_transformer": 2,
+    "main_breaker": 4,
+    "panel_bus": 2,
+    "branch_breaker": 4,
+    "rcd": 2,
+    "load_terminal": 2,
+    "phase_indicator": 2,
+    "neutral_bus": 1,
+    "ground_bus": 1,
+    "earth": 4,
+    "future_connection": 1,
+    "pv_array": 3,
+    "dc_isolator": 2,
+    "inverter": 2,
+    "ac_isolator": 2,
+    "pv_protection": 2,
+}
+
+
+def _semantic_payload_hash(payload: dict[str, Any]) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            payload,
+            sort_keys=True,
+            default=str,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _validated_electrical_trace(
+    metadata: dict[str, Any],
+) -> tuple[dict[str, Any], bool]:
+    trace = metadata.get("electrical_artifact_trace")
+    if not isinstance(trace, dict) or trace.get("schema") != _ELECTRICAL_TRACE_SCHEMA:
+        return {}, False
+    expected = _semantic_payload_hash(
+        {key: value for key, value in trace.items() if key != "trace_hash"}
+    )
+    return trace, str(trace.get("trace_hash") or "") == expected
 
 
 def _extract_numbers_from_text(text: str) -> list[float]:
@@ -181,7 +325,7 @@ def _extract_load_schedule_circuits(body: bytes) -> dict[str, list[dict]]:
         if header_index is None:
             continue
         sheet_rows: list[dict] = []
-        for row in rows[header_index + 1:]:
+        for row in rows[header_index + 1 :]:
             circuit_no = row[0] if row else None
             if not isinstance(circuit_no, (int, float)):
                 continue
@@ -213,7 +357,8 @@ def _extract_fixture_schedule_rows(body: bytes) -> list[dict[str, Any]]:
         rows = list(ws.iter_rows(values_only=True))
         header_index = next(
             (
-                index for index, row in enumerate(rows)
+                index
+                for index, row in enumerate(rows)
                 if any("fixture" in str(value or "").lower() for value in row)
                 and any("quantity" in str(value or "").lower() for value in row)
             ),
@@ -223,7 +368,11 @@ def _extract_fixture_schedule_rows(body: bytes) -> list[dict[str, Any]]:
             continue
         headers = [str(value or "").strip().lower() for value in rows[header_index]]
         for values in rows[header_index + 1 :]:
-            row = {headers[index]: value for index, value in enumerate(values) if index < len(headers) and headers[index]}
+            row = {
+                headers[index]: value
+                for index, value in enumerate(values)
+                if index < len(headers) and headers[index]
+            }
             fixture_id_key = next(
                 (key for key in row if "fixture" in key and "id" in key),
                 "",
@@ -238,11 +387,7 @@ def _extract_fixture_schedule_rows(body: bytes) -> list[dict[str, Any]]:
             )
             if not fixture_key:
                 fixture_key = next(
-                    (
-                        key
-                        for key in row
-                        if "fixture" in key and key != fixture_id_key
-                    ),
+                    (key for key in row if "fixture" in key and key != fixture_id_key),
                     "",
                 )
             quantity_key = next((key for key in row if "quantity" in key), "")
@@ -369,13 +514,20 @@ def _stroke_color_class(color: Any, tolerance: float = 0.08) -> str | None:
     if not isinstance(color, (tuple, list)) or len(color) < 3:
         return None
     for name, target in _PIPE_RENDER_COLORS.items():
-        if max(abs(float(color[index]) - target[index]) for index in range(3)) <= tolerance:
+        if (
+            max(abs(float(color[index]) - target[index]) for index in range(3))
+            <= tolerance
+        ):
             return name
     return None
 
 
 def _word_overlap_metrics(page: Any, fitz: Any) -> dict[str, Any]:
-    word_rows = [word for word in page.get_text("words") if len(word) >= 5 and str(word[4]).strip()]
+    word_rows = [
+        word
+        for word in page.get_text("words")
+        if len(word) >= 5 and str(word[4]).strip()
+    ]
     words = [fitz.Rect(word[:4]) for word in word_rows]
     overlap_pairs = 0
     crowded_pairs = 0
@@ -394,19 +546,17 @@ def _word_overlap_metrics(page: Any, fitz: Any) -> dict[str, Any]:
                 min(left.x1, right.x1) - max(left.x0, right.x0),
             )
             center_gap = abs((left.y0 + left.y1) / 2 - (right.y0 + right.y1) / 2)
-            if (
-                horizontal_overlap > 0.25 * min(left.width, right.width)
-                and center_gap < 0.95 * min(left.height, right.height)
-            ):
+            if horizontal_overlap > 0.25 * min(
+                left.width, right.width
+            ) and center_gap < 0.95 * min(left.height, right.height):
                 crowded_pairs += 1
                 if len(crowded_samples) < 12:
                     crowded_samples.append(
                         f"{word_rows[index][4]!r}@{tuple(round(value, 1) for value in left)} "
                         f"vs {word_rows[right_index][4]!r}@{tuple(round(value, 1) for value in right)}"
                     )
-            if (
-                not intersection.is_empty
-                and intersection.get_area() > 0.25 * min(left_area, right_area)
+            if not intersection.is_empty and intersection.get_area() > 0.25 * min(
+                left_area, right_area
             ):
                 overlap_pairs += 1
     return {
@@ -433,13 +583,20 @@ def _drawing_room_fit_metrics(page: Any, fitz: Any) -> dict[str, Any]:
             and rect.width >= page.rect.width * 0.25
             and rect.height >= page.rect.height * 0.20
         ):
-            if not any(abs(rect.x0 - existing.x0) < 1 and abs(rect.y0 - existing.y0) < 1 for existing in panels):
+            if not any(
+                abs(rect.x0 - existing.x0) < 1 and abs(rect.y0 - existing.y0) < 1
+                for existing in panels
+            ):
                 panels.append(rect)
         fill = drawing.get("fill")
         if (
             isinstance(fill, (tuple, list))
             and len(fill) >= 3
-            and max(abs(float(fill[index]) - target) for index, target in enumerate((0.97, 0.97, 0.96))) <= 0.04
+            and max(
+                abs(float(fill[index]) - target)
+                for index, target in enumerate((0.97, 0.97, 0.96))
+            )
+            <= 0.04
             and 0.015 <= area_ratio <= 0.20
         ):
             room_rects.append(rect)
@@ -460,7 +617,9 @@ def _drawing_room_fit_metrics(page: Any, fitz: Any) -> dict[str, Any]:
                 clipped_route_drawings += 1
         panel_route_counts.append(contained)
         content_rects = [rect for rect in room_rects if expanded.contains(rect)] + [
-            route_rect for _name, route_rect in route_drawings if expanded.contains(route_rect)
+            route_rect
+            for _name, route_rect in route_drawings
+            if expanded.contains(route_rect)
         ]
         if content_rects:
             union = fitz.Rect(
@@ -469,7 +628,9 @@ def _drawing_room_fit_metrics(page: Any, fitz: Any) -> dict[str, Any]:
                 max(rect.x1 for rect in content_rects),
                 max(rect.y1 for rect in content_rects),
             )
-            panel_content_fill_ratios.append(round(union.get_area() / panel.get_area(), 6))
+            panel_content_fill_ratios.append(
+                round(union.get_area() / panel.get_area(), 6)
+            )
         else:
             panel_content_fill_ratios.append(0.0)
 
@@ -492,7 +653,9 @@ def _drawing_room_fit_metrics(page: Any, fitz: Any) -> dict[str, Any]:
         "clipped_route_drawings": clipped_route_drawings,
         "route_classes": sorted({name for name, _rect in route_drawings}),
         "room_rect_count": len(room_rects),
-        "route_bbox_area_ratio": round(route_bbox.get_area() / page_area, 6) if route_bbox else 0.0,
+        "route_bbox_area_ratio": round(route_bbox.get_area() / page_area, 6)
+        if route_bbox
+        else 0.0,
         "route_bbox": _normalised_rect(route_bbox, page.rect) if route_bbox else None,
     }
 
@@ -544,9 +707,7 @@ def _pdf_render_metrics(body: bytes, *, dpi: int = 144) -> dict[str, Any]:
 
         signed_pixels = pixels.astype(np.int16)
         route_color_pixels = {
-            name: int(
-                np.all(np.abs(signed_pixels - target) <= 32, axis=2).sum()
-            )
+            name: int(np.all(np.abs(signed_pixels - target) <= 32, axis=2).sum())
             for name, target in pixel_targets.items()
         }
         page_metrics = {
@@ -711,7 +872,13 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
         for row in ws.iter_rows():
             for cell in row:
                 if isinstance(cell.value, str) and cell.value.startswith("="):
-                    formula_cells.append({"sheet": ws.title, "cell": cell.coordinate, "formula": cell.value})
+                    formula_cells.append(
+                        {
+                            "sheet": ws.title,
+                            "cell": cell.coordinate,
+                            "formula": cell.value,
+                        }
+                    )
     service_type = str(metadata.get("service_type") or "").upper()
     is_three_phase = _service_is_three_phase(service_type, metadata.get("phase_count"))
     main_headers = []
@@ -736,8 +903,14 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
                 if index < len(main_headers) and main_headers[index]
             }
             for column_index in circuit_columns:
-                circuit_no = _as_float(values[column_index] if len(values) > column_index else None)
-                if circuit_no is None or int(circuit_no) < 1 or int(circuit_no) > len(circuit_ids):
+                circuit_no = _as_float(
+                    values[column_index] if len(values) > column_index else None
+                )
+                if (
+                    circuit_no is None
+                    or int(circuit_no) < 1
+                    or int(circuit_no) > len(circuit_ids)
+                ):
                     continue
                 circuit_id = circuit_ids[int(circuit_no) - 1]
                 main_rows_by_id[circuit_id] = row_values
@@ -757,9 +930,7 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
                         values[wire_index] if len(values) > wire_index else None
                     )
                     main_conduit_sizes_by_id[circuit_id] = _conduit_size_from_label(
-                        values[conduit_index]
-                        if len(values) > conduit_index
-                        else None
+                        values[conduit_index] if len(values) > conduit_index else None
                     )
                     for phase, phase_value in phase_values.items():
                         main_phase_totals[phase] += phase_value
@@ -772,11 +943,21 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
         "metadata": metadata,
         "circuit_ids": circuit_ids,
         "actual_rows": actual_rows,
-        "actual_row_ids": [str(row.get("Circuit ID") or "").strip() for row in actual_rows],
-        "connected_total": sum(_as_float(row.get("Connected VA")) or 0.0 for row in actual_rows),
-        "demand_total": sum(_as_float(row.get("Demand VA")) or 0.0 for row in actual_rows),
+        "actual_row_ids": [
+            str(row.get("Circuit ID") or "").strip() for row in actual_rows
+        ],
+        "connected_total": sum(
+            _as_float(row.get("Connected VA")) or 0.0 for row in actual_rows
+        ),
+        "demand_total": sum(
+            _as_float(row.get("Demand VA")) or 0.0 for row in actual_rows
+        ),
         "vd_rows": vd_rows,
-        "vd_ids": [str(row.get("Circuit ID") or "").strip() for row in vd_rows if row.get("Circuit ID")],
+        "vd_ids": [
+            str(row.get("Circuit ID") or "").strip()
+            for row in vd_rows
+            if row.get("Circuit ID")
+        ],
         "compliance_rows": compliance_rows,
         "demand_rows": demand_rows,
         "formula_cells": formula_cells,
@@ -807,9 +988,12 @@ def _add_export_lineage_assertions(
     """Bind parsed bytes to the deployed export record and one-house ledger."""
     manifest = metadata.get("house_manifest") if isinstance(metadata, dict) else None
     manifest = manifest if isinstance(manifest, dict) else {}
-    documents = manifest.get("documents") if isinstance(manifest.get("documents"), list) else []
+    documents = (
+        manifest.get("documents") if isinstance(manifest.get("documents"), list) else []
+    )
     matching = [
-        item for item in documents
+        item
+        for item in documents
         if isinstance(item, dict) and str(item.get("doc_code")) == doc_code
     ]
     bound = matching[0] if len(matching) == 1 else {}
@@ -829,13 +1013,48 @@ def _add_export_lineage_assertions(
         "requires_engineer_signoff": metadata.get("requires_engineer_signoff"),
     }
     evidence["extracted_values"][f"{doc_code.lower()}_lineage"] = lineage
-    _add_assertion(evidence, f"{doc_code.lower()}_document_code_bound", lineage["document_code"] == doc_code, str(lineage))
-    _add_assertion(evidence, f"{doc_code.lower()}_project_bound", str(lineage["project_id"]) == project_id, str(lineage))
-    _add_assertion(evidence, f"{doc_code.lower()}_run_bound", str(lineage["design_run_id"]) == design_run_id, str(lineage))
-    _add_assertion(evidence, f"{doc_code.lower()}_export_bound", str(lineage["export_id"]) == export_id, str(lineage))
-    _add_assertion(evidence, f"{doc_code.lower()}_hash_bound", str(lineage["file_hash_sha256"]) == sha256, str(lineage))
-    _add_assertion(evidence, f"{doc_code.lower()}_ledger_hash_present", bool(lineage["ledger_hash"]), str(lineage))
-    _add_assertion(evidence, f"{doc_code.lower()}_model_hash_present", bool(lineage["model_hash"]), str(lineage))
+    _add_assertion(
+        evidence,
+        f"{doc_code.lower()}_document_code_bound",
+        lineage["document_code"] == doc_code,
+        str(lineage),
+    )
+    _add_assertion(
+        evidence,
+        f"{doc_code.lower()}_project_bound",
+        str(lineage["project_id"]) == project_id,
+        str(lineage),
+    )
+    _add_assertion(
+        evidence,
+        f"{doc_code.lower()}_run_bound",
+        str(lineage["design_run_id"]) == design_run_id,
+        str(lineage),
+    )
+    _add_assertion(
+        evidence,
+        f"{doc_code.lower()}_export_bound",
+        str(lineage["export_id"]) == export_id,
+        str(lineage),
+    )
+    _add_assertion(
+        evidence,
+        f"{doc_code.lower()}_hash_bound",
+        str(lineage["file_hash_sha256"]) == sha256,
+        str(lineage),
+    )
+    _add_assertion(
+        evidence,
+        f"{doc_code.lower()}_ledger_hash_present",
+        bool(lineage["ledger_hash"]),
+        str(lineage),
+    )
+    _add_assertion(
+        evidence,
+        f"{doc_code.lower()}_model_hash_present",
+        bool(lineage["model_hash"]),
+        str(lineage),
+    )
     _add_assertion(
         evidence,
         f"{doc_code.lower()}_source_model_hash_bound",
@@ -903,8 +1122,369 @@ def _count_load_schedule_spare_rows(body: bytes) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Oracle 0: BOQ discipline/price/formula truth contract
+# ---------------------------------------------------------------------------
+
+_BOQ_DISCIPLINE_ALLOWLISTS: dict[str, set[str]] = {
+    "BOQ-ARCH": {"architecture"},
+    "BOQ-ELEC": {"electrical"},
+    "BOQ-SAN": {"sanitary"},
+    "BOQ-CONC": {"civil", "structural"},
+    "BOQ-DW": {"door_window"},
+}
+
+
+def run_boq_truth_oracle(
+    *,
+    document_code: str,
+    workbook_body: bytes,
+    recalculated_body: bytes | None,
+    export_metadata: dict[str, Any],
+    project_id: str,
+    spec_id: str,
+    design_run_id: str,
+    export_id: str,
+    sha256: str,
+    require_recalculated: bool = True,
+) -> dict:
+    """Independently prove BOQ routing, prices, formulas, totals, and lineage."""
+    evidence = _oracle_base_evidence(
+        oracle_name="boq-truth-oracle",
+        project_id=project_id,
+        spec_id=spec_id,
+        design_run_id=design_run_id,
+        export_ids={document_code: export_id},
+        artifacts={
+            document_code: {"sha256": sha256, "byte_size": len(workbook_body)},
+        },
+    )
+    allowed = _BOQ_DISCIPLINE_ALLOWLISTS.get(document_code)
+    _add_assertion(
+        evidence,
+        "known_document_code",
+        bool(allowed),
+        f"document_code={document_code!r}",
+    )
+    if not allowed:
+        return _finalise_verdict(evidence)
+
+    try:
+        formula_wb = openpyxl.load_workbook(io.BytesIO(workbook_body), data_only=False)
+        value_wb = openpyxl.load_workbook(io.BytesIO(workbook_body), data_only=True)
+    except Exception as exc:
+        _add_assertion(
+            evidence, "workbook_parse", False, f"{type(exc).__name__}: {exc}"
+        )
+        return _finalise_verdict(evidence)
+
+    _add_assertion(
+        evidence,
+        "required_sheets",
+        document_code in formula_wb.sheetnames and "metadata" in formula_wb.sheetnames,
+        f"sheets={formula_wb.sheetnames}",
+    )
+    if (
+        document_code not in formula_wb.sheetnames
+        or "metadata" not in formula_wb.sheetnames
+    ):
+        return _finalise_verdict(evidence)
+
+    metadata_ws = value_wb["metadata"]
+    workbook_metadata = {
+        str(row[0] or "").strip(): row[1]
+        for row in metadata_ws.iter_rows(values_only=True)
+        if len(row) >= 2 and str(row[0] or "").strip()
+    }
+    payload_raw = workbook_metadata.get("boq_truth_payload_json")
+    try:
+        truth_payload = json.loads(str(payload_raw or ""))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        truth_payload = None
+    _add_assertion(
+        evidence,
+        "truth_schema",
+        workbook_metadata.get("boq_truth_schema") == "scaffold.boq.truth.v1",
+        f"schema={workbook_metadata.get('boq_truth_schema')!r}",
+    )
+    _add_assertion(
+        evidence,
+        "truth_payload_present",
+        isinstance(truth_payload, list) and bool(truth_payload),
+        f"payload_type={type(truth_payload).__name__}",
+    )
+    if not isinstance(truth_payload, list):
+        truth_payload = []
+
+    ws = formula_wb[document_code]
+    header_row = next(
+        (
+            row_index
+            for row_index in range(1, ws.max_row + 1)
+            if str(ws.cell(row=row_index, column=2).value or "").strip()
+            == "Item Description"
+        ),
+        None,
+    )
+    _add_assertion(
+        evidence,
+        "header_contract",
+        header_row is not None,
+        f"header_row={header_row}",
+    )
+    if header_row is None:
+        return _finalise_verdict(evidence)
+
+    parsed_rows: list[dict[str, Any]] = []
+    formula_failures: list[str] = []
+    for row_index in range(header_row + 1, ws.max_row + 1):
+        item_number = ws.cell(row=row_index, column=1).value
+        if not isinstance(item_number, (int, float)):
+            continue
+        quantity = _as_float(ws.cell(row=row_index, column=5).value)
+        unit_price = _as_float(ws.cell(row=row_index, column=7).value)
+        amount_formula = str(ws.cell(row=row_index, column=8).value or "").replace(
+            " ", ""
+        )
+        expected_formula = f"=E{row_index}*G{row_index}"
+        if amount_formula.upper() != expected_formula.upper():
+            formula_failures.append(
+                f"row {row_index}: {amount_formula!r} != {expected_formula!r}"
+            )
+        parsed_rows.append(
+            {
+                "discipline": str(ws.cell(row=row_index, column=3).value or "")
+                .strip()
+                .lower(),
+                "section": str(ws.cell(row=row_index, column=4).value or "").strip(),
+                "description": str(
+                    ws.cell(row=row_index, column=2).value or ""
+                ).strip(),
+                "quantity": quantity,
+                "unit": str(ws.cell(row=row_index, column=6).value or "").strip(),
+                "unit_price_thb": unit_price,
+                "total_price_thb": (
+                    quantity * unit_price
+                    if quantity is not None and unit_price is not None
+                    else None
+                ),
+                "price_source_status": str(ws.cell(row=row_index, column=9).value or "")
+                .strip()
+                .upper(),
+                "price_source": str(
+                    ws.cell(row=row_index, column=10).value or ""
+                ).strip(),
+                "quantity_trace": str(
+                    ws.cell(row=row_index, column=11).value or ""
+                ).strip(),
+                "row_index": row_index,
+            }
+        )
+
+    evidence["extracted_values"].update(
+        {
+            "document_code": document_code,
+            "allowed_disciplines": sorted(allowed),
+            "rows": parsed_rows,
+            "workbook_metadata": workbook_metadata,
+        }
+    )
+    _add_assertion(
+        evidence, "nonempty_rows", bool(parsed_rows), f"rows={len(parsed_rows)}"
+    )
+    disciplines = {row["discipline"] for row in parsed_rows}
+    _add_assertion(
+        evidence,
+        "discipline_allowlist",
+        bool(parsed_rows) and disciplines <= allowed,
+        f"actual={sorted(disciplines)}, allowed={sorted(allowed)}",
+    )
+    _add_assertion(
+        evidence,
+        "sanitary_rows_present",
+        document_code != "BOQ-SAN" or disciplines == {"sanitary"},
+        f"disciplines={sorted(disciplines)}",
+    )
+    _add_assertion(
+        evidence,
+        "quantities_and_units",
+        bool(parsed_rows)
+        and all(
+            row["quantity"] is not None
+            and row["quantity"] > 0
+            and bool(row["unit"])
+            and bool(row["quantity_trace"])
+            for row in parsed_rows
+        ),
+        "every row requires positive quantity, unit, and quantity evidence",
+    )
+    _add_assertion(
+        evidence,
+        "price_sources",
+        bool(parsed_rows)
+        and all(
+            row["unit_price_thb"] is not None
+            and row["unit_price_thb"] > 0
+            and row["price_source_status"] in {"PROVISIONAL", "VERIFIED"}
+            and bool(row["price_source"])
+            for row in parsed_rows
+        ),
+        "every row requires positive price, allowed status, and visible source",
+    )
+    _add_assertion(
+        evidence,
+        "amount_formulas",
+        not formula_failures,
+        "; ".join(formula_failures[:5])
+        or "all Amount cells equal Quantity x Unit Price",
+    )
+
+    total_row = next(
+        (
+            row_index
+            for row_index in range(header_row + 1, ws.max_row + 1)
+            if str(ws.cell(row=row_index, column=7).value or "").strip()
+            == "Grand Total (THB / Baht)"
+        ),
+        None,
+    )
+    total_formula = (
+        str(ws.cell(row=total_row, column=8).value or "").replace(" ", "")
+        if total_row is not None
+        else ""
+    )
+    expected_total_formula = (
+        f"=SUM(H{header_row + 1}:H{total_row - 1})" if total_row is not None else ""
+    )
+    _add_assertion(
+        evidence,
+        "grand_total_formula",
+        bool(total_row) and total_formula.upper() == expected_total_formula.upper(),
+        f"actual={total_formula!r}, expected={expected_total_formula!r}",
+    )
+
+    visible_payload = [
+        {
+            key: row[key]
+            for key in (
+                "discipline",
+                "section",
+                "description",
+                "quantity",
+                "unit",
+                "unit_price_thb",
+                "total_price_thb",
+                "price_source_status",
+                "quantity_trace",
+            )
+        }
+        for row in parsed_rows
+    ]
+    visible_truth_payload = (
+        [{key: row.get(key) for key in visible_payload[0]} for row in truth_payload]
+        if visible_payload
+        else []
+    )
+    payload_matches = len(visible_payload) == len(visible_truth_payload) and all(
+        visible == declared
+        for visible, declared in zip(visible_payload, visible_truth_payload)
+    )
+    _add_assertion(
+        evidence,
+        "visible_rows_match_truth_payload",
+        payload_matches,
+        f"visible_rows={len(visible_payload)}, truth_rows={len(truth_payload)}",
+    )
+    payload_hash = hashlib.sha256(
+        json.dumps(truth_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    declared_hash = str(workbook_metadata.get("boq_truth_hash") or "")
+    export_hash = str(export_metadata.get("boq_truth_hash") or "")
+    _add_assertion(
+        evidence,
+        "truth_hash",
+        bool(truth_payload) and payload_hash == declared_hash == export_hash,
+        f"computed={payload_hash}, workbook={declared_hash}, export={export_hash}",
+    )
+
+    independent_total = round(
+        sum(float(row["total_price_thb"] or 0.0) for row in parsed_rows),
+        2,
+    )
+    metadata_total = _as_float(workbook_metadata.get("boq_truth_independent_total_thb"))
+    export_total = _as_float(export_metadata.get("grand_total_thb"))
+    _add_assertion(
+        evidence,
+        "independent_total",
+        metadata_total is not None
+        and export_total is not None
+        and abs(independent_total - metadata_total) <= 0.01
+        and abs(independent_total - export_total) <= 0.01,
+        f"computed={independent_total}, workbook={metadata_total}, export={export_total}",
+    )
+    _add_assertion(
+        evidence,
+        "item_count",
+        len(parsed_rows) == int(export_metadata.get("item_count") or -1),
+        f"parsed={len(parsed_rows)}, export={export_metadata.get('item_count')}",
+    )
+    _add_assertion(
+        evidence,
+        "lineage",
+        str(workbook_metadata.get("project_id") or "") == project_id
+        and str(workbook_metadata.get("spec_id") or "") == spec_id
+        and str(workbook_metadata.get("design_run_id") or "") == design_run_id,
+        (
+            f"project={workbook_metadata.get('project_id')}, "
+            f"spec={workbook_metadata.get('spec_id')}, "
+            f"run={workbook_metadata.get('design_run_id')}"
+        ),
+    )
+
+    recalc_passed = False
+    recalc_detail = "recalculated workbook was not supplied"
+    if recalculated_body is not None and total_row is not None:
+        try:
+            recalc_wb = openpyxl.load_workbook(
+                io.BytesIO(recalculated_body), data_only=True
+            )
+            recalc_ws = recalc_wb[document_code]
+            amount_values = [
+                _as_float(recalc_ws.cell(row=row["row_index"], column=8).value)
+                for row in parsed_rows
+            ]
+            recalculated_total = _as_float(
+                recalc_ws.cell(row=total_row, column=8).value
+            )
+            recalc_passed = (
+                all(value is not None for value in amount_values)
+                and recalculated_total is not None
+                and all(
+                    abs(float(value) - float(row["total_price_thb"])) <= 0.01
+                    for value, row in zip(amount_values, parsed_rows)
+                )
+                and abs(recalculated_total - independent_total) <= 0.01
+            )
+            recalc_detail = (
+                f"amounts={amount_values}, total={recalculated_total}, "
+                f"independent={independent_total}"
+            )
+        except Exception as exc:
+            recalc_detail = f"{type(exc).__name__}: {exc}"
+    _add_assertion(
+        evidence,
+        "libreoffice_recalculation",
+        recalc_passed
+        if require_recalculated
+        else recalculated_body is None or recalc_passed,
+        recalc_detail,
+    )
+    return _finalise_verdict(evidence)
+
+
+# ---------------------------------------------------------------------------
 # Oracle 1: LOAD-SCHEDULE source/formula/completeness contract
 # ---------------------------------------------------------------------------
+
 
 def run_load_schedule_oracle(
     *,
@@ -924,7 +1504,9 @@ def run_load_schedule_oracle(
         spec_id=spec_id,
         design_run_id=design_run_id,
         export_ids={"LOAD-SCHEDULE": load_export_id},
-        artifacts={"LOAD-SCHEDULE": {"sha256": load_sha, "byte_size": len(load_schedule_body)}},
+        artifacts={
+            "LOAD-SCHEDULE": {"sha256": load_sha, "byte_size": len(load_schedule_body)}
+        },
     )
     snapshot = _load_schedule_snapshot(load_schedule_body)
     required_sheets = {
@@ -966,17 +1548,54 @@ def run_load_schedule_oracle(
         sha256=load_sha,
         model_hash_key="panel_schedule_model_hash",
     )
+    load_trace, load_trace_valid = _validated_electrical_trace(load_metadata)
+    sld_trace, sld_trace_valid = _validated_electrical_trace(sld_metadata)
+    evidence["extracted_values"]["electrical_trace_hashes"] = {
+        "LOAD-SCHEDULE": load_trace.get("trace_hash"),
+        "SLD": sld_trace.get("trace_hash"),
+    }
+    _add_assertion(
+        evidence,
+        "load_schedule_electrical_trace_hash_valid",
+        load_trace_valid,
+        f"trace_hash={load_trace.get('trace_hash')!r}",
+    )
+    _add_assertion(
+        evidence,
+        "sld_electrical_trace_hash_valid",
+        sld_trace_valid,
+        f"trace_hash={sld_trace.get('trace_hash')!r}",
+    )
+    _add_assertion(
+        evidence,
+        "load_schedule_sld_exact_trace_equal",
+        load_trace_valid and sld_trace_valid and load_trace == sld_trace,
+        "SLD and LOAD-SCHEDULE must carry the same complete circuit/device trace.",
+    )
+    _add_assertion(
+        evidence,
+        "electrical_actual_source_completeness_100_pct",
+        float(load_trace.get("actual_source_completeness_pct") or 0.0) == 100.0,
+        "Every circuit field must carry non-placeholder source lineage.",
+    )
     _add_assertion(
         evidence,
         "load_schedule_six_required_sheets",
         required_sheets.issubset(sheet_names),
         f"required={sorted(required_sheets)}, actual={snapshot['sheet_names']}",
     )
-    _add_assertion(evidence, "load_schedule_has_actual_circuits", bool(circuit_ids), f"circuit_ids={circuit_ids}")
+    _add_assertion(
+        evidence,
+        "load_schedule_has_actual_circuits",
+        bool(circuit_ids),
+        f"circuit_ids={circuit_ids}",
+    )
     _add_assertion(
         evidence,
         "load_schedule_actual_rows_equal_metadata_ids",
-        bool(circuit_ids) and len(actual_row_ids) == len(set(actual_row_ids)) and set(actual_row_ids) == set(circuit_ids),
+        bool(circuit_ids)
+        and len(actual_row_ids) == len(set(actual_row_ids))
+        and set(actual_row_ids) == set(circuit_ids),
         f"metadata={circuit_ids}, actual_rows={actual_row_ids}",
     )
     _add_assertion(
@@ -1008,7 +1627,9 @@ def run_load_schedule_oracle(
     row_values_valid = bool(snapshot["actual_rows"]) and all(
         (_as_float(row.get("Connected VA")) or 0.0) > 0
         and (_as_float(row.get("Demand Factor")) is not None)
-        and 0 <= (_as_float(row.get("Demand VA")) or -1.0) <= (_as_float(row.get("Connected VA")) or 0.0)
+        and 0
+        <= (_as_float(row.get("Demand VA")) or -1.0)
+        <= (_as_float(row.get("Connected VA")) or 0.0)
         for row in snapshot["actual_rows"]
     )
     _add_assertion(
@@ -1019,8 +1640,14 @@ def run_load_schedule_oracle(
     )
     metadata_connected = _as_float(load_metadata.get("connected_load_va"))
     metadata_demand = _as_float(load_metadata.get("demand_load_va"))
-    connected_match = metadata_connected is not None and abs(snapshot["connected_total"] - metadata_connected) <= 0.05
-    demand_match = metadata_demand is not None and abs(snapshot["demand_total"] - metadata_demand) <= 0.05
+    connected_match = (
+        metadata_connected is not None
+        and abs(snapshot["connected_total"] - metadata_connected) <= 0.05
+    )
+    demand_match = (
+        metadata_demand is not None
+        and abs(snapshot["demand_total"] - metadata_demand) <= 0.05
+    )
     _add_assertion(
         evidence,
         "load_schedule_recomputed_totals_match_metadata",
@@ -1044,7 +1671,10 @@ def run_load_schedule_oracle(
     header_set = set(snapshot["main_headers"])
     phase_headers_valid = (
         all(
-            any(header == phase or header.startswith(f"{phase}-") for header in header_set)
+            any(
+                header == phase or header.startswith(f"{phase}-")
+                for header in header_set
+            )
             for phase in ("A", "B", "C")
         )
         if is_three_phase
@@ -1137,12 +1767,17 @@ def run_load_schedule_oracle(
             f"voltage_ln={voltage_ln}, formulas={current_formulas}",
         )
     vd_rows = snapshot["vd_rows"]
-    vd_valid = bool(circuit_ids) and set(vd_ids) == set(circuit_ids) and all(
-        (_as_float(row.get("Route Length m")) or 0.0) > 0
-        and (_as_float(row.get("VD %")) is not None)
-        and (_as_float(row.get("VD %")) or 0.0) <= (_as_float(row.get("Limit %")) or 0.0)
-        and str(row.get("Status") or "").upper() == "PASS"
-        for row in vd_rows
+    vd_valid = (
+        bool(circuit_ids)
+        and set(vd_ids) == set(circuit_ids)
+        and all(
+            (_as_float(row.get("Route Length m")) or 0.0) > 0
+            and (_as_float(row.get("VD %")) is not None)
+            and (_as_float(row.get("VD %")) or 0.0)
+            <= (_as_float(row.get("Limit %")) or 0.0)
+            and str(row.get("Status") or "").upper() == "PASS"
+            for row in vd_rows
+        )
     )
     _add_assertion(
         evidence,
@@ -1167,7 +1802,13 @@ def run_load_schedule_oracle(
         bool(circuit_ids) and set(circuit_ids) == set(sld_ids),
         f"load={circuit_ids}, sld={sld_ids}",
     )
-    for key in ("connected_load_va", "total_demand_va", "main_breaker_a", "service_type", "panel_id"):
+    for key in (
+        "connected_load_va",
+        "total_demand_va",
+        "main_breaker_a",
+        "service_type",
+        "panel_id",
+    ):
         load_key = "demand_load_va" if key == "total_demand_va" else key
         left = load_metadata.get(load_key)
         right = sld_metadata.get(key)
@@ -1183,6 +1824,7 @@ def run_load_schedule_oracle(
 # ---------------------------------------------------------------------------
 # Oracle 2: SLD topology vs LOAD-SCHEDULE
 # ---------------------------------------------------------------------------
+
 
 def run_sld_topology_oracle(
     *,
@@ -1226,6 +1868,7 @@ def run_sld_topology_oracle(
     evidence["extracted_values"]["sld_text_sample"] = sld_text[:2000]
     evidence["extracted_values"]["sld_vector_ops"] = sld_vector_ops
     evidence["extracted_values"]["sld_vector_metrics"] = vector_metrics
+    lineage_assertion_start = len(evidence["assertions"])
     _add_export_lineage_assertions(
         evidence,
         metadata=sld_metadata,
@@ -1236,12 +1879,46 @@ def run_sld_topology_oracle(
         sha256=sld_sha,
         model_hash_key="topology_model_hash",
     )
+    for assertion in evidence["assertions"][lineage_assertion_start:]:
+        assertion["category"] = "lineage_live"
+
+    sld_trace, sld_trace_valid = _validated_electrical_trace(sld_metadata)
+    load_trace, load_trace_valid = _validated_electrical_trace(load_metadata)
+    evidence["extracted_values"]["electrical_trace_hashes"] = {
+        "SLD": sld_trace.get("trace_hash"),
+        "LOAD-SCHEDULE": load_trace.get("trace_hash"),
+    }
+    _add_assertion(
+        evidence,
+        "sld_trace_hash_valid",
+        sld_trace_valid,
+        f"trace_hash={sld_trace.get('trace_hash')!r}",
+    )
+    _add_assertion(
+        evidence,
+        "load_schedule_trace_hash_valid",
+        load_trace_valid,
+        f"trace_hash={load_trace.get('trace_hash')!r}",
+    )
+    _add_assertion(
+        evidence,
+        "sld_load_schedule_exact_trace_equal",
+        sld_trace_valid and load_trace_valid and sld_trace == load_trace,
+        "Every circuit, device, connection, service and Solar field must match.",
+    )
+    _add_assertion(
+        evidence,
+        "sld_trace_actual_source_completeness_100_pct",
+        float(sld_trace.get("actual_source_completeness_pct") or 0.0) == 100.0,
+        f"actual_source_completeness_pct={sld_trace.get('actual_source_completeness_pct')!r}",
+    )
 
     # A1: Topology labels
     topology_labels = ["meter", "main", "mccb", "panel", "mdb", "circuit"]
     found_topo = [t for t in topology_labels if t in sld_lower]
     _add_assertion(
-        evidence, "topology_labels",
+        evidence,
+        "topology_labels",
         len(found_topo) >= 3,
         f"Found topology labels: {found_topo}. Need >= 3 of {topology_labels}.",
     )
@@ -1263,19 +1940,25 @@ def run_sld_topology_oracle(
     )
 
     # A2: Grounding/earth
-    has_ground = "ground" in sld_lower or "earth" in sld_lower or "grounding" in sld_lower
+    has_ground = (
+        "ground" in sld_lower or "earth" in sld_lower or "grounding" in sld_lower
+    )
     _add_assertion(
-        evidence, "grounding_exists",
+        evidence,
+        "grounding_exists",
         has_ground,
-        "SLD must contain ground/earth/grounding label. "
-        f"found_ground={has_ground}",
+        f"SLD must contain ground/earth/grounding label. found_ground={has_ground}",
     )
 
     # Parse LOAD-SCHEDULE
     schedule_snapshot = _load_schedule_snapshot(load_schedule_body)
     schedule_formula_count = _count_workbook_formula_cells(load_schedule_body)
-    schedule_model_hash = _workbook_metadata_value(load_schedule_body, "panel_schedule_model_hash")
-    schedule_circuit_ids_raw = _workbook_metadata_value(load_schedule_body, "circuit_ids")
+    schedule_model_hash = _workbook_metadata_value(
+        load_schedule_body, "panel_schedule_model_hash"
+    )
+    schedule_circuit_ids_raw = _workbook_metadata_value(
+        load_schedule_body, "circuit_ids"
+    )
     schedule_circuit_ids: list[str] = []
     if schedule_circuit_ids_raw:
         try:
@@ -1287,7 +1970,9 @@ def run_sld_topology_oracle(
     schedule_spare_count = _count_load_schedule_spare_rows(load_schedule_body)
     schedule_rows_flat: list[dict] = list(schedule_snapshot["actual_rows"])
     evidence["extracted_values"]["load_schedule_row_count"] = len(schedule_rows_flat)
-    evidence["extracted_values"]["load_schedule_sheets"] = schedule_snapshot["sheet_names"]
+    evidence["extracted_values"]["load_schedule_sheets"] = schedule_snapshot[
+        "sheet_names"
+    ]
     evidence["extracted_values"]["load_schedule_formula_count"] = schedule_formula_count
     evidence["extracted_values"]["panel_schedule_model_hash"] = schedule_model_hash
     evidence["extracted_values"]["load_schedule_circuit_ids"] = schedule_circuit_ids
@@ -1296,7 +1981,8 @@ def run_sld_topology_oracle(
     # A3: LOAD-SCHEDULE has meaningful data
     has_schedule_data = len(schedule_rows_flat) > 0
     _add_assertion(
-        evidence, "load_schedule_has_rows",
+        evidence,
+        "load_schedule_has_rows",
         has_schedule_data,
         f"LOAD-SCHEDULE has {len(schedule_rows_flat)} data rows. Expected > 0.",
     )
@@ -1360,7 +2046,9 @@ def run_sld_topology_oracle(
     )
 
     if schedule_circuit_ids:
-        ids_in_sld = [circuit_id for circuit_id in schedule_circuit_ids if circuit_id in sld_text]
+        ids_in_sld = [
+            circuit_id for circuit_id in schedule_circuit_ids if circuit_id in sld_text
+        ]
         evidence["extracted_values"]["sld_schedule_id_overlap"] = ids_in_sld
         _add_assertion(
             evidence,
@@ -1376,7 +2064,8 @@ def run_sld_topology_oracle(
             window = sld_text[start : start + 320] if start >= 0 else ""
             row = next(
                 (
-                    item for item in schedule_snapshot["actual_rows"]
+                    item
+                    for item in schedule_snapshot["actual_rows"]
                     if str(item.get("Circuit ID") or "") == circuit_id
                 ),
                 {},
@@ -1391,13 +2080,19 @@ def run_sld_topology_oracle(
                 or main_row.get(breaker_key)
             )
             missing: list[str] = []
-            if load_va is None or not re.search(rf"(?<!\d){re.escape(f'{load_va:g}')}(?!\d)", window):
+            if load_va is None or not re.search(
+                rf"(?<!\d){re.escape(f'{load_va:g}')}(?!\d)", window
+            ):
                 missing.append(f"load_va={load_va}")
-            if breaker is None or not re.search(rf"(?<!\d){re.escape(f'{breaker:g}')}(?!\d)", window):
+            if breaker is None or not re.search(
+                rf"(?<!\d){re.escape(f'{breaker:g}')}(?!\d)", window
+            ):
                 missing.append(f"breaker_a={breaker}")
             if missing:
                 circuit_value_failures.append(f"{circuit_id}: {', '.join(missing)}")
-        evidence["extracted_values"]["sld_circuit_value_failures"] = circuit_value_failures
+        evidence["extracted_values"]["sld_circuit_value_failures"] = (
+            circuit_value_failures
+        )
         _add_assertion(
             evidence,
             "sld_every_branch_has_schedule_values",
@@ -1422,7 +2117,8 @@ def run_sld_topology_oracle(
     evidence["extracted_values"]["numeric_overlap_sample"] = sorted(overlap)[:20]
 
     _add_assertion(
-        evidence, "numeric_value_overlap",
+        evidence,
+        "numeric_value_overlap",
         len(overlap) >= max(3, min(len(schedule_circuit_ids), 6)),
         f"Numeric overlap between SLD and LOAD-SCHEDULE: {len(overlap)} values. "
         "Expected >= 3 shared numeric values (breaker amps, wire sizes, loads).",
@@ -1456,12 +2152,34 @@ def run_sld_render_oracle(
         _normalise_string_list(sld_metadata.get("formal_device_types"))
     )
     formal_symbol_count = int(sld_metadata.get("formal_symbol_count") or 0)
+    formal_connection_count = int(sld_metadata.get("formal_connection_count") or 0)
     branch_count = int(sld_metadata.get("branch_count") or 0)
+    devices = [
+        item
+        for item in sld_metadata.get("topology_devices", [])
+        if isinstance(item, dict)
+    ]
+    connections = [
+        item
+        for item in sld_metadata.get("topology_connections", [])
+        if isinstance(item, dict)
+    ]
+    device_by_id = {
+        str(device.get("device_id") or ""): device
+        for device in devices
+        if str(device.get("device_id") or "")
+    }
+    sld_trace, sld_trace_valid = _validated_electrical_trace(sld_metadata)
+    circuits = [
+        item for item in sld_trace.get("circuits", []) if isinstance(item, dict)
+    ]
+    solar = sld_metadata.get("solar")
+    solar = solar if isinstance(solar, dict) else {}
     evidence["extracted_values"]["render_metrics"] = metrics
-    evidence["extracted_values"]["formal_device_types"] = sorted(
-        formal_device_types
-    )
+    evidence["extracted_values"]["formal_device_types"] = sorted(formal_device_types)
     evidence["extracted_values"]["formal_symbol_count"] = formal_symbol_count
+    evidence["extracted_values"]["formal_connection_count"] = formal_connection_count
+    evidence["extracted_values"]["electrical_trace_hash"] = sld_trace.get("trace_hash")
     evidence["rendered_evidence"] = [
         {
             "filename": (
@@ -1476,6 +2194,7 @@ def run_sld_render_oracle(
         }
         for page in metrics["pages"]
     ]
+    lineage_assertion_start = len(evidence["assertions"])
     _add_export_lineage_assertions(
         evidence,
         metadata=sld_metadata,
@@ -1486,23 +2205,173 @@ def run_sld_render_oracle(
         sha256=sld_sha,
         model_hash_key="topology_model_hash",
     )
+    for assertion in evidence["assertions"][lineage_assertion_start:]:
+        assertion["category"] = "lineage_live"
     required_device_types = {
-        "utility",
-        "meter",
+        "utility_supply",
+        "fuse",
+        "energy_meter",
+        "current_transformer",
         "main_breaker",
-        "panel",
+        "panel_bus",
         "branch_breaker",
         "load_terminal",
-        "ground",
+        "phase_indicator",
+        "neutral_bus",
+        "ground_bus",
+        "earth",
     }
+    if any(bool(circuit.get("requires_rcd")) for circuit in circuits):
+        required_device_types.add("rcd")
+    solar_intent = str(solar.get("intent") or "none")
+    if solar_intent == "ready":
+        required_device_types.add("future_connection")
+    elif solar_intent == "installed":
+        required_device_types.update(
+            {
+                "pv_array",
+                "dc_isolator",
+                "inverter",
+                "ac_isolator",
+                "pv_protection",
+            }
+        )
+
+    symbol_count_by_type: dict[str, int] = {}
+    for device in devices:
+        semantic_type = str(device.get("semantic_type") or "")
+        symbol_count_by_type[semantic_type] = (
+            symbol_count_by_type.get(semantic_type, 0) + 1
+        )
+    expected_primitive_count = sum(
+        _SLD_SYMBOL_PRIMITIVE_MINIMUM.get(
+            str(device.get("semantic_type") or ""),
+            0,
+        )
+        for device in devices
+    )
     _add_assertion(
         evidence,
         "sld_formal_device_model_complete",
         branch_count > 0
         and required_device_types.issubset(formal_device_types)
-        and formal_symbol_count == 5 + (2 * branch_count),
+        and formal_symbol_count == len(devices)
+        and formal_connection_count == len(connections),
         f"branches={branch_count}, formal_symbol_count={formal_symbol_count}, "
+        f"formal_connection_count={formal_connection_count}, "
         f"device_types={sorted(formal_device_types)}",
+        category="symbols",
+    )
+    _add_assertion(
+        evidence,
+        "sld_symbol_registry_contract_complete",
+        bool(devices)
+        and all(
+            str(device.get("semantic_type") or "") in _SLD_SYMBOL_PORTS
+            for device in devices
+        ),
+        f"symbol_counts={symbol_count_by_type}",
+        category="symbols",
+    )
+
+    port_failures: list[str] = []
+    for connection in connections:
+        source_id = str(connection.get("from_device_id") or "")
+        target_id = str(connection.get("to_device_id") or "")
+        source = device_by_id.get(source_id, {})
+        target = device_by_id.get(target_id, {})
+        source_type = str(source.get("semantic_type") or "")
+        target_type = str(target.get("semantic_type") or "")
+        from_port = str(connection.get("from_port") or "")
+        to_port = str(connection.get("to_port") or "")
+        if (
+            not source
+            or not target
+            or from_port not in _SLD_SYMBOL_PORTS.get(source_type, set())
+            or to_port not in _SLD_SYMBOL_PORTS.get(target_type, set())
+        ):
+            port_failures.append(
+                f"{connection.get('connection_id')}: "
+                f"{source_id}.{from_port}->{target_id}.{to_port}"
+            )
+    _add_assertion(
+        evidence,
+        "sld_connections_use_valid_symbol_ports",
+        bool(connections) and not port_failures,
+        f"failures={port_failures[:10]}",
+        category="topology",
+    )
+
+    device_contract_failures: list[str] = []
+    for circuit in circuits:
+        circuit_id = str(circuit.get("circuit_id") or "")
+        breaker = device_by_id.get(f"BREAKER-{circuit_id}", {})
+        load = device_by_id.get(f"LOAD-{circuit_id}", {})
+        if breaker.get("attributes") != circuit or load.get("attributes") != circuit:
+            device_contract_failures.append(f"{circuit_id}: breaker/load fields differ")
+        rcd_present = f"RCD-{circuit_id}" in device_by_id
+        if rcd_present != bool(circuit.get("requires_rcd")):
+            device_contract_failures.append(f"{circuit_id}: RCD presence differs")
+    _add_assertion(
+        evidence,
+        "sld_circuit_devices_match_exact_trace",
+        sld_trace_valid
+        and float(sld_trace.get("actual_source_completeness_pct") or 0.0) == 100.0
+        and len(circuits) == branch_count
+        and not device_contract_failures,
+        f"trace_valid={sld_trace_valid}, failures={device_contract_failures[:10]}",
+        category="topology",
+    )
+
+    trace_devices = sld_trace.get("devices")
+    trace_connections = sld_trace.get("connections")
+    _add_assertion(
+        evidence,
+        "sld_metadata_graph_matches_hashed_trace",
+        sld_trace_valid
+        and trace_devices == devices
+        and trace_connections == connections,
+        "Unhashed topology metadata must equal the hash-protected trace graph.",
+        category="lineage_live",
+    )
+
+    solar_types = {
+        "future_connection",
+        "pv_array",
+        "dc_isolator",
+        "inverter",
+        "ac_isolator",
+        "pv_protection",
+    }
+    actual_solar_types = formal_device_types & solar_types
+    solar_graph_valid = (
+        (solar_intent == "none" and not actual_solar_types)
+        or (
+            solar_intent == "ready"
+            and actual_solar_types == {"future_connection"}
+            and any(
+                str(connection.get("line_style") or "") == "dashed"
+                for connection in connections
+                if str(connection.get("connection_id") or "").startswith("EDGE-PV")
+            )
+        )
+        or (
+            solar_intent == "installed"
+            and {
+                "pv_array",
+                "dc_isolator",
+                "inverter",
+                "ac_isolator",
+                "pv_protection",
+            }.issubset(actual_solar_types)
+        )
+    )
+    _add_assertion(
+        evidence,
+        "sld_solar_graph_matches_structured_state",
+        solar_graph_valid,
+        f"intent={solar_intent!r}, solar_types={sorted(actual_solar_types)}",
+        category="topology",
     )
     required_drawing_labels = {
         "FROM ELECTRICAL PUBLIC",
@@ -1511,11 +2380,54 @@ def run_sld_render_oracle(
         "PANEL",
         "GROUND",
     }
+    missing_drawing_labels = sorted(
+        label for label in required_drawing_labels if label not in sld_text
+    )
     _add_assertion(
         evidence,
         "sld_formal_device_labels_rendered",
         all(label in sld_text for label in required_drawing_labels),
-        f"required_labels={sorted(required_drawing_labels)}",
+        (
+            f"required_labels={sorted(required_drawing_labels)}, "
+            f"missing_labels={missing_drawing_labels}"
+        ),
+        category="labels_data",
+    )
+
+    circuit_label_failures: list[str] = []
+    for circuit in circuits:
+        circuit_id = str(circuit.get("circuit_id") or "")
+        start = sld_text.rfind(circuit_id.upper())
+        window = sld_text[start : start + 1200] if start >= 0 else ""
+        expected_tokens = {
+            "description": str(circuit.get("description") or "").upper(),
+            "load_type": str(circuit.get("load_type") or "").upper(),
+            "phase": str(circuit.get("phase") or "").upper(),
+            "poles": str(circuit.get("poles") or ""),
+            "connected_va": f"{float(circuit.get('load_va') or 0):g}",
+            "demand_va": f"{float(circuit.get('demand_load_va') or 0):g}",
+            "current_a": f"{float(circuit.get('current_a') or 0):.2f}",
+            "breaker_a": f"{float(circuit.get('breaker_a') or 0):g}",
+            "ic_ka": f"{float(circuit.get('ic_ka') or 0):g}",
+            "wire": str(circuit.get("wire_label") or "").upper(),
+            "conduit": str(circuit.get("conduit_label") or "").upper(),
+            "route_length_m": f"{float(circuit.get('route_length_m') or 0):g}",
+            "voltage_drop_pct": f"{float(circuit.get('voltage_drop_pct') or 0):.2f}",
+            "rcd": str(circuit.get("rcd_type") or "").upper(),
+        }
+        missing = [
+            field
+            for field, token in expected_tokens.items()
+            if token and token not in window
+        ]
+        if missing:
+            circuit_label_failures.append(f"{circuit_id}: {missing}")
+    _add_assertion(
+        evidence,
+        "sld_every_circuit_exact_fields_visible",
+        bool(circuits) and not circuit_label_failures,
+        f"failures={circuit_label_failures[:10]}",
+        category="labels_data",
     )
 
     pages = metrics["pages"]
@@ -1529,6 +2441,7 @@ def run_sld_render_oracle(
         "sld_rendered_by_pymupdf",
         str(metrics.get("renderer", "")).startswith("PyMuPDF "),
         f"renderer={metrics.get('renderer')!r}",
+        category="lineage_live",
     )
     _add_assertion(
         evidence,
@@ -1540,6 +2453,7 @@ def run_sld_render_oracle(
         and expected_diagram_count + expected_schedule_count == expected_sheet_count,
         f"rendered={len(pages)}, sheet_count={expected_sheet_count}, "
         f"diagram={expected_diagram_count}, schedule={expected_schedule_count}",
+        category="composition_readability",
     )
     _add_assertion(
         evidence,
@@ -1553,6 +2467,8 @@ def run_sld_render_oracle(
         ),
         "Every SLD page must occupy the drawing sheet: "
         f"{[(p.get('page_number'), p.get('content_bbox_area_ratio'), p.get('content_width_ratio'), p.get('content_height_ratio')) for p in pages]}",
+        category="composition_readability",
+        blocking=False,
     )
     _add_assertion(
         evidence,
@@ -1564,6 +2480,8 @@ def run_sld_render_oracle(
             for page in diagram_pages
         ),
         f"diagram page ink={[(p.get('page_number'), p.get('non_white_pixel_ratio'), p.get('dark_pixel_ratio')) for p in diagram_pages]}",
+        category="composition_readability",
+        blocking=False,
     )
     _add_assertion(
         evidence,
@@ -1575,31 +2493,58 @@ def run_sld_render_oracle(
             for page in schedule_pages
         ),
         f"schedule page ink={[(p.get('page_number'), p.get('non_white_pixel_ratio'), p.get('dark_pixel_ratio')) for p in schedule_pages]}",
+        category="composition_readability",
+        blocking=False,
     )
     _add_assertion(
         evidence,
         "sld_render_spans_all_quadrants",
-        bool(pages) and all(int(page.get("occupied_quadrants", 0)) == 4 for page in pages),
+        bool(pages)
+        and all(int(page.get("occupied_quadrants", 0)) == 4 for page in pages),
         f"occupied_quadrants={[(p.get('page_number'), p.get('occupied_quadrants')) for p in pages]}",
+        category="composition_readability",
+        blocking=False,
     )
     _add_assertion(
         evidence,
         "sld_render_has_diagram_density",
-        bool(pages) and all(int(page.get("drawing_count", 0)) >= 25 for page in pages),
-        f"drawing_count={[(p.get('page_number'), p.get('drawing_count')) for p in pages]}; expected every page >=25",
+        bool(diagram_pages)
+        and all(
+            int(page.get("drawing_count", 0))
+            >= max(25, int(expected_primitive_count * 0.70))
+            for page in diagram_pages
+        ),
+        f"drawing_count={[(p.get('page_number'), p.get('drawing_count')) for p in diagram_pages]}; "
+        f"expected >= {max(25, int(expected_primitive_count * 0.70))}",
+        category="symbols",
+        blocking=False,
     )
     _add_assertion(
         evidence,
         "sld_render_label_collision_proxy",
-        bool(pages) and all(float(page.get("overlap_ratio", 1)) <= 0.02 for page in pages),
+        bool(pages)
+        and all(float(page.get("overlap_ratio", 1)) <= 0.02 for page in pages),
         f"word_overlap_ratio={[(p.get('page_number'), p.get('overlap_ratio')) for p in pages]}; expected every page <=0.02",
+        category="composition_readability",
+        blocking=False,
     )
-    return _finalise_objective_rubric(evidence, minimum_percent=80.0)
+    return _finalise_weighted_rubric(
+        evidence,
+        category_weights={
+            "topology": 25.0,
+            "symbols": 25.0,
+            "labels_data": 25.0,
+            "composition_readability": 15.0,
+            "lineage_live": 10.0,
+        },
+        minimum_percent=80.0,
+    )
 
 
 # ---------------------------------------------------------------------------
 # Oracle 2: Pipe route vs FIXTURE-SCHEDULE + PUMP-CALC
 # ---------------------------------------------------------------------------
+
 
 def run_pipe_route_oracle(
     *,
@@ -1680,7 +2625,8 @@ def run_pipe_route_oracle(
     pipe_labels = ["supply", "drain", "vent", "riser", "slope", "pipe"]
     found_pipe_labels = [t for t in pipe_labels if t in pipe_lower]
     _add_assertion(
-        evidence, "pipe_system_labels",
+        evidence,
+        "pipe_system_labels",
         set(found_pipe_labels) == set(pipe_labels),
         f"Found pipe labels: {found_pipe_labels}. All labels are required: {pipe_labels}.",
     )
@@ -1688,7 +2634,8 @@ def run_pipe_route_oracle(
     _add_assertion(
         evidence,
         "pipe_vector_line_density",
-        pipe_vector_metrics["line_ops"] >= int(pipe_metadata.get("route_segment_count") or 0)
+        pipe_vector_metrics["line_ops"]
+        >= int(pipe_metadata.get("route_segment_count") or 0)
         and pipe_vector_metrics["line_ops"] >= 12
         and pipe_vector_metrics["line_ops"] > pipe_vector_metrics["rect_ops"],
         f"PIPE-LAYOUT metrics={pipe_vector_metrics}, route_segment_count={pipe_metadata.get('route_segment_count')}. "
@@ -1698,7 +2645,8 @@ def run_pipe_route_oracle(
     # A1b: Pipe diameter labels
     has_diameter_label = bool(_DIAMETER_RE.search(pipe_text))
     _add_assertion(
-        evidence, "pipe_diameter_label",
+        evidence,
+        "pipe_diameter_label",
         has_diameter_label,
         "PIPE-LAYOUT must contain pipe diameter labels (DN/dia + mm/inch).",
     )
@@ -1706,18 +2654,24 @@ def run_pipe_route_oracle(
     # A2: Slope value
     slope_match = _SLOPE_RE.search(pipe_text)
     has_slope_value = slope_match is not None
-    evidence["extracted_values"]["slope_match"] = slope_match.group(0) if slope_match else None
+    evidence["extracted_values"]["slope_match"] = (
+        slope_match.group(0) if slope_match else None
+    )
     _add_assertion(
-        evidence, "slope_value_exists",
+        evidence,
+        "slope_value_exists",
         has_slope_value,
         "PIPE-LAYOUT must contain at least one slope value pattern.",
     )
 
     # A3: Riser labels linked to sanitary
     has_riser = "riser" in pipe_lower
-    has_sanitary = "sanitary" in pipe_lower or "soil" in pipe_lower or "waste" in pipe_lower
+    has_sanitary = (
+        "sanitary" in pipe_lower or "soil" in pipe_lower or "waste" in pipe_lower
+    )
     _add_assertion(
-        evidence, "riser_linked_to_sanitary",
+        evidence,
+        "riser_linked_to_sanitary",
         has_riser and has_sanitary,
         f"has_riser={has_riser}, has_sanitary={has_sanitary}. "
         "Riser labels must coexist with sanitary/soil/waste system labels.",
@@ -1725,20 +2679,31 @@ def run_pipe_route_oracle(
 
     has_stack = "main stack" in pipe_lower or "stack" in pipe_lower
     has_cleanout = "cleanout" in pipe_lower or "clean out" in pipe_lower
-    _add_assertion(evidence, "main_stack_label_exists", has_stack, f"has_stack={has_stack}")
-    _add_assertion(evidence, "cleanout_label_exists", has_cleanout, f"has_cleanout={has_cleanout}")
+    _add_assertion(
+        evidence, "main_stack_label_exists", has_stack, f"has_stack={has_stack}"
+    )
+    _add_assertion(
+        evidence, "cleanout_label_exists", has_cleanout, f"has_cleanout={has_cleanout}"
+    )
 
-    system_classes = {str(item).lower() for item in pipe_metadata.get("system_classes", [])}
+    system_classes = {
+        str(item).lower() for item in pipe_metadata.get("system_classes", [])
+    }
     _add_assertion(
         evidence,
         "pipe_metadata_has_supply_drain_vent_classes",
-        {"supply", "vent"}.issubset(system_classes) and bool({"drain", "soil"} & system_classes),
+        {"supply", "vent"}.issubset(system_classes)
+        and bool({"drain", "soil"} & system_classes),
         f"system_classes={sorted(system_classes)}",
     )
 
-    fixture_ids = [str(item) for item in pipe_metadata.get("fixture_ids", []) if str(item)]
+    fixture_ids = [
+        str(item) for item in pipe_metadata.get("fixture_ids", []) if str(item)
+    ]
     fixture_count = int(pipe_metadata.get("fixture_count") or 0)
-    fixture_ids_in_pdf = [fixture_id for fixture_id in fixture_ids if fixture_id in pipe_text]
+    fixture_ids_in_pdf = [
+        fixture_id for fixture_id in fixture_ids if fixture_id in pipe_text
+    ]
     evidence["extracted_values"]["pipe_fixture_ids"] = fixture_ids
     evidence["extracted_values"]["pipe_fixture_ids_in_pdf"] = fixture_ids_in_pdf
     _add_assertion(
@@ -1769,7 +2734,8 @@ def run_pipe_route_oracle(
     ]
     evidence["extracted_values"]["fixture_overlap"] = fixture_overlap[:10]
     _add_assertion(
-        evidence, "fixture_name_overlap",
+        evidence,
+        "fixture_name_overlap",
         bool(fixture_names) and len(fixture_overlap) == len(fixture_names),
         f"Fixture names: {len(fixture_names)}, overlap with PIPE/PUMP: {len(fixture_overlap)}. "
         "Every schedule fixture type must appear in PIPE-LAYOUT or PUMP-CALC.",
@@ -1797,9 +2763,12 @@ def run_pipe_route_oracle(
     pump_numbers = set(_extract_numbers_from_text(pump_text))
     diameter_overlap = pipe_diameters & pump_numbers
     evidence["extracted_values"]["pipe_diameters"] = sorted(pipe_diameters)[:10]
-    evidence["extracted_values"]["diameter_overlap_with_pump"] = sorted(diameter_overlap)[:10]
+    evidence["extracted_values"]["diameter_overlap_with_pump"] = sorted(
+        diameter_overlap
+    )[:10]
     _add_assertion(
-        evidence, "pipe_diameter_pump_overlap",
+        evidence,
+        "pipe_diameter_pump_overlap",
         len(pipe_diameters) >= 3 and len(diameter_overlap) > 0,
         f"Pipe diameters: {sorted(pipe_diameters)[:10]}, "
         f"overlap with PUMP-CALC numbers: {len(diameter_overlap)}. "
@@ -1968,9 +2937,7 @@ def run_pipe_render_oracle(
         spec_id=spec_id,
         design_run_id=design_run_id,
         export_ids={"PIPE-LAYOUT": pipe_export_id},
-        artifacts={
-            "PIPE-LAYOUT": {"sha256": pipe_sha, "byte_size": len(pipe_body)}
-        },
+        artifacts={"PIPE-LAYOUT": {"sha256": pipe_sha, "byte_size": len(pipe_body)}},
     )
     metrics = _pdf_render_metrics(pipe_body)
     evidence["extracted_values"]["render_metrics"] = metrics
@@ -2045,7 +3012,8 @@ def run_pipe_render_oracle(
     _add_assertion(
         evidence,
         "pipe_render_spans_all_quadrants",
-        bool(pages) and all(int(page.get("occupied_quadrants", 0)) == 4 for page in pages),
+        bool(pages)
+        and all(int(page.get("occupied_quadrants", 0)) == 4 for page in pages),
         f"quadrants={[(p.get('page_number'), p.get('occupied_quadrants')) for p in pages]}",
     )
 
@@ -2060,7 +3028,9 @@ def run_pipe_render_oracle(
     )
 
     detail_panel_counts = [page.get("panel_route_counts", []) for page in detail_pages]
-    detail_panel_fill = [page.get("panel_content_fill_ratios", []) for page in detail_pages]
+    detail_panel_fill = [
+        page.get("panel_content_fill_ratios", []) for page in detail_pages
+    ]
     _add_assertion(
         evidence,
         "pipe_render_room_fit_bbox",
@@ -2086,7 +3056,9 @@ def run_pipe_render_oracle(
         evidence,
         "pipe_render_routes_not_clipped_by_room_panels",
         bool(detail_pages)
-        and all(int(page.get("clipped_route_drawings", 0)) == 0 for page in detail_pages),
+        and all(
+            int(page.get("clipped_route_drawings", 0)) == 0 for page in detail_pages
+        ),
         f"clipped_route_drawings={[(p.get('page_number'), p.get('clipped_route_drawings')) for p in detail_pages]}",
     )
     _add_assertion(
@@ -2106,6 +3078,7 @@ def run_pipe_render_oracle(
 # ---------------------------------------------------------------------------
 # Oracle 3: Structural cross-doc (C3 ↔ STR-CALC ↔ C4 ↔ REBAR-SCHEDULE)
 # ---------------------------------------------------------------------------
+
 
 def run_structural_cross_doc_oracle(
     *,
@@ -2152,7 +3125,8 @@ def run_structural_cross_doc_oracle(
     found_u = [u for u in u_labels if u.lower() in c3_lower]
     evidence["extracted_values"]["c3_load_combos_found"] = found_u
     _add_assertion(
-        evidence, "c3_has_load_combinations",
+        evidence,
+        "c3_has_load_combinations",
         len(found_u) >= 4,
         f"C3 load combination labels found: {found_u}. Need >= 4 of U1-U6.",
     )
@@ -2162,7 +3136,8 @@ def run_structural_cross_doc_oracle(
     str_load_terms = [t for t in load_terms if t in str_lower]
     evidence["extracted_values"]["str_calc_load_terms"] = str_load_terms
     _add_assertion(
-        evidence, "str_calc_references_c3_terms",
+        evidence,
+        "str_calc_references_c3_terms",
         len(str_load_terms) >= 2,
         f"STR-CALC references load terms: {str_load_terms}. Need >= 2.",
     )
@@ -2181,13 +3156,15 @@ def run_structural_cross_doc_oracle(
 
     if c4_body is not None:
         _add_assertion(
-            evidence, "c4_foundation_labels",
+            evidence,
+            "c4_foundation_labels",
             len(found_c4) >= 2,
             f"C4 labels found: {found_c4}. Need >= 2 of {c4_labels}.",
         )
     else:
         _add_assertion(
-            evidence, "c4_foundation_labels",
+            evidence,
+            "c4_foundation_labels",
             False,
             "C4 (foundation) export not generated. Product gap — FAIL.",
         )
@@ -2207,10 +3184,13 @@ def run_structural_cross_doc_oracle(
                         rebar_sizes.append(f"{m.group(1)}{m.group(2)}")
 
     evidence["extracted_values"]["rebar_sizes_found"] = rebar_sizes[:10]
-    has_member_tags = bool(_GRID_LABEL_RE.search(rebar_all_text)) or bool(_FOOTING_LABEL_RE.search(rebar_all_text))
+    has_member_tags = bool(_GRID_LABEL_RE.search(rebar_all_text)) or bool(
+        _FOOTING_LABEL_RE.search(rebar_all_text)
+    )
     has_rebar_sizes = len(rebar_sizes) > 0
     _add_assertion(
-        evidence, "rebar_member_tags_and_sizes",
+        evidence,
+        "rebar_member_tags_and_sizes",
         has_member_tags and has_rebar_sizes,
         f"has_member_tags={has_member_tags}, has_rebar_sizes={has_rebar_sizes}, "
         f"sizes={rebar_sizes[:10]}. "
@@ -2221,10 +3201,15 @@ def run_structural_cross_doc_oracle(
     all_structural_text = f"{c3_text} {str_text} {c4_text} {rebar_all_text}"
     grid_labels_all = set(_GRID_LABEL_RE.findall(all_structural_text))
     footing_labels_all = set(_FOOTING_LABEL_RE.findall(all_structural_text))
-    evidence["extracted_values"]["grid_labels_across_docs"] = sorted(grid_labels_all)[:10]
-    evidence["extracted_values"]["footing_labels_across_docs"] = sorted(footing_labels_all)[:10]
+    evidence["extracted_values"]["grid_labels_across_docs"] = sorted(grid_labels_all)[
+        :10
+    ]
+    evidence["extracted_values"]["footing_labels_across_docs"] = sorted(
+        footing_labels_all
+    )[:10]
     _add_assertion(
-        evidence, "structural_tag_overlap",
+        evidence,
+        "structural_tag_overlap",
         len(grid_labels_all) > 0 or len(footing_labels_all) > 0,
         f"Grid labels: {sorted(grid_labels_all)[:10]}, "
         f"Footing labels: {sorted(footing_labels_all)[:10]}. "
@@ -2237,7 +3222,8 @@ def run_structural_cross_doc_oracle(
     # For now, just flag it as info — actual source_data_contract check happens in
     # the advanced document proof tests
     _add_assertion(
-        evidence, "no_construction_grade_without_source",
+        evidence,
+        "no_construction_grade_without_source",
         True,  # info-only assertion — actual enforcement is in TestAdvancedDocumentProof
         f"construction_claim_in_text={construction_claim}. "
         "Actual source_data_contract enforcement in TestAdvancedDocumentProof.",
@@ -2381,16 +3367,19 @@ def run_pdf_sheet_contract_oracle(
             w = float(mediabox.width)
             h = float(mediabox.height)
             if exp_size.upper() == "A3":
-                ok = (abs(w - 1190.55) < 20 and abs(h - 841.89) < 20) or \
-                     (abs(w - 841.89) < 20 and abs(h - 1190.55) < 20)
+                ok = (abs(w - 1190.55) < 20 and abs(h - 841.89) < 20) or (
+                    abs(w - 841.89) < 20 and abs(h - 1190.55) < 20
+                )
             elif exp_size.upper() == "A4":
-                ok = (abs(w - 595.27) < 20 and abs(h - 841.89) < 20) or \
-                     (abs(w - 841.89) < 20 and abs(h - 595.27) < 20)
+                ok = (abs(w - 595.27) < 20 and abs(h - 841.89) < 20) or (
+                    abs(w - 841.89) < 20 and abs(h - 595.27) < 20
+                )
             else:
                 ok = True
             if idx == 0:
                 _add_assertion(
-                    evidence, "page_size_orientation",
+                    evidence,
+                    "page_size_orientation",
                     ok,
                     f"Page 1: {w}x{h} pt, expected {exp_size}.",
                 )
@@ -2403,7 +3392,8 @@ def run_pdf_sheet_contract_oracle(
         or "audit" in full_lower
     )
     _add_assertion(
-        evidence, "project_or_audit_tag",
+        evidence,
+        "project_or_audit_tag",
         has_project_ref,
         "PDF must contain project name/code or audit tag.",
     )
@@ -2430,7 +3420,8 @@ def run_pdf_sheet_contract_oracle(
     ]
     has_doc_code = any(v in full_lower for v in doc_code_variants)
     _add_assertion(
-        evidence, "doc_code_present",
+        evidence,
+        "doc_code_present",
         has_doc_code,
         f"PDF must contain doc code '{doc_code}' or accepted sheet/title variant.",
     )
@@ -2439,7 +3430,8 @@ def run_pdf_sheet_contract_oracle(
     if expectations.get("requires_scale"):
         has_scale = bool(re.search(r"1\s*:\s*\d+", full_text)) or "scale" in full_lower
         _add_assertion(
-            evidence, "scale_label",
+            evidence,
+            "scale_label",
             has_scale,
             f"Drawing PDF '{doc_code}' requires scale label (e.g. 1:100).",
         )
@@ -2449,7 +3441,8 @@ def run_pdf_sheet_contract_oracle(
         title_terms = ["title", "sheet", "drawing", "dwg", "project", "scaffold"]
         has_title = any(t in full_lower for t in title_terms)
         _add_assertion(
-            evidence, "title_block_terms",
+            evidence,
+            "title_block_terms",
             has_title,
             f"Drawing PDF '{doc_code}' requires title block terms. "
             f"Checked: {title_terms}.",
@@ -2463,7 +3456,8 @@ def run_pdf_sheet_contract_oracle(
             or "N" in full_text.split()
         )
         _add_assertion(
-            evidence, "north_arrow_or_text",
+            evidence,
+            "north_arrow_or_text",
             has_north,
             f"Plan/layout PDF '{doc_code}' requires north arrow, standalone N, or north text.",
         )
@@ -2472,7 +3466,8 @@ def run_pdf_sheet_contract_oracle(
     mojibake_markers = ["\ufffd", "\u00e0\u00b8", "\u00c3", "????"]
     has_mojibake = any(m in full_text for m in mojibake_markers)
     _add_assertion(
-        evidence, "no_mojibake",
+        evidence,
+        "no_mojibake",
         not has_mojibake,
         f"Mojibake check for '{doc_code}'. has_mojibake={has_mojibake}.",
     )
@@ -2497,7 +3492,8 @@ def run_pdf_sheet_contract_oracle(
                 break
 
     _add_assertion(
-        evidence, "sarabun_font_embedded",
+        evidence,
+        "sarabun_font_embedded",
         has_sarabun,
         f"PDF '{doc_code}' must embed Sarabun font when text content exists.",
     )
@@ -2508,6 +3504,7 @@ def run_pdf_sheet_contract_oracle(
 # ---------------------------------------------------------------------------
 # Oracle 5: Thai font/text proof (Sarabun + extractable text + no mojibake)
 # ---------------------------------------------------------------------------
+
 
 def run_thai_render_proof(
     *,
@@ -2535,7 +3532,9 @@ def run_thai_render_proof(
         artifacts=artifacts,
     )
     evidence["raster_render_check"] = "not part of this deterministic gate"
-    evidence["font_gate_scope"] = "Sarabun embedded, extractable text present, no mojibake"
+    evidence["font_gate_scope"] = (
+        "Sarabun embedded, extractable text present, no mojibake"
+    )
     evidence["docs_checked"] = list(doc_bodies.keys())
 
     for doc_code, body in doc_bodies.items():
@@ -2545,7 +3544,8 @@ def run_thai_render_proof(
         # A1: Extractable text
         has_text = len(full_text.strip()) > 10
         _add_assertion(
-            evidence, f"{doc_code}_has_extractable_text",
+            evidence,
+            f"{doc_code}_has_extractable_text",
             has_text,
             f"{doc_code}: extracted text length={len(full_text.strip())}. Need > 10.",
         )
@@ -2556,7 +3556,8 @@ def run_thai_render_proof(
         h = float(page.mediabox.height)
         dims_ok = w > 100 and h > 100
         _add_assertion(
-            evidence, f"{doc_code}_page_dimensions_valid",
+            evidence,
+            f"{doc_code}_page_dimensions_valid",
             dims_ok,
             f"{doc_code}: page size {w}x{h} pt.",
         )
@@ -2583,7 +3584,8 @@ def run_thai_render_proof(
                         helvetica_fonts_seen.append(base)
 
         _add_assertion(
-            evidence, f"{doc_code}_sarabun_embedded",
+            evidence,
+            f"{doc_code}_sarabun_embedded",
             has_sarabun,
             f"{doc_code}: has_sarabun={has_sarabun}, "
             f"helvetica_fonts_seen={sorted(set(helvetica_fonts_seen))}. "
@@ -2594,7 +3596,8 @@ def run_thai_render_proof(
         mojibake_markers = ["\ufffd", "\u00e0\u00b8", "\u00c3", "????"]
         has_mojibake = any(m in full_text for m in mojibake_markers)
         _add_assertion(
-            evidence, f"{doc_code}_no_mojibake",
+            evidence,
+            f"{doc_code}_no_mojibake",
             not has_mojibake,
             f"{doc_code}: mojibake check. has_mojibake={has_mojibake}.",
         )
@@ -2605,6 +3608,7 @@ def run_thai_render_proof(
 # ---------------------------------------------------------------------------
 # Oracle 6: X2 full consistency oracle
 # ---------------------------------------------------------------------------
+
 
 def run_x2_consistency_oracle(
     *,
@@ -2641,13 +3645,16 @@ def run_x2_consistency_oracle(
     evidence["extracted_values"]["x2_text_sample"] = x2_text[:2000]
 
     # A1: X2 contains document codes from this run
-    doc_codes_in_run = {row["doc_code"] for row in coverage_rows if row["doc_code"] != "shared_pipeline"}
+    doc_codes_in_run = {
+        row["doc_code"] for row in coverage_rows if row["doc_code"] != "shared_pipeline"
+    }
     # Check that at least some codes appear in X2
     codes_in_x2 = [c for c in doc_codes_in_run if c.lower() in x2_lower]
     evidence["extracted_values"]["doc_codes_in_run"] = sorted(doc_codes_in_run)
     evidence["extracted_values"]["codes_found_in_x2"] = sorted(codes_in_x2)
     _add_assertion(
-        evidence, "x2_contains_document_codes",
+        evidence,
+        "x2_contains_document_codes",
         len(codes_in_x2) >= 3,
         f"Document codes in run: {len(doc_codes_in_run)}, found in X2: {len(codes_in_x2)}. "
         "X2 must reference actual document codes from this pipeline run.",
@@ -2658,7 +3665,8 @@ def run_x2_consistency_oracle(
     found_outcomes = [o for o in outcome_labels if o in x2_lower]
     evidence["extracted_values"]["outcome_labels_in_x2"] = found_outcomes
     _add_assertion(
-        evidence, "x2_has_outcome_labels",
+        evidence,
+        "x2_has_outcome_labels",
         len(found_outcomes) >= 2,
         f"X2 outcome labels found: {found_outcomes}. Need >= 2 of {outcome_labels}.",
     )
@@ -2668,7 +3676,8 @@ def run_x2_consistency_oracle(
     found_standards = [s for s in standards if s in x2_lower]
     evidence["extracted_values"]["standards_in_x2"] = found_standards
     _add_assertion(
-        evidence, "x2_has_standards_references",
+        evidence,
+        "x2_has_standards_references",
         len(found_standards) >= 2,
         f"Standards references in X2: {found_standards}. Need >= 2.",
     )
@@ -2686,14 +3695,16 @@ def run_x2_consistency_oracle(
         # If the run has FAILs, X2 must acknowledge failures
         x2_acknowledges_fails = fail_count_in_text > 0 or "warning" in x2_lower
         _add_assertion(
-            evidence, "x2_consistent_with_run_verdict",
+            evidence,
+            "x2_consistent_with_run_verdict",
             x2_acknowledges_fails,
             f"Run has {len(run_fails)} FAIL(s) but X2 fail_mentions={fail_count_in_text}. "
             "X2 must acknowledge failures when run has FAIL rows.",
         )
     else:
         _add_assertion(
-            evidence, "x2_consistent_with_run_verdict",
+            evidence,
+            "x2_consistent_with_run_verdict",
             True,
             "Run has no FAIL rows. X2 consistency check is informational.",
         )
@@ -2704,7 +3715,8 @@ def run_x2_consistency_oracle(
     evidence["extracted_values"]["artifact_codes"] = sorted(artifact_codes)
     evidence["extracted_values"]["artifact_codes_in_x2"] = sorted(artifact_codes_in_x2)
     _add_assertion(
-        evidence, "x2_references_artifact_codes",
+        evidence,
+        "x2_references_artifact_codes",
         len(artifact_codes_in_x2) >= 3,
         f"Artifact codes in X2: {len(artifact_codes_in_x2)}/{len(artifact_codes)}. "
         "X2 must reference generated artifact document codes.",

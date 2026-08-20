@@ -19,6 +19,7 @@ from app.services.generators.cross_artifact_verifier import cross_artifact_verif
 from app.services.generators.drawing_sheet_scorecard import (
     build_auxiliary_sheet_scorecards,
 )
+from app.services.generators.drawing_set_model import drawing_set_semantic_hash
 from app.services.generators.drawing_conventions import (
     CANONICAL_LAYER_BY_NAME,
     LEGACY_LAYER_NAMES,
@@ -26,6 +27,10 @@ from app.services.generators.drawing_conventions import (
     SCALE_BAR_SEGMENTS,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
+)
+from app.services.generators.electrical_symbol_registry import (
+    DXF_SYMBOL_UNIT_MM,
+    get_electrical_symbol,
 )
 
 APPID_SCAFFOLD = "SCAFFOLD"
@@ -56,6 +61,301 @@ def _extract_xdata_value(entity: Any, key: str) -> str | None:
         if isinstance(value, str) and value.startswith(prefix):
             return value.split("=", 1)[1]
     return None
+
+
+def _near(left: float, right: float, tolerance: float = 0.01) -> bool:
+    return abs(left - right) <= tolerance
+
+
+def _point_near(
+    left: tuple[float, float],
+    right: tuple[float, float],
+    tolerance: float = 0.01,
+) -> bool:
+    return _near(left[0], right[0], tolerance) and _near(
+        left[1], right[1], tolerance
+    )
+
+
+def _electrical_symbol_geometry_errors(
+    document: Any,
+    semantic_type: str,
+) -> list[str]:
+    """Compare delivered block primitives with the renderer-neutral registry."""
+
+    definition = get_electrical_symbol(semantic_type)
+    try:
+        block = document.blocks.get(definition.dxf_block_name)
+    except Exception:
+        return [f"block {definition.dxf_block_name} is missing"]
+    entities = list(block)
+    if len(entities) != len(definition.primitives):
+        return [
+            f"block {definition.dxf_block_name} primitive count "
+            f"{len(entities)} != {len(definition.primitives)}"
+        ]
+
+    errors: list[str] = []
+    for index, (entity, primitive) in enumerate(
+        zip(entities, definition.primitives, strict=True)
+    ):
+        expected_type = {
+            "line": "LINE",
+            "circle": "CIRCLE",
+            "rect": "LWPOLYLINE",
+        }[primitive.kind]
+        if entity.dxftype() != expected_type:
+            errors.append(
+                f"block {definition.dxf_block_name} primitive {index} "
+                f"type {entity.dxftype()} != {expected_type}"
+            )
+            continue
+        if primitive.kind == "line":
+            expected_start, expected_end = primitive.points
+            actual_start = (float(entity.dxf.start.x), float(entity.dxf.start.y))
+            actual_end = (float(entity.dxf.end.x), float(entity.dxf.end.y))
+            scaled_start = (
+                expected_start[0] * DXF_SYMBOL_UNIT_MM,
+                expected_start[1] * DXF_SYMBOL_UNIT_MM,
+            )
+            scaled_end = (
+                expected_end[0] * DXF_SYMBOL_UNIT_MM,
+                expected_end[1] * DXF_SYMBOL_UNIT_MM,
+            )
+            if not _point_near(actual_start, scaled_start) or not _point_near(
+                actual_end, scaled_end
+            ):
+                errors.append(
+                    f"block {definition.dxf_block_name} primitive {index} line geometry differs"
+                )
+        elif primitive.kind == "circle":
+            center = (float(entity.dxf.center.x), float(entity.dxf.center.y))
+            radius = float(entity.dxf.radius)
+            if not _point_near(center, (0.0, 0.0)) or not _near(
+                radius, primitive.radius * DXF_SYMBOL_UNIT_MM
+            ):
+                errors.append(
+                    f"block {definition.dxf_block_name} primitive {index} circle geometry differs"
+                )
+        else:
+            points = [(float(row[0]), float(row[1])) for row in entity.get_points("xy")]
+            half_width = primitive.width * DXF_SYMBOL_UNIT_MM / 2.0
+            half_height = primitive.height * DXF_SYMBOL_UNIT_MM / 2.0
+            expected_points = [
+                (-half_width, -half_height),
+                (half_width, -half_height),
+                (half_width, half_height),
+                (-half_width, half_height),
+            ]
+            if not bool(entity.closed) or len(points) != len(expected_points) or any(
+                not _point_near(actual, expected)
+                for actual, expected in zip(points, expected_points, strict=True)
+            ):
+                errors.append(
+                    f"block {definition.dxf_block_name} primitive {index} rectangle geometry differs"
+                )
+    return errors
+
+
+def _electrical_insert_port(
+    insert: Any,
+    semantic_type: str,
+    port_name: str,
+) -> tuple[float, float] | None:
+    definition = get_electrical_symbol(semantic_type)
+    port = next((item for item in definition.ports if item.name == port_name), None)
+    if port is None:
+        return None
+    if not (
+        _near(float(insert.dxf.get("rotation", 0.0)), 0.0)
+        and _near(float(insert.dxf.get("xscale", 1.0)), 1.0)
+        and _near(float(insert.dxf.get("yscale", 1.0)), 1.0)
+    ):
+        return None
+    origin = insert.dxf.insert
+    return (
+        float(origin.x) + port.x * DXF_SYMBOL_UNIT_MM,
+        float(origin.y) + port.y * DXF_SYMBOL_UNIT_MM,
+    )
+
+
+def _check_electrical_sld_bytes(
+    document: Any,
+    floor_number: int,
+    topology: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Verify symbols and connected ports from actual E-SLD DXF entities."""
+
+    checks: list[dict[str, Any]] = []
+    errors: list[str] = []
+    expected_hash = str(topology.get("model_hash") or "")
+    expected_devices = {
+        str(row.get("device_id") or ""): row
+        for row in topology.get("devices", [])
+        if isinstance(row, dict) and str(row.get("device_id") or "")
+    }
+    expected_connections = {
+        str(row.get("connection_id") or ""): row
+        for row in topology.get("connections", [])
+        if isinstance(row, dict) and str(row.get("connection_id") or "")
+    }
+    inserts = [
+        entity
+        for entity in document.modelspace()
+        if entity.dxftype() == "INSERT"
+        and _extract_xdata_value(entity, "sheet_layout") == "E-SLD"
+        and _extract_xdata_value(entity, "topology_device_id")
+    ]
+    actual_devices: dict[str, Any] = {}
+    duplicate_devices: set[str] = set()
+    for insert in inserts:
+        device_id = str(_extract_xdata_value(insert, "topology_device_id") or "")
+        if device_id in actual_devices:
+            duplicate_devices.add(device_id)
+        actual_devices[device_id] = insert
+
+    exact_device_ids = (
+        set(actual_devices) == set(expected_devices) and not duplicate_devices
+    )
+    checks.append(
+        {
+            "check": "electrical_sld_exact_device_ids",
+            "floor": floor_number,
+            "expected": sorted(expected_devices),
+            "actual": sorted(actual_devices),
+            "duplicates": sorted(duplicate_devices),
+            "pass": exact_device_ids,
+        }
+    )
+    if not exact_device_ids:
+        errors.append(
+            f"Floor {floor_number}: E-SLD device IDs differ from topology proof"
+        )
+
+    geometry_errors: list[str] = []
+    for device_id in sorted(set(expected_devices) & set(actual_devices)):
+        expected = expected_devices[device_id]
+        insert = actual_devices[device_id]
+        semantic_type = str(expected.get("semantic_type") or "")
+        definition = get_electrical_symbol(semantic_type)
+        actual_semantic = str(
+            _extract_xdata_value(insert, "semantic_type") or ""
+        )
+        actual_ports = str(_extract_xdata_value(insert, "port_names") or "")
+        expected_ports = ",".join(port.name for port in definition.ports)
+        if actual_semantic != semantic_type:
+            geometry_errors.append(f"{device_id}: semantic type differs")
+        if str(insert.dxf.name) != definition.dxf_block_name:
+            geometry_errors.append(f"{device_id}: block name differs")
+        if actual_ports != expected_ports:
+            geometry_errors.append(f"{device_id}: port list differs")
+        if _extract_xdata_value(insert, "source_model_hash") != expected_hash:
+            geometry_errors.append(f"{device_id}: source model hash differs")
+        geometry_errors.extend(
+            f"{device_id}: {message}"
+            for message in _electrical_symbol_geometry_errors(
+                document,
+                semantic_type,
+            )
+        )
+    checks.append(
+        {
+            "check": "electrical_sld_symbol_geometry_and_ports",
+            "floor": floor_number,
+            "errors": geometry_errors,
+            "pass": not geometry_errors,
+        }
+    )
+    if geometry_errors:
+        errors.append(
+            f"Floor {floor_number}: E-SLD symbol geometry/port failures: {geometry_errors}"
+        )
+
+    connection_entities = [
+        entity
+        for entity in document.modelspace()
+        if entity.dxftype() == "LWPOLYLINE"
+        and _extract_xdata_value(entity, "sheet_layout") == "E-SLD"
+        and _extract_xdata_value(entity, "connection_id")
+    ]
+    actual_connections: dict[str, Any] = {}
+    duplicate_connections: set[str] = set()
+    for entity in connection_entities:
+        connection_id = str(_extract_xdata_value(entity, "connection_id") or "")
+        if connection_id in actual_connections:
+            duplicate_connections.add(connection_id)
+        actual_connections[connection_id] = entity
+
+    connection_errors: list[str] = []
+    if set(actual_connections) != set(expected_connections) or duplicate_connections:
+        connection_errors.append("connection IDs differ from topology proof")
+    for connection_id in sorted(set(expected_connections) & set(actual_connections)):
+        expected = expected_connections[connection_id]
+        entity = actual_connections[connection_id]
+        from_device_id = str(expected.get("from_device_id") or "")
+        to_device_id = str(expected.get("to_device_id") or "")
+        from_port = str(expected.get("from_port") or "")
+        to_port = str(expected.get("to_port") or "")
+        line_style = str(expected.get("line_style") or "solid")
+        exact_fields = {
+            "from_device_id": from_device_id,
+            "from_port": from_port,
+            "to_device_id": to_device_id,
+            "to_port": to_port,
+            "line_style": line_style,
+        }
+        if any(
+            _extract_xdata_value(entity, key) != value
+            for key, value in exact_fields.items()
+        ):
+            connection_errors.append(f"{connection_id}: endpoint metadata differs")
+            continue
+        if _extract_xdata_value(entity, "source_model_hash") != expected_hash:
+            connection_errors.append(f"{connection_id}: source model hash differs")
+        source_insert = actual_devices.get(from_device_id)
+        target_insert = actual_devices.get(to_device_id)
+        if source_insert is None or target_insert is None:
+            connection_errors.append(f"{connection_id}: endpoint device missing")
+            continue
+        source_type = str(expected_devices[from_device_id].get("semantic_type") or "")
+        target_type = str(expected_devices[to_device_id].get("semantic_type") or "")
+        expected_start = _electrical_insert_port(
+            source_insert,
+            source_type,
+            from_port,
+        )
+        expected_end = _electrical_insert_port(target_insert, target_type, to_port)
+        points = [(float(row[0]), float(row[1])) for row in entity.get_points("xy")]
+        if (
+            expected_start is None
+            or expected_end is None
+            or len(points) < 2
+            or not _point_near(points[0], expected_start)
+            or not _point_near(points[-1], expected_end)
+        ):
+            connection_errors.append(
+                f"{connection_id}: polyline endpoints do not terminate at registry ports"
+            )
+        actual_linetype = str(entity.dxf.get("linetype", "BYLAYER")).upper()
+        if line_style == "dashed" and actual_linetype != "DASHED":
+            connection_errors.append(f"{connection_id}: dashed style not rendered")
+
+    checks.append(
+        {
+            "check": "electrical_sld_exact_connections_and_ports",
+            "floor": floor_number,
+            "expected": len(expected_connections),
+            "actual": len(actual_connections),
+            "duplicates": sorted(duplicate_connections),
+            "errors": connection_errors,
+            "pass": not connection_errors,
+        }
+    )
+    if connection_errors:
+        errors.append(
+            f"Floor {floor_number}: E-SLD connection failures: {connection_errors}"
+        )
+    return checks, errors
 
 
 def _read_dxf_dimension_measurements(
@@ -104,6 +404,7 @@ def _check_floor_dxf_contract(
     dxf_bytes: bytes,
     floor_entry: dict[str, Any],
     floor_count: int,
+    electrical_topology: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Inspect the delivered DXF, including its paper-space sheet contract."""
     try:
@@ -781,7 +1082,130 @@ def _check_floor_dxf_contract(
             f"{expected_bar_width_mm:.3f} mm (+/-1%) and a matching label"
         )
 
+    auxiliary_sheets = floor_entry.get("auxiliary_sheets", [])
+    has_electrical_sld = any(
+        isinstance(auxiliary, dict) and auxiliary.get("layout_name") == "E-SLD"
+        for auxiliary in auxiliary_sheets
+        if isinstance(auxiliary_sheets, list)
+    )
+    if has_electrical_sld:
+        topology_available = electrical_topology is not None
+        checks.append(
+            {
+                "check": "electrical_topology_proof_available",
+                "floor": floor_number,
+                "pass": topology_available,
+            }
+        )
+        if electrical_topology is None:
+            errors.append(
+                f"Floor {floor_number}: E-SLD exists without electrical topology proof"
+            )
+        else:
+            sld_checks, sld_errors = _check_electrical_sld_bytes(
+                doc,
+                floor_number,
+                electrical_topology,
+            )
+            checks.extend(sld_checks)
+            errors.extend(sld_errors)
+
     return checks, errors
+
+
+def _check_electrical_topology_proof(
+    manifest: dict[str, Any],
+    bundle: dict[str, bytes],
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], list[str]]:
+    registry = manifest.get("electrical_topology")
+    if registry is None:
+        return None, [], []
+    if not isinstance(registry, dict):
+        return (
+            None,
+            [{"check": "electrical_topology_registry", "pass": False}],
+            ["Electrical topology proof registry must be an object"],
+        )
+
+    checks: list[dict[str, Any]] = []
+    errors: list[str] = []
+    proof_path = str(registry.get("proof") or "")
+    proof_bytes = bundle.get(proof_path)
+    proof_exists = bool(proof_path and proof_bytes is not None)
+    checks.append(
+        {
+            "check": "electrical_topology_proof_exists",
+            "path": proof_path,
+            "pass": proof_exists,
+        }
+    )
+    if not proof_exists or proof_bytes is None:
+        return None, checks, ["Electrical topology proof is missing from ZIP"]
+
+    actual_sha = hashlib.sha256(proof_bytes).hexdigest()
+    hash_ok = actual_sha == str(registry.get("sha256") or "")
+    checks.append(
+        {
+            "check": "electrical_topology_proof_hash",
+            "pass": hash_ok,
+        }
+    )
+    if not hash_ok:
+        errors.append("Electrical topology proof hash mismatch")
+    try:
+        payload = json.loads(proof_bytes)
+    except (json.JSONDecodeError, UnicodeDecodeError, TypeError) as exc:
+        checks.append({"check": "electrical_topology_proof_json", "pass": False})
+        errors.append(f"Electrical topology proof is invalid JSON: {exc}")
+        return None, checks, errors
+    if not isinstance(payload, dict):
+        checks.append({"check": "electrical_topology_proof_json", "pass": False})
+        errors.append("Electrical topology proof payload must be an object")
+        return None, checks, errors
+    checks.append({"check": "electrical_topology_proof_json", "pass": True})
+
+    hash_payload = dict(payload)
+    supplied_model_hash = str(hash_payload.pop("model_hash", ""))
+    hash_payload.pop("counts", None)
+    recomputed_model_hash = hashlib.sha256(
+        json.dumps(
+            hash_payload,
+            sort_keys=True,
+            default=str,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    model_hash_ok = (
+        bool(supplied_model_hash)
+        and supplied_model_hash == recomputed_model_hash
+        and supplied_model_hash == str(registry.get("model_hash") or "")
+    )
+    checks.append(
+        {
+            "check": "electrical_topology_model_hash",
+            "pass": model_hash_ok,
+        }
+    )
+    if not model_hash_ok:
+        errors.append("Electrical topology semantic model hash mismatch")
+
+    devices = payload.get("devices")
+    connections = payload.get("connections")
+    counts_ok = (
+        isinstance(devices, list)
+        and isinstance(connections, list)
+        and len(devices) == int(registry.get("device_count") or -1)
+        and len(connections) == int(registry.get("connection_count") or -1)
+    )
+    checks.append(
+        {
+            "check": "electrical_topology_counts",
+            "pass": counts_ok,
+        }
+    )
+    if not counts_ok:
+        errors.append("Electrical topology device/connection counts mismatch")
+    return payload, checks, errors
 
 
 def verify_dxf_zip_quality(
@@ -841,6 +1265,12 @@ def verify_dxf_zip_quality(
     checks.extend(drawing_checks)
     errors.extend(drawing_errors)
 
+    electrical_topology, topology_checks, topology_errors = (
+        _check_electrical_topology_proof(manifest, bundle)
+    )
+    checks.extend(topology_checks)
+    errors.extend(topology_errors)
+
     scorecard_checks, scorecard_errors = _check_sheet_scorecard_proof(
         manifest,
         bundle,
@@ -897,6 +1327,7 @@ def verify_dxf_zip_quality(
                 dxf_bytes,
                 floor,
                 int(manifest.get("floor_count") or len(manifest.get("floors", []))),
+                electrical_topology,
             )
             checks.extend(floor_checks)
             errors.extend(floor_errors)
@@ -1227,20 +1658,11 @@ def _check_drawing_set_proofs(
     validation = decoded.get("validation")
     source_map = decoded.get("source_map")
     if model is not None:
-        semantic_payload = {
-            "schema": model.get("schema"),
-            "lineage": model.get("lineage"),
-            "source_status": model.get("source_status"),
-            "composition": model.get("composition"),
-        }
-        actual_model_hash = hashlib.sha256(
-            json.dumps(
-                semantic_payload,
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=True,
-            ).encode("utf-8")
-        ).hexdigest()
+        actual_model_hash = drawing_set_semantic_hash(
+            schema=model.get("schema"),
+            source_status=model.get("source_status"),
+            composition=model.get("composition"),
+        )
         model_hash_ok = (
             actual_model_hash == model.get("model_hash")
             and actual_model_hash == drawing_set.get("model_hash")

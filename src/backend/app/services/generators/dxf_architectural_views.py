@@ -27,6 +27,11 @@ from app.services.generators.drawing_conventions import (
     north_arrow_rotation_deg,
     xdata_strings,
 )
+from app.services.generators.electrical_models import ElectricalTopologyModel
+from app.services.generators.electrical_symbol_registry import (
+    DXF_SYMBOL_UNIT_MM,
+    get_electrical_symbol,
+)
 
 
 @dataclass(frozen=True)
@@ -73,6 +78,294 @@ def _integer(value: object) -> int | None:
         except ValueError:
             return None
     return None
+
+
+_SLD_EXACT_FIELDS = (
+    "circuit_id",
+    "description",
+    "load_type",
+    "phase",
+    "poles",
+    "load_va",
+    "demand_load_va",
+    "current_a",
+    "breaker_type",
+    "breaker_a",
+    "ic_ka",
+    "wire_size_mm2",
+    "conductor_count",
+    "ground_wire_mm2",
+    "wire_label",
+    "conduit_label",
+    "conduit_size_mm",
+    "route_length_m",
+    "voltage_drop_pct",
+    "rcd_type",
+    "requires_rcd",
+)
+
+
+def _electrical_sld_positions(
+    topology: ElectricalTopologyModel,
+    *,
+    offset_x: float,
+    offset_y: float,
+) -> dict[str, tuple[float, float]]:
+    """Lay out topology only; all electrical values stay calculation-owned."""
+
+    circuit_columns = max(1, min(12, len(topology.circuits)))
+    panel_x = offset_x + max(6500.0, 900.0 + (circuit_columns - 1) * 1050.0 / 2.0)
+    positions: dict[str, tuple[float, float]] = {}
+    for index, device_id in enumerate(
+        ("UTILITY", "INCOMING-FUSE", "METER", "CT", "MAIN-BREAKER", "PANEL-BUS")
+    ):
+        positions[device_id] = (panel_x, offset_y + 12600.0 - index * 1050.0)
+
+    panel_y = positions["PANEL-BUS"][1]
+    positions.update(
+        {
+            "PHASE-INDICATOR": (panel_x + 1800.0, panel_y),
+            "NEUTRAL-BUS": (panel_x - 500.0, panel_y - 1450.0),
+            "GROUND-BUS": (panel_x + 500.0, panel_y - 1450.0),
+            "EARTH": (panel_x + 500.0, panel_y - 2700.0),
+        }
+    )
+
+    for index, circuit in enumerate(topology.circuits):
+        row, column = divmod(index, 12)
+        x = offset_x + 900.0 + column * 1050.0
+        breaker_y = panel_y - 1700.0 - row * 3000.0
+        positions[f"BREAKER-{circuit.circuit_id}"] = (x, breaker_y)
+        if circuit.requires_rcd:
+            positions[f"RCD-{circuit.circuit_id}"] = (x, breaker_y - 850.0)
+            load_y = breaker_y - 1750.0
+        else:
+            load_y = breaker_y - 1050.0
+        positions[f"LOAD-{circuit.circuit_id}"] = (x, load_y)
+
+    solar_device_ids = [
+        device.device_id
+        for device in topology.devices
+        if device.device_id.startswith("PV-")
+    ]
+    if solar_device_ids:
+        solar_step = 1150.0
+        solar_start_x = panel_x - solar_step * len(solar_device_ids)
+        for index, device_id in enumerate(solar_device_ids):
+            positions[device_id] = (
+                solar_start_x + index * solar_step,
+                panel_y,
+            )
+    return positions
+
+
+def _electrical_port_point(
+    position: tuple[float, float],
+    semantic_type: str,
+    port_name: str,
+) -> tuple[float, float]:
+    definition = get_electrical_symbol(semantic_type)
+    port = next((item for item in definition.ports if item.name == port_name), None)
+    if port is None:
+        raise ValueError(f"{semantic_type} has no port {port_name!r}")
+    return (
+        position[0] + port.x * DXF_SYMBOL_UNIT_MM,
+        position[1] + port.y * DXF_SYMBOL_UNIT_MM,
+    )
+
+
+def _orthogonal_connection_points(
+    start: tuple[float, float],
+    end: tuple[float, float],
+) -> list[tuple[float, float]]:
+    if abs(start[0] - end[0]) < 0.001 or abs(start[1] - end[1]) < 0.001:
+        return [start, end]
+    middle_y = (start[1] + end[1]) / 2.0
+    return [start, (start[0], middle_y), (end[0], middle_y), end]
+
+
+def _electrical_device_marker(semantic_type: str) -> str:
+    return f"E_SLD_{semantic_type.upper()}"
+
+
+def draw_electrical_sld_view(
+    msp: Modelspace,
+    topology: ElectricalTopologyModel,
+    *,
+    offset_x: float,
+    offset_y: float,
+    audit_tag: str,
+) -> ArchitecturalSheetView:
+    """Render one editable SLD sheet from the shared topology and symbol ports."""
+
+    layout_name = "E-SLD"
+    topology_payload = topology.to_payload()
+    model_hash = str(topology_payload["model_hash"])
+    positions = _electrical_sld_positions(
+        topology,
+        offset_x=offset_x,
+        offset_y=offset_y,
+    )
+    devices_by_id = {device.device_id: device for device in topology.devices}
+    entity_count = 0
+
+    for device in topology.devices:
+        position = positions.get(device.device_id)
+        if position is None:
+            raise ValueError(f"Missing E-SLD position for {device.device_id}")
+        definition = get_electrical_symbol(device.semantic_type)
+        source_ref = device.source_ref if isinstance(device.source_ref, dict) else {}
+        values = [
+            _electrical_device_marker(device.semantic_type),
+            f"sheet_layout={layout_name}",
+            f"topology_device_id={device.device_id}",
+            f"semantic_type={device.semantic_type}",
+            f"port_names={','.join(port.name for port in definition.ports)}",
+            f"source_status={device.source_status}",
+            "source_table=scaffold.electrical_topology_model",
+            f"source_id={device.device_id}",
+            f"source_model_hash={model_hash}",
+            f"calculation_source_path={source_ref.get('source_path', '')}",
+            *(
+                f"{field_name}={device.attributes.get(field_name, '')}"
+                for field_name in _SLD_EXACT_FIELDS
+            ),
+            audit_tag,
+        ]
+        layer = "E-CIRC" if device.semantic_type == "future_connection" else "E-PANEL"
+        insert = msp.add_blockref(
+            definition.dxf_block_name,
+            position,
+            dxfattribs={
+                "layer": layer,
+                "linetype": "DASHED"
+                if device.semantic_type == "future_connection"
+                else "BYLAYER",
+            },
+        )
+        insert.set_xdata(APPID_SCAFFOLD, xdata_strings(*values))
+        entity_count += 1
+
+        label_text = device.label
+        if device.semantic_type == "branch_breaker":
+            label_text = (
+                f"{device.attributes.get('circuit_id', '')} | "
+                f"{device.attributes.get('phase', '')} | "
+                f"{device.attributes.get('poles', '')}P "
+                f"{device.attributes.get('breaker_a', '')}AT | "
+                f"IC {device.attributes.get('ic_ka', '')}kA"
+            )
+        elif device.semantic_type == "load_terminal":
+            label_text = (
+                f"{device.attributes.get('description', device.label)} | "
+                f"{device.attributes.get('load_va', '')}VA | "
+                f"{device.attributes.get('wire_label', '')} | "
+                f"{device.attributes.get('conduit_label', '')}"
+            )
+        label = msp.add_text(
+            str(label_text),
+            dxfattribs={"layer": "E-TEXT", "height": 105.0},
+        )
+        label.set_placement(Vec2(position[0] + 220.0, position[1] + 110.0))
+        label.set_xdata(
+            APPID_SCAFFOLD,
+            xdata_strings(
+                "E_SLD_LABEL",
+                f"sheet_layout={layout_name}",
+                f"topology_device_id={device.device_id}",
+                f"semantic_type={device.semantic_type}",
+                f"source_id={device.device_id}",
+                f"source_model_hash={model_hash}",
+                audit_tag,
+            ),
+        )
+        entity_count += 1
+
+    for connection in topology.connections:
+        source = devices_by_id[connection.from_device_id]
+        target = devices_by_id[connection.to_device_id]
+        start = _electrical_port_point(
+            positions[source.device_id],
+            source.semantic_type,
+            connection.from_port,
+        )
+        end = _electrical_port_point(
+            positions[target.device_id],
+            target.semantic_type,
+            connection.to_port,
+        )
+        line = msp.add_lwpolyline(
+            _orthogonal_connection_points(start, end),
+            dxfattribs={
+                "layer": "E-CIRC",
+                "linetype": "DASHED"
+                if connection.line_style == "dashed"
+                else "BYLAYER",
+            },
+        )
+        line.set_xdata(
+            APPID_SCAFFOLD,
+            xdata_strings(
+                "E_SLD_CONNECTION",
+                f"sheet_layout={layout_name}",
+                f"connection_id={connection.connection_id}",
+                f"from_device_id={connection.from_device_id}",
+                f"from_port={connection.from_port}",
+                f"to_device_id={connection.to_device_id}",
+                f"to_port={connection.to_port}",
+                f"line_style={connection.line_style}",
+                "source_table=scaffold.electrical_topology_model",
+                f"source_id={connection.connection_id}",
+                f"source_model_hash={model_hash}",
+                audit_tag,
+            ),
+        )
+        entity_count += 1
+
+    min_x = min(position[0] for position in positions.values()) - 700.0
+    min_y = min(position[1] for position in positions.values()) - 900.0
+    max_x = max(position[0] for position in positions.values()) + 3000.0
+    max_y = max(position[1] for position in positions.values()) + 700.0
+    note = msp.add_text(
+        (
+            f"{topology.service_type} | CONNECTED {topology.connected_load_va:g} VA | "
+            f"DEMAND {topology.demand_load_va:g} VA | "
+            "PRELIMINARY ENGINEER BASELINE - VERIFY PROTECTION AND UTILITY APPROVAL"
+        ),
+        dxfattribs={"layer": "E-TEXT", "height": 150.0},
+    )
+    note.set_placement(Vec2(min_x, max_y - 100.0))
+    note.set_xdata(
+        APPID_SCAFFOLD,
+        xdata_strings(
+            "E_SLD_NOTE",
+            f"sheet_layout={layout_name}",
+            f"phase_count={topology.phase_count}",
+            f"panel_id={topology.panel_id}",
+            f"source_id={topology.panel_id}",
+            f"source_model_hash={model_hash}",
+            audit_tag,
+        ),
+    )
+    entity_count += 1
+
+    return ArchitecturalSheetView(
+        layout_name=layout_name,
+        drawing_title="ELECTRICAL SINGLE LINE DIAGRAM",
+        sheet_number="E1-01",
+        bounds=(min_x, min_y, max_x, max_y),
+        entity_count=entity_count,
+        source_status=topology.source_status,
+        source_refs=tuple(
+            [f"topology_model_hash:{model_hash}"]
+            + [f"topology_device:{device.device_id}" for device in topology.devices]
+            + [
+                f"topology_connection:{connection.connection_id}"
+                for connection in topology.connections
+            ]
+        ),
+        model_kind="electrical_single_line_diagram",
+    )
 
 
 def _vertical_riser_floors(route: DXFRouteInput) -> tuple[int, int] | None:

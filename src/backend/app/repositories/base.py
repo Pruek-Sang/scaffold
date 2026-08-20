@@ -21,7 +21,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Generic, Optional, Sequence, TypeVar
 
-from sqlalchemy import Select, select, func
+from sqlalchemy import Select, String, select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import asc, desc
 
@@ -130,10 +130,16 @@ class BaseRepository(Generic[ModelType]):
         column = getattr(self.model, sort_by, None)
         if column is None:
             return stmt
+        # PostgreSQL database collations vary by deployment image. Use the
+        # code-point collation for user-visible strings so pagination order is
+        # deterministic across local, CI, and production databases.
+        sort_expression = (
+            column.collate("C") if isinstance(column.type, String) else column
+        )
         if order == "desc":
-            stmt = stmt.order_by(desc(column))
+            stmt = stmt.order_by(desc(sort_expression))
         else:
-            stmt = stmt.order_by(asc(column))
+            stmt = stmt.order_by(asc(sort_expression))
         return stmt
 
     async def get_multi_filtered(

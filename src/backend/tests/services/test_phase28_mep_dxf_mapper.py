@@ -47,6 +47,9 @@ from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.schedule_generator import ScheduleGenerator
 from app.services.generators.sld_generator import SLDGenerator
 from app.services.mep_design_basis import build_mep_design_basis
+from app.services.mep_geometry_enrichment import (
+    enrich_mep_calculations_with_geometry,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -84,8 +87,19 @@ def _three_phase_spec() -> dict[str, Any]:
     return {
         "floors": 2,
         "occupants": 5,
+        "solar_intent": "installed",
+        "solar_system_type": "on_grid",
         "has_solar": True,
-        "solar": {"roof_area_m2": 60.0},
+        "solar": {
+            "intent": "installed",
+            "system_type": "on_grid",
+            "ac_hours_per_day": 8.0,
+            "ev_kwh_per_day": 0.0,
+            "peak_sun_hours": 5.0,
+            "derate": 0.8,
+            "panel_watt": 550.0,
+            "roof_area_m2": 60.0,
+        },
         "rooms": [
             *_one_phase_spec()["rooms"],
             {
@@ -115,7 +129,7 @@ def _scenario_spec(
     bedrooms: int,
     bathrooms: int,
     phases: int,
-    has_solar: bool,
+    solar_intent: str,
     layout_variant: str,
 ) -> dict[str, Any]:
     rooms: list[dict[str, Any]] = []
@@ -172,13 +186,20 @@ def _scenario_spec(
                 "phases": phases,
             }
         },
-        "has_solar": has_solar,
+        "solar_intent": solar_intent,
+        "solar_system_type": "on_grid",
+        "has_solar": solar_intent == "installed",
     }
-    if has_solar:
+    if solar_intent != "none":
         spec["solar"] = {
+            "intent": solar_intent,
+            "system_type": "on_grid",
+            "ac_hours_per_day": 8.0,
+            "ev_kwh_per_day": 0.0,
+            "peak_sun_hours": 5.0,
+            "derate": 0.8,
             "roof_area_m2": 48.0 + floors * 12.0,
-            "target_kwh_month": 650.0 + bedrooms * 90.0,
-            "panel_watt": 450,
+            "panel_watt": 550.0,
         }
     return spec
 
@@ -192,16 +213,14 @@ async def _input_from_spec(spec: dict[str, Any]) -> GeneratorInput:
     }
     snapshot["mep_design_basis"] = build_mep_design_basis(snapshot)
     calculated = await calculate_house(spec)
-    calc_results = _attach_calculation_evidence(
-        calculated.to_dict(),
-        snapshot,
-    )
+    calc_results = calculated.to_dict()
 
     project_id = uuid.UUID("10000000-0000-0000-0000-000000000028")
     run_id = uuid.UUID("30000000-0000-0000-0000-000000000028")
     layout_variant = select_layout_variant(snapshot, project_id)
     floors: list[DXFFloorInput] = []
     rooms: list[dict[str, Any]] = []
+    room_boundary_vertices: list[dict[str, Any]] = []
     for floor_number in range(1, int(spec["floors"]) + 1):
         floor_rooms: list[dict[str, Any]] = []
         floor_id = uuid.uuid5(project_id, f"floor-{floor_number}")
@@ -258,6 +277,19 @@ async def _input_from_spec(spec: dict[str, Any]) -> GeneratorInput:
             }
             floor_rooms.append(room)
             rooms.append(room)
+            room_boundary_vertices.extend(
+                {
+                    "room_id": str(source_room["id"]),
+                    "x_m": x,
+                    "y_m": y,
+                }
+                for x, y in (
+                    (x_m, y_m),
+                    (x_m + width_m, y_m),
+                    (x_m + width_m, y_m + length_m),
+                    (x_m, y_m + length_m),
+                )
+            )
         floors.append(
             DXFFloorInput(
                 floor_id=floor_id,
@@ -277,6 +309,16 @@ async def _input_from_spec(spec: dict[str, Any]) -> GeneratorInput:
                 openings=[],
             )
         )
+
+    # Mirror the production Design Run boundary: route length, conductor sizing,
+    # and voltage drop are derived from the persisted room geometry before any
+    # PDF, XLSX, or DXF model is built.
+    calc_results = enrich_mep_calculations_with_geometry(
+        calc_results,
+        rooms=rooms,
+        geom_data={"room_boundary_vertices": room_boundary_vertices},
+    )
+    calc_results = _attach_calculation_evidence(calc_results, snapshot)
 
     input_data = GeneratorInput(
         project_id=project_id,
@@ -321,7 +363,11 @@ async def test_brief_variation_changes_mep_entities_and_model_hashes() -> None:
 
     assert one_topology.phase_count == 1
     assert three_topology.phase_count == 3
-    assert {device.phase for device in three_phase.dxf_composition.devices} <= {
+    assert {
+        device.phase
+        for device in three_phase.dxf_composition.devices
+        if device.circuit_id
+    } <= {
         "A",
         "B",
         "C",
@@ -347,14 +393,24 @@ async def test_drawing_set_rejects_missing_mep_semantic_entities() -> None:
     composition = input_data.dxf_composition
     assert composition is not None
 
-    for field_name, entities, expected_code in (
-        ("devices", composition.devices, "electrical_circuit_parity"),
-        ("fixtures", composition.fixtures, "sanitary_fixture_parity"),
-        ("routes", composition.routes, "sanitary_route_parity"),
+    removed_circuit_id = next(
+        str(device.circuit_id)
+        for device in reversed(composition.devices)
+        if device.circuit_id
+    )
+    broken_device_rows = [
+        device
+        for device in composition.devices
+        if str(device.circuit_id or "") != removed_circuit_id
+    ]
+    for field_name, broken_rows, expected_code in (
+        ("devices", broken_device_rows, "electrical_circuit_parity"),
+        ("fixtures", list(composition.fixtures[:-1]), "sanitary_fixture_parity"),
+        ("routes", list(composition.routes[:-1]), "sanitary_route_parity"),
     ):
         broken_composition = replace(
             composition,
-            **{field_name: list(entities[:-1])},
+            **{field_name: broken_rows},
         )
         with pytest.raises(DrawingSetModelError, match=expected_code):
             build_drawing_set_model(
@@ -465,6 +521,119 @@ async def test_dxf_xdata_reconciles_with_calculation_models() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("solar_intent", "expected_solar_types"),
+    [
+        ("none", set()),
+        ("ready", {"future_connection"}),
+        (
+            "installed",
+            {
+                "pv_array",
+                "dc_isolator",
+                "inverter",
+                "ac_isolator",
+                "pv_protection",
+            },
+        ),
+    ],
+)
+async def test_dxf_sld_uses_the_same_topology_symbols_and_connections(
+    solar_intent: str,
+    expected_solar_types: set[str],
+) -> None:
+    input_data = await _input_from_spec(
+        _scenario_spec(
+            floors=1,
+            bedrooms=3,
+            bathrooms=2,
+            phases=3,
+            solar_intent=solar_intent,
+            layout_variant="wet_core_left",
+        )
+    )
+    topology, _panel = build_electrical_models(input_data)
+    topology_payload = topology.to_payload()
+    expected_devices = {
+        device.device_id: device.semantic_type for device in topology.devices
+    }
+    expected_connections = {
+        connection.connection_id for connection in topology.connections
+    }
+    assert {
+        device.semantic_type
+        for device in topology.devices
+        if device.device_id.startswith("PV-")
+    } == expected_solar_types
+
+    composition = input_data.dxf_composition
+    assert composition is not None
+    mapped_solar = {
+        str(device.topology_device_id): str(device.semantic_type)
+        for device in composition.devices
+        if device.topology_device_id
+    }
+    expected_solar_devices = {
+        device_id: semantic_type
+        for device_id, semantic_type in expected_devices.items()
+        if device_id.startswith("PV-")
+    }
+    assert mapped_solar == expected_solar_devices
+
+    generated = await DXFGenerator().generate(input_data)
+    actual_devices: dict[str, tuple[str, str]] = {}
+    actual_connections: set[str] = set()
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as bundle:
+        manifest = json.loads(bundle.read("manifest.json"))
+        scorecards = json.loads(bundle.read("proofs/drawing_sheet_scorecards.json"))
+        electrical_sheets = [
+            sheet
+            for floor in manifest["floors"]
+            for sheet in floor["auxiliary_sheets"]
+            if sheet["layout_name"] == "E-SLD"
+        ]
+        assert len(electrical_sheets) == 1
+        for name in bundle.namelist():
+            if not name.endswith(".dxf"):
+                continue
+            document = ezdxf.read(io.StringIO(bundle.read(name).decode("utf-8")))
+            for entity in document.modelspace():
+                data = _xdata(entity)
+                topology_device_id = data.get("topology_device_id")
+                if topology_device_id and entity.dxftype() == "INSERT":
+                    actual_devices[topology_device_id] = (
+                        str(data.get("semantic_type") or ""),
+                        str(entity.dxf.name),
+                    )
+                connection_id = data.get("connection_id")
+                if connection_id:
+                    actual_connections.add(connection_id)
+
+    assert set(actual_devices) == set(expected_devices)
+    assert {
+        device_id: semantic_type
+        for device_id, (semantic_type, _block_name) in actual_devices.items()
+    } == expected_devices
+    assert all(block_name.startswith("SCAFFOLD-E-") for _, block_name in actual_devices.values())
+    assert actual_connections == expected_connections
+    assert all(
+        _xdata_source_hash == str(topology_payload["model_hash"])
+        for _xdata_source_hash in {
+            str(device.source_ref.get("source_model_hash") or "")
+            for device in composition.devices
+            if device.topology_device_id
+        }
+    )
+    electrical_score = next(
+        score
+        for score in scorecards["scorecards"]
+        if score["layout_name"] == "E-SLD"
+    )
+    assert electrical_score["score"] >= 80.0
+    assert electrical_score["local_verdict"] == "PASS"
+
+
+@pytest.mark.asyncio
 async def test_engineer_artifacts_share_exact_mep_trace() -> None:
     input_data = await _input_from_spec(_three_phase_spec())
     sld = await SLDGenerator().generate(input_data)
@@ -548,7 +717,7 @@ async def test_phase28_house_variation_matrix_is_source_driven() -> None:
             bedrooms=2,
             bathrooms=1,
             phases=1,
-            has_solar=False,
+            solar_intent="none",
             layout_variant="area_rows",
         ),
         _scenario_spec(
@@ -556,7 +725,7 @@ async def test_phase28_house_variation_matrix_is_source_driven() -> None:
             bedrooms=3,
             bathrooms=2,
             phases=1,
-            has_solar=True,
+            solar_intent="ready",
             layout_variant="wet_core_left",
         ),
         _scenario_spec(
@@ -564,7 +733,7 @@ async def test_phase28_house_variation_matrix_is_source_driven() -> None:
             bedrooms=3,
             bathrooms=2,
             phases=3,
-            has_solar=False,
+            solar_intent="none",
             layout_variant="wet_core_right",
         ),
         _scenario_spec(
@@ -572,7 +741,7 @@ async def test_phase28_house_variation_matrix_is_source_driven() -> None:
             bedrooms=4,
             bathrooms=3,
             phases=3,
-            has_solar=True,
+            solar_intent="installed",
             layout_variant="area_rows",
         ),
     )
@@ -598,7 +767,23 @@ async def test_phase28_house_variation_matrix_is_source_driven() -> None:
         assert topology.phase_count == int(
             spec["electrical"]["supply"]["phases"]
         )
-        assert bool(topology.optional_equipment) == bool(spec["has_solar"])
+        expected_solar_types = {
+            "none": set(),
+            "ready": {"future_connection"},
+            "installed": {
+                "pv_array",
+                "dc_isolator",
+                "inverter",
+                "ac_isolator",
+                "pv_protection",
+            },
+        }[str(spec["solar_intent"])]
+        actual_solar_types = {
+            device.semantic_type
+            for device in topology.devices
+            if device.device_id.startswith("PV-")
+        }
+        assert actual_solar_types == expected_solar_types
         assert sld.metadata["circuit_count"] == load.metadata["circuit_count"]
         assert pipe.metadata["fixture_count"] == len(route_model.fixtures)
         assert parity["verdict"] == "PASS", {
@@ -634,7 +819,7 @@ async def test_layout_variant_changes_geometry_without_recalculating_loads() -> 
         bedrooms=3,
         bathrooms=2,
         phases=1,
-        has_solar=False,
+        solar_intent="none",
         layout_variant="area_rows",
     )
     inputs: list[GeneratorInput] = []
@@ -643,9 +828,28 @@ async def test_layout_variant_changes_geometry_without_recalculating_loads() -> 
         candidate["program"]["layout_variant"]["value"] = variant
         inputs.append(await _input_from_spec(candidate))
 
+    topologies = [build_electrical_models(item)[0] for item in inputs]
     topology_hashes = {
-        str(build_electrical_models(item)[0].to_payload()["model_hash"])
-        for item in inputs
+        str(topology.to_payload()["model_hash"])
+        for topology in topologies
+    }
+    load_signatures = {
+        (
+            topology.connected_load_va,
+            topology.demand_load_va,
+            tuple(
+                (circuit.circuit_id, circuit.load_va, circuit.demand_load_va)
+                for circuit in topology.circuits
+            ),
+        )
+        for topology in topologies
+    }
+    route_signatures = {
+        tuple(
+            (circuit.circuit_id, circuit.route_length_m, circuit.voltage_drop_pct)
+            for circuit in topology.circuits
+        )
+        for topology in topologies
     }
     route_hashes = {
         str(build_sanitary_route_model(item).to_payload()["model_hash"])
@@ -656,7 +860,9 @@ async def test_layout_variant_changes_geometry_without_recalculating_loads() -> 
         for item in inputs
     }
 
-    assert len(topology_hashes) == 1
+    assert len(load_signatures) == 1
+    assert len(route_signatures) == 3
+    assert len(topology_hashes) == 3
     assert len(route_hashes) == 3
     assert len(drawing_hashes) == 3
 

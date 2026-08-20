@@ -201,13 +201,22 @@ class SpecCompiler:
         spec: dict[str, Any] = {}
 
         # ── User-provided sections ─────────────────────────────────────
-        for section in ("program", "site", "catalog", "engineering", "structure", "roof"):
+        user_sections = (
+            "program",
+            "site",
+            "catalog",
+            "engineering",
+            "structure",
+            "roof",
+            "solar",
+        )
+        for section in user_sections:
             spec[section] = self._compile_section_user(
                 section, mapping.get(section, {}), confidence,
             )
 
         # ── Default-only sections (architecture, electrical, etc.) ────
-        for section in sorted(_SPEC_ONLY_SECTION_KEYS):
+        for section in sorted(_SPEC_ONLY_SECTION_KEYS - set(user_sections)):
             spec[section] = self._compile_section_defaults(section)
 
         # ── Bangkok foundation / bearing warnings ────────────────────────

@@ -198,8 +198,14 @@ class ElectricalSpec(BaseModel):
 class SolarSpec(BaseModel):
     """Solar PV system specification."""
 
-    target_kwh_month: float = Field(default=1000, ge=0, description="Target monthly energy in kWh")
-    panel_watt: float = Field(default=400, gt=0, description="Panel rated power in watts")
+    intent: str = Field(default="ready", pattern="^(none|ready|installed)$")
+    system_type: str = Field(default="on_grid", pattern="^(on_grid|off_grid)$")
+    target_load_ids: list[str] = Field(default_factory=list)
+    ac_hours_per_day: float | dict[str, float] = Field(default=8.0)
+    ev_kwh_per_day: float = Field(default=0.0, ge=0)
+    peak_sun_hours: float = Field(default=5.0, gt=0)
+    derate: float = Field(default=0.8, gt=0, le=1.0)
+    panel_watt: float = Field(default=550, gt=0, description="Panel rated power in watts")
     roof_area_m2: float = Field(default=30.0, gt=0, description="Available roof area in m²")
     panel_count: int | None = Field(default=None, ge=0, description="Panel count (optional)")
 
@@ -225,6 +231,8 @@ class HouseSpecRequest(BaseModel):
     occupants: int = Field(default=4, ge=1, description="Number of occupants")
     orientation: str = Field(default="south", max_length=50, description="House orientation")
     has_solar: bool = Field(default=False, description="Whether to include solar PV calculation")
+    solar_intent: str = Field(default="ready", pattern="^(none|ready|installed)$")
+    solar_system_type: str = Field(default="on_grid", pattern="^(on_grid|off_grid)$")
     has_ev: bool = Field(default=False, description="Whether to include EV charger calculation")
     has_pool: bool = Field(default=False, description="Whether house has a pool")
     has_water_tank: bool = Field(default=True, description="Whether house has a water tank")

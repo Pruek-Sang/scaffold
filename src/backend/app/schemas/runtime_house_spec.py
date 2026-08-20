@@ -36,6 +36,21 @@ class FieldSource(str, Enum):
     INFERRED = "inferred"
 
 
+class SolarIntent(str, Enum):
+    """Lifecycle intent for residential solar provision."""
+
+    NONE = "none"
+    READY = "ready"
+    INSTALLED = "installed"
+
+
+class SolarSystemType(str, Enum):
+    """Supported preliminary solar system topologies."""
+
+    ON_GRID = "on_grid"
+    OFF_GRID = "off_grid"
+
+
 class FieldProvenance(BaseModel):
     """Attribution metadata for a single field value.
 
@@ -129,6 +144,8 @@ class RuntimeHouseSpec(BaseModel):
     bathroom_count: ProvenancedValue
     occupants: ProvenancedValue
     has_solar: ProvenancedValue
+    solar_intent: ProvenancedValue
+    solar_system_type: ProvenancedValue
     has_ev: ProvenancedValue
     car_count: ProvenancedValue
     land_area_sqw: ProvenancedValue

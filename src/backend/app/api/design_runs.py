@@ -80,12 +80,13 @@ async def create_and_run_design(
         raise
     except ValueError as exc:
         message = str(exc)
-        if message.startswith("NEEDS_"):
-            code, _, detail = message.partition(":")
+        engineer_input_marker = "NEEDS_ENGINEER_INPUT:"
+        if engineer_input_marker in message:
+            detail = message.split(engineer_input_marker, 1)[1]
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={
-                    "code": code,
+                    "code": "NEEDS_ENGINEER_INPUT",
                     "message": detail.strip() or "Design input needs review",
                 },
             ) from exc

@@ -20,6 +20,7 @@ MAX_ADJACENCY_GAP_M = max(ROOM_GAP_M, LEGACY_ROOM_GAP_M) + 0.05
 MIN_DOOR_CLEAR_WIDTH_M = 0.70
 DEFAULT_DOOR_WIDTH_M = 0.90
 DEFAULT_WINDOW_WIDTH_M = 1.20
+PUBLIC_ROOM_WINDOW_WIDTH_M = 1.80
 BATHROOM_WINDOW_WIDTH_M = 0.60
 OPENING_EDGE_CLEARANCE_M = 0.10
 
@@ -49,6 +50,7 @@ WINDOW_ROOM_TYPES = frozenset(
     }
 )
 ENTRY_ROOM_TYPES = frozenset({"entry", "foyer", "living_room", "parking"})
+PUBLIC_WINDOW_ROOM_TYPES = frozenset({"dining_room", "kitchen", "living_room"})
 
 
 @dataclass(frozen=True)
@@ -480,11 +482,12 @@ def derive_preliminary_openings(rooms: list[RoomLayout]) -> list[DerivedOpening]
         room_type = room.room_type.lower()
         if room_type not in WINDOW_ROOM_TYPES:
             continue
-        requested_width = (
-            BATHROOM_WINDOW_WIDTH_M
-            if room_type in {"bathroom", "toilet", "wc"}
-            else DEFAULT_WINDOW_WIDTH_M
-        )
+        if room_type in {"bathroom", "toilet", "wc"}:
+            requested_width = BATHROOM_WINDOW_WIDTH_M
+        elif room_type in PUBLIC_WINDOW_ROOM_TYPES:
+            requested_width = PUBLIC_ROOM_WINDOW_WIDTH_M
+        else:
+            requested_width = DEFAULT_WINDOW_WIDTH_M
         exterior_walls = sorted(
             (
                 wall_order

@@ -30,6 +30,8 @@ from app.schemas.runtime_house_spec import (
     ProvenancedValue,
     RoomRuntime,
     RuntimeHouseSpec,
+    SolarIntent,
+    SolarSystemType,
 )
 
 
@@ -63,7 +65,7 @@ SYSTEM_DEFAULTS: dict[str, tuple[Any, str]] = {
     "bedroom_count": (3, "มยผ. ส่วนที่ 2 §1 — ค่าเริ่มต้น 3 ห้องนอน สำหรับบ้านเดี่ยว"),
     "bathroom_count": (2, "มยผ. ส่วนที่ 2 §1 — ค่าเริ่มต้น 2 ห้องน้ำ"),
     "occupants": (4, "วสท. 2001-56 §4.1 — ค่าเริ่มต้น 4 คนต่อบ้านเดี่ยว"),
-    "has_solar": (False, "DEDE คู่มือออกแบบ — ไม่ติดตั้งโซลาร์เซลล์เป็นค่าเริ่มต้น"),
+    "has_solar": (False, "Solar-ready compatibility field is false until installed"),
     "has_ev": (False, "ค่าเริ่มต้น — ไม่มี EV charger"),
     "car_count": (1, "พ.ร.บ.ควบคุมอาคาร §8 — ที่จอดรถ 1 คันขั้นต่ำ"),
     "land_area_sqw": (80.0, "มยผ. ส่วนที่ 1 §1 — ค่าเริ่มต้น 80 ตารางวา ที่ดินบ้านเดี่ยว"),
@@ -124,6 +126,44 @@ def _unwrap_section(value: Any) -> Any:
     return value
 
 
+def _provenanced_enum(
+    leaf: dict[str, Any] | None,
+    *,
+    enum_type: type[SolarIntent] | type[SolarSystemType],
+    default: SolarIntent | SolarSystemType,
+    standard_ref: str,
+) -> ProvenancedValue:
+    """Build a typed Solar contract value while preserving provenance."""
+    if leaf is None or leaf.get("value") is None:
+        return ProvenancedValue(
+            value=default.value,
+            provenance=FieldProvenance(
+                source=FieldSource.SYSTEM_DEFAULT,
+                is_assumption=True,
+                standard_ref=standard_ref,
+            ),
+        )
+    member = enum_type(str(leaf["value"]).strip().lower())
+    source = FieldSource(leaf.get("source", "user"))
+    return ProvenancedValue(
+        value=member.value,
+        provenance=FieldProvenance(
+            source=source,
+            confidence=float(leaf.get("confidence", 0.95)),
+            is_assumption=source in {FieldSource.SYSTEM_DEFAULT, FieldSource.INFERRED},
+            source_ref=leaf.get("source_ref"),
+            standard_ref=leaf.get("standard_ref"),
+        ),
+    )
+
+
+def _solar_leaf(spec_json: dict[str, Any], key: str) -> dict[str, Any] | None:
+    """Read both canonical Solar fields and transitional program fields."""
+    return _get_nested(spec_json, ("solar", key)) or _get_nested(
+        spec_json, ("program", f"solar_{key}")
+    )
+
+
 def compile_runtime_house_spec(
     project_spec: ProjectSpec,
     rooms: list[Room],
@@ -164,7 +204,8 @@ def compile_runtime_house_spec(
                 provenance=FieldProvenance(
                     source=source,
                     confidence=confidence,
-                    is_assumption=False,
+                    is_assumption=source
+                    in {FieldSource.SYSTEM_DEFAULT, FieldSource.INFERRED},
                 ),
             )
         else:
@@ -177,6 +218,72 @@ def compile_runtime_house_spec(
                     standard_ref=std_ref,
                 ),
             )
+
+    explicit_intent = _solar_leaf(spec_json, "intent")
+    legacy_has_solar = _get_nested(spec_json, ("program", "has_solar"))
+    if explicit_intent is not None:
+        solar_intent = _provenanced_enum(
+            explicit_intent,
+            enum_type=SolarIntent,
+            default=SolarIntent.READY,
+            standard_ref="Phase 28H SolarIntent contract",
+        )
+    elif legacy_has_solar is not None:
+        legacy_source = FieldSource(legacy_has_solar.get("source", "user"))
+        is_explicit = legacy_source in {FieldSource.USER, FieldSource.ENGINEER}
+        solar_intent = ProvenancedValue(
+            value=(
+                SolarIntent.INSTALLED.value
+                if is_explicit and bool(legacy_has_solar.get("value"))
+                else SolarIntent.NONE.value
+                if is_explicit
+                else SolarIntent.READY.value
+            ),
+            provenance=FieldProvenance(
+                source=legacy_source,
+                confidence=float(legacy_has_solar.get("confidence", 0.95)),
+                is_assumption=not is_explicit,
+                source_ref=legacy_has_solar.get("source_ref"),
+                standard_ref=(
+                    legacy_has_solar.get("standard_ref")
+                    or (
+                        "Phase 28H default: solar-ready on-grid provision"
+                        if not is_explicit
+                        else None
+                    )
+                ),
+            ),
+        )
+    else:
+        solar_intent = _provenanced_enum(
+            None,
+            enum_type=SolarIntent,
+            default=SolarIntent.READY,
+            standard_ref="Phase 28H default: solar-ready on-grid provision",
+        )
+
+    solar_system_type = _provenanced_enum(
+        _solar_leaf(spec_json, "system_type"),
+        enum_type=SolarSystemType,
+        default=SolarSystemType.ON_GRID,
+        standard_ref="Phase 28H default: preliminary on-grid provision",
+    )
+    kwargs["solar_intent"] = solar_intent
+    kwargs["solar_system_type"] = solar_system_type
+    kwargs["has_solar"] = ProvenancedValue(
+        value=solar_intent.value == SolarIntent.INSTALLED.value,
+        provenance=solar_intent.provenance,
+    )
+    kwargs["solar"].update(
+        {
+            "intent": solar_intent.value,
+            "system_type": solar_system_type.value,
+            "intent_provenance": solar_intent.provenance.model_dump(mode="json"),
+            "system_type_provenance": solar_system_type.provenance.model_dump(
+                mode="json"
+            ),
+        }
+    )
 
     # ── Convert ORM Room objects to RoomRuntime ───────────────────────────
     room_runtimes: list[RoomRuntime] = []

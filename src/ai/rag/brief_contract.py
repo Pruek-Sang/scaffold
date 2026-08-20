@@ -75,6 +75,7 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
         "catalog": _map_catalog_keys(text),
         "defaults": defaults,
         "roof": _parse_roof(text),
+        "solar": _parse_solar(text),
     }
     # Override baseline defaults with explicit engineering values
     _merge_engineering_defaults(mapping)
@@ -251,6 +252,101 @@ def _parse_roof(text: str) -> dict[str, Any]:
         "solar_ready": "solar" in lower,
         "source_status": "user_provided" if "roof" in lower else "assumption",
     }
+
+
+def _parse_solar(text: str) -> dict[str, Any]:
+    """Extract explicit Solar intent and sizing inputs without inventing defaults."""
+
+    lower = text.casefold()
+    if not re.search(r"\bsolar\b|โซลาร์|โซลาเซลล์|โซล่าเซลล์", lower):
+        return {}
+
+    explicit_none = bool(
+        re.search(
+            r"\b(?:no|without)\s+solar\b|\bsolar\s+(?:none|excluded)\b|"
+            r"(?:ไม่ติด|ไม่เอา|ไม่มี)\s*(?:solar|โซลาร์|โซลาเซลล์|โซล่าเซลล์)",
+            lower,
+        )
+    )
+    explicit_ready = bool(
+        re.search(
+            r"\bsolar[\s-]*ready\b|(?:เผื่อ|เตรียม|รองรับ).{0,24}"
+            r"(?:solar|โซลาร์|โซลาเซลล์|โซล่าเซลล์)",
+            lower,
+        )
+    )
+    intent = "none" if explicit_none else "ready" if explicit_ready else "installed"
+    system_type = (
+        "off_grid"
+        if re.search(r"\boff[\s-]*grid\b|ออฟกริด", lower)
+        else "on_grid"
+    )
+    result: dict[str, Any] = {
+        "intent": intent,
+        "system_type": system_type,
+    }
+
+    numeric_patterns: tuple[tuple[str, tuple[str, ...]], ...] = (
+        (
+            "ac_hours_per_day",
+            (
+                r"(?:\bAC\b|air\s*condition(?:er|ing)?s?).{0,20}?"
+                r"(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s*/?\s*day",
+            ),
+        ),
+        (
+            "ev_kwh_per_day",
+            (
+                r"\bEV\b.{0,20}?(\d+(?:\.\d+)?)\s*kWh\s*/?\s*day",
+            ),
+        ),
+        (
+            "peak_sun_hours",
+            (
+                r"peak\s*sun\s*hours?.{0,8}?(\d+(?:\.\d+)?)",
+                r"(\d+(?:\.\d+)?)\s*(?:PSH|peak\s*sun\s*hours?)",
+            ),
+        ),
+        (
+            "panel_watt",
+            (
+                r"(\d+(?:\.\d+)?)\s*W(?:att)?\s*(?:PV\s*)?panels?",
+                r"panels?.{0,8}?(\d+(?:\.\d+)?)\s*W(?:att)?",
+            ),
+        ),
+        (
+            "roof_area_m2",
+            (
+                r"(?:usable\s*)?(?:solar\s*)?roof\s*area.{0,8}?"
+                r"(\d+(?:\.\d+)?)\s*(?:m2|m²|sqm)",
+            ),
+        ),
+        (
+            "autonomy_hours",
+            (
+                r"autonomy.{0,8}?(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)",
+            ),
+        ),
+    )
+    for key, patterns in numeric_patterns:
+        value = _first_float(text, list(patterns))
+        if value is not None:
+            result[key] = value
+
+    derate = _first_float(
+        text,
+        [r"derate.{0,8}?(\d+(?:\.\d+)?)\s*%?"],
+    )
+    if derate is not None:
+        result["derate"] = derate / 100.0 if derate > 1 else derate
+
+    battery_kwh = _first_float(
+        text,
+        [r"battery.{0,12}?(\d+(?:\.\d+)?)\s*kWh"],
+    )
+    if battery_kwh is not None:
+        result["battery"] = {"capacity_kwh": battery_kwh}
+    return result
 
 
 def _map_catalog_keys(text: str) -> dict[str, Any]:

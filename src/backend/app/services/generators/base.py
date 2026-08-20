@@ -31,6 +31,8 @@ class DXFDeviceInput:
     label: str | None = None
     floor_number: int | None = None
     source_status: str = "needs_data"
+    topology_device_id: str | None = None
+    semantic_type: str | None = None
     circuit_id: str | None = None
     phase: str | None = None
     breaker_a: float | None = None
@@ -38,6 +40,21 @@ class DXFDeviceInput:
     conductor_count: int | None = None
     ground_wire_mm2: float | None = None
     load_va: float | None = None
+    description: str | None = None
+    load_type: str | None = None
+    poles: int | None = None
+    current_a: float | None = None
+    breaker_type: str | None = None
+    ic_ka: float | None = None
+    demand_factor: float | None = None
+    demand_load_va: float | None = None
+    wire_label: str | None = None
+    conduit_label: str | None = None
+    conduit_size_mm: float | None = None
+    route_length_m: float | None = None
+    voltage_drop_pct: float | None = None
+    rcd_type: str | None = None
+    requires_rcd: bool | None = None
     room_id: str | None = None
     host_wall_segment_id: str | None = None
     mounting_height_mm: float | None = None
@@ -59,6 +76,16 @@ class DXFDeviceInput:
             if data.get("floor_number") is not None
             else None,
             source_status=str(data.get("source_status") or "needs_data"),
+            topology_device_id=(
+                str(data["topology_device_id"])
+                if data.get("topology_device_id") is not None
+                else None
+            ),
+            semantic_type=(
+                str(data["semantic_type"])
+                if data.get("semantic_type") is not None
+                else None
+            ),
             circuit_id=(
                 str(data["circuit_id"]) if data.get("circuit_id") is not None else None
             ),
@@ -83,6 +110,73 @@ class DXFDeviceInput:
             ),
             load_va=(
                 float(data["load_va"]) if data.get("load_va") is not None else None
+            ),
+            description=(
+                str(data["description"])
+                if data.get("description") is not None
+                else None
+            ),
+            load_type=(
+                str(data["load_type"])
+                if data.get("load_type") is not None
+                else None
+            ),
+            poles=int(data["poles"]) if data.get("poles") is not None else None,
+            current_a=(
+                float(data["current_a"])
+                if data.get("current_a") is not None
+                else None
+            ),
+            breaker_type=(
+                str(data["breaker_type"])
+                if data.get("breaker_type") is not None
+                else None
+            ),
+            ic_ka=float(data["ic_ka"]) if data.get("ic_ka") is not None else None,
+            demand_factor=(
+                float(data["demand_factor"])
+                if data.get("demand_factor") is not None
+                else None
+            ),
+            demand_load_va=(
+                float(data["demand_load_va"])
+                if data.get("demand_load_va") is not None
+                else None
+            ),
+            wire_label=(
+                str(data["wire_label"])
+                if data.get("wire_label") is not None
+                else None
+            ),
+            conduit_label=(
+                str(data["conduit_label"])
+                if data.get("conduit_label") is not None
+                else None
+            ),
+            conduit_size_mm=(
+                float(data["conduit_size_mm"])
+                if data.get("conduit_size_mm") is not None
+                else None
+            ),
+            route_length_m=(
+                float(data["route_length_m"])
+                if data.get("route_length_m") is not None
+                else None
+            ),
+            voltage_drop_pct=(
+                float(data["voltage_drop_pct"])
+                if data.get("voltage_drop_pct") is not None
+                else None
+            ),
+            rcd_type=(
+                str(data["rcd_type"])
+                if data.get("rcd_type") is not None
+                else None
+            ),
+            requires_rcd=(
+                bool(data["requires_rcd"])
+                if data.get("requires_rcd") is not None
+                else None
             ),
             room_id=str(data["room_id"]) if data.get("room_id") is not None else None,
             host_wall_segment_id=(

@@ -30,6 +30,8 @@ from pathlib import Path
 # The external Level B proof lives in live-e2e-evidence artifact and is not
 # expected here, so it is excluded from REQUIRED_FILES.
 ORACLE_REQUIRED_FILES: list[str] = [
+    "native-autocad-verdict.json",
+    "boq-truth-oracle.json",
     "sld-topology-oracle.json",
     "sld-render-oracle.json",
     "load-schedule-oracle.json",
@@ -39,6 +41,7 @@ ORACLE_REQUIRED_FILES: list[str] = [
     "pdf-sheet-contract-oracle.json",
     "thai-render-proof.json",
     "x2-full-consistency-oracle.json",
+    "phase28h-live-variation-oracle.json",
 ]
 
 BINARY_REQUIRED_FILES: list[str] = [

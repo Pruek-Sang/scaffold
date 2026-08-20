@@ -75,3 +75,23 @@ of regenerated Excel-exported PDFs PASS. Exact-SHA production closure:
 
 The deployed scenario is 1-phase. The 3-phase odd/even layout remains local/CI
 proven and is not mislabeled as a 3-phase live PASS.
+
+## Phase 28H Scorecard Override
+
+The rows above remain historical evidence for their named SHAs. Phase 28H has
+changed Solar, BOQ, SLD, Load Schedule and electrical DXF behavior, so the
+current delivery status is reset to `LOCAL_PASS / LIVE_NEEDS_EVIDENCE`.
+
+| Surface | Phase 28H local evidence | Current verdict |
+|---|---|---|
+| BOQ truth | strict discipline/source/price/formula/LibreOffice oracles and tamper controls | `LOCAL_100_PERCENT_PASS` |
+| SLD | exact circuit fields, renderer-neutral symbols/ports, PyMuPDF objective rubric | `LOCAL_RUBRIC_PASS` |
+| Load Schedule | all calculated circuits, formulas, 1P/3P parity | `LOCAL_100_PERCENT_PARITY` |
+| Electrical DXF | actual block geometry, ports, connections, XDATA and source hashes validated | `LOCAL_PARSER_PASS` |
+| Solar A-G | none/ready/installed/off-grid/legacy/determinism matrix | `LOCAL_DB_API_PASS` |
+| Native AutoCAD | 4 packages, 5 floors, clean open/save/reopen AUDIT | `NATIVE_LOCAL_PASS` |
+| Exact deployed SHA | not run yet | `NEEDS_EVIDENCE` |
+
+No percentage in this table is a professional engineering approval. Final
+Phase 28H acceptance requires the same oracles and native checks on deployed
+bytes plus engineer review for construction use.

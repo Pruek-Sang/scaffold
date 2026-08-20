@@ -1147,9 +1147,7 @@ def test_live_dxf_zip_validator_executes_against_the_tracked_probe(
     script = source[start:end]
     compile(script, "live-integration-dxf-validator.py", "exec")
 
-    artifacts = (
-        REPO_ROOT / "scratch" / "cad-quality-current-state" / "artifacts"
-    )
+    artifacts = REPO_ROOT / "scratch" / "cad-quality-current-state" / "artifacts"
     archive = (artifacts / "probe-flr-plan-dxf.zip").read_bytes()
     manifest = json.loads((artifacts / "manifest.json").read_text(encoding="utf-8"))
     script_path = tmp_path / "live-integration-dxf-validator.py"
@@ -1174,12 +1172,12 @@ def test_live_dxf_zip_validator_executes_against_the_tracked_probe(
 
 def test_live_cad_quality_gate_requires_paired_floor_plan_pdf() -> None:
     """A live DXF cannot PASS without its same-run readable PDF counterpart."""
-    source = _read_file(
-        REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py"
-    )
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     required_fragments = [
-        '_generate_export(headers, dr_id, "FLR-PLAN-DXF")',
-        '_generate_export(headers, dr_id, "FLR-PLAN-PDF")',
+        'dxf_artifact = shared_artifact_registry["artifacts"]["FLR-PLAN-DXF"]',
+        'pdf_artifact = shared_artifact_registry["artifacts"]["FLR-PLAN-PDF"]',
+        'export_id = dxf_artifact["export_id"]',
+        'pdf_export_id = pdf_artifact["export_id"]',
         'validate_document_semantics(floor_plan_pdf, "FLR-PLAN-PDF")',
         '"project_id": str(pid)',
         '"spec_id": str(spec_id)',
@@ -1191,8 +1189,7 @@ def test_live_cad_quality_gate_requires_paired_floor_plan_pdf() -> None:
     ]
     for fragment in required_fragments:
         assert fragment in source, (
-            "Live CAD quality gate is missing paired-artifact proof: "
-            f"{fragment}"
+            f"Live CAD quality gate is missing paired-artifact proof: {fragment}"
         )
 
 
@@ -1434,9 +1431,6 @@ def test_live_file_open_requires_advanced_document_source_contracts() -> None:
     required_fragments = [
         "source_data_contract",
         "missing_contract_sources",
-        '"A6": ["section_lines", "floors", "exterior_walls", "openings", "roof_planes"]',
-        '"A7": ["roof_planes", "roof_plane_boundary_vertices"]',
-        '"C4": ["structural_grids", "footings", "bearing_capacity"]',
         "contract_data_present is not True",
         'contract_status == "needs_data"',
     ]
@@ -1445,6 +1439,30 @@ def test_live_file_open_requires_advanced_document_source_contracts() -> None:
             "post-deploy advanced document proof must fail closed on missing "
             f"source contract fragment: {fragment}"
         )
+
+    tree = ast.parse(source)
+    contract_maps = [
+        ast.literal_eval(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "contract_key_map"
+            for target in node.targets
+        )
+    ]
+    assert contract_maps == [
+        {
+            "A6": [
+                "section_lines",
+                "floors",
+                "exterior_walls",
+                "openings",
+                "roof_planes",
+            ],
+            "A7": ["roof_planes", "roof_plane_boundary_vertices"],
+            "C4": ["structural_grids", "footings", "bearing_capacity"],
+        }
+    ]
 
 
 # ==============================================================================
@@ -1713,6 +1731,66 @@ def test_post_deploy_has_complete_load_schedule_oracle() -> None:
     assert '"load-schedule-oracle.json"' in gate_source
 
 
+def test_domain_oracles_share_one_export_registry() -> None:
+    """SLD/LOAD/PIPE semantic and render oracles must inspect the same bytes."""
+    source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    assert "def shared_artifact_registry" in source
+    assert "shared_domain_artifact_registry" in source
+    assert '"sha256": _sha256(body)' in source
+
+    tree = ast.parse(source)
+    oracle_names = {
+        "test_sld_topology_oracle",
+        "test_sld_render_oracle",
+        "test_load_schedule_oracle",
+        "test_pipe_route_oracle",
+        "test_pipe_render_oracle",
+    }
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name not in oracle_names:
+            continue
+        found.add(node.name)
+        parameter_names = {
+            argument.arg for argument in (*node.args.args, *node.args.kwonlyargs)
+        }
+        assert "shared_artifact_registry" in parameter_names, (
+            f"{node.name} must consume the session-scoped artifact registry"
+        )
+        calls = {
+            child.func.attr
+            for child in ast.walk(node)
+            if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute)
+        }
+        assert "_download_artifact_with_metadata" not in calls, (
+            f"{node.name} must not generate a second export for its oracle"
+        )
+    assert found == oracle_names
+
+
+def test_sld_truth_oracles_require_exact_trace_and_weighted_rubric() -> None:
+    """A live SLD PASS requires full trace equality and every rubric category."""
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
+    for fragment in (
+        "sld_load_schedule_exact_trace_equal",
+        "load_schedule_sld_exact_trace_equal",
+        "sld_every_circuit_exact_fields_visible",
+        "sld_connections_use_valid_symbol_ports",
+        "sld_metadata_graph_matches_hashed_trace",
+        '"topology": 25.0',
+        '"symbols": 25.0',
+        '"labels_data": 25.0',
+        '"composition_readability": 15.0',
+        '"lineage_live": 10.0',
+        "_finalise_weighted_rubric",
+    ):
+        assert fragment in oracle_source, f"SLD truth gate missing {fragment}"
+
+
 def test_post_deploy_has_sld_topology_oracle() -> None:
     """test_live_file_open_artifacts.py must contain SLD topology oracle that cross-checks LOAD-SCHEDULE."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
@@ -1910,6 +1988,132 @@ def test_live_load_schedule_oracle_reconciles_rows_phases_and_source_voltage() -
         )
 
 
+def test_live_boq_truth_gate_uses_shared_bytes_and_real_recalculation() -> None:
+    """BOQ live PASS requires one export, strict truth oracle, and LibreOffice."""
+    live_source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    oracle_source = _read_file(
+        REPO_ROOT / "scratch" / "post_test_oracles" / "__init__.py"
+    )
+    workflow_source = _read_file(REPO_ROOT / ".github" / "workflows" / "ci-cd.yml")
+    gate_source = _read_file(
+        REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py"
+    )
+    for doc_code in ["BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW"]:
+        assert f'"{doc_code}"' in live_source
+    for fragment in [
+        "shared_artifact_registry",
+        "test_boq_truth_oracle",
+        "_recalculate_xlsx_with_libreoffice",
+        "run_boq_truth_oracle",
+        '"boq-truth-oracle.json"',
+    ]:
+        assert fragment in live_source
+    for fragment in [
+        "discipline_allowlist",
+        "sanitary_rows_present",
+        "amount_formulas",
+        "grand_total_formula",
+        "visible_rows_match_truth_payload",
+        "libreoffice_recalculation",
+    ]:
+        assert fragment in oracle_source
+    assert "libreoffice-calc" in workflow_source
+    assert "soffice --version" in workflow_source
+    assert '"boq-truth-oracle.json"' in gate_source
+
+
+def test_live_native_autocad_gate_consumes_the_deployed_dxf_export() -> None:
+    """Native acceptance must open the same deployed DXF bytes as CAD QC."""
+    live_source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    native_source = _read_file(REPO_ROOT / "scratch" / "run_native_autocad_gate.ps1")
+    workflow_source = _read_file(REPO_ROOT / ".github" / "workflows" / "ci-cd.yml")
+    gate_source = _read_file(
+        REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py"
+    )
+    for fragment in [
+        '"FLR-PLAN-DXF"',
+        '"FLR-PLAN-PDF"',
+        "shared_artifact_registry",
+        'shared_artifact_registry["artifacts"]["FLR-PLAN-DXF"]',
+    ]:
+        assert fragment in live_source
+    for fragment in [
+        "PT-CAD-QC-001_FLR-PLAN-DXF_*.zip",
+        "PT-P28H-A_FLR-PLAN-DXF_*.zip",
+        "PT-P28H-B_FLR-PLAN-DXF_*.zip",
+        "PT-P28H-C_FLR-PLAN-DXF_*.zip",
+        'required_scenarios = @("canonical", "A", "B", "C")',
+        "accoreconsole.exe is required",
+        "Total errors found\\s+0\\s+fixed\\s+0",
+        "_.SAVEAS",
+        "_.QSAVE",
+        'oracle = "native-autocad-verdict"',
+    ]:
+        assert fragment in native_source
+    for fragment in [
+        "post-deploy-native-autocad:",
+        "name: native-autocad-evidence-${{ github.run_id }}",
+        "./scratch/run_native_autocad_gate.ps1",
+        "needs.post-deploy-native-autocad.result",
+    ]:
+        assert fragment in workflow_source
+    assert '"native-autocad-verdict.json"' in gate_source
+
+
+def test_phase28h_live_variation_gate_is_blocking_and_exact_byte_bound() -> None:
+    """Phase 28H must exercise A-G through deployed product artifacts."""
+    live_source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    gate_source = _read_file(
+        REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py"
+    )
+    native_source = _read_file(REPO_ROOT / "scratch" / "run_native_autocad_gate.ps1")
+
+    for fragment in [
+        "class TestPhase28HLiveVariationMatrix",
+        "test_phase28h_live_variation_oracle",
+        "_ensure_seed_headers_current",
+        '"auth_renewals": auth_renewals',
+        "PHASE28H_FULL_DOCUMENTS",
+        "PHASE28H_REPEAT_DOCUMENTS",
+        "_generate_artifact_registry",
+        'for scenario in ("A", "B", "C", "D", "F")',
+        'edits_by_scenario["E"]',
+        'repeated_scenario": "C"',
+        "preview_download_same_bytes",
+        "semantic_content_hash_deterministic",
+        "_phase28h_artifact_semantic_hash",
+        '"phase28h-live-variation-oracle.json"',
+        '"verdict": "PASS" if not failure_reasons else "FAIL"',
+        'result.get("succeeded") is True',
+        "for project_id in project_ids",
+    ]:
+        assert fragment in live_source, (
+            f"Phase 28H live variation gate is missing strict fragment: {fragment}"
+        )
+
+    assert '"phase28h-live-variation-oracle.json"' in gate_source
+    for scenario in ("A", "B", "C"):
+        assert f"PT-P28H-{scenario}_FLR-PLAN-DXF_*.zip" in native_source
+    for fragment in [
+        'Properties.Name -contains "ArgumentList"',
+        "$startInfo.Arguments =",
+    ]:
+        assert fragment in native_source, (
+            "Native AutoCAD harness must run on both PowerShell 7 and "
+            f"Windows PowerShell 5.1: missing {fragment}"
+        )
+
+    forbidden_fragments = [
+        "continue-on-error",
+        "not_live_product_data=true",
+        '"verdict": "PASS",  # Phase 28H',
+    ]
+    for fragment in forbidden_fragments:
+        assert fragment not in live_source, (
+            f"Phase 28H live gate contains false-green fragment: {fragment}"
+        )
+
+
 def test_post_deploy_has_structural_cross_doc_oracle() -> None:
     """test_live_file_open_artifacts.py must contain structural cross-doc oracle comparing C3/C1/C4/C2."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
@@ -2036,6 +2240,7 @@ def test_post_deploy_oracle_evidence_files_required() -> None:
     """Oracle evidence JSON files must be listed and written canonically."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
     required_oracle_files = [
+        "boq-truth-oracle.json",
         "sld-topology-oracle.json",
         "load-schedule-oracle.json",
         "pipe-route-oracle.json",
@@ -2405,6 +2610,7 @@ def test_oracle_helpers_importable() -> None:
     )
     source = oracle_init.read_text(encoding="utf-8")
     required_functions = [
+        "run_boq_truth_oracle",
         "run_load_schedule_oracle",
         "run_sld_topology_oracle",
         "run_pipe_route_oracle",
