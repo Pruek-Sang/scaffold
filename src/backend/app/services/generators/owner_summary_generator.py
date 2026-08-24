@@ -72,14 +72,21 @@ DISCIPLINE_COLORS: dict[str, colors.Color] = {
 _SOLAR_CATALOG_PREFIX = "ELEC-SOLAR-"
 
 
+def _contract_value(value: Any) -> Any:
+    """Unwrap a runtime-spec provenance envelope without discarding its value."""
+    if isinstance(value, dict) and "value" in value:
+        return value["value"]
+    return value
+
+
 def _solar_contract(input_data: GeneratorInput) -> tuple[str, str]:
     """Read the structured Solar state while preserving legacy projects."""
     solar_spec = input_data.spec_json.get("solar", {})
     solar_spec = solar_spec if isinstance(solar_spec, dict) else {}
     intent = (
         str(
-            input_data.spec_json.get("solar_intent")
-            or solar_spec.get("intent")
+            _contract_value(input_data.spec_json.get("solar_intent"))
+            or _contract_value(solar_spec.get("intent"))
             or ("installed" if input_data.has_solar else "none")
         )
         .strip()
@@ -87,8 +94,8 @@ def _solar_contract(input_data: GeneratorInput) -> tuple[str, str]:
     )
     system_type = (
         str(
-            input_data.spec_json.get("solar_system_type")
-            or solar_spec.get("system_type")
+            _contract_value(input_data.spec_json.get("solar_system_type"))
+            or _contract_value(solar_spec.get("system_type"))
             or "on_grid"
         )
         .strip()

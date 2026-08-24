@@ -1174,8 +1174,20 @@ class TestOwnerSummaryGenerator:
         ready.has_solar = False
         ready.spec_json = {
             **ready.spec_json,
-            "solar_intent": "ready",
-            "solar_system_type": "on_grid",
+            "solar_intent": {
+                "value": "ready",
+                "provenance": {
+                    "source": "system_default",
+                    "is_assumption": True,
+                },
+            },
+            "solar_system_type": {
+                "value": "on_grid",
+                "provenance": {
+                    "source": "system_default",
+                    "is_assumption": True,
+                },
+            },
         }
         ready.calc_results = {
             **ready.calc_results,
