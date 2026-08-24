@@ -418,8 +418,23 @@ def _validated_boq_rows(
         }
         for item in normalized
     ]
+    # DB row order is not a semantic property of a BOQ. Canonicalize the
+    # complete truth rows before hashing so identical design runs keep the
+    # same truth hash while the workbook may retain its presentation order.
+    canonical_truth_payload = sorted(
+        truth_payload,
+        key=lambda row: json.dumps(
+            row,
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+    )
     truth_hash = hashlib.sha256(
-        json.dumps(truth_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        json.dumps(
+            canonical_truth_payload,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
     ).hexdigest()
     return normalized, truth_payload, truth_hash, independent_total
 
