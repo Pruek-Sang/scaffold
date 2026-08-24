@@ -43,6 +43,7 @@ import tempfile
 import time
 import zipfile
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from io import BytesIO
 import io
 from types import SimpleNamespace
@@ -5757,17 +5758,20 @@ class TestPhase28HLiveVariationMatrix:
                     ],
                 )
                 independently_recomputed = sum(
-                    float(row["quantity"]) * float(row["unit_price_thb"])
+                    (
+                        Decimal(str(row["quantity"]))
+                        * Decimal(str(row["unit_price_thb"]))
+                    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                     for row in boq["items"]
-                )
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 boq_rows_valid = all(
                     float(row.get("quantity") or 0) > 0
                     and float(row.get("unit_price_thb") or 0) > 0
-                    and abs(
-                        float(row.get("total_price_thb") or 0)
-                        - float(row["quantity"]) * float(row["unit_price_thb"])
-                    )
-                    <= 0.01
+                    and Decimal(str(row.get("total_price_thb") or 0))
+                    == (
+                        Decimal(str(row["quantity"]))
+                        * Decimal(str(row["unit_price_thb"]))
+                    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                     and bool(row.get("price_snapshot", {}).get("source_meta"))
                     for row in boq["items"]
                 )
@@ -5775,9 +5779,9 @@ class TestPhase28HLiveVariationMatrix:
                     assertions,
                     f"{scenario}.boq.api_truth",
                     boq_rows_valid
-                    and abs(float(boq["grand_total_thb"]) - independently_recomputed)
-                    <= 0.01,
-                    expected=round(independently_recomputed, 2),
+                    and Decimal(str(boq["grand_total_thb"]))
+                    == independently_recomputed,
+                    expected=float(independently_recomputed),
                     actual=boq.get("grand_total_thb"),
                 )
 

@@ -1265,9 +1265,9 @@ def run_boq_truth_oracle(
                 "unit_price_thb": unit_price,
                 "total_price_thb": (
                     float(
-                        (
-                            Decimal(str(quantity)) * Decimal(str(unit_price))
-                        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                        (Decimal(str(quantity)) * Decimal(str(unit_price))).quantize(
+                            Decimal("0.01"), rounding=ROUND_HALF_UP
+                        )
                     )
                     if quantity is not None and unit_price is not None
                     else None
@@ -1399,8 +1399,23 @@ def run_boq_truth_oracle(
         payload_matches,
         f"visible_rows={len(visible_payload)}, truth_rows={len(truth_payload)}",
     )
+    # Independently canonicalize complete rows. A database query may return
+    # the same BOQ in a different row order across identical design runs;
+    # ordering is presentation, not business truth.
+    canonical_truth_payload = sorted(
+        truth_payload,
+        key=lambda row: json.dumps(
+            row,
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+    )
     payload_hash = hashlib.sha256(
-        json.dumps(truth_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        json.dumps(
+            canonical_truth_payload,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
     ).hexdigest()
     declared_hash = str(workbook_metadata.get("boq_truth_hash") or "")
     export_hash = str(export_metadata.get("boq_truth_hash") or "")

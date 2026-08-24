@@ -834,6 +834,39 @@ async def test_boq_renderer_rounds_half_satang_consistently() -> None:
     assert evidence["verdict"] == "PASS", evidence["failure_reasons"]
 
 
+@pytest.mark.asyncio
+async def test_boq_truth_hash_is_independent_of_database_row_order() -> None:
+    first = _priced_boq_item(description="Main breaker", unit_price=2500.0)
+    second = _priced_boq_item(description="Branch breaker", unit_price=1250.0)
+    forward_input = _boq_generator_input([first, second])
+    reversed_input = _boq_generator_input([second, first])
+
+    forward = await BOQGenerator("BOQ-ELEC").generate(forward_input)
+    reversed_rows = await BOQGenerator("BOQ-ELEC").generate(reversed_input)
+
+    assert (
+        forward.metadata["boq_truth_hash"] == reversed_rows.metadata["boq_truth_hash"]
+    )
+    oracle = _load_boq_truth_oracle()
+    for generator_input, result in (
+        (forward_input, forward),
+        (reversed_input, reversed_rows),
+    ):
+        evidence = oracle(
+            document_code="BOQ-ELEC",
+            workbook_body=result.content,
+            recalculated_body=None,
+            export_metadata=result.metadata,
+            project_id=str(generator_input.project_id),
+            spec_id=str(generator_input.spec_id),
+            design_run_id=str(generator_input.design_run_id),
+            export_id=str(generator_input.export_id),
+            sha256=hashlib.sha256(result.content).hexdigest(),
+            require_recalculated=False,
+        )
+        assert evidence["verdict"] == "PASS", evidence["failure_reasons"]
+
+
 def _load_boq_truth_oracle() -> Any:
     module_path = (
         Path(__file__).resolve().parents[4]
