@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
+from app.core.money import sum_thb
 from app.models.admin import User
 from app.models.bim_core import Project
 from app.models.run_results import DesignRun
@@ -185,16 +186,17 @@ async def get_boq(
 
     # Compute totals
     discipline_totals: dict[str, float] = {}
-    grand_total = 0.0
     for it in item_responses:
-        discipline_totals[it.discipline] = (
-            discipline_totals.get(it.discipline, 0.0) + it.total_price_thb
+        discipline_totals.setdefault(it.discipline, 0.0)
+        discipline_totals[it.discipline] = sum_thb(
+            (discipline_totals[it.discipline], it.total_price_thb)
         )
-        grand_total += it.total_price_thb
+
+    grand_total = sum_thb(it.total_price_thb for it in item_responses)
 
     return BOQSummaryResponse(
         items=item_responses,
-        grand_total_thb=round(grand_total, 2),
-        discipline_totals={k: round(v, 2) for k, v in discipline_totals.items()},
+        grand_total_thb=grand_total,
+        discipline_totals=discipline_totals,
         item_count=len(item_responses),
     )

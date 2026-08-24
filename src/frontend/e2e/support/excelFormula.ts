@@ -18,7 +18,10 @@ function splitFormulaArguments(argumentsText: string): string[] | null {
   return argumentsList;
 }
 
-function isSupportedExcelExpression(formulaText: string, depth: number): boolean {
+function isSupportedExcelExpression(
+  formulaText: string,
+  depth: number,
+): boolean {
   if (depth > 8) return false;
   const formula = formulaText.trim();
   if (!formula || formula.includes("[") || formula.includes("]")) {
@@ -33,12 +36,15 @@ function isSupportedExcelExpression(formulaText: string, depth: number): boolean
   if (new RegExp(`^${reference}$`).test(formula)) {
     return true;
   }
+  if (/^\d+(?:\.\d+)?$/.test(formula)) {
+    return true;
+  }
   if (new RegExp(`^${operand}(?:[+\\-*/]${operand})+$`).test(formula)) {
     return true;
   }
 
   const functionMatch = formula.match(/^([A-Z][A-Z0-9_.]*)\((.*)\)$/s);
-  const supportedFunctions = new Set(["SUM", "COUNTA"]);
+  const supportedFunctions = new Set(["SUM", "COUNTA", "ROUND"]);
   if (
     !functionMatch ||
     !supportedFunctions.has(functionMatch[1]) ||
@@ -57,4 +63,10 @@ function isSupportedExcelExpression(formulaText: string, depth: number): boolean
 
 export function isSupportedExcelFormula(formulaText: string): boolean {
   return isSupportedExcelExpression(formulaText, 0);
+}
+
+export function extractExcelFormulaTexts(sheetXml: string): string[] {
+  const formulaElement =
+    /<(?:[A-Za-z_][\w.-]*:)?f(?:\s[^>]*)?>([^<]+)<\/(?:[A-Za-z_][\w.-]*:)?f>/g;
+  return [...sheetXml.matchAll(formulaElement)].map((match) => match[1]);
 }

@@ -34,6 +34,7 @@ from openpyxl import Workbook
 from openpyxl.cell import Cell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
+from app.core.money import line_total_thb, sum_thb
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -366,7 +367,7 @@ def _validated_boq_rows(
             source_meta["status"] = status
             snapshot = {**snapshot, "source_meta": source_meta}
 
-        amount = quantity * unit_price
+        amount = line_total_thb(quantity, unit_price)
         raw_declared_amount = item.get("total_price_thb")
         if raw_declared_amount is None:
             raise ValueError(f"{label} has invalid Amount")
@@ -400,7 +401,7 @@ def _validated_boq_rows(
                 ),
             }
         )
-        independent_total += amount
+        independent_total = sum_thb((independent_total, amount))
 
     truth_payload = [
         {
@@ -613,7 +614,7 @@ class BOQGenerator(BaseGenerator):
             for col_idx, val in enumerate(values_list, 1):
                 if col_idx == 8:
                     formula_cell = ws.cell(row=row, column=8)
-                    formula_cell.value = f"=E{row}*G{row}"
+                    formula_cell.value = f"=ROUND(E{row}*G{row},2)"
                     formula_results_by_cell[f"H{row}"] = total_price
                     formula_cell.number_format = "#,##0.00"
                     formula_cell.font = BODY_FONT
@@ -649,9 +650,9 @@ class BOQGenerator(BaseGenerator):
                         ),
                     )
 
-            grand_total += total_price
-            section_subtotals[section] = (
-                section_subtotals.get(section, 0.0) + total_price
+            grand_total = sum_thb((grand_total, total_price))
+            section_subtotals[section] = sum_thb(
+                (section_subtotals.get(section, 0.0), total_price)
             )
             row += 1
 
@@ -710,11 +711,11 @@ class BOQGenerator(BaseGenerator):
             **lineage,
             "header": header,
             "item_count": len(filtered_items),
-            "grand_total_thb": round(grand_total, 2),
+            "grand_total_thb": grand_total,
             "section_subtotals": section_subtotals,
             "boq_truth_status": "PASS",
             "boq_truth_hash": truth_hash,
-            "boq_truth_independent_total_thb": round(independent_total, 2),
+            "boq_truth_independent_total_thb": independent_total,
         }
 
         return GeneratorResult(

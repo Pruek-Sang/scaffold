@@ -1165,6 +1165,117 @@ class TestOwnerSummaryGenerator:
         assert "gfa_m2" not in text
         assert "floor_count:" not in text
 
+    @pytest.mark.asyncio
+    async def test_owner_summary_reports_solar_ready_without_invented_cost(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        ready = deepcopy(sample_input)
+        ready.has_solar = False
+        ready.spec_json = {
+            **ready.spec_json,
+            "solar_intent": "ready",
+            "solar_system_type": "on_grid",
+        }
+        ready.calc_results = {
+            **ready.calc_results,
+            "solar": {
+                "intent": "ready",
+                "system_type": "on_grid",
+                "calculation_status": "calculated",
+                "pv_kw": 6.25,
+                "panel_count": 12,
+                "target_daily_kwh": 25.0,
+                "roof_area": {"required_m2": 26.4},
+            },
+        }
+
+        result = await OwnerSummaryGenerator().generate(ready)
+        text = _pdf_text(result.content)
+
+        assert "Solar PV System" in text
+        assert "Future tie-in only" in text
+        assert "25.00 kWh/day" in text
+        assert "Estimated System Cost" not in text
+        assert "Annual Saving" not in text
+        assert "Simple Payback" not in text
+        assert result.metadata["solar_intent"] == "ready"
+        assert result.metadata["has_solar"] is False
+
+    @pytest.mark.asyncio
+    async def test_owner_summary_uses_source_backed_solar_boq_total(
+        self,
+        sample_input: GeneratorInput,
+    ) -> None:
+        installed = deepcopy(sample_input)
+        installed.has_solar = True
+        installed.spec_json = {
+            **installed.spec_json,
+            "solar_intent": "installed",
+            "solar_system_type": "on_grid",
+        }
+        installed.calc_results = {
+            **installed.calc_results,
+            "solar": {
+                "intent": "installed",
+                "system_type": "on_grid",
+                "calculation_status": "calculated",
+                "pv_kw": 7.5,
+                "panel_count": 14,
+                "target_daily_kwh": 30.0,
+                "roof_area": {"required_m2": 30.8},
+            },
+        }
+        installed.boq_items = [
+            *installed.boq_items,
+            {
+                "discipline": "electrical",
+                "section": "solar",
+                "description": "PV module",
+                "quantity": 14.0,
+                "unit": "each",
+                "unit_price_thb": 881.1192857,
+                "total_price_thb": 12335.67,
+                "price_snapshot": {
+                    "price_source_status": "PROVISIONAL",
+                    "catalog_resolution": {
+                        "discipline": "electrical",
+                        "kind": "pv_module",
+                        "code_hint": "ELEC-SOLAR-PV-MODULE",
+                    },
+                    "source_meta": {"status": "PROVISIONAL"},
+                },
+            },
+            {
+                "discipline": "electrical",
+                "section": "solar",
+                "description": "PV protection",
+                "quantity": 1.0,
+                "unit": "set",
+                "unit_price_thb": 10.0,
+                "total_price_thb": 10.0,
+                "price_snapshot": {
+                    "price_source_status": "VERIFIED",
+                    "catalog_resolution": {
+                        "discipline": "electrical",
+                        "kind": "solar_protection",
+                        "code_hint": "ELEC-SOLAR-PROTECTION-SET",
+                    },
+                    "source_meta": {"status": "VERIFIED"},
+                },
+            },
+        ]
+
+        result = await OwnerSummaryGenerator().generate(installed)
+        text = _pdf_text(result.content)
+
+        assert "12,345.67 THB" in text
+        assert "PROVISIONAL, VERIFIED" in text
+        assert "Not calculated without an approved tariff profile" in text
+        assert "Annual Saving" not in text
+        assert "Simple Payback" not in text
+        assert result.metadata["solar_intent"] == "installed"
+
     @pytest.mark.parametrize("module", PRINT_FRIENDLY_PDF_MODULES)
     def test_report_pdf_palette_is_white_sheet_black_text(self, module: Any) -> None:
         """Report PDFs must stay readable on white paper and browser preview."""
