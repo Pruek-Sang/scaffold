@@ -78,20 +78,23 @@ proven and is not mislabeled as a 3-phase live PASS.
 
 ## Phase 28H Scorecard Override
 
-The rows above remain historical evidence for their named SHAs. Phase 28H has
-changed Solar, BOQ, SLD, Load Schedule and electrical DXF behavior, so the
-current delivery status is reset to `LOCAL_PASS / LIVE_NEEDS_EVIDENCE`.
+The rows above remain historical evidence for their named SHAs. Phase 28H
+changed Solar, BOQ, SLD, Load Schedule and electrical DXF behavior and is now
+closed on exact deployed merge SHA
+`9ac8e7fa017af68bda2cbf96afd84041402ec56f`.
 
-| Surface | Phase 28H local evidence | Current verdict |
+| Surface | Phase 28H exact-SHA evidence | Current verdict |
 |---|---|---|
-| BOQ truth | strict discipline/source/price/formula/LibreOffice oracles and tamper controls | `LOCAL_100_PERCENT_PASS` |
-| SLD | exact circuit fields, renderer-neutral symbols/ports, PyMuPDF objective rubric | `LOCAL_RUBRIC_PASS` |
-| Load Schedule | all calculated circuits, formulas, 1P/3P parity | `LOCAL_100_PERCENT_PARITY` |
-| Electrical DXF | actual block geometry, ports, connections, XDATA and source hashes validated | `LOCAL_PARSER_PASS` |
-| Solar A-G | none/ready/installed/off-grid/legacy/determinism matrix | `LOCAL_DB_API_PASS` |
-| Native AutoCAD | 4 packages, 5 floors, clean open/save/reopen AUDIT | `NATIVE_LOCAL_PASS` |
-| Exact deployed SHA | not run yet | `NEEDS_EVIDENCE` |
+| BOQ truth | live strict discipline/source/price/formula/tamper oracle, `90/90` | `LIVE_100_PERCENT_PASS` |
+| SLD | same-export exact fields and objective rubric, `27/27` + `100/100` | `LIVE_RUBRIC_PASS` |
+| Load Schedule | live source/formula/parity oracle, `32/32` | `LIVE_100_PERCENT_PARITY` |
+| Electrical DXF | deployed blocks/ports/XDATA/source hashes plus native AutoCAD | `NATIVE_DEPLOYED_PASS` |
+| Solar A-G | live none/ready/installed/off-grid/legacy/determinism, `1837/1837` | `LIVE_DB_API_PASS` |
+| Native AutoCAD | 4 deployed packages, 2 canonical floors, `23/23` | `NATIVE_DEPLOYED_PASS` |
+| Exact deployed SHA | CI `32761112599`, CD `32761730704`, anti-forgery job `97565339181` | `PASS_WITH_EVIDENCE` |
 
 No percentage in this table is a professional engineering approval. Final
-Phase 28H acceptance requires the same oracles and native checks on deployed
-bytes plus engineer review for construction use.
+construction use still requires engineer review. Architectural sheet scores are
+`92.86-100`; the DXF ZIP does not embed the separately exported floor PDFs, so
+package-internal DXF-to-PDF dimension comparison remains `NEEDS_EVIDENCE` and
+is not claimed as Phase 28 architectural certification.

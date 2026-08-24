@@ -1,6 +1,6 @@
 # Phase 28H - Live Artifact Truth Gate, Solar-Ready Baseline And BOQ/SLD Closure
 
-Status: IN EXECUTION
+Status: COMPLETE WITH EXACT-SHA LIVE EVIDENCE
 
 ## Objective
 
@@ -92,9 +92,9 @@ exact deployed SHA.
 
 ## 2026-08-20 Execution Checkpoint
 
-This checkpoint describes the dirty working tree before its Phase 28H commit.
-It is local evidence only and does not change the overall `IN EXECUTION`
-status.
+This historical checkpoint describes the dirty working tree before its Phase
+28H commit. It was local evidence only; the exact-SHA closure below supersedes
+its pending statuses.
 
 | Wave | Current state | Evidence / remaining gate |
 |---|---|---|
@@ -105,7 +105,42 @@ status.
 | 28H-14 | `PENDING_EXACT_SHA` | commit/push/deploy, live A-G, shared Preview/Download bytes, native deployed bytes and anti-forgery gate |
 | 28H-15 | `PENDING` | remove only proven duplicate paths, finalize review packet, merge exact verified SHA to main |
 
-The repository now has an online private self-hosted runner named
-`SCAFFOLD-AutoCAD-2026` with labels `Windows`, `X64`, and `autocad`. This is
-runner availability, not native deployed-byte evidence; the blocking CD job
-must still execute successfully.
+At that checkpoint, the repository had an online private self-hosted runner
+named `SCAFFOLD-AutoCAD-2026` with labels `Windows`, `X64`, and `autocad`.
+Runner availability alone was not native deployed-byte evidence; the closure
+below records the later successful native CD job.
+
+## 2026-08-25 Exact-SHA Closure
+
+Phase 28H is closed for the automated preliminary engineer-handoff contract on
+merge SHA `9ac8e7fa017af68bda2cbf96afd84041402ec56f`.
+
+| Gate | Closure evidence | Verdict |
+|---|---|---|
+| CI | run `32761112599` on exact merge SHA | `PASS` |
+| CD and deploy | run `32761730704`, attempt 4 | `PASS` |
+| Live artifact verdict | `44/44` coverage rows, `0` fail, `0` needs-evidence | `PASS` |
+| BOQ truth | `90/90` assertions across the five BOQ exports | `PASS` |
+| SLD topology | `27/27` exact topology/field assertions | `PASS` |
+| SLD render rubric | topology, symbols, labels, composition, and lineage all `100%` | `PASS` |
+| Load Schedule | `32/32` source/formula/parity assertions | `PASS` |
+| A-G variation | `1837/1837` assertions over six fresh projects with scoped cleanup | `PASS` |
+| Native AutoCAD | four deployed packages, two canonical floors, `23/23` assertions using AutoCAD 2026 | `PASS` |
+| Final anti-forgery | required files, SHA/run binding, freshness, oracle verdicts, and proof-index references | `PASS` |
+
+The deployed artifact evidence is stored by GitHub Actions as
+`post-test-evidence-32761730704` (artifact `9534737855`) and
+`native-autocad-evidence-32761730704` (artifact `9535527807`). The final gate
+job is `97565339181`; the native AutoCAD job is `97564743805`.
+
+Cloud Run serves 100% traffic from gateway `00248-mqt`, web portal `00208-nr2`,
+and RAG `00230-qrb`. The live portal title is
+`SCAFFOLD | Residential BIM Workspace` and contains no `Mockup` marker.
+
+The closure remains a preliminary engineer-handoff baseline, not construction
+approval. The architectural DXF package scorecards are `92.86-100`, but the
+package-internal DXF-to-floor-PDF dimension comparison remains explicitly
+`NEEDS_EVIDENCE` because floor PDFs are separate exports rather than embedded
+in the DXF ZIP. That residual does not override the Phase 28H Solar/BOQ/SLD/
+electrical-DXF closure and must not be represented as architectural package
+certification.
