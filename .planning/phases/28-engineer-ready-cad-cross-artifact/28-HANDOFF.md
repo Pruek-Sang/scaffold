@@ -96,29 +96,25 @@ See `28-NATIVE-AUTOCAD-EVIDENCE.md` for exact file hashes and limits.
 - no new worktree
 - no future PASS claim without exact-SHA CI/CD/live closure
 
-## Phase 28H Active Handoff
+## Phase 28H Closed Handoff
 
-Continue in this same worktree and branch. Do not treat the older Phase 28
-production closure above as proof for the uncommitted Phase 28H changes.
+Phase 28H is merged and deployed at
+`9ac8e7fa017af68bda2cbf96afd84041402ec56f`.
 
-Completed locally:
+1. CI `32761112599` passed on the exact merge SHA.
+2. CD `32761730704` attempt 4 passed migration, canary, traffic, file-open,
+   E2E, visual, catalog, native AutoCAD, and final anti-forgery gates.
+3. Live verdict is `44/44` with `0` fail and `0` needs-evidence rows.
+4. BOQ truth is `90/90`; SLD topology/render is `27/27` and `100/100`;
+   Load Schedule is `32/32`; A-G variation is `1837/1837`.
+5. Native AutoCAD 2026 opened, AUDITed, saved DWG, reopened, and AUDITed the
+   deployed packages with `23/23` assertions.
+6. Production serves 100% traffic from gateway `00248-mqt`, portal `00208-nr2`,
+   and RAG `00230-qrb`.
 
-1. Structured Solar intent/system/provenance and legacy compatibility.
-2. Calculation-owned appliance inventory and load-driven PV sizing.
-3. Source-backed provisional catalog migration and strict BOQ routing/formulas.
-4. Shared SLD symbol/port vocabulary and exact circuit-field trace.
-5. Electrical/Solar DXF blocks, XDATA, parser geometry/port validation.
-6. A-G DB/API variation matrix with off-grid fail-closed and deterministic G.
-7. AutoCAD 2026 native local gate over 4 packages/5 floors.
-8. Full backend regression `2057 passed`; no Phase 28H skip.
-9. Private native runner `SCAFFOLD-AutoCAD-2026` is online.
-
-Still mandatory:
-
-1. Scoped static/diff audit after final edits.
-2. Commit and push one exact Phase 28H SHA.
-3. CI and CD migration/deploy/canary/traffic PASS.
-4. Live A-G artifact truth evidence from fresh projects only.
-5. Native AutoCAD job consumes the exact downloaded deployed DXF ZIPs.
-6. Evidence existence/download and final anti-forgery PASS.
-7. Merge only that verified SHA to main and verify production revision/traffic.
+Future agents must not reopen Phase 28H from the older local checkpoint. New
+Solar/BOQ/SLD/electrical-DXF behavior requires a new scoped change and the same
+exact-SHA live/native gate. The remaining architectural DXF package limitation
+is separate: floor PDFs are separate exports, so package-internal DXF-to-PDF
+dimension agreement is still unverified even though all local sheet scores are
+at least `92.86` and native AutoCAD compatibility passed.

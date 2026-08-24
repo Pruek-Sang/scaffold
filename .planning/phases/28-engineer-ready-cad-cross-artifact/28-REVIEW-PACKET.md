@@ -299,7 +299,41 @@ Local artifact anchors:
 - native: `scratch/acceptance-runs/phase28h-native-auth-25690820-195046/native-autocad-verdict.json`
 - full backend JUnit: `D:/Linux_Work/scratch/phase28h-full-backend.xml`
 
-The allowed final verdict remains `NEEDS_EVIDENCE` until one exact commit SHA
-passes CI, migration/canary/traffic promotion, live A-G truth oracles, Preview
-and Download byte binding, native AutoCAD on the downloaded deployed packages,
-evidence upload/download, scoped cleanup and the final anti-forgery gate.
+At the pre-commit checkpoint, the allowed verdict remained `NEEDS_EVIDENCE`
+until one exact commit SHA passed CI, migration/canary/traffic promotion, live
+A-G truth oracles, Preview and Download byte binding, native AutoCAD on the
+downloaded deployed packages, evidence upload/download, scoped cleanup and the
+final anti-forgery gate. The addendum below records that closure.
+
+## Phase 28H Exact-SHA Closure Addendum
+
+Status: `PASS_WITH_EVIDENCE` for the automated preliminary engineer-handoff
+contract. This is not construction approval.
+
+| Requirement | Level | Exact-SHA evidence | Status | Remaining gap |
+|---|---|---|---|---|
+| Solar state/provenance and A-G variation | MUST | live oracle `1837/1837` on six fresh projects | PASS | engineer approval for installed systems |
+| BOQ discipline, price, amount, total and tamper truth | MUST | live BOQ oracle `90/90` | PASS | none for Phase 28H contract |
+| SLD exact fields, symbols, composition and lineage | MUST | topology `27/27`; weighted render rubric `100/100` | PASS | construction design review remains external |
+| Load Schedule source/formula parity | MUST | live oracle `32/32` | PASS | none for Phase 28H contract |
+| Electrical/Solar DXF and native compatibility | MUST | AutoCAD 2026 native gate `23/23` on deployed packages | PASS | not a certification of constructability |
+| Exact deployment and anti-forgery | MUST | CI `32761112599`; CD `32761730704`; final job `97565339181` | PASS | none |
+
+Evidence artifacts:
+
+- `post-test-evidence-32761730704`, artifact `9534737855`
+- `native-autocad-evidence-32761730704`, artifact `9535527807`
+- `live-e2e-evidence-32761730704`, artifact `9534105210`
+- `visual-gate-evidence-32761730704`, artifact `9534024737`
+
+The clean live verdict contains `44` coverage rows, `30` artifacts, `32`
+lineage records, `5` DB contracts and `6` negative controls, with no fail or
+needs-evidence row. Final anti-forgery verified all required proof files,
+environment bindings, timestamps, oracle verdicts and 26 proof-index paths.
+
+Declared residual: the architectural DXF package's own
+`cross_artifact_verdict.json` remains `NEEDS_EVIDENCE` only for comparing floor
+dimension labels against floor PDFs that are exported separately and are not
+embedded in the DXF ZIP. Every sheet score is `92.86-100`, and the separate
+Phase 28H live/native gates passed. Do not reinterpret this addendum as full
+architectural package certification.
