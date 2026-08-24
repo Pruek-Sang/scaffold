@@ -780,7 +780,7 @@ async def test_boq_renderer_uses_amount_column_formulas_and_truth_metadata() -> 
         for row in range(1, sheet.max_row + 1)
         if sheet.cell(row, 2).value == "Branch circuit breaker"
     )
-    assert sheet.cell(data_row, 8).value == f"=E{data_row}*G{data_row}"
+    assert sheet.cell(data_row, 8).value == f"=ROUND(E{data_row}*G{data_row},2)"
     total_row = next(
         row
         for row in range(1, sheet.max_row + 1)
@@ -799,6 +799,39 @@ async def test_boq_renderer_uses_amount_column_formulas_and_truth_metadata() -> 
     assert truth_row["discipline"] == "electrical"
     assert truth_row["quantity_trace"] == sheet.cell(data_row, 11).value
     assert truth_row["quantity_evidence_id"]
+
+
+@pytest.mark.asyncio
+async def test_boq_renderer_rounds_half_satang_consistently() -> None:
+    item = _priced_boq_item(quantity=1.0, unit_price=100.005)
+    generator_input = _boq_generator_input([item])
+    result = await BOQGenerator("BOQ-ELEC").generate(generator_input)
+
+    workbook = load_workbook(io.BytesIO(result.content), data_only=True)
+    metadata = {
+        str(key): value
+        for key, value in workbook["metadata"].iter_rows(values_only=True)
+        if key
+    }
+    truth_row = json.loads(metadata["boq_truth_payload_json"])[0]
+
+    assert truth_row["total_price_thb"] == 100.01
+    assert metadata["boq_truth_independent_total_thb"] == 100.01
+    assert result.metadata["grand_total_thb"] == 100.01
+
+    evidence = _load_boq_truth_oracle()(
+        document_code="BOQ-ELEC",
+        workbook_body=result.content,
+        recalculated_body=None,
+        export_metadata=result.metadata,
+        project_id=str(generator_input.project_id),
+        spec_id=str(generator_input.spec_id),
+        design_run_id=str(generator_input.design_run_id),
+        export_id=str(generator_input.export_id),
+        sha256=hashlib.sha256(result.content).hexdigest(),
+        require_recalculated=False,
+    )
+    assert evidence["verdict"] == "PASS", evidence["failure_reasons"]
 
 
 def _load_boq_truth_oracle() -> Any:

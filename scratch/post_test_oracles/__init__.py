@@ -30,6 +30,7 @@ import json
 import os
 import re
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 import openpyxl
@@ -1245,7 +1246,7 @@ def run_boq_truth_oracle(
         amount_formula = str(ws.cell(row=row_index, column=8).value or "").replace(
             " ", ""
         )
-        expected_formula = f"=E{row_index}*G{row_index}"
+        expected_formula = f"=ROUND(E{row_index}*G{row_index},2)"
         if amount_formula.upper() != expected_formula.upper():
             formula_failures.append(
                 f"row {row_index}: {amount_formula!r} != {expected_formula!r}"
@@ -1263,7 +1264,11 @@ def run_boq_truth_oracle(
                 "unit": str(ws.cell(row=row_index, column=6).value or "").strip(),
                 "unit_price_thb": unit_price,
                 "total_price_thb": (
-                    quantity * unit_price
+                    float(
+                        (
+                            Decimal(str(quantity)) * Decimal(str(unit_price))
+                        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    )
                     if quantity is not None and unit_price is not None
                     else None
                 ),
@@ -1406,9 +1411,11 @@ def run_boq_truth_oracle(
         f"computed={payload_hash}, workbook={declared_hash}, export={export_hash}",
     )
 
-    independent_total = round(
-        sum(float(row["total_price_thb"] or 0.0) for row in parsed_rows),
-        2,
+    independent_total = float(
+        sum(
+            (Decimal(str(row["total_price_thb"] or 0)) for row in parsed_rows),
+            start=Decimal("0"),
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     )
     metadata_total = _as_float(workbook_metadata.get("boq_truth_independent_total_thb"))
     export_total = _as_float(export_metadata.get("grand_total_thb"))

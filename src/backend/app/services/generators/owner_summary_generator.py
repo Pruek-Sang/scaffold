@@ -34,8 +34,9 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.core.money import sum_thb
 from app.services.generators.drawing_conventions import extract_orientation
+from app.services.generators.pdf_fonts import get_pdf_font_name
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -66,6 +67,89 @@ DISCIPLINE_COLORS: dict[str, colors.Color] = {
     "sanitary": colors.HexColor("#38BDF8"),
     "civil": colors.HexColor("#FB923C"),
 }
+
+
+_SOLAR_CATALOG_PREFIX = "ELEC-SOLAR-"
+
+
+def _contract_value(value: Any) -> Any:
+    """Unwrap a runtime-spec provenance envelope without discarding its value."""
+    if isinstance(value, dict) and "value" in value:
+        return value["value"]
+    return value
+
+
+def _solar_contract(input_data: GeneratorInput) -> tuple[str, str]:
+    """Read the structured Solar state while preserving legacy projects."""
+    solar_spec = input_data.spec_json.get("solar", {})
+    solar_spec = solar_spec if isinstance(solar_spec, dict) else {}
+    intent = (
+        str(
+            _contract_value(input_data.spec_json.get("solar_intent"))
+            or _contract_value(solar_spec.get("intent"))
+            or ("installed" if input_data.has_solar else "none")
+        )
+        .strip()
+        .lower()
+    )
+    system_type = (
+        str(
+            _contract_value(input_data.spec_json.get("solar_system_type"))
+            or _contract_value(solar_spec.get("system_type"))
+            or "on_grid"
+        )
+        .strip()
+        .lower()
+    )
+    if intent not in {"none", "ready", "installed"}:
+        raise ValueError(f"Owner Summary received invalid Solar intent: {intent!r}")
+    if system_type not in {"on_grid", "off_grid"}:
+        raise ValueError(
+            f"Owner Summary received invalid Solar system type: {system_type!r}"
+        )
+    return intent, system_type
+
+
+def _source_backed_solar_boq_total(
+    input_data: GeneratorInput,
+) -> tuple[float, set[str]]:
+    """Return installed Solar cost only from priced BOQ-ELEC snapshots."""
+    amounts: list[float] = []
+    statuses: set[str] = set()
+    for item in input_data.boq_items:
+        if str(item.get("discipline") or "").lower() != "electrical":
+            continue
+        snapshot = item.get("price_snapshot")
+        snapshot = snapshot if isinstance(snapshot, dict) else {}
+        resolution = snapshot.get("catalog_resolution")
+        resolution = resolution if isinstance(resolution, dict) else {}
+        code_hint = str(resolution.get("code_hint") or "")
+        if not code_hint.startswith(_SOLAR_CATALOG_PREFIX):
+            continue
+        amount = float(item.get("total_price_thb") or 0.0)
+        source_meta = snapshot.get("source_meta")
+        source_meta = source_meta if isinstance(source_meta, dict) else {}
+        status = str(
+            snapshot.get("price_source_status") or source_meta.get("status") or ""
+        ).upper()
+        if amount <= 0 or status not in {"PROVISIONAL", "VERIFIED"}:
+            continue
+        amounts.append(amount)
+        statuses.add(status)
+    return sum_thb(amounts), statuses
+
+
+def _ev_circuit(input_data: GeneratorInput) -> dict[str, Any] | None:
+    electrical = input_data.calc_results.get("electrical", {})
+    circuits = electrical.get("circuits", []) if isinstance(electrical, dict) else []
+    return next(
+        (
+            circuit
+            for circuit in circuits
+            if isinstance(circuit, dict) and circuit.get("type") == "ev_charger"
+        ),
+        None,
+    )
 
 
 class OwnerSummaryGenerator(BaseGenerator):
@@ -118,7 +202,7 @@ class OwnerSummaryGenerator(BaseGenerator):
         floor_count = arch_data.get("floor_count", 0) if isinstance(arch_data, dict) else 0
 
         boq_items = input_data.boq_items
-        total_cost = sum(
+        total_cost = sum_thb(
             float(it.get("total_price_thb", it.get("total_price", 0)))
             for it in boq_items
         )
@@ -221,13 +305,15 @@ class OwnerSummaryGenerator(BaseGenerator):
         for it in boq_items:
             disc = it.get("discipline", "unknown")
             total = float(it.get("total_price_thb", it.get("total_price", 0)))
-            discipline_totals[disc] = discipline_totals.get(disc, 0.0) + total
+            discipline_totals[disc] = sum_thb(
+                (discipline_totals.get(disc, 0.0), total)
+            )
 
         if discipline_totals:
             cost_data: list[list[str]] = [["Discipline", "Total (THB)"]]
             for disc, total in sorted(discipline_totals.items(), key=lambda x: -x[1]):
                 cost_data.append([disc.capitalize(), f"{total:,.2f}"])
-            cost_data.append(["Grand Total", f"{sum(discipline_totals.values()):,.2f}"])
+            cost_data.append(["Grand Total", f"{sum_thb(discipline_totals.values()):,.2f}"])
 
             cost_table = Table(cost_data, colWidths=[80 * mm, 80 * mm])
             cost_table.setStyle(TableStyle([
@@ -288,54 +374,117 @@ class OwnerSummaryGenerator(BaseGenerator):
         else:
             story.append(Paragraph("Lot Area: — (not specified)", styles["body"]))
 
-        # ── Solar ROI ────────────────────────────────────────────────────
-        if input_data.has_solar:
+        # ── Solar readiness / installation ───────────────────────────────
+        solar_intent, solar_system_type = _solar_contract(input_data)
+        if solar_intent != "none":
             story.append(PageBreak())
-            story.append(Paragraph("Solar PV System — ROI Estimate", styles["h1"]))
+            story.append(Paragraph("Solar PV System — Preliminary Basis", styles["h1"]))
             story.append(Spacer(1, 5 * mm))
 
             solar_data = input_data.calc_results.get("solar", {})
             if isinstance(solar_data, dict):
-                pv_kw = solar_data.get("pv_kw", 5.0)
-                panel_count = solar_data.get("panel_count", 10)
-                daily_kwh = solar_data.get("daily_kwh", 10.0)
-                system_cost = pv_kw * 40000  # ~40,000 THB per kWp
-                annual_saving = daily_kwh * 365 * 4.5  # ~4.5 THB/kWh
-                roi_years = system_cost / annual_saving if annual_saving > 0 else 0
-
                 solar_metrics: list[list[str]] = [
                     ["Parameter", "Value"],
-                    ["System Size", f"{pv_kw:.2f} kWp"],
-                    ["Panels", str(panel_count)],
-                    ["Daily Generation", f"{daily_kwh:.1f} kWh"],
-                    ["Estimated System Cost", f"{system_cost:,.0f} THB"],
-                    ["Annual Saving", f"{annual_saving:,.0f} THB"],
-                    ["Simple Payback", f"{roi_years:.1f} years"],
+                    ["Intent", solar_intent.replace("_", " ").title()],
+                    ["System Type", solar_system_type.replace("_", " ").title()],
+                    [
+                        "Calculation Status",
+                        str(solar_data.get("calculation_status") or "NEEDS_DATA"),
+                    ],
                 ]
+                if solar_data.get("pv_kw") is not None:
+                    solar_metrics.append(
+                        [
+                            "Preliminary Capacity",
+                            f"{float(solar_data['pv_kw']):.2f} kWp",
+                        ]
+                    )
+                if solar_data.get("panel_count") is not None:
+                    solar_metrics.append(["PV Modules", str(solar_data["panel_count"])])
+                if solar_data.get("target_daily_kwh") is not None:
+                    solar_metrics.append(
+                        [
+                            "Target Load Energy",
+                            f"{float(solar_data['target_daily_kwh']):.2f} kWh/day",
+                        ]
+                    )
+                roof_area = solar_data.get("roof_area")
+                if (
+                    isinstance(roof_area, dict)
+                    and roof_area.get("required_m2") is not None
+                ):
+                    solar_metrics.append(
+                        [
+                            "Reserved Roof Area",
+                            f"{float(roof_area['required_m2']):.2f} m²",
+                        ]
+                    )
+                if solar_intent == "ready":
+                    solar_metrics.append(
+                        ["Installation", "Future tie-in only; equipment not installed"]
+                    )
+                elif solar_intent == "installed":
+                    system_cost, price_statuses = _source_backed_solar_boq_total(
+                        input_data
+                    )
+                    if system_cost > 0:
+                        status_label = ", ".join(sorted(price_statuses))
+                        solar_metrics.append(
+                            [
+                                "Solar BOQ-ELEC Total",
+                                f"{system_cost:,.2f} THB ({status_label})",
+                            ]
+                        )
+                    else:
+                        solar_metrics.append(
+                            ["Solar BOQ-ELEC Total", "NEEDS_PRICE_SOURCE"]
+                        )
+                solar_metrics.append(
+                    [
+                        "Savings / Payback",
+                        "Not calculated without an approved tariff profile",
+                    ]
+                )
                 solar_table = Table(solar_metrics, colWidths=[80 * mm, 80 * mm])
-                solar_table.setStyle(TableStyle([
-                    ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
-                    ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-                    ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
-                    ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-                    ("FONTSIZE", (0, 1), (-1, -1), 9),
-                    ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
-                    ("TOPPADDING", (0, 0), (-1, -1), 6),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                ]))
+                solar_table.setStyle(
+                    TableStyle(
+                        [
+                            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
+                            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
+                            ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
+                            ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
+                            ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
+                            ("FONTSIZE", (0, 1), (-1, -1), 9),
+                            ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+                            ("TOPPADDING", (0, 0), (-1, -1), 6),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                        ]
+                    )
+                )
                 story.append(solar_table)
 
         # ── EV Charger ───────────────────────────────────────────────────
         if input_data.has_ev:
             story.append(Spacer(1, 10 * mm))
             story.append(Paragraph("EV Charger Information", styles["h2"]))
-            ev_data = input_data.spec_json.get("ev", {})
-            charger_kw = ev_data.get("charger_power_kw", 7.0)
-            story.append(Paragraph(
-                f"EV charger rated at {charger_kw} kW with dedicated circuit.",
-                styles["body"],
-            ))
+            ev_circuit = _ev_circuit(input_data)
+            if ev_circuit is None:
+                story.append(
+                    Paragraph(
+                        "NEEDS_ELECTRICAL_RESULT: no calculated EV circuit is available.",
+                        styles["body"],
+                    )
+                )
+            else:
+                story.append(
+                    Paragraph(
+                        "Calculated dedicated circuit: "
+                        f"{ev_circuit.get('circuit_id', 'unassigned')}, "
+                        f"{float(ev_circuit['power_w']) / 1000.0:.2f} kW, "
+                        f"breaker {float(ev_circuit['breaker_a']):g} AT.",
+                        styles["body"],
+                    )
+                )
 
         # ── Disclaimer ───────────────────────────────────────────────────
         story.append(Spacer(1, 20 * mm))
@@ -357,6 +506,8 @@ class OwnerSummaryGenerator(BaseGenerator):
             "floor_count": floor_count,
             "estimated_cost_thb": total_cost,
             "has_solar": input_data.has_solar,
+            "solar_intent": solar_intent,
+            "solar_system_type": solar_system_type,
             "has_ev": input_data.has_ev,
             "executive_summary_sections": [
                 "PROJECT STATUS OVERVIEW",

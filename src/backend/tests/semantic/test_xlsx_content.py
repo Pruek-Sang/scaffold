@@ -306,7 +306,7 @@ class TestXLSXCellTypeIntegrity:
         )
 
         # Check data rows: Quantity and Unit Price are numeric inputs; Amount
-        # is the locked Quantity x Unit Price formula for that same row.
+        # is the locked satang-rounded Quantity x Unit Price formula for that row.
         numeric_violations: list[str] = []
         formula_violations: list[str] = []
         for row_idx in range(header_row_idx + 1, ws.max_row + 1):
@@ -326,7 +326,7 @@ class TestXLSXCellTypeIntegrity:
                     )
 
             amount_cell = ws.cell(row=row_idx, column=8)
-            expected_formula = f"=E{row_idx}*G{row_idx}"
+            expected_formula = f"=ROUND(E{row_idx}*G{row_idx},2)"
             if (
                 amount_cell.data_type != "f"
                 or str(amount_cell.value).upper() != expected_formula.upper()
@@ -343,7 +343,7 @@ class TestXLSXCellTypeIntegrity:
         )
         assert len(formula_violations) == 0, (
             "Phase 28H regression: BOQ-ARCH Amount cells must use the exact "
-            "Quantity x Unit Price formula:\n"
+            "satang-rounded Quantity x Unit Price formula:\n"
             + "\n".join(formula_violations[:10])
         )
 

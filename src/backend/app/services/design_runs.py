@@ -27,6 +27,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.money import line_total_thb, sum_thb
 from app.models.bim_core import Project, ProjectSpec, Room
 from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
 from app.models.run_results import (
@@ -718,7 +719,7 @@ async def execute_design_run(
                 }
             )
 
-            total_price = qty * unit_price
+            total_price = line_total_thb(qty, unit_price)
 
             # Create BOQItem
             boq_item = BOQItem(
@@ -784,8 +785,8 @@ async def execute_design_run(
             all_warnings.append(f"[boq] {bw}")
 
         # ── 8. Build result_summary ───────────────────────────────────────
-        total_boq_price = sum(
-            float(b.quantity) * float(b.unit_price_thb)
+        total_boq_price = sum_thb(
+            b.total_price_thb
             for b in (await _fetch_boq_items_for_run(db, run.id))
         )
 
@@ -795,7 +796,7 @@ async def execute_design_run(
             "total_duration_ms": calc_dict.get("duration_ms", 0),
             "calc_result_count": len(calc_results_created),
             "boq_item_count": len(boq_items_list),
-            "boq_grand_total_thb": round(total_boq_price, 2),
+            "boq_grand_total_thb": total_boq_price,
             "mep_materialized": mep_counts,
             "mep_design_basis_hash": runtime_snapshot["mep_design_basis"]["design_basis_hash"],
             "warnings": all_warnings,

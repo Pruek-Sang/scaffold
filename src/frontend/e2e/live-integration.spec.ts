@@ -13,7 +13,10 @@ import readXlsxFile from "read-excel-file/node";
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 
-import { isSupportedExcelFormula } from "./support/excelFormula";
+import {
+  extractExcelFormulaTexts,
+  isSupportedExcelFormula,
+} from "./support/excelFormula";
 
 /**
  * If bytes start with ZIP magic (PK\x03\x04), validate ALL DXFs inside the ZIP.
@@ -1142,14 +1145,11 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
           path.join(worksheetsDir, file),
           "utf-8",
         );
-        if (sheetXml.includes("<f>") || sheetXml.includes("<f ")) {
+        const formulaTexts = extractExcelFormulaTexts(sheetXml);
+        if (formulaTexts.length > 0) {
           hasFormula = true;
           // Verify formula syntax
-          const formulaMatches = [
-            ...sheetXml.matchAll(/<f[^>]*>([^<]+)<\/f>/g),
-          ];
-          for (const match of formulaMatches) {
-            const formulaText = match[1];
+          for (const formulaText of formulaTexts) {
             expect(
               isSupportedExcelFormula(formulaText),
               `${label} has invalid formula syntax: ${formulaText}`,

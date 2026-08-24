@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import zipfile
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 import pytest
@@ -146,12 +147,14 @@ async def _run_design(
 
 def _assert_boq_truth(boq: dict[str, Any]) -> None:
     assert boq["item_count"] > 0, boq
-    independently_recomputed = 0.0
+    independently_recomputed = Decimal("0")
     for row in boq["items"]:
         assert row["quantity"] > 0, row
         assert row["unit_price_thb"] > 0, row
-        expected_amount = row["quantity"] * row["unit_price_thb"]
-        assert row["total_price_thb"] == pytest.approx(expected_amount), row
+        expected_amount = (
+            Decimal(str(row["quantity"])) * Decimal(str(row["unit_price_thb"]))
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        assert Decimal(str(row["total_price_thb"])) == expected_amount, row
         independently_recomputed += expected_amount
 
         snapshot = row["price_snapshot"]
@@ -165,7 +168,10 @@ def _assert_boq_truth(boq: dict[str, Any]) -> None:
         assert snapshot.get("quantity_evidence_id"), row
         assert snapshot.get("quantity_source_status") not in {None, "needs_data"}, row
 
-    assert boq["grand_total_thb"] == pytest.approx(independently_recomputed), boq
+    independently_recomputed = independently_recomputed.quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    assert Decimal(str(boq["grand_total_thb"])) == independently_recomputed, boq
     assert boq["grand_total_thb"] == pytest.approx(
         sum(boq["discipline_totals"].values())
     )
