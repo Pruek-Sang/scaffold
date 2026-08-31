@@ -32,6 +32,7 @@ class DesignRunResponse(BaseModel):
 
     id: uuid.UUID
     project_id: uuid.UUID
+    price_book_id: uuid.UUID | None = None
     status: str
     input_snapshot: dict[str, Any]
     result_summary: dict[str, Any] | None = None
