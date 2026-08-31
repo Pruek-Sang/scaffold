@@ -31,6 +31,7 @@ from pathlib import Path
 # expected here, so it is excluded from REQUIRED_FILES.
 ORACLE_REQUIRED_FILES: list[str] = [
     "native-autocad-verdict.json",
+    "cad-rendered-drafting-verdict.json",
     "boq-truth-oracle.json",
     "sld-topology-oracle.json",
     "sld-render-oracle.json",
@@ -42,6 +43,7 @@ ORACLE_REQUIRED_FILES: list[str] = [
     "thai-render-proof.json",
     "x2-full-consistency-oracle.json",
     "phase28h-live-variation-oracle.json",
+    "phase28i-live-cad-truth-oracle.json",
 ]
 
 BINARY_REQUIRED_FILES: list[str] = [
@@ -168,6 +170,17 @@ def main() -> None:
         filename: read_json(evidence_dir / filename)
         for filename in ORACLE_REQUIRED_FILES
     }
+
+    native_cad = oracle_evidence["native-autocad-verdict.json"]
+    rendered_cad = oracle_evidence["cad-rendered-drafting-verdict.json"]
+    rendered_lineage = rendered_cad.get("lineage", {})
+    if rendered_lineage.get("source_zip_sha256") != native_cad.get(
+        "source_zip_sha256"
+    ):
+        fail("Rendered CAD drafting proof is not bound to the native source ZIP")
+    for key in ("project_id", "spec_id", "design_run_id", "export_id"):
+        if rendered_lineage.get(key) != native_cad.get(key):
+            fail(f"Rendered CAD drafting proof {key} differs from native evidence")
 
     # Bind every rendered page to its oracle JSON and exact source PDF hash.
     for oracle_filename in ("sld-render-oracle.json", "pipe-render-oracle.json"):

@@ -71,6 +71,9 @@ from tests.helpers.document_semantic_expectations import (  # noqa: E402
 from app.services.cross_artifact_trace import (  # noqa: E402
     build_engineer_package_parity,
 )
+from app.services.generators.cad_truth_gate import (  # noqa: E402
+    extract_cad_package_truth_facts,
+)
 
 # ── Post-deploy domain/cross-document oracles ──────────────────────
 _SCRATCH_DIR = os.path.dirname(__file__)
@@ -270,6 +273,10 @@ _REQUIRED_POST_DEPLOY_COVERAGE_ROWS: dict[str, str] = {
     "FLR-PLAN-DXF-CAD-QC": (
         "Phase 24B CAD Quality Gate requires a live/post-deploy CAD oracle "
         "verdict for the real FLR-PLAN-DXF artifact."
+    ),
+    "PHASE28I-CAD-VARIATION": (
+        "Phase 28I requires deployed floor/site/orientation/wet-core truth "
+        "and same-spec deterministic CAD proof."
     ),
 }
 
@@ -774,6 +781,7 @@ _EVIDENCE_INDEX_ENTRIES: list[str] = [
     "thai-render-proof.json",
     "x2-full-consistency-oracle.json",
     "phase28h-live-variation-oracle.json",
+    "phase28i-live-cad-truth-oracle.json",
 ]
 
 # Oracle verdict accumulator — if any oracle FAILs, final verdict must FAIL
@@ -4411,7 +4419,7 @@ def _phase28h_ac_loads() -> list[dict]:
 def _phase28h_scenario_edits() -> dict[str, dict]:
     ac_loads = _phase28h_ac_loads()
     installed_base = {
-        "program.floor_count": 1,
+        "program.floor_count": 2,
         "program.bedroom_count": 3,
         "program.bathroom_count": 3,
         "program.has_ev": True,
@@ -4431,7 +4439,11 @@ def _phase28h_scenario_edits() -> dict[str, dict]:
             "program.floor_count": 1,
             "program.bedroom_count": 2,
             "program.bathroom_count": 1,
+            "program.layout_variant": "wet_core_left",
             "program.has_ev": False,
+            "site.plot_width_m": 12.0,
+            "site.plot_depth_m": 16.0,
+            "site.front_orientation": "north",
             "electrical.phases": 1,
             "electrical.voltage": 230.0,
             "electrical.voltage_ll": 230.0,
@@ -4444,10 +4456,14 @@ def _phase28h_scenario_edits() -> dict[str, dict]:
             "solar.roof_area_m2": 40.0,
         },
         "B": {
-            "program.floor_count": 1,
+            "program.floor_count": 2,
             "program.bedroom_count": 2,
             "program.bathroom_count": 2,
+            "program.layout_variant": "wet_core_right",
             "program.has_ev": False,
+            "site.plot_width_m": 14.0,
+            "site.plot_depth_m": 20.0,
+            "site.front_orientation": "east",
             "electrical.phases": 1,
             "electrical.voltage": 230.0,
             "electrical.voltage_ll": 230.0,
@@ -4457,6 +4473,10 @@ def _phase28h_scenario_edits() -> dict[str, dict]:
         },
         "C": {
             **installed_base,
+            "program.layout_variant": "wet_core_left",
+            "site.plot_width_m": 16.0,
+            "site.plot_depth_m": 24.0,
+            "site.front_orientation": "south",
             "solar.ac_hours_per_day": {load["id"]: 8.0 for load in ac_loads},
             "solar.ev_kwh_per_day": 14.0,
             "solar.panel_watt": 550.0,
@@ -4464,6 +4484,10 @@ def _phase28h_scenario_edits() -> dict[str, dict]:
         },
         "D": {
             **installed_base,
+            "program.layout_variant": "wet_core_right",
+            "site.plot_width_m": 18.0,
+            "site.plot_depth_m": 26.0,
+            "site.front_orientation": "west",
             "solar.ac_hours_per_day": {
                 "AC-LIVING": 6.0,
                 "AC-BEDROOM-2": 10.0,
@@ -4476,6 +4500,10 @@ def _phase28h_scenario_edits() -> dict[str, dict]:
         "E": {
             "program.floor_count": 1,
             "program.bathroom_count": 1,
+            "program.layout_variant": "wet_core_left",
+            "site.plot_width_m": 12.0,
+            "site.plot_depth_m": 16.0,
+            "site.front_orientation": "north",
             "electrical.loads": [ac_loads[0]],
             "solar.intent": "installed",
             "solar.system_type": "off_grid",
@@ -4484,9 +4512,37 @@ def _phase28h_scenario_edits() -> dict[str, dict]:
         "F": {
             "program.floor_count": 1,
             "program.bathroom_count": 2,
+            "program.layout_variant": "wet_core_left",
             "program.has_solar": False,
+            "site.plot_width_m": 13.0,
+            "site.plot_depth_m": 17.0,
+            "site.front_orientation": "north",
             "electrical.phases": 1,
         },
+    }
+
+
+def _phase28i_nested_spec_value(spec_json: object, dotted_path: str) -> object:
+    value = spec_json
+    for key in dotted_path.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return value
+
+
+def _phase28i_cad_expectations(edits: dict) -> dict[str, object]:
+    orientation = str(edits["site.front_orientation"]).lower()
+    rotations = {"north": 0.0, "east": 90.0, "south": 180.0, "west": 270.0}
+    variant = str(edits["program.layout_variant"])
+    return {
+        "floor_count": int(edits["program.floor_count"]),
+        "bathroom_count": int(edits["program.bathroom_count"]),
+        "orientation": orientation,
+        "rotation_deg": rotations[orientation],
+        "site_width_mm": float(edits["site.plot_width_m"]) * 1000.0,
+        "site_depth_mm": float(edits["site.plot_depth_m"]) * 1000.0,
+        "wet_core_side": "left" if variant == "wet_core_left" else "right",
     }
 
 
@@ -5648,6 +5704,25 @@ class TestPhase28HLiveVariationMatrix:
                     base_spec_id,
                     edits_by_scenario[scenario],
                 )
+                for dotted_path in (
+                    "program.floor_count",
+                    "program.bathroom_count",
+                    "program.layout_variant",
+                    "site.plot_width_m",
+                    "site.plot_depth_m",
+                    "site.front_orientation",
+                ):
+                    expected_value = edits_by_scenario[scenario][dotted_path]
+                    actual_value = _phase28i_nested_spec_value(
+                        spec.get("spec_json"), dotted_path
+                    )
+                    _phase28h_add_assertion(
+                        assertions,
+                        f"{scenario}.spec.{dotted_path}.persisted",
+                        _phase28h_same_value(expected_value, actual_value),
+                        expected=expected_value,
+                        actual=actual_value,
+                    )
                 design_run = _create_design_run(
                     post_headers, scenario_project_id, spec["id"]
                 )
@@ -5661,6 +5736,11 @@ class TestPhase28HLiveVariationMatrix:
                     design_run_id,
                     PHASE28H_FULL_DOCUMENTS,
                 )
+                dxf_artifact = artifacts["FLR-PLAN-DXF"]
+                cad_facts = extract_cad_package_truth_facts(dxf_artifact["body"])
+                cad_expected = _phase28i_cad_expectations(
+                    edits_by_scenario[scenario]
+                )
                 runtime[scenario] = {
                     "project_id": scenario_project_id,
                     "spec_id": spec["id"],
@@ -5668,7 +5748,105 @@ class TestPhase28HLiveVariationMatrix:
                     "calculations": calculations,
                     "boq": boq,
                     "artifacts": artifacts,
+                    "cad_facts": cad_facts,
                 }
+
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.cad.package_sha256.exact_bytes",
+                    cad_facts["package_sha256"] == dxf_artifact["sha256"],
+                    expected=dxf_artifact["sha256"],
+                    actual=cad_facts["package_sha256"],
+                )
+                coordinate = cad_facts["coordinate_contract"]
+                expected_coordinate = {
+                    "units": "millimeters",
+                    "x_axis": "EAST",
+                    "y_axis": "NORTH",
+                    "origin": [0.0, 0.0, 0.0],
+                    "orientation": cad_expected["orientation"],
+                    "building_rotation_deg": cad_expected["rotation_deg"],
+                    "export_tolerance_mm": 1.0,
+                    "source_status": "explicit_design_input",
+                }
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.cad.coordinate_contract",
+                    coordinate == expected_coordinate,
+                    expected=expected_coordinate,
+                    actual=coordinate,
+                )
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.cad.floor_count",
+                    cad_facts["floor_count"] == cad_expected["floor_count"],
+                    expected=cad_expected["floor_count"],
+                    actual=cad_facts["floor_count"],
+                )
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.cad.bathroom_count",
+                    cad_facts["bathroom_count"]
+                    == cad_expected["bathroom_count"],
+                    expected=cad_expected["bathroom_count"],
+                    actual=cad_facts["bathroom_count"],
+                )
+                wet_core_sides = {
+                    side
+                    for side in cad_facts["wet_core_side_by_floor"].values()
+                    if side != "none"
+                }
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.cad.wet_core_side",
+                    bool(wet_core_sides)
+                    and wet_core_sides == {cad_expected["wet_core_side"]},
+                    expected=[cad_expected["wet_core_side"]],
+                    actual=sorted(wet_core_sides),
+                )
+                site_bbox = cad_facts.get("site_boundary_bbox_mm")
+                site_bbox_matches = (
+                    isinstance(site_bbox, dict)
+                    and abs(
+                        float(site_bbox.get("width") or 0.0)
+                        - float(cad_expected["site_width_mm"])
+                    )
+                    <= 1.0
+                    and abs(
+                        float(site_bbox.get("depth") or 0.0)
+                        - float(cad_expected["site_depth_mm"])
+                    )
+                    <= 1.0
+                )
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.cad.site_boundary_bbox_mm",
+                    site_bbox_matches,
+                    expected={
+                        "width": cad_expected["site_width_mm"],
+                        "depth": cad_expected["site_depth_mm"],
+                        "tolerance_mm": 1.0,
+                    },
+                    actual=site_bbox,
+                )
+                mandatory_targets = {
+                    "A-ARCH.dxf",
+                    "E-ELECTRICAL.dxf",
+                    "P-SANITARY.dxf",
+                }
+                actual_targets = set(cad_facts["target_files"])
+                _phase28h_add_assertion(
+                    assertions,
+                    f"{scenario}.cad.discipline_targets",
+                    mandatory_targets.issubset(actual_targets)
+                    and actual_targets
+                    <= mandatory_targets | {"S-STRUCTURAL-PRELIM.dxf"},
+                    expected={
+                        "mandatory": sorted(mandatory_targets),
+                        "optional_when_source_proven": "S-STRUCTURAL-PRELIM.dxf",
+                    },
+                    actual=sorted(actual_targets),
+                )
 
                 for doc_code, artifact in artifacts.items():
                     second_download = _download_export(
@@ -5921,6 +6099,7 @@ class TestPhase28HLiveVariationMatrix:
                     "water_heater_count": heater_count,
                     "boq_total_thb": boq.get("grand_total_thb"),
                     "boq_solar_kinds": sorted(_phase28h_solar_kinds(boq)),
+                    "cad_truth_facts": cad_facts,
                     "oracle_summary": oracle_summary,
                 }
 
@@ -5950,6 +6129,43 @@ class TestPhase28HLiveVariationMatrix:
                         "D": d["artifacts"][doc_code]["sha256"],
                     },
                 )
+            for field in (
+                "drawing_model_hash",
+                "floor_geometry_hash",
+                "spatial_contract_hash",
+            ):
+                _phase28h_add_assertion(
+                    assertions,
+                    f"C_D.cad.{field}.changes",
+                    c["cad_facts"][field] != d["cad_facts"][field],
+                    expected=f"C {field} != D {field}",
+                    actual={
+                        "C": c["cad_facts"][field],
+                        "D": d["cad_facts"][field],
+                    },
+                )
+            _phase28h_add_assertion(
+                assertions,
+                "A_B.cad.floor_count.changes",
+                runtime["A"]["cad_facts"]["floor_count"]
+                != runtime["B"]["cad_facts"]["floor_count"],
+                expected={"A": 1, "B": 2},
+                actual={
+                    "A": runtime["A"]["cad_facts"]["floor_count"],
+                    "B": runtime["B"]["cad_facts"]["floor_count"],
+                },
+            )
+            _phase28h_add_assertion(
+                assertions,
+                "C_D.cad.orientation.changes",
+                c["cad_facts"]["coordinate_contract"]["orientation"]
+                != d["cad_facts"]["coordinate_contract"]["orientation"],
+                expected={"C": "south", "D": "west"},
+                actual={
+                    "C": c["cad_facts"]["coordinate_contract"]["orientation"],
+                    "D": d["cad_facts"]["coordinate_contract"]["orientation"],
+                },
+            )
 
             # E must fail before artifact generation because required off-grid
             # autonomy, battery, and critical-load inputs were omitted.
@@ -6074,6 +6290,23 @@ class TestPhase28HLiveVariationMatrix:
                     "byte_size": len(artifact_g["body"]),
                     "design_run_id": run_g_id,
                 }
+            cad_facts_g = extract_cad_package_truth_facts(
+                artifacts_g["FLR-PLAN-DXF"]["body"]
+            )
+            for field in (
+                "drawing_model_hash",
+                "floor_geometry_hash",
+                "spatial_contract_hash",
+                "exact_counts",
+                "wet_core_side_by_floor",
+            ):
+                _phase28h_add_assertion(
+                    assertions,
+                    f"G.cad.{field}.deterministic",
+                    cad_facts_g[field] == c["cad_facts"][field],
+                    expected=c["cad_facts"][field],
+                    actual=cad_facts_g[field],
+                )
             scenario_results["G"] = {
                 "project_id": c["project_id"],
                 "spec_id": c["spec_id"],
@@ -6081,6 +6314,7 @@ class TestPhase28HLiveVariationMatrix:
                 "semantic_result_hash": _phase28h_semantic_result_hash(
                     calculations_g, boq_g
                 ),
+                "cad_truth_facts": cad_facts_g,
                 "repeated_scenario": "C",
             }
         except Exception as exc:
@@ -6137,13 +6371,34 @@ class TestPhase28HLiveVariationMatrix:
             "PT-PHASE28H_live_variation_oracle",
             evidence,
         )
+        phase28i_evidence = {
+            **evidence,
+            "schema": "scaffold.live.phase28i-cad-truth/1",
+            "oracle": "phase28i-live-cad-truth-oracle",
+        }
+        _save_oracle_evidence(
+            "phase28i-live-cad-truth-oracle.json",
+            "PT-PHASE28I_live_cad_truth_oracle",
+            phase28i_evidence,
+        )
         _oracle_verdicts["PHASE28H-LIVE-VARIATION"] = evidence["verdict"]
+        _oracle_verdicts["PHASE28I-CAD-VARIATION"] = evidence["verdict"]
         _record_coverage(
             "PHASE28H-LIVE-VARIATION",
             evidence["verdict"],
             "A/B/C/D/F deployed artifact oracles, E fail-closed, G determinism, and cleanup"
             if evidence["verdict"] == "PASS"
             else "; ".join(failure_reasons[:5]),
+        )
+        _record_coverage(
+            "PHASE28I-CAD-VARIATION",
+            evidence["verdict"],
+            (
+                "Same-byte CAD facts verified across floor count, site bounds, "
+                "orientation, wet-core variation, and deterministic rerun."
+                if evidence["verdict"] == "PASS"
+                else "; ".join(failure_reasons[:5])
+            ),
         )
         assert evidence["verdict"] == "PASS", (
             "Phase 28H live variation gate failed: " + "; ".join(failure_reasons[:20])

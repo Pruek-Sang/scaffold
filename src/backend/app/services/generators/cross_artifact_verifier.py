@@ -684,7 +684,12 @@ def cross_artifact_verify(
         if name.lower().endswith(".pdf")
         and not any(
             excluded in name.lower()
-            for excluded in ("owner", "summary", "boq")
+            for excluded in (
+                "owner",
+                "summary",
+                "boq",
+                "assumptions-and-gaps",
+            )
         )
     ]
 
@@ -887,7 +892,15 @@ def cross_artifact_verify(
                     continue
                 # Skip BOQ / Owner Summary PDFs — only floor plan PDFs matter
                 lower_name = bundle_name.lower()
-                if any(skip in lower_name for skip in ("owner", "summary", "boq")):
+                if any(
+                    skip in lower_name
+                    for skip in (
+                        "owner",
+                        "summary",
+                        "boq",
+                        "assumptions-and-gaps",
+                    )
+                ):
                     continue
                 pdf_files_found.append(bundle_name)
                 try:

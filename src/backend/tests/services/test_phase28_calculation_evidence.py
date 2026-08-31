@@ -7,10 +7,19 @@ from typing import Any
 
 import pytest
 
+from app.services.calculators.calculation_truth_audit import (
+    build_calculation_truth_audit,
+)
 from app.services.calculators.electrical_document import (
     ElectricalCalculationEvidenceError,
     resolve_electrical_document_source,
     verify_electrical_evidence_manifest,
+)
+from app.services.calculators.evidence_contract import (
+    CALCULATION_EVIDENCE_SCHEMA_V2,
+    QUANTITY_EVIDENCE_SCHEMA_V2,
+    authority_review_items,
+    verify_evidence_contract,
 )
 from app.services.calculators.orchestrator import calculate_house
 from app.services.calculators.sanitary_document import (
@@ -127,6 +136,24 @@ async def test_real_calculator_inputs_produce_distinct_verified_evidence() -> No
     assert baseline_electrical["total_connected_va"] != larger_electrical["total_connected_va"]
     assert baseline_manifest["manifest_hash"] != larger_manifest["manifest_hash"]
     assert baseline_manifest["design_basis_hash"] != larger_manifest["design_basis_hash"]
+    assert baseline_manifest["schema"] == CALCULATION_EVIDENCE_SCHEMA_V2
+    assert verify_evidence_contract(baseline_manifest) == []
+    assert baseline_manifest["formula_contract"]["registry_version"]
+    assert all(
+        {
+            "formula_version",
+            "formula_expression",
+            "formula_checksum",
+            "input_units",
+            "output_units",
+            "rounding_profile",
+            "authority_refs",
+            "authority_status",
+            "source_refs",
+        }
+        <= set(entry)
+        for entry in baseline_manifest["entries"]
+    )
 
     baseline_sanitary_manifest = attached[0]["sanitary"][
         "calculation_evidence_manifest"
@@ -157,6 +184,143 @@ async def test_real_calculator_inputs_produce_distinct_verified_evidence() -> No
     assert baseline_structural_manifest["manifest_hash"] != (
         larger_structural_manifest["manifest_hash"]
     )
+    assert attached[0]["boq"]["quantity_evidence_manifest"]["schema"] == (
+        QUANTITY_EVIDENCE_SCHEMA_V2
+    )
+    assert verify_evidence_contract(
+        attached[0]["boq"]["quantity_evidence_manifest"],
+        accepted_schemas={QUANTITY_EVIDENCE_SCHEMA_V2},
+    ) == []
+
+
+@pytest.mark.asyncio
+async def test_formula_contract_rejects_metadata_tampering_with_rehashed_manifest() -> None:
+    spec = {
+        "floors": 1,
+        "occupants": 2,
+        "rooms": [
+            {
+                "id": "living-formula-contract",
+                "name": "Living",
+                "type": "living_room",
+                "floor_number": 1,
+                "width": 4.0,
+                "length": 5.0,
+            }
+        ],
+        "electrical": {"supply": {"voltage": 230, "phases": 1}},
+    }
+    calculated = await calculate_house(spec)
+    attached = _attach_calculation_evidence(
+        calculated.to_dict(),
+        _runtime_snapshot(spec),
+    )
+    manifest = deepcopy(attached["electrical"]["calculation_evidence_manifest"])
+    branch = next(
+        entry
+        for entry in manifest["entries"]
+        if entry["formula_id"] == "scaffold.electrical.branch-circuit/1"
+    )
+    branch["output_units"]["wire_mm2"] = "m2"
+    branch["formula_checksum"] = "0" * 64
+    manifest["manifest_hash"] = _manifest_hash(manifest)
+
+    errors = verify_evidence_contract(manifest)
+
+    assert any("output_units" in error for error in errors)
+    assert any("formula_checksum" in error for error in errors)
+    assert "manifest_hash does not match payload" not in errors
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_standard_mapping_is_visible_not_false_compliance() -> None:
+    spec = {
+        "floors": 1,
+        "occupants": 2,
+        "rooms": [
+            {
+                "id": "bath-authority-review",
+                "name": "Bathroom",
+                "type": "bathroom",
+                "floor_number": 1,
+                "width": 2.2,
+                "length": 2.8,
+            }
+        ],
+    }
+    calculated = await calculate_house(spec)
+    attached = _attach_calculation_evidence(
+        calculated.to_dict(),
+        _runtime_snapshot(spec),
+    )
+
+    electrical_reviews = authority_review_items(
+        attached["electrical"]["calculation_evidence_manifest"]
+    )
+    sanitary_reviews = authority_review_items(
+        attached["sanitary"]["calculation_evidence_manifest"]
+    )
+
+    assert electrical_reviews
+    assert sanitary_reviews
+    assert all("authority_status" in item for item in electrical_reviews)
+    assert attached["electrical"]["calculation_evidence_manifest"][
+        "formula_contract"
+    ]["status"] == "NEEDS_REVIEW"
+
+
+@pytest.mark.asyncio
+async def test_calculation_truth_audit_requires_all_disciplines_and_one_basis() -> None:
+    spec = {
+        "floors": 1,
+        "occupants": 3,
+        "rooms": [
+            {
+                "id": "kitchen-truth-audit",
+                "name": "Kitchen",
+                "type": "kitchen",
+                "floor_number": 1,
+                "width": 3.0,
+                "length": 4.0,
+            },
+            {
+                "id": "bath-truth-audit",
+                "name": "Bathroom",
+                "type": "bathroom",
+                "floor_number": 1,
+                "width": 2.2,
+                "length": 2.8,
+            },
+        ],
+    }
+    calculated = await calculate_house(spec)
+    attached = _attach_calculation_evidence(
+        calculated.to_dict(),
+        _runtime_snapshot(spec),
+    )
+
+    report = build_calculation_truth_audit(attached)
+
+    assert report["truth_status"] == "PASS"
+    assert report["final_status"] == "NEEDS_REVIEW"
+    assert report["design_basis_hash"]
+    assert {row["discipline"] for row in report["disciplines"]} == {
+        "electrical",
+        "sanitary",
+        "structural",
+        "boq",
+    }
+    assert all(
+        row["independent_recompute_status"] == "PASS"
+        and row["formula_contract_status"] == "PASS"
+        for row in report["disciplines"]
+    )
+
+    missing_boq = deepcopy(attached)
+    missing_boq.pop("boq")
+    failed = build_calculation_truth_audit(missing_boq)
+    assert failed["truth_status"] == "FAIL"
+    assert "boq evidence manifest is missing" in failed["errors"]
 
 
 @pytest.mark.asyncio

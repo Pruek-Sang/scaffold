@@ -34,6 +34,7 @@ class DXFDeviceInput:
     topology_device_id: str | None = None
     semantic_type: str | None = None
     circuit_id: str | None = None
+    circuit_no: int | None = None
     phase: str | None = None
     breaker_a: float | None = None
     wire_size_mm2: float | None = None
@@ -88,6 +89,11 @@ class DXFDeviceInput:
             ),
             circuit_id=(
                 str(data["circuit_id"]) if data.get("circuit_id") is not None else None
+            ),
+            circuit_no=(
+                int(data["circuit_no"])
+                if data.get("circuit_no") is not None
+                else None
             ),
             phase=str(data["phase"]) if data.get("phase") is not None else None,
             breaker_a=(
@@ -212,6 +218,11 @@ class DXFFixtureInput:
     catalog_ref: str | None = None
     supply_type: str | None = None
     drain_size_mm: float | None = None
+    supply_size_mm: float | None = None
+    vent_size_mm: float | None = None
+    dfu: float | None = None
+    wsfu: float | None = None
+    slope_label: str | None = None
     source_status: str = "needs_data"
     source_ref: dict[str, Any] = field(default_factory=dict)
     fixture_id: str | None = None
@@ -248,6 +259,23 @@ class DXFFixtureInput:
             drain_size_mm=(
                 float(data["drain_size_mm"])
                 if data.get("drain_size_mm") is not None
+                else None
+            ),
+            supply_size_mm=(
+                float(data["supply_size_mm"])
+                if data.get("supply_size_mm") is not None
+                else None
+            ),
+            vent_size_mm=(
+                float(data["vent_size_mm"])
+                if data.get("vent_size_mm") is not None
+                else None
+            ),
+            dfu=float(data["dfu"]) if data.get("dfu") is not None else None,
+            wsfu=float(data["wsfu"]) if data.get("wsfu") is not None else None,
+            slope_label=(
+                str(data["slope_label"])
+                if data.get("slope_label") is not None
                 else None
             ),
             source_status=str(data.get("source_status") or "needs_data"),
