@@ -12,7 +12,7 @@ import json
 import math
 import zipfile
 from dataclasses import asdict, dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, cast
 
 import ezdxf
 from ezdxf import bbox
@@ -479,6 +479,10 @@ def extract_cad_package_truth_facts(package_bytes: bytes) -> dict[str, Any]:
             for value in (drawing_paths, drawing_hashes, package_paths, package_hashes)
         ):
             raise ValueError("CAD manifest proof paths/hashes are incomplete")
+        drawing_paths = cast(Mapping[str, Any], drawing_paths)
+        drawing_hashes = cast(Mapping[str, Any], drawing_hashes)
+        package_paths = cast(Mapping[str, Any], package_paths)
+        package_hashes = cast(Mapping[str, Any], package_hashes)
 
         proof_specs = {
             "drawing_model": (
@@ -549,45 +553,31 @@ def extract_cad_package_truth_facts(package_bytes: bytes) -> dict[str, Any]:
             f"CAD floor-count drift: {sorted(declared_floor_counts)}"
         )
 
-    floor_rooms = [
+    floor_rooms: list[Mapping[str, Any]] = [
         room
         for floor in floors
-        for room in (
-            floor.get("rooms") if isinstance(floor.get("rooms"), list) else []
-        )
-        if isinstance(room, Mapping)
+        for room in _rows(floor.get("rooms"))
     ]
-    floor_openings = [
+    floor_openings: list[Mapping[str, Any]] = [
         opening
         for floor in floors
-        for opening in (
-            floor.get("openings")
-            if isinstance(floor.get("openings"), list)
-            else []
-        )
-        if isinstance(opening, Mapping)
+        for opening in _rows(floor.get("openings"))
     ]
     collections = {
         "rooms": _semantic_ids(floor_rooms, "id"),
         "openings": _semantic_ids(floor_openings, "id"),
         "circuits": _semantic_ids(
-            composition.get("devices")
-            if isinstance(composition.get("devices"), list)
-            else [],
+            _rows(composition.get("devices")),
             "circuit_id",
         ),
         "fixtures": _semantic_ids(
-            composition.get("fixtures")
-            if isinstance(composition.get("fixtures"), list)
-            else [],
+            _rows(composition.get("fixtures")),
             "fixture_id",
             "plumbing_fixture_id",
             "id",
         ),
         "routes": _semantic_ids(
-            composition.get("routes")
-            if isinstance(composition.get("routes"), list)
-            else [],
+            _rows(composition.get("routes")),
             "source_route_id",
             "route_id",
         ),
@@ -636,12 +626,7 @@ def extract_cad_package_truth_facts(package_bytes: bytes) -> dict[str, Any]:
                     "room_type": str(room.get("room_type") or room.get("type") or ""),
                     "boundary_vertices": room.get("boundary_vertices") or [],
                 }
-                for room in (
-                    floor.get("rooms")
-                    if isinstance(floor.get("rooms"), list)
-                    else []
-                )
-                if isinstance(room, Mapping)
+                for room in _rows(floor.get("rooms"))
             ],
         }
         for floor in sorted(floors, key=lambda row: int(row.get("floor_number") or 0))
@@ -1147,7 +1132,7 @@ def _verify_device_coordinates(
             point = entity.dxf.center
         else:
             continue
-        circuit_id = _xdata_mapping(entity).get("circuit_id")
+        circuit_id = str(_xdata_mapping(entity).get("circuit_id") or "")
         if not circuit_id:
             continue
         actual.setdefault(circuit_id, set()).add((float(point.x), float(point.y)))
@@ -1264,7 +1249,7 @@ def _verify_route_coordinates(
         # must not be compared with plan coordinates registered in WCS.
         if entity_data.get("coordinate_frame") != "WCS":
             continue
-        route_id = entity_data.get("route_id")
+        route_id = str(entity_data.get("route_id") or "")
         if not route_id:
             continue
         actual.setdefault(route_id, []).append(

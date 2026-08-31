@@ -636,8 +636,13 @@ def _sld_geometry_metrics(
     rows: dict[int, list[float]] = {}
     for x, y in branch_positions:
         rows.setdefault(round(y), []).append(x)
-    for values in rows.values():
-        for left, right in zip(sorted(values), sorted(values)[1:], strict=False):
+    for branch_x_positions in rows.values():
+        sorted_x_positions = sorted(branch_x_positions)
+        for left, right in zip(
+            sorted_x_positions,
+            sorted_x_positions[1:],
+            strict=False,
+        ):
             if (right - left) / denominator < 18.0:
                 tight_spacing += 1
 
@@ -1003,7 +1008,9 @@ def build_rendered_cad_drafting_report(
             try:
                 pixel = _pixel_metrics(image_bytes)
                 model = _model_metrics(document, sheet)
-                metrics = RenderedSheetMetrics(**pixel, **model)
+                metrics_payload: dict[str, Any] = dict(pixel)
+                metrics_payload.update(model)
+                metrics = RenderedSheetMetrics(**metrics_payload)
                 category_scores = _category_scores(
                     document=document,
                     sheet=sheet,

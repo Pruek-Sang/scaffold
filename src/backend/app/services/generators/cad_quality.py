@@ -740,7 +740,7 @@ def _check_floor_dxf_contract(
         )
 
     if len(valid_viewports) == 1 and expected_scale > 0:
-        viewport = valid_viewports[0]
+        viewport = cast(Any, valid_viewports[0])
         actual_scale = float(viewport.dxf.view_height) / float(viewport.dxf.height)
         viewport_scale_ok = math.isclose(
             actual_scale,

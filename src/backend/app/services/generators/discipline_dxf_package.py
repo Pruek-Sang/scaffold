@@ -128,6 +128,47 @@ def _sheet_marker(entity: Any) -> str | None:
     return _xdata_value(entity, "sheet_layout")
 
 
+def _geometry_set_translation(
+    source_bounds: Sequence[tuple[float, float, float, float]],
+    target_bounds: Sequence[tuple[float, float, float, float]],
+    *,
+    tolerance_mm: float = 1.0,
+) -> tuple[float, float] | None:
+    """Return one translation only when both complete geometry sets agree."""
+
+    if not source_bounds or len(source_bounds) != len(target_bounds):
+        return None
+    translation = (
+        min(bounds[0] for bounds in target_bounds)
+        - min(bounds[0] for bounds in source_bounds),
+        min(bounds[1] for bounds in target_bounds)
+        - min(bounds[1] for bounds in source_bounds),
+    )
+    unmatched_targets = list(target_bounds)
+    for source in source_bounds:
+        translated = (
+            source[0] + translation[0],
+            source[1] + translation[1],
+            source[2] + translation[0],
+            source[3] + translation[1],
+        )
+        match_index = next(
+            (
+                index
+                for index, target in enumerate(unmatched_targets)
+                if all(
+                    abs(actual - expected) <= tolerance_mm
+                    for actual, expected in zip(translated, target, strict=True)
+                )
+            ),
+            None,
+        )
+        if match_index is None:
+            return None
+        unmatched_targets.pop(match_index)
+    return translation if not unmatched_targets else None
+
+
 def _layout_wcs_translation(
     document: Any,
     entities: Sequence[Any],
@@ -138,39 +179,53 @@ def _layout_wcs_translation(
     """Recover the legacy view offset from matching source room geometry."""
 
     base_rooms: dict[str, tuple[float, float, float, float]] = {}
+    base_room_bounds: list[tuple[float, float, float, float]] = []
     # The floor renderer always emits one source-linked A-ROOM polygon.  An
     # A-WALL room outline only exists when the floor has no persisted wall
     # segments, so using A-WALL alone rejects valid source-driven drawings.
     for preferred_layer in ("A-ROOM", "A-WALL"):
+        layer_bounds: list[tuple[float, float, float, float]] = []
         for entity in document.modelspace():
             room_id = _xdata_value(entity, "room_id")
             if (
-                not room_id
-                or room_id in base_rooms
-                or _sheet_marker(entity) is not None
+                _sheet_marker(entity) is not None
                 or entity.dxftype() != "LWPOLYLINE"
                 or str(entity.dxf.get("layer", "")) != preferred_layer
             ):
                 continue
-            base_rooms[room_id] = _entity_bounds((entity,))
+            room_bounds = _entity_bounds((entity,))
+            layer_bounds.append(room_bounds)
+            if room_id and room_id not in base_rooms:
+                base_rooms[room_id] = room_bounds
+        if layer_bounds:
+            base_room_bounds = layer_bounds
+            break
 
     translations: list[tuple[float, float]] = []
+    source_anchor_bounds: list[tuple[float, float, float, float]] = []
     for entity in entities:
         room_id = _xdata_value(entity, "room_id")
         if (
-            not room_id
-            or room_id not in base_rooms
-            or entity.dxftype() != "LWPOLYLINE"
+            entity.dxftype() != "LWPOLYLINE"
             or not (set(_xdata_values(entity)) & anchor_markers)
         ):
             continue
         source = _entity_bounds((entity,))
+        source_anchor_bounds.append(source)
+        if not room_id or room_id not in base_rooms:
+            continue
         target = base_rooms[room_id]
         translations.append((target[0] - source[0], target[1] - source[1]))
     if not translations:
-        raise ValueError(
-            f"Source layout {layout_name} cannot be registered to floor-plan WCS"
+        geometry_translation = _geometry_set_translation(
+            source_anchor_bounds,
+            base_room_bounds,
         )
+        if geometry_translation is None:
+            raise ValueError(
+                f"Source layout {layout_name} cannot be registered to floor-plan WCS"
+            )
+        return geometry_translation
     anchor = translations[0]
     if any(
         abs(candidate[0] - anchor[0]) > 1.0
@@ -216,21 +271,21 @@ def _roof_wcs_translation(
                 max(point[1] for point in points),
             )
 
-        translations: list[tuple[float, float]] = []
-        for entity in entities:
-            # ROOF_PLANE also tags its source-linked annotation. Only the
-            # editable plane boundary is a valid registration anchor; text
-            # extents are layout-dependent and cannot define WCS.
-            if (
-                entity.dxftype() != "LWPOLYLINE"
-                or "ROOF_PLANE" not in _xdata_values(entity)
-            ):
-                continue
-        plane_id = _xdata_value(entity, "roof_plane_id")
-        if not plane_id or plane_id not in expected:
+    translations: list[tuple[float, float]] = []
+    for entity in entities:
+        # ROOF_PLANE also tags its source-linked annotation. Only the editable
+        # plane boundary is a valid registration anchor; text extents are
+        # layout-dependent and cannot define WCS.
+        if (
+            entity.dxftype() != "LWPOLYLINE"
+            or "ROOF_PLANE" not in _xdata_values(entity)
+        ):
+            continue
+        source_plane_id = _xdata_value(entity, "roof_plane_id")
+        if not source_plane_id or source_plane_id not in expected:
             continue
         source_bounds = _entity_bounds((entity,))
-        target_bounds = expected[plane_id]
+        target_bounds = expected[source_plane_id]
         translations.append(
             (
                 target_bounds[0] - source_bounds[0],
@@ -1507,7 +1562,12 @@ def _draw_structural_preliminary(
         y_value = footing.get("y_mm")
         width = footing.get("width_mm")
         length = footing.get("length_mm")
-        if all(isinstance(value, (int, float)) for value in (x_value, y_value, width, length)):
+        if (
+            isinstance(x_value, (int, float))
+            and isinstance(y_value, (int, float))
+            and isinstance(width, (int, float))
+            and isinstance(length, (int, float))
+        ):
             x = float(x_value)
             y = float(y_value)
             half_w = float(width) / 2.0

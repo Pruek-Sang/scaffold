@@ -259,6 +259,7 @@ def draw_electrical_sld_view(
         label_text = device.label
         label_zone_width = 2800.0
         label_zone_height = 900.0
+        label: Any
         if device.semantic_type == "branch_breaker":
             label_text = (
                 f"{device.attributes.get('circuit_id', '')} | "

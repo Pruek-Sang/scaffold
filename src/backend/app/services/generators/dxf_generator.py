@@ -3142,7 +3142,7 @@ class DXFGenerator(BaseGenerator):
                     if input_data.dxf_composition
                     else str(design_run_id)
                 )
-                manifest = {
+                manifest: dict[str, Any] = {
                     "schema": "scaffold.dxf.manifest/2",
                     "project_id": lineage["project_id"],
                     "spec_id": lineage["spec_id"],
