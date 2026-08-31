@@ -883,6 +883,7 @@ class TestSchemas:
         mock_run = MagicMock(spec=DesignRun)
         mock_run.id = uuid.uuid4()
         mock_run.project_id = uuid.uuid4()
+        mock_run.price_book_id = uuid.uuid4()
         mock_run.status = "completed"
         mock_run.input_snapshot = {}
         mock_run.result_summary = {"discipline_count": 9}
@@ -892,6 +893,7 @@ class TestSchemas:
 
         resp = DesignRunResponse.model_validate(mock_run)
         assert resp.status == "completed"
+        assert resp.price_book_id == mock_run.price_book_id
         assert resp.result_summary == {"discipline_count": 9}
 
     def test_boq_summary_response(self) -> None:
