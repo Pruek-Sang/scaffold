@@ -14,9 +14,15 @@ from hashlib import sha256
 from typing import Any
 
 from app.services.calculators.civil import resolve_structural_profile
+from app.services.calculators.evidence_contract import (
+    CALCULATION_EVIDENCE_SCHEMA_V1,
+    CALCULATION_EVIDENCE_SCHEMA_V2,
+    finalize_evidence_manifest,
+    verify_evidence_contract,
+)
 
 
-EVIDENCE_SCHEMA = "scaffold.calculation_evidence_manifest/1"
+EVIDENCE_SCHEMA = CALCULATION_EVIDENCE_SCHEMA_V2
 STRUCTURAL_FORMULA_ID = "scaffold.structural.preliminary-gravity-loads/1"
 
 
@@ -101,7 +107,7 @@ def resolve_structural_document_source(
     resolved["floor_count"] = floor_count
     resolved["slab_thickness_m"] = slab_thickness_m
 
-    manifest = {
+    manifest = finalize_evidence_manifest({
         "schema": EVIDENCE_SCHEMA,
         "discipline": "structural",
         "design_basis_hash": design_basis_hash,
@@ -122,8 +128,7 @@ def resolve_structural_document_source(
                 "status": "calculated",
             }
         ],
-    }
-    manifest["manifest_hash"] = _hash_payload(manifest)
+    })
     resolved["calculation_evidence_manifest"] = manifest
     return resolved
 
@@ -132,7 +137,8 @@ def verify_structural_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     """Independently recompute the structural manifest and report mismatches."""
 
     errors: list[str] = []
-    if manifest.get("schema") != EVIDENCE_SCHEMA:
+    schema = manifest.get("schema")
+    if schema not in {EVIDENCE_SCHEMA, CALCULATION_EVIDENCE_SCHEMA_V1}:
         errors.append("manifest schema is invalid")
     if manifest.get("discipline") != "structural":
         errors.append("manifest discipline is invalid")
@@ -167,6 +173,8 @@ def verify_structural_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
 
     if manifest.get("manifest_hash") != _hash_payload(manifest):
         errors.append("manifest_hash does not match payload")
+    if schema == EVIDENCE_SCHEMA:
+        errors.extend(verify_evidence_contract(manifest))
     return errors
 
 

@@ -8,8 +8,15 @@ from copy import deepcopy
 from hashlib import sha256
 from typing import Any
 
+from app.services.calculators.evidence_contract import (
+    QUANTITY_EVIDENCE_SCHEMA_V1,
+    QUANTITY_EVIDENCE_SCHEMA_V2,
+    finalize_evidence_manifest,
+    verify_evidence_contract,
+)
 
-QUANTITY_EVIDENCE_SCHEMA = "scaffold.quantity_evidence_manifest/1"
+
+QUANTITY_EVIDENCE_SCHEMA = QUANTITY_EVIDENCE_SCHEMA_V2
 FLOOR_FINISH_WASTE_FACTOR = 1.05
 CABLE_WASTE_FACTOR = 1.10
 CONDUIT_WASTE_FACTOR = 1.10
@@ -318,7 +325,7 @@ def resolve_quantity_evidence(
         item["quantity_source_status"] = source_status
         items.append(item)
 
-    manifest = {
+    manifest = finalize_evidence_manifest({
         "schema": QUANTITY_EVIDENCE_SCHEMA,
         "discipline": "boq",
         "design_basis_hash": str(
@@ -344,8 +351,7 @@ def resolve_quantity_evidence(
             for item in items
         ],
         "warnings": warnings,
-    }
-    manifest["manifest_hash"] = _hash_payload(manifest)
+    }, schema=QUANTITY_EVIDENCE_SCHEMA)
     verification_errors = verify_quantity_evidence_manifest(manifest)
     if verification_errors:
         raise QuantityEvidenceError(
@@ -365,7 +371,8 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     """Recompute every quantity and compare it with the item projection."""
 
     errors: list[str] = []
-    if manifest.get("schema") != QUANTITY_EVIDENCE_SCHEMA:
+    schema = manifest.get("schema")
+    if schema not in {QUANTITY_EVIDENCE_SCHEMA, QUANTITY_EVIDENCE_SCHEMA_V1}:
         errors.append("manifest schema is invalid")
     if manifest.get("discipline") != "boq":
         errors.append("manifest discipline is invalid")
@@ -427,6 +434,13 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     recorded_hash = str(stable.pop("manifest_hash", ""))
     if recorded_hash != _hash_payload(stable):
         errors.append("manifest_hash does not match payload")
+    if schema == QUANTITY_EVIDENCE_SCHEMA:
+        errors.extend(
+            verify_evidence_contract(
+                manifest,
+                accepted_schemas={QUANTITY_EVIDENCE_SCHEMA},
+            )
+        )
     return errors
 
 
@@ -552,6 +566,7 @@ def _entry(
     return {
         "evidence_id": evidence_id,
         "formula_id": formula_id,
+        "formula_version": formula_id.rsplit("/", 1)[-1],
         "inputs": inputs,
         "outputs": outputs,
         "source_refs": source_refs,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import json
 import uuid
@@ -23,6 +24,7 @@ from app.services.calculators.layout_engine import (
 from app.services.cross_artifact_trace import (
     build_electrical_artifact_trace,
     build_engineer_package_parity,
+    sanitary_slope_percent,
 )
 from app.services.design_runs import _attach_calculation_evidence
 from app.services.generators.base import (
@@ -35,6 +37,9 @@ from app.services.generators.drawing_set_model import (
     build_drawing_set_model,
 )
 from app.services.generators.cad_quality import verify_dxf_zip_quality
+from app.services.generators.cad_truth_gate import (
+    build_discipline_cad_truth_report,
+)
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.mep_dxf_mapper import (
@@ -518,6 +523,614 @@ async def test_dxf_xdata_reconciles_with_calculation_models() -> None:
         "sanitary_fixture_source_xdata",
     }
     assert all(check["pass"] for check in semantic_checks.values())
+
+
+@pytest.mark.asyncio
+async def test_discipline_package_projects_one_source_model_without_cross_discipline_leakage() -> (
+    None
+):
+    input_data = await _input_from_spec(_three_phase_spec())
+    topology, _panel = build_electrical_models(input_data)
+    route_model = build_sanitary_route_model(input_data)
+
+    generated = await DXFGenerator().generate(input_data)
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as bundle:
+        names = set(bundle.namelist())
+        manifest = json.loads(bundle.read("manifest.json"))
+        discipline_bytes = {
+            file_name: bundle.read(file_name)
+            for file_name in (
+                "A-ARCH.dxf",
+                "E-ELECTRICAL.dxf",
+                "P-SANITARY.dxf",
+            )
+        }
+        documents = {
+            file_name: ezdxf.read(
+                io.StringIO(file_bytes.decode("utf-8"))
+            )
+            for file_name, file_bytes in discipline_bytes.items()
+        }
+        legacy_floor_documents = {
+            floor_number: ezdxf.read(
+                io.StringIO(
+                    bundle.read(f"dxf/floor-{floor_number}.dxf").decode("utf-8")
+                )
+            )
+            for floor_number in (1, 2)
+        }
+        cross_trace = json.loads(bundle.read("cross-artifact-trace.json"))
+        standards_root = bundle.read("standards-report.json")
+        standards_proof = bundle.read("proofs/standards_report.json")
+        gap_pdf = bundle.read("assumptions-and-gaps.pdf")
+        dws = bundle.read("SCAFFOLD.dws")
+        ctb = bundle.read("plot-styles/SCAFFOLD-MONO.ctb")
+
+    assert {
+        "A-ARCH.dxf",
+        "E-ELECTRICAL.dxf",
+        "P-SANITARY.dxf",
+        "dxf/floor-1.dxf",
+        "dxf/floor-2.dxf",
+        "cross-artifact-trace.json",
+        "standards-report.json",
+        "assumptions-and-gaps.pdf",
+        "SCAFFOLD.dws",
+        "plot-styles/SCAFFOLD-MONO.ctb",
+    } <= names
+    assert "S-STRUCTURAL-PRELIM.dxf" not in names
+    package = manifest["cad_package_contract"]
+    assert package["delivery_status"] == (
+        "DISCIPLINE_PACKAGE_TRUTH_VERIFIED_NEEDS_DRAFTING_NATIVE_HUMAN_LIVE"
+    )
+    assert manifest["cad_truth_gate"]["verdict"] == "PASS"
+    assert manifest["cad_truth_gate"]["truth_score"] == 100.0
+    assert manifest["cad_acceptance"]["verdict"] == "NEEDS_EVIDENCE"
+    assert cross_trace["status"] == "NEEDS_EXPORT_REGISTRY_EVIDENCE"
+    assert cross_trace["lineage"]["design_run_id"] == str(input_data.design_run_id)
+    assert cross_trace["entries"]
+    assert standards_root == standards_proof
+    assert gap_pdf.startswith(b"%PDF")
+    assert dws.startswith(b"AC10")
+    assert ctb.startswith(b"PIAFILEVERSION_2.0,CTBVER1")
+    assert {
+        row["file_name"] for row in package["discipline_files"]
+    } == {
+        "A-ARCH.dxf",
+        "E-ELECTRICAL.dxf",
+        "P-SANITARY.dxf",
+    }
+    assert all(
+        row["sha256"]
+        == hashlib.sha256(discipline_bytes[row["file_name"]]).hexdigest()
+        for row in package["discipline_files"]
+    )
+
+    architecture = documents["A-ARCH.dxf"]
+    electrical = documents["E-ELECTRICAL.dxf"]
+    sanitary = documents["P-SANITARY.dxf"]
+    legacy_floor_xdata = [
+        _xdata(entity)
+        for document in legacy_floor_documents.values()
+        for entity in document.modelspace()
+    ]
+    assert {
+        data["circuit_id"]
+        for data in legacy_floor_xdata
+        if data.get("circuit_id")
+    } == {circuit.circuit_id for circuit in topology.circuits}
+    assert {
+        data["fixture_id"]
+        for data in legacy_floor_xdata
+        if data.get("fixture_id")
+    } == {fixture.fixture_id for fixture in route_model.fixtures}
+    assert {
+        data["route_id"]
+        for data in legacy_floor_xdata
+        if data.get("route_id")
+    } == {segment.segment_id for segment in route_model.segments}
+    for floor_document in legacy_floor_documents.values():
+        active_custom_viewports = [
+            viewport
+            for viewport in floor_document.layout("Layout1").query("VIEWPORT")
+            if int(viewport.dxf.id) > 1 and int(viewport.dxf.status) > 0
+        ]
+        assert len(active_custom_viewports) == 1
+        expected_frozen_layers = {
+            layer.dxf.name
+            for layer in floor_document.layers
+            if str(layer.dxf.name).startswith(("E-", "S-"))
+        }
+        assert set(active_custom_viewports[0].frozen_layers) == expected_frozen_layers
+        model_layers = {
+            str(entity.dxf.get("layer", ""))
+            for entity in floor_document.modelspace()
+        }
+        assert any(layer.startswith("E-") for layer in model_layers)
+        assert any(layer.startswith("S-") for layer in model_layers)
+    assert {
+        "A-000",
+        "A-201",
+        "A-202",
+    } <= set(architecture.layout_names_in_taborder())
+    assert {
+        "E-000",
+        "E-101",
+        "E-102",
+        "E-201",
+        "E-202",
+        "E-601",
+        "E-602",
+    } <= set(electrical.layout_names_in_taborder())
+    assert {
+        "P-000",
+        "P-201",
+        "P-202",
+        "P-401",
+        "P-601",
+        "P-602",
+    } <= set(sanitary.layout_names_in_taborder())
+    for document in documents.values():
+        paper_layouts = [
+            layout for layout in document.layouts if layout.name != "Model"
+        ]
+        assert [layout.block_record_name for layout in paper_layouts] == [
+            "*Paper_Space",
+            *[
+                f"*Paper_Space{index}"
+                for index in range(len(paper_layouts) - 1)
+            ],
+        ]
+        for layout in paper_layouts:
+            viewport_states = [
+                (
+                    int(viewport.dxf.id),
+                    int(viewport.dxf.status),
+                    str(viewport.dxf.layer),
+                )
+                for viewport in layout.query("VIEWPORT")
+            ]
+            assert (1, 1, "0") in viewport_states
+            assert any(
+                viewport_id > 1 and status > 0
+                for viewport_id, status, _layer in viewport_states
+            )
+
+    electrical_xdata = [
+        _xdata(entity)
+        for entity in electrical.modelspace()
+    ]
+    sanitary_xdata = [
+        _xdata(entity)
+        for entity in sanitary.modelspace()
+    ]
+    assert {
+        data["circuit_id"]
+        for data in electrical_xdata
+        if data.get("circuit_id")
+    } == {circuit.circuit_id for circuit in topology.circuits}
+    assert {
+        data["fixture_id"]
+        for data in sanitary_xdata
+        if data.get("fixture_id")
+    } == {fixture.fixture_id for fixture in route_model.fixtures}
+    assert {
+        data["route_id"]
+        for data in sanitary_xdata
+        if data.get("route_id")
+    } == {segment.segment_id for segment in route_model.segments}
+
+    fixture_schedule_entities = [
+        entity
+        for entity in sanitary.modelspace().query("TEXT")
+        if _xdata(entity).get("cad_sheet_id") == "P-601"
+        and _xdata(entity).get("schedule_field")
+    ]
+    route_schedule_entities = [
+        entity
+        for entity in sanitary.modelspace().query("TEXT")
+        if _xdata(entity).get("cad_sheet_id") == "P-602"
+        and _xdata(entity).get("schedule_field")
+    ]
+    assert fixture_schedule_entities
+    assert route_schedule_entities
+    assert all(
+        _xdata(entity).get("display_truncated") == "false"
+        and "..." not in str(entity.dxf.text)
+        for entity in (*fixture_schedule_entities, *route_schedule_entities)
+    )
+
+    fixture_id_cells = {
+        data["fixture_id"]: (str(entity.dxf.text), data["display_id"])
+        for entity in fixture_schedule_entities
+        for data in [_xdata(entity)]
+        if data.get("schedule_field") == "FIXTURE ID" and data.get("fixture_id")
+    }
+    assert set(fixture_id_cells) == {
+        fixture.fixture_id for fixture in route_model.fixtures
+    }
+    assert all(display_text == display_id for display_text, display_id in fixture_id_cells.values())
+
+    fixture_room_cells = {
+        data["fixture_id"]: str(entity.dxf.text)
+        for entity in fixture_schedule_entities
+        for data in [_xdata(entity)]
+        if data.get("schedule_field") == "ROOM" and data.get("fixture_id")
+    }
+    assert fixture_room_cells == {
+        fixture.fixture_id: fixture.room_name for fixture in route_model.fixtures
+    }
+
+    expected_slope_text = {
+        segment.segment_id: (
+            f"{sanitary_slope_percent(segment.slope_label):g}%"
+            if sanitary_slope_percent(segment.slope_label) is not None
+            else "-"
+        )
+        for segment in route_model.segments
+    }
+    slope_cells = {
+        data["route_id"]: str(entity.dxf.text)
+        for entity in route_schedule_entities
+        for data in [_xdata(entity)]
+        if data.get("schedule_field") == "SLOPE" and data.get("route_id")
+    }
+    assert slope_cells == expected_slope_text
+
+    direction_display = {
+        "toward main stack": "TO STACK",
+        "toward septic/tank": "TO SEPTIC",
+        "to fixture": "TO FIXTURE",
+        "vent to roof": "TO ROOF",
+        "vertical riser": "RISER",
+    }
+    flow_cells = {
+        data["route_id"]: str(entity.dxf.text)
+        for entity in route_schedule_entities
+        for data in [_xdata(entity)]
+        if data.get("schedule_field") == "FLOW" and data.get("route_id")
+    }
+    assert flow_cells == {
+        segment.segment_id: direction_display.get(
+            segment.direction_label,
+            segment.direction_label,
+        )
+        for segment in route_model.segments
+    }
+    sanitary_contract = next(
+        row
+        for row in package["discipline_files"]
+        if row["file_name"] == "P-SANITARY.dxf"
+    )
+    route_schedule_contract = next(
+        row for row in sanitary_contract["sheets"] if row["sheet_id"] == "P-602"
+    )
+    assert route_schedule_contract["viewport_scale"] == "1:150"
+    assert min(float(entity.dxf.height) / 150.0 for entity in route_schedule_entities) >= 2.0
+    assert not any(
+        str(entity.dxf.get("layer", "")).startswith("S-")
+        for entity in electrical.modelspace()
+    )
+    assert not any(
+        str(entity.dxf.get("layer", "")).startswith("E-")
+        for entity in sanitary.modelspace()
+    )
+    assert all(
+        data.get("cad_sheet_id") and data.get("source_layer")
+        for document in documents.values()
+        for entity in document.modelspace()
+        for data in [_xdata(entity)]
+    )
+    assert all(
+        document.dxfversion >= "AC1024"
+        and document.header.get("$INSUNITS") == 4
+        and not list(document.audit().errors)
+        for document in documents.values()
+    )
+
+
+@pytest.mark.asyncio
+async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
+    spec = _three_phase_spec()
+    spec["orientation"] = "east"
+    input_data = await _input_from_spec(spec)
+    generated = await DXFGenerator().generate(input_data)
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as package:
+        bundle = {name: package.read(name) for name in package.namelist()}
+    manifest = json.loads(bundle["manifest.json"])
+    package_contract = json.loads(bundle["proofs/cad_package_contract.json"])
+    coordinate = package_contract["coordinate_system"]
+    assert coordinate == {
+        "units": "millimeters",
+        "x_axis": "EAST",
+        "y_axis": "NORTH",
+        "origin": [0.0, 0.0, 0.0],
+        "orientation": "east",
+        "building_rotation_deg": 90.0,
+        "source_status": "explicit_design_input",
+        "export_tolerance_mm": 1.0,
+    }
+
+    report = build_discipline_cad_truth_report(manifest, bundle)
+    assert report["verdict"] == "PASS", report["errors"]
+    assert any(
+        check["check"] == "P-SANITARY.dxf:plan_entities_registered_in_wcs"
+        and check["pass"]
+        for check in report["checks"]
+    )
+
+    sanitary = ezdxf.read(
+        io.StringIO(bundle["P-SANITARY.dxf"].decode("utf-8"))
+    )
+    source_fixture = input_data.dxf_composition.fixtures[0]
+    fixture_entity = next(
+        entity
+        for entity in sanitary.modelspace().query("CIRCLE")
+        if _xdata(entity).get("fixture_id") == source_fixture.fixture_id
+        and _xdata(entity).get("cad_sheet_id")
+        == f"P-20{source_fixture.floor_number}"
+    )
+    fixture_center = fixture_entity.dxf.center
+    assert float(fixture_center.x) == pytest.approx(
+        float(source_fixture.y_mm), abs=1.0
+    )
+    assert float(fixture_center.y) == pytest.approx(
+        -float(source_fixture.x_mm), abs=1.0
+    )
+    assert _xdata(fixture_entity)["coordinate_frame"] == "WCS"
+    assert _xdata(fixture_entity)["wcs_rotation_deg"] == "90"
+
+    north_stems = [
+        entity
+        for entity in sanitary.modelspace().query("LINE")
+        if _xdata(entity).get("north_component") == "stem"
+    ]
+    sanitary_plan_sheets = {
+        row["sheet_id"]
+        for file_contract in package_contract["files"]
+        if file_contract["file_name"] == "P-SANITARY.dxf"
+        for row in file_contract["sheets"]
+        if row["model_kind"] == "sanitary_plan"
+    }
+    assert {_xdata(entity)["cad_sheet_id"] for entity in north_stems} == (
+        sanitary_plan_sheets
+    )
+    assert all(
+        float(entity.dxf.end.x) == pytest.approx(float(entity.dxf.start.x))
+        and float(entity.dxf.end.y) > float(entity.dxf.start.y)
+        for entity in north_stems
+    )
+
+    tampered_bundle = dict(bundle)
+    tampered_manifest = deepcopy(manifest)
+    tags = [
+        (
+            tag.code,
+            "wcs_rotation_deg=0"
+            if str(tag.value).startswith("wcs_rotation_deg=")
+            else tag.value,
+        )
+        for tag in fixture_entity.get_xdata("SCAFFOLD")
+    ]
+    fixture_entity.set_xdata("SCAFFOLD", tags)
+    stream = io.StringIO()
+    sanitary.write(stream)
+    tampered_bytes = stream.getvalue().encode("utf-8")
+    tampered_bundle["P-SANITARY.dxf"] = tampered_bytes
+    next(
+        row
+        for row in tampered_manifest["cad_package_contract"]["discipline_files"]
+        if row["file_name"] == "P-SANITARY.dxf"
+    )["sha256"] = hashlib.sha256(tampered_bytes).hexdigest()
+    tampered_report = build_discipline_cad_truth_report(
+        tampered_manifest,
+        tampered_bundle,
+    )
+    assert tampered_report["verdict"] == "FAIL"
+    assert any(
+        "declared WCS rotation" in error
+        for error in tampered_report["errors"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering() -> None:
+    input_data = await _input_from_spec(_three_phase_spec())
+    generated = await DXFGenerator().generate(input_data)
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as package:
+        bundle = {name: package.read(name) for name in package.namelist()}
+    manifest = json.loads(bundle["manifest.json"])
+
+    report = build_discipline_cad_truth_report(manifest, bundle)
+    assert report["verdict"] == "PASS", report["errors"]
+    assert report["truth_score"] == 100.0
+    assert {row["file_name"] for row in report["files"]} == {
+        "A-ARCH.dxf",
+        "E-ELECTRICAL.dxf",
+        "P-SANITARY.dxf",
+    }
+    assert all(row["verdict"] == "PASS" for row in report["files"])
+
+    missing_support_bundle = dict(bundle)
+    missing_support_bundle.pop("cross-artifact-trace.json")
+    missing_support_report = build_discipline_cad_truth_report(
+        manifest,
+        missing_support_bundle,
+    )
+    assert missing_support_report["verdict"] == "FAIL"
+    assert any(
+        "support files" in error.lower()
+        for error in missing_support_report["errors"]
+    )
+
+    ctb_bundle = dict(bundle)
+    ctb_bundle["plot-styles/SCAFFOLD-MONO.ctb"] = b"not-a-native-ctb"
+    ctb_report = build_discipline_cad_truth_report(manifest, ctb_bundle)
+    assert ctb_report["verdict"] == "FAIL"
+    assert any("dws/ctb" in error.lower() for error in ctb_report["errors"])
+
+    hash_manifest = deepcopy(manifest)
+    hash_manifest["cad_package_contract"]["discipline_files"][0]["sha256"] = "0" * 64
+    hash_report = build_discipline_cad_truth_report(hash_manifest, bundle)
+    assert hash_report["verdict"] == "FAIL"
+    assert any("sha256" in error.lower() for error in hash_report["errors"])
+
+    circuit_bundle = dict(bundle)
+    circuit_manifest = deepcopy(manifest)
+    electrical = ezdxf.read(
+        io.StringIO(circuit_bundle["E-ELECTRICAL.dxf"].decode("utf-8"))
+    )
+    circuit_entity = next(
+        entity
+        for entity in electrical.modelspace()
+        if _xdata(entity).get("circuit_id")
+    )
+    circuit_tags = [
+        (
+            tag.code,
+            "circuit_id=TAMPERED-CIRCUIT"
+            if str(tag.value).startswith("circuit_id=")
+            else tag.value,
+        )
+        for tag in circuit_entity.get_xdata("SCAFFOLD")
+    ]
+    circuit_entity.set_xdata("SCAFFOLD", circuit_tags)
+    circuit_stream = io.StringIO()
+    electrical.write(circuit_stream)
+    circuit_bytes = circuit_stream.getvalue().encode("utf-8")
+    circuit_bundle["E-ELECTRICAL.dxf"] = circuit_bytes
+    next(
+        row
+        for row in circuit_manifest["cad_package_contract"]["discipline_files"]
+        if row["file_name"] == "E-ELECTRICAL.dxf"
+    )["sha256"] = hashlib.sha256(circuit_bytes).hexdigest()
+    circuit_report = build_discipline_cad_truth_report(
+        circuit_manifest,
+        circuit_bundle,
+    )
+    assert circuit_report["verdict"] == "FAIL"
+    assert any("circuit" in error.lower() for error in circuit_report["errors"])
+
+    breaker_bundle = dict(bundle)
+    breaker_manifest = deepcopy(manifest)
+    electrical = ezdxf.read(
+        io.StringIO(breaker_bundle["E-ELECTRICAL.dxf"].decode("utf-8"))
+    )
+    breaker_entity = next(
+        entity
+        for entity in electrical.modelspace()
+        if entity.dxftype() == "INSERT"
+        and _xdata(entity).get("breaker_a")
+    )
+    breaker_tags = [
+        (
+            tag.code,
+            "breaker_a=999"
+            if str(tag.value).startswith("breaker_a=")
+            else tag.value,
+        )
+        for tag in breaker_entity.get_xdata("SCAFFOLD")
+    ]
+    breaker_entity.set_xdata("SCAFFOLD", breaker_tags)
+    breaker_stream = io.StringIO()
+    electrical.write(breaker_stream)
+    breaker_bytes = breaker_stream.getvalue().encode("utf-8")
+    breaker_bundle["E-ELECTRICAL.dxf"] = breaker_bytes
+    next(
+        row
+        for row in breaker_manifest["cad_package_contract"]["discipline_files"]
+        if row["file_name"] == "E-ELECTRICAL.dxf"
+    )["sha256"] = hashlib.sha256(breaker_bytes).hexdigest()
+    breaker_report = build_discipline_cad_truth_report(
+        breaker_manifest,
+        breaker_bundle,
+    )
+    assert breaker_report["verdict"] == "FAIL"
+    assert any("breaker_a" in error for error in breaker_report["errors"])
+
+    slope_bundle = dict(bundle)
+    slope_manifest = deepcopy(manifest)
+    sanitary = ezdxf.read(
+        io.StringIO(slope_bundle["P-SANITARY.dxf"].decode("utf-8"))
+    )
+    slope_entity = next(
+        entity
+        for entity in sanitary.modelspace().query("LWPOLYLINE")
+        if _xdata(entity).get("route_id")
+        and _xdata(entity).get("slope_percent")
+    )
+    slope_tags = [
+        (
+            tag.code,
+            "slope_percent=99"
+            if str(tag.value).startswith("slope_percent=")
+            else tag.value,
+        )
+        for tag in slope_entity.get_xdata("SCAFFOLD")
+    ]
+    slope_entity.set_xdata("SCAFFOLD", slope_tags)
+    slope_stream = io.StringIO()
+    sanitary.write(slope_stream)
+    slope_bytes = slope_stream.getvalue().encode("utf-8")
+    slope_bundle["P-SANITARY.dxf"] = slope_bytes
+    next(
+        row
+        for row in slope_manifest["cad_package_contract"]["discipline_files"]
+        if row["file_name"] == "P-SANITARY.dxf"
+    )["sha256"] = hashlib.sha256(slope_bytes).hexdigest()
+    slope_report = build_discipline_cad_truth_report(slope_manifest, slope_bundle)
+    assert slope_report["verdict"] == "FAIL"
+    assert any("slope_percent" in error for error in slope_report["errors"])
+
+    coordinate_bundle = dict(bundle)
+    coordinate_manifest = deepcopy(manifest)
+    electrical = ezdxf.read(
+        io.StringIO(coordinate_bundle["E-ELECTRICAL.dxf"].decode("utf-8"))
+    )
+    context_entity = next(
+        entity
+        for entity in electrical.modelspace()
+        if _xdata(entity).get("cad_sheet_id") == "E-201"
+        and _xdata(entity).get("room_id")
+    )
+    context_entity.translate(10.0, 0.0, 0.0)
+    coordinate_stream = io.StringIO()
+    electrical.write(coordinate_stream)
+    coordinate_bytes = coordinate_stream.getvalue().encode("utf-8")
+    coordinate_bundle["E-ELECTRICAL.dxf"] = coordinate_bytes
+    next(
+        row
+        for row in coordinate_manifest["cad_package_contract"]["discipline_files"]
+        if row["file_name"] == "E-ELECTRICAL.dxf"
+    )["sha256"] = hashlib.sha256(coordinate_bytes).hexdigest()
+    coordinate_report = build_discipline_cad_truth_report(
+        coordinate_manifest,
+        coordinate_bundle,
+    )
+    assert coordinate_report["verdict"] == "FAIL"
+    assert any(
+        "differs from a-arch" in error.lower()
+        for error in coordinate_report["errors"]
+    ), coordinate_report["errors"]
+
+    layout_bundle = dict(bundle)
+    layout_manifest = deepcopy(manifest)
+    sanitary = ezdxf.read(
+        io.StringIO(layout_bundle["P-SANITARY.dxf"].decode("utf-8"))
+    )
+    sanitary.layouts.delete("P-202")
+    layout_stream = io.StringIO()
+    sanitary.write(layout_stream)
+    layout_bytes = layout_stream.getvalue().encode("utf-8")
+    layout_bundle["P-SANITARY.dxf"] = layout_bytes
+    next(
+        row
+        for row in layout_manifest["cad_package_contract"]["discipline_files"]
+        if row["file_name"] == "P-SANITARY.dxf"
+    )["sha256"] = hashlib.sha256(layout_bytes).hexdigest()
+    layout_report = build_discipline_cad_truth_report(layout_manifest, layout_bundle)
+    assert layout_report["verdict"] == "FAIL"
+    assert any("P-202" in error for error in layout_report["errors"])
 
 
 @pytest.mark.asyncio

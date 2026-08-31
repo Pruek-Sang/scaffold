@@ -17,12 +17,16 @@ from app.services.generators.drawing_conventions import (
     CANONICAL_LAYER_BY_NAME,
 )
 
-LOCAL_CATEGORY_WEIGHTS = {
+SEMANTIC_CATEGORY_WEIGHTS = {
     "source_traceability": 25,
     "engineering_completeness": 25,
-    "drafting_visual_quality": 20,
+    "drafting_semantic_presence": 20,
 }
-LOCAL_WEIGHT = sum(LOCAL_CATEGORY_WEIGHTS.values())
+SEMANTIC_WEIGHT = sum(SEMANTIC_CATEGORY_WEIGHTS.values())
+# One-release compatibility aliases.  They must not be interpreted as a final
+# engineer-readiness verdict; only the Phase 28I final aggregator can emit PASS.
+LOCAL_CATEGORY_WEIGHTS = SEMANTIC_CATEGORY_WEIGHTS
+LOCAL_WEIGHT = SEMANTIC_WEIGHT
 MINIMUM_SCORE = 80.0
 MINIMUM_CATEGORY_PERCENT = 80.0
 
@@ -318,21 +322,21 @@ def _score_sheet(
         [
             _criterion(
                 "paper_space_title_block",
-                "drafting_visual_quality",
+                "drafting_semantic_presence",
                 5,
                 len(title_blocks) == 1 and title_attribute_count >= 10,
                 {"count": len(title_blocks), "attribute_count": title_attribute_count},
             ),
             _criterion(
                 "paper_space_viewport",
-                "drafting_visual_quality",
+                "drafting_semantic_presence",
                 5,
                 len(viewports) == 1 and int(viewports[0].dxf.status) > 0,
                 {"count": len(viewports)},
             ),
             _criterion(
                 "dimensions_or_levels",
-                "drafting_visual_quality",
+                "drafting_semantic_presence",
                 4,
                 bool(dimension_markers & markers),
                 {
@@ -342,7 +346,7 @@ def _score_sheet(
             ),
             _criterion(
                 "sheet_annotations",
-                "drafting_visual_quality",
+                "drafting_semantic_presence",
                 3,
                 bool(annotation_markers & markers),
                 {
@@ -352,7 +356,7 @@ def _score_sheet(
             ),
             _criterion(
                 "canonical_entity_layers",
-                "drafting_visual_quality",
+                "drafting_semantic_presence",
                 3,
                 not noncanonical_layers,
                 {"noncanonical_layers": noncanonical_layers},
@@ -361,7 +365,7 @@ def _score_sheet(
     )
 
     category_scores: dict[str, dict[str, float | bool]] = {}
-    for category, category_weight in LOCAL_CATEGORY_WEIGHTS.items():
+    for category, category_weight in SEMANTIC_CATEGORY_WEIGHTS.items():
         earned = sum(
             _earned_points(item)
             for item in criteria
@@ -376,7 +380,7 @@ def _score_sheet(
         }
 
     earned_total = sum(_earned_points(item) for item in criteria)
-    normalized_score = round((earned_total / LOCAL_WEIGHT) * 100.0, 2)
+    normalized_score = round((earned_total / SEMANTIC_WEIGHT) * 100.0, 2)
     hard_failures = []
     if missing_data_markers:
         hard_failures.append("unresolved_source_markers")
@@ -393,9 +397,13 @@ def _score_sheet(
         "drawing_title": summary.get("drawing_title"),
         "model_kind": model_kind,
         "source_status": summary.get("source_status"),
+        "semantic_presence_score": normalized_score,
+        "semantic_presence_verdict": "PASS" if local_pass else "FAIL",
+        # Compatibility fields retained for one release.  They are aliases for
+        # semantic presence, not drafting quality or final engineer readiness.
         "score": normalized_score,
         "earned_local_points": earned_total,
-        "available_local_points": LOCAL_WEIGHT,
+        "available_local_points": SEMANTIC_WEIGHT,
         "category_scores": category_scores,
         "criteria": criteria,
         "marker_counts": marker_counts,
@@ -441,22 +449,39 @@ def build_auxiliary_sheet_scorecards(
         )
     local_verdict = "FAIL" if errors else ("PASS" if scorecards else "NOT_APPLICABLE")
     return {
-        "schema": "scaffold.drawing_sheet_scorecards/1",
+        "schema": "scaffold.drawing_sheet_scorecards/2",
         "contract": {
             "minimum_score": MINIMUM_SCORE,
             "minimum_category_percent": MINIMUM_CATEGORY_PERCENT,
-            "local_categories": LOCAL_CATEGORY_WEIGHTS,
-            "local_weight": LOCAL_WEIGHT,
-            "external_hard_gate_weight": 30,
+            "score_meaning": "semantic_presence_only",
+            "semantic_categories": SEMANTIC_CATEGORY_WEIGHTS,
+            "semantic_weight": SEMANTIC_WEIGHT,
+            # Compatibility aliases for consumers of schema /1.
+            "local_categories": SEMANTIC_CATEGORY_WEIGHTS,
+            "local_weight": SEMANTIC_WEIGHT,
             "external_hard_gates": [
-                "cross_artifact_parity",
+                "truth_gate_100_percent",
+                "rendered_drafting_rubric_each_sheet_and_category_80",
                 "native_autocad",
+                "human_gui_editability",
                 "deployed_live",
             ],
         },
         "sheet_count": len(scorecards),
         "scorecards": scorecards,
         "errors": errors,
+        "semantic_presence_verdict": local_verdict,
         "local_verdict": local_verdict,
         "final_verdict": "FAIL" if errors else "NEEDS_EVIDENCE",
+        "unverified_final_gates": (
+            []
+            if errors
+            else [
+                "truth_gate_100_percent",
+                "rendered_drafting_rubric_each_sheet_and_category_80",
+                "native_autocad",
+                "human_gui_editability",
+                "deployed_live",
+            ]
+        ),
     }

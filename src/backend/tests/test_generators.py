@@ -2285,11 +2285,16 @@ class TestDXFArchitecturalBaseline:
         assert len(modelspace.query('*[layer=="C-SITE"]')) == 1
         assert len(modelspace.query('*[layer=="C-ROAD"]')) == 1
         assert len(modelspace.query('*[layer=="C-SETBACK"]')) == 1
-        assert all(
-            len(doc.layout(name).query("VIEWPORT")) == 1
-            for name in layout_names
-            if name != "Model"
-        )
+        for name in layout_names:
+            if name == "Model":
+                continue
+            viewports = list(doc.layout(name).query("VIEWPORT"))
+            assert sum(int(viewport.dxf.get("id", 0)) == 1 for viewport in viewports) == 1
+            assert sum(
+                int(viewport.dxf.get("id", 0)) > 1
+                and int(viewport.dxf.get("status", 0)) > 0
+                for viewport in viewports
+            ) == 1
 
         text_values = [entity.dxf.text for entity in modelspace.query("TEXT")]
         assert "Living 1 / CLG 2.70m" in text_values

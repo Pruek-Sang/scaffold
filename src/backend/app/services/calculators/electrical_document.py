@@ -22,13 +22,19 @@ from app.services.calculators.constants import (
     AMPACITY_TABLE,
     MCB_RATINGS,
 )
+from app.services.calculators.evidence_contract import (
+    CALCULATION_EVIDENCE_SCHEMA_V1,
+    CALCULATION_EVIDENCE_SCHEMA_V2,
+    finalize_evidence_manifest,
+    verify_evidence_contract,
+)
 from app.services.calculators.wire_sizer import (
     select_protective_conductor_size,
     select_wire_size,
 )
 
 
-EVIDENCE_SCHEMA = "scaffold.calculation_evidence_manifest/1"
+EVIDENCE_SCHEMA = CALCULATION_EVIDENCE_SCHEMA_V2
 
 
 class ElectricalCalculationEvidenceError(ValueError):
@@ -225,13 +231,12 @@ def resolve_electrical_document_source(
             "calculation_source_notes": notes,
         }
     )
-    manifest = {
+    manifest = finalize_evidence_manifest({
         "schema": EVIDENCE_SCHEMA,
         "discipline": "electrical",
         "design_basis_hash": design_basis_hash,
         "entries": entries,
-    }
-    manifest["manifest_hash"] = _hash_payload(manifest)
+    })
     resolved["calculation_evidence_manifest"] = manifest
     return resolved
 
@@ -240,7 +245,8 @@ def verify_electrical_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     """Independently recompute aggregate values recorded in the manifest."""
 
     errors: list[str] = []
-    if manifest.get("schema") != EVIDENCE_SCHEMA:
+    schema = manifest.get("schema")
+    if schema not in {EVIDENCE_SCHEMA, CALCULATION_EVIDENCE_SCHEMA_V1}:
         errors.append("manifest schema is invalid")
     if manifest.get("discipline") != "electrical":
         errors.append("manifest discipline is invalid")
@@ -386,6 +392,8 @@ def verify_electrical_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     recorded_hash = str(stable.pop("manifest_hash", ""))
     if recorded_hash != _hash_payload(stable):
         errors.append("manifest_hash does not match payload")
+    if schema == EVIDENCE_SCHEMA:
+        errors.extend(verify_evidence_contract(manifest))
     return errors
 
 

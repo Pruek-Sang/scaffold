@@ -17,10 +17,16 @@ from app.services.calculators.sanitary import (
     water_tank_size,
     wsfu_total,
 )
+from app.services.calculators.evidence_contract import (
+    CALCULATION_EVIDENCE_SCHEMA_V1,
+    CALCULATION_EVIDENCE_SCHEMA_V2,
+    finalize_evidence_manifest,
+    verify_evidence_contract,
+)
 from app.services.mep_design_basis import sanitary_slope_for_diameter
 
 
-EVIDENCE_SCHEMA = "scaffold.calculation_evidence_manifest/1"
+EVIDENCE_SCHEMA = CALCULATION_EVIDENCE_SCHEMA_V2
 LEGACY_RISER_COMPATIBILITY_FORMULA = (
     "scaffold.sanitary.riser-supply-compatibility/1"
 )
@@ -276,7 +282,7 @@ def resolve_sanitary_document_source(
         "septic": expected_septic,
         "pump_power_w": round(expected_pump_power, 1),
     }
-    manifest: dict[str, Any] = {
+    manifest = finalize_evidence_manifest({
         "schema": EVIDENCE_SCHEMA,
         "discipline": "sanitary",
         "design_basis_hash": design_basis_hash,
@@ -286,11 +292,16 @@ def resolve_sanitary_document_source(
                 "formula_id": "scaffold.sanitary.fixture-demand-and-storage/1",
                 "inputs": aggregate_inputs,
                 "outputs": aggregate_outputs,
+                "source_refs": [
+                    {"source_field": "sanitary.fixtures"},
+                    {"source_field": "sanitary.demand_basis"},
+                    {"source_field": "sanitary.pump_basis"},
+                    {"source_field": "mep_design_basis.sanitary"},
+                ],
                 "status": "calculated",
             }
         ],
-    }
-    manifest["manifest_hash"] = _hash_payload(manifest)
+    })
     resolved["calculation_evidence_manifest"] = manifest
     return resolved
 
@@ -299,7 +310,8 @@ def verify_sanitary_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     """Recompute sanitary evidence without trusting recorded aggregate outputs."""
 
     errors: list[str] = []
-    if manifest.get("schema") != EVIDENCE_SCHEMA:
+    schema = manifest.get("schema")
+    if schema not in {EVIDENCE_SCHEMA, CALCULATION_EVIDENCE_SCHEMA_V1}:
         errors.append("manifest schema is invalid")
     if manifest.get("discipline") != "sanitary":
         errors.append("manifest discipline is invalid")
@@ -462,6 +474,8 @@ def verify_sanitary_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     recorded_hash = str(stable.pop("manifest_hash", ""))
     if recorded_hash != _hash_payload(stable):
         errors.append("manifest_hash does not match payload")
+    if schema == EVIDENCE_SCHEMA:
+        errors.extend(verify_evidence_contract(manifest))
     return errors
 
 

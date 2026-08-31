@@ -1451,6 +1451,15 @@ jobs:
           name: post-test-evidence-${{ github.run_id }}
           path: post-test-evidence
 
+      - name: Install rendered CAD drafting oracle dependencies
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install rendered CAD drafting oracle
+        shell: pwsh
+        run: python -m pip install ezdxf pypdf PyMuPDF numpy
+
       - name: Run native AutoCAD open/AUDIT/save/reopen gate
         shell: pwsh
         run: |
@@ -1460,6 +1469,22 @@ jobs:
             -CommitSha "${{ github.sha }}" `
             -RunId "${{ github.run_id }}" `
             -GatewayUrl "${{ needs.deploy.outputs.gateway_url }}"
+
+      - name: Evaluate every native-rendered CAD sheet
+        shell: pwsh
+        run: |
+          $packages = @(
+            Get-ChildItem -LiteralPath "post-test-evidence" -Recurse -File |
+              Where-Object { $_.Name -like "PT-CAD-QC-001_FLR-PLAN-DXF_*.zip" }
+          )
+          if ($packages.Count -ne 1) {
+            throw "Expected exactly one canonical deployed CAD ZIP, found $($packages.Count)."
+          }
+          $env:PYTHONPATH = (Resolve-Path "src/backend").Path
+          python scratch/build_cad_rendered_drafting_evidence.py `
+            --package-zip $packages[0].FullName `
+            --native-dir "native-autocad-evidence" `
+            --output "native-autocad-evidence/cad-rendered-drafting-verdict.json"
 
       - name: Upload native AutoCAD evidence
         if: always()

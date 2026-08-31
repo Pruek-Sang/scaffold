@@ -11,15 +11,20 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import uuid
 import zipfile
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any
+from typing import Any, AsyncIterator
 
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
+from openpyxl import load_workbook
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem
 from src.database.seeds.seed_standard_profiles import (
     get_standard_profile_id,
     seed_standard_profiles,
@@ -61,6 +66,111 @@ async def canonical_standard_profile(test_engine: AsyncEngine) -> str:
 
     assert profile_id is not None
     return str(profile_id)
+
+
+@pytest_asyncio.fixture
+async def phase28i_price_books(
+    test_engine: AsyncEngine,
+) -> AsyncIterator[dict[str, Any]]:
+    """Clone two integration-only price books and mutate one known used row."""
+
+    target_code = "ELEC-WATER-HEATER"
+    factory = async_sessionmaker(
+        bind=test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+    created_ids: list[uuid.UUID] = []
+    async with factory() as session:
+        source_book_result = await session.execute(
+            select(PriceBook)
+            .join(PriceBookItem, PriceBookItem.price_book_id == PriceBook.id)
+            .join(CatalogEntry, CatalogEntry.id == PriceBookItem.catalog_entry_id)
+            .where(CatalogEntry.code == target_code)
+            .order_by(PriceBook.effective_from.desc(), PriceBook.created_at.desc())
+        )
+        source_book = source_book_result.scalars().first()
+        assert source_book is not None, (
+            f"Phase 28I price mutation requires catalog code {target_code}"
+        )
+        source_rows_result = await session.execute(
+            select(PriceBookItem, CatalogEntry)
+            .join(CatalogEntry, CatalogEntry.id == PriceBookItem.catalog_entry_id)
+            .where(PriceBookItem.price_book_id == source_book.id)
+        )
+        source_rows = list(source_rows_result.all())
+        assert source_rows, source_book.id
+        target_source = next(
+            (
+                item
+                for item, catalog in source_rows
+                if catalog.code == target_code
+            ),
+            None,
+        )
+        assert target_source is not None
+
+        suffix = uuid.uuid4().hex[:10]
+        baseline_book = PriceBook(
+            name=f"P28I integration baseline {suffix}",
+            version="1",
+            effective_from=date.today(),
+            is_active=False,
+        )
+        changed_book = PriceBook(
+            name=f"P28I integration changed {suffix}",
+            version="1",
+            effective_from=date.today(),
+            is_active=False,
+        )
+        session.add_all((baseline_book, changed_book))
+        await session.flush()
+        created_ids.extend((baseline_book.id, changed_book.id))
+        price_delta = Decimal("1000.00")
+        for source_item, catalog in source_rows:
+            source_meta = {
+                **dict(source_item.source_meta or {}),
+                "test_scope": "phase28i_integration_price_mutation",
+            }
+            session.add(
+                PriceBookItem(
+                    price_book_id=baseline_book.id,
+                    catalog_entry_id=catalog.id,
+                    unit_price=source_item.unit_price,
+                    currency=source_item.currency,
+                    source_meta=source_meta,
+                )
+            )
+            session.add(
+                PriceBookItem(
+                    price_book_id=changed_book.id,
+                    catalog_entry_id=catalog.id,
+                    unit_price=(
+                        source_item.unit_price + price_delta
+                        if catalog.code == target_code
+                        else source_item.unit_price
+                    ),
+                    currency=source_item.currency,
+                    source_meta=source_meta,
+                )
+            )
+        await session.commit()
+
+    try:
+        yield {
+            "baseline_id": str(created_ids[0]),
+            "changed_id": str(created_ids[1]),
+            "target_code": target_code,
+            "baseline_unit_price": Decimal(str(target_source.unit_price)),
+            "changed_unit_price": Decimal(str(target_source.unit_price))
+            + Decimal("1000.00"),
+        }
+    finally:
+        async with factory() as session:
+            await session.execute(
+                delete(PriceBook).where(PriceBook.id.in_(created_ids))
+            )
+            await session.commit()
 
 
 async def _create_brief_spec(
@@ -118,10 +228,11 @@ async def _run_design(
     headers: dict[str, str],
     project_id: str,
     spec_id: str,
+    price_book_id: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, Any]]:
     response = await client.post(
         f"/api/v1/projects/{project_id}/design-runs",
-        json={"spec_id": spec_id},
+        json={"spec_id": spec_id, "price_book_id": price_book_id},
         headers=headers,
     )
     assert response.status_code == 201, response.text[:1500]
@@ -699,3 +810,179 @@ async def test_phase28h_api_db_roundtrip_a_to_g(
     detail = failed.json()["detail"]
     assert detail["code"] == "NEEDS_ENGINEER_INPUT", detail
     assert "off-grid Solar requires" in detail["message"], detail
+
+
+async def test_phase28i_price_book_mutation_changes_only_price_derived_outputs(
+    async_client: AsyncClient,
+    auth_headers_fixture: dict[str, str],
+    project_factory: Any,
+    canonical_standard_profile: str,
+    phase28i_price_books: dict[str, Any],
+) -> None:
+    """The same spec must preserve calculations/quantities across price books."""
+
+    assert canonical_standard_profile
+    project = await project_factory(name="P28I price mutation")
+    brief = await _create_brief_spec(
+        async_client,
+        auth_headers_fixture,
+        project["id"],
+    )
+    spec = await _revise_spec(
+        async_client,
+        auth_headers_fixture,
+        project["id"],
+        brief["spec_id"],
+        {
+            "program.floor_count": 1,
+            "program.bedroom_count": 2,
+            "program.bathroom_count": 2,
+            "program.layout_variant": "wet_core_left",
+            "program.has_ev": False,
+            "electrical.phases": 1,
+            "solar.intent": "none",
+            "solar.system_type": "on_grid",
+        },
+    )
+    run_base, calc_base, boq_base = await _run_design(
+        async_client,
+        auth_headers_fixture,
+        project["id"],
+        spec["id"],
+        phase28i_price_books["baseline_id"],
+    )
+    run_changed, calc_changed, boq_changed = await _run_design(
+        async_client,
+        auth_headers_fixture,
+        project["id"],
+        spec["id"],
+        phase28i_price_books["changed_id"],
+    )
+    assert run_base["price_book_id"] == phase28i_price_books["baseline_id"]
+    assert run_changed["price_book_id"] == phase28i_price_books["changed_id"]
+    _assert_boq_truth(boq_base)
+    _assert_boq_truth(boq_changed)
+
+    circuit_fields = (
+        "circuit_id",
+        "type",
+        "load_va",
+        "demand_load_va",
+        "current_a",
+        "phase",
+        "poles",
+        "breaker_a",
+        "ic_ka",
+        "wire_mm2",
+        "conductor_count",
+        "ground_wire_mm2",
+        "conduit_size_mm",
+        "route_length_m",
+        "voltage_drop_pct",
+        "rcd_type",
+        "requires_rcd",
+    )
+
+    def circuit_projection(calculations: dict[str, dict[str, Any]]) -> list[dict]:
+        return sorted(
+            (
+                {field: row.get(field) for field in circuit_fields}
+                for row in _electrical_circuits(calculations)
+            ),
+            key=lambda row: str(row["circuit_id"]),
+        )
+
+    assert circuit_projection(calc_base) == circuit_projection(calc_changed)
+    assert calc_base["solar"] == calc_changed["solar"]
+
+    def boq_rows_by_key(boq: dict[str, Any]) -> dict[tuple[str, str, str], dict]:
+        return {
+            (
+                str(row.get("discipline") or ""),
+                str(
+                    row.get("price_snapshot", {})
+                    .get("catalog_resolution", {})
+                    .get("code_hint")
+                    or ""
+                ),
+                str(row.get("description") or ""),
+            ): row
+            for row in boq["items"]
+        }
+
+    base_rows = boq_rows_by_key(boq_base)
+    changed_rows = boq_rows_by_key(boq_changed)
+    assert set(base_rows) == set(changed_rows)
+    target_code = phase28i_price_books["target_code"]
+    target_keys = [key for key in base_rows if key[1] == target_code]
+    assert len(target_keys) == 1, target_keys
+    target_key = target_keys[0]
+    for key, base_row in base_rows.items():
+        changed_row = changed_rows[key]
+        assert changed_row["quantity"] == base_row["quantity"], key
+        assert changed_row["unit"] == base_row["unit"], key
+        if key != target_key:
+            assert changed_row["unit_price_thb"] == base_row["unit_price_thb"], key
+            assert changed_row["total_price_thb"] == base_row["total_price_thb"], key
+
+    base_target = base_rows[target_key]
+    changed_target = changed_rows[target_key]
+    base_price = Decimal(str(base_target["unit_price_thb"]))
+    changed_price = Decimal(str(changed_target["unit_price_thb"]))
+    quantity = Decimal(str(base_target["quantity"]))
+    assert base_price == phase28i_price_books["baseline_unit_price"]
+    assert changed_price == phase28i_price_books["changed_unit_price"]
+    expected_delta = (quantity * (changed_price - base_price)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    actual_delta = (
+        Decimal(str(boq_changed["grand_total_thb"]))
+        - Decimal(str(boq_base["grand_total_thb"]))
+    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    assert actual_delta == expected_delta
+    assert (
+        base_target["price_snapshot"]["price_book_id"]
+        == phase28i_price_books["baseline_id"]
+    )
+    assert (
+        changed_target["price_snapshot"]["price_book_id"]
+        == phase28i_price_books["changed_id"]
+    )
+
+    export_base = await _generate_export(
+        async_client,
+        auth_headers_fixture,
+        run_base["id"],
+        "BOQ-ELEC",
+    )
+    export_changed = await _generate_export(
+        async_client,
+        auth_headers_fixture,
+        run_changed["id"],
+        "BOQ-ELEC",
+    )
+    assert export_base["sha256"] != export_changed["sha256"]
+    assert export_base["metadata"]["boq_truth_hash"] != (
+        export_changed["metadata"]["boq_truth_hash"]
+    )
+
+    for artifact, expected_row in (
+        (export_base, base_target),
+        (export_changed, changed_target),
+    ):
+        workbook = load_workbook(io.BytesIO(artifact["content"]), data_only=False)
+        sheet = workbook["BOQ-ELEC"]
+        row_number = next(
+            row
+            for row in range(1, sheet.max_row + 1)
+            if sheet.cell(row, 2).value == expected_row["description"]
+        )
+        assert Decimal(str(sheet.cell(row_number, 5).value)) == Decimal(
+            str(expected_row["quantity"])
+        )
+        assert Decimal(str(sheet.cell(row_number, 7).value)) == Decimal(
+            str(expected_row["unit_price_thb"])
+        )
+        assert sheet.cell(row_number, 8).value == (
+            f"=ROUND(E{row_number}*G{row_number},2)"
+        )

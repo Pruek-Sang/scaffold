@@ -113,34 +113,40 @@ def _electrical_sld_positions(
 ) -> dict[str, tuple[float, float]]:
     """Lay out topology only; all electrical values stay calculation-owned."""
 
-    circuit_columns = max(1, min(12, len(topology.circuits)))
-    panel_x = offset_x + max(6500.0, 900.0 + (circuit_columns - 1) * 1050.0 / 2.0)
+    circuit_columns = max(1, min(10, len(topology.circuits)))
+    circuit_rows = max(
+        1,
+        (len(topology.circuits) + circuit_columns - 1) // circuit_columns,
+    )
+    circuit_spacing_mm = 3000.0
+    branch_start_x = offset_x + 5500.0
+    panel_x = offset_x + 1200.0
+    panel_y = offset_y + 11000.0 + (circuit_rows - 1) * 4800.0
     positions: dict[str, tuple[float, float]] = {}
     for index, device_id in enumerate(
-        ("UTILITY", "INCOMING-FUSE", "METER", "CT", "MAIN-BREAKER", "PANEL-BUS")
+        ("UTILITY", "INCOMING-FUSE", "METER", "CT", "MAIN-BREAKER")
     ):
-        positions[device_id] = (panel_x, offset_y + 12600.0 - index * 1050.0)
-
-    panel_y = positions["PANEL-BUS"][1]
+        positions[device_id] = (panel_x, panel_y + 5500.0 - index * 1100.0)
+    positions["PANEL-BUS"] = (panel_x, panel_y)
     positions.update(
         {
-            "PHASE-INDICATOR": (panel_x + 1800.0, panel_y),
-            "NEUTRAL-BUS": (panel_x - 500.0, panel_y - 1450.0),
-            "GROUND-BUS": (panel_x + 500.0, panel_y - 1450.0),
-            "EARTH": (panel_x + 500.0, panel_y - 2700.0),
+            "PHASE-INDICATOR": (panel_x + 2200.0, panel_y + 1000.0),
+            "NEUTRAL-BUS": (panel_x, panel_y - 2800.0),
+            "GROUND-BUS": (panel_x + 1800.0, panel_y - 2800.0),
+            "EARTH": (panel_x + 1800.0, panel_y - 4400.0),
         }
     )
 
     for index, circuit in enumerate(topology.circuits):
-        row, column = divmod(index, 12)
-        x = offset_x + 900.0 + column * 1050.0
-        breaker_y = panel_y - 1700.0 - row * 3000.0
+        row, column = divmod(index, circuit_columns)
+        x = branch_start_x + column * circuit_spacing_mm
+        breaker_y = panel_y - 2200.0 - row * 4800.0
         positions[f"BREAKER-{circuit.circuit_id}"] = (x, breaker_y)
         if circuit.requires_rcd:
-            positions[f"RCD-{circuit.circuit_id}"] = (x, breaker_y - 850.0)
-            load_y = breaker_y - 1750.0
+            positions[f"RCD-{circuit.circuit_id}"] = (x, breaker_y - 1050.0)
+            load_y = breaker_y - 2250.0
         else:
-            load_y = breaker_y - 1050.0
+            load_y = breaker_y - 1500.0
         positions[f"LOAD-{circuit.circuit_id}"] = (x, load_y)
 
     solar_device_ids = [
@@ -149,12 +155,16 @@ def _electrical_sld_positions(
         if device.device_id.startswith("PV-")
     ]
     if solar_device_ids:
-        solar_step = 1150.0
-        solar_start_x = panel_x - solar_step * len(solar_device_ids)
+        solar_step = 3200.0
+        branch_end_x = branch_start_x + (circuit_columns - 1) * circuit_spacing_mm
+        solar_start_x = max(
+            branch_start_x,
+            branch_end_x - (len(solar_device_ids) - 1) * solar_step,
+        )
         for index, device_id in enumerate(solar_device_ids):
             positions[device_id] = (
                 solar_start_x + index * solar_step,
-                panel_y,
+                panel_y + 3400.0,
             )
     return positions
 
@@ -247,6 +257,8 @@ def draw_electrical_sld_view(
         entity_count += 1
 
         label_text = device.label
+        label_zone_width = 2800.0
+        label_zone_height = 900.0
         if device.semantic_type == "branch_breaker":
             label_text = (
                 f"{device.attributes.get('circuit_id', '')} | "
@@ -262,11 +274,91 @@ def draw_electrical_sld_view(
                 f"{device.attributes.get('wire_label', '')} | "
                 f"{device.attributes.get('conduit_label', '')}"
             )
-        label = msp.add_text(
-            str(label_text),
-            dxfattribs={"layer": "E-TEXT", "height": 105.0},
-        )
-        label.set_placement(Vec2(position[0] + 220.0, position[1] + 110.0))
+        if device.semantic_type == "branch_breaker":
+            label = msp.add_mtext(
+                (
+                    f"{device.attributes.get('circuit_id', '')} / "
+                    f"{device.attributes.get('phase', '')} / "
+                    f"{device.attributes.get('poles', '')}P "
+                    f"{device.attributes.get('breaker_a', '')}AT"
+                    "\\P"
+                    f"IC {device.attributes.get('ic_ka', '')}kA"
+                ),
+                dxfattribs={
+                    "layer": "E-TEXT",
+                    "char_height": 220.0,
+                    "width": 2700.0,
+                },
+            )
+            label.set_location((position[0] - 1250.0, position[1] + 650.0))
+            label_zone_width = 2700.0
+            label_zone_height = 1100.0
+        elif device.semantic_type == "load_terminal":
+            label = msp.add_mtext(
+                (
+                    f"{device.attributes.get('description', device.label)}"
+                    "\\P"
+                    f"{device.attributes.get('load_va', '')}VA / "
+                    f"{device.attributes.get('wire_label', '')}"
+                    "\\P"
+                    f"{device.attributes.get('conduit_label', '')}"
+                ),
+                dxfattribs={
+                    "layer": "E-TEXT",
+                    "char_height": 220.0,
+                    "width": 2700.0,
+                },
+            )
+            label.set_location((position[0] - 1250.0, position[1] - 450.0))
+            label_zone_width = 2700.0
+            label_zone_height = 2200.0
+        elif device.semantic_type == "rcd":
+            label_text = str(device.attributes.get("rcd_type") or "RCD 30mA")
+            label = msp.add_mtext(
+                label_text,
+                dxfattribs={
+                    "layer": "E-TEXT",
+                    "char_height": 220.0,
+                    "width": 2200.0,
+                },
+            )
+            label.set_location((position[0] - 1000.0, position[1] - 350.0))
+            label_zone_width = 2000.0
+            label_zone_height = 600.0
+        elif device.semantic_type in {
+            "future_connection",
+            "pv_array",
+            "dc_isolator",
+            "inverter",
+            "ac_isolator",
+            "pv_protection",
+        }:
+            label = msp.add_mtext(
+                str(label_text).replace(" / ", "\\P"),
+                dxfattribs={
+                    "layer": "E-TEXT",
+                    "char_height": 220.0,
+                    "width": 2800.0,
+                },
+            )
+            label.set_location((position[0] - 1300.0, position[1] + 700.0))
+            label_zone_width = 2600.0
+            label_zone_height = 1500.0
+        else:
+            label = msp.add_text(
+                str(label_text),
+                dxfattribs={"layer": "E-TEXT", "height": 220.0},
+            )
+            label_zone_width = 2800.0
+            label_zone_height = 600.0
+            label.set_placement(Vec2(position[0] + 300.0, position[1] + 130.0))
+            if device.semantic_type == "utility_supply":
+                label_zone_width = 3200.0
+            elif device.semantic_type == "phase_indicator":
+                label.set_placement(Vec2(position[0] + 300.0, position[1] + 450.0))
+            elif device.semantic_type == "earth":
+                label.set_placement(Vec2(position[0] - 2300.0, position[1] + 130.0))
+                label_zone_width = 2200.0
         label.set_xdata(
             APPID_SCAFFOLD,
             xdata_strings(
@@ -276,6 +368,10 @@ def draw_electrical_sld_view(
                 f"semantic_type={device.semantic_type}",
                 f"source_id={device.device_id}",
                 f"source_model_hash={model_hash}",
+                "cad_text_contract=true",
+                f"text_zone_width_mm={label_zone_width:g}",
+                f"text_zone_height_mm={label_zone_height:g}",
+                f"display_text_length={len(str(label_text))}",
                 audit_tag,
             ),
         )
@@ -294,8 +390,14 @@ def draw_electrical_sld_view(
             target.semantic_type,
             connection.to_port,
         )
+        connection_points = (
+            [start, (end[0], start[1]), end]
+            if source.semantic_type == "panel_bus"
+            and target.semantic_type == "branch_breaker"
+            else _orthogonal_connection_points(start, end)
+        )
         line = msp.add_lwpolyline(
-            _orthogonal_connection_points(start, end),
+            connection_points,
             dxfattribs={
                 "layer": "E-CIRC",
                 "linetype": "DASHED"
@@ -322,19 +424,23 @@ def draw_electrical_sld_view(
         )
         entity_count += 1
 
-    min_x = min(position[0] for position in positions.values()) - 700.0
-    min_y = min(position[1] for position in positions.values()) - 900.0
+    min_x = min(position[0] for position in positions.values()) - 1400.0
+    min_y = min(position[1] for position in positions.values()) - 1400.0
     max_x = max(position[0] for position in positions.values()) + 3000.0
-    max_y = max(position[1] for position in positions.values()) + 700.0
-    note = msp.add_text(
+    max_y = max(position[1] for position in positions.values()) + 1400.0
+    note = msp.add_mtext(
         (
             f"{topology.service_type} | CONNECTED {topology.connected_load_va:g} VA | "
             f"DEMAND {topology.demand_load_va:g} VA | "
             "PRELIMINARY ENGINEER BASELINE - VERIFY PROTECTION AND UTILITY APPROVAL"
         ),
-        dxfattribs={"layer": "E-TEXT", "height": 150.0},
+        dxfattribs={
+            "layer": "E-TEXT",
+            "char_height": 220.0,
+            "width": max(max_x - min_x, 10_000.0),
+        },
     )
-    note.set_placement(Vec2(min_x, max_y - 100.0))
+    note.set_location((min_x, max_y - 200.0))
     note.set_xdata(
         APPID_SCAFFOLD,
         xdata_strings(
@@ -672,12 +778,28 @@ def draw_reflected_ceiling_view(
                     f"room_id={room_id}",
                     f"device_id={device.id}",
                     f"circuit_id={device.circuit_id or ''}",
+                    f"circuit_no={device.circuit_no if device.circuit_no is not None else ''}",
+                    f"description={device.description or ''}",
+                    f"load_type={device.load_type or ''}",
                     f"phase={device.phase or ''}",
+                    f"poles={device.poles if device.poles is not None else ''}",
                     f"breaker_a={device.breaker_a if device.breaker_a is not None else ''}",
+                    f"breaker_type={device.breaker_type or ''}",
+                    f"ic_ka={device.ic_ka if device.ic_ka is not None else ''}",
                     f"wire_size_mm2={device.wire_size_mm2 if device.wire_size_mm2 is not None else ''}",
                     f"conductor_count={device.conductor_count if device.conductor_count is not None else ''}",
                     f"ground_wire_mm2={device.ground_wire_mm2 if device.ground_wire_mm2 is not None else ''}",
+                    f"wire_label={device.wire_label or ''}",
+                    f"conduit_label={device.conduit_label or ''}",
+                    f"conduit_size_mm={device.conduit_size_mm if device.conduit_size_mm is not None else ''}",
                     f"load_va={device.load_va if device.load_va is not None else ''}",
+                    f"demand_load_va={device.demand_load_va if device.demand_load_va is not None else ''}",
+                    f"demand_factor={device.demand_factor if device.demand_factor is not None else ''}",
+                    f"current_a={device.current_a if device.current_a is not None else ''}",
+                    f"route_length_m={device.route_length_m if device.route_length_m is not None else ''}",
+                    f"voltage_drop_pct={device.voltage_drop_pct if device.voltage_drop_pct is not None else ''}",
+                    f"rcd_type={device.rcd_type or ''}",
+                    f"requires_rcd={device.requires_rcd if device.requires_rcd is not None else ''}",
                     f"source_status={device.source_status}",
                     f"source_table={source_ref.get('source_table', '')}",
                     f"source_id={source_ref.get('source_id', device.circuit_id or '')}",
@@ -947,7 +1069,13 @@ def draw_sanitary_riser_view(
             f"sheet_layout={layout_name}",
             f"route_id={semantic_id}",
             f"persisted_route_id={route.route_id}",
+            f"type={route.route_type}",
             f"pipe_type={pipe_type}",
+            f"slope_percent={route.slope_percent if route.slope_percent is not None else ''}",
+            f"fixture_id={route.fixture_id or ''}",
+            f"material={route.material or ''}",
+            f"direction_label={route.direction_label or ''}",
+            f"floor_number={route.floor_number if route.floor_number is not None else ''}",
             f"start_floor_number={start_floor}",
             f"end_floor_number={end_floor}",
             "direction=vertical riser",
@@ -975,7 +1103,11 @@ def draw_sanitary_riser_view(
             f"{route.route_type.upper()} RISER DN{route.diameter_mm:g} F{start_floor}-F{end_floor}",
             dxfattribs={"layer": "S-TEXT", "height": 120.0},
         )
-        route_label.set_placement(Vec2(x + 130.0, (start_y + end_y) / 2.0))
+        route_label.set_placement(
+            Vec2(x + 170.0, start_y + 260.0),
+            align=TextEntityAlignment.LEFT,
+        )
+        route_label.dxf.rotation = 90.0
         route_label.set_xdata(APPID_SCAFFOLD, xdata)
         entity_count += 4
 

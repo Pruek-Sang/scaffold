@@ -466,6 +466,39 @@ async def test_section_and_elevation_sheets_are_editable_and_source_linked() -> 
 
 
 @pytest.mark.asyncio
+async def test_source_proven_footing_emits_truthful_structural_preliminary_file() -> (
+    None
+):
+    generated = await DXFGenerator().generate(_architectural_input())
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as package:
+        manifest = json.loads(package.read("manifest.json"))
+        structural_bytes = package.read("S-STRUCTURAL-PRELIM.dxf")
+        structural = ezdxf.read(io.StringIO(structural_bytes.decode("utf-8")))
+
+    package_manifest = manifest["cad_package_contract"]
+    structural_entry = next(
+        row
+        for row in package_manifest["discipline_files"]
+        if row["file_name"] == "S-STRUCTURAL-PRELIM.dxf"
+    )
+    assert structural_entry["final_status"] == "NEEDS_ENGINEER_INPUT"
+    assert structural_entry["sha256"] == hashlib.sha256(structural_bytes).hexdigest()
+    assert {"S-000", "S-101"} <= set(
+        structural.layout_names_in_taborder()
+    )
+    assert any(
+        "STRUCTURAL_PRELIMINARY_ONLY" in _xdata(entity)
+        for entity in structural.modelspace()
+    )
+    assert all(
+        "cad_sheet_id=" in "\n".join(_xdata(entity))
+        and "source_layer=" in "\n".join(_xdata(entity))
+        for entity in structural.modelspace()
+    )
+    assert not list(structural.audit().errors)
+
+
+@pytest.mark.asyncio
 async def test_section_projects_nearest_source_opening_and_footing_when_cut_misses() -> (
     None
 ):
@@ -611,11 +644,23 @@ async def test_rcp_roof_and_site_features_are_source_linked() -> None:
     assert auxiliary["SITE-PLAN"]["entity_count"] >= 20
 
     scorecards = _read_sheet_scorecards(generated.content)
+    assert scorecards["schema"] == "scaffold.drawing_sheet_scorecards/2"
+    assert scorecards["semantic_presence_verdict"] == "PASS"
     assert scorecards["local_verdict"] == "PASS"
     assert scorecards["final_verdict"] == "NEEDS_EVIDENCE"
+    assert "human_gui_editability" in scorecards["unverified_final_gates"]
+    assert (
+        "drafting_semantic_presence"
+        in scorecards["contract"]["semantic_categories"]
+    )
+    assert "drafting_visual_quality" not in scorecards["contract"][
+        "semantic_categories"
+    ]
     assert scorecards["sheet_count"] == manifest["auxiliary_sheet_count"]
     assert all(
-        scorecard["score"] >= 80.0
+        scorecard["semantic_presence_score"] >= 80.0
+        and scorecard["semantic_presence_verdict"] == "PASS"
+        and scorecard["score"] == scorecard["semantic_presence_score"]
         and scorecard["local_verdict"] == "PASS"
         and all(
             category["percent"] >= 80.0
@@ -623,6 +668,46 @@ async def test_rcp_roof_and_site_features_are_source_linked() -> None:
         )
         for scorecard in scorecards["scorecards"]
     )
+
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as package:
+        names = set(package.namelist())
+        assert {
+            "proofs/cad_package_contract.json",
+            "proofs/cad_truth_manifest.json",
+            "proofs/standards_report.json",
+            "proofs/engineering_gaps.json",
+            "proofs/calculation_truth_audit.json",
+            "proofs/cad_discipline_truth.json",
+            "proofs/cad_acceptance_verdict.json",
+        } <= names
+        manifest = json.loads(package.read("manifest.json"))
+        cad_contract = json.loads(package.read("proofs/cad_package_contract.json"))
+        calculation_truth = json.loads(
+            package.read("proofs/calculation_truth_audit.json")
+        )
+        cad_truth = json.loads(package.read("proofs/cad_discipline_truth.json"))
+        assert manifest["cad_package_contract"]["delivery_status"] == (
+            "DISCIPLINE_PACKAGE_TRUTH_VERIFIED_NEEDS_DRAFTING_NATIVE_HUMAN_LIVE"
+        ), cad_truth["errors"]
+        assert manifest["cad_truth_gate"]["verdict"] == "PASS"
+        assert manifest["cad_acceptance"]["verdict"] == "NEEDS_EVIDENCE"
+        assert {
+            "A-ARCH.dxf",
+            "E-ELECTRICAL.dxf",
+            "S-STRUCTURAL-PRELIM.dxf",
+        } <= names
+        assert cad_contract["drawing_model_hash"] == manifest["drawing_set"][
+            "model_hash"
+        ]
+        assert manifest["calculation_truth"]["truth_status"] == (
+            calculation_truth["truth_status"]
+        )
+        assert calculation_truth["truth_status"] == "FAIL"
+        assert any("manifest is missing" in error for error in calculation_truth["errors"])
+        for key, proof_path in manifest["cad_package_contract"]["proofs"].items():
+            assert hashlib.sha256(package.read(proof_path)).hexdigest() == (
+                manifest["cad_package_contract"]["proof_hashes"][key]
+            )
 
 
 @pytest.mark.asyncio

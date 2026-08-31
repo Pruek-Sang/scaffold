@@ -763,10 +763,15 @@ def _check_floor_dxf_contract(
                 f"!= manifest 1:{expected_scale}"
             )
 
+        frozen_layer_names = {
+            str(layer_name)
+            for layer_name in viewport.frozen_layers
+        }
         floor_plan_entities = [
             entity
             for entity in doc.modelspace()
             if _extract_xdata_value(entity, "sheet_layout") is None
+            and str(entity.dxf.get("layer", "")) not in frozen_layer_names
         ]
         model_extents = bbox.extents(floor_plan_entities, fast=True)
         if model_extents.has_data:
@@ -792,6 +797,7 @@ def _check_floor_dxf_contract(
                         float(model_extents.extmax.x),
                         float(model_extents.extmax.y),
                     ],
+                    "viewport_frozen_layers": sorted(frozen_layer_names),
                     "pass": viewport_fit,
                 }
             )

@@ -2048,6 +2048,8 @@ def test_live_native_autocad_gate_consumes_the_deployed_dxf_export() -> None:
         "_.SAVEAS",
         "_.QSAVE",
         'oracle = "native-autocad-verdict"',
+        "sheet_id = [string]$LayoutNames[$imageIndex]",
+        "SCAFFOLD-MONO.ctb",
     ]:
         assert fragment in native_source
     for fragment in [
@@ -2055,9 +2057,13 @@ def test_live_native_autocad_gate_consumes_the_deployed_dxf_export() -> None:
         "name: native-autocad-evidence-${{ github.run_id }}",
         "./scratch/run_native_autocad_gate.ps1",
         "needs.post-deploy-native-autocad.result",
+        "build_cad_rendered_drafting_evidence.py",
+        "cad-rendered-drafting-verdict.json",
     ]:
         assert fragment in workflow_source
     assert '"native-autocad-verdict.json"' in gate_source
+    assert '"cad-rendered-drafting-verdict.json"' in gate_source
+    assert "Rendered CAD drafting proof is not bound to the native source ZIP" in gate_source
 
 
 def test_phase28h_live_variation_gate_is_blocking_and_exact_byte_bound() -> None:
@@ -2082,6 +2088,16 @@ def test_phase28h_live_variation_gate_is_blocking_and_exact_byte_bound() -> None
         "preview_download_same_bytes",
         "semantic_content_hash_deterministic",
         "_phase28h_artifact_semantic_hash",
+        "extract_cad_package_truth_facts",
+        '"phase28i-live-cad-truth-oracle.json"',
+        '"program.layout_variant": "wet_core_left"',
+        '"site.front_orientation": "west"',
+        '"site.plot_width_m": 18.0',
+        '"A_B.cad.floor_count.changes"',
+        '"floor_geometry_hash"',
+        '"spatial_contract_hash"',
+        'f"C_D.cad.{field}.changes"',
+        'f"G.cad.{field}.deterministic"',
         '"phase28h-live-variation-oracle.json"',
         '"verdict": "PASS" if not failure_reasons else "FAIL"',
         'result.get("succeeded") is True',
@@ -2092,6 +2108,7 @@ def test_phase28h_live_variation_gate_is_blocking_and_exact_byte_bound() -> None
         )
 
     assert '"phase28h-live-variation-oracle.json"' in gate_source
+    assert '"phase28i-live-cad-truth-oracle.json"' in gate_source
     for scenario in ("A", "B", "C"):
         assert f"PT-P28H-{scenario}_FLR-PLAN-DXF_*.zip" in native_source
     for fragment in [

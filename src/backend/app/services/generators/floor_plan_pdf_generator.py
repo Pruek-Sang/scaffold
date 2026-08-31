@@ -21,6 +21,8 @@ from app.services.generators.base import (
     GeneratorResult,
 )
 from app.services.generators.drawing_conventions import (
+    A3_DRAWING_VIEWPORT_HEIGHT_MM,
+    A3_DRAWING_VIEWPORT_WIDTH_MM,
     A3_LANDSCAPE_MM,
     CONVENTION_VERSION,
     DEFAULT_DRAWING_SCALE,
@@ -332,9 +334,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
         self._draw_sheet_background(c, page_size)
 
         drawing_left = SHEET_MARGIN_MM * mm
-        drawing_bottom = (SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + 5.0) * mm
-        drawing_right = page_w - SHEET_MARGIN_MM * mm
-        drawing_top = page_h - SHEET_MARGIN_MM * mm
+        drawing_bottom = (
+            SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + SHEET_MARGIN_MM
+        ) * mm
+        drawing_right = drawing_left + (A3_DRAWING_VIEWPORT_WIDTH_MM * mm)
+        drawing_top = drawing_bottom + (A3_DRAWING_VIEWPORT_HEIGHT_MM * mm)
         drawing_w = drawing_right - drawing_left
         drawing_h = drawing_top - drawing_bottom
 
