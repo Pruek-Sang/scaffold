@@ -186,7 +186,7 @@ jobs:
     name: "🧪 backend-test-gate"
     needs: setup
     runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -244,6 +244,17 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
 
       # --- Backend tests ---
+      - name: Run Phase 28I price-book mutation regression
+        working-directory: src/backend
+        run: >-
+          pytest
+          tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_price_book_mutation_changes_only_price_derived_outputs
+          -vv --tb=long --maxfail=1
+        env:
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
+          ENVIRONMENT: test
+          PYTHONPATH: ${{ github.workspace }}
+
       - name: Run backend tests
         working-directory: src/backend
         run: pytest tests/ --ignore=tests/live/ -v --cov=app --cov-report=xml --cov-report=term
