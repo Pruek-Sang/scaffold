@@ -12,7 +12,7 @@ import hashlib
 import io
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Callable, Mapping, Protocol, Sequence
 
 import ezdxf
@@ -30,13 +30,19 @@ from app.services.generators.drawing_conventions import (
     A3_DRAWING_VIEWPORT_HEIGHT_MM,
     A3_DRAWING_VIEWPORT_WIDTH_MM,
     APPID_SCAFFOLD,
+    CAD_VIEWPORT_FIT_PADDING,
     CANONICAL_LAYER_BY_NAME,
+    DISCIPLINE_PACKAGE_LAYER_SCHEMA_VERSION,
+    WET_ROOM_CONTEXT_MARGIN_MM,
+    canonical_sanitary_pipe_type,
     xdata_strings,
 )
 
 
 DISCIPLINE_PACKAGE_SCHEMA = "scaffold.cad_discipline_package/1"
 SUPPORTED_SCALES = (20, 25, 50, 75, 100, 150, 200, 250, 500)
+_MIN_PAPER_TEXT_HEIGHT_MM = 2.5
+_MIN_SITE_PAPER_TEXT_HEIGHT_MM = 2.5
 _PLAN_CONTEXT_LAYERS = {
     "A-WALL",
     "A-WALL-HATCH",
@@ -49,6 +55,31 @@ _PLAN_CONTEXT_LAYERS = {
     "A-GRID",
     "X-NORT",
 }
+
+_DISCIPLINE_LAYER_TARGET_PREFIX = {
+    "architecture": "A",
+    "electrical": "E",
+    "sanitary": "P",
+    "structural": "S",
+}
+_DISCIPLINE_LAYER_LEGACY_SOURCE_PREFIX = {
+    "sanitary": "S",
+    "structural": "C",
+}
+
+
+def _layer_schema_payload(discipline: str) -> dict[str, str]:
+    """Expose the layer migration contract with every discipline artifact."""
+
+    payload = {
+        "version": DISCIPLINE_PACKAGE_LAYER_SCHEMA_VERSION,
+        "target_prefix": _DISCIPLINE_LAYER_TARGET_PREFIX[discipline],
+        "compatibility_release": "legacy-floor-package-one-release",
+    }
+    legacy_prefix = _DISCIPLINE_LAYER_LEGACY_SOURCE_PREFIX.get(discipline)
+    if legacy_prefix:
+        payload["legacy_source_prefix"] = legacy_prefix
+    return payload
 
 
 class _Assembler(Protocol):
@@ -80,6 +111,7 @@ class DisciplineDxfArtifact:
             "bytes": len(self.content),
             "final_status": self.final_status,
             "sheet_count": len(self.sheets),
+            "layer_schema": _layer_schema_payload(self.discipline),
             "sheets": [dict(sheet) for sheet in self.sheets],
         }
 
@@ -93,6 +125,22 @@ class _SourceGroup:
     bounds: tuple[float, float, float, float]
     translation: tuple[float, float] = (0.0, 0.0)
     apply_wcs_rotation: bool = False
+    viewport_bounds: tuple[float, float, float, float] | None = None
+    viewport_crop_mode: str | None = None
+    viewport_crop_source_id: str | None = None
+    viewport_crop_source_kind: str | None = None
+
+
+@dataclass(frozen=True)
+class _PaperSanitaryCallout:
+    kind: str
+    source_id: str
+    display_id: str
+    anchor: tuple[float, float]
+    fixture_type: str
+    route_type: str
+    room_id: str
+    source_status: str
 
 
 def _read_document(content: bytes) -> Any:
@@ -376,10 +424,74 @@ def _sheet_layer_name(source_layer: str, sheet_id: str) -> str:
     return f"{normalized}-{_sanitize_sheet_token(sheet_id)}"
 
 
+def _discipline_target_base_layer(
+    source_entity: Any,
+    source_layer: str,
+    discipline: str,
+) -> str:
+    """Map legacy source layers to the v2 discipline layer profile.
+
+    This is deliberately a projection concern: the legacy floor DXFs continue
+    to carry their existing layer names for one compatibility release, while
+    the discipline handoff files communicate ownership unambiguously.  The
+    returned layer never changes coordinates or the XDATA source identity.
+    """
+
+    normalized_source = source_layer.upper()
+    if discipline == "sanitary":
+        # Fixture callouts retain a fixture_id for traceability, but their
+        # source layer marks them as annotations rather than fixture geometry.
+        if normalized_source == "S-TEXT":
+            return "P-ANNO"
+        if normalized_source == "S-VENT":
+            # Legacy source files encode a vent riser by layer even when the
+            # older entity omitted redundant ``pipe_type`` XDATA. Its target
+            # semantic layer is therefore unambiguous without inventing data.
+            return "P-PIPE-VNT"
+        if normalized_source == "S-PIPE":
+            pipe_type = canonical_sanitary_pipe_type(
+                _xdata_value(source_entity, "pipe_type")
+                or _xdata_value(source_entity, "route_type")
+                or ""
+            )
+            pipe_layer = {
+                "CW": "P-PIPE-CW",
+                "HW": "P-PIPE-HW",
+                "DR": "P-PIPE-SAN",
+                "VT": "P-PIPE-VNT",
+            }.get(pipe_type)
+            if pipe_layer is None:
+                raise ValueError(
+                    "Sanitary package cannot map a pipe with an unknown "
+                    f"pipe_type: layer={source_layer}, "
+                    f"route_id={_xdata_value(source_entity, 'route_id') or ''}"
+                )
+            return pipe_layer
+        fixture_id = _xdata_value(source_entity, "fixture_id")
+        if normalized_source == "S-FIXT" or fixture_id:
+            return "P-FIXT"
+        return {
+            "S-RISER": "P-RISER",
+        }.get(normalized_source, source_layer)
+
+    if discipline == "structural":
+        return {
+            "C-GRID": "S-GRID",
+            "C-COL": "S-COLS",
+            "C-FOOT": "S-FOOT",
+            "C-BEAM": "S-BEAM",
+            "C-REBAR": "S-REBAR",
+            "C-DIMS": "S-DIMS",
+            "C-TEXT": "S-ANNO",
+        }.get(normalized_source, source_layer)
+    return source_layer
+
+
 def _ensure_sheet_layer(
     source_document: Any,
     target_document: Any,
     source_layer_name: str,
+    target_base_layer: str,
     target_layer_name: str,
 ) -> None:
     try:
@@ -401,7 +513,8 @@ def _ensure_sheet_layer(
         },
     )
     target_layer.description = (
-        f"Phase 28I sheet projection of {source_layer_name}"
+        "Phase 28I sheet projection "
+        f"{source_layer_name} -> {target_base_layer}"
     )
 
 
@@ -412,6 +525,7 @@ def _restore_xdata(
     sheet: CadSheetContract,
     discipline: str,
     source_layer: str,
+    target_base_layer: str,
     coordinate_frame: str,
     wcs_rotation_deg: float,
 ) -> None:
@@ -430,6 +544,7 @@ def _restore_xdata(
                 f"cad_sheet_id={sheet.sheet_id}",
                 f"discipline={discipline}",
                 f"source_layer={source_layer}",
+                f"target_base_layer={target_base_layer}",
                 f"sheet_source_status={sheet.source_status}",
                 f"coordinate_frame={coordinate_frame}",
                 f"wcs_rotation_deg={wcs_rotation_deg:g}",
@@ -467,8 +582,22 @@ def _project_group(
             group.layout_name,
         ):
             continue
-        before = len(target_modelspace)
-        importer.import_entity(source_entity, target_modelspace)
+        # ``BaseLayout.__len__`` includes entities that an earlier sheet pass
+        # has destroyed.  Projection must instead compare live graphics on
+        # both sides, otherwise a valid import after callout extraction looks
+        # like a silently dropped entity.
+        before = len(list(target_modelspace))
+        import_entity = source_entity
+        source_handle = str(source_entity.dxf.get("handle", ""))
+        if source_handle and source_handle in target_document.entitydb:
+            # Legacy floor files are independent DXFs and can reuse AutoCAD
+            # handles.  Importer preserves a handle on its copied entity, so a
+            # duplicate would be silently omitted from the target EntityDB.
+            # Clear only the transient copy's handle; source geometry and
+            # lineage are restored from ``source_entity`` below.
+            import_entity = source_entity.copy()
+            import_entity.dxf.discard("handle")
+        importer.import_entity(import_entity, target_modelspace)
         target_entities = list(target_modelspace)
         if len(target_entities) != before + 1:
             raise ValueError(
@@ -476,11 +605,17 @@ def _project_group(
                 f"{source_entity.dxftype()} on {source_layer}"
             )
         target_entity = target_entities[-1]
-        target_layer = _sheet_layer_name(source_layer, sheet.sheet_id)
+        target_base_layer = _discipline_target_base_layer(
+            source_entity,
+            source_layer,
+            discipline,
+        )
+        target_layer = _sheet_layer_name(target_base_layer, sheet.sheet_id)
         _ensure_sheet_layer(
             group.document,
             target_document,
             source_layer,
+            target_base_layer,
             target_layer,
         )
         target_entity.dxf.layer = target_layer
@@ -488,12 +623,20 @@ def _project_group(
             target_entity.transform(translation)
         if group.apply_wcs_rotation and building_rotation_deg:
             target_entity.transform(wcs_rotation)
+            if source_entity.dxftype() in {"TEXT", "MTEXT"}:
+                # Geometry follows the site bearing, while drafting text keeps
+                # its authored reading direction. Otherwise south/east-facing
+                # projects require the engineer to rotate the whole sheet.
+                target_entity.dxf.rotation = float(
+                    source_entity.dxf.get("rotation", 0.0)
+                )
         _restore_xdata(
             source_entity,
             target_entity,
             sheet=sheet,
             discipline=discipline,
             source_layer=source_layer,
+            target_base_layer=target_base_layer,
             coordinate_frame="WCS" if group.apply_wcs_rotation else "DRAWING_VIEW",
             wcs_rotation_deg=(
                 building_rotation_deg if group.apply_wcs_rotation else 0.0
@@ -503,6 +646,23 @@ def _project_group(
         active_layers.add(target_layer)
     importer.finalize()
     return projected, active_layers
+
+
+def _project_viewport_bounds(
+    group: _SourceGroup,
+    building_rotation_deg: float,
+) -> tuple[float, float, float, float] | None:
+    if group.viewport_bounds is None:
+        return None
+    x0, y0, x1, y1 = group.viewport_bounds
+    translation = Matrix44.translate(*group.translation, 0.0)
+    rotation = Matrix44.z_rotate(math.radians(-building_rotation_deg))
+    points = [translation.transform((x, y, 0.0))
+              for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    if group.apply_wcs_rotation:
+        points = [rotation.transform(point) for point in points]
+    return (min(point.x for point in points), min(point.y for point in points),
+            max(point.x for point in points), max(point.y for point in points))
 
 
 def _direct_layer(
@@ -555,29 +715,38 @@ def _draw_wcs_north_arrow(
     discipline: str,
     bounds: tuple[float, float, float, float],
     building_rotation_deg: float,
+    crop_bounds: tuple[float, float, float, float] | None = None,
 ) -> tuple[list[Any], str]:
     """Draw a true-north marker in WCS after the plan geometry is rotated."""
 
     layer = _direct_layer(document, "X-NORT", sheet)
-    origin = (bounds[2] + 900.0, bounds[3] - 900.0)
-    length = 800.0
+    symbol_scale = 1.0
+    if crop_bounds is not None:
+        # Keep the direction symbol in the detail's reserved context margin,
+        # with an 8 mm paper stem and 3 mm label, not outside the cropped view.
+        symbol_scale = float(sheet.scale.partition(":")[2]) / 100.0
+        origin = (crop_bounds[2] - 1000.0 * symbol_scale,
+                  crop_bounds[3] - 1800.0 * symbol_scale)
+    else:
+        origin = (bounds[2] + 900.0, bounds[3] - 900.0)
+    length = 800.0 * symbol_scale
     tip = (origin[0], origin[1] + length)
     entities: list[Any] = []
     stem = modelspace.add_line(origin, tip, dxfattribs={"layer": layer})
     entities.append(stem)
     for end in (
-        (tip[0] - 180.0, tip[1] - 260.0),
-        (tip[0] + 180.0, tip[1] - 260.0),
+        (tip[0] - 180.0 * symbol_scale, tip[1] - 260.0 * symbol_scale),
+        (tip[0] + 180.0 * symbol_scale, tip[1] - 260.0 * symbol_scale),
     ):
         entities.append(
             modelspace.add_line(tip, end, dxfattribs={"layer": layer})
         )
     label = modelspace.add_text(
         "N",
-        dxfattribs={"layer": layer, "height": 300.0},
+        dxfattribs={"layer": layer, "height": 300.0 * symbol_scale},
     )
     label.set_placement(
-        Vec2(tip[0], tip[1] + 280.0),
+        Vec2(tip[0], tip[1] + 280.0 * symbol_scale),
         align=TextEntityAlignment.CENTER,
     )
     entities.append(label)
@@ -782,10 +951,9 @@ def _basis_lines(
     coordinate = package_contract.coordinate_system
     lines = [
         f"DISCIPLINE: {discipline_contract.discipline.upper()}",
-        f"DESIGN RUN: {package_contract.lineage['design_run_id']}",
-        f"SPEC: {package_contract.lineage['spec_id']}",
-        f"EXPORT: {package_contract.lineage['export_id']}",
-        f"DRAWING MODEL: {package_contract.drawing_model_hash}",
+        "TRACE: SEE MANIFEST.JSON / CAD SHEET XDATA",
+        f"SPEC VERSION: {package_contract.lineage.get('spec_version', 'SEE MANIFEST')}",
+        "DRAWING MODEL: SOURCE-LINKED",
         f"WCS: X={coordinate.x_axis}, Y={coordinate.y_axis}, {coordinate.units}",
         f"ORIENTATION: {coordinate.orientation} ({coordinate.source_status})",
         f"SOURCE STATUS: {package_contract.source_status}",
@@ -814,8 +982,8 @@ def _draw_basis_sheet(
     text_layer = {
         "architecture": "A-ANNO",
         "electrical": "E-TEXT",
-        "sanitary": "S-TEXT",
-        "structural": "C-TEXT",
+        "sanitary": "P-ANNO",
+        "structural": "S-ANNO",
     }[discipline_contract.discipline]
     entities = []
     lines = _basis_lines(discipline_contract, package_contract)
@@ -873,20 +1041,26 @@ def _opening_schedule_rows(
         floor_number = int(floor.get("floor_number") or 0)
         for opening in _rows(floor.get("openings")):
             opening_id = str(opening.get("id") or "")
+            host_wall_id = str(opening.get("host_wall_segment_id") or "")
+            opening_display_id = _schedule_display_id(opening_id, prefix="OP")
+            host_wall_display_id = _schedule_display_id(host_wall_id, prefix="WL")
             rows.append(
                 [
-                    opening_id,
+                    opening_display_id,
                     opening.get("opening_type") or "",
                     floor_number,
                     opening.get("width_mm") or "NEEDS DATA",
                     opening.get("height_mm") or "NEEDS DATA",
                     opening.get("sill_height_mm") or 0,
-                    opening.get("host_wall_segment_id") or "",
+                    host_wall_display_id,
                 ]
             )
             markers.append(
                 [
                     f"opening_id={opening_id}",
+                    f"opening_display_id={opening_display_id}",
+                    f"host_wall_segment_id={host_wall_id}",
+                    f"host_wall_display_id={host_wall_display_id}",
                     f"source_status={opening.get('source_status') or 'needs_engineer_input'}",
                 ]
             )
@@ -939,6 +1113,18 @@ def _human_readable_cad_id(value: object) -> str:
     return f"ID-{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:8].upper()}"
 
 
+def _schedule_display_id(value: object, *, prefix: str) -> str:
+    """Return a stable drafting ID while preserving the full source ID in XDATA."""
+
+    raw = str(value or "").strip()
+    if not raw:
+        return "NEEDS DATA"
+    if len(raw) <= 18 and re.fullmatch(r"[A-Za-z0-9-]+", raw):
+        return raw.upper()
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8].upper()
+    return f"{prefix}-{digest}"
+
+
 def _fixture_display_id(fixture_id: str, fixture_type: str) -> str:
     suffix = re.search(r"-([0-9]+)$", fixture_id)
     number = suffix.group(1) if suffix else hashlib.sha256(
@@ -949,9 +1135,10 @@ def _fixture_display_id(fixture_id: str, fixture_type: str) -> str:
 
 def _route_display_id(route_id: str) -> str:
     normalized = route_id.strip().upper()
-    if len(normalized) <= 24 and re.fullmatch(r"[A-Z0-9-]+", normalized):
+    if len(normalized) <= 12 and re.fullmatch(r"[A-Z0-9-]+", normalized):
         return normalized
-    return _human_readable_cad_id(normalized)
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:8].upper()
+    return f"RT-{digest}"
 
 
 def _direction_abbreviation(value: object) -> str:
@@ -1048,7 +1235,9 @@ def _fixture_pipe_schedule_rows(
         )
         room_id = str(fixture.get("room_id") or "")
         fixture_type = str(fixture.get("fixture_type") or "")
-        display_id = _fixture_display_id(fixture_id, fixture_type)
+        display_id = str(_mapping(fixture.get("source_ref")).get("display_id") or "")
+        if not display_id:
+            raise ValueError(f"Fixture {fixture_id} has no model-owned display reference")
         connection_sizes = "/".join(
             _positive_number_display(fixture.get(field_name))
             for field_name in ("drain_size_mm", "supply_size_mm", "vent_size_mm")
@@ -1078,7 +1267,9 @@ def _fixture_pipe_schedule_rows(
         )
     for route in _rows(composition.get("routes")):
         route_id = str(route.get("source_route_id") or route.get("route_id") or "")
-        display_id = _route_display_id(route_id)
+        display_id = str(_mapping(route.get("source_ref")).get("display_id") or "")
+        if not display_id:
+            raise ValueError(f"Route {route_id} has no model-owned display reference")
         route_type = str(route.get("route_type") or "")
         slope_percent = route.get("slope_percent")
         direction_label = str(route.get("direction_label") or "")
@@ -1113,6 +1304,191 @@ def _select_base_entities(document: Any, allowed_layers: set[str]) -> tuple[Any,
         if _sheet_marker(entity) is None
         and "DRAWING_TITLE" not in _xdata_values(entity)
         and str(entity.dxf.get("layer", "")) in allowed_layers
+    )
+
+
+def _select_sanitary_entities(document: Any, allowed_layers: set[str]) -> tuple[Any, ...]:
+    entities = _select_base_entities(document, allowed_layers)
+    fixture_types_by_room = {
+        (_xdata_value(entity, "room_id"), _xdata_value(entity, "fixture_type"))
+        for entity in entities
+        if str(entity.dxf.layer) == "S-FIXT" and _xdata_value(entity, "fixture_id")
+        and _xdata_value(entity, "room_id") and _xdata_value(entity, "fixture_type")
+    }
+    return tuple(
+        entity for entity in entities
+        if not (
+            str(entity.dxf.layer) == "A-FIXT"
+            and _xdata_value(entity, "quantity_source") == "false"
+            and (
+                _xdata_value(entity, "room_id"),
+                _xdata_value(entity, "presentation_fixture_type"),
+            ) in fixture_types_by_room
+        )
+    )
+
+
+def _sanitary_plan_zone_source(
+    document: Any,
+    crop_bounds: tuple[float, float, float, float],
+) -> tuple[Any, ...]:
+    allowed_layers = _PLAN_CONTEXT_LAYERS | {
+        "S-PIPE",
+        "S-FIXT",
+        "S-RISER",
+        "S-VENT",
+        "S-TEXT",
+    }
+    source_entities = _select_sanitary_entities(document, allowed_layers)
+    selected = [
+        entity
+        for entity in source_entities
+        if _bounds_overlap(_entity_bounds((entity,)), crop_bounds)
+    ]
+    selected_callout_keys = {
+        key
+        for entity in selected
+        if entity.dxftype() == "LWPOLYLINE"
+        and set(_xdata_values(entity))
+        & {"SANITARY_FIXTURE_CALLOUT", "SANITARY_ROUTE_CALLOUT"}
+        and (key := _callout_key(entity)) is not None
+    }
+    selected_ids = {id(entity) for entity in selected}
+    selected.extend(
+        entity
+        for entity in source_entities
+        if id(entity) not in selected_ids
+        and entity.dxftype() in {"TEXT", "MTEXT"}
+        and _callout_key(entity) in selected_callout_keys
+    )
+    return tuple(selected)
+
+
+def _bounds_overlap(
+    first: tuple[float, float, float, float],
+    second: tuple[float, float, float, float],
+) -> bool:
+    return not (
+        first[2] < second[0]
+        or first[0] > second[2]
+        or first[3] < second[1]
+        or first[1] > second[3]
+    )
+
+
+def _bounds_within(
+    candidate: tuple[float, float, float, float],
+    container: tuple[float, float, float, float],
+) -> bool:
+    """Require contextual detail geometry to fit the declared crop entirely."""
+
+    return (
+        container[0] <= candidate[0]
+        and container[1] <= candidate[1]
+        and candidate[2] <= container[2]
+        and candidate[3] <= container[3]
+    )
+
+
+def _wet_room_detail_source(
+    document: Any,
+    room_id: str,
+) -> tuple[tuple[Any, ...], tuple[float, float, float, float], str] | None:
+    """Select the contracted source room, never an arbitrary first room."""
+
+    allowed_layers = _PLAN_CONTEXT_LAYERS | {
+        "S-PIPE",
+        "S-FIXT",
+        "S-RISER",
+        "S-VENT",
+    }
+    entities = _select_sanitary_entities(document, allowed_layers)
+    fixture_room_ids = {
+        fixture_room_id
+        for entity in entities
+        if str(entity.dxf.get("layer", "")) == "S-FIXT"
+        and (fixture_room_id := _xdata_value(entity, "room_id"))
+    }
+    room_candidates = [
+        entity
+        for entity in entities
+        if entity.dxftype() == "LWPOLYLINE"
+        and str(entity.dxf.get("layer", "")) == "A-ROOM"
+        and (_xdata_value(entity, "room_id") or "") in fixture_room_ids
+        and _xdata_value(entity, "room_id") == room_id
+    ]
+    if not room_candidates:
+        return None
+
+    focus_room = min(
+        room_candidates,
+        key=lambda entity: (
+            _xdata_value(entity, "room_id") or "",
+            _entity_bounds((entity,)),
+        ),
+    )
+    focus_room_id = _xdata_value(focus_room, "room_id") or ""
+    room_bounds = _entity_bounds((focus_room,))
+    context_bounds = (
+        room_bounds[0] - WET_ROOM_CONTEXT_MARGIN_MM,
+        room_bounds[1] - WET_ROOM_CONTEXT_MARGIN_MM,
+        room_bounds[2] + WET_ROOM_CONTEXT_MARGIN_MM,
+        room_bounds[3] + WET_ROOM_CONTEXT_MARGIN_MM,
+    )
+    focus_fixture_ids = {
+        fixture_id
+        for entity in entities
+        if _xdata_value(entity, "room_id") == focus_room_id
+        and (fixture_id := _xdata_value(entity, "fixture_id"))
+    }
+    contextual_layers = {
+        "A-WALL",
+        "A-WALL-HATCH",
+        "A-DOOR",
+        "A-WIND",
+        "A-FIXT",
+        "S-PIPE",
+        "S-FIXT",
+        "S-RISER",
+        "S-VENT",
+    }
+
+    def belongs_to_detail(entity: Any) -> bool:
+        room_id = _xdata_value(entity, "room_id")
+        fixture_id = _xdata_value(entity, "fixture_id")
+        layer = str(entity.dxf.get("layer", ""))
+        if room_id == focus_room_id:
+            if (
+                layer == "A-ROOM"
+                and entity.dxftype() in {"TEXT", "MTEXT"}
+                and "ROOM" in _xdata_values(entity)
+            ):
+                # The sheet title names the selected room. Keeping the floor-plan
+                # label in this smaller detail viewport only gives fixture leaders
+                # another large text block to cross; the source boundary and room
+                # ID remain preserved in geometry/XDATA.
+                return False
+            if layer in {"A-WALL", "A-WALL-HATCH", "A-DOOR", "A-WIND"}:
+                bounds = _entity_bounds((entity,))
+                return not (
+                    bounds[2] < context_bounds[0] or bounds[0] > context_bounds[2]
+                    or bounds[3] < context_bounds[1] or bounds[1] > context_bounds[3]
+                )
+            return True
+        if layer == "S-FIXT":
+            return fixture_id in focus_fixture_ids
+        if layer not in contextual_layers:
+            return False
+        # A neighboring fixture can touch the wet-room context with one edge
+        # while most of its geometry belongs to another room.  Importing that
+        # whole entity creates a clipped, misleading detail.  Context-only
+        # geometry therefore has to fit the source-backed crop completely.
+        return _bounds_within(_entity_bounds((entity,)), context_bounds)
+
+    return (
+        tuple(entity for entity in entities if belongs_to_detail(entity)),
+        context_bounds,
+        focus_room_id,
     )
 
 
@@ -1169,8 +1545,71 @@ def _sheet_source_groups(
                 apply_wcs_rotation=True,
             ),
         )
-    if sheet.model_kind in {"sanitary_plan", "wet_room_detail"} and document is not None:
-        entities = _select_base_entities(
+    if sheet.model_kind == "wet_room_detail" and document is not None:
+        if sheet.viewport_crop_mode != "source_wet_room":
+            raise ValueError(
+                f"{sheet.sheet_id} must declare source_wet_room viewport cropping"
+            )
+        if not sheet.viewport_crop_source_id:
+            raise ValueError(f"{sheet.sheet_id} must declare its source room")
+        wet_room_source = _wet_room_detail_source(document, sheet.viewport_crop_source_id)
+        if wet_room_source is None:
+            raise ValueError(f"{sheet.sheet_id} contracted room is missing from source CAD")
+        entities, viewport_bounds, focus_room_id = wet_room_source
+        if sheet.viewport_crop_bounds_mm is not None:
+            viewport_bounds = sheet.viewport_crop_bounds_mm
+            entities = tuple(
+                entity
+                for entity in entities
+                if _bounds_overlap(_entity_bounds((entity,)), viewport_bounds)
+            )
+            if not entities:
+                raise ValueError(
+                    f"{sheet.sheet_id} wet-room detail zone contains no source geometry"
+                )
+        return (
+            _SourceGroup(
+                floor_number,
+                "Layout1",
+                document,
+                entities,
+                _entity_bounds(entities),
+                apply_wcs_rotation=True,
+                viewport_bounds=viewport_bounds,
+                viewport_crop_mode=sheet.viewport_crop_mode,
+                viewport_crop_source_id=focus_room_id,
+                viewport_crop_source_kind="room_boundary",
+            ),
+        )
+    if sheet.model_kind == "sanitary_plan_zone" and document is not None:
+        if sheet.viewport_crop_mode != "source_plan_zone":
+            raise ValueError(
+                f"{sheet.sheet_id} must declare source_plan_zone viewport cropping"
+            )
+        if not sheet.viewport_crop_source_id or sheet.viewport_crop_bounds_mm is None:
+            raise ValueError(f"{sheet.sheet_id} must declare source plan-zone bounds")
+        entities = _sanitary_plan_zone_source(
+            document,
+            sheet.viewport_crop_bounds_mm,
+        )
+        if not entities:
+            raise ValueError(f"{sheet.sheet_id} source plan zone contains no CAD geometry")
+        return (
+            _SourceGroup(
+                floor_number,
+                "Layout1",
+                document,
+                entities,
+                _entity_bounds(entities),
+                apply_wcs_rotation=True,
+                viewport_bounds=sheet.viewport_crop_bounds_mm,
+                viewport_crop_mode=sheet.viewport_crop_mode,
+                viewport_crop_source_id=sheet.viewport_crop_source_id,
+                viewport_crop_source_kind="plan_zone",
+            ),
+        )
+    if sheet.model_kind == "sanitary_plan" and document is not None:
+        entities = _select_sanitary_entities(
             document,
             _PLAN_CONTEXT_LAYERS | {"S-PIPE", "S-FIXT", "S-RISER", "S-VENT", "S-TEXT"},
         )
@@ -1293,27 +1732,1544 @@ def _sheet_source_groups(
     return tuple(groups)
 
 
+@dataclass(frozen=True)
+class _ViewportSolution:
+    scale: int
+    twist_deg: int
+    geometry_fill_ratio: float
+
+
+def _requested_scale(display_scale: str) -> int:
+    if not display_scale.startswith("1:"):
+        return 0
+    try:
+        return int(display_scale.split(":", 1)[1])
+    except ValueError:
+        return 0
+
+
+def _select_viewport_solution(
+    bounds: tuple[float, float, float, float],
+    display_scale: str,
+    *,
+    viewport_policy: object | None = None,
+) -> _ViewportSolution:
+    """Choose a paper-space scale/twist from primary source geometry only."""
+
+    width = max(bounds[2] - bounds[0], 1.0)
+    height = max(bounds[3] - bounds[1], 1.0)
+    supported_scales = tuple(
+        int(scale)
+        for scale in getattr(viewport_policy, "allowed_scales", ())
+        if int(scale) in SUPPORTED_SCALES
+    ) or SUPPORTED_SCALES
+    allowed_twists = tuple(
+        int(twist)
+        for twist in getattr(viewport_policy, "allowed_twists_deg", (0,))
+        if int(twist) in {0, 90}
+    ) or (0,)
+    preferred_scale = int(
+        getattr(viewport_policy, "preferred_scale", 0) or _requested_scale(display_scale)
+    )
+    requested_scale = max(_requested_scale(display_scale), preferred_scale)
+    paper_width = float(
+        getattr(viewport_policy, "drawing_zone_width_mm", A3_DRAWING_VIEWPORT_WIDTH_MM)
+    )
+    annotation_rail_width = float(
+        getattr(viewport_policy, "annotation_rail_width_mm", 0.0)
+    )
+    paper_width -= annotation_rail_width * 2.0
+    if paper_width <= 0.0:
+        raise ValueError("annotation rails leave no usable drawing viewport width")
+    paper_height = float(
+        getattr(viewport_policy, "drawing_zone_height_mm", A3_DRAWING_VIEWPORT_HEIGHT_MM)
+    )
+    candidates: list[_ViewportSolution] = []
+    for twist_deg in allowed_twists:
+        model_width, model_height = (
+            (height, width) if twist_deg == 90 else (width, height)
+        )
+        minimum = max(model_width / paper_width, model_height / paper_height) * CAD_VIEWPORT_FIT_PADDING
+        for scale in supported_scales:
+            if scale < max(minimum, requested_scale):
+                continue
+            fill_ratio = (model_width * model_height) / max(
+                (paper_width * scale) * (paper_height * scale),
+                1.0,
+            )
+            candidates.append(
+                _ViewportSolution(scale, twist_deg, fill_ratio))
+            break
+    if candidates:
+        return min(
+            candidates,
+            key=lambda value: (value.scale, -value.geometry_fill_ratio, value.twist_deg),
+        )
+    raise ValueError(
+        f"Sheet bounds {width:.0f} x {height:.0f} mm exceed supported A3 scales"
+    )
+
+
 def _required_scale(
     bounds: tuple[float, float, float, float],
     display_scale: str,
+    *,
+    viewport_policy: object | None = None,
 ) -> int:
-    width = max(bounds[2] - bounds[0], 1.0)
-    height = max(bounds[3] - bounds[1], 1.0)
-    minimum = max(
-        width / A3_DRAWING_VIEWPORT_WIDTH_MM,
-        height / A3_DRAWING_VIEWPORT_HEIGHT_MM,
-    ) * 1.05
-    requested = 0
-    if display_scale.startswith("1:"):
-        try:
-            requested = int(display_scale.split(":", 1)[1])
-        except ValueError:
-            requested = 0
-    for scale in SUPPORTED_SCALES:
-        if scale >= max(minimum, requested):
-            return scale
-    raise ValueError(
-        f"Sheet bounds {width:.0f} x {height:.0f} mm exceed supported A3 scales"
+    return _select_viewport_solution(
+        bounds,
+        display_scale,
+        viewport_policy=viewport_policy,
+    ).scale
+
+
+def _normalize_text_for_scale(
+    entities: Sequence[Any],
+    display_scale: str,
+    *,
+    minimum_paper_height_mm: float = _MIN_PAPER_TEXT_HEIGHT_MM,
+    viewport_policy: object | None = None,
+    viewport_bounds: tuple[float, float, float, float] | None = None,
+) -> tuple[tuple[float, float, float, float], _ViewportSolution]:
+    """Keep model-space annotations legible at the final fitted scale."""
+
+    bounds = viewport_bounds or _entity_bounds(entities)
+    solution = _select_viewport_solution(
+        bounds,
+        display_scale,
+        viewport_policy=viewport_policy,
+    )
+    scale = solution.scale
+    for _attempt in range(len(SUPPORTED_SCALES) + 1):
+        required_model_height = minimum_paper_height_mm * scale
+        for entity in entities:
+            entity_type = entity.dxftype()
+            if entity_type == "TEXT":
+                if float(entity.dxf.get("height", 0.0)) < required_model_height:
+                    entity.dxf.height = required_model_height
+            elif entity_type == "MTEXT":
+                if float(entity.dxf.get("char_height", 0.0)) < required_model_height:
+                    entity.dxf.char_height = required_model_height
+
+        bounds = viewport_bounds or _entity_bounds(entities)
+        next_solution = _select_viewport_solution(
+            bounds,
+            display_scale,
+            viewport_policy=viewport_policy,
+        )
+        if next_solution == solution:
+            return bounds, solution
+        solution = next_solution
+        scale = solution.scale
+
+    raise ValueError("Sheet annotation scale did not converge")
+
+
+def _set_text_position(
+    entity: Any,
+    position: tuple[float, float],
+    *,
+    align: TextEntityAlignment = TextEntityAlignment.LEFT,
+) -> None:
+    if entity.dxftype() == "TEXT":
+        entity.set_placement(Vec2(*position), align=align)
+    elif entity.dxftype() == "MTEXT":
+        entity.set_location(Vec2(*position), rotation=0.0)
+
+
+def _set_text_value(entity: Any, value: str) -> None:
+    if entity.dxftype() == "MTEXT":
+        entity.text = value
+    else:
+        entity.dxf.text = value
+
+
+def _set_xdata_property(entity: Any, key: str, value: str) -> None:
+    try:
+        tags = [
+            (int(tag.code), tag.value)
+            for tag in entity.get_xdata(APPID_SCAFFOLD)
+            if not str(tag.value).startswith(f"{key}=")
+        ]
+    except (ezdxf.DXFValueError, AttributeError):
+        tags = []
+    entity.set_xdata(
+        APPID_SCAFFOLD,
+        [*tags, *xdata_strings(f"{key}={value}")],
+    )
+
+
+def _obstacle_segments(
+    entities: Sequence[Any],
+) -> tuple[tuple[tuple[float, float], tuple[float, float]], ...]:
+    segments: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for entity in entities:
+        if entity.dxftype() == "LINE":
+            segments.append(
+                (
+                    (float(entity.dxf.start.x), float(entity.dxf.start.y)),
+                    (float(entity.dxf.end.x), float(entity.dxf.end.y)),
+                )
+            )
+        elif entity.dxftype() == "LWPOLYLINE":
+            points = [
+                (float(point[0]), float(point[1]))
+                for point in entity.get_points("xy")
+            ]
+            segments.extend(zip(points, points[1:], strict=False))
+    return tuple(segments)
+
+
+def _segment_bbox_intersects(
+    segment: tuple[tuple[float, float], tuple[float, float]],
+    bounds: tuple[float, float, float, float],
+    *,
+    clearance: float,
+) -> bool:
+    left, bottom, right, top = bounds
+    segment_left = min(segment[0][0], segment[1][0])
+    segment_right = max(segment[0][0], segment[1][0])
+    segment_bottom = min(segment[0][1], segment[1][1])
+    segment_top = max(segment[0][1], segment[1][1])
+    return not (
+        segment_right < left - clearance
+        or segment_left > right + clearance
+        or segment_top < bottom - clearance
+        or segment_bottom > top + clearance
+    )
+
+
+def _subtract_axis_intervals(
+    start: float,
+    end: float,
+    excluded: Sequence[tuple[float, float]],
+) -> tuple[tuple[float, float], ...]:
+    low, high = sorted((start, end))
+    clipped = sorted(
+        (
+            max(low, min(interval)),
+            min(high, max(interval)),
+        )
+        for interval in excluded
+        if max(interval) > low and min(interval) < high
+    )
+    merged: list[tuple[float, float]] = []
+    for interval_start, interval_end in clipped:
+        if interval_end - interval_start <= 1.0:
+            continue
+        if merged and interval_start <= merged[-1][1] + 1.0:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], interval_end))
+        else:
+            merged.append((interval_start, interval_end))
+
+    visible: list[tuple[float, float]] = []
+    cursor = low
+    for interval_start, interval_end in merged:
+        if interval_start - cursor > 1.0:
+            visible.append((cursor, interval_start))
+        cursor = max(cursor, interval_end)
+    if high - cursor > 1.0:
+        visible.append((cursor, high))
+    if start <= end:
+        return tuple(visible)
+    return tuple((segment_end, segment_start) for segment_start, segment_end in reversed(visible))
+
+
+def _gap_grid_lines_around_room_labels(
+    entities: list[Any],
+    *,
+    clearance_mm: float,
+) -> None:
+    """Break orthogonal grid graphics around labels without changing grid lineage."""
+
+    label_bounds = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and "ROOM" in _xdata_values(entity)
+        and str(entity.dxf.get("text", "")).strip()
+    ]
+    if not label_bounds:
+        return
+
+    for entity in tuple(entities):
+        if entity.dxftype() != "LINE" or "GRID" not in _xdata_values(entity):
+            continue
+        start = (float(entity.dxf.start.x), float(entity.dxf.start.y))
+        end = (float(entity.dxf.end.x), float(entity.dxf.end.y))
+        segments: tuple[
+            tuple[tuple[float, float], tuple[float, float]], ...
+        ] = ()
+        if math.isclose(start[1], end[1], abs_tol=1.0):
+            excluded = [
+                (bounds[0] - clearance_mm, bounds[2] + clearance_mm)
+                for bounds in label_bounds
+                if bounds[1] - clearance_mm <= start[1] <= bounds[3] + clearance_mm
+            ]
+            visible = _subtract_axis_intervals(start[0], end[0], excluded)
+            segments = tuple(
+                ((segment_start, start[1]), (segment_end, end[1]))
+                for segment_start, segment_end in visible
+            )
+        elif math.isclose(start[0], end[0], abs_tol=1.0):
+            excluded = [
+                (bounds[1] - clearance_mm, bounds[3] + clearance_mm)
+                for bounds in label_bounds
+                if bounds[0] - clearance_mm <= start[0] <= bounds[2] + clearance_mm
+            ]
+            visible = _subtract_axis_intervals(start[1], end[1], excluded)
+            segments = tuple(
+                ((start[0], segment_start), (end[0], segment_end))
+                for segment_start, segment_end in visible
+            )
+        if not segments or segments == ((start, end),):
+            continue
+
+        layout = entity.get_layout()
+        entity.dxf.start = (*segments[0][0], 0.0)
+        entity.dxf.end = (*segments[0][1], 0.0)
+        for segment_start, segment_end in segments[1:]:
+            segment_entity = entity.copy()
+            segment_entity.dxf.start = (*segment_start, 0.0)
+            segment_entity.dxf.end = (*segment_end, 0.0)
+            layout.add_entity(segment_entity)
+            entities.append(segment_entity)
+
+
+def _place_room_label_group(
+    room_labels: Sequence[Any],
+    room_bounds: tuple[float, float, float, float],
+    obstacle_segments: Sequence[
+        tuple[tuple[float, float], tuple[float, float]]
+    ],
+    occupied_bounds: Sequence[tuple[float, float, float, float]],
+    *,
+    clearance_mm: float,
+    allow_external_band: bool,
+) -> tuple[float, float, float, float] | None:
+    ordered = sorted(
+        room_labels,
+        key=lambda entity: (
+            "m2" in str(entity.dxf.get("text", "")).casefold()
+            or "m²" in str(entity.dxf.get("text", "")).casefold(),
+            str(entity.dxf.get("text", "")),
+        ),
+    )
+    heights = [
+        float(
+            entity.dxf.get(
+                "char_height" if entity.dxftype() == "MTEXT" else "height",
+                250.0,
+            )
+        )
+        for entity in ordered
+    ]
+    line_steps = [max(height * 1.45, 420.0) for height in heights]
+    group_height = sum(line_steps)
+    estimated_width = max(
+        (
+            max(len(str(entity.dxf.get("text", ""))), 1)
+            * height
+            * 0.62
+            for entity, height in zip(ordered, heights, strict=True)
+        ),
+        default=500.0,
+    )
+    left, bottom, right, top = room_bounds
+    room_width = max(right - left, 1.0)
+    margin = min(max(max(heights, default=250.0) * 0.8, 120.0), room_width * 0.15)
+    x_candidates = (
+        left + margin,
+        left + clearance_mm,
+        (left + right - estimated_width) / 2.0,
+        right - clearance_mm - estimated_width,
+        right - margin - estimated_width,
+    )
+    internal_y_candidates = (
+        top - margin,
+        top - clearance_mm,
+        (bottom + top + group_height) / 2.0,
+        bottom + clearance_mm + group_height,
+        bottom + margin + group_height,
+    )
+    y_candidates = (
+        *internal_y_candidates,
+        *(
+            (
+                top + clearance_mm + group_height,
+                bottom - clearance_mm,
+            )
+            if allow_external_band
+            else ()
+        ),
+    )
+
+    best: tuple[tuple[float, float, float], tuple[float, float]] | None = None
+    for anchor_y in y_candidates:
+        for anchor_x in x_candidates:
+            cursor_y = anchor_y
+            for entity, line_step in zip(ordered, line_steps, strict=True):
+                _set_text_position(entity, (anchor_x, cursor_y))
+                cursor_y -= line_step
+            label_bounds = _entity_bounds(ordered)
+            outside = (
+                max(left + 120.0 - label_bounds[0], 0.0)
+                + max(bottom + 120.0 - label_bounds[1], 0.0)
+                + max(label_bounds[2] - right + 120.0, 0.0)
+                + max(label_bounds[3] - top + 120.0, 0.0)
+            )
+            conflicts = sum(
+                _segment_bbox_intersects(
+                    segment,
+                    label_bounds,
+                    clearance=clearance_mm,
+                )
+                for segment in obstacle_segments
+            )
+            label_conflicts = sum(
+                not (
+                    label_bounds[2] < occupied[0] - clearance_mm
+                    or label_bounds[0] > occupied[2] + clearance_mm
+                    or label_bounds[3] < occupied[1] - clearance_mm
+                    or label_bounds[1] > occupied[3] + clearance_mm
+                )
+                for occupied in occupied_bounds
+            )
+            edge_clearance = min(
+                label_bounds[0] - left,
+                right - label_bounds[2],
+                label_bounds[1] - bottom,
+                top - label_bounds[3],
+            )
+            conflict_score = float(conflicts + label_conflicts * 10)
+            score = (
+                (conflict_score, outside, -edge_clearance)
+                if allow_external_band
+                else (outside, conflict_score, -edge_clearance)
+            )
+            if best is None or score < best[0]:
+                best = (score, (anchor_x, anchor_y))
+
+    if best is None:
+        return None
+    cursor_y = best[1][1]
+    for entity, line_step in zip(ordered, line_steps, strict=True):
+        _set_text_position(entity, (best[1][0], cursor_y))
+        cursor_y -= line_step
+    return _entity_bounds(ordered)
+
+
+def _reflow_room_annotations(
+    entities: Sequence[Any],
+    *,
+    clearance_mm: float,
+    allow_external_band: bool = False,
+) -> None:
+    """Place room labels from their source boundary after WCS projection."""
+
+    boundaries: dict[str, tuple[float, float, float, float]] = {}
+    labels: dict[str, list[Any]] = {}
+    for entity in entities:
+        room_id = _xdata_value(entity, "room_id")
+        if not room_id:
+            continue
+        markers = set(_xdata_values(entity))
+        if entity.dxftype() == "LWPOLYLINE" and markers & {"ROOM", "RCP_ROOM"}:
+            boundaries.setdefault(room_id, _entity_bounds((entity,)))
+        elif entity.dxftype() in {"TEXT", "MTEXT"} and markers & {"ROOM", "RCP_ROOM"}:
+            labels.setdefault(room_id, []).append(entity)
+
+    obstacle_entities = [
+        entity
+        for entity in entities
+        if (
+            entity.dxftype() == "LINE"
+            and "GRID" in _xdata_values(entity)
+        )
+        or set(_xdata_values(entity))
+        & {"SANITARY_FIXTURE_CALLOUT", "SANITARY_ROUTE_CALLOUT"}
+    ]
+    obstacle_segments = _obstacle_segments(obstacle_entities)
+    occupied_bounds: list[tuple[float, float, float, float]] = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and not (set(_xdata_values(entity)) & {"ROOM", "RCP_ROOM"})
+        and str(entity.dxf.get("text", "")).strip()
+    ]
+    room_order = sorted(
+        labels,
+        key=lambda room_id: (
+            -(
+                (boundaries.get(room_id, (0.0, 0.0, 0.0, 0.0))[2]
+                - boundaries.get(room_id, (0.0, 0.0, 0.0, 0.0))[0])
+                * (
+                    boundaries.get(room_id, (0.0, 0.0, 0.0, 0.0))[3]
+                    - boundaries.get(room_id, (0.0, 0.0, 0.0, 0.0))[1]
+                )
+            ),
+            room_id,
+        ),
+    )
+    for room_id in room_order:
+        room_labels = labels[room_id]
+        bounds = boundaries.get(room_id)
+        if bounds is None:
+            continue
+        placed_bounds = _place_room_label_group(
+            room_labels,
+            bounds,
+            obstacle_segments,
+            occupied_bounds,
+            clearance_mm=clearance_mm,
+            allow_external_band=allow_external_band,
+        )
+        if placed_bounds is not None:
+            occupied_bounds.append(placed_bounds)
+
+
+def _reflow_rcp_annotations(entities: Sequence[Any]) -> None:
+    room_boundaries = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() == "LWPOLYLINE"
+        and "RCP_ROOM" in _xdata_values(entity)
+    ]
+    if not room_boundaries:
+        return
+    plan_bounds = _union_bounds(room_boundaries)
+    legend_rows = [
+        entity
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and set(_xdata_values(entity)) & {"RCP_LEGEND", "RCP_MATERIAL_SCHEDULE"}
+    ]
+    legend_rows.sort(
+        key=lambda entity: (
+            "RCP_LEGEND" not in _xdata_values(entity),
+            str(entity.dxf.get("text", "")),
+        )
+    )
+    legend_x = plan_bounds[2] + 1_500.0
+    legend_y = plan_bounds[3]
+    for index, entity in enumerate(legend_rows):
+        _set_text_position(entity, (legend_x, legend_y - index * 650.0))
+
+    note_rows = [
+        entity
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and "RCP_NOTE" in _xdata_values(entity)
+    ]
+    for index, entity in enumerate(note_rows):
+        _set_text_position(
+            entity,
+            (plan_bounds[0], plan_bounds[3] + 1_000.0 + index * 650.0),
+        )
+
+
+def _reflow_rcp_device_annotations(entities: Sequence[Any]) -> None:
+    room_label_bounds = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and "RCP_ROOM" in _xdata_values(entity)
+    ]
+    symbols: dict[str, Any] = {}
+    for entity in entities:
+        if entity.dxftype() not in {"CIRCLE", "INSERT"}:
+            continue
+        device_id = _xdata_value(entity, "device_id")
+        if device_id and set(_xdata_values(entity)) & {"RCP_LIGHT", "RCP_SWITCH"}:
+            symbols.setdefault(device_id, entity)
+
+    labels = [
+        entity
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and set(_xdata_values(entity)) & {"RCP_LIGHT", "RCP_SWITCH"}
+        and _xdata_value(entity, "device_id") in symbols
+    ]
+    occupied: list[tuple[float, float, float, float]] = []
+    offsets = (
+        (400.0, 300.0),
+        (-400.0, 300.0),
+        (400.0, -300.0),
+        (-400.0, -300.0),
+        (650.0, 0.0),
+        (-650.0, 0.0),
+        (0.0, 650.0),
+        (0.0, -650.0),
+    )
+    for label in sorted(labels, key=lambda entity: _xdata_value(entity, "device_id") or ""):
+        device_id = _xdata_value(label, "device_id")
+        if not device_id:
+            raise ValueError("RCP device annotation has no source device ID")
+        symbol_bounds = _entity_bounds((symbols[device_id],))
+        anchor = (
+            (symbol_bounds[0] + symbol_bounds[2]) / 2.0,
+            (symbol_bounds[1] + symbol_bounds[3]) / 2.0,
+        )
+        candidates: list[
+            tuple[tuple[int, int, int], tuple[float, float], TextEntityAlignment]
+        ] = []
+        for index, offset in enumerate(offsets):
+            position = (anchor[0] + offset[0], anchor[1] + offset[1])
+            align = (
+                TextEntityAlignment.RIGHT
+                if offset[0] < 0.0
+                else TextEntityAlignment.LEFT
+            )
+            _set_text_position(label, position, align=align)
+            bounds = _entity_bounds((label,))
+            room_conflicts = sum(
+                not (
+                    bounds[2] < room_bounds[0] - 100.0
+                    or bounds[0] > room_bounds[2] + 100.0
+                    or bounds[3] < room_bounds[1] - 100.0
+                    or bounds[1] > room_bounds[3] + 100.0
+                )
+                for room_bounds in room_label_bounds
+            )
+            label_conflicts = sum(
+                not (
+                    bounds[2] < placed[0] - 100.0
+                    or bounds[0] > placed[2] + 100.0
+                    or bounds[3] < placed[1] - 100.0
+                    or bounds[1] > placed[3] + 100.0
+                )
+                for placed in occupied
+            )
+            candidates.append(
+                ((room_conflicts, label_conflicts, index), position, align)
+            )
+        _score, position, align = min(candidates, key=lambda row: row[0])
+        _set_text_position(label, position, align=align)
+        occupied.append(_entity_bounds((label,)))
+
+
+def _callout_key(entity: Any) -> tuple[str, str] | None:
+    route_id = _xdata_value(entity, "route_id")
+    if route_id:
+        return ("route", route_id)
+    fixture_id = _xdata_value(entity, "fixture_id")
+    if fixture_id:
+        return ("fixture", fixture_id)
+    return None
+
+
+def _detach_sanitary_paper_callouts(
+    entities: Sequence[Any],
+    *,
+    include_route_callouts: bool = True,
+) -> tuple[_PaperSanitaryCallout, ...]:
+    """Move source-linked sanitary callouts out of Model Space for plotting.
+
+    The source fixture and pipe entities remain untouched.  Only the labels
+    and leaders are replaced with Paper Space annotations so they cannot force
+    an otherwise valid plan into a smaller viewport scale.
+    """
+
+    labels = {
+        key: entity
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and str(entity.dxf.get("layer", "")).startswith("P-ANNO")
+        and _xdata_value(entity, "source_layer") == "S-TEXT"
+        and (key := _callout_key(entity)) is not None
+    }
+    callouts: list[_PaperSanitaryCallout] = []
+    to_remove: list[Any] = []
+    for leader in entities:
+        if leader.dxftype() != "LWPOLYLINE":
+            continue
+        markers = set(_xdata_values(leader))
+        if not markers & {"SANITARY_FIXTURE_CALLOUT", "SANITARY_ROUTE_CALLOUT"}:
+            continue
+        key = _callout_key(leader)
+        points = list(leader.get_points("xy"))
+        if key is None or not points:
+            continue
+        label = labels.get(key)
+        # A cropped wet-room detail can contain the leader origin while the
+        # source label is intentionally outside the crop.  Remove that copied
+        # leader anyway: keeping it makes a false, unreadable paper-space
+        # graphic.  Its source-linked identity still comes from the leader
+        # XDATA and is retained in the route schedule/model geometry.
+        to_remove.append(leader)
+        if label is not None:
+            to_remove.append(label)
+        if key[0] == "route" and not include_route_callouts:
+            continue
+        anchor = (float(points[0][0]), float(points[0][1]))
+        callouts.append(
+            _PaperSanitaryCallout(
+                kind=key[0],
+                source_id=key[1],
+                display_id=_xdata_value(label, "display_id") or _xdata_value(leader, "display_id") or "",
+                anchor=anchor,
+                fixture_type=(
+                    _xdata_value(label, "fixture_type")
+                    or _xdata_value(leader, "fixture_type")
+                    or "fixture"
+                ),
+                route_type=(
+                    _xdata_value(label, "type")
+                    or _xdata_value(label, "pipe_type")
+                    or _xdata_value(leader, "type")
+                    or _xdata_value(leader, "pipe_type")
+                    or "route"
+                ),
+                room_id=(
+                    _xdata_value(label, "room_id")
+                    or _xdata_value(leader, "room_id")
+                    or ""
+                ),
+                source_status=(
+                    _xdata_value(label, "source_status")
+                    or _xdata_value(leader, "source_status")
+                    or "needs_engineer_input"
+                ),
+            )
+        )
+
+    removed_ids: set[int] = set()
+    for entity in to_remove:
+        if id(entity) in removed_ids:
+            continue
+        removed_ids.add(id(entity))
+        entity.destroy()
+    return tuple(sorted(callouts, key=lambda item: (item.kind, item.source_id)))
+
+
+def _wet_room_fixture_paper_callouts(
+    entities: Sequence[Any],
+) -> tuple[_PaperSanitaryCallout, ...]:
+    """Build wet-room fixture callouts from projected geometry, never copied text.
+
+    A detail sheet may crop a source room while original S-TEXT labels and
+    leaders live in a whole-floor annotation lane.  Rebuilding the four
+    fixture callouts from the P-FIXT entities keeps the plotted detail tied to
+    its source geometry without importing off-sheet annotations.
+    """
+
+    by_fixture_id: dict[str, _PaperSanitaryCallout] = {}
+    for entity in entities:
+        if not str(entity.dxf.get("layer", "")).startswith("P-FIXT"):
+            continue
+        fixture_id = _xdata_value(entity, "fixture_id")
+        bounds = _entity_bounds((entity,)) if fixture_id else None
+        if not fixture_id or bounds is None or fixture_id in by_fixture_id:
+            continue
+        by_fixture_id[fixture_id] = _PaperSanitaryCallout(
+            kind="fixture",
+            source_id=fixture_id,
+            display_id=_xdata_value(entity, "display_id") or "",
+            anchor=((bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0),
+            fixture_type=_xdata_value(entity, "fixture_type") or "fixture",
+            route_type="",
+            room_id=_xdata_value(entity, "room_id") or "",
+            source_status=_xdata_value(entity, "source_status") or "needs_engineer_input",
+        )
+    return tuple(sorted(by_fixture_id.values(), key=lambda item: item.source_id))
+
+
+def _paper_space_point(viewport: Any, point: tuple[float, float]) -> tuple[float, float]:
+    """Project one WCS point into an unrotated paper-space annotation point."""
+
+    model_center = viewport.dxf.view_center_point
+    paper_center = viewport.dxf.center
+    model_per_paper_mm = float(viewport.dxf.view_height) / max(
+        float(viewport.dxf.height),
+        1.0,
+    )
+    twist = float(viewport.dxf.get("view_twist_angle", 0.0))
+    delta_x = float(point[0]) - float(model_center.x)
+    delta_y = float(point[1]) - float(model_center.y)
+    view_x = delta_x * math.cos(twist) + delta_y * math.sin(twist)
+    view_y = -delta_x * math.sin(twist) + delta_y * math.cos(twist)
+    return (
+        float(paper_center.x) + view_x / model_per_paper_mm,
+        float(paper_center.y) + view_y / model_per_paper_mm,
+    )
+
+
+def _draw_sanitary_paper_callouts(
+    layout: Any,
+    *,
+    sheet: CadSheetContract,
+    callouts: Sequence[_PaperSanitaryCallout],
+    viewport: Any,
+    audit_tag: str,
+) -> None:
+    """Draw deterministic left/right annotation rails outside the plan geometry."""
+
+    if not callouts or sheet.floor_number is None:
+        return
+    paper_points = {
+        (callout.kind, callout.source_id): _paper_space_point(viewport, callout.anchor)
+        for callout in callouts
+    }
+    viewport_center = viewport.dxf.center
+    viewport_left = float(viewport_center.x) - float(viewport.dxf.width) / 2.0
+    viewport_right = float(viewport_center.x) + float(viewport.dxf.width) / 2.0
+    viewport_bottom = float(viewport_center.y) - float(viewport.dxf.height) / 2.0
+    viewport_top = float(viewport_center.y) + float(viewport.dxf.height) / 2.0
+    rail_gutter = float(
+        getattr(sheet.viewport_policy, "annotation_rail_gutter_mm", 7.0)
+    )
+    label_height = 2.5
+    label_step = 6.0
+    # The legend occupies the lower rail.  Do not derive label positions from
+    # their model-space anchors alone: a dense wet core otherwise exhausts the
+    # lower paper-space area and collides with the human-readable key.
+    legend_band_height = 17.0
+    rail_top = viewport_top - rail_gutter
+    rail_bottom = viewport_bottom + rail_gutter + legend_band_height
+    rail_capacity = int((rail_top - rail_bottom) // label_step) + 1
+    if rail_capacity < 1:
+        raise ValueError(f"{sheet.sheet_id} has no usable paper-space callout rail")
+    left_items: list[_PaperSanitaryCallout] = []
+    right_items: list[_PaperSanitaryCallout] = []
+    for callout in callouts:
+        point = paper_points[(callout.kind, callout.source_id)]
+        (left_items if point[0] < float(viewport_center.x) else right_items).append(callout)
+
+    def callout_order(
+        items: Sequence[_PaperSanitaryCallout],
+    ) -> list[_PaperSanitaryCallout]:
+        return sorted(
+            items,
+            key=lambda item: (
+                -paper_points[(item.kind, item.source_id)][1],
+                item.kind,
+                item.source_id,
+            ),
+        )
+
+    # Keep source-side placement whenever it fits.  For unusually dense plans,
+    # use the opposite rail before allowing labels to enter the legend band.
+    if len(left_items) > rail_capacity:
+        overflow = callout_order(left_items)[rail_capacity:]
+        left_items = callout_order(left_items)[:rail_capacity]
+        right_items.extend(overflow)
+    if len(right_items) > rail_capacity:
+        overflow = callout_order(right_items)[rail_capacity:]
+        right_items = callout_order(right_items)[:rail_capacity]
+        left_items.extend(overflow)
+    if len(left_items) > rail_capacity or len(right_items) > rail_capacity:
+        raise ValueError(
+            f"{sheet.sheet_id} has more sanitary callouts than its paper-space rails support"
+        )
+
+    def draw_rail(items: Sequence[_PaperSanitaryCallout], *, side: str) -> None:
+        ordered_items = callout_order(items)
+        if not ordered_items:
+            return
+        if len(ordered_items) > rail_capacity:
+            raise ValueError(f"{sheet.sheet_id} {side} rail capacity exceeded")
+        # Reserve enough vertical space for every label first, then retain the
+        # upper source anchor as much as possible.  This makes the rail a
+        # readable, aligned column instead of a series of labels that spills
+        # into the legend at the bottom of the sheet.
+        required_start_y = rail_bottom + label_step * (len(ordered_items) - 1)
+        highest_anchor_y = paper_points[
+            (ordered_items[0].kind, ordered_items[0].source_id)
+        ][1]
+        cursor_y = min(rail_top, max(highest_anchor_y, required_start_y))
+        label_x = (
+            viewport_left - rail_gutter
+            if side == "left"
+            else viewport_right + rail_gutter
+        )
+        alignment = (
+            TextEntityAlignment.RIGHT if side == "left" else TextEntityAlignment.LEFT
+        )
+        terminal_x = label_x + (1.5 if side == "left" else -1.5)
+        for callout in ordered_items:
+            anchor = paper_points[(callout.kind, callout.source_id)]
+            label_y = cursor_y
+            cursor_y -= label_step
+            display_id = callout.display_id
+            if not display_id:
+                raise ValueError(f"{sheet.sheet_id}: {callout.source_id} has no model-owned display reference")
+            if callout.kind == "fixture":
+                marker = "SANITARY_FIXTURE_CALLOUT"
+                source_pair = f"fixture_id={callout.source_id}"
+                type_pair = f"fixture_type={callout.fixture_type}"
+            else:
+                marker = "SANITARY_ROUTE_CALLOUT"
+                source_pair = f"route_id={callout.source_id}"
+                type_pair = f"pipe_type={callout.route_type}"
+            xdata = xdata_strings(
+                marker,
+                f"cad_sheet_id={sheet.sheet_id}",
+                source_pair,
+                type_pair,
+                f"room_id={callout.room_id}",
+                f"source_status={callout.source_status}",
+                "callout_display_status=paper_rail",
+                "callout_placement=paper_space_rail",
+                f"display_id={display_id}",
+                f"source_anchor_x_mm={callout.anchor[0]:.3f}",
+                f"source_anchor_y_mm={callout.anchor[1]:.3f}",
+                audit_tag,
+            )
+            leader = layout.add_lwpolyline(
+                (anchor, (terminal_x, anchor[1]), (terminal_x, label_y)),
+                dxfattribs={"layer": "P-ANNO"},
+            )
+            leader.set_xdata(APPID_SCAFFOLD, xdata)
+            label = layout.add_text(
+                display_id,
+                dxfattribs={"layer": "P-ANNO", "height": label_height},
+            )
+            label.set_placement(Vec2(label_x, label_y), align=alignment)
+            label.set_xdata(APPID_SCAFFOLD, xdata)
+
+    draw_rail(left_items, side="left")
+    draw_rail(right_items, side="right")
+    legend = layout.add_text(
+        "FIXTURE KEY: WC WATER CLOSET | LAV LAVATORY | SHR SHOWER | FD FLOOR DRAIN | KS KITCHEN SINK",
+        dxfattribs={"layer": "P-ANNO", "height": 2.5},
+    )
+    legend.set_placement(Vec2(viewport_left + rail_gutter, viewport_bottom + rail_gutter))
+    legend.set_xdata(
+        APPID_SCAFFOLD,
+        xdata_strings(
+            "SANITARY_FIXTURE_LEGEND",
+            f"cad_sheet_id={sheet.sheet_id}",
+            "callout_placement=paper_space_rail",
+            audit_tag,
+        ),
+    )
+    pipe_legend = layout.add_text(
+        "PIPE KEY: CW COLD WATER | DR DRAINAGE | VT VENT | HW HOT WATER | L LEVEL | R RISER LEVELS",
+        dxfattribs={"layer": "P-ANNO", "height": 2.5},
+    )
+    pipe_legend.set_placement(
+        Vec2(viewport_left + rail_gutter, viewport_bottom + rail_gutter + 5.0)
+    )
+    pipe_legend.set_xdata(
+        APPID_SCAFFOLD,
+        xdata_strings(
+            "SANITARY_PIPE_LEGEND",
+            f"cad_sheet_id={sheet.sheet_id}",
+            "callout_placement=paper_space_rail",
+            audit_tag,
+        ),
+    )
+    if sheet.model_kind in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}:
+        # Dense coordination views keep fixture references at the point of
+        # work. Route IDs, diameters, and slopes remain exact in their dedicated
+        # schedule instead of becoming a bundle of leaders across the plan.
+        route_note = layout.add_text(
+            "ROUTE IDs, DIAMETERS AND SLOPES: SEE P-602 PIPE ROUTE SCHEDULE",
+            dxfattribs={"layer": "P-ANNO", "height": 2.5},
+        )
+        route_note.set_placement(
+            Vec2(viewport_left + rail_gutter, viewport_bottom + rail_gutter + 10.0)
+        )
+        route_note.set_xdata(
+            APPID_SCAFFOLD,
+            xdata_strings(
+                (
+                    "SANITARY_DETAIL_ROUTE_REFERENCE"
+                    if sheet.model_kind == "wet_room_detail"
+                    else "SANITARY_PLAN_ROUTE_REFERENCE"
+                ),
+                f"cad_sheet_id={sheet.sheet_id}",
+                "callout_placement=paper_space_rail",
+                audit_tag,
+            ),
+        )
+
+
+def _point_within_expanded_bounds(
+    point: tuple[float, float],
+    bounds: tuple[float, float, float, float],
+    *,
+    clearance: float,
+) -> bool:
+    return (
+        bounds[0] - clearance <= point[0] <= bounds[2] + clearance
+        and bounds[1] - clearance <= point[1] <= bounds[3] + clearance
+    )
+
+
+def _sanitary_route_lane_candidates(
+    route_type: str,
+    anchor: tuple[float, float],
+    plan_bounds: tuple[float, float, float, float],
+) -> list[tuple[float, tuple[float, float], TextEntityAlignment]]:
+    left, bottom, right, top = plan_bounds
+    lane_offsets = (0.0, -600.0, 600.0, -1_200.0, 1_200.0)
+    candidates: list[
+        tuple[float, tuple[float, float], TextEntityAlignment]
+    ] = []
+    for offset in lane_offsets:
+        if route_type in {"drain", "soil", "waste"}:
+            position = (
+                left - 700.0,
+                min(max(anchor[1] + offset, bottom), top),
+            )
+            align = TextEntityAlignment.RIGHT
+        elif route_type.startswith("supply") or route_type in {"cw", "hw"}:
+            position = (
+                min(max(anchor[0] + offset, left), right),
+                top + 700.0,
+            )
+            align = TextEntityAlignment.CENTER
+        elif route_type in {"vent", "vt"}:
+            position = (
+                right + 700.0,
+                min(max(anchor[1] + offset, bottom), top),
+            )
+            align = TextEntityAlignment.LEFT
+        else:
+            position = (
+                left - 700.0,
+                min(max(anchor[1] + offset, bottom), top),
+            )
+            align = TextEntityAlignment.RIGHT
+        candidates.append((math.dist(anchor, position), position, align))
+    return candidates
+
+
+def _reflow_sanitary_callouts(entities: Sequence[Any]) -> None:
+    room_boundaries_by_id = {
+        room_id: _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() == "LWPOLYLINE"
+        and "ROOM" in _xdata_values(entity)
+        and (room_id := _xdata_value(entity, "room_id"))
+    }
+    room_boundaries = list(room_boundaries_by_id.values())
+    if not room_boundaries:
+        return
+    plan_bounds = _union_bounds(room_boundaries)
+    labels = {
+        key: entity
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and str(entity.dxf.get("layer", "")).startswith("P-ANNO")
+        and _xdata_value(entity, "source_layer") == "S-TEXT"
+        and (key := _callout_key(entity)) is not None
+    }
+    leaders: list[tuple[tuple[str, str], Any, tuple[float, float]]] = []
+    for entity in entities:
+        if entity.dxftype() != "LWPOLYLINE":
+            continue
+        markers = set(_xdata_values(entity))
+        if not markers & {"SANITARY_FIXTURE_CALLOUT", "SANITARY_ROUTE_CALLOUT"}:
+            continue
+        key = _callout_key(entity)
+        points = list(entity.get_points("xy"))
+        if key is None or not points or key not in labels:
+            continue
+        leaders.append(
+            (key, entity, (float(points[0][0]), float(points[0][1])))
+        )
+    if not leaders:
+        return
+
+    room_label_bounds = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and "ROOM" in _xdata_values(entity)
+    ]
+    fixed_text_bounds = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and _callout_key(entity) is None
+    ]
+    displayed_leaders: list[
+        tuple[tuple[str, str], Any, tuple[float, float]]
+    ] = []
+    route_leaders_by_type: dict[
+        str,
+        list[tuple[tuple[str, str], Any, tuple[float, float]]],
+    ] = {}
+    for key, leader, anchor in sorted(leaders, key=lambda row: row[0]):
+        if key[0] == "fixture":
+            displayed_leaders.append((key, leader, anchor))
+            continue
+        label = labels[key]
+        route_type = (
+            _xdata_value(label, "type")
+            or _xdata_value(label, "pipe_type")
+            or "route"
+        ).casefold()
+        route_leaders_by_type.setdefault(route_type, []).append(
+            (key, leader, anchor)
+        )
+    for route_type in sorted(route_leaders_by_type):
+        route_leaders = route_leaders_by_type[route_type]
+        representative = min(
+            route_leaders,
+            key=lambda row: (
+                min(
+                    sum(
+                        _segment_bbox_intersects(
+                            (row[2], position),
+                            bounds,
+                            clearance=120.0,
+                        )
+                        for bounds in room_label_bounds
+                    )
+                    for _radius, position, _align in (
+                        _sanitary_route_lane_candidates(
+                            route_type,
+                            row[2],
+                            plan_bounds,
+                        )
+                    )
+                ),
+                sum(
+                    _point_within_expanded_bounds(
+                        row[2],
+                        bounds,
+                        clearance=120.0,
+                    )
+                    for bounds in room_label_bounds
+                ),
+                sum(
+                    _point_within_expanded_bounds(
+                        row[2],
+                        bounds,
+                        clearance=120.0,
+                    )
+                    for bounds in fixed_text_bounds
+                ),
+                row[0][1],
+            ),
+        )
+        displayed_leaders.append(representative)
+        for key, leader, anchor in route_leaders:
+            if key == representative[0]:
+                continue
+            label = labels[key]
+            _set_text_value(label, "")
+            leader.set_points((anchor, anchor))
+            _set_xdata_property(
+                label,
+                "callout_display_status",
+                "schedule_only",
+            )
+            _set_xdata_property(
+                leader,
+                "callout_display_status",
+                "schedule_only",
+            )
+    leaders = displayed_leaders
+
+    occupied_label_bounds: list[tuple[float, float, float, float]] = []
+    placed_segments: list[
+        tuple[tuple[float, float], tuple[float, float]]
+    ] = []
+    ordered = sorted(leaders, key=lambda row: (row[0], row[2][1], row[2][0]))
+    angle_steps = (45.0, 135.0, -45.0, -135.0, 0.0, 90.0, 180.0, -90.0)
+    for index, (key, leader, anchor) in enumerate(ordered):
+        label = labels[key]
+        display_id = (
+            _route_display_id(key[1])
+            if key[0] == "route"
+            else _fixture_display_id(
+                key[1],
+                _xdata_value(label, "fixture_type") or "fixture",
+            )
+        )
+        _set_text_value(label, display_id)
+        candidate_positions: list[
+            tuple[float, tuple[float, float], TextEntityAlignment]
+        ] = []
+        fixture_type = (
+            _xdata_value(label, "fixture_type")
+            or _xdata_value(leader, "fixture_type")
+            or ""
+        ).casefold()
+        inline_fixture_tag = key[0] == "fixture" and fixture_type == "floor_drain"
+        fixture_room_bounds = room_boundaries_by_id.get(
+            _xdata_value(label, "room_id")
+            or _xdata_value(leader, "room_id")
+            or ""
+        )
+        if inline_fixture_tag:
+            for radius in (350.0, 600.0, 850.0):
+                for angle_offset in range(len(angle_steps)):
+                    angle_deg = angle_steps[(index + angle_offset) % len(angle_steps)]
+                    angle = math.radians(angle_deg)
+                    candidate_positions.append(
+                        (
+                            radius,
+                            (
+                                anchor[0] + math.cos(angle) * radius,
+                                anchor[1] + math.sin(angle) * radius,
+                            ),
+                            TextEntityAlignment.CENTER,
+                        )
+                    )
+        elif key[0] == "fixture" and fixture_room_bounds is not None:
+            left, bottom, right, top = fixture_room_bounds
+            for radius in (350.0, 650.0, 950.0):
+                for lane_offset in (0.0, -400.0, 400.0, -800.0, 800.0):
+                    side_y = min(
+                        max(anchor[1] + lane_offset, bottom),
+                        top,
+                    )
+                    candidate_positions.extend(
+                        (
+                            (
+                                radius,
+                                (left - radius, side_y),
+                                TextEntityAlignment.RIGHT,
+                            ),
+                            (
+                                radius,
+                                (right + radius, side_y),
+                                TextEntityAlignment.LEFT,
+                            ),
+                        )
+                    )
+                candidate_positions.extend(
+                    (
+                        (
+                            radius,
+                            (min(max(anchor[0], left), right), top + radius),
+                            TextEntityAlignment.CENTER,
+                        ),
+                        (
+                            radius,
+                            (min(max(anchor[0], left), right), bottom - radius),
+                            TextEntityAlignment.CENTER,
+                        ),
+                    )
+                )
+        else:
+            route_type = (
+                _xdata_value(label, "type")
+                or _xdata_value(label, "pipe_type")
+                or "route"
+            ).casefold()
+            if key[0] == "route":
+                candidate_positions.extend(
+                    _sanitary_route_lane_candidates(
+                        route_type,
+                        anchor,
+                        plan_bounds,
+                    )
+                )
+            else:
+                for radius in (550.0, 900.0, 1_300.0, 1_750.0):
+                    for angle_offset in range(len(angle_steps)):
+                        angle_deg = angle_steps[
+                            (index + angle_offset) % len(angle_steps)
+                        ]
+                        angle = math.radians(angle_deg)
+                        candidate_positions.append(
+                            (
+                                radius,
+                                (
+                                    anchor[0] + math.cos(angle) * radius,
+                                    anchor[1] + math.sin(angle) * radius,
+                                ),
+                                TextEntityAlignment.CENTER,
+                            )
+                        )
+
+        candidate_rows: list[
+            tuple[
+                tuple[int, int, int, int, int, float, int],
+                tuple[float, float],
+                TextEntityAlignment,
+            ]
+        ] = []
+        for candidate_index, (radius, position, align) in enumerate(
+            candidate_positions
+        ):
+                _set_text_position(
+                    label,
+                    position,
+                    align=align,
+                )
+                label_bounds = _entity_bounds((label,))
+                segment = (anchor, position)
+                room_conflicts = sum(
+                    (
+                        not inline_fixture_tag
+                        and _segment_bbox_intersects(
+                            segment,
+                            bounds,
+                            clearance=120.0,
+                        )
+                    )
+                    or not (
+                        label_bounds[2] < bounds[0] - 120.0
+                        or label_bounds[0] > bounds[2] + 120.0
+                        or label_bounds[3] < bounds[1] - 120.0
+                        or label_bounds[1] > bounds[3] + 120.0
+                    )
+                    for bounds in room_label_bounds
+                )
+                label_conflicts = sum(
+                    not (
+                        label_bounds[2] < bounds[0] - 120.0
+                        or label_bounds[0] > bounds[2] + 120.0
+                        or label_bounds[3] < bounds[1] - 120.0
+                        or label_bounds[1] > bounds[3] + 120.0
+                    )
+                    for bounds in occupied_label_bounds
+                )
+                fixed_text_conflicts = sum(
+                    not (
+                        label_bounds[2] < bounds[0] - 120.0
+                        or label_bounds[0] > bounds[2] + 120.0
+                        or label_bounds[3] < bounds[1] - 120.0
+                        or label_bounds[1] > bounds[3] + 120.0
+                    )
+                    for bounds in fixed_text_bounds
+                )
+                leader_conflicts = (
+                    0
+                    if inline_fixture_tag
+                    else sum(
+                        _segment_bbox_intersects(
+                            segment,
+                            (
+                                min(placed[0][0], placed[1][0]),
+                                min(placed[0][1], placed[1][1]),
+                                max(placed[0][0], placed[1][0]),
+                                max(placed[0][1], placed[1][1]),
+                            ),
+                            clearance=40.0,
+                        )
+                        for placed in placed_segments
+                    )
+                )
+                outside = sum(
+                    (
+                        position[0] < plan_bounds[0],
+                        position[0] > plan_bounds[2],
+                        position[1] < plan_bounds[1],
+                        position[1] > plan_bounds[3],
+                    )
+                )
+                candidate_rows.append(
+                    (
+                        (
+                            room_conflicts,
+                            fixed_text_conflicts,
+                            label_conflicts,
+                            leader_conflicts,
+                            outside,
+                            radius,
+                            candidate_index,
+                        ),
+                        position,
+                        align,
+                    )
+                )
+        _score, best_position, best_align = min(
+            candidate_rows,
+            key=lambda row: row[0],
+        )
+        _set_text_position(
+            label,
+            best_position,
+            align=best_align,
+        )
+        if key[0] == "fixture":
+            leader.set_points(
+                (anchor, anchor) if inline_fixture_tag else (anchor, best_position)
+            )
+            fixture_status = (
+                "inline_fixture_tag"
+                if inline_fixture_tag
+                else "visible_fixture_tag"
+            )
+            _set_xdata_property(
+                label,
+                "callout_display_status",
+                fixture_status,
+            )
+            _set_xdata_property(
+                leader,
+                "callout_display_status",
+                fixture_status,
+            )
+        else:
+            leader.set_points((anchor, best_position))
+            _set_xdata_property(
+                label,
+                "callout_display_status",
+                "visible_representative",
+            )
+            _set_xdata_property(
+                leader,
+                "callout_display_status",
+                "visible_representative",
+            )
+        occupied_label_bounds.append(_entity_bounds((label,)))
+        if not inline_fixture_tag:
+            placed_segments.append((anchor, best_position))
+
+
+def _reflow_site_annotations(entities: Sequence[Any]) -> None:
+    boundaries = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() == "LWPOLYLINE"
+        and "SITE_BOUNDARY" in _xdata_values(entity)
+    ]
+    if not boundaries:
+        return
+    left, bottom, right, top = _union_bounds(boundaries)
+    marker_positions = {
+        "SITE_BOUNDARY": (left, top + 1_000.0),
+        "SITE_NOTE": (left, top + 2_000.0),
+        "SITE_FEATURES_NEEDS_DATA": (left, top + 3_000.0),
+        "ROAD_FRONTAGE": ((left + right) / 2.0, bottom - 1_600.0),
+        "SITE_ACCESS": ((left + right) / 2.0, bottom + 1_000.0),
+    }
+    for entity in entities:
+        if entity.dxftype() not in {"TEXT", "MTEXT"}:
+            continue
+        markers = set(_xdata_values(entity))
+        marker = next((name for name in marker_positions if name in markers), None)
+        if marker is None:
+            continue
+        align = (
+            TextEntityAlignment.CENTER
+            if marker in {"ROAD_FRONTAGE", "SITE_ACCESS"}
+            else TextEntityAlignment.LEFT
+        )
+        _set_text_position(entity, marker_positions[marker], align=align)
+
+
+def _reflow_roof_annotations(entities: Sequence[Any]) -> None:
+    planes = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() == "LWPOLYLINE"
+        and "ROOF_PLANE" in _xdata_values(entity)
+    ]
+    if not planes:
+        return
+    left, _bottom, _right, top = _union_bounds(planes)
+    roof_notes = [
+        entity
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and set(_xdata_values(entity)) & {"ROOF_PLANE", "ROOF_AREA"}
+    ]
+    roof_notes.sort(key=lambda entity: "ROOF_AREA" in _xdata_values(entity))
+    for index, entity in enumerate(roof_notes):
+        _set_text_position(entity, (left + 500.0, top - 800.0 - index * 900.0))
+
+
+def _reflow_power_annotations(entities: Sequence[Any]) -> None:
+    room_label_bounds = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and "ROOM" in _xdata_values(entity)
+    ]
+    symbols = {
+        device_id: entity
+        for entity in entities
+        if entity.dxftype() == "INSERT"
+        and (device_id := _xdata_value(entity, "device_id"))
+    }
+    labels = [
+        entity
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and "DEVICE" in _xdata_values(entity)
+        and _xdata_value(entity, "device_id") in symbols
+    ]
+    occupied: list[tuple[float, float, float, float]] = []
+    offsets = (
+        (350.0, 350.0),
+        (-350.0, 350.0),
+        (350.0, -350.0),
+        (-350.0, -350.0),
+        (700.0, 0.0),
+        (-700.0, 0.0),
+        (0.0, 700.0),
+        (0.0, -700.0),
+    )
+    for label in sorted(labels, key=lambda entity: _xdata_value(entity, "device_id") or ""):
+        device_id = _xdata_value(label, "device_id")
+        if not device_id:
+            raise ValueError("Power device annotation has no source device ID")
+        symbol = symbols[device_id]
+        insertion = symbol.dxf.insert
+        candidates: list[
+            tuple[tuple[int, int, int], tuple[float, float], TextEntityAlignment]
+        ] = []
+        for index, offset in enumerate(offsets):
+            position = (float(insertion.x) + offset[0], float(insertion.y) + offset[1])
+            align = (
+                TextEntityAlignment.RIGHT
+                if offset[0] < 0.0
+                else TextEntityAlignment.LEFT
+            )
+            _set_text_position(label, position, align=align)
+            bounds = _entity_bounds((label,))
+            room_conflicts = sum(
+                not (
+                    bounds[2] < room_bounds[0] - 100.0
+                    or bounds[0] > room_bounds[2] + 100.0
+                    or bounds[3] < room_bounds[1] - 100.0
+                    or bounds[1] > room_bounds[3] + 100.0
+                )
+                for room_bounds in room_label_bounds
+            )
+            label_conflicts = sum(
+                not (
+                    bounds[2] < placed[0] - 100.0
+                    or bounds[0] > placed[2] + 100.0
+                    or bounds[3] < placed[1] - 100.0
+                    or bounds[1] > placed[3] + 100.0
+                )
+                for placed in occupied
+            )
+            candidates.append(
+                ((room_conflicts, label_conflicts, index), position, align)
+            )
+        _score, position, align = min(candidates, key=lambda row: row[0])
+        _set_text_position(label, position, align=align)
+        occupied.append(_entity_bounds((label,)))
+
+
+def _reflow_sheet_annotations(
+    entities: list[Any],
+    model_kind: str,
+    *,
+    clearance_mm: float,
+) -> None:
+    _reflow_room_annotations(entities, clearance_mm=clearance_mm)
+    if model_kind == "lighting_rcp":
+        _reflow_rcp_annotations(entities)
+        _reflow_rcp_device_annotations(entities)
+    if model_kind == "power_plan":
+        _reflow_power_annotations(entities)
+    if model_kind in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}:
+        _reflow_sanitary_callouts(entities)
+        _reflow_room_annotations(
+            entities,
+            clearance_mm=clearance_mm,
+            allow_external_band=True,
+        )
+    if model_kind == "site_plan":
+        _reflow_site_annotations(entities)
+    if model_kind == "roof_plan":
+        _reflow_roof_annotations(entities)
+    _gap_grid_lines_around_room_labels(
+        entities,
+        clearance_mm=clearance_mm + 5.0,
     )
 
 
@@ -1331,25 +3287,25 @@ def _annotate_paper_contract(
     package_contract: CadPackageContract,
     discipline_contract: CadDisciplineFileContract,
 ) -> None:
-    gap_note = (
-        "GAPS: " + ", ".join(sheet.gap_codes)
-        if sheet.gap_codes
-        else "GAPS: NONE DECLARED"
-    )
+    if len(sheet.gap_codes) > 1:
+        gap_note = f"GAPS: {len(sheet.gap_codes)} - SEE ASSUMPTIONS PDF"
+    else:
+        gap_note = "GAPS: " + (sheet.gap_codes[0] if sheet.gap_codes else "NONE DECLARED")
     notes = (
-        (12.0, 84.0, sheet.watermark, 3.2, 1),
-        (12.0, 78.0, f"SOURCE: {sheet.source_status}", 2.2, 7),
-        (12.0, 72.0, gap_note, 2.0, 7),
+        (12.0, 60.0, sheet.watermark, 3.2, 1),
+        (12.0, 54.0, f"SOURCE: {sheet.source_status}", 2.5, 7),
+        (12.0, 48.0, gap_note, 2.5, 7),
         (
             112.0,
-            84.0,
+            60.0,
             f"SPEC V{package_contract.lineage.get('spec_version', 'SEE MANIFEST')}",
-            2.2,
+            2.5,
             7,
         ),
-        (112.0, 78.0, f"MODEL {package_contract.drawing_model_hash[:16]}", 2.2, 7),
-        (112.0, 72.0, "FORMULAS: CALC-TRUTH.JSON", 2.0, 7),
-        (112.0, 66.0, "STANDARDS: STANDARDS-REPORT.JSON", 2.0, 7),
+        (112.0, 54.0, "MODEL: SOURCE-LINKED", 2.5, 7),
+        (112.0, 48.0, "TRACE: SEE MANIFEST / XDATA", 2.5, 7),
+        (112.0, 42.0, "FORMULAS: CALC-TRUTH.JSON", 2.5, 7),
+        (112.0, 36.0, "STANDARDS: STANDARDS-REPORT.JSON", 2.5, 7),
     )
     for x, y, value, height, color in notes:
         text = layout.add_text(
@@ -1463,8 +3419,8 @@ def _draw_schedule_for_sheet(
                 ),
                 rows=fixture_rows,
                 row_markers=fixture_markers,
-                base_layer="S-PIPE",
-                text_layer="S-TEXT",
+                base_layer="P-ANNO",
+                text_layer="P-ANNO",
                 row_height=700.0,
                 text_height=250.0,
                 title_text_height=450.0,
@@ -1478,14 +3434,14 @@ def _draw_schedule_for_sheet(
             (
                 "PIPE ROUTE SCHEDULE 1/2",
                 (
-                    ("PIPE ID", 7_000.0),
-                    ("SYSTEM", 2_500.0),
-                    ("FL", 1_000.0),
-                    ("DN mm", 2_200.0),
-                    ("SLOPE", 2_000.0),
-                    ("FLOW", 3_500.0),
+                    ("PIPE ID", 5_000.0),
+                    ("SYSTEM", 3_000.0),
+                    ("FL", 1_500.0),
+                    ("DN mm", 2_500.0),
+                    ("SLOPE", 2_500.0),
+                    ("FLOW", 4_500.0),
                     ("MAT", 1_600.0),
-                    ("STATUS", 2_500.0),
+                    ("STATUS", 3_000.0),
                 ),
                 route_groups[0][0],
                 route_groups[0][1],
@@ -1493,28 +3449,22 @@ def _draw_schedule_for_sheet(
             (
                 "PIPE ROUTE SCHEDULE 2/2",
                 (
-                    ("PIPE ID", 7_000.0),
-                    ("SYSTEM", 2_500.0),
-                    ("FL", 1_000.0),
-                    ("DN mm", 2_200.0),
-                    ("SLOPE", 2_000.0),
-                    ("FLOW", 3_500.0),
+                    ("PIPE ID", 5_000.0),
+                    ("SYSTEM", 3_000.0),
+                    ("FL", 1_500.0),
+                    ("DN mm", 2_500.0),
+                    ("SLOPE", 2_500.0),
+                    ("FLOW", 4_500.0),
                     ("MAT", 1_600.0),
-                    ("STATUS", 2_500.0),
+                    ("STATUS", 3_000.0),
                 ),
                 route_groups[1][0],
                 route_groups[1][1],
             ),
         ]
         table_results = []
-        previous_bottom: float | None = None
+        origin_x = 0.0
         for title, columns, rows, markers in table_specs:
-            total_rows = max(len(rows), 1) + 1
-            origin_y = (
-                0.0
-                if previous_bottom is None
-                else previous_bottom - 700.0 - (2_400.0 + total_rows * 700.0)
-            )
             result = _draw_table(
                 document,
                 modelspace,
@@ -1524,15 +3474,15 @@ def _draw_schedule_for_sheet(
                 columns=columns,
                 rows=rows,
                 row_markers=markers,
-                base_layer="S-PIPE",
-                text_layer="S-TEXT",
-                origin=(0.0, origin_y),
-                row_height=700.0,
-                text_height=300.0,
-                title_text_height=450.0,
+                base_layer="P-ANNO",
+                text_layer="P-ANNO",
+                origin=(origin_x, 0.0),
+                row_height=900.0,
+                text_height=400.0,
+                title_text_height=500.0,
             )
             table_results.append(result)
-            previous_bottom = result[0][1]
+            origin_x += sum(width for _name, width in columns) + 2_000.0
         return (
             _union_bounds(tuple(result[0] for result in table_results)),
             sum(result[1] for result in table_results),
@@ -1551,8 +3501,8 @@ def _draw_structural_preliminary(
     composition = _mapping(drawing_set_payload.get("composition"))
     footings = _rows(_mapping(composition.get("footings")).get("footings"))
     active_layers = {
-        _direct_layer(document, "C-FOOT", sheet),
-        _direct_layer(document, "C-TEXT", sheet),
+        _direct_layer(document, "S-FOOT", sheet),
+        _direct_layer(document, "S-ANNO", sheet),
     }
     entity_count = 0
     bounds: list[tuple[float, float, float, float]] = []
@@ -1572,7 +3522,7 @@ def _draw_structural_preliminary(
             y = float(y_value)
             half_w = float(width) / 2.0
             half_l = float(length) / 2.0
-            layer = _direct_layer(document, "C-FOOT", sheet)
+            layer = _direct_layer(document, "S-FOOT", sheet)
             entity = modelspace.add_lwpolyline(
                 (
                     (x - half_w, y - half_l),
@@ -1588,7 +3538,7 @@ def _draw_structural_preliminary(
                 marker="STRUCTURAL_FOOTING_SOURCE",
                 sheet=sheet,
                 discipline="structural",
-                source_layer="C-FOOT",
+                source_layer="S-FOOT",
                 extra=(
                     f"footing_id={footing_id}",
                     f"source_status={footing.get('source_status') or 'needs_engineer_input'}",
@@ -1603,7 +3553,7 @@ def _draw_structural_preliminary(
                 f"{footing_id}: PLAN COORDINATES NEED ENGINEER INPUT",
                 (0.0, 8_000.0 - index * 700.0),
                 height=300.0,
-                base_layer="C-TEXT",
+                base_layer="S-ANNO",
                 marker="ENGINEERING_GAP",
                 sheet=sheet,
                 discipline="structural",
@@ -1622,7 +3572,7 @@ def _draw_structural_preliminary(
             "NO SOURCE-PROVEN FOOTING GEOMETRY",
             (0.0, 7_000.0),
             height=400.0,
-            base_layer="C-TEXT",
+            base_layer="S-ANNO",
             marker="ENGINEERING_GAP",
             sheet=sheet,
             discipline="structural",
@@ -1663,6 +3613,10 @@ def _render_discipline(
             document.layouts.rename("Layout1", first_sheet_id)
 
     for sheet in discipline_contract.sheets:
+        # Entity extraction later uses the iterable of live graphics. Keep the
+        # cursor in that same coordinate space because earlier sanitary sheets
+        # may have removed model-space callouts before this sheet is built.
+        sheet_entity_start = len(list(modelspace))
         direct = None
         if sheet.model_kind.endswith("_basis") or sheet.model_kind == "architecture_index":
             direct = _draw_basis_sheet(
@@ -1692,6 +3646,8 @@ def _render_discipline(
         projected_entities: list[Any] = []
         active_layers: set[str] = set()
         projected_bounds: list[tuple[float, float, float, float]] = []
+        viewport_bounds: tuple[float, float, float, float] | None = None
+        viewport_crop: dict[str, Any] | None = None
         if direct is None:
             groups = _sheet_source_groups(
                 sheet,
@@ -1713,13 +3669,30 @@ def _render_discipline(
                 projected_entities.extend(entities)
                 active_layers.update(layers)
                 if entities:
-                    projected_bounds.append(_entity_bounds(entities))
+                    group_viewport_bounds = _project_viewport_bounds(
+                        group, package_contract.coordinate_system.building_rotation_deg,
+                    )
+                    projected_bounds.append(group_viewport_bounds or _entity_bounds(entities))
+                    if group_viewport_bounds is not None:
+                        viewport_bounds = group_viewport_bounds
+                    if group.viewport_crop_mode is not None:
+                        if group_viewport_bounds is None or not group.viewport_crop_source_id:
+                            raise ValueError(
+                                f"{sheet.sheet_id} crop metadata is incomplete"
+                            )
+                        viewport_crop = {
+                            "mode": group.viewport_crop_mode,
+                            "bounds_mm": group_viewport_bounds,
+                            "source_kind": group.viewport_crop_source_kind,
+                            "source_id": group.viewport_crop_source_id,
+                            "source_bounds_mm": sheet.viewport_crop_bounds_mm,
+                        }
             if not projected_entities:
                 gap_layer = {
                     "architecture": "A-ANNO",
                     "electrical": "E-TEXT",
-                    "sanitary": "S-TEXT",
-                    "structural": "C-TEXT",
+                    "sanitary": "P-ANNO",
+                    "structural": "S-ANNO",
                 }[discipline_contract.discipline]
                 _draw_text(
                     document,
@@ -1746,6 +3719,7 @@ def _render_discipline(
                     building_rotation_deg=(
                         package_contract.coordinate_system.building_rotation_deg
                     ),
+                    crop_bounds=viewport_bounds,
                 )
                 projected_entities.extend(north_entities)
                 active_layers.add(north_layer)
@@ -1756,7 +3730,79 @@ def _render_discipline(
         else:
             model_bounds, entity_count, active_layers = direct
 
-        actual_scale = _required_scale(model_bounds, sheet.scale)
+        sheet_entities = list(modelspace)[sheet_entity_start:]
+        paper_callouts: tuple[_PaperSanitaryCallout, ...] = ()
+        if sheet.model_kind in {"sanitary_plan", "sanitary_plan_zone"}:
+            paper_callouts = _detach_sanitary_paper_callouts(
+                sheet_entities,
+                include_route_callouts=False,
+            )
+            if sheet.model_kind == "sanitary_plan_zone" and viewport_bounds is not None:
+                paper_callouts = tuple(
+                    callout
+                    for callout in paper_callouts
+                    if (
+                        viewport_bounds[0] <= callout.anchor[0] <= viewport_bounds[2]
+                        and viewport_bounds[1] <= callout.anchor[1] <= viewport_bounds[3]
+                    )
+                )
+            sheet_entities = [
+                entity
+                for entity in sheet_entities
+                if bool(getattr(entity, "is_alive", True))
+            ]
+        elif sheet.model_kind == "wet_room_detail":
+            paper_callouts = _wet_room_fixture_paper_callouts(sheet_entities)
+            if viewport_bounds is not None:
+                paper_callouts = tuple(
+                    callout
+                    for callout in paper_callouts
+                    if (
+                        viewport_bounds[0] <= callout.anchor[0] <= viewport_bounds[2]
+                        and viewport_bounds[1] <= callout.anchor[1] <= viewport_bounds[3]
+                    )
+                )
+            if sheet_entities and viewport_bounds is None:
+                model_bounds = _entity_bounds(sheet_entities)
+            entity_count = len(sheet_entities) or 1
+        if sheet_entities:
+            _reflow_sheet_annotations(
+                sheet_entities,
+                sheet.model_kind,
+                clearance_mm=200.0,
+            )
+            minimum_paper_height = (
+                _MIN_SITE_PAPER_TEXT_HEIGHT_MM
+                if sheet.model_kind == "site_plan"
+                else _MIN_PAPER_TEXT_HEIGHT_MM
+            )
+            model_bounds, viewport_solution = _normalize_text_for_scale(
+                sheet_entities,
+                sheet.scale,
+                minimum_paper_height_mm=minimum_paper_height,
+                viewport_policy=sheet.viewport_policy,
+                viewport_bounds=viewport_bounds,
+            )
+            _reflow_sheet_annotations(
+                sheet_entities,
+                sheet.model_kind,
+                clearance_mm=float(viewport_solution.scale),
+            )
+            model_bounds, viewport_solution = _normalize_text_for_scale(
+                sheet_entities,
+                sheet.scale,
+                minimum_paper_height_mm=minimum_paper_height,
+                viewport_policy=sheet.viewport_policy,
+                viewport_bounds=viewport_bounds,
+            )
+        else:
+            viewport_solution = _select_viewport_solution(
+                model_bounds,
+                sheet.scale,
+                viewport_policy=sheet.viewport_policy,
+            )
+        actual_scale = viewport_solution.scale
+        display_scale = "NTS" if sheet.scale == "NTS" else f"1:{actual_scale}"
         draw_paper_space(
             document,
             input_data,
@@ -1771,9 +3817,18 @@ def _render_discipline(
             sheet_number=sheet.sheet_number,
             drawing_title=sheet.drawing_title,
             source_status=sheet.source_status,
+            viewport_policy={
+                **(
+                    asdict(sheet.viewport_policy)
+                    if sheet.viewport_policy is not None
+                    else {}
+                ),
+                "display_scale": display_scale,
+            },
+            viewport_twist_deg=viewport_solution.twist_deg,
+            viewport_crop=viewport_crop,
         )
         layout = document.layout(sheet.sheet_id)
-        display_scale = "NTS" if sheet.scale == "NTS" else f"1:{actual_scale}"
         _set_titleblock_scale(layout, display_scale)
         _annotate_paper_contract(
             layout,
@@ -1781,6 +3836,25 @@ def _render_discipline(
             package_contract=package_contract,
             discipline_contract=discipline_contract,
         )
+        if paper_callouts:
+            viewport = next(
+                (
+                    entity
+                    for entity in layout.query("VIEWPORT")
+                    if int(entity.dxf.get("id", 0)) > 1
+                    and int(entity.dxf.get("status", 0)) > 0
+                ),
+                None,
+            )
+            if viewport is None:
+                raise ValueError(f"{sheet.sheet_id} is missing its paper-space viewport")
+            _draw_sanitary_paper_callouts(
+                layout,
+                sheet=sheet,
+                callouts=paper_callouts,
+                viewport=viewport,
+                audit_tag=audit_tag,
+            )
         sheet_layers[sheet.sheet_id] = active_layers
         sheet_summaries.append(
             {
@@ -1792,6 +3866,17 @@ def _render_discipline(
                 "display_scale": display_scale,
                 "requested_scale": sheet.scale,
                 "viewport_scale": f"1:{actual_scale}",
+                "viewport_twist_deg": viewport_solution.twist_deg,
+                "geometry_fill_ratio": round(viewport_solution.geometry_fill_ratio, 6),
+                "viewport_policy": (
+                    asdict(sheet.viewport_policy)
+                    if sheet.viewport_policy is not None
+                    else None
+                ),
+                "viewport_crop": viewport_crop,
+                "viewport_crop_mode": sheet.viewport_crop_mode,
+                "viewport_crop_source_id": sheet.viewport_crop_source_id,
+                "viewport_crop_bounds_mm": sheet.viewport_crop_bounds_mm,
                 "entity_count": entity_count,
                 "source_status": sheet.source_status,
                 "gap_codes": list(sheet.gap_codes),

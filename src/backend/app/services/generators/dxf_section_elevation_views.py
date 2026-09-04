@@ -450,7 +450,7 @@ def draw_section_views(
             )
             projection_note = msp.add_text(
                 "OPENING IN PROJECTION",
-                dxfattribs={"layer": "A-ANNO", "height": 110.0},
+                dxfattribs={"layer": "A-ANNO", "height": 200.0},
             )
             projection_note.set_placement(
                 Vec2(
@@ -574,7 +574,7 @@ def draw_section_views(
                 )
                 projection_note = msp.add_text(
                     "FOUNDATION IN PROJECTION",
-                    dxfattribs={"layer": "A-ANNO", "height": 110.0},
+                    dxfattribs={"layer": "A-ANNO", "height": 200.0},
                 )
                 projection_note.set_placement(
                     Vec2(
@@ -657,12 +657,21 @@ def draw_section_views(
 def _building_bounds(
     floors: list[DXFFloorInput],
 ) -> tuple[float, float, float, float] | None:
-    points = [
+    footprint_points = [point for floor in floors for point in floor.footprint]
+    wall_points = [
         point
         for floor in floors
-        for room in floor.rooms
-        for point in _room_points(room)
+        for wall in floor.wall_segments
+        for point in _wall_points(wall)
     ]
+    points = [*footprint_points, *wall_points]
+    if not points:
+        points = [
+            point
+            for floor in floors
+            for room in floor.rooms
+            for point in _room_points(room)
+        ]
     if not points:
         return None
     return (
@@ -915,7 +924,7 @@ def draw_elevation_views(
 
         label = msp.add_text(
             title_text,
-            dxfattribs={"layer": "A-ANNO", "height": 220.0},
+            dxfattribs={"layer": "A-ANNO", "height": 400.0},
         )
         label.set_placement(
             Vec2(cursor_x + width / 2.0, offset_y + max_z + 600.0),

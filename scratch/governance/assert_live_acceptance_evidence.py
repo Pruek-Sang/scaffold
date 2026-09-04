@@ -181,6 +181,33 @@ def main() -> None:
     for key in ("project_id", "spec_id", "design_run_id", "export_id"):
         if rendered_lineage.get(key) != native_cad.get(key):
             fail(f"Rendered CAD drafting proof {key} differs from native evidence")
+    required_cad_scenarios = set(native_cad.get("required_scenarios", []))
+    native_packages = {
+        str(row.get("scenario")): row
+        for row in native_cad.get("packages", [])
+        if row.get("scenario")
+    }
+    rendered_packages = {
+        str(row.get("scenario")): row
+        for row in rendered_lineage.get("packages", [])
+        if row.get("scenario")
+    }
+    if set(rendered_cad.get("required_scenarios", [])) != required_cad_scenarios:
+        fail("Rendered CAD drafting proof scenario set differs from native evidence")
+    if set(rendered_packages) != required_cad_scenarios:
+        fail("Rendered CAD drafting lineage does not cover every native scenario")
+    for scenario in sorted(required_cad_scenarios):
+        native_package = native_packages.get(scenario, {})
+        rendered_package = rendered_packages[scenario]
+        if rendered_package.get("source_zip_sha256") != native_package.get(
+            "source_zip", {}
+        ).get("sha256"):
+            fail(f"Rendered CAD drafting proof {scenario} ZIP SHA differs from native")
+        for key in ("project_id", "spec_id", "design_run_id", "export_id"):
+            if rendered_package.get(key) != native_package.get(key):
+                fail(
+                    f"Rendered CAD drafting proof {scenario} {key} differs from native"
+                )
 
     # Bind every rendered page to its oracle JSON and exact source PDF hash.
     for oracle_filename in ("sld-render-oracle.json", "pipe-render-oracle.json"):

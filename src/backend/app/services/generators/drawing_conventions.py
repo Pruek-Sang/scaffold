@@ -15,6 +15,12 @@ CONVENTION_VERSION = "SCAFFOLD-BIM-GEOMETRY-v1.0"
 MM_PER_M = 1000.0
 COARSE_SNAP_MM = 100.0
 DEFAULT_DRAWING_SCALE = 50
+CAD_VIEWPORT_FIT_PADDING = 1.05
+WET_ROOM_CONTEXT_MARGIN_MM = 600.0
+PLAN_ZONE_CONTEXT_MARGIN_MM = 600.0
+PLAN_ZONE_OVERLAP_MM = 1000.0
+PLAN_COORDINATION_NORTH_RESERVE_X_MM = 2000.0
+PLAN_COORDINATION_NORTH_RESERVE_Y_MM = 3500.0
 
 A3_LANDSCAPE_MM = (420.0, 297.0)
 A1_LANDSCAPE_MM = (841.0, 594.0)
@@ -23,7 +29,7 @@ DEFAULT_SHEET_SIZE_MM = A3_LANDSCAPE_MM
 SHEET_MARGIN_MM = 10.0
 
 TITLE_BLOCK_WIDTH_MM = 180.0
-TITLE_BLOCK_HEIGHT_MM = 80.0
+TITLE_BLOCK_HEIGHT_MM = 55.0
 TITLE_BLOCK_SHEET_NO = "A1-01"
 TITLE_BLOCK_TITLE = "FLOOR PLAN - LEVEL 1"
 
@@ -126,6 +132,26 @@ def expand_plan_bounds_for_sheet_evidence(
     )
 
 
+def expand_plan_bounds_for_coordination_evidence(
+    bounds: tuple[float, float, float, float],
+) -> tuple[float, float, float, float]:
+    """Reserve the source-plan evidence and the WCS north marker.
+
+    Coordination sheets carry grid/dimension context from the architecture
+    source plus a true-north marker generated beside that context.  Contract
+    scale selection must include both; otherwise an overview can silently
+    fall back to 1:75 while its promised 1:50 enlarged views are omitted.
+    """
+
+    min_x, min_y, max_x, max_y = expand_plan_bounds_for_sheet_evidence(bounds)
+    return (
+        min_x,
+        min_y,
+        max_x + PLAN_COORDINATION_NORTH_RESERVE_X_MM,
+        max_y + PLAN_COORDINATION_NORTH_RESERVE_Y_MM,
+    )
+
+
 @dataclass(frozen=True)
 class LayerSpec:
     """CAD layer definition from the locked drawing convention.
@@ -162,20 +188,41 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("E-PANEL",      2, "CONTINUOUS", "Panelboard symbols",                         25),
     LayerSpec("E-TEXT",       2, "CONTINUOUS", "Electrical text/labels",                     13),
     LayerSpec("E-DIMS",       2, "CONTINUOUS", "Electrical dims (rare)",                     13),
-    # ── Sanitary (S-*) ──────────────────────────────────────────────────
+    # ── Plumbing / sanitary package v2 (P-*) ─────────────────────────────
+    # The discipline ZIP uses P for plumbing.  Legacy per-floor DXFs retain
+    # their older S-* source layers for one compatibility cycle and are mapped
+    # during package projection; see ``discipline_dxf_package``.
+    LayerSpec("P-PIPE-CW",    5, "CONTINUOUS", "Cold-water pipe runs",                       35),
+    LayerSpec("P-PIPE-HW",    1, "CONTINUOUS", "Hot-water pipe runs",                        35),
+    LayerSpec("P-PIPE-SAN",   3, "CONTINUOUS", "Sanitary drainage pipe runs",                35),
+    LayerSpec("P-PIPE-VNT",   4, "DASHED2",    "Vent stacks and vent pipe runs",             25),
+    LayerSpec("P-FIXT",       6, "CONTINUOUS", "Plumbing fixtures",                          18),
+    LayerSpec("P-RISER",      1, "CONTINUOUS", "Plumbing riser penetration markers",         25),
+    LayerSpec("P-ANNO",       6, "CONTINUOUS", "Plumbing labels, schedules and callouts",    13),
+    # ── Structural package v2 (S-*) ──────────────────────────────────────
+    LayerSpec("S-GRID",       4, "CENTER",     "Structural grid lines",                      18),
+    LayerSpec("S-COLS",       7, "CONTINUOUS", "Columns (heavy like walls)",                 50),
+    LayerSpec("S-FOOT",       7, "HIDDEN",     "Footings (below grade)",                     35),
+    LayerSpec("S-BEAM",       7, "HIDDEN",     "Beams (overhead, hidden in plan)",           35),
+    LayerSpec("S-REBAR",      1, "CONTINUOUS", "Rebar callouts",                             25),
+    LayerSpec("S-DIMS",       3, "CONTINUOUS", "Structural dimensions",                      13),
+    LayerSpec("S-ANNO",       7, "CONTINUOUS", "Structural IDs and preliminary gaps",        13),
+    # ── Legacy floor-package source profile (S-* / C-*) ──────────────────
+    # Do not use these in the Phase 28I discipline ZIP. They remain canonical
+    # only because ``floor-*.dxf`` is retained for one release.
     LayerSpec("S-PIPE",       5, "CONTINUOUS", "All pipe runs (CW/HW/DR/VT differentiated by entity attribute)", 35),
     LayerSpec("S-FIXT",       6, "CONTINUOUS", "Plumbing fixtures",                          18),
     LayerSpec("S-RISER",      1, "CONTINUOUS", "Sanitary riser penetration markers",         25),
     LayerSpec("S-VENT",       4, "DASHED2",    "Vent stacks / risers",                       25),
     LayerSpec("S-TEXT",       6, "CONTINUOUS", "Pipe labels (Ø, slope)",                     13),
-    # ── Civil / Structural (C-*) ────────────────────────────────────────
-    LayerSpec("C-GRID",       4, "CENTER",     "Structural grid lines",                      18),
-    LayerSpec("C-COL",        7, "CONTINUOUS", "Columns (heavy like walls)",                 50),
-    LayerSpec("C-FOOT",       7, "HIDDEN",     "Footings (below grade)",                     35),
-    LayerSpec("C-BEAM",       7, "HIDDEN",     "Beams (overhead, hidden in plan)",           35),
-    LayerSpec("C-REBAR",      1, "CONTINUOUS", "Rebar callouts",                             25),
-    LayerSpec("C-DIMS",       3, "CONTINUOUS", "Structural dimensions",                      13),
-    LayerSpec("C-TEXT",       7, "CONTINUOUS", "Column/footing/beam IDs",                    13),
+    LayerSpec("C-GRID",       4, "CENTER",     "Legacy structural grid lines",               18),
+    LayerSpec("C-COL",        7, "CONTINUOUS", "Legacy structural columns",                  50),
+    LayerSpec("C-FOOT",       7, "HIDDEN",     "Legacy structural footings",                  35),
+    LayerSpec("C-BEAM",       7, "HIDDEN",     "Legacy structural beams",                     35),
+    LayerSpec("C-REBAR",      1, "CONTINUOUS", "Legacy structural rebar callouts",           25),
+    LayerSpec("C-DIMS",       3, "CONTINUOUS", "Legacy structural dimensions",               13),
+    LayerSpec("C-TEXT",       7, "CONTINUOUS", "Legacy structural IDs",                      13),
+    # ── Civil / site (C-*) ───────────────────────────────────────────────
     LayerSpec("C-SITE",       30, "CONTINUOUS", "Site/cadastral boundary",                    35),
     LayerSpec("C-ROAD",       5, "CONTINUOUS", "Road frontage and access edge",               50),
     LayerSpec("C-SETBACK",    4, "DASHED", "Brief-derived setback envelope",                   18),
@@ -189,6 +236,8 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
 )
 
 CANONICAL_LAYER_BY_NAME = {layer.name: layer for layer in CANONICAL_LAYER_SPECS}
+
+DISCIPLINE_PACKAGE_LAYER_SCHEMA_VERSION = "SCAFFOLD-LAYER-V2"
 
 LEGACY_LAYER_NAMES: frozenset[str] = frozenset({
     "A-ROOM-TEXT",

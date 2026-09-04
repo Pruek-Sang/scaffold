@@ -19,6 +19,11 @@ from app.services.generators.door_window_schedule_generator import (
 from tests.helpers.format_validators import validate_xlsx_format
 
 
+@pytest.fixture(autouse=True)
+def seed_roles() -> None:
+    """Keep this pure generator suite independent from the database fixture."""
+
+
 def _input_with_openings() -> tuple[GeneratorInput, dict[str, str]]:
     project_id = uuid.uuid4()
     floor_id = uuid.uuid4()

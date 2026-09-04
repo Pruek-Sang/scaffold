@@ -49,19 +49,112 @@ the Phase 28I package.
 | 28I-5 | Formula authority and independent recompute report | TRUTH_PASS_AUTHORITY_NEEDS_REVIEW |
 | 28I-6 | Unit/rounding/conversion audit | LOCAL_COMPLETE |
 | 28I-7 | Package/file/sheet/truth/gap contracts embedded in delivered ZIP | LOCAL_COMPLETE |
-| 28I-8 | WCS, origin, orientation, scale, styles, layers and title blocks | LOCAL_COMPLETE_AEP |
+| 28I-8 | WCS, origin, orientation, scale, styles, layers and title blocks | LOCAL_AUTOMATED_PASS_NEEDS_HUMAN_LIVE |
 | 28I-9 | A-ARCH discipline package from source architecture model | PARTIAL_LOCAL |
 | 28I-10 | E-ELECTRICAL package with plan/SLD/schedule parity | LOCAL_COMPLETE_NEEDS_LIVE_HUMAN |
-| 28I-11 | P-SANITARY floor plans/riser/schedules with route parity | LOCAL_COMPLETE_NEEDS_LIVE_HUMAN |
+| 28I-11 | P-SANITARY floor plans/riser/schedules with route parity | LOCAL_TRUTH_DRAFTING_NATIVE_PASS_NEEDS_LIVE |
 | 28I-12 | Conditional structural preliminary package with visible gaps | LOCAL_CONTRACT_COMPLETE_NOT_GENERATED_NO_SOURCE |
 | 28I-13 | Canvas/PDF/XLSX/DXF exact parity | NEEDS_LIVE_ARTIFACT_REGISTRY |
-| 28I-14 | Discipline split delivered; legacy retained one deployment | LOCAL_COMPLETE |
+| 28I-14 | Discipline split delivered; legacy retained one deployment | LOCAL_COMPLETE_V2_NAMESPACE |
 | 28I-15 | DWS/style/parser/reference/editability/native automation | LOCAL_COMPLETE_NEEDS_DEPLOYED_BYTES |
-| 28I-16 | Rendered layout clipping/readability/lineweight rubric | LOCAL_COMPLETE_NEEDS_HUMAN_GUI |
+| 28I-16 | Rendered layout clipping/readability/lineweight rubric | LOCAL_AUTOMATED_PASS_HUMAN_UNPROVEN |
 | 28I-17 | Human AutoCAD GUI sign-off | PENDING |
-| 28I-18 | Variation and tamper matrix | PARTIAL_LOCAL_ABC_AND_MUTATIONS |
+| 28I-18 | Variation and tamper matrix | LOCAL_ABC_PASS_EXTENDED_MATRIX_OPEN |
 | 28I-19 | Exact-SHA deploy and live UI/Preview/Download/native evidence | PENDING |
 | 28I-20 | Post-parity refactor, review packet, handoff and main merge | PENDING |
+
+## Readability Correction Track
+
+This track is deliberately narrower than a renderer rewrite. It corrects the
+paper-space defects observed in the native AutoCAD plot while preserving the
+source-owned model-space geometry. Its evidence is local until Wave 28I-19
+proves the same bytes through the deployed UI.
+
+| Sub-wave | Scope | Status | Evidence / remaining boundary |
+|---|---|---|---|
+| 28I-8a | Pin A3 plot settings, margins and printable rectangle before viewport calculation | COMPLETE_LOCAL | A3 `420 x 297 mm`, direct DXF margin reads and a negative viewport-margin test prevent printer-default clipping. |
+| 28I-8b | Use per-sheet viewport policy rather than shrinking source geometry around title metadata | COMPLETE_LOCAL_NEEDS_DEPLOYED_BYTES | P-201/P-202 request `1:50`; oversized floors retain a 1:75 overview and emit source-backed sanitary coordination zones at `1:50`. Current wet rooms emit `1:25` details. Crop geometry, true north and fixture coverage are checked within 1 mm. |
+| 28I-8c | Move sanitary labels from model-space congestion to Paper Space callout rails | COMPLETE_LOCAL | Fixture leaders and short aliases keep source ID/status in XDATA. Route geometry remains editable in Model Space while printed route IDs/diameters/slopes are referenced to P-602, avoiding duplicate leader bundles. Legends define `CW`, `DR`, `VT`, `WC`, `LAV`, `SHR`, `FD`, `KS`. |
+| 28I-8d | Remove plot-visible raw design-run/export UUIDs and hashes | COMPLETE_LOCAL | IDs remain invisible title-block attributes plus manifest/XDATA; a tamper test fails visible raw UUID/hash text. |
+| 28I-8e | Preserve valid preliminary provenance in plotted title blocks | COMPLETE_LOCAL | `calculated`, `derived_preliminary`, `explicit_design_input` and `profile_default` display as `preliminary`; unknown/missing remains `needs_data`. |
+| 28I-14a | Use discipline-owned v2 target layers in new packages without breaking the legacy floor package | COMPLETE_LOCAL | New P package targets `P-PIPE-*`, `P-FIXT`, `P-RISER`, `P-ANNO`; new structural package targets `S-*`. Source `S-*`/`C-*` lineage remains XDATA and the legacy floor DXFs retain their old layers for one compatibility release. |
+| 28I-9a | Fail closed when architecture source lacks site, roof, sections, door or window geometry | COMPLETE_LOCAL | Omit unsupported sheets or emit blocking `EngineeringGap`; never synthesize door/window geometry to improve a score. |
+| 28I-9b | Confirm actual project materialization supplies door/window lineage and level/opening dimensions | IMPLEMENTED_LOCAL_NEEDS_DB_CI_LIVE | Run Design now rematerializes a legacy source model that has complete walls but no door, while protected user/engineer rooms remain untouched. Pure tests pass; the DB round-trip is written but local PostgreSQL is unavailable. |
+| 28I-10a | Verify electrical legend, plan, SLD and schedule expose the same circuit/device IDs and field values | PENDING_LIVE | Local parity exists; deployed Preview/Download must use the same export hash. |
+| 28I-11a | Verify sanitary plan, riser and schedules share fixture/route IDs, diameter, slope and flow direction | LOCAL_PASS_PENDING_LIVE | SanitaryRouteModel owns aliases; plans keep route entities/XDATA and reference P-602 for route fields. CAD/PDF/XLSX local parity and complete PDF slope labels pass; routes, formulas and source quantities are unchanged. |
+| 28I-13a | Build one deployed artifact registry for Canvas/PDF/XLSX/DXF Preview and Download | PENDING | This is the next correctness gate after a scoped commit/deploy. |
+| 28I-17a | Perform GUI human editability walkthrough | PENDING | Isolate layers; edit MText/DIMENSION/BLOCK/polyline; move a fixture; plot, save, reopen and record results. |
+
+The local readability track does **not** prove construction readiness,
+production bytes, human GUI editability, BOQ correctness or cross-artifact
+parity. Those remain separate gates above.
+
+## Approved 28I-21 Through 38 Tracking
+
+Checkpoint: 2026-09-05. Implementation remains in the existing canvas-detail
+worktree on `codex/phase28-engineer-ready-cad`, based on `f7d0c19` plus uncommitted
+changes. `LOCAL_PASS` never means deployed or engineer-approved.
+
+| Wave | Verified work | Remaining exit condition | Status |
+|---|---|---|---|
+| 28I-21 | Existing branch/worktree and old evidence retained; observed scale/alias/hidden-gap defects recorded | Freeze committed implementation identity before live | PARTIAL |
+| 28I-22 | Red assertions reproduced cross-sheet alias drift, empty zones, clipping, route-leader congestion and missing opening-gap captions; seeded mutations fail | Commit and run final exact-SHA set | LOCAL_PASS_DIRTY_BYTES |
+| 28I-23 | Compact A3 information band and drawing/rail zones | AutoCAD GUI engineer plot review | LOCAL_AGENT_VISUAL_REVIEW |
+| 28I-24 | Standard scale and 0/90-degree solver preserves WCS; oversized sanitary floors emit useful source-backed 1:50 zones, not empty floor tiles | Deployed-byte and GUI proof | COMPLETE_LOCAL |
+| 28I-25 | All 98 current rendered sheets report no text below 2.5 mm | Prove broader real-project/style coverage | LOCAL_MATRIX_PASS |
+| 28I-26 | External fixture rails use actual WCS-to-paper anchors; route fields reference P-602 instead of crossing the plan | Human leader/room/symbol GUI sign-off | LOCAL_AGENT_VISUAL_REVIEW |
+| 28I-27 | Source-owned fixture/route references; printed CAD/PDF and fixture XLSX agree locally | Live artifact registry | PARTIAL_LOCAL |
+| 28I-28 | Missing opening classes are detected in source model | Persisted Brief-to-Snapshot opening lineage on CI/real project | IMPLEMENTED_LOCAL_NEEDS_DB_CI_LIVE |
+| 28I-29 | Missing doors/windows produce explicit gaps; no invented geometry | DB/live proof that the existing deterministic materializer repairs AI preliminary rows without changing protected geometry | IMPLEMENTED_LOCAL_NEEDS_DB_CI_LIVE |
+| 28I-30 | Source door/window layers are retained when present; A/E/P context sheets inherit missing-source warnings | Source-complete real project and GUI symbols review | PARTIAL |
+| 28I-31 | P plumbing/S structural namespace with legacy source XDATA | Validate all layer/style edge cases; this is a SCAFFOLD profile, not ISO certification | LOCAL_ONLY |
+| 28I-32 | Plot-visible UUID/hash removed; full identity retained in manifest/XDATA/invisible attributes | Live same-byte preview/download proof | LOCAL_ONLY |
+| 28I-33 | Local exact fixture/route fields, IDs, coordinates, useful-zone coverage and alias oracles; duplicate decorative sanitary fixtures removed | DB/live source round-trip | PARTIAL_LOCAL |
+| 28I-34 | PDF/XLSX/CAD fixture alias parity; PDF no longer truncates slope ratios | BOQ/Canvas/complete artifact registry proof from one deployed run | PARTIAL |
+| 28I-35 | Documents verifies required proofs, schemas, file/sheet/gap/omission inventories and bytes/hash; 57 component tests pass, actual parser consumes all four producer ZIPs | Mounted UI/live/independent API lineage and actual CAD-content proof remain open | PARTIAL_LOCAL |
+| 28I-36 | Semantic score remains informational; independent v26 drafting gate evaluated 98/98 sheets at 100 with no clipping/collision/raw-ID failure; human review rejected and removed duplicate wet-room labels that the automated score missed | Human and deployed-live gates | LOCAL_AUTOMATED_PASS |
+| 28I-37 | v26 variation tests pass; AutoCAD 2026 Core Console produced 69/69 native assertions and rendered 98 sheets from the same four ZIP hashes | Exact-SHA CI/live and human GUI evidence; no tests removed yet | LOCAL_NATIVE_PASS |
+| 28I-38 | Existing worktree/branch preserved; no main merge or new worktree | Scoped commit/review, exact-SHA CI/CD, then PR #102 merge | PENDING |
+
+The current canonical/A/B/C CAD packages emit 2/2/3/4 source-room-bound details,
+all at actual viewport scale 1:25. Missing boundaries cause explicit omission
+gaps rather than a silent scale reduction. An oversized wet room with fixture
+coordinates is subdivided into source-backed 1:25 details; without coordinates
+it fails closed with a visible engineering gap. Detail geometry and crop
+register to the same WCS as the parent plan; fixture copies and aggregate room
+coverage are checked.
+Oversized floor plans now retain an overview and emit 0/1/1/2 useful sanitary
+coordination zones at 1:50 for canonical/A/B/C. Zone bounds derive from fixture
+rooms and route vertices, so an empty architectural tile cannot satisfy the gate.
+Wet-room detail titles own the room name; duplicate model-space room labels are
+suppressed only on detail sheets so Paper Space fixture leaders cannot cross
+them. Floor-plan labels and all source boundary/XDATA remain intact.
+
+The whole-room decorative-fixture suppression was overbroad: it removed kitchen
+counters/stoves. The corrected predicate matches room plus fixture type, with
+preservation and deletion-tamper tests. Details also had a shadowed room selector;
+a same-floor multi-room regression test caught and now guards that correction.
+The four-direction matrix additionally caught a neighboring-room fixture
+leaking into a detail crop. Detail fixture selection now follows the contracted
+room; wall/opening context is retained. The north arrow stays inside the crop.
+
+Test-cost audit: normal CD still invokes the complete file-open suite and the
+native runner still requires canonical/A/B/C. Consolidation must update the
+producer scenario profile, native consumer, rendered evidence and anti-forgery
+aggregator together, with requirement/negative-control coverage retained.
+No test removal or workflow reduction was made in this checkpoint. Local v26
+evidence is bound to four ZIP SHA-256 values in `28I-HANDOFF.md`, but the source
+tree is still uncommitted; it cannot be called exact-SHA deployed evidence.
+
+The existing derived route builder numbers route IDs in fixture input order.
+The new alias reordering test covers a frozen source model and renderer crops;
+it does not claim upstream reordered input produces identical route IDs.
+
+Layer convention references: [NCS layer hierarchy](https://www.nationalcadstandard.org/ncs6/pdfs/ncs6_clg_lnf.pdf)
+and [Autodesk viewport scaling](https://help.autodesk.com/cloudhelp/2021/ENU/AutoCAD-Core/files/GUID-A576A246-5D21-45C8-8C12-F1FA2F9E373D.htm).
+NCS describes P as Plumbing and S as Structural. SCAFFOLD abbreviations and
+`ANNO` groups are project conventions; they must not be labelled ISO 13567
+conformance without a separate compliance audit.
 
 ## Boundaries
 

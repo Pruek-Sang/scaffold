@@ -11,6 +11,7 @@ import pytest
 from app.services.generators import GeneratorInput
 from app.services.generators.sanitary_route_model import (
     SanitaryRouteModelError,
+    _assign_display_ids,
     build_sanitary_route_model,
 )
 from app.services.calculators.orchestrator import calculate_house
@@ -150,6 +151,25 @@ def test_two_bathrooms_produce_more_fixture_and_route_evidence() -> None:
     assert len(two_baths.fixtures) > len(one_bath.fixtures)
     assert len(two_baths.segments) > len(one_bath.segments)
     assert two_baths.to_payload()["model_hash"] != one_bath.to_payload()["model_hash"]
+
+
+def test_human_references_keep_source_identity_through_reordering_and_room_crop() -> None:
+    from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
+
+    input_data = _generator_input(bathrooms=2, include_kitchen=True)
+    model = build_sanitary_route_model(input_data)
+    expected_fixtures = {item.fixture_id: item.display_id for item in model.fixtures}
+    expected_routes = {item.segment_id: item.display_id for item in model.segments}
+    assert len(set(expected_fixtures.values())) == len(expected_fixtures)
+    assert len(set(expected_routes.values())) == len(expected_routes)
+    # Reorder the frozen model, not upstream synthesis which creates route IDs.
+    fixtures, segments = _assign_display_ids(list(reversed(model.fixtures)), list(reversed(model.segments)))
+    assert {item.fixture_id: item.display_id for item in fixtures} == expected_fixtures
+    assert {item.segment_id: item.display_id for item in segments} == expected_routes
+    for room in PipeLayoutGenerator._wet_rooms(model):
+        detail = PipeLayoutGenerator()._room_view(model, room.room_id)
+        assert all(item.display_id == expected_fixtures[item.fixture_id] for item in detail.fixtures)
+        assert all(item.display_id == expected_routes[item.segment_id] for item in detail.segments)
 
 
 def test_route_model_hash_ignores_run_scoped_source_ids_but_keeps_audit_refs() -> None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 from typing import Any
 
@@ -62,6 +62,7 @@ class SanitaryFixture:
     slope_label: str
     source_status: str
     source_ref: dict[str, Any] = field(default_factory=dict)
+    display_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ class SanitarySegment:
     floor_number: int | None = None
     start_floor_number: int | None = None
     end_floor_number: int | None = None
+    display_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -147,6 +149,60 @@ FIXTURE_RULES: dict[str, FixtureRule] = {
 
 BATHROOM_KEYS = ("bath", "toilet", "wc", "restroom", "sanitary")
 KITCHEN_KEYS = ("kitchen", "pantry", "sink")
+
+
+def _assign_display_ids(
+    fixtures: list[SanitaryFixture], segments: list[SanitarySegment]
+) -> tuple[list[SanitaryFixture], list[SanitarySegment]]:
+    """Bind human references before any renderer filters or rotates the model.
+
+    Sequence within a floor/type uses source identity, never viewport position.
+    Room crops, rail placement and input-list order therefore cannot renumber
+    the same fixture between a plan, detail and schedule.
+    """
+    fixture_codes = {
+        "water_closet": "WC", "lavatory": "LAV", "shower": "SHR",
+        "floor_drain": "FD", "kitchen_sink": "KS",
+    }
+    system_codes = {
+        "supply": "CW", "supply_cold": "CW", "supply_hot": "HW", "soil": "DR",
+        "waste": "DR", "drain": "DR", "vent": "VT",
+    }
+    fixture_ids: dict[str, str] = {}
+    route_ids: dict[str, str] = {}
+    counts: dict[str, int] = {}
+    for fixture in sorted(fixtures, key=lambda item: (item.floor_number, item.room_id, item.fixture_id)):
+        if fixture.fixture_id in fixture_ids:
+            raise SanitaryRouteModelError(f"Duplicate fixture ID: {fixture.fixture_id}")
+        code = fixture_codes.get(fixture.fixture_type)
+        if code is None:
+            raise SanitaryRouteModelError(f"Unsupported fixture reference type: {fixture.fixture_type}")
+        prefix = f"L{fixture.floor_number:02d}-{code}"
+        counts[prefix] = counts.get(prefix, 0) + 1
+        fixture_ids[fixture.fixture_id] = f"{prefix}-{counts[prefix]:02d}"
+    counts.clear()
+    for segment in sorted(segments, key=lambda item: item.segment_id):
+        if segment.segment_id in route_ids:
+            raise SanitaryRouteModelError(f"Duplicate route ID: {segment.segment_id}")
+        code = system_codes.get(segment.system_class)
+        if code is None:
+            raise SanitaryRouteModelError(f"Unsupported pipe reference system: {segment.system_class}")
+        if segment.floor_number is None and (
+            segment.start_floor_number is None or segment.end_floor_number is None
+        ):
+            raise SanitaryRouteModelError(f"Route reference has no source floor: {segment.segment_id}")
+        floor_ref = (
+            f"L{segment.floor_number:02d}"
+            if segment.floor_number is not None
+            else f"R{segment.start_floor_number:02d}-{segment.end_floor_number:02d}"
+        )
+        prefix = f"{floor_ref}-{code}"
+        counts[prefix] = counts.get(prefix, 0) + 1
+        route_ids[segment.segment_id] = f"{prefix}-{counts[prefix]:02d}"
+    return (
+        [replace(item, display_id=fixture_ids[item.fixture_id]) for item in fixtures],
+        [replace(item, display_id=route_ids[item.segment_id]) for item in segments],
+    )
 
 
 def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel:
@@ -267,6 +323,7 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
             "PIPE-LAYOUT route model is incomplete: " + "; ".join(validation["errors"])
         )
 
+    fixtures, segments = _assign_display_ids(fixtures, segments)
     annotations = _build_annotations(fixtures, stack_nodes, vent_nodes, cleanout_node, segments)
     source_status = _combine_source_status(fixtures, segments)
     return SanitaryRouteModel(

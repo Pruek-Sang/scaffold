@@ -15,7 +15,8 @@ from typing import Any, Mapping, Sequence
 import ezdxf
 import fitz
 import numpy as np
-from ezdxf import bbox
+from ezdxf import bbox, disassemble
+from ezdxf.entities import Attrib
 
 from app.services.generators.cad_truth_gate import (
     MINIMUM_DRAFTING_SCORE,
@@ -75,6 +76,8 @@ class RenderedSheetMetrics:
     room_label_grid_clearance_examples: tuple[str, ...]
     room_label_callout_clearance_violation_count: int
     room_label_callout_clearance_examples: tuple[str, ...]
+    paper_callout_text_collision_count: int
+    paper_callout_text_collision_examples: tuple[str, ...]
     leader_count: int
     leader_intersection_count: int
     leader_intersection_examples: tuple[str, ...]
@@ -87,11 +90,16 @@ class RenderedSheetMetrics:
     sld_disconnected_connection_count: int
     sld_tight_branch_spacing_count: int
     small_text_count: int
+    unreadable_text_rotation_count: int
+    unreadable_text_rotation_examples: tuple[str, ...]
     text_zone_overflow_count: int
     missing_text_contract_count: int
     truncated_schedule_cell_count: int
     viewport_clipped_entity_count: int
+    intentional_detail_crop_entity_count: int
     viewport_outside_printable_area_count: int
+    paper_clipped_entity_count: int
+    paper_clipped_entity_examples: tuple[str, ...]
     editable_entity_count: int
     forbidden_proxy_count: int
 
@@ -233,8 +241,8 @@ def _entity_bounds(entity: Any) -> tuple[float, float, float, float] | None:
     )
     if not all(math.isfinite(value) for value in values):
         return None
-    if values[2] <= values[0] or values[3] <= values[1]:
-        return None
+    # Axis-aligned LINE entities have zero width or height, not missing
+    # geometry. They still need clipping checks; text overlap handles area.
     return values
 
 
@@ -272,17 +280,194 @@ def _active_viewport(layout: Any) -> Any | None:
     )
 
 
-def _viewport_model_bounds(viewport: Any) -> tuple[float, float, float, float]:
+def _entity_outside_viewport(
+    bounds: tuple[float, float, float, float],
+    viewport: Any,
+    *,
+    tolerance: float = 1.0,
+) -> bool:
+    """Check model bounds in the viewport coordinate system.
+
+    A Paper Space viewport may be twisted. Comparing an axis-aligned WCS box
+    with an axis-aligned view box then creates false clipping failures for a
+    valid 90 degree plan. Project all four entity corners around the viewport
+    center before applying the printable tolerance.
+    """
+
     center = viewport.dxf.view_center_point
-    height = float(viewport.dxf.view_height)
+    view_height = float(viewport.dxf.view_height)
     paper_height = max(float(viewport.dxf.height), 1.0)
-    width = height * float(viewport.dxf.width) / paper_height
-    return (
-        float(center.x) - width / 2.0,
-        float(center.y) - height / 2.0,
-        float(center.x) + width / 2.0,
-        float(center.y) + height / 2.0,
+    view_width = view_height * float(viewport.dxf.width) / paper_height
+    twist = float(viewport.dxf.get("view_twist_angle", 0.0))
+    cosine = math.cos(twist)
+    sine = math.sin(twist)
+    projected = []
+    for x_value, y_value in (
+        (bounds[0], bounds[1]),
+        (bounds[0], bounds[3]),
+        (bounds[2], bounds[1]),
+        (bounds[2], bounds[3]),
+    ):
+        dx = x_value - float(center.x)
+        dy = y_value - float(center.y)
+        projected.append((dx * cosine + dy * sine, -dx * sine + dy * cosine))
+    min_x = min(point[0] for point in projected)
+    max_x = max(point[0] for point in projected)
+    min_y = min(point[1] for point in projected)
+    max_y = max(point[1] for point in projected)
+    return _bounds_outside(
+        (min_x, min_y, max_x, max_y),
+        (-view_width / 2.0, -view_height / 2.0, view_width / 2.0, view_height / 2.0),
+        tolerance=tolerance,
     )
+
+
+def _source_crop_bounds(
+    *,
+    sheet: Mapping[str, Any],
+    viewport: Any | None,
+    entities: Sequence[Any],
+) -> tuple[float, float, float, float] | None:
+    """Return a source-proven crop scope that a rendered sheet may use.
+
+    The semantic truth gate performs the authoritative full proof.  This
+    independent rendered gate repeats the minimum evidence so a DXF cannot
+    simply tag any clipped viewport as a detail and obtain a readability pass.
+    """
+
+    crop_mode = str(sheet.get("viewport_crop_mode") or "")
+    expected_source_kind = {
+        "source_wet_room": "room_boundary",
+        "source_plan_zone": "plan_zone",
+    }.get(crop_mode)
+    if viewport is None or expected_source_kind is None:
+        return None
+    metadata = _xdata_mapping(viewport)
+    source_id = str(metadata.get("viewport_crop_source_id") or "")
+    raw_bounds = str(metadata.get("viewport_crop_bounds_mm") or "")
+    try:
+        bounds = tuple(float(value) for value in raw_bounds.split(","))
+    except ValueError:
+        return None
+    if (
+        metadata.get("viewport_crop_mode") != crop_mode
+        or metadata.get("viewport_crop_source_kind") != expected_source_kind
+        or not source_id
+        or len(bounds) != 4
+        or bounds[0] >= bounds[2]
+        or bounds[1] >= bounds[3]
+        or _entity_outside_viewport(bounds, viewport)
+    ):
+        return None
+    has_room_boundary = any(
+        entity.dxftype() == "LWPOLYLINE"
+        and _xdata_mapping(entity).get("source_layer") == "A-ROOM"
+        and (
+            crop_mode == "source_plan_zone"
+            or _xdata_mapping(entity).get("room_id") == source_id
+        )
+        for entity in entities
+    )
+    has_sanitary_fixture = any(
+        bool(_xdata_mapping(entity).get("fixture_id"))
+        and _xdata_mapping(entity).get("room_id") == source_id
+        and str(entity.dxf.get("layer", "")).startswith("P-FIXT")
+        for entity in entities
+    )
+    if crop_mode == "source_wet_room":
+        return bounds if has_room_boundary and has_sanitary_fixture else None
+
+    contract_bounds = sheet.get("viewport_crop_bounds_mm")
+    raw_source_bounds = str(metadata.get("viewport_crop_source_bounds_mm") or "")
+    try:
+        source_bounds = tuple(float(value) for value in raw_source_bounds.split(","))
+    except ValueError:
+        return None
+    source_bounds_match = (
+        isinstance(contract_bounds, (list, tuple))
+        and len(contract_bounds) == 4
+        and len(source_bounds) == 4
+        and all(
+            abs(float(expected) - actual) <= 1.0
+            for expected, actual in zip(contract_bounds, source_bounds, strict=True)
+        )
+    )
+    return bounds if has_room_boundary and source_bounds_match else None
+
+
+def _bounds_overlap(
+    first: tuple[float, float, float, float],
+    second: tuple[float, float, float, float],
+) -> bool:
+    return not (
+        first[2] < second[0]
+        or first[0] > second[2]
+        or first[3] < second[1]
+        or first[1] > second[3]
+    )
+
+
+def _paper_callout_text_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
+    """Detect collisions in Paper Space annotation rails, not just model text."""
+
+    labels = [
+        entity
+        for entity in layout
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and _xdata_mapping(entity).get("callout_placement") == "paper_space_rail"
+        and _xdata_mapping(entity).get("display_id")
+    ]
+    bounded_labels = [
+        (entity, bounds)
+        for entity in labels
+        if (bounds := _entity_bounds(entity)) is not None
+    ]
+    collisions: list[str] = []
+    for index, (left_entity, left_bounds) in enumerate(bounded_labels):
+        for right_entity, right_bounds in bounded_labels[index + 1 :]:
+            if _overlap_ratio(left_bounds, right_bounds) <= 0.02:
+                continue
+            collisions.append(
+                f"{_entity_text(left_entity)[:40]} / {_entity_text(right_entity)[:40]}"
+            )
+    return len(collisions), tuple(collisions[:12])
+
+
+def _paper_content_clipping(layout: Any) -> tuple[int, tuple[str, ...]]:
+    """Inspect plotted primitives, including block text, in printable coordinates."""
+
+    origin_x = float(layout.dxf.left_margin) + float(layout.dxf.plot_origin_x_offset)
+    origin_y = float(layout.dxf.bottom_margin) + float(layout.dxf.plot_origin_y_offset)
+    printable = (
+        float(layout.dxf.left_margin), float(layout.dxf.bottom_margin),
+        float(layout.dxf.paper_width) - float(layout.dxf.right_margin),
+        float(layout.dxf.paper_height) - float(layout.dxf.top_margin),
+    )
+    clipped: list[str] = []
+    for entity in disassemble.recursive_decompose(
+        entity for entity in layout
+        if entity.dxftype() != "VIEWPORT" and not entity.dxf.get("invisible", 0)
+    ):
+        if (
+            entity.dxftype() not in _GEOMETRY_ENTITY_TYPES | _TEXT_ENTITY_TYPES
+            or entity.dxf.get("invisible", 0)
+            or (isinstance(entity, Attrib) and entity.is_invisible)
+        ):
+            continue
+        layer = layout.doc.layers.get(entity.dxf.layer)
+        if layer.is_off() or layer.is_frozen() or not layer.dxf.plot:
+            continue
+        bounds = _entity_bounds(entity)
+        if bounds is None:
+            continue
+        physical_bounds = (
+            bounds[0] + origin_x, bounds[1] + origin_y,
+            bounds[2] + origin_x, bounds[3] + origin_y,
+        )
+        if _bounds_outside(physical_bounds, printable, tolerance=0.1):
+            label = _entity_text(entity)[:60] if entity.dxftype() in _TEXT_ENTITY_TYPES else ""
+            clipped.append(f"{entity.dxftype()} {label} {physical_bounds}")
+    return len(clipped), tuple(clipped[:12])
 
 
 def _bounds_outside(
@@ -361,7 +546,11 @@ def _polyline_segments(
         (float(point[0]), float(point[1]))
         for point in entity.get_points("xy")
     ]
-    return tuple(zip(points, points[1:], strict=False))
+    return tuple(
+        (start, end)
+        for start, end in zip(points, points[1:], strict=False)
+        if math.dist(start, end) > 1.0
+    )
 
 
 def _proper_segment_intersection(
@@ -669,40 +858,76 @@ def _model_metrics(
     text_rows: list[tuple[Any, tuple[float, float, float, float]]] = []
     denominator = _scale_denominator(sheet)
     small_text_count = 0
+    unreadable_text_rotation_count = 0
+    unreadable_text_rotation_examples: list[str] = []
     text_zone_overflow_count = 0
     missing_text_contract_count = 0
     truncated_schedule_cell_count = 0
     layout = document.layout(sheet_id)
     viewport = _active_viewport(layout)
-    viewport_model_bounds = _viewport_model_bounds(viewport) if viewport else None
+    (
+        paper_callout_text_collision_count,
+        paper_callout_text_collision_examples,
+    ) = _paper_callout_text_collisions(layout)
+    paper_clipped_entity_count, paper_clipped_entity_examples = _paper_content_clipping(layout)
     viewport_clipped_entity_count = 0
+    intentional_detail_crop_entity_count = 0
     viewport_outside_printable_area_count = 0
     if viewport is not None:
         center = viewport.dxf.center
+        origin_x = float(layout.dxf.left_margin) + float(layout.dxf.plot_origin_x_offset)
+        origin_y = float(layout.dxf.bottom_margin) + float(layout.dxf.plot_origin_y_offset)
         viewport_paper_bounds = (
-            float(center.x) - float(viewport.dxf.width) / 2.0,
-            float(center.y) - float(viewport.dxf.height) / 2.0,
-            float(center.x) + float(viewport.dxf.width) / 2.0,
-            float(center.y) + float(viewport.dxf.height) / 2.0,
+            float(center.x) - float(viewport.dxf.width) / 2.0 + origin_x,
+            float(center.y) - float(viewport.dxf.height) / 2.0 + origin_y,
+            float(center.x) + float(viewport.dxf.width) / 2.0 + origin_x,
+            float(center.y) + float(viewport.dxf.height) / 2.0 + origin_y,
         )
         printable_bounds = (
-            float(layout.dxf.get("left_margin", 0.0)),
-            float(layout.dxf.get("bottom_margin", 0.0)),
-            float(layout.dxf.get("paper_width", 0.0))
-            - float(layout.dxf.get("right_margin", 0.0)),
-            float(layout.dxf.get("paper_height", 0.0))
-            - float(layout.dxf.get("top_margin", 0.0)),
+            float(layout.dxf.left_margin),
+            float(layout.dxf.bottom_margin),
+            float(layout.dxf.paper_width) - float(layout.dxf.right_margin),
+            float(layout.dxf.paper_height) - float(layout.dxf.top_margin),
         )
         if _bounds_outside(viewport_paper_bounds, printable_bounds, tolerance=0.1):
             viewport_outside_printable_area_count = 1
+    detail_crop_bounds = _source_crop_bounds(
+        sheet=sheet,
+        viewport=viewport,
+        entities=entities,
+    )
     for entity in entities:
         bounds = _entity_bounds(entity)
         if (
             bounds is not None
-            and viewport_model_bounds is not None
-            and _bounds_outside(bounds, viewport_model_bounds)
+            and viewport is not None
+            and _entity_outside_viewport(bounds, viewport)
         ):
-            viewport_clipped_entity_count += 1
+            context_layer = _xdata_mapping(entity).get("source_layer", "")
+            croppable_layers = {
+                "A-ROOM",
+                "A-WALL",
+                "A-WALL-HATCH",
+                "A-DOOR",
+                "A-WIND",
+                "S-PIPE",
+                "S-VENT",
+                "S-RISER",
+            }
+            if sheet.get("viewport_crop_mode") == "source_plan_zone":
+                croppable_layers.update(
+                    {"A-ROOM", "A-DOOR", "A-WIND", "A-DIMS", "A-GRID"}
+                )
+            croppable_context = context_layer in croppable_layers or context_layer.startswith(
+                ("S-PIPE-", "P-PIPE-")
+            )
+            if detail_crop_bounds is not None and croppable_context and _bounds_overlap(
+                bounds,
+                detail_crop_bounds,
+            ):
+                intentional_detail_crop_entity_count += 1
+            else:
+                viewport_clipped_entity_count += 1
         if entity.dxftype() not in _TEXT_ENTITY_TYPES:
             continue
         if bounds is None:
@@ -715,8 +940,15 @@ def _model_metrics(
             )
         )
         paper_height_mm = model_height / denominator
-        if paper_height_mm and paper_height_mm < 2.0:
+        if paper_height_mm and paper_height_mm < 2.5:
             small_text_count += 1
+        rotation = float(entity.dxf.get("rotation", 0.0)) % 360.0
+        if 95.0 < rotation < 275.0:
+            unreadable_text_rotation_count += 1
+            if len(unreadable_text_rotation_examples) < 12:
+                unreadable_text_rotation_examples.append(
+                    f"{_entity_text(entity)[:60]} ({rotation:g} deg)"
+                )
         values = _xdata_values(entity)
         needs_contract = "SCHEDULE_CELL" in values or "E_SLD_LABEL" in values
         if needs_contract:
@@ -838,6 +1070,8 @@ def _model_metrics(
         "room_label_callout_clearance_examples": tuple(
             room_label_callout_clearance_examples
         ),
+        "paper_callout_text_collision_count": paper_callout_text_collision_count,
+        "paper_callout_text_collision_examples": paper_callout_text_collision_examples,
         "leader_count": leader_count,
         "leader_intersection_count": leader_intersection_count,
         "leader_intersection_examples": leader_examples,
@@ -845,11 +1079,18 @@ def _model_metrics(
         "leader_overlap_examples": leader_overlap_examples,
         **sld_metrics,
         "small_text_count": small_text_count,
+        "unreadable_text_rotation_count": unreadable_text_rotation_count,
+        "unreadable_text_rotation_examples": tuple(
+            unreadable_text_rotation_examples
+        ),
         "text_zone_overflow_count": text_zone_overflow_count,
         "missing_text_contract_count": missing_text_contract_count,
         "truncated_schedule_cell_count": truncated_schedule_cell_count,
         "viewport_clipped_entity_count": viewport_clipped_entity_count,
+        "intentional_detail_crop_entity_count": intentional_detail_crop_entity_count,
         "viewport_outside_printable_area_count": viewport_outside_printable_area_count,
+        "paper_clipped_entity_count": paper_clipped_entity_count,
+        "paper_clipped_entity_examples": paper_clipped_entity_examples,
         "editable_entity_count": sum(
             entity.dxftype() in _GEOMETRY_ENTITY_TYPES | _TEXT_ENTITY_TYPES
             for entity in entities
@@ -880,6 +1121,7 @@ def _category_scores(
     if (
         metrics.viewport_clipped_entity_count
         or metrics.viewport_outside_printable_area_count
+        or metrics.paper_clipped_entity_count
     ):
         composition = 0.0
     if sheet.get("model_kind") == "electrical_single_line_diagram" and (
@@ -906,10 +1148,13 @@ def _category_scores(
         metrics.text_zone_overflow_count
         or metrics.missing_text_contract_count
         or metrics.truncated_schedule_cell_count
+        or metrics.unreadable_text_rotation_count
         or metrics.room_label_grid_clearance_violation_count
         or metrics.room_label_callout_clearance_violation_count
+        or metrics.paper_callout_text_collision_count
         or metrics.viewport_clipped_entity_count
         or metrics.viewport_outside_printable_area_count
+        or metrics.paper_clipped_entity_count
     ):
         readability = 0.0
     if (

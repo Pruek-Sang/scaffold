@@ -1486,14 +1486,19 @@ jobs:
         run: |
           $packages = @(
             Get-ChildItem -LiteralPath "post-test-evidence" -Recurse -File |
-              Where-Object { $_.Name -like "PT-CAD-QC-001_FLR-PLAN-DXF_*.zip" }
+              Where-Object {
+                $_.Name -like "PT-CAD-QC-001_FLR-PLAN-DXF_*.zip" -or
+                $_.Name -like "PT-P28H-A_FLR-PLAN-DXF_*.zip" -or
+                $_.Name -like "PT-P28H-B_FLR-PLAN-DXF_*.zip" -or
+                $_.Name -like "PT-P28H-C_FLR-PLAN-DXF_*.zip"
+              }
           )
-          if ($packages.Count -ne 1) {
-            throw "Expected exactly one canonical deployed CAD ZIP, found $($packages.Count)."
+          if ($packages.Count -ne 4) {
+            throw "Expected canonical plus A/B/C deployed CAD ZIPs, found $($packages.Count)."
           }
           $env:PYTHONPATH = (Resolve-Path "src/backend").Path
           python scratch/build_cad_rendered_drafting_evidence.py `
-            --package-zip $packages[0].FullName `
+            --package-dir "post-test-evidence" `
             --native-dir "native-autocad-evidence" `
             --output "native-autocad-evidence/cad-rendered-drafting-verdict.json"
 

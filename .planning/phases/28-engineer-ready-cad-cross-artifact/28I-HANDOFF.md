@@ -1,42 +1,97 @@
 # Phase 28I Handoff
 
-Current verdict: `LOCAL_PASS / FINAL_NEEDS_EVIDENCE`
+Checkpoint: 2026-09-05. Verdict: `LOCAL_NATIVE_DRAFTING_PASS / FINAL_NEEDS_EVIDENCE`.
+Work only in `D:\Linux_Work\SCAFFOLD_canvas_detail`, existing branch
+`codex/phase28-engineer-ready-cad`, HEAD `f7d0c19` plus uncommitted changes.
+No new worktree, main edit, DB deletion, deployment or merge this round.
 
-## Completed Locally
+## Current Corrections
 
-- Semantic score is informational only; final acceptance is split into truth,
-  drafting, native, human and live gates.
-- Discipline ZIP contains editable A/E/P DXFs plus manifest, trace, standards,
-  assumptions/gaps, DWS and CTB assets; legacy floor DXFs remain compatible.
-- Exact truth includes formula/source hashes, IDs, fields and WCS coordinates.
-- WCS uses millimetres, East/North axes, one origin/rotation contract and true
-  north; north/east/south mutations are covered.
-- E package has lighting/power plans, connected SLD and schedule layouts.
-- P package has floor plans, riser, fixture/route schedules and wet-room detail.
-- Native AutoCAD v6 passes 69/69 assertions and rendered drafting passes 17/17
-  sheets on exact local canonical ZIP SHA
-  `78f25c463f04b15282d763944b5c185631262fff6a553787d4e2571bb2df3136`;
-  233 non-DB regression tests pass.
-- Floor Plan PDF/DXF scale parity is exact for canonical+A/B/C. Legacy floor
-  viewports freeze E/S layers while retaining those entities in Model Space for
-  discipline projection.
-- Multiple false-green/false-fail defects were converted into hard gates:
-  room/grid collision, room/callout collision, PC3 printable viewport bounds,
-  paired scale drift and visible-layer-aware clipping. A callout-compression
-  repair was rejected after native visual evidence showed worse readability.
+- Model-owned sanitary aliases agree across CAD plans/schedules, Pipe PDF and
+  fixture XLSX. Source IDs stay separate; calculations/quantities are unchanged.
+- Pipe PDF no longer truncates `slope 1:100` or `slope 1:50`.
+- A/E/P context sheets inherit missing-opening gaps rather than printing
+  `GAPS: NONE DECLARED` when doors are absent.
+- Decorative suppression now matches room AND fixture type. The prior whole-
+  room filter removed counters/stove rings; red tests proved and guard the fix.
+  Deleting retained architecture context must still fail coordinate parity.
+- Details bind to individual source room IDs. A red same-floor test caught a
+  shadowed selector argument selecting the last room; it is corrected.
+- All current canonical/A/B/C wet-room details are 1:25. The paper policy uses
+  260/400 mm zones and 600 mm context margin, without shrinking source geometry.
+  Missing source rooms receive explicit gaps, not reduced-scale details. An
+  oversized wet room is subdivided into fixture-backed 1:25 zones; missing
+  fixture coordinates fail closed instead of producing empty sheets. Oversized
+  floor plans retain 1:75 overviews and emit source-backed
+  sanitary coordination zones at 1:50. Empty architectural tiles are forbidden.
+- Wet-room detail titles identify the room. Duplicate room labels are omitted
+  only from detail viewports after human inspection found fixture leaders
+  crossing them; floor-plan labels, room boundaries and XDATA remain intact.
+- Detail geometry and crop bounds now follow the same Brief bearing as parent
+  plans. Red east-facing coordinates proved a 2,288 mm error; the corrected
+  oracle checks every fixture copy and source-room context within 1 mm.
+- A visible true-north marker is retained inside each crop. Neighboring-room
+  fixtures cannot enter a detail merely because their geometry fits its margin.
+- Floor and zone sheets use external fixture rails. Route entities and full
+  source IDs stay in Model Space/XDATA; visible route IDs, diameters and slopes
+  are read from P-602 instead of duplicating dozens of crossing leaders.
+- Compact titles keep raw IDs in manifest/XDATA/invisible attributes. New P/S
+  layers retain legacy source identity. This is not ISO certification.
+- Documents lists actual ZIP files, size/hash, lineage, scale/twist and gaps.
+  Missing-proof, malformed-modern fallback and hidden-inventory bypasses are
+  fixed; 57 component tests and all four v18 producer/parser invocations pass.
+  Component test results do not prove CAD content or deployed UI correctness.
+- Run Design detects the legacy case where atomic walls exist but every door is
+  missing. It reruns deterministic Brief materialization for AI preliminary
+  rooms, preserves protected user/engineer geometry, and fails closed if a door
+  still cannot be restored. Pure tests pass; the DB test awaits CI PostgreSQL.
+
+## Verified Evidence
+
+| Evidence | Result | Limit |
+|---|---|---|
+| sanitary-plan-human-matrix-v24.junit.xml | 2 passed, including four-scenario matrix | Current zone/rail contract; not full backend |
+| sanitary-plan-route-rail-red/green-v24.junit.xml | Old render fails, corrected render passes | Proves route-leader congestion was not accepted by oracle relaxation |
+| DocumentsPage Vitest | 57 passed, no failures/errors/skips | Mocked component tests; durable JUnit |
+| Frontend tsc / scoped ESLint | exit 0 | Current source, local only |
+| documents-producer-compatibility-v18.json | Four real generated ZIPs read by actual preview parser | No mounted UI, live API or CAD geometry parsing |
+| Backend scoped ruff / mypy | Ruff passes; mypy reports 5 `no-any-return` findings already present at HEAD | No new Phase 28I type regression claimed; not full-repo proof |
+| Backend fast regression v26 | 82 passed | Pure/golden/scoped tests; DB suite excluded |
+| Backend CAD regression v26 | 74 passed, one stale expectation failed; corrected focused rerun 2 passed | All product assertions passed; obsolete PAPER_LIMIT expectation now checks coordinate-missing fail-closed behavior |
+| Native v26 | 69/69 assertions across 4 ZIPs, 7 legacy floor files and 12 discipline files | Local generated bytes; Core Console is not GUI sign-off |
+| Rendered drafting v26 | 98/98 sheets, minimum sheet/category 100, no automated failure | Local source-linked scenarios; human inspection additionally removed a room-label/leader overlap missed by the oracle |
+
+Evidence root: `scratch/acceptance-runs/phase28i-local-current/`.
+Native output: `scratch/acceptance-runs/phase28i-native-readability-v26/`.
+Runner HEAD metadata cannot prove a dirty-worktree package came from a commit.
+
+| Scenario | A / E / P sheets | 1:25 details | ZIP SHA-256 |
+|---|---|---:|---|
+| canonical | 9 / 7 / 8 | 2 | `ca3b6170e20af73187f7e3e4d58fd93937e2230d9f636900f10fdac310d79e5d` |
+| A | 8 / 5 / 7 | 2 | `79938fb0f574f2e12f96d506c84c225d8fad4977dd1da1af05c65adebb71b5cb` |
+| B | 9 / 7 / 10 | 3 | `34f966b0df3e33de06c2ada31d8560ad5811d965319c11fa643c03137563f15b` |
+| C | 9 / 7 / 12 | 4 | `8fe7bef45a4ae1774a0a9d29624bf9aa5f645ce344d92eef528bf78abe65bba6` |
+
+These are local fixture inputs, not production projects. Structural is omitted
+because no source-proven structural model exists for these scenarios.
 
 ## Must Remain Open
 
-1. Commit scoped source/tests/docs only; do not add old evidence/cache.
-2. Push and run exact-SHA CI/CD.
-3. Through deployed UI, create fresh scenarios and prove Brief -> Design Run ->
-   Preview/Download with one artifact registry and matching export ID/SHA.
-4. Download production CAD bytes and rerun native AutoCAD and rendered gates.
-5. Complete human AutoCAD GUI layer/edit/plot/save/reopen checklist.
-6. Run DB-backed BOQ/PDF/XLSX parity; local PostgreSQL was unavailable.
-7. Keep formula authority `NEEDS_REVIEW` until exact official clauses exist.
-8. Only after production proof, inventory rollback images, delete old CI/CD
-   images safely, update final evidence, and merge to main.
+1. Prove the current >=2.5 mm/fill/readability result on real project variation;
+   the local canonical/A/B/C matrix is not universal coverage.
+2. DB/CI/live proof for deterministic opening repair and lineage; current local
+   canonical fixture still deliberately exposes an opening-source gap.
+3. Full BOQ/PDF/XLSX/Canvas/CAD same-run live registry and authority clauses.
+4. Requirement-based test consolidation: normal CD baseline plus mutation;
+   preserve auth/isolation, same-byte, native, cleanup and human gates.
+5. Exact-SHA CI/CD and real UI Brief -> Design -> Documents -> Preview/Download
+   -> native-open, with cleanup limited to run-owned test IDs.
+6. Human AutoCAD GUI layer/edit/plot/save/reopen sign-off.
+7. Scoped review/commit/push and PR #102 merge after all MUST gates pass.
 
-Do not call Phase 28I complete while any item above is open. Do not use the
-local 100 drafting rubric as engineer approval or construction readiness.
+CI `33413678487` now reports SUCCESS on `f7d0c19` (read 2026-09-03).
+Earlier Actions-budget failure is historical, not a confirmed current blocker.
+Latest listed CD `33409851120` is CANCELLED on `9c9ceda`; last listed green
+CD `32770646384` used `0155f9d`. Neither proves current dirty changes live.
+
+Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.

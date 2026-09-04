@@ -91,6 +91,8 @@ def _architectural_input(
 
         south_wall_id = _stable_uuid(f"floor-{floor_number}-wall-south")
         opening_id = _stable_uuid(f"floor-{floor_number}-opening-south")
+        door_id = _stable_uuid(f"floor-{floor_number}-door-east")
+        east_wall_id = _stable_uuid(f"floor-{floor_number}-wall-east")
         circuit_id = _stable_uuid(f"floor-{floor_number}-lighting-circuit")
         light_id = _stable_uuid(f"floor-{floor_number}-ceiling-light")
         switch_id = _stable_uuid(f"floor-{floor_number}-light-switch")
@@ -187,7 +189,21 @@ def _architectural_input(
                         "position_along_wall_mm": 2_400.0,
                         "source_status": "calculated",
                         "source_ref": _source_ref("bim.openings", opening_id),
-                    }
+                    },
+                    {
+                        "id": door_id,
+                        "room_id": room_id,
+                        "host_wall_segment_id": east_wall_id,
+                        "opening_type": "door",
+                        "width_mm": 900.0,
+                        "height_mm": 2_100.0,
+                        "sill_height_mm": 0.0,
+                        "position_along_wall_mm": 2_400.0,
+                        "swing_direction": "inward",
+                        "swing_side": "left",
+                        "source_status": "calculated",
+                        "source_ref": _source_ref("bim.openings", door_id),
+                    },
                 ],
                 slab_thickness_mm=150.0,
             )
@@ -195,16 +211,28 @@ def _architectural_input(
 
     section_lines = []
     if include_section:
-        section_lines.append(
-            DXFSectionLineInput(
-                section_id="A-A",
-                start_x_mm=3_000.0,
-                start_y_mm=-500.0,
-                end_x_mm=3_000.0,
-                end_y_mm=6_500.0,
-                view_direction="NORTH",
-                source_status="calculated",
-                source_ref=_source_ref("bim.section_lines", "A-A"),
+        section_lines.extend(
+            (
+                DXFSectionLineInput(
+                    section_id="A-A",
+                    start_x_mm=3_000.0,
+                    start_y_mm=-500.0,
+                    end_x_mm=3_000.0,
+                    end_y_mm=6_500.0,
+                    view_direction="NORTH",
+                    source_status="calculated",
+                    source_ref=_source_ref("bim.section_lines", "A-A"),
+                ),
+                DXFSectionLineInput(
+                    section_id="B-B",
+                    start_x_mm=-500.0,
+                    start_y_mm=3_000.0,
+                    end_x_mm=8_500.0,
+                    end_y_mm=3_000.0,
+                    view_direction="EAST",
+                    source_status="calculated",
+                    source_ref=_source_ref("bim.section_lines", "B-B"),
+                ),
             )
         )
 
@@ -411,7 +439,18 @@ def test_section_line_is_canonical_source_and_changes_model_hash() -> None:
                 "source_id": "A-A",
                 "source_model_hash": "phase28-source-model-v1",
             },
-        }
+        },
+        {
+            "entity_type": "section_line",
+            "entity_id": "B-B",
+            "source_path": "dxf_composition.section_lines[1]",
+            "source_status": "preliminary",
+            "source_ref": {
+                "source_table": "bim.section_lines",
+                "source_id": "B-B",
+                "source_model_hash": "phase28-source-model-v1",
+            },
+        },
     ]
     assert baseline.model_hash != changed.model_hash
 
@@ -434,6 +473,7 @@ async def test_section_and_elevation_sheets_are_editable_and_source_linked() -> 
 
     expected_layouts = {
         "SECTION-A-A",
+        "SECTION-B-B",
         "ELEV-SOUTH",
         "ELEV-NORTH",
         "ELEV-WEST",
@@ -452,10 +492,26 @@ async def test_section_and_elevation_sheets_are_editable_and_source_linked() -> 
     )
 
     assert _entities_with_xdata(document, "section_id=A-A")
+    assert _entities_with_xdata(document, "section_id=B-B")
     assert _entities_with_xdata(document, "level_z_mm=3200")
     assert _entities_with_xdata(document, "ridge_elevation_mm=8400")
     assert _entities_with_xdata(
         document, "opening_id=" + str(_stable_uuid("floor-1-opening-south"))
+    )
+    floor_one_door_entities = _entities_with_xdata(
+        document,
+        "opening_id=" + str(_stable_uuid("floor-1-door-east")),
+    )
+    assert {entity.dxftype() for entity in floor_one_door_entities} >= {"ARC", "LINE"}
+    assert {
+        str(entity.dxf.layer)
+        for entity in floor_one_door_entities
+        if entity.dxftype() in {"ARC", "LINE"}
+    } == {"A-DOOR"}
+    assert all(
+        "source_status=calculated" in _xdata(entity)
+        for entity in floor_one_door_entities
+        if entity.dxftype() in {"ARC", "LINE"}
     )
     assert _entities_with_xdata(
         document, "footing_id=" + str(_stable_uuid("footing-1"))
@@ -463,6 +519,42 @@ async def test_section_and_elevation_sheets_are_editable_and_source_linked() -> 
 
     verdict = verify_dxf_zip_quality(generated.content)
     assert verdict["errors"] == []
+
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as package:
+        architecture_bytes = package.read("A-ARCH.dxf")
+        architecture = ezdxf.read(
+            io.StringIO(architecture_bytes.decode("utf-8"))
+        )
+        package_contract = json.loads(
+            package.read("proofs/cad_package_contract.json")
+        )
+
+    expected_architecture_layouts = {
+        "A-000",
+        "A-101",
+        "A-201",
+        "A-202",
+        "A-301",
+        "A-401",
+        "A-501",
+        "A-502",
+        "A-601",
+    }
+    assert set(architecture.layout_names_in_taborder()) == {
+        "Model",
+        *expected_architecture_layouts,
+    }
+    architecture_contract = next(
+        row
+        for row in package_contract["files"]
+        if row["file_name"] == "A-ARCH.dxf"
+    )
+    assert architecture_contract["final_status"] == "NEEDS_ENGINEER_REVIEW"
+    assert architecture_contract["gaps"] == []
+    assert {
+        sheet["sheet_id"] for sheet in architecture_contract["sheets"]
+    } == expected_architecture_layouts
+    assert not list(architecture.audit().errors)
 
 
 @pytest.mark.asyncio
@@ -493,6 +585,20 @@ async def test_source_proven_footing_emits_truthful_structural_preliminary_file(
     assert all(
         "cad_sheet_id=" in "\n".join(_xdata(entity))
         and "source_layer=" in "\n".join(_xdata(entity))
+        for entity in structural.modelspace()
+    )
+    structural_plan_entities = [
+        entity
+        for entity in structural.modelspace()
+        if "cad_sheet_id=S-101" in _xdata(entity)
+    ]
+    assert structural_plan_entities
+    assert all(
+        str(entity.dxf.layer).startswith("S-")
+        for entity in structural_plan_entities
+    )
+    assert not any(
+        str(entity.dxf.layer).startswith("C-")
         for entity in structural.modelspace()
     )
     assert not list(structural.audit().errors)
@@ -566,6 +672,9 @@ async def test_section_and_elevation_geometry_changes_with_source_values() -> No
         for entity in second_openings
         if "ELEVATION_OPENING" in _xdata(entity)
     )
+    # The changed source opening is on the south facade.  The source-proven
+    # east-wall door is exercised by the floor-plan symbol test above, not
+    # fabricated into this elevation.
     assert first_widths == [1_200.0, 1_200.0]
     assert second_widths == [1_800.0, 1_800.0]
 
