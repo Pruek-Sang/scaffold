@@ -179,10 +179,32 @@ def _room_geometry_fixture(
                 confidence=0.82,
             )
         )
+    opening = SimpleNamespace(
+        id=uuid.uuid4(),
+        wall_segment_id=walls[0].id,
+        room_id=room_id,
+        project_id=project_id,
+        floor_id=floor_id,
+        opening_type="door",
+        opening_subtype="entry_single_swing",
+        width_m=0.9,
+        height_m=2.1,
+        sill_height_m=0.0,
+        position_along_wall_m=1.0,
+        swing_direction="in",
+        swing_side="left",
+        connects_to_room_id=None,
+        properties={"source_status": "derived_preliminary"},
+        source_spec_id=spec_id,
+        design_run_id=None,
+        status="preliminary",
+        source="brief_materialization",
+        confidence=0.82,
+    )
     return room, AtomicRoomGeometrySelection(
         boundaries=boundaries,
         walls=walls,
-        openings=[],
+        openings=[opening],
         lineage_by_room={room_id: "baseline_room_unit"},
     )
 
@@ -445,7 +467,14 @@ class TestExecuteDesignRun:
 
         # ── Mock ProjectSpec ──────────────────────────────────────────
         mock_spec = MagicMock()
-        mock_spec.spec_json = {}
+        mock_spec.spec_json = {
+            "program": {
+                "floor_count": 1,
+                "bedroom_count": 1,
+                "bathroom_count": 1,
+                "parking_count": 0,
+            }
+        }
 
         mock_profile = MagicMock()
         mock_profile.id = mock_run.standard_profile_id
@@ -723,7 +752,14 @@ class TestExecuteDesignRun:
 
         # ── Mock ProjectSpec ──────────────────────────────────────────
         mock_spec = MagicMock()
-        mock_spec.spec_json = {}
+        mock_spec.spec_json = {
+            "program": {
+                "floor_count": 1,
+                "bedroom_count": 1,
+                "bathroom_count": 1,
+                "parking_count": 0,
+            }
+        }
 
         mock_profile = MagicMock()
         mock_profile.id = mock_run.standard_profile_id
