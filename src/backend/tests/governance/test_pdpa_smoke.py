@@ -40,8 +40,10 @@ import sys
 
 import httpx
 import main
-from app.api import router as api_router
+from app.api import build_router
 from app.api.health import router as health_router
+
+api_router = build_router()
 
 
 def route_paths(routes):

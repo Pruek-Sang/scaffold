@@ -9,12 +9,20 @@ a known-clean module state is preferred).
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+import subprocess
+import sys
 from unittest.mock import patch
 
 import pytest
 
 from app.core.config import settings
 from app.api.rag import _get_rag_client_singleton
+
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = BACKEND_ROOT.parents[1]
 
 
 # Reset the singleton before each test by setting _rag_client_instance to None.
@@ -115,3 +123,57 @@ class TestRuntimeRoleEnforcement:
             # assuming the process started with an unrecognised value.
             client = _get_rag_client_singleton()
             assert client is None, "unknown role must not create RagClient"
+
+
+def test_rag_cold_start_does_not_import_gateway_document_stack() -> None:
+    """RAG startup must not depend on gateway-only document packages."""
+    script = r"""
+import importlib.abc
+import sys
+
+
+class BlockGatewayDocumentDependency(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "pypdf" or fullname.startswith("pypdf."):
+            raise ModuleNotFoundError("gateway-only pypdf import reached RAG startup")
+        return None
+
+
+sys.meta_path.insert(0, BlockGatewayDocumentDependency())
+from src.ai.main import app
+
+assert app.title.endswith("RAG Service")
+assert any(getattr(route, "path", None) == "/health" for route in app.routes)
+print("RAG_COLD_START_IMPORT_OK")
+""".strip()
+    env = os.environ.copy()
+    env.update(
+        {
+            "APP_RUNTIME_ROLE": "rag",
+            "DATABASE_URL": (
+                "postgresql+asyncpg://user:password@localhost:5432/scaffold"
+            ),
+            "ENVIRONMENT": "production",
+            "JWT_ALGORITHM": "HS256",
+            "PYTHONPATH": os.pathsep.join(
+                [
+                    str(BACKEND_ROOT),
+                    str(REPO_ROOT),
+                    env.get("PYTHONPATH", ""),
+                ]
+            ),
+            "RAG_SERVICE_URL": "",
+            "SECRET_KEY": "rag-cold-start-test-only-not-secret",
+        }
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "RAG_COLD_START_IMPORT_OK" in result.stdout

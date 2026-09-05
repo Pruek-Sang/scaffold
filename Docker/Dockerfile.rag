@@ -73,6 +73,16 @@ COPY src/ai/ ./src/ai/
 COPY src/ai/main.py ./main.py
 COPY ["src/RAG Knowledge/", "./src/RAG Knowledge/"]
 
+# Fail the image build if the standalone RAG entrypoint reaches an undeclared
+# dependency. These are non-secret, non-routable build-smoke values; lifespan
+# and database connections are not started by importing the ASGI app.
+RUN APP_RUNTIME_ROLE=rag \
+    ENVIRONMENT=production \
+    JWT_ALGORITHM=HS256 \
+    SECRET_KEY=rag-image-build-smoke-only-not-secret \
+    DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/scaffold \
+    python -c "from main import app; assert app.title.endswith('RAG Service'); print('RAG image import OK')"
+
 # Non-root user for security (home dir prevents pythainlp path crashes)
 RUN addgroup --system --gid 1001 app && \
     adduser --system --uid 1001 --ingroup app --home /home/app --shell /bin/false app && \
