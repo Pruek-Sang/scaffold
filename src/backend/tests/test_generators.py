@@ -63,6 +63,10 @@ from app.services.generators.pump_calc_generator import PumpCalcGenerator
 from app.services.generators.sld_generator import SLDGenerator
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 from app.services.generators.dxf_generator import DXFGenerator
+from app.services.generators.drawing_conventions import (
+    SHEET_MARGIN_MM,
+    TITLE_BLOCK_HEIGHT_MM,
+)
 from app.services.generators.cad_quality import verify_dxf_zip_quality
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.autolisp_generator import (
@@ -1704,6 +1708,12 @@ class TestDXFGenerator:
                     ],
                     floor_number=2,
                     source_status="engineer_verified",
+                    source_ref={
+                        "source_table": "bim.plumbing_segments",
+                        "source_id": "multifloor-drain-source",
+                        "source_model_hash": "multifloor-sanitary-model",
+                        "display_id": "L02-DRN-01",
+                    },
                 )
             ],
         )
@@ -1752,9 +1762,12 @@ class TestDXFGenerator:
                 viewport = viewports[0]
                 assert float(viewport.dxf.width) >= 400.0
                 assert float(viewport.dxf.center.y) > 100.0
-                assert (
-                    float(viewport.dxf.center.y) - (float(viewport.dxf.height) / 2.0)
-                    >= 100.0
+                viewport_bottom = float(viewport.dxf.center.y) - (
+                    float(viewport.dxf.height) / 2.0
+                )
+                assert viewport_bottom == pytest.approx(
+                    TITLE_BLOCK_HEIGHT_MM + (2.0 * SHEET_MARGIN_MM),
+                    abs=0.001,
                 )
                 viewport_xdata = " ".join(
                     str(tag.value) for tag in viewport.get_xdata("SCAFFOLD")
@@ -1797,6 +1810,7 @@ class TestDXFGenerator:
                     "source_table": "bim.plumbing_segments",
                     "source_id": f"{route_type}-riser-source",
                     "source_model_hash": "sanitary-riser-model",
+                    "display_id": f"RT-{route_type.upper()}-01",
                 },
             )
             for route_type, diameter_mm in (
@@ -1950,6 +1964,12 @@ class TestDXFGenerator:
                     material="PVC",
                     source_status="derived_preliminary",
                     label="Bathroom drain",
+                    source_ref={
+                        "source_table": "bim.plumbing_segments",
+                        "source_id": "bathroom-drain-source",
+                        "source_model_hash": "bathroom-sanitary-model",
+                        "display_id": "L01-DRN-01",
+                    },
                 ),
                 DXFRouteInput(
                     route_id=uuid.uuid4(),
@@ -1964,6 +1984,12 @@ class TestDXFGenerator:
                     material="PVC",
                     source_status="derived_preliminary",
                     label="Vent to roof",
+                    source_ref={
+                        "source_table": "bim.plumbing_segments",
+                        "source_id": "bathroom-vent-source",
+                        "source_model_hash": "bathroom-sanitary-model",
+                        "display_id": "L01-VNT-01",
+                    },
                 ),
             ],
         )
@@ -2011,6 +2037,7 @@ class TestDXFGenerator:
                     "source_table": "bim.plumbing_segments",
                     "source_id": f"source-{index}",
                     "source_model_hash": "sanitary-model-sha256",
+                    "display_id": f"L01-RT-{index:02d}",
                 },
             )
             for index, (
@@ -2122,6 +2149,7 @@ class TestDXFGenerator:
                         "source_table": "bim.plumbing_fixture_placements",
                         "source_id": str(fixture_id),
                         "source_model_hash": "fixture-model-sha256",
+                        "display_id": "L01-WC-01",
                     },
                 )
             ],
