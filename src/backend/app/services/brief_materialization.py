@@ -1108,6 +1108,26 @@ async def _refresh_preliminary_floor_openings(
         )
         wall.source_spec_id = project_spec.id
 
+    protected_room_ids: set[uuid.UUID] = {
+        room.id
+        for room in rooms
+        if str(getattr(room, "status", "") or "") in protected_statuses
+        or str(getattr(room, "source", "") or "") in protected_sources
+    }
+    protected_room_ids.update(
+        room_id
+        for room_id, vertices in vertices_by_room.items()
+        if any(
+            vertex.status in protected_statuses or vertex.source in protected_sources
+            for vertex in vertices
+        )
+    )
+    protected_room_ids.update(
+        wall.room_id
+        for wall in walls
+        if wall.status in protected_statuses or wall.source in protected_sources
+    )
+
     opening_result = await db.execute(
         select(Opening).where(
             Opening.floor_id == floor.id,
@@ -1115,9 +1135,12 @@ async def _refresh_preliminary_floor_openings(
         )
     )
     existing_openings = list(opening_result.scalars().all())
-    protected_room_ids: set[uuid.UUID] = set()
     for opening in existing_openings:
-        if opening.status in protected_statuses or opening.source in protected_sources:
+        if (
+            opening.room_id in protected_room_ids
+            or opening.status in protected_statuses
+            or opening.source in protected_sources
+        ):
             protected_room_ids.add(opening.room_id)
             continue
         await db.delete(opening)

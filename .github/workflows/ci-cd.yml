@@ -186,7 +186,7 @@ jobs:
     name: "🧪 backend-test-gate"
     needs: setup
     runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -244,6 +244,17 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
 
       # --- Backend tests ---
+      - name: Run Phase 28I price-book mutation regression
+        working-directory: src/backend
+        run: >-
+          pytest
+          tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_price_book_mutation_changes_only_price_derived_outputs
+          -vv --tb=long --maxfail=1
+        env:
+          DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
+          ENVIRONMENT: test
+          PYTHONPATH: ${{ github.workspace }}
+
       - name: Run backend tests
         working-directory: src/backend
         run: pytest tests/ --ignore=tests/live/ -v --cov=app --cov-report=xml --cov-report=term
@@ -1475,14 +1486,19 @@ jobs:
         run: |
           $packages = @(
             Get-ChildItem -LiteralPath "post-test-evidence" -Recurse -File |
-              Where-Object { $_.Name -like "PT-CAD-QC-001_FLR-PLAN-DXF_*.zip" }
+              Where-Object {
+                $_.Name -like "PT-CAD-QC-001_FLR-PLAN-DXF_*.zip" -or
+                $_.Name -like "PT-P28H-A_FLR-PLAN-DXF_*.zip" -or
+                $_.Name -like "PT-P28H-B_FLR-PLAN-DXF_*.zip" -or
+                $_.Name -like "PT-P28H-C_FLR-PLAN-DXF_*.zip"
+              }
           )
-          if ($packages.Count -ne 1) {
-            throw "Expected exactly one canonical deployed CAD ZIP, found $($packages.Count)."
+          if ($packages.Count -ne 4) {
+            throw "Expected canonical plus A/B/C deployed CAD ZIPs, found $($packages.Count)."
           }
           $env:PYTHONPATH = (Resolve-Path "src/backend").Path
           python scratch/build_cad_rendered_drafting_evidence.py `
-            --package-zip $packages[0].FullName `
+            --package-dir "post-test-evidence" `
             --native-dir "native-autocad-evidence" `
             --output "native-autocad-evidence/cad-rendered-drafting-verdict.json"
 

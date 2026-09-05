@@ -1324,7 +1324,7 @@ class ScheduleGenerator(BaseGenerator):
         """Write the same source fixture inventory consumed by PIPE-LAYOUT."""
         headers = [
             "No.", "Fixture ID", "Location (Room)", "Type (Fixture)",
-            "Quantity", "Unit", "WSFU", "DFU", "Source Status", "Remark",
+            "Quantity", "Unit", "WSFU", "DFU", "Source Status", "Drawing Ref",
         ]
         row = start_row
         for col_idx, hdr in enumerate(headers, 1):
@@ -1361,7 +1361,7 @@ class ScheduleGenerator(BaseGenerator):
                 fixture.source_status,
                 font=BODY_FONT, border=THIN_BORDER,
             )
-            _write_text_cell(ws, row, 10, "", font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 10, fixture.display_id, font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
     def _write_rebar_schedule(

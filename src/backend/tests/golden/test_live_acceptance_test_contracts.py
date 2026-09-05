@@ -2049,6 +2049,7 @@ def test_live_native_autocad_gate_consumes_the_deployed_dxf_export() -> None:
         "_.QSAVE",
         'oracle = "native-autocad-verdict"',
         "sheet_id = [string]$LayoutNames[$imageIndex]",
+        "-RenderLayoutImages $true",
         "SCAFFOLD-MONO.ctb",
     ]:
         assert fragment in native_source
@@ -2058,12 +2059,14 @@ def test_live_native_autocad_gate_consumes_the_deployed_dxf_export() -> None:
         "./scratch/run_native_autocad_gate.ps1",
         "needs.post-deploy-native-autocad.result",
         "build_cad_rendered_drafting_evidence.py",
+        '--package-dir "post-test-evidence"',
         "cad-rendered-drafting-verdict.json",
     ]:
         assert fragment in workflow_source
     assert '"native-autocad-verdict.json"' in gate_source
     assert '"cad-rendered-drafting-verdict.json"' in gate_source
     assert "Rendered CAD drafting proof is not bound to the native source ZIP" in gate_source
+    assert "Rendered CAD drafting proof scenario set differs" in gate_source
 
 
 def test_phase28h_live_variation_gate_is_blocking_and_exact_byte_bound() -> None:

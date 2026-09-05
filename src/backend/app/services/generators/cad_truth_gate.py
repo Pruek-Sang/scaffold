@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import math
+import re
 import zipfile
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Sequence, cast
@@ -18,7 +19,7 @@ import ezdxf
 from ezdxf import bbox
 from pypdf import PdfReader
 
-from app.services.generators.drawing_conventions import APPID_SCAFFOLD
+from app.services.generators.drawing_conventions import APPID_SCAFFOLD, WET_ROOM_CONTEXT_MARGIN_MM
 from app.services.generators.drawing_set_model import drawing_set_semantic_hash
 
 
@@ -33,6 +34,11 @@ _FORBIDDEN_PROXY_ENTITY_TYPES = {
     "PDFUNDERLAY",
     "UNDERLAY",
 }
+_VISIBLE_UUID_PATTERN = re.compile(
+    r"(?<![0-9A-F])(?:[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12})(?![0-9A-F])",
+    re.IGNORECASE,
+)
+_VISIBLE_DIGEST_PATTERN = re.compile(r"(?<![0-9A-F])[0-9A-F]{16,}(?![0-9A-F])", re.IGNORECASE)
 _EXPECTED_ID_KEYS = {
     "architecture": {"rooms": "room_id", "openings": "opening_id"},
     "electrical": {"circuits": "circuit_id"},
@@ -44,8 +50,12 @@ _ALLOWED_SOURCE_LAYER_PREFIXES = {
     # are still tagged with the architecture discipline and source sheet.
     "architecture": ("A-", "C-", "X-"),
     "electrical": ("A-", "E-", "X-"),
-    "sanitary": ("A-", "S-", "X-"),
-    "structural": ("A-", "C-", "X-"),
+    # The v2 discipline package renders plumbing on P-* and structural on S-*.
+    # ``source_layer`` preserves legacy floor-DXF provenance (S-* plumbing and
+    # C-* structural) during the one-release transition, so both source and
+    # target prefixes are legitimate lineage values here.
+    "sanitary": ("A-", "P-", "S-", "X-"),
+    "structural": ("A-", "S-", "C-", "X-"),
 }
 _REQUIRED_TITLEBLOCK_ATTRIBUTES = {
     "PROJECT_CODE",
@@ -729,6 +739,30 @@ def _layout_text(layout: Any) -> tuple[str, ...]:
     return tuple(values)
 
 
+def _visible_layout_identity_values(layout: Any) -> tuple[str, ...]:
+    """Return human-visible paper-space strings, excluding hidden attributes.
+
+    Full lineage remains required in title-block attributes and XDATA, but it
+    must not leak into the plotted sheet where a reviewer needs readable
+    drafting identifiers rather than database keys.
+    """
+
+    values: list[str] = []
+    for entity in layout:
+        if int(entity.dxf.get("invisible", 0)):
+            continue
+        if entity.dxftype() == "TEXT":
+            values.append(str(entity.dxf.get("text", "")))
+        elif entity.dxftype() == "MTEXT":
+            values.append(str(entity.text))
+        elif entity.dxftype() == "INSERT":
+            for attribute in entity.attribs:
+                if int(attribute.dxf.get("invisible", 0)):
+                    continue
+                values.append(str(attribute.dxf.get("text", "")))
+    return tuple(values)
+
+
 def _expected_file_contracts(
     package_contract: Mapping[str, Any],
 ) -> dict[str, Mapping[str, Any]]:
@@ -1167,31 +1201,66 @@ def _verify_fixture_coordinates(
     document: Any,
     file_name: str,
     fixtures: Sequence[Mapping[str, Any]],
+    contract: Mapping[str, Any],
     tolerance_mm: float,
     building_rotation_deg: float,
     checks: list[dict[str, Any]],
     errors: list[str],
 ) -> None:
-    expected = {
-        str(row.get("fixture_id") or ""): _rotate_to_wcs(
-            float(row.get("x_mm") or 0.0),
-            float(row.get("y_mm") or 0.0),
-            building_rotation_deg,
-        )
-        for row in fixtures
-        if row.get("fixture_id")
-    }
-    actual: dict[str, list[tuple[float, float]]] = {}
+    plan_sheets = [
+        row
+        for row in _rows(contract.get("sheets"))
+        if row.get("model_kind")
+        in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}
+    ]
+    sheet_ids = {str(sheet["sheet_id"]) for sheet in plan_sheets}
+    expected: dict[tuple[str, str], tuple[float, float]] = {}
+    for sheet in plan_sheets:
+        for row in fixtures:
+            if (
+                not row.get("fixture_id")
+                or row.get("floor_number") != sheet.get("floor_number")
+            ):
+                continue
+            model_kind = str(sheet.get("model_kind") or "")
+            if model_kind == "wet_room_detail" and (
+                row.get("room_id") != sheet.get("viewport_crop_source_id")
+            ):
+                continue
+            if model_kind in {"sanitary_plan_zone", "wet_room_detail"}:
+                crop = sheet.get("viewport_crop_bounds_mm")
+                if model_kind == "wet_room_detail" and crop is None:
+                    crop = None
+                elif not isinstance(crop, list) or len(crop) != 4:
+                    continue
+                if crop is not None:
+                    x = float(row.get("x_mm") or 0.0)
+                    y = float(row.get("y_mm") or 0.0)
+                    if not (
+                        float(crop[0]) <= x <= float(crop[2])
+                        and float(crop[1]) <= y <= float(crop[3])
+                    ):
+                        continue
+            expected[(str(sheet["sheet_id"]), str(row["fixture_id"]))] = (
+                _rotate_to_wcs(
+                    float(row.get("x_mm") or 0.0),
+                    float(row.get("y_mm") or 0.0),
+                    building_rotation_deg,
+                )
+            )
+    actual: dict[tuple[str, str], list[tuple[float, float]]] = {}
     for entity in document.modelspace().query("CIRCLE"):
         if "SANITARY_FIXTURE" not in _xdata_markers(entity):
             continue
-        fixture_id = _xdata_mapping(entity).get("fixture_id")
-        if not fixture_id:
+        data = _xdata_mapping(entity)
+        fixture_id = data.get("fixture_id")
+        sheet_id = data.get("cad_sheet_id", "")
+        if not fixture_id or sheet_id not in sheet_ids:
             continue
         center = entity.dxf.center
-        actual.setdefault(fixture_id, []).append((float(center.x), float(center.y)))
+        actual.setdefault((sheet_id, fixture_id), []).append((float(center.x), float(center.y)))
     passed = set(actual) == set(expected) and all(
-        any(
+        all(
             abs(point[0] - expected[fixture_id][0]) <= tolerance_mm
             and abs(point[1] - expected[fixture_id][1]) <= tolerance_mm
             for point in points
@@ -1211,12 +1280,46 @@ def _verify_fixture_coordinates(
         },
     )
 
+    wet_room_sheets = [
+        sheet for sheet in plan_sheets if sheet.get("model_kind") == "wet_room_detail"
+    ]
+    source_fixture_ids = {
+        str(row["fixture_id"])
+        for row in fixtures
+        if row.get("fixture_id")
+        and any(
+            row.get("floor_number") == sheet.get("floor_number")
+            and row.get("room_id") == sheet.get("viewport_crop_source_id")
+            for sheet in wet_room_sheets
+        )
+    }
+    covered_fixture_ids = {
+        fixture_id
+        for (sheet_id, fixture_id) in expected
+        if any(
+            str(sheet.get("sheet_id")) == sheet_id
+            for sheet in wet_room_sheets
+        )
+    }
+    _record_check(
+        checks,
+        errors,
+        name=f"{file_name}:wet_room_detail_fixture_coverage",
+        passed=covered_fixture_ids == source_fixture_ids,
+        error=f"{file_name} wet-room detail crops do not cover every source fixture",
+        evidence={
+            "source_fixture_count": len(source_fixture_ids),
+            "covered_fixture_count": len(covered_fixture_ids),
+        },
+    )
+
 
 def _verify_route_coordinates(
     *,
     document: Any,
     file_name: str,
     routes: Sequence[Mapping[str, Any]],
+    contract: Mapping[str, Any],
     tolerance_mm: float,
     building_rotation_deg: float,
     checks: list[dict[str, Any]],
@@ -1239,15 +1342,20 @@ def _verify_route_coordinates(
         if len(points) >= 2:
             expected[route_id] = points
 
+    plan_sheet_ids = {
+        str(row["sheet_id"])
+        for row in _rows(contract.get("sheets"))
+        if row.get("model_kind")
+        in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}
+    }
     actual: dict[str, list[list[tuple[float, float]]]] = {}
     for entity in document.modelspace().query("LWPOLYLINE"):
         if "ROUTE" not in _xdata_markers(entity):
             continue
         entity_data = _xdata_mapping(entity)
-        # The same semantic route can also appear in a wet-room detail or
-        # riser drawing. Those are deliberately composed in DRAWING_VIEW and
-        # must not be compared with plan coordinates registered in WCS.
-        if entity_data.get("coordinate_frame") != "WCS":
+        # Plan and detail copies share WCS; diagrammatic risers do not.
+        # Select by the external sheet contract, not an entity's own claim.
+        if entity_data.get("cad_sheet_id") not in plan_sheet_ids:
             continue
         route_id = str(entity_data.get("route_id") or "")
         if not route_id:
@@ -1308,11 +1416,23 @@ def _plan_sheet_by_floor(
 def _plan_source_geometry(
     document: Any,
     sheet_id: str,
+    *,
+    exclude_decorative_fixture_types: frozenset[tuple[str, str]] = frozenset(),
 ) -> dict[tuple[str, str, str, str], list[tuple[float, float, float, float]]]:
     signatures: dict[
         tuple[str, str, str, str],
         list[tuple[float, float, float, float]],
     ] = {}
+    geometry_types = {
+        "ARC",
+        "CIRCLE",
+        "ELLIPSE",
+        "INSERT",
+        "LINE",
+        "LWPOLYLINE",
+        "POLYLINE",
+        "SPLINE",
+    }
     for entity in document.modelspace():
         data = _xdata_mapping(entity)
         if data.get("cad_sheet_id") != sheet_id:
@@ -1326,7 +1446,18 @@ def _plan_source_geometry(
             None,
         )
         source_layer = data.get("source_layer", "")
-        if identity is None or not source_layer.startswith("A-"):
+        if (
+            source_layer == "A-FIXT"
+            and data.get("quantity_source") == "false"
+            and (data.get("room_id", ""), data.get("presentation_fixture_type", ""))
+            in exclude_decorative_fixture_types
+        ):
+            continue
+        if (
+            identity is None
+            or not source_layer.startswith("A-")
+            or entity.dxftype() not in geometry_types
+        ):
             continue
         extents = bbox.extents([entity], fast=True)
         if not extents.has_data:
@@ -1366,6 +1497,7 @@ def _verify_plan_coordinate_parity(
     *,
     documents: Mapping[str, Any],
     contracts: Mapping[str, Mapping[str, Any]],
+    sanitary_fixture_types: frozenset[tuple[str, str]],
     tolerance_mm: float,
     checks: list[dict[str, Any]],
     errors: list[str],
@@ -1389,6 +1521,9 @@ def _verify_plan_coordinate_parity(
             source_geometry = _plan_source_geometry(
                 architecture,
                 source_sheets[floor_number],
+                exclude_decorative_fixture_types=(
+                    sanitary_fixture_types if model_kind == "sanitary_plan" else frozenset()
+                ),
             )
             target_geometry = _plan_source_geometry(
                 target_document,
@@ -1415,6 +1550,144 @@ def _verify_plan_coordinate_parity(
                 },
             )
 
+    sanitary = documents.get("P-SANITARY.dxf")
+    sanitary_contract = contracts.get("P-SANITARY.dxf")
+    if sanitary is None or sanitary_contract is None:
+        return
+    plan_sheets = _plan_sheet_by_floor(sanitary_contract, "sanitary_plan")
+    for sheet in _rows(sanitary_contract.get("sheets")):
+        if sheet.get("model_kind") != "wet_room_detail":
+            continue
+        sheet_id = str(sheet["sheet_id"])
+        room_id = str(sheet.get("viewport_crop_source_id") or "")
+        detail_floor = sheet.get("floor_number")
+        parent_sheet = plan_sheets.get(detail_floor, "") if isinstance(detail_floor, int) else ""
+        source = _plan_source_geometry(sanitary, parent_sheet)
+        target = _plan_source_geometry(sanitary, sheet_id)
+        source_room = {key: values for key, values in source.items() if key[2:] == ("room_id", room_id)}
+        target_room = {key: values for key, values in target.items() if key[2:] == ("room_id", room_id)}
+        room_bounds = [bounds for key, values in source_room.items() if key[1] == "A-ROOM" for bounds in values]
+        if room_bounds:
+            # Derive crop relevance from the verified parent boundary, not from
+            # metadata on the detail being audited. Facade ownership can extend
+            # beyond this room; only intersecting wall segments belong here.
+            crop = (
+                min(b[0] for b in room_bounds) - WET_ROOM_CONTEXT_MARGIN_MM,
+                min(b[1] for b in room_bounds) - WET_ROOM_CONTEXT_MARGIN_MM,
+                max(b[2] for b in room_bounds) + WET_ROOM_CONTEXT_MARGIN_MM,
+                max(b[3] for b in room_bounds) + WET_ROOM_CONTEXT_MARGIN_MM,
+            )
+            source_room = {
+                key: relevant
+                for key, values in source_room.items()
+                if (relevant := [
+                    bounds for bounds in values
+                    if key[1] not in {"A-WALL", "A-WALL-HATCH", "A-DOOR", "A-WIND"} or not (
+                        bounds[2] < crop[0] or bounds[0] > crop[2]
+                        or bounds[3] < crop[1] or bounds[1] > crop[3]
+                    )
+                ])
+            }
+        # A detail is a subset of the verified plan, not a separately authored
+        # room. Its full focus-room geometry and every retained context entity
+        # must remain registered to the plan, including openings and furniture.
+        context_matches = True
+        for key, values in target.items():
+            remaining = list(source.get(key, ()))
+            for bounds in values:
+                match = next((index for index, candidate in enumerate(remaining)
+                              if all(abs(a - b) <= tolerance_mm
+                                     for a, b in zip(bounds, candidate, strict=True))), None)
+                if match is None:
+                    context_matches = False
+                    break
+                remaining.pop(match)
+        is_subdivided_detail = isinstance(
+            sheet.get("viewport_crop_bounds_mm"), (list, tuple)
+        )
+        _record_check(
+            checks, errors,
+            name=f"P-SANITARY.dxf:{sheet_id}:detail_wcs_coordinate_parity",
+            passed=bool(source_room) and bool(target_room) and context_matches
+            and (
+                is_subdivided_detail
+                or _geometry_maps_equal(source_room, target_room, tolerance_mm)
+            ),
+            error=f"P-SANITARY.dxf {sheet_id} detail architectural context differs from its source plan",
+            evidence={"source_room": room_id, "target_signatures": len(target), "tolerance_mm": tolerance_mm},
+        )
+
+
+def _verify_sanitary_references(
+    *,
+    document: Any,
+    file_name: str,
+    fixtures: Sequence[Mapping[str, Any]],
+    routes: Sequence[Mapping[str, Any]],
+    checks: list[dict[str, Any]],
+    errors: list[str],
+) -> None:
+    """Compare printed references against the source model, not their own tags."""
+    entities = [entity for layout in document.layouts for entity in layout]
+    for rows, id_key, field, marker in (
+        (fixtures, "fixture_id", "FIXTURE ID", "SANITARY_FIXTURE_CALLOUT"),
+        (routes, "route_id", "PIPE ID", "SANITARY_ROUTE_CALLOUT"),
+    ):
+        expected = {
+            str(row.get(id_key) or ""): (
+                str(source.get("display_id") or "")
+                if isinstance(source := row.get("source_ref"), Mapping) else ""
+            )
+            for row in rows
+        }
+        seen_schedule: set[str] = set()
+        mismatches: list[str] = []
+        for entity in entities:
+            if entity.dxftype() not in {"TEXT", "MTEXT"}:
+                continue
+            data = _xdata_mapping(entity)
+            is_schedule = data.get("schedule_field") == field
+            if is_schedule and data.get("header") == "true" and not data.get(id_key):
+                continue
+            if not is_schedule and marker not in _xdata_markers(entity):
+                continue
+            source_id = data.get(id_key, "")
+            if is_schedule:
+                seen_schedule.add(source_id)
+            text = entity.plain_text() if entity.dxftype() == "MTEXT" else str(entity.dxf.text)
+            if not expected.get(source_id) or (
+                text != expected[source_id] or data.get("display_id") != expected[source_id]
+            ):
+                mismatches.append(str(entity.dxf.handle))
+        _record_check(
+            checks, errors,
+            name=f"{file_name}:{id_key}:human_reference_parity",
+            passed=(
+                bool(expected) and all(expected.values())
+                and len(set(expected.values())) == len(expected)
+                and seen_schedule == set(expected) and not mismatches
+            ),
+            error=f"{file_name} {id_key} printed reference differs from its source model or schedule: {mismatches[:8]}",
+            evidence={"expected_count": len(expected), "schedule_count": len(seen_schedule), "bad_handles": mismatches[:8]},
+        )
+    fixture_types = {
+        (str(row["room_id"]), str(row["fixture_type"]))
+        for row in fixtures if row.get("room_id") and row.get("fixture_type")
+    }
+    decorative = [
+        str(entity.dxf.handle) for entity in entities
+        if (data := _xdata_mapping(entity)).get("source_layer") == "A-FIXT"
+        and data.get("quantity_source") == "false"
+        and (data.get("room_id", ""), data.get("presentation_fixture_type", "")) in fixture_types
+    ]
+    _record_check(
+        checks, errors,
+        name=f"{file_name}:no_duplicate_decorative_fixtures",
+        passed=not decorative,
+        error=f"{file_name} decorative fixture geometry duplicates source-backed sanitary types: {decorative[:8]}",
+        evidence={"bad_handles": decorative[:8]},
+    )
+
 
 def _verify_wcs_projection_contract(
     *,
@@ -1430,6 +1703,8 @@ def _verify_wcs_projection_contract(
         "lighting_rcp",
         "power_plan",
         "sanitary_plan",
+        "sanitary_plan_zone",
+        "wet_room_detail",
         "site_plan",
         "roof_plan",
     }
@@ -1667,38 +1942,227 @@ def _verify_sheet_contracts(
         sheet_entities = [
             entity
             for entity in document.modelspace()
-            if _xdata_mapping(entity).get("cad_sheet_id") == sheet_id
+            if bool(getattr(entity, "is_alive", True))
+            and _xdata_mapping(entity).get("cad_sheet_id") == sheet_id
         ]
         extents = bbox.extents(sheet_entities, fast=True)
+        crop_mode = str(sheet.get("viewport_crop_mode") or "")
+        crop_evidence: dict[str, Any] = {"contract_mode": crop_mode or None}
+        crop_contract_ok = crop_mode in {
+            "",
+            "source_wet_room",
+            "source_plan_zone",
+        }
         if len(custom_viewports) == 1 and extents.has_data:
             viewport = custom_viewports[0]
             center = viewport.dxf.view_center_point
             view_height = float(viewport.dxf.view_height)
             paper_height = max(float(viewport.dxf.height), 1.0)
             view_width = view_height * float(viewport.dxf.width) / paper_height
-            viewport_bounds = (
-                float(center.x) - view_width / 2.0,
-                float(center.y) - view_height / 2.0,
-                float(center.x) + view_width / 2.0,
-                float(center.y) + view_height / 2.0,
-            )
             entity_bounds = (
                 float(extents.extmin.x),
                 float(extents.extmin.y),
                 float(extents.extmax.x),
                 float(extents.extmax.y),
             )
-            coverage_tolerance_mm = 1.0
-            viewport_covers_entities = (
-                viewport_bounds[0] <= entity_bounds[0] + coverage_tolerance_mm
-                and viewport_bounds[1] <= entity_bounds[1] + coverage_tolerance_mm
-                and viewport_bounds[2] >= entity_bounds[2] - coverage_tolerance_mm
-                and viewport_bounds[3] >= entity_bounds[3] - coverage_tolerance_mm
+            twist_radians = float(viewport.dxf.get("view_twist_angle", 0.0))
+            cosine = math.cos(twist_radians)
+            sine = math.sin(twist_radians)
+
+            def project_bounds(
+                bounds: tuple[float, float, float, float],
+            ) -> tuple[float, float, float, float]:
+                projected = tuple(
+                    (
+                        (x - float(center.x)) * cosine
+                        + (y - float(center.y)) * sine,
+                        -(x - float(center.x)) * sine
+                        + (y - float(center.y)) * cosine,
+                    )
+                    for x, y in (
+                        (bounds[0], bounds[1]),
+                        (bounds[0], bounds[3]),
+                        (bounds[2], bounds[1]),
+                        (bounds[2], bounds[3]),
+                    )
+                )
+                return (
+                    min(point[0] for point in projected),
+                    min(point[1] for point in projected),
+                    max(point[0] for point in projected),
+                    max(point[1] for point in projected),
+                )
+
+            def bounds_covered(
+                projected_bounds: tuple[float, float, float, float],
+            ) -> bool:
+                if viewport_bounds is None:
+                    raise ValueError("Viewport bounds must be resolved before coverage testing")
+                return (
+                    viewport_bounds[0] <= projected_bounds[0] + coverage_tolerance_mm
+                    and viewport_bounds[1] <= projected_bounds[1] + coverage_tolerance_mm
+                    and viewport_bounds[2] >= projected_bounds[2] - coverage_tolerance_mm
+                    and viewport_bounds[3] >= projected_bounds[3] - coverage_tolerance_mm
+                )
+
+            viewport_bounds = (
+                -view_width / 2.0,
+                -view_height / 2.0,
+                view_width / 2.0,
+                view_height / 2.0,
             )
+            coverage_tolerance_mm = 1.0
+            projected_entity_bounds = project_bounds(entity_bounds)
+            full_viewport_coverage = bounds_covered(projected_entity_bounds)
+            if crop_mode in {"source_wet_room", "source_plan_zone"}:
+                viewport_data = _xdata_mapping(viewport)
+                raw_crop_bounds = str(viewport_data.get("viewport_crop_bounds_mm") or "")
+                try:
+                    crop_bounds_values = tuple(
+                        float(value) for value in raw_crop_bounds.split(",")
+                    )
+                except ValueError:
+                    crop_bounds_values = ()
+                crop_source_id = str(
+                    viewport_data.get("viewport_crop_source_id") or ""
+                )
+                expected_source_kind = (
+                    "room_boundary"
+                    if crop_mode == "source_wet_room"
+                    else "plan_zone"
+                )
+                crop_metadata_ok = (
+                    crop_contract_ok
+                    and viewport_data.get("viewport_crop_mode") == crop_mode
+                    and viewport_data.get("viewport_crop_source_kind")
+                    == expected_source_kind
+                    and bool(crop_source_id)
+                    and crop_source_id == sheet.get("viewport_crop_source_id")
+                    and len(crop_bounds_values) == 4
+                    and crop_bounds_values[0] < crop_bounds_values[2]
+                    and crop_bounds_values[1] < crop_bounds_values[3]
+                )
+                crop_bounds = (
+                    crop_bounds_values[0],
+                    crop_bounds_values[1],
+                    crop_bounds_values[2],
+                    crop_bounds_values[3],
+                ) if crop_metadata_ok else None
+                projected_crop_bounds = (
+                    project_bounds(crop_bounds) if crop_bounds is not None else None
+                )
+                crop_is_visible = (
+                    bounds_covered(projected_crop_bounds)
+                    if projected_crop_bounds is not None
+                    else False
+                )
+                source_room_boundaries = [
+                    entity
+                    for entity in sheet_entities
+                    if entity.dxftype() == "LWPOLYLINE"
+                    and _xdata_mapping(entity).get("source_layer") == "A-ROOM"
+                    and (
+                        crop_mode == "source_plan_zone"
+                        or _xdata_mapping(entity).get("room_id") == crop_source_id
+                    )
+                ]
+                source_fixtures = [
+                    entity
+                    for entity in sheet_entities
+                    if _xdata_mapping(entity).get("fixture_id")
+                    and (
+                        crop_mode == "source_plan_zone"
+                        or _xdata_mapping(entity).get("room_id") == crop_source_id
+                    )
+                    and str(entity.dxf.get("layer", "")).startswith("P-FIXT")
+                ]
+                contained_entities = [
+                    entity
+                    for entity in sheet_entities
+                    if crop_bounds is not None
+                    and (candidate_extents := bbox.extents((entity,), fast=True)).has_data
+                    and float(candidate_extents.extmin.x)
+                    >= crop_bounds[0] - coverage_tolerance_mm
+                    and float(candidate_extents.extmin.y)
+                    >= crop_bounds[1] - coverage_tolerance_mm
+                    and float(candidate_extents.extmax.x)
+                    <= crop_bounds[2] + coverage_tolerance_mm
+                    and float(candidate_extents.extmax.y)
+                    <= crop_bounds[3] + coverage_tolerance_mm
+                ]
+                contract_source_bounds = sheet.get("viewport_crop_bounds_mm")
+                raw_source_bounds = str(
+                    viewport_data.get("viewport_crop_source_bounds_mm") or ""
+                )
+                try:
+                    source_bounds_values = tuple(
+                        float(value) for value in raw_source_bounds.split(",")
+                    )
+                except ValueError:
+                    source_bounds_values = ()
+                source_bounds_ok = crop_mode == "source_wet_room" or (
+                    isinstance(contract_source_bounds, (list, tuple))
+                    and len(contract_source_bounds) == 4
+                    and len(source_bounds_values) == 4
+                    and all(
+                        abs(float(expected) - actual) <= coverage_tolerance_mm
+                        for expected, actual in zip(
+                            contract_source_bounds,
+                            source_bounds_values,
+                            strict=True,
+                        )
+                    )
+                )
+                crop_evidence.update(
+                    {
+                        "viewport_mode": viewport_data.get("viewport_crop_mode"),
+                        "source_kind": viewport_data.get("viewport_crop_source_kind"),
+                        "source_id": crop_source_id,
+                        "bounds_mm": crop_bounds,
+                        "projected_bounds": projected_crop_bounds,
+                        "crop_is_visible": crop_is_visible,
+                        "source_room_boundary_count": len(source_room_boundaries),
+                        "source_fixture_count": len(source_fixtures),
+                        "fully_contained_entity_count": len(contained_entities),
+                        "contract_source_bounds_mm": contract_source_bounds,
+                        "xdata_source_bounds_mm": source_bounds_values,
+                        "source_bounds_match": source_bounds_ok,
+                        "full_viewport_coverage": full_viewport_coverage,
+                    }
+                )
+                viewport_covers_entities = (
+                    crop_metadata_ok
+                    and crop_is_visible
+                    and bool(source_room_boundaries)
+                    and bool(contained_entities)
+                    and source_bounds_ok
+                    and (
+                        crop_mode == "source_plan_zone"
+                        or bool(source_fixtures)
+                    )
+                )
+            else:
+                viewport_covers_entities = full_viewport_coverage and crop_contract_ok
         else:
             viewport_bounds = None
             entity_bounds = None
+            projected_entity_bounds = None
+            twist_radians = 0.0
+            coverage_tolerance_mm = 1.0
             viewport_covers_entities = False
+            crop_evidence["reason"] = "missing_custom_viewport_or_sheet_geometry"
+        if crop_mode:
+            _record_check(
+                checks,
+                errors,
+                name=f"{file_name}:{sheet_id}:source_proven_detail_crop",
+                passed=viewport_covers_entities,
+                error=(
+                    f"{file_name} {sheet_id} crop is not visible or does not "
+                    "match its source-backed room/plan-zone contract"
+                ),
+                evidence=crop_evidence,
+            )
         _record_check(
             checks,
             errors,
@@ -1711,7 +2175,10 @@ def _verify_sheet_contracts(
             evidence={
                 "viewport_bounds": viewport_bounds,
                 "entity_bounds": entity_bounds,
+                "projected_entity_bounds": projected_entity_bounds,
+                "view_twist_deg": round(math.degrees(twist_radians), 6),
                 "tolerance_mm": 1.0,
+                "crop": crop_evidence,
             },
         )
 
@@ -1736,6 +2203,27 @@ def _verify_sheet_contracts(
             passed=title_ok,
             error=f"{file_name} {sheet_id} title block is missing or has incorrect lineage/identity fields",
             evidence={"attribute_tags": sorted(title_attributes)},
+        )
+
+        visible_identity_values = _visible_layout_identity_values(layout)
+        visible_machine_identifiers = sorted(
+            {
+                match.group(0)
+                for value in visible_identity_values
+                for pattern in (_VISIBLE_UUID_PATTERN, _VISIBLE_DIGEST_PATTERN)
+                for match in pattern.finditer(value)
+            }
+        )
+        _record_check(
+            checks,
+            errors,
+            name=f"{file_name}:{sheet_id}:no_visible_machine_lineage",
+            passed=not visible_machine_identifiers,
+            error=(
+                f"{file_name} {sheet_id} exposes raw UUID/hash lineage in "
+                "paper space; use the manifest/XDATA and human drafting IDs instead"
+            ),
+            evidence={"visible_machine_identifiers": visible_machine_identifiers},
         )
 
         contract_annotations = [
@@ -1763,6 +2251,21 @@ def _verify_sheet_contracts(
             evidence={"xdata_keys": sorted(contract_xdata)},
         )
         visible_text = "\n".join(_layout_text(layout)).upper()
+        gaps = sheet.get("gap_codes") or []
+        expected_gap_note = (
+            f"GAPS: {len(gaps)} - SEE ASSUMPTIONS PDF" if len(gaps) > 1
+            else "GAPS: " + (str(gaps[0]) if gaps else "NONE DECLARED")
+        )
+        _record_check(
+            checks, errors,
+            name=f"{file_name}:{sheet_id}:visible_source_gaps",
+            passed=(
+                expected_gap_note in visible_text
+                and (not gaps or "GAPS: NONE DECLARED" not in visible_text)
+            ),
+            error=f"{file_name} {sheet_id} visible gap note contradicts its source contract",
+            evidence={"expected_gap_note": expected_gap_note},
+        )
         _record_check(
             checks,
             errors,
@@ -2105,6 +2608,7 @@ def build_discipline_cad_truth_report(
                 document=document,
                 file_name=file_name,
                 fixtures=fixtures,
+                contract=contract,
                 tolerance_mm=tolerance_mm,
                 building_rotation_deg=building_rotation_deg,
                 checks=checks,
@@ -2114,10 +2618,15 @@ def build_discipline_cad_truth_report(
                 document=document,
                 file_name=file_name,
                 routes=routes,
+                contract=contract,
                 tolerance_mm=tolerance_mm,
                 building_rotation_deg=building_rotation_deg,
                 checks=checks,
                 errors=errors,
+            )
+            _verify_sanitary_references(
+                document=document, file_name=file_name,
+                fixtures=fixtures, routes=routes, checks=checks, errors=errors,
             )
 
         _verify_wcs_projection_contract(
@@ -2153,6 +2662,11 @@ def build_discipline_cad_truth_report(
     _verify_plan_coordinate_parity(
         documents=documents,
         contracts=file_contracts,
+        sanitary_fixture_types=frozenset(
+            (str(row["room_id"]), str(row["fixture_type"]))
+            for row in _rows(composition.get("fixtures"))
+            if row.get("room_id") and row.get("fixture_type")
+        ),
         tolerance_mm=tolerance_mm,
         checks=checks,
         errors=errors,

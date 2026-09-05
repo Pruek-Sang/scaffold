@@ -191,6 +191,7 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
                     source_ref={
                         "source_table": "bim.plumbing_fixture_placements",
                         "source_id": "fixture-source-1",
+                        "display_id": "L01-WC-01",
                     },
                 )
             ],

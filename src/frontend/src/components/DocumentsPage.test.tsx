@@ -9,6 +9,30 @@ import * as api from "../services/scaffoldApi";
 import { DOCUMENTS } from "./documentsCatalog";
 import { DocumentsPage } from "./DocumentsPage";
 
+const { createHash } = await vi.importActual<{
+  createHash(algorithm: "sha256"): {
+    update(data: Uint8Array): {
+      digest(): Uint8Array;
+      digest(encoding: "hex"): string;
+    };
+  };
+}>("node:crypto");
+
+const browserCryptoStub = {
+  subtle: {
+    async digest(
+      _algorithm: AlgorithmIdentifier,
+      data: BufferSource,
+    ): Promise<ArrayBuffer> {
+      const bytes = ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : new Uint8Array(data);
+      return Uint8Array.from(createHash("sha256").update(bytes).digest())
+        .buffer;
+    },
+  },
+} as Crypto;
+
 function createWrapper() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -51,14 +75,186 @@ const exportsList: api.ExportRead[] = [
 const createObjectUrlMock = vi.fn(() => "blob:scaffold-preview");
 const revokeObjectUrlMock = vi.fn();
 
-function createDxfPackageBlob(): Blob {
-  const manifest = {
-    schema: "scaffold.dxf.manifest/2",
+function createDxfPackageFixture() {
+  // Synthetic UI contract fixture, not proof of discipline geometry or viewports.
+  const dxf = strToU8(
+    [
+      "0",
+      "SECTION",
+      "2",
+      "HEADER",
+      "9",
+      "$ACADVER",
+      "1",
+      "AC1024",
+      "0",
+      "ENDSEC",
+      "0",
+      "SECTION",
+      "2",
+      "ENTITIES",
+      "0",
+      "LINE",
+      "8",
+      "A-WALL",
+      "10",
+      "0",
+      "20",
+      "0",
+      "30",
+      "0",
+      "11",
+      "3000",
+      "21",
+      "0",
+      "31",
+      "0",
+      "0",
+      "LWPOLYLINE",
+      "8",
+      "A-ROOM",
+      "90",
+      "4",
+      "70",
+      "1",
+      "10",
+      "0",
+      "20",
+      "0",
+      "10",
+      "3000",
+      "20",
+      "0",
+      "10",
+      "3000",
+      "20",
+      "3000",
+      "10",
+      "0",
+      "20",
+      "3000",
+      "0",
+      "ENDSEC",
+      "0",
+      "EOF",
+      "",
+    ].join("\n"),
+  );
+  const lineage = {
     project_id: "proj-001",
     spec_id: "spec-001",
     design_run_id: "run-001",
     export_id: "export-001",
+  };
+  const gap = {
+    code: "OPENING_SOURCE_INCOMPLETE",
+    discipline: "architecture",
+    severity: "blocking",
+    blocks_final: true,
+    message: "Door geometry is absent from the Architecture Snapshot.",
+  };
+  const files: Record<string, Uint8Array> = {
+    "A-ARCH.dxf": dxf,
+    "E-ELECTRICAL.dxf": dxf,
+    "P-SANITARY.dxf": dxf,
+    "dxf/floor-1.dxf": dxf,
+    "proofs/cad_package_contract.json": strToU8(JSON.stringify({ lineage })),
+    "proofs/engineering_gaps.json": strToU8(
+      JSON.stringify({ gaps: [{ file_name: "A-ARCH.dxf", ...gap }] }),
+    ),
+  };
+  const manifest = {
+    schema: "scaffold.dxf.manifest/2",
+    ...lineage,
     audit_tag: "SCAFFOLD-RUN:proj-001:run-001",
+    cad_package_contract: {
+      schema: "scaffold.cad_package_contract/1",
+      target_files: [] as string[],
+      discipline_files: [
+        {
+          schema: "scaffold.cad_discipline_package/1",
+          discipline: "architecture",
+          file_name: "A-ARCH.dxf",
+          bytes: dxf.byteLength,
+          sha256: createHash("sha256").update(dxf).digest("hex"),
+          final_status: "NEEDS_ENGINEER_INPUT",
+          sheet_count: 1,
+          sheets: [
+            {
+              sheet_id: "A-201",
+              drawing_title: "FLOOR PLAN - LEVEL 1",
+              display_scale: "1:50",
+              requested_scale: "AUTO_STANDARD",
+              viewport_scale: "1:50",
+              viewport_twist_deg: 0,
+              gap_codes: [gap.code],
+              source_status: "derived_preliminary",
+            },
+          ],
+        },
+        {
+          schema: "scaffold.cad_discipline_package/1",
+          discipline: "electrical",
+          file_name: "E-ELECTRICAL.dxf",
+          bytes: dxf.byteLength,
+          sha256: createHash("sha256").update(dxf).digest("hex"),
+          final_status: "NEEDS_ENGINEER_REVIEW",
+          sheet_count: 1,
+          sheets: [
+            {
+              sheet_id: "E-601",
+              drawing_title: "ELECTRICAL SINGLE LINE DIAGRAM",
+              display_scale: "NTS",
+              requested_scale: "NTS",
+              viewport_scale: "1:100",
+              viewport_twist_deg: 0,
+              gap_codes: [],
+              source_status: "calculated",
+            },
+          ],
+        },
+        {
+          schema: "scaffold.cad_discipline_package/1",
+          discipline: "sanitary",
+          file_name: "P-SANITARY.dxf",
+          bytes: dxf.byteLength,
+          sha256: createHash("sha256").update(dxf).digest("hex"),
+          final_status: "NEEDS_ENGINEER_REVIEW",
+          sheet_count: 1,
+          sheets: [
+            {
+              sheet_id: "P-201",
+              drawing_title: "SANITARY AND WATER SUPPLY PLAN - LEVEL 1",
+              display_scale: "1:75",
+              requested_scale: "1:50",
+              viewport_scale: "1:75",
+              viewport_twist_deg: 90,
+              gap_codes: [],
+              source_status: "derived_preliminary",
+            },
+          ],
+        },
+      ],
+      not_generated: [
+        {
+          discipline: "structural",
+          status: "NOT_GENERATED",
+          reason: "No source-proven structural model exists.",
+        },
+      ],
+      proofs: {
+        package_contract: "proofs/cad_package_contract.json",
+        engineering_gaps: "proofs/engineering_gaps.json",
+      },
+      proof_hashes: {
+        package_contract: createHash("sha256")
+          .update(files["proofs/cad_package_contract.json"]!)
+          .digest("hex"),
+        engineering_gaps: createHash("sha256")
+          .update(files["proofs/engineering_gaps.json"]!)
+          .digest("hex"),
+      },
+    },
     floors: [
       {
         floor_number: 1,
@@ -74,37 +270,75 @@ function createDxfPackageBlob(): Blob {
       },
     ],
   };
-  const dxf = [
-    "0",
-    "SECTION",
-    "2",
-    "ENTITIES",
-    "0",
-    "LINE",
-    "8",
-    "A-WALL",
-    "10",
-    "0",
-    "20",
-    "0",
-    "11",
-    "3000",
-    "21",
-    "0",
-    "0",
-    "LWPOLYLINE",
-    "8",
-    "A-ROOM",
-    "90",
-    "4",
-    "0",
-    "ENDSEC",
-    "0",
-    "EOF",
-  ].join("\n");
+  const fixture = { manifest, files };
+  updateDxfFixtureProofs(fixture);
+  return fixture;
+}
+
+function updateDxfFixtureProofs(
+  fixture: ReturnType<typeof createDxfPackageFixture>,
+): void {
+  const { manifest, files } = fixture;
+  const contract = manifest.cad_package_contract;
+  const gapProof = JSON.parse(
+    new TextDecoder().decode(files[contract.proofs.engineering_gaps]),
+  ) as { gaps: { file_name: string }[] };
+  contract.target_files = contract.discipline_files.map((row) => row.file_name);
+  for (const row of contract.discipline_files)
+    row.sheet_count = row.sheets.length;
+  const proofs = {
+    package_contract: {
+      schema: contract.schema,
+      lineage: {
+        project_id: manifest.project_id,
+        spec_id: manifest.spec_id,
+        design_run_id: manifest.design_run_id,
+        export_id: manifest.export_id,
+      },
+      files: contract.discipline_files.map((row) => ({
+        discipline: row.discipline,
+        file_name: row.file_name,
+        final_status: row.final_status,
+        sheets: row.sheets.map((sheet) => ({
+          sheet_id: sheet.sheet_id,
+          drawing_title: sheet.drawing_title,
+          source_status: sheet.source_status,
+          scale: sheet.requested_scale,
+          gap_codes: sheet.gap_codes,
+        })),
+        gaps: gapProof.gaps.filter((gap) => gap.file_name === row.file_name),
+      })),
+      not_generated: contract.not_generated,
+      unsupported_capabilities: [],
+    },
+    engineering_gaps: {
+      schema: "scaffold.engineering_gaps/1",
+      gaps: gapProof.gaps,
+      not_generated: contract.not_generated,
+      unsupported_capabilities: [],
+    },
+  };
+  for (const key of ["package_contract", "engineering_gaps"] as const) {
+    const bytes = strToU8(JSON.stringify(proofs[key]));
+    files[contract.proofs[key]] = bytes;
+    contract.proof_hashes[key] = createHash("sha256")
+      .update(bytes)
+      .digest("hex");
+  }
+}
+
+function createDxfPackageBlob(
+  {
+    manifest,
+    files,
+  }: {
+    manifest: unknown;
+    files: Record<string, Uint8Array>;
+  } = createDxfPackageFixture(),
+): Blob {
   const bytes = zipSync({
+    ...files,
     "manifest.json": strToU8(JSON.stringify(manifest)),
-    "dxf/floor-1.dxf": strToU8(dxf),
   });
   const blob = new Blob([bytes], { type: "application/zip" });
   Object.defineProperty(blob, "arrayBuffer", {
@@ -114,8 +348,31 @@ function createDxfPackageBlob(): Blob {
   return blob;
 }
 
+async function openDxfPackage(blob: Blob): Promise<HTMLElement> {
+  vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+  vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([
+    {
+      ...exportsList[0]!,
+      document_code: "FLR-PLAN-DXF",
+      file_format: "zip",
+      file_size_bytes: blob.size,
+    },
+  ]);
+  vi.spyOn(api, "downloadExportFile").mockResolvedValue({
+    blob,
+    contentType: "application/zip",
+    filename: "FLR-PLAN-DXF.zip",
+  });
+  render(<DocumentsPage projectId="proj-001" />, { wrapper: createWrapper() });
+  await userEvent.click(await screen.findByRole("button", { name: "Preview" }));
+  return screen.findByRole("dialog");
+}
+
 describe("DocumentsPage", () => {
   beforeEach(() => {
+    // Keep the test in the jsdom realm. Node WebCrypto rejects jsdom-owned
+    // BufferSource objects on some Linux/Node combinations before hashing.
+    vi.stubGlobal("crypto", browserCryptoStub);
     Object.defineProperty(URL, "createObjectURL", {
       configurable: true,
       value: createObjectUrlMock,
@@ -129,6 +386,7 @@ describe("DocumentsPage", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     createObjectUrlMock.mockClear();
     revokeObjectUrlMock.mockClear();
   });
@@ -154,7 +412,7 @@ describe("DocumentsPage", () => {
     ]);
   });
 
-  it("renders documents from export API and opens a real preview modal", async () => {
+  it("shows producer metadata, verified ZIP bytes, lineage and same-blob download", async () => {
     vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
     vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([
       {
@@ -178,7 +436,7 @@ describe("DocumentsPage", () => {
     });
 
     expect(await screen.findByText(/Design run run-001/i)).toBeInTheDocument();
-    expect(screen.getByText("Floor Plan DXF")).toBeInTheDocument();
+    expect(screen.getByText("Engineer CAD Package")).toBeInTheDocument();
     expect(await screen.findByText("live")).toBeInTheDocument();
     expect(
       screen.getByText(/Export export-001 · Generated/),
@@ -193,6 +451,9 @@ describe("DocumentsPage", () => {
     );
 
     const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByTestId("dxf-package-preview"),
+    ).toBeInTheDocument();
     expect(dialog).toHaveAttribute("data-preview-export-id", "export-001");
     expect(dialog).toHaveAttribute(
       "data-preview-object-url",
@@ -202,16 +463,46 @@ describe("DocumentsPage", () => {
       "data-preview-byte-size",
       String(packageBlob.size),
     );
+    expect(within(dialog).getByText("A-ARCH.dxf")).toBeInTheDocument();
+    expect(within(dialog).getByText("E-ELECTRICAL.dxf")).toBeInTheDocument();
+    expect(within(dialog).getByText("P-SANITARY.dxf")).toBeInTheDocument();
     expect(
-      await within(dialog).findByTestId("dxf-package-preview"),
+      within(dialog).getByText("SANITARY AND WATER SUPPLY PLAN - LEVEL 1"),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText("1:75")).toBeInTheDocument();
-    expect(within(dialog).getByText("A-ROOM, A-WALL")).toBeInTheDocument();
+    expect(within(dialog).getByText("Viewport 1:75")).toBeInTheDocument();
+    expect(within(dialog).getByText("Requested 1:50")).toBeInTheDocument();
+    expect(within(dialog).getByText("Twist 90 deg")).toBeInTheDocument();
+    expect(within(dialog).getByText("Scale NTS")).toBeInTheDocument();
     expect(
-      within(dialog).getByText(/architecture=derived_preliminary/),
+      within(dialog).getAllByText(/OPENING_SOURCE_INCOMPLETE/).length,
+    ).toBeGreaterThan(0);
+    expect(
+      within(dialog).getByText(/Door geometry is absent/),
     ).toBeInTheDocument();
     expect(
-      within(dialog).getByText("SCAFFOLD-RUN:proj-001:run-001"),
+      within(dialog).getByText("No source-proven structural model exists."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText("Legacy floor package"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getAllByText("Bytes and SHA-256 verified"),
+    ).toHaveLength(3);
+    const entry =
+      createDxfPackageFixture().manifest.cad_package_contract
+        .discipline_files[0]!;
+    expect(dialog).toHaveTextContent(`${entry.bytes.toLocaleString()} bytes`);
+    expect(within(dialog).getAllByText(entry.sha256)).toHaveLength(3);
+    await userEvent.click(within(dialog).getByText("Package lineage"));
+    const zipHash = createHash("sha256")
+      .update(new Uint8Array(await packageBlob.arrayBuffer()))
+      .digest("hex");
+    expect(within(dialog).getByText(zipHash)).toBeVisible();
+    for (const value of ["proj-001", "run-001", "spec-001", "export-001"]) {
+      expect(within(dialog).getAllByText(value).length).toBeGreaterThan(0);
+    }
+    expect(
+      within(dialog).getByText("Project, design run and export matched"),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Download FLR-PLAN-DXF.zip" }),
@@ -220,8 +511,504 @@ describe("DocumentsPage", () => {
     expect(api.downloadExportFile).toHaveBeenCalledTimes(1);
     expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
 
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Download FLR-PLAN-DXF.zip" }),
+    );
+    expect(anchorClick).toHaveBeenCalledTimes(1);
+    expect(createObjectUrlMock).toHaveBeenLastCalledWith(packageBlob);
+    expect(api.downloadExportFile).toHaveBeenCalledTimes(1);
+
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:scaffold-preview");
+  });
+
+  it.each([
+    {
+      code: "ARCH_DOOR_SOURCE_GAP",
+      message:
+        "Door geometry is absent from the Architecture Snapshot; no door symbol was synthesized.",
+    },
+    {
+      code: "ARCH_WINDOW_SOURCE_GAP",
+      message:
+        "Window geometry is absent from the Architecture Snapshot; no window symbol was synthesized.",
+    },
+    {
+      code: "ARCH_OPENING_SOURCE_GAP",
+      message:
+        "Opening schedule omitted: no source-proven door or window is available.",
+    },
+  ])(
+    "keeps propagated $code visible on A/E/P despite verified file integrity",
+    async ({ code, message }) => {
+      const fixture = createDxfPackageFixture();
+      const contract = fixture.manifest.cad_package_contract;
+      const electrical = contract.discipline_files[1]!;
+      electrical.sheets.push({
+        ...contract.discipline_files[0]!.sheets[0]!,
+        sheet_id: "E-201",
+        drawing_title: "LIGHTING PLAN - LEVEL 1",
+      });
+      for (const discipline of contract.discipline_files) {
+        discipline.final_status = "NEEDS_ENGINEER_INPUT";
+        for (const sheet of discipline.sheets) {
+          if (sheet.sheet_id === "E-601") continue;
+          sheet.gap_codes = [code];
+          sheet.source_status = "needs_engineer_input";
+        }
+      }
+      const proofPath = contract.proofs.engineering_gaps;
+      fixture.files[proofPath] = strToU8(
+        JSON.stringify({
+          schema: "scaffold.engineering_gaps/1",
+          gaps: contract.discipline_files.map((discipline) => ({
+            file_name: discipline.file_name,
+            code,
+            message,
+            discipline: "architecture",
+            severity: "blocking",
+            blocks_final: true,
+            source_path: "drawing_set.composition.floors[*].openings",
+          })),
+          not_generated: contract.not_generated,
+          unsupported_capabilities: [],
+        }),
+      );
+      updateDxfFixtureProofs(fixture);
+
+      const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+      const gaps = await within(dialog).findByRole("region", {
+        name: "Engineering gaps",
+      });
+      expect(within(gaps).getAllByText(code)).toHaveLength(3);
+      for (const text of within(gaps).getAllByText(message)) {
+        expect(text).toBeVisible();
+      }
+      expect(gaps).toHaveTextContent("Architecture / Blocking");
+      for (const discipline of contract.discipline_files) {
+        const article = within(dialog)
+          .getByText(discipline.file_name)
+          .closest("article")!;
+        expect(within(article).getByText(`Gaps: ${code}`)).toBeVisible();
+        expect(
+          within(article).getAllByText("Needs Engineer Input"),
+        ).toHaveLength(2);
+        expect(
+          within(article).getByText("Bytes and SHA-256 verified"),
+        ).toBeVisible();
+      }
+      const sld = within(dialog).getByText("E-601").closest("li")!;
+      expect(within(sld).getByText("Calculated")).toBeVisible();
+      expect(within(sld).getByText("Scale NTS")).toBeVisible();
+      expect(within(sld).queryByText(/Gaps:/)).not.toBeInTheDocument();
+      expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ["missing file", "CAD file is missing"],
+    ["byte count", "size mismatch"],
+    ["same-length tamper", "SHA-256 mismatch"],
+    ["hash", "SHA-256 mismatch"],
+    ["missing hash", "SHA-256 is missing or invalid"],
+    ["proof hash", "SHA-256 mismatch"],
+  ])(
+    "rejects %s without falling back to legacy success",
+    async (mutation, error) => {
+      const fixture = createDxfPackageFixture();
+      const row = fixture.manifest.cad_package_contract.discipline_files[2]!;
+      if (mutation === "missing file") delete fixture.files[row.file_name];
+      if (mutation === "byte count") row.bytes += 1;
+      if (mutation === "same-length tamper") {
+        const changed = Uint8Array.from(fixture.files[row.file_name]!);
+        changed[0] = 1;
+        fixture.files[row.file_name] = changed;
+      }
+      if (mutation === "hash") row.sha256 = "0".repeat(64);
+      if (mutation === "missing hash") row.sha256 = "";
+      if (mutation === "proof hash")
+        fixture.manifest.cad_package_contract.proof_hashes.engineering_gaps =
+          "0".repeat(64);
+      const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(error);
+      expect(
+        within(dialog).queryByTestId("dxf-package-preview"),
+      ).not.toBeInTheDocument();
+      expect(
+        within(dialog).getByRole("button", {
+          name: "Download unverified FLR-PLAN-DXF.zip",
+        }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it.each([false, true])(
+    "uses discipline files without requiring legacy content (omit rows: %s)",
+    async (omitRows) => {
+      const fixture = createDxfPackageFixture();
+      delete fixture.files["dxf/floor-1.dxf"];
+      const blob = createDxfPackageBlob({
+        ...fixture,
+        manifest: {
+          ...fixture.manifest,
+          floors: omitRows ? undefined : fixture.manifest.floors,
+        },
+      });
+      const dialog = await openDxfPackage(blob);
+      expect(
+        await within(dialog).findByText("P-SANITARY.dxf"),
+      ).toBeInTheDocument();
+      expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
+
+  it("retains the explicitly labeled legacy floor fallback", async () => {
+    const fixture = createDxfPackageFixture();
+    for (const name of Object.keys(fixture.files)) {
+      if (name !== "dxf/floor-1.dxf") delete fixture.files[name];
+    }
+    const dialog = await openDxfPackage(
+      createDxfPackageBlob({
+        ...fixture,
+        manifest: { ...fixture.manifest, cad_package_contract: undefined },
+      }),
+    );
+    expect(
+      await within(dialog).findByText("Legacy floor package"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("1:75")).toBeInTheDocument();
+    expect(within(dialog).getByText("A-ROOM, A-WALL")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/architecture=derived_preliminary/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByLabelText("CAD discipline files"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows declared conditional structural inventory without proving source geometry", async () => {
+    const fixture = createDxfPackageFixture();
+    const structural = {
+      ...fixture.manifest.cad_package_contract.discipline_files[0]!,
+      discipline: "structural",
+      file_name: "S-STRUCTURAL-PRELIM.dxf",
+      sheets: [
+        {
+          ...fixture.manifest.cad_package_contract.discipline_files[0]!
+            .sheets[0]!,
+          sheet_id: "S-001",
+          drawing_title: "STRUCTURAL PRELIMINARY",
+          gap_codes: ["NEEDS_ENGINEER_INPUT"],
+        },
+      ],
+    };
+    fixture.files[structural.file_name] = fixture.files["A-ARCH.dxf"]!;
+    fixture.manifest.cad_package_contract.discipline_files.push(structural);
+    fixture.manifest.cad_package_contract.not_generated = [];
+    updateDxfFixtureProofs(fixture);
+    const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+    expect(
+      await within(dialog).findByText("S-STRUCTURAL-PRELIM.dxf"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText("No source-proven structural model exists."),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each(["project_id", "design_run_id", "export_id"] as const)(
+    "rejects %s mismatching the selected API context",
+    async (key) => {
+      const fixture = createDxfPackageFixture();
+      fixture.manifest[key] = "different-id";
+      const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        `Lineage mismatch: ${key}`,
+      );
+    },
+  );
+
+  it("rejects conflicting embedded spec lineage without inventing an API spec ID", async () => {
+    const fixture = createDxfPackageFixture();
+    fixture.manifest.spec_id = "different-spec";
+    const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Lineage mismatch: spec_id",
+    );
+  });
+
+  it("makes the package searchable under its new name without changing its code", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+    await userEvent.type(screen.getByRole("searchbox"), "Engineer CAD Package");
+    const card = await screen.findByTestId("document-card");
+    expect(card).toHaveTextContent("Engineer CAD Package");
+    expect(card).toHaveTextContent("FLR-PLAN-DXF");
+  });
+
+  it("keeps verification unavailable distinct from verified content", async () => {
+    vi.stubGlobal("crypto", {});
+    const dialog = await openDxfPackage(createDxfPackageBlob());
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "SHA-256 verification is unavailable",
+    );
+    expect(
+      within(dialog).queryByText("Bytes and SHA-256 verified"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("rejects a missing modern lineage value", async () => {
+    const fixture = createDxfPackageFixture();
+    fixture.manifest.export_id = "";
+    const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Manifest lineage is missing: export_id",
+    );
+  });
+
+  it("rejects a missing declared proof instead of hiding its gaps", async () => {
+    const fixture = createDxfPackageFixture();
+    delete fixture.files["proofs/engineering_gaps.json"];
+    const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Package proof is missing: engineering_gaps",
+    );
+  });
+
+  it("rejects malformed discipline rows instead of presenting legacy success", async () => {
+    const fixture = createDxfPackageFixture();
+    const dialog = await openDxfPackage(
+      createDxfPackageBlob({
+        ...fixture,
+        manifest: {
+          ...fixture.manifest,
+          cad_package_contract: {
+            ...fixture.manifest.cad_package_contract,
+            discipline_files: {},
+          },
+        },
+      }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "discipline_files must be an array",
+    );
+  });
+
+  it.each(["package_contract", "engineering_gaps"] as const)(
+    "rejects missing proof key %s even when the proof file still exists",
+    async (key) => {
+      const fixture = createDxfPackageFixture();
+      Reflect.deleteProperty(fixture.manifest.cad_package_contract.proofs, key);
+      const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        `Package proof is missing: ${key}`,
+      );
+      expect(
+        within(dialog).queryByTestId("dxf-package-preview"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    { label: "null", value: null },
+    { label: "array", value: [] },
+    { label: "string", value: "invalid" },
+    { label: "empty object", value: {} },
+  ])(
+    "rejects malformed modern contract $label instead of legacy fallback",
+    async ({ value: cadPackage }) => {
+      const fixture = createDxfPackageFixture();
+      const dialog = await openDxfPackage(
+        createDxfPackageBlob({
+          ...fixture,
+          manifest: { ...fixture.manifest, cad_package_contract: cadPackage },
+        }),
+      );
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        /cad_package_contract/,
+      );
+      expect(
+        within(dialog).queryByText("Legacy floor package"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    { label: "missing", rows: undefined },
+    { label: "empty", rows: [] },
+  ])("rejects $label modern discipline inventory", async ({ rows }) => {
+    const fixture = createDxfPackageFixture();
+    const dialog = await openDxfPackage(
+      createDxfPackageBlob({
+        ...fixture,
+        manifest: {
+          ...fixture.manifest,
+          cad_package_contract: {
+            ...fixture.manifest.cad_package_contract,
+            discipline_files: rows,
+          },
+        },
+      }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /discipline_files/,
+    );
+  });
+
+  it("rejects a stripped modern contract while its ZIP proof remains", async () => {
+    const fixture = createDxfPackageFixture();
+    const dialog = await openDxfPackage(
+      createDxfPackageBlob({
+        ...fixture,
+        manifest: { ...fixture.manifest, cad_package_contract: undefined },
+      }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /cad_package_contract/,
+    );
+  });
+
+  it.each(["manifest", "cad_package_contract", "discipline"])(
+    "rejects an unsupported %s schema",
+    async (target) => {
+      const fixture = createDxfPackageFixture();
+      const contract = fixture.manifest.cad_package_contract;
+      const row =
+        target === "manifest"
+          ? fixture.manifest
+          : target === "discipline"
+            ? contract.discipline_files[0]!
+            : contract;
+      row.schema = "unsupported/999";
+      const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        /schema/,
+      );
+    },
+  );
+
+  it.each([
+    ["package_contract", "schema"],
+    ["package_contract", "files"],
+    ["package_contract", "not_generated"],
+    ["engineering_gaps", "schema"],
+    ["engineering_gaps", "gaps"],
+    ["engineering_gaps", "not_generated"],
+  ] as const)(
+    "rejects missing %s.%s with a valid proof hash",
+    async (key, field) => {
+      const fixture = createDxfPackageFixture();
+      const contract = fixture.manifest.cad_package_contract;
+      const path = contract.proofs[key];
+      const proof = JSON.parse(
+        new TextDecoder().decode(fixture.files[path]),
+      ) as Record<string, unknown>;
+      Reflect.deleteProperty(proof, field);
+      fixture.files[path] = strToU8(JSON.stringify(proof));
+      contract.proof_hashes[key] = createHash("sha256")
+        .update(fixture.files[path])
+        .digest("hex");
+      const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(field);
+    },
+  );
+
+  it.each(["target_files", "not_generated"] as const)(
+    "rejects malformed manifest %s instead of treating it as empty",
+    async (field) => {
+      const fixture = createDxfPackageFixture();
+      const dialog = await openDxfPackage(
+        createDxfPackageBlob({
+          ...fixture,
+          manifest: {
+            ...fixture.manifest,
+            cad_package_contract: {
+              ...fixture.manifest.cad_package_contract,
+              [field]: null,
+            },
+          },
+        }),
+      );
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(field);
+    },
+  );
+
+  it.each([
+    "missing discipline row",
+    "missing target",
+    "unlisted ZIP discipline",
+    "missing sheet row",
+    "extra sheet row",
+    "hidden sheet gaps",
+    "hidden omission",
+    "changed omission reason",
+  ])("rejects %s against unchanged hash-verified proofs", async (mutation) => {
+    const fixture = createDxfPackageFixture();
+    const contract = fixture.manifest.cad_package_contract;
+    const row = contract.discipline_files[0]!;
+    if (mutation === "missing sheet row") {
+      row.sheets.push({ ...row.sheets[0]!, sheet_id: "A-202" });
+      updateDxfFixtureProofs(fixture);
+    }
+    const hashes = { ...contract.proof_hashes };
+    if (mutation === "missing discipline row") contract.discipline_files.pop();
+    if (mutation === "missing target") contract.target_files.pop();
+    if (mutation === "unlisted ZIP discipline")
+      fixture.files["P-UNLISTED.dxf"] = fixture.files["P-SANITARY.dxf"]!;
+    if (mutation === "missing sheet row") {
+      row.sheets.pop();
+      row.sheet_count -= 1;
+    }
+    if (mutation === "extra sheet row") {
+      row.sheets.push({ ...row.sheets[0]!, sheet_id: "A-999" });
+      row.sheet_count += 1;
+    }
+    if (mutation === "hidden sheet gaps") row.sheets[0]!.gap_codes = [];
+    if (mutation === "hidden omission") contract.not_generated = [];
+    if (mutation === "changed omission reason")
+      contract.not_generated[0]!.reason = "Not needed";
+    const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /mismatch/,
+    );
+    expect(contract.proof_hashes).toEqual(hashes);
+    expect(
+      within(dialog).queryByTestId("dxf-package-preview"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("rejects a hidden omission in a validly hashed gaps proof", async () => {
+    const fixture = createDxfPackageFixture();
+    const contract = fixture.manifest.cad_package_contract;
+    const path = contract.proofs.engineering_gaps;
+    const proof = JSON.parse(
+      new TextDecoder().decode(fixture.files[path]),
+    ) as Record<string, unknown>;
+    proof.not_generated = [];
+    fixture.files[path] = strToU8(JSON.stringify(proof));
+    contract.proof_hashes.engineering_gaps = createHash("sha256")
+      .update(fixture.files[path])
+      .digest("hex");
+    const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /omission mismatch/i,
+    );
+  });
+
+  it("accepts reordered manifest inventory without rewriting source proofs", async () => {
+    const fixture = createDxfPackageFixture();
+    fixture.manifest.cad_package_contract.discipline_files.reverse();
+    fixture.manifest.cad_package_contract.target_files.reverse();
+    const dialog = await openDxfPackage(createDxfPackageBlob(fixture));
+    expect(
+      await within(dialog).findByTestId("dxf-package-preview"),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("does not mark a zero-byte export as live or previewable", async () => {

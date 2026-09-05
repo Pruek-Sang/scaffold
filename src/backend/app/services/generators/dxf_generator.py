@@ -122,15 +122,29 @@ _LEGACY_FLOOR_PLAN_FROZEN_LAYERS = tuple(
 def _normalize_source_status(raw: str | None) -> str:
     """Normalize source_status to spec §5.2.2 values.
 
-    Accepts legacy 'db_verified' → 'verified'.
-    Returns 'needs_data' for None/empty/unknown.
+    The plotted title block intentionally has a compact three-state vocabulary:
+    ``verified``, ``preliminary`` and ``needs_data``.  The drawing model keeps
+    more precise provenance (for example ``calculated`` or
+    ``derived_preliminary``) in its manifest/XDATA.  Do not degrade those valid
+    preliminary states to ``needs_data`` just because they are not a paper-space
+    display token.
     """
-    if not raw:
+    normalized = str(raw or "").strip().casefold().replace("-", "_").replace(" ", "_")
+    if not normalized:
         return "needs_data"
-    if raw == "db_verified":
+    if normalized in {"db_verified", "engineer_verified", "verified"}:
         return "verified"
-    if raw in ("verified", "preliminary", "needs_data"):
-        return raw
+    if normalized in {
+        "preliminary",
+        "calculated",
+        "derived_preliminary",
+        "explicit_design_input",
+        "profile_default",
+        "user_provided",
+    }:
+        return "preliminary"
+    if normalized in {"needs_data", "needs_engineer_input"}:
+        return "needs_data"
     return "needs_data"
 
 
@@ -494,19 +508,19 @@ class CompositeAssembler:
                 layer.dxf.plot = 0
             layer.description = spec.description
 
-    TITLEBLOCK_FIELD_DEFS: list[tuple[str, str, float, float, float]] = [
-        # (tag, prompt, x_mm, y_mm, height_mm)
-        ("PROJECT_CODE", "Project Code?", 8.0, 67.0, 3.0),
-        ("PROJECT_NAME", "Project Name?", 8.0, 60.0, 3.5),
-        ("SHEET_NUMBER", "Sheet Number?", 8.0, 53.0, 3.0),
-        ("DRAWING_TITLE", "Drawing Title?", 8.0, 46.0, 3.5),
-        ("SCALE", "Drawing Scale?", 8.0, 39.0, 3.0),
-        ("DATE", "Date?", 8.0, 32.0, 3.0),
-        ("AUDIT_TAG", "Audit Tag?", 8.0, 25.0, 2.5),
-        ("DESIGN_RUN_ID", "Design Run ID?", 8.0, 19.0, 2.5),
-        ("EXPORT_ID", "Export ID?", 8.0, 13.0, 2.5),
-        ("SOURCE_STATUS", "Source Status?", 8.0, 7.0, 2.5),
-        ("LOD_STATUS", "LOD Status?", 100.0, 67.0, 3.0),
+    TITLEBLOCK_FIELD_DEFS: list[tuple[str, str, float, float, float, bool]] = [
+        # (tag, prompt, x_mm, y_mm, height_mm, visible_on_plot)
+        ("PROJECT_CODE", "Project Code?", 8.0, 47.0, 2.8, True),
+        ("PROJECT_NAME", "Project Name?", 8.0, 40.0, 3.0, True),
+        ("SHEET_NUMBER", "Sheet Number?", 8.0, 33.0, 2.5, True),
+        ("DRAWING_TITLE", "Drawing Title?", 8.0, 26.0, 2.5, True),
+        ("SCALE", "Drawing Scale?", 8.0, 19.0, 2.5, True),
+        ("DATE", "Date?", 8.0, 12.0, 2.5, True),
+        ("AUDIT_TAG", "Audit Tag?", 8.0, 5.0, 2.5, True),
+        ("DESIGN_RUN_ID", "Design Run ID?", 92.0, 12.0, 2.5, False),
+        ("EXPORT_ID", "Export ID?", 92.0, 5.0, 2.5, False),
+        ("SOURCE_STATUS", "Source Status?", 112.0, 40.0, 2.5, True),
+        ("LOD_STATUS", "LOD Status?", 152.0, 47.0, 2.8, True),
     ]
 
     def _create_title_block_def(self) -> None:
@@ -527,7 +541,7 @@ class CompositeAssembler:
             close=True,
             dxfattribs={"layer": "X-TBLK"},
         )
-        for tag, prompt, x, y, height in self.TITLEBLOCK_FIELD_DEFS:
+        for tag, prompt, x, y, height, visible_on_plot in self.TITLEBLOCK_FIELD_DEFS:
             blk.add_attdef(
                 tag=tag,
                 insert=(x, y),
@@ -537,6 +551,7 @@ class CompositeAssembler:
                     "height": height,
                     "tag": tag,
                     "prompt": prompt,
+                    "invisible": 0 if visible_on_plot else 1,
                 },
             )
 
@@ -990,7 +1005,7 @@ class WallContributor:
                 f"wall_id={wall_id}",
                 f"room_id={_wall_key(wall.get('room_id'))}",
                 (f"adjacent_wall_id={_wall_key(wall.get('adjacent_wall_segment_id'))}"),
-                f"source_status={wall.get('status') or 'needs_data'}",
+                f"source_status={wall.get('source_status') or wall.get('status') or 'needs_data'}",
                 audit_tag,
             )
             for interval_start, interval_end in _solid_wall_intervals(
@@ -1074,7 +1089,7 @@ class OpeningContributor:
                 f"opening_id={op.get('id')}",
                 f"host_wall_id={host_id}",
                 f"room_id={_wall_key(op.get('room_id'))}",
-                f"source_status={op.get('status') or 'needs_data'}",
+                f"source_status={op.get('source_status') or op.get('status') or 'needs_data'}",
                 audit_tag,
             )
 
@@ -1245,6 +1260,9 @@ class ArchitecturalDetailContributor:
             return count
 
         if any(token in normalized for token in ("bath", "toilet", "wc")):
+            toilet_xdata = [*xdata, (1000, "presentation_fixture_type=water_closet")]
+            shower_xdata = [*xdata, (1000, "presentation_fixture_type=shower")]
+            lavatory_xdata = [*xdata, (1000, "presentation_fixture_type=lavatory")]
             zone_w = max(rw - (margin * 2.0), 600.0)
             zone_h = max(rh - (margin * 2.0), 600.0)
             toilet_center = (
@@ -1255,7 +1273,7 @@ class ArchitecturalDetailContributor:
                 msp,
                 toilet_center,
                 min(zone_w, zone_h) * 0.10,
-                xdata,
+                toilet_xdata,
             )
             count += self._rect(
                 msp,
@@ -1263,36 +1281,36 @@ class ArchitecturalDetailContributor:
                 toilet_center[1] + min(zone_h * 0.10, 180.0),
                 min(zone_w * 0.22, 360.0),
                 min(zone_h * 0.12, 220.0),
-                xdata,
+                toilet_xdata,
             )
             shower_size = min(zone_w * 0.34, zone_h * 0.34, 900.0)
             shower_x = rx + rw - margin - shower_size
             shower_y = ry + margin
             count += self._rect(
-                msp, shower_x, shower_y, shower_size, shower_size, xdata
+                msp, shower_x, shower_y, shower_size, shower_size, shower_xdata
             )
             count += self._line(
                 msp,
                 (shower_x, shower_y),
                 (shower_x + shower_size, shower_y + shower_size),
-                xdata,
+                shower_xdata,
             )
             count += self._line(
                 msp,
                 (shower_x + shower_size, shower_y),
                 (shower_x, shower_y + shower_size),
-                xdata,
+                shower_xdata,
             )
             vanity_w = min(zone_w * 0.30, 700.0)
             vanity_h = min(zone_h * 0.18, 450.0)
             vanity_x = rx + rw - margin - vanity_w
             vanity_y = ry + rh - margin - vanity_h
-            count += self._rect(msp, vanity_x, vanity_y, vanity_w, vanity_h, xdata)
+            count += self._rect(msp, vanity_x, vanity_y, vanity_w, vanity_h, lavatory_xdata)
             count += self._circle(
                 msp,
                 (vanity_x + vanity_w / 2.0, vanity_y + vanity_h / 2.0),
                 min(vanity_w, vanity_h) * 0.22,
-                xdata,
+                lavatory_xdata,
             )
             return count
 
@@ -1318,7 +1336,10 @@ class ArchitecturalDetailContributor:
             sink_h = counter_depth * 0.58
             sink_x = rx + margin + min(rw * 0.14, 600.0)
             sink_y = ry + rh - margin - counter_depth / 2.0 - sink_h / 2.0
-            count += self._rect(msp, sink_x, sink_y, sink_w, sink_h, xdata)
+            count += self._rect(
+                msp, sink_x, sink_y, sink_w, sink_h,
+                [*xdata, (1000, "presentation_fixture_type=kitchen_sink")],
+            )
             cook_x = rx + rw - margin - counter_depth / 2.0
             cook_y = ry + margin + min(rh * 0.24, 800.0)
             ring = min(counter_depth * 0.16, 90.0)
@@ -1719,6 +1740,7 @@ class SanitaryContributor:
         xdata = xdata_strings(
             "SANITARY_FIXTURE",
             f"fixture_id={fixture_id}",
+            f"display_id={source_ref.get('display_id', '')}",
             f"persisted_fixture_id={persisted_fixture_id}",
             f"fixture_type={fixture_type}",
             f"room_id={getattr(fixture, 'room_id', None) or ''}",
@@ -2044,6 +2066,7 @@ class SanitaryContributor:
             xdata = xdata_strings(
                 "ROUTE",
                 f"route_id={source_route_id}",
+                f"display_id={source_ref.get('display_id', '')}",
                 f"persisted_route_id={route_id}",
                 f"type={route_type}",
                 f"pipe_type={pipe_type}",
@@ -4047,11 +4070,27 @@ class DXFGenerator(BaseGenerator):
         drawing_title: str | None = None,
         source_status: str | None = None,
         frozen_layers: tuple[str, ...] = (),
+        viewport_policy: dict[str, Any] | None = None,
+        viewport_twist_deg: int = 0,
+        viewport_crop: dict[str, Any] | None = None,
     ) -> None:
         if layout_name in doc.layout_names_in_taborder():
             psp = doc.layout(layout_name)
         else:
             psp = doc.new_layout(layout_name)
+        # Pin the A3 plot geometry before calculating the drawing zone. Relying
+        # on an ezdxf default leaves margins implicit and allows the selected
+        # printer profile to change the usable viewport after generation.
+        psp.page_setup(
+            size=A3_LANDSCAPE_MM,
+            margins=(SHEET_MARGIN_MM,) * 4,  # top, right, bottom, left
+            # Sheet coordinates are measured from the paper edge, whereas the
+            # printer origin starts at its lower-left printable margin.
+            offset=(-SHEET_MARGIN_MM, -SHEET_MARGIN_MM),
+            units="mm",
+            scale=(1, 1),
+            device="DWG To PDF.pc3",
+        )
         # Model-space colors remain editable, while every paper-space sheet is
         # explicitly bound to the monochrome CTB shipped in the CAD package.
         psp.dxf.plot_configuration_file = "DWG To PDF.pc3"
@@ -4075,47 +4114,136 @@ class DXFGenerator(BaseGenerator):
         sheet_w, sheet_h = A3_LANDSCAPE_MM
         tb_x = sheet_w - SHEET_MARGIN_MM - TITLE_BLOCK_WIDTH_MM
         tb_y = SHEET_MARGIN_MM
-        # Keep the drawing above the delivery information band. This mirrors
-        # conventional construction sheets and preserves an exact viewport
-        # scale without shrinking the plan into a narrow left column.
-        viewport_bottom = tb_y + TITLE_BLOCK_HEIGHT_MM + SHEET_MARGIN_MM
-        printable_left = max(float(psp.dxf.get("left_margin", 0.0)), SHEET_MARGIN_MM)
+        policy = viewport_policy or {}
+        display_scale = str(policy.get("display_scale") or f"1:{drawing_scale}")
+        information_band_height = float(
+            policy.get("information_band_height_mm", TITLE_BLOCK_HEIGHT_MM)
+        )
+        requested_drawing_zone_height = float(
+            policy.get("drawing_zone_height_mm", 0.0)
+        )
+        requested_drawing_zone_width = float(
+            policy.get("drawing_zone_width_mm", 0.0)
+        )
+        rail_gutter = float(
+            policy.get("annotation_rail_gutter_mm", SHEET_MARGIN_MM)
+        )
+        annotation_rail_width = float(policy.get("annotation_rail_width_mm", 0.0))
+        if annotation_rail_width < 0.0:
+            raise ValueError("annotation rail width must not be negative")
+        # The source model remains in WCS. Only paper space is compacted so a
+        # discipline sheet can reserve an A3 drawing zone without shrinking
+        # the plan around delivery metadata.
+        viewport_bottom = tb_y + information_band_height + rail_gutter
+        # ``DXFNamespace.get()`` only returns explicitly stored attributes.  Plot
+        # margins may still be DXF defaults, so read the namespace attributes
+        # directly; otherwise a nominal A3 layout is treated as margin-free and
+        # the viewport can extend outside AutoCAD's printable rectangle.
+        printable_left = max(float(psp.dxf.left_margin), SHEET_MARGIN_MM)
         printable_right = min(
-            sheet_w - float(psp.dxf.get("right_margin", 0.0)),
+            sheet_w - float(psp.dxf.right_margin),
             sheet_w - SHEET_MARGIN_MM,
         )
         printable_top = min(
-            sheet_h - float(psp.dxf.get("top_margin", 0.0)),
+            sheet_h - float(psp.dxf.top_margin),
             sheet_h - SHEET_MARGIN_MM,
         )
         # AutoCAD clips paper-space viewports at the configured PC3 printable
         # margins. Keeping the viewport inside that rectangle prevents content
         # that fits the DXF view from disappearing in native PDF output.
-        viewport_width = printable_right - printable_left
-        viewport_height = printable_top - viewport_bottom - SHEET_MARGIN_MM
+        available_viewport_width = (
+            printable_right - printable_left - (annotation_rail_width * 2.0)
+        )
+        requested_viewport_width = (
+            requested_drawing_zone_width - (annotation_rail_width * 2.0)
+            if requested_drawing_zone_width > 0.0
+            else 0.0
+        )
+        viewport_width = (
+            min(available_viewport_width, requested_viewport_width)
+            if requested_viewport_width > 0.0
+            else available_viewport_width
+        )
+        available_viewport_height = printable_top - viewport_bottom
+        viewport_height = (
+            min(available_viewport_height, requested_drawing_zone_height)
+            if requested_drawing_zone_height > 0.0
+            else available_viewport_height
+        )
         if viewport_width <= 0.0 or viewport_height <= 0.0:
             raise ValueError("A3 printable area cannot contain the drawing viewport")
         min_x, min_y, max_x, max_y = model_bounds
         view_center = ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
         viewport = psp.add_viewport(
             center=(
-                printable_left + (viewport_width / 2.0),
+                printable_left + annotation_rail_width + (viewport_width / 2.0),
                 viewport_bottom + (viewport_height / 2.0),
             ),
             size=(viewport_width, viewport_height),
             view_center_point=view_center,
             view_height=viewport_height * float(drawing_scale),
             status=2,
-            dxfattribs={"layer": "X-VPORT"},
+            dxfattribs={
+                "layer": "X-VPORT",
+                "view_twist_angle": math.radians(viewport_twist_deg),
+            },
         )
+        crop_xdata: list[tuple[int, str]] = []
+        if viewport_crop is not None:
+            crop_mode = str(viewport_crop.get("mode") or "")
+            crop_source_kind = str(viewport_crop.get("source_kind") or "")
+            crop_source_id = str(viewport_crop.get("source_id") or "")
+            raw_bounds = viewport_crop.get("bounds_mm")
+            raw_source_bounds = viewport_crop.get("source_bounds_mm")
+            expected_source_kind = {
+                "source_wet_room": "room_boundary",
+                "source_plan_zone": "plan_zone",
+            }.get(crop_mode)
+            if (
+                expected_source_kind is None
+                or crop_source_kind != expected_source_kind
+                or not crop_source_id
+                or not isinstance(raw_bounds, (list, tuple))
+                or len(raw_bounds) != 4
+            ):
+                raise ValueError("viewport crop must use a supported source contract")
+            crop_bounds = tuple(float(value) for value in raw_bounds)
+            if crop_bounds[0] >= crop_bounds[2] or crop_bounds[1] >= crop_bounds[3]:
+                raise ValueError("viewport crop bounds must have positive area")
+            source_bounds: tuple[float, ...] = ()
+            if raw_source_bounds is not None:
+                if not isinstance(raw_source_bounds, (list, tuple)) or len(raw_source_bounds) != 4:
+                    raise ValueError("viewport source crop bounds must contain four values")
+                source_bounds = tuple(float(value) for value in raw_source_bounds)
+            # This provenance is intentionally XDATA-only: the plotted sheet
+            # stays human-readable while the truth gate can prove the viewport
+            # is a deliberate room detail rather than accidental clipping.
+            crop_xdata = xdata_strings(
+                f"viewport_crop_mode={crop_mode}",
+                f"viewport_crop_source_kind={crop_source_kind}",
+                f"viewport_crop_source_id={crop_source_id}",
+                "viewport_crop_bounds_mm=" + ",".join(
+                    f"{value:.3f}" for value in crop_bounds
+                ),
+                *(
+                    (
+                        "viewport_crop_source_bounds_mm=" + ",".join(
+                            f"{value:.3f}" for value in source_bounds
+                        ),
+                    )
+                    if source_bounds
+                    else ()
+                ),
+            )
         viewport.set_xdata(
             APPID_SCAFFOLD,
             xdata_strings(
                 "VIEWPORT",
                 f"scale=1:{drawing_scale}",
+                f"twist_deg={viewport_twist_deg}",
                 f"floor_count={floor_count}",
                 audit_tag,
-            ),
+            ) + crop_xdata,
         )
         viewport.frozen_layers = sorted(set(frozen_layers))
 
@@ -4143,10 +4271,7 @@ class DXFGenerator(BaseGenerator):
                 ),
                 "SCALE": f"1:{drawing_scale}",
                 "DATE": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-                "AUDIT_TAG": (
-                    f"{':'.join(audit_tag.split(':')[:3])} "
-                    f"RUN {str(design_run_id)[:8]} / EXP {str(export_id)[:8]}"
-                ),
+                "AUDIT_TAG": "SCAFFOLD TRACE - SEE MANIFEST",
                 "DESIGN_RUN_ID": str(design_run_id),
                 "EXPORT_ID": str(export_id),
                 "SOURCE_STATUS": _normalize_source_status(source_status_raw),
@@ -4155,16 +4280,17 @@ class DXFGenerator(BaseGenerator):
         )
         block_ref.set_xdata(APPID_SCAFFOLD, xdata_strings("TITLE_BLOCK", audit_tag))
 
-        self._draw_scale_bar(
-            psp,
-            SHEET_MARGIN_MM,
-            tb_y + 10.0,
-            audit_tag,
-            drawing_scale,
-        )
+        if display_scale != "NTS":
+            self._draw_scale_bar(
+                psp,
+                SHEET_MARGIN_MM,
+                tb_y + 10.0,
+                audit_tag,
+                drawing_scale,
+            )
         delivery_notes = [
             "WCS ORIGIN / ROTATION: SEE MANIFEST",
-            f"{CONVENTION_VERSION} / SCALE 1:{drawing_scale}",
+            f"{CONVENTION_VERSION} / SCALE {display_scale}",
         ]
         if self.is_preliminary(input_data.spec_json):
             delivery_notes.append("PRELIMINARY - PENDING ENGINEER SIGN-OFF")
@@ -4174,7 +4300,10 @@ class DXFGenerator(BaseGenerator):
                 dxfattribs={"layer": "X-TBLK", "height": 2.5},
             )
             note.set_placement(
-                Vec2(SHEET_MARGIN_MM, tb_y + 42.0 - (index * 6.0)),
+                # Reserve 48-60 mm for the sheet-contract rows. This lower
+                # band keeps WCS/convention notes separate from SOURCE/GAPS
+                # text so plotted paper space remains readable at 1:1.
+                Vec2(SHEET_MARGIN_MM, tb_y + 32.0 - (index * 6.0)),
                 align=TextEntityAlignment.LEFT,
             )
             note.set_xdata(

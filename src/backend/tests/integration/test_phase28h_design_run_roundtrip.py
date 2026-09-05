@@ -914,40 +914,49 @@ async def test_phase28i_price_book_mutation_changes_only_price_derived_outputs(
     changed_rows = boq_rows_by_key(boq_changed)
     assert set(base_rows) == set(changed_rows)
     target_code = phase28i_price_books["target_code"]
-    target_keys = [key for key in base_rows if key[1] == target_code]
-    assert len(target_keys) == 1, target_keys
-    target_key = target_keys[0]
+    target_keys = sorted(key for key in base_rows if key[1] == target_code)
+    assert target_keys
+    heater_quantity = sum(
+        Decimal(str(circuit.get("quantity") or 1))
+        for circuit in _electrical_circuits(calc_base)
+        if circuit.get("type") == "water_heater"
+    )
+    assert (
+        sum(Decimal(str(base_rows[key]["quantity"])) for key in target_keys)
+        == heater_quantity
+    )
     for key, base_row in base_rows.items():
         changed_row = changed_rows[key]
         assert changed_row["quantity"] == base_row["quantity"], key
         assert changed_row["unit"] == base_row["unit"], key
-        if key != target_key:
+        if key not in target_keys:
             assert changed_row["unit_price_thb"] == base_row["unit_price_thb"], key
             assert changed_row["total_price_thb"] == base_row["total_price_thb"], key
 
-    base_target = base_rows[target_key]
-    changed_target = changed_rows[target_key]
-    base_price = Decimal(str(base_target["unit_price_thb"]))
-    changed_price = Decimal(str(changed_target["unit_price_thb"]))
-    quantity = Decimal(str(base_target["quantity"]))
-    assert base_price == phase28i_price_books["baseline_unit_price"]
-    assert changed_price == phase28i_price_books["changed_unit_price"]
-    expected_delta = (quantity * (changed_price - base_price)).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
+    expected_delta = Decimal("0")
+    for target_key in target_keys:
+        base_target = base_rows[target_key]
+        changed_target = changed_rows[target_key]
+        base_price = Decimal(str(base_target["unit_price_thb"]))
+        changed_price = Decimal(str(changed_target["unit_price_thb"]))
+        quantity = Decimal(str(base_target["quantity"]))
+        assert base_price == phase28i_price_books["baseline_unit_price"]
+        assert changed_price == phase28i_price_books["changed_unit_price"]
+        expected_delta += quantity * (changed_price - base_price)
+        assert (
+            base_target["price_snapshot"]["price_book_id"]
+            == phase28i_price_books["baseline_id"]
+        )
+        assert (
+            changed_target["price_snapshot"]["price_book_id"]
+            == phase28i_price_books["changed_id"]
+        )
+    expected_delta = expected_delta.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     actual_delta = (
         Decimal(str(boq_changed["grand_total_thb"]))
         - Decimal(str(boq_base["grand_total_thb"]))
     ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     assert actual_delta == expected_delta
-    assert (
-        base_target["price_snapshot"]["price_book_id"]
-        == phase28i_price_books["baseline_id"]
-    )
-    assert (
-        changed_target["price_snapshot"]["price_book_id"]
-        == phase28i_price_books["changed_id"]
-    )
 
     export_base = await _generate_export(
         async_client,
@@ -966,23 +975,24 @@ async def test_phase28i_price_book_mutation_changes_only_price_derived_outputs(
         export_changed["metadata"]["boq_truth_hash"]
     )
 
-    for artifact, expected_row in (
-        (export_base, base_target),
-        (export_changed, changed_target),
+    for artifact, expected_rows in (
+        (export_base, [base_rows[key] for key in target_keys]),
+        (export_changed, [changed_rows[key] for key in target_keys]),
     ):
         workbook = load_workbook(io.BytesIO(artifact["content"]), data_only=False)
         sheet = workbook["BOQ-ELEC"]
-        row_number = next(
-            row
-            for row in range(1, sheet.max_row + 1)
-            if sheet.cell(row, 2).value == expected_row["description"]
-        )
-        assert Decimal(str(sheet.cell(row_number, 5).value)) == Decimal(
-            str(expected_row["quantity"])
-        )
-        assert Decimal(str(sheet.cell(row_number, 7).value)) == Decimal(
-            str(expected_row["unit_price_thb"])
-        )
-        assert sheet.cell(row_number, 8).value == (
-            f"=ROUND(E{row_number}*G{row_number},2)"
-        )
+        for expected_row in expected_rows:
+            row_number = next(
+                row
+                for row in range(1, sheet.max_row + 1)
+                if sheet.cell(row, 2).value == expected_row["description"]
+            )
+            assert Decimal(str(sheet.cell(row_number, 5).value)) == Decimal(
+                str(expected_row["quantity"])
+            )
+            assert Decimal(str(sheet.cell(row_number, 7).value)) == Decimal(
+                str(expected_row["unit_price_thb"])
+            )
+            assert sheet.cell(row_number, 8).value == (
+                f"=ROUND(E{row_number}*G{row_number},2)"
+            )

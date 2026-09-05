@@ -9,6 +9,8 @@ import zipfile
 from pathlib import Path
 
 from app.services.generators.dxf_generator import DXFGenerator
+from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
+from app.services.generators.schedule_generator import ScheduleGenerator
 from tests.services.test_phase28_mep_dxf_mapper import (
     _input_from_spec,
     _scenario_spec,
@@ -72,6 +74,20 @@ async def main() -> None:
         if scenario == "canonical":
             (output_dir / "phase28i-engineer-cad.zip").write_bytes(result.content)
 
+        sanitary_artifacts = []
+        for code, generator, suffix in (
+            ("PIPE-LAYOUT", PipeLayoutGenerator(), "pdf"),
+            ("FIXTURE-SCHEDULE", ScheduleGenerator("FIXTURE-SCHEDULE"), "xlsx"),
+        ):
+            artifact = await generator.generate(input_data)
+            artifact_path = output_dir / f"{scenario}-{code}.{suffix}"
+            artifact_path.write_bytes(artifact.content)
+            sanitary_artifacts.append({
+                "doc_code": code, "path": str(artifact_path),
+                "sha256": hashlib.sha256(artifact.content).hexdigest(),
+                "bytes": len(artifact.content),
+            })
+
         with zipfile.ZipFile(package_path) as archive:
             names = sorted(archive.namelist())
             manifest = json.loads(archive.read("manifest.json"))
@@ -87,6 +103,7 @@ async def main() -> None:
                 "export_id": str(input_data.export_id),
                 "drawing_model_hash": manifest["drawing_set"]["model_hash"],
                 "entries": names,
+                "sanitary_artifacts": sanitary_artifacts,
             }
         )
 

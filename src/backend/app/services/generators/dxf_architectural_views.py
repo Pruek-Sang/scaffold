@@ -113,20 +113,23 @@ def _electrical_sld_positions(
 ) -> dict[str, tuple[float, float]]:
     """Lay out topology only; all electrical values stay calculation-owned."""
 
-    circuit_columns = max(1, min(10, len(topology.circuits)))
+    circuit_columns = max(1, min(11, len(topology.circuits)))
     circuit_rows = max(
         1,
         (len(topology.circuits) + circuit_columns - 1) // circuit_columns,
     )
-    circuit_spacing_mm = 3000.0
-    branch_start_x = offset_x + 5500.0
+    circuit_spacing_mm = 5000.0
+    # A row must clear the plotted four-line terminal label above the next
+    # row's breaker caption after 2.5 mm text normalization.
+    circuit_row_spacing_mm = 13000.0
+    branch_start_x = offset_x + 7500.0
     panel_x = offset_x + 1200.0
-    panel_y = offset_y + 11000.0 + (circuit_rows - 1) * 4800.0
+    panel_y = offset_y + 12000.0 + (circuit_rows - 1) * circuit_row_spacing_mm
     positions: dict[str, tuple[float, float]] = {}
     for index, device_id in enumerate(
         ("UTILITY", "INCOMING-FUSE", "METER", "CT", "MAIN-BREAKER")
     ):
-        positions[device_id] = (panel_x, panel_y + 5500.0 - index * 1100.0)
+        positions[device_id] = (panel_x, panel_y + 8500.0 - index * 1700.0)
     positions["PANEL-BUS"] = (panel_x, panel_y)
     positions.update(
         {
@@ -140,13 +143,13 @@ def _electrical_sld_positions(
     for index, circuit in enumerate(topology.circuits):
         row, column = divmod(index, circuit_columns)
         x = branch_start_x + column * circuit_spacing_mm
-        breaker_y = panel_y - 2200.0 - row * 4800.0
+        breaker_y = panel_y - 2500.0 - row * circuit_row_spacing_mm
         positions[f"BREAKER-{circuit.circuit_id}"] = (x, breaker_y)
         if circuit.requires_rcd:
-            positions[f"RCD-{circuit.circuit_id}"] = (x, breaker_y - 1050.0)
-            load_y = breaker_y - 2250.0
+            positions[f"RCD-{circuit.circuit_id}"] = (x, breaker_y - 1800.0)
+            load_y = breaker_y - 4200.0
         else:
-            load_y = breaker_y - 1500.0
+            load_y = breaker_y - 3000.0
         positions[f"LOAD-{circuit.circuit_id}"] = (x, load_y)
 
     solar_device_ids = [
@@ -155,7 +158,7 @@ def _electrical_sld_positions(
         if device.device_id.startswith("PV-")
     ]
     if solar_device_ids:
-        solar_step = 3200.0
+        solar_step = 5000.0
         branch_end_x = branch_start_x + (circuit_columns - 1) * circuit_spacing_mm
         solar_start_x = max(
             branch_start_x,
@@ -164,7 +167,7 @@ def _electrical_sld_positions(
         for index, device_id in enumerate(solar_device_ids):
             positions[device_id] = (
                 solar_start_x + index * solar_step,
-                panel_y + 3400.0,
+                panel_y + 5000.0,
             )
     return positions
 
@@ -288,18 +291,19 @@ def draw_electrical_sld_view(
                 dxfattribs={
                     "layer": "E-TEXT",
                     "char_height": 220.0,
-                    "width": 2700.0,
+                    "width": 4000.0,
                 },
             )
-            label.set_location((position[0] - 1250.0, position[1] + 650.0))
-            label_zone_width = 2700.0
-            label_zone_height = 1100.0
+            label.set_location((position[0] + 500.0, position[1] + 1500.0))
+            label_zone_width = 4000.0
+            label_zone_height = 2800.0
         elif device.semantic_type == "load_terminal":
             label = msp.add_mtext(
                 (
                     f"{device.attributes.get('description', device.label)}"
                     "\\P"
-                    f"{device.attributes.get('load_va', '')}VA / "
+                    f"{device.attributes.get('load_va', '')}VA"
+                    "\\P"
                     f"{device.attributes.get('wire_label', '')}"
                     "\\P"
                     f"{device.attributes.get('conduit_label', '')}"
@@ -307,12 +311,12 @@ def draw_electrical_sld_view(
                 dxfattribs={
                     "layer": "E-TEXT",
                     "char_height": 220.0,
-                    "width": 2700.0,
+                    "width": 4000.0,
                 },
             )
-            label.set_location((position[0] - 1250.0, position[1] - 450.0))
-            label_zone_width = 2700.0
-            label_zone_height = 2200.0
+            label.set_location((position[0] + 500.0, position[1] + 800.0))
+            label_zone_width = 4000.0
+            label_zone_height = 5500.0
         elif device.semantic_type == "rcd":
             label_text = str(device.attributes.get("rcd_type") or "RCD 30mA")
             label = msp.add_mtext(
@@ -320,12 +324,14 @@ def draw_electrical_sld_view(
                 dxfattribs={
                     "layer": "E-TEXT",
                     "char_height": 220.0,
-                    "width": 2200.0,
+                    "width": 4000.0,
                 },
             )
-            label.set_location((position[0] - 1000.0, position[1] - 350.0))
-            label_zone_width = 2000.0
-            label_zone_height = 600.0
+            # Keep the RCD caption below the breaker data band after all SLD
+            # text is normalized to the 2.5 mm plotted minimum.
+            label.set_location((position[0] + 500.0, position[1]))
+            label_zone_width = 4000.0
+            label_zone_height = 1800.0
         elif device.semantic_type in {
             "future_connection",
             "pv_array",
@@ -339,27 +345,47 @@ def draw_electrical_sld_view(
                 dxfattribs={
                     "layer": "E-TEXT",
                     "char_height": 220.0,
-                    "width": 2800.0,
+                    "width": 4500.0,
                 },
             )
-            label.set_location((position[0] - 1300.0, position[1] + 700.0))
-            label_zone_width = 2600.0
-            label_zone_height = 1500.0
+            label.set_location((position[0] - 2100.0, position[1] + 1500.0))
+            label_zone_width = 4500.0
+            label_zone_height = 3500.0
         else:
-            label = msp.add_text(
+            label = msp.add_mtext(
                 str(label_text),
-                dxfattribs={"layer": "E-TEXT", "height": 220.0},
+                dxfattribs={
+                    "layer": "E-TEXT",
+                    "char_height": 220.0,
+                    "width": 6500.0,
+                },
             )
-            label_zone_width = 2800.0
-            label_zone_height = 600.0
-            label.set_placement(Vec2(position[0] + 300.0, position[1] + 130.0))
+            label_zone_width = 6500.0
+            label_zone_height = 2200.0
+            label.set_location((position[0] + 400.0, position[1] + 500.0))
             if device.semantic_type == "utility_supply":
-                label_zone_width = 3200.0
+                label.dxf.width = 8000.0
+                label_zone_width = 8000.0
+            elif device.semantic_type == "main_breaker":
+                label.dxf.width = 4500.0
+                label.set_location((position[0] - 5000.0, position[1] + 500.0))
+                label_zone_width = 4500.0
             elif device.semantic_type == "phase_indicator":
-                label.set_placement(Vec2(position[0] + 300.0, position[1] + 450.0))
+                label.dxf.width = 4500.0
+                label.set_location((position[0] + 1200.0, position[1] + 1000.0))
+                label_zone_width = 4500.0
+            elif device.semantic_type == "neutral_bus":
+                label.dxf.width = 3500.0
+                label.set_location((position[0] - 4000.0, position[1] + 500.0))
+                label_zone_width = 3500.0
+            elif device.semantic_type == "ground_bus":
+                label.dxf.width = 3000.0
+                label.set_location((position[0] + 600.0, position[1] - 800.0))
+                label_zone_width = 3000.0
             elif device.semantic_type == "earth":
-                label.set_placement(Vec2(position[0] - 2300.0, position[1] + 130.0))
-                label_zone_width = 2200.0
+                label.dxf.width = 4500.0
+                label.set_location((position[0] - 5000.0, position[1] + 500.0))
+                label_zone_width = 4500.0
         label.set_xdata(
             APPID_SCAFFOLD,
             xdata_strings(
@@ -391,12 +417,21 @@ def draw_electrical_sld_view(
             target.semantic_type,
             connection.to_port,
         )
-        connection_points = (
-            [start, (end[0], start[1]), end]
-            if source.semantic_type == "panel_bus"
+        if (
+            source.semantic_type == "panel_bus"
             and target.semantic_type == "branch_breaker"
-            else _orthogonal_connection_points(start, end)
-        )
+        ):
+            trunk_x = start[0] + 2_000.0
+            row_bus_y = end[1] + 2_050.0
+            connection_points = [
+                start,
+                (trunk_x, start[1]),
+                (trunk_x, row_bus_y),
+                (end[0], row_bus_y),
+                end,
+            ]
+        else:
+            connection_points = _orthogonal_connection_points(start, end)
         line = msp.add_lwpolyline(
             connection_points,
             dxfattribs={
@@ -441,7 +476,7 @@ def draw_electrical_sld_view(
             "width": max(max_x - min_x, 10_000.0),
         },
     )
-    note.set_location((min_x, max_y - 200.0))
+    note.set_location((min_x, max_y + 1_800.0))
     note.set_xdata(
         APPID_SCAFFOLD,
         xdata_strings(
@@ -460,7 +495,7 @@ def draw_electrical_sld_view(
         layout_name=layout_name,
         drawing_title="ELECTRICAL SINGLE LINE DIAGRAM",
         sheet_number="E1-01",
-        bounds=(min_x, min_y, max_x, max_y),
+        bounds=(min_x, min_y, max_x, max_y + 4_000.0),
         entity_count=entity_count,
         source_status=topology.source_status,
         source_refs=tuple(
@@ -648,6 +683,7 @@ def _add_measurement_annotation(
     label: str,
     layer: str,
     xdata: list[tuple[int, str]],
+    text_height: float = 130.0,
 ) -> int:
     line = msp.add_line(start, end, dxfattribs={"layer": layer})
     line.set_xdata(APPID_SCAFFOLD, xdata)
@@ -662,9 +698,15 @@ def _add_measurement_annotation(
             dxfattribs={"layer": layer},
         )
         tick.set_xdata(APPID_SCAFFOLD, xdata)
-    text = msp.add_text(label, dxfattribs={"layer": layer, "height": 130.0})
+    text = msp.add_text(
+        label,
+        dxfattribs={"layer": layer, "height": text_height},
+    )
     text.set_placement(
-        Vec2((start[0] + end[0]) / 2.0, (start[1] + end[1]) / 2.0 + 130.0),
+        Vec2(
+            (start[0] + end[0]) / 2.0,
+            (start[1] + end[1]) / 2.0 + text_height,
+        ),
         align=TextEntityAlignment.CENTER,
     )
     text.set_xdata(APPID_SCAFFOLD, xdata)
@@ -1049,7 +1091,7 @@ def draw_sanitary_riser_view(
             f"FLOOR {floor_number}",
             dxfattribs={"layer": "S-TEXT", "height": 130.0},
         )
-        level_label.set_placement(Vec2(first_x - 600.0, y + 90.0))
+        level_label.set_placement(Vec2(first_x - 1200.0, y + 90.0))
         level_label.set_xdata(APPID_SCAFFOLD, level_xdata)
         entity_count += 2
 
@@ -1135,7 +1177,7 @@ def draw_sanitary_riser_view(
         drawing_title="SANITARY RISER DIAGRAM",
         sheet_number="S1-01",
         bounds=(
-            first_x - 800.0,
+            first_x - 1600.0,
             baseline_y - 750.0,
             grid_end_x + 1700.0,
             top_y + 500.0,
@@ -1473,6 +1515,10 @@ def draw_site_plan_view(
     boundary = msp.add_lwpolyline(points, close=True, dxfattribs={"layer": "C-SITE"})
     boundary.set_xdata(APPID_SCAFFOLD, xdata)
     entity_count += 1
+    site_centroid = (
+        sum(point[0] for point in points) / len(points),
+        sum(point[1] for point in points) / len(points),
+    )
 
     road_frontages = site.road_frontages or [
         {
@@ -1516,12 +1562,33 @@ def draw_site_plan_view(
             f"{road_name} / WIDTH {road_width:.2f}m"
             if road_width >= 0
             else f"{road_name} / WIDTH NEEDS DATA",
-            dxfattribs={"layer": "C-TEXT", "height": 150.0},
+            dxfattribs={"layer": "C-TEXT", "height": 300.0},
         )
+        midpoint = (
+            (points[start_index][0] + points[end_index][0]) / 2.0,
+            (points[start_index][1] + points[end_index][1]) / 2.0,
+        )
+        edge = (
+            points[end_index][0] - points[start_index][0],
+            points[end_index][1] - points[start_index][1],
+        )
+        edge_length = math.hypot(*edge)
+        outward = (0.0, -1.0)
+        if edge_length > 1.0:
+            outward = (-edge[1] / edge_length, edge[0] / edge_length)
+            toward_centroid = (
+                site_centroid[0] - midpoint[0],
+                site_centroid[1] - midpoint[1],
+            )
+            if (
+                outward[0] * toward_centroid[0]
+                + outward[1] * toward_centroid[1]
+            ) > 0.0:
+                outward = (-outward[0], -outward[1])
         road_label.set_placement(
             Vec2(
-                (points[start_index][0] + points[end_index][0]) / 2.0,
-                (points[start_index][1] + points[end_index][1]) / 2.0 - 260.0,
+                midpoint[0] + outward[0] * 950.0,
+                midpoint[1] + outward[1] * 950.0,
             ),
             align=TextEntityAlignment.CENTER,
         )
@@ -1546,7 +1613,7 @@ def draw_site_plan_view(
         marker.set_xdata(APPID_SCAFFOLD, utility_xdata)
         label_entity = msp.add_text(
             str(utility.get("label") or utility.get("feature_type") or "UTILITY"),
-            dxfattribs={"layer": "C-TEXT", "height": 135.0},
+            dxfattribs={"layer": "C-TEXT", "height": 300.0},
         )
         label_entity.set_placement(Vec2(point[0] + 220.0, point[1] + 80.0))
         label_entity.set_xdata(APPID_SCAFFOLD, utility_xdata)
@@ -1572,9 +1639,24 @@ def draw_site_plan_view(
         access_marker.set_xdata(APPID_SCAFFOLD, access_xdata)
         access_label = msp.add_text(
             str(access.get("label") or "SITE ACCESS"),
-            dxfattribs={"layer": "C-TEXT", "height": 135.0},
+            dxfattribs={"layer": "C-TEXT", "height": 300.0},
         )
-        access_label.set_placement(Vec2(point[0] + 280.0, point[1] + 90.0))
+        toward_centroid = (
+            site_centroid[0] - point[0],
+            site_centroid[1] - point[1],
+        )
+        centroid_distance = math.hypot(*toward_centroid)
+        if centroid_distance > 1.0:
+            access_label_point = (
+                point[0] + toward_centroid[0] / centroid_distance * 650.0,
+                point[1] + toward_centroid[1] / centroid_distance * 650.0,
+            )
+        else:
+            access_label_point = (point[0] + 280.0, point[1] + 650.0)
+        access_label.set_placement(
+            Vec2(*access_label_point),
+            align=TextEntityAlignment.CENTER,
+        )
         access_label.set_xdata(APPID_SCAFFOLD, access_xdata)
         entity_count += 2
 
@@ -1602,7 +1684,7 @@ def draw_site_plan_view(
         route.set_xdata(APPID_SCAFFOLD, drainage_xdata)
         route_label = msp.add_text(
             str(drainage.get("label") or "SITE DRAINAGE"),
-            dxfattribs={"layer": "C-TEXT", "height": 135.0},
+            dxfattribs={"layer": "C-TEXT", "height": 300.0},
         )
         route_label.set_placement(
             Vec2(drainage_points[0][0] + 180.0, drainage_points[0][1] + 180.0)
@@ -1647,7 +1729,7 @@ def draw_site_plan_view(
         envelope.set_xdata(APPID_SCAFFOLD, setback_xdata)
         setback_label = msp.add_text(
             f"SETBACK F{front_m:g} R{rear_m:g} L{left_m:g} R{right_m:g} m",
-            dxfattribs={"layer": "C-TEXT", "height": 160.0},
+            dxfattribs={"layer": "C-TEXT", "height": 300.0},
         )
         setback_label.set_placement(Vec2(setback_min_x + 200.0, setback_min_y + 200.0))
         setback_label.set_xdata(APPID_SCAFFOLD, setback_xdata)
@@ -1685,7 +1767,7 @@ def draw_site_plan_view(
     ) / 1000.0
     label = msp.add_text(
         f"LOT {width_m:.2f} x {depth_m:.2f}m / {area_m2:.2f}m2 / {area_m2 / 4.0:.2f} sq.wah",
-        dxfattribs={"layer": "C-TEXT", "height": 180.0},
+        dxfattribs={"layer": "C-TEXT", "height": 300.0},
     )
     label.set_placement(Vec2(min_x, max_y + 500.0))
     label.set_xdata(APPID_SCAFFOLD, xdata)
@@ -1706,6 +1788,7 @@ def draw_site_plan_view(
         label=f"{width_m:.2f} m",
         layer="C-DIMS",
         xdata=dimension_xdata,
+        text_height=300.0,
     )
     entity_count += _add_measurement_annotation(
         msp,
@@ -1714,6 +1797,7 @@ def draw_site_plan_view(
         label=f"{depth_m:.2f} m",
         layer="C-DIMS",
         xdata=dimension_xdata,
+        text_height=300.0,
     )
 
     missing_features = [
@@ -1728,9 +1812,9 @@ def draw_site_plan_view(
     if missing_features:
         needs_data = msp.add_text(
             "SITE NEEDS DATA: " + ", ".join(missing_features),
-            dxfattribs={"layer": "A-ANNO", "height": 145.0},
+            dxfattribs={"layer": "A-ANNO", "height": 300.0},
         )
-        needs_data.set_placement(Vec2(min_x, min_y - 760.0))
+        needs_data.set_placement(Vec2(min_x, max_y + 1_300.0))
         needs_data.set_xdata(
             APPID_SCAFFOLD,
             xdata_strings(
@@ -1759,16 +1843,16 @@ def draw_site_plan_view(
             audit_tag,
         ),
     )
-    north = msp.add_text("N", dxfattribs={"layer": "C-TEXT", "height": 220.0})
+    north = msp.add_text("N", dxfattribs={"layer": "C-TEXT", "height": 350.0})
     north.set_placement(Vec2(north_end[0] + 80.0, north_end[1] + 80.0))
     north.set_xdata(APPID_SCAFFOLD, xdata)
     entity_count += 2
 
     note = msp.add_text(
         "SITE BASELINE - VERIFY SURVEY, SETBACKS, ROAD LEVELS AND SERVICES",
-        dxfattribs={"layer": "A-ANNO", "height": 180.0},
+        dxfattribs={"layer": "A-ANNO", "height": 300.0},
     )
-    note.set_placement(Vec2(min_x, min_y - 500.0))
+    note.set_placement(Vec2(min_x, max_y + 900.0))
     note.set_xdata(
         APPID_SCAFFOLD,
         xdata_strings(
@@ -1784,7 +1868,7 @@ def draw_site_plan_view(
         layout_name=layout_name,
         drawing_title="SITE PLAN",
         sheet_number="A2-01",
-        bounds=(min_x - 1200.0, min_y - 1200.0, max_x + 1200.0, max_y + 1400.0),
+        bounds=(min_x - 1200.0, min_y - 1300.0, max_x + 1200.0, max_y + 1800.0),
         entity_count=entity_count,
         source_status="verified"
         if site.source_status in {"verified", "engineer_verified"}

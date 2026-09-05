@@ -397,7 +397,11 @@ class PipeLayoutGenerator(BaseGenerator):
             if show_labels and len(mapped_points) >= 2 and label_key not in drawn_label_classes:
                 drawn_label_classes.add(label_key)
                 lx, ly = mapped_points[min(1, len(mapped_points) - 1)]
-                label = segment.label[:42]
+                label = (
+                    f"{segment.display_id} DN{segment.diameter_mm} "
+                    f"{segment.slope_label or segment.system_class}"
+                    if segment.display_id else segment.label[:42]
+                )
                 c.setFillColorRGB(0.05, 0.05, 0.05)
                 c.setFont(get_pdf_font_name(), 6)
                 label_x, label_y, label_box = self._place_route_label(
@@ -423,7 +427,7 @@ class PipeLayoutGenerator(BaseGenerator):
         font_name = get_pdf_font_name()
         for fixture in model.fixtures:
             x, y = mapper(fixture.x_m, fixture.y_m)
-            text = fixture.label[:18]
+            text = fixture.display_id or fixture.label[:18]
             width = pdfmetrics.stringWidth(text, font_name, 6)
             boxes.append((x + 8, y - 5, x + 10 + width, y + 5))
         return boxes
@@ -600,7 +604,10 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setLineWidth(2.2)
             c.line(route_x, route_y + 2, route_x + 18, route_y + 2)
             c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.drawString(route_x + 24, route_y, label[:34])
+            self._draw_fitted_text(
+                c, route_x + 24, route_y, label, route_col_w - 28.0,
+                preferred_size=6.0, minimum_size=5.0,
+            )
             route_y -= 14
             if route_y < y - 58 and route_x == x:
                 route_x = x + route_col_w
@@ -627,7 +634,7 @@ class PipeLayoutGenerator(BaseGenerator):
                 c,
                 fixture_x,
                 fixture_cursor - 7,
-                f"{fixture.label} | {fixture.dfu:g} DFU / {fixture.wsfu:g} WSFU",
+                f"{fixture.display_id or fixture.label} | {fixture.dfu:g} DFU / {fixture.wsfu:g} WSFU",
                 fixture_width,
                 preferred_size=5.0,
                 minimum_size=4.2,
@@ -679,7 +686,7 @@ class PipeLayoutGenerator(BaseGenerator):
                 c.rect(x - 5, y - 5, 10, 10, fill=1, stroke=1)
             else:
                 c.circle(x, y, 7, fill=1, stroke=1)
-            self._draw_label_callout(c, x, y, fixture.label[:18], dx=14, dy=self._fixture_label_offset(fixture.fixture_type))
+            self._draw_label_callout(c, x, y, fixture.display_id or fixture.label[:18], dx=14, dy=self._fixture_label_offset(fixture.fixture_type))
 
         for node in model.nodes:
             if node.node_id.replace("N-", "") in fixture_ids:

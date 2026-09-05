@@ -53,6 +53,20 @@ _DISCIPLINE_MAP: dict[str, str] = {
 }
 
 
+def _architecture_openings_need_repair(openings: Sequence[Any]) -> bool:
+    """Require a source-backed residential entry path before run snapshotting.
+
+    Atomic wall geometry can be topologically complete while a legacy project
+    has lost every door.  Windows alone must not suppress Brief materialization.
+    """
+
+    return not any(
+        str(getattr(opening, "opening_type", "") or "").strip().casefold()
+        == "door"
+        for opening in openings
+    )
+
+
 def _raise_for_blocking_calculation_errors(calc_results: dict[str, Any]) -> None:
     """Fail the design run before persistence when an engineer decision is required."""
 
@@ -490,10 +504,14 @@ async def execute_design_run(
             design_run_id=run.id,
             room_ids=[room.id for room in rooms],
         )
-        if any(
+        has_incomplete_geometry = any(
             lineage == "incomplete"
             for lineage in architecture_geometry.lineage_by_room.values()
-        ):
+        )
+        needs_opening_repair = _architecture_openings_need_repair(
+            architecture_geometry.openings
+        )
+        if has_incomplete_geometry or needs_opening_repair:
             # Legacy projects can have a valid latest Brief but predate the
             # atomic room-geometry contract. Repair preliminary rows from that
             # same Brief; protected engineer/user geometry remains untouched.
@@ -530,6 +548,12 @@ async def execute_design_run(
                     "NEEDS_ENGINEER_RECONFIRMATION: Brief materialization could "
                     "not restore complete atomic geometry for protected room(s) "
                     f"{room_codes or 'unknown'}."
+                )
+            if _architecture_openings_need_repair(architecture_geometry.openings):
+                raise ValueError(
+                    "OPENING_SOURCE_INCOMPLETE: Brief materialization could not "
+                    "restore a source-backed residential door without changing "
+                    "protected engineer/user geometry."
                 )
 
             # The calculator input must use the repaired persisted room rows,

@@ -6,12 +6,23 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.services.design_runs import _architecture_openings_need_repair
 from app.services.geometry_selection import select_atomic_geometry_by_room
 
 
 @pytest.fixture(autouse=True)
 def seed_roles() -> None:
     """Pure geometry-selection tests do not require database role fixtures."""
+
+
+def test_missing_door_requires_architecture_opening_repair() -> None:
+    assert _architecture_openings_need_repair([])
+    assert _architecture_openings_need_repair(
+        [SimpleNamespace(opening_type="window")]
+    )
+    assert not _architecture_openings_need_repair(
+        [SimpleNamespace(opening_type="door")]
+    )
 
 
 def _room_unit(

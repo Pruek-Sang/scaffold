@@ -18,6 +18,7 @@ export interface DocumentDefinition {
 
 export interface DocumentViewModel extends DocumentDefinition {
   export: ExportRead | null;
+  sourceContext?: Pick<ProjectScheduleResponse, "project_id" | "design_run_id">;
   status: DocumentStatus;
 }
 
@@ -45,9 +46,10 @@ export const DOCUMENTS: DocumentDefinition[] = [
     audience: "contractor",
     category: "CAD Set",
     code: "FLR-PLAN-DXF",
-    description: "CAD exchange plan with BIM object layers.",
+    description:
+      "A/E/P discipline DXFs and source-backed structural preliminary sheets.",
     format: "DXF",
-    title: "Floor Plan DXF",
+    title: "Engineer CAD Package",
   },
   {
     audience: "engineer",
@@ -236,6 +238,12 @@ export function buildDocuments(
     return {
       ...definition,
       export: exportRow,
+      sourceContext: schedule
+        ? {
+            project_id: schedule.project_id,
+            design_run_id: schedule.design_run_id,
+          }
+        : undefined,
       status: exportRow ? "live" : hasScheduleReady ? "preliminary" : "missing",
     };
   });

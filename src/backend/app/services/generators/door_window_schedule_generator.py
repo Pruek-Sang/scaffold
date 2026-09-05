@@ -161,7 +161,11 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                             opening.get("position_along_wall_mm") or 0.0
                         ),
                         "swing": self._swing_label(opening),
-                        "source_status": str(opening.get("status") or "needs_data"),
+                        "source_status": str(
+                            opening.get("source_status")
+                            or opening.get("status")
+                            or "needs_data"
+                        ),
                         "requested_tag": self._requested_tag(opening),
                     }
                 )

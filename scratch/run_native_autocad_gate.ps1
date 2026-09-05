@@ -527,7 +527,7 @@ foreach ($requiredPackage in $requiredPackages) {
             -SourceDrawing $sourceDxf `
             -Prefix "$slug-$disciplineSlug" `
             -LayoutNames @($disciplineEntry.sheets | ForEach-Object { [string]$_.sheet_id }) `
-            -RenderLayoutImages ($packageKey -eq "canonical")
+            -RenderLayoutImages $true
         $disciplineProof = [ordered]@{
             discipline = $disciplineName
             dxf_file = $relativeDxf

@@ -24,6 +24,8 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.services.generators.drawing_conventions import CANONICAL_LAYER_SPECS
+
 pytestmark = [pytest.mark.asyncio, pytest.mark.current]
 
 # ── Conditional skip when ezdxf is not installed ──────────────────────────
@@ -252,44 +254,7 @@ class TestDXFLayers:
             "0",
             "DEFPOINTS",
             "Defpoints",  # ezdxf auto-creates this variant
-            "A-WALL",
-            "A-WALL-HATCH",
-            "A-DOOR",
-            "A-WIND",
-            "A-ROOM",
-            "A-DIMS",
-            "A-FIXT",
-            "A-ANNO",
-            "A-GRID",
-            "A-ELEV",
-            "A-CEIL",
-            "A-ROOF",
-            "E-LIGHT",
-            "E-POWER",
-            "E-CIRC",
-            "E-PANEL",
-            "E-TEXT",
-            "E-DIMS",
-            "S-PIPE",
-            "S-FIXT",
-            "S-RISER",
-            "S-VENT",
-            "S-TEXT",
-            "C-GRID",
-            "C-COL",
-            "C-FOOT",
-            "C-BEAM",
-            "C-REBAR",
-            "C-DIMS",
-            "C-TEXT",
-            "C-SITE",
-            "C-ROAD",
-            "C-SETBACK",
-            "X-TBLK",
-            "X-NORT",
-            "X-SCBAR",
-            "X-VPORT",
-        }
+        } | {layer.name for layer in CANONICAL_LAYER_SPECS}
 
         dxf_layers = {layer.dxf.name for layer in doc.layers}
         extra = dxf_layers - known_layers

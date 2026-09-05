@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import io
 import json
-import re
 import uuid
 import zipfile
 from typing import Any
@@ -262,11 +261,16 @@ async def test_title_block_xtblk_with_all_fields(
         assert tag in attribs, f"Missing ATTRIB tag: {tag}"
         assert attribs[tag].strip() != "", f"ATTRIB tag '{tag}' has empty value"
 
-    # AUDIT_TAG must match SCAFFOLD-RUN: prefix
+    # Human-facing title text must not leak the raw run/export UUIDs. The
+    # complete machine identity remains available in invisible attributes and
+    # title-block XDATA for audit tooling.
     audit = attribs["AUDIT_TAG"]
-    assert re.match(r"^SCAFFOLD-RUN:", audit), (
-        f"AUDIT_TAG does not match '^SCAFFOLD-RUN:' pattern: {audit!r}"
-    )
+    assert audit == "SCAFFOLD TRACE - SEE MANIFEST"
+    attrib_entities = {attrib.dxf.tag: attrib for attrib in tb.attribs}
+    assert attrib_entities["DESIGN_RUN_ID"].dxf.invisible == 1
+    assert attrib_entities["EXPORT_ID"].dxf.invisible == 1
+    title_xdata = [str(tag.value) for tag in tb.get_xdata("SCAFFOLD")]
+    assert any(value.startswith("SCAFFOLD-RUN:") for value in title_xdata)
 
     # SOURCE_STATUS must be one of the enum values
     assert attribs["SOURCE_STATUS"] in {"verified", "preliminary", "needs_data"}, (

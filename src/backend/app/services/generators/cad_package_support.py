@@ -186,7 +186,12 @@ def build_cad_cross_artifact_trace(
                 "cad_targets": _cad_targets(
                     contract,
                     discipline="sanitary",
-                    model_kinds=("sanitary_plan", "sanitary_riser", "fixture_pipe_schedule"),
+                    model_kinds=(
+                        "sanitary_plan",
+                        "sanitary_plan_zone",
+                        "sanitary_riser",
+                        "fixture_pipe_schedule",
+                    ),
                     floor_number=None,
                 ),
                 "external_artifact_status": "NEEDS_EXPORT_REGISTRY_EVIDENCE",
@@ -209,7 +214,11 @@ def build_cad_cross_artifact_trace(
                 "cad_targets": _cad_targets(
                     contract,
                     discipline="sanitary",
-                    model_kinds=("sanitary_plan", "sanitary_riser"),
+                    model_kinds=(
+                        "sanitary_plan",
+                        "sanitary_plan_zone",
+                        "sanitary_riser",
+                    ),
                     floor_number=None,
                 ),
                 "external_artifact_status": "NEEDS_EXPORT_REGISTRY_EVIDENCE",
