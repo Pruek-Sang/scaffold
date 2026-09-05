@@ -5,9 +5,10 @@ Earlier v6/v7 counts, hashes and broad LOCAL_PASS claims are superseded.
 
 ## Task Identity
 
-Artesia, existing canvas-detail worktree and phase28 branch; HEAD `f7d0c19`
-plus uncommitted changes. Scope remains ALL Phase 28I and approved 28I-21--38.
-No new worktree, DB cleanup, deploy, merge or paid CI rerun in this round.
+Artesia, existing canvas-detail worktree and phase28 branch. Product commit
+`917f34f` and origin/main integration commit `ddcb866e` are pushed to PR #102;
+the current patch is test/evidence alignment only. Scope remains ALL Phase 28I
+and approved 28I-21--38. No new worktree, DB cleanup or main worktree edit.
 
 ## Authority References
 
@@ -32,10 +33,10 @@ Construction/permit readiness and invented engineering geometry are NON_GOALS.
 | R3 No duplicate fixtures or context loss | Type+room filter; kitchen preservation and deletion mutation | Native visual/live review |
 | R4 One or more 1:25 details per source wet room | Current details 2/2/3/4; oversized rooms subdivide from fixture coordinates and fail closed without them | Prove deployed real-project behavior |
 | R5 Human-readable drafting | 1:50 floor target; source-backed 1:50 zones for oversized plans; fixture rails; P-602 route reference; compact titles; hidden raw IDs | Real-project breadth and human GUI gate |
-| R6 Honest opening lineage/gaps | Missing-source warnings propagate to A/E/P and UI; legacy no-door models trigger deterministic rematerialization without overwriting protected geometry | DB/CI/live persisted opening proof |
-| R7 Genuine Documents delivery | Actual ZIP sizes/hashes; scale/twist/gaps | Proof/inventory bypass fixes under review; responsive/live evidence |
+| R6 Honest opening lineage/gaps | Missing-source warnings propagate to A/E/P and UI; legacy no-door models trigger deterministic rematerialization without overwriting protected geometry; both DB recovery tests pass in CI | Live persisted opening proof |
+| R7 Genuine Documents delivery | Actual ZIP sizes/hashes; scale/twist/gaps; proof/inventory bypass tests pass locally | Responsive/live evidence |
 | R8 Native/rendered evidence | v26: 69/69 native assertions and 98/98 rendered sheets; minimum score/category 100; duplicate detail room label removed after human image review | Deployed bytes and human GUI sign-off |
-| R9 Exact SHA/live/cleanup/human | NEEDS_EVIDENCE | No current commit/deploy or GUI sign-off |
+| R9 Exact SHA/live/cleanup/human | NEEDS_EVIDENCE | Implementation is committed, but CI repair, deploy, live cleanup and GUI sign-off remain open |
 | R10 Safe refactor/consolidation/merge | Existing files reused, no tests removed | Requirement dedup proof, final review, PR merge |
 
 ## Changed Files
@@ -59,9 +60,9 @@ Inspect the full diff before staging; do not stage unrelated caches/evidence.
 | R1-R3 | backend-fast-regression.junit.xml: 82 passed | LOCAL_ONLY | DB integration excluded |
 | R3-R5 | backend-cad-regression.junit.xml plus corrected wet-room focused rerun | LOCAL_ONLY | Not full Phase acceptance |
 | R4-R5 | Current ZIP readback: details 1:25; oversized floor zones 1:50; no empty zones | LOCAL_ONLY | Fixture inputs, not production |
-| R7 | 57 Vitest; prior tsc and scoped ESLint exit 0 | LOCAL_ONLY | Mocks not real CAD-content proof |
+| R7 | Full frontend coverage run 163/163; DocumentsPage 57/57; tsc, scoped ESLint and Prettier pass | LOCAL_ONLY | Mocks not real CAD-content proof |
 | R8 | phase28i-native-readability-v26 | LOCAL_PASS | Core Console/agent image review is not engineer GUI approval |
-| R9-R10 | PR #102 open, old-HEAD CI green | NEEDS_EVIDENCE | Dirty changes not deployed |
+| R9-R10 | PR #102 open; CI `33913866714` failed stale test contracts now aligned locally | NEEDS_EVIDENCE | Next exact-SHA CI/CD and live gates required |
 
 ## Verification Log
 
@@ -72,7 +73,15 @@ Inspect the full diff before staging; do not stage unrelated caches/evidence.
   matrix 2 passed including canonical/A/B/C generation.
 - Scoped backend Ruff passes. Mypy reports five `no-any-return` findings on
   unchanged HEAD lines; no new Phase 28I type error was introduced.
-- DocumentsPage Vitest: 57 passed; prior tsc and scoped ESLint: exit 0.
+- Frontend CI-equivalent Vitest with coverage: 163/163 passed across 17 files;
+  DocumentsPage 57/57. TypeScript, scoped ESLint and Prettier pass.
+- CI `33913866714` ran the real PostgreSQL semantic job: both legacy room and
+  opening recovery tests passed. The job later failed 17 stale test contracts;
+  current alignment updates the fixture display ID, checks hidden/XDATA audit
+  lineage, and consumes the canonical layer registry instead of a copied list.
+- Local PostgreSQL is unavailable because Docker Desktop is not running. The
+  title-block test passes locally, and all nine Batch-B positive generator
+  assertions pass when invoked directly without the session DB fixture.
 - Native v26 uses local DXF -> AUDIT -> DWG -> reopen -> AUDIT and plots every
   contracted layout. It passed 69 assertions. Independent drafting evaluation
   consumed the same four ZIP hashes and 98 PNGs; all 98 sheets passed at 100.
@@ -114,10 +123,11 @@ No current GUI or deployed-byte proof exists for this implementation.
 
 ## Unverified Items
 
-All original scope remains in `28I-PLAN.md`. Opening repair is implemented but
-still needs DB/CI/live proof. Cross-artifact parity, test consolidation, human
-GUI, exact-SHA deploy and merge remain open.
+All original scope remains in `28I-PLAN.md`. Opening repair has CI DB proof but
+still needs live production-project proof. Cross-artifact parity, test
+consolidation, human GUI, exact-SHA green CI/CD and merge remain open.
 
-CI `33413678487` reports SUCCESS on `f7d0c19`; previous budget failure is
-historical. Latest listed CD `33409851120` is CANCELLED on `9c9ceda`.
-These read-only observations do not prove uncommitted implementation acceptance.
+CI `33913866714` is an authoritative `FAILURE`, not a partial PASS. Its failed
+frontend and document-semantic contracts are aligned in the current patch;
+acceptance remains blocked until the new exact-SHA run is green and deployed
+bytes pass the live/native gates.

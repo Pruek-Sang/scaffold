@@ -9,12 +9,29 @@ import * as api from "../services/scaffoldApi";
 import { DOCUMENTS } from "./documentsCatalog";
 import { DocumentsPage } from "./DocumentsPage";
 
-const { createHash, webcrypto } = await vi.importActual<{
-  webcrypto: Crypto;
+const { createHash } = await vi.importActual<{
   createHash(algorithm: "sha256"): {
-    update(data: Uint8Array): { digest(encoding: "hex"): string };
+    update(data: Uint8Array): {
+      digest(): Uint8Array;
+      digest(encoding: "hex"): string;
+    };
   };
 }>("node:crypto");
+
+const browserCryptoStub = {
+  subtle: {
+    async digest(
+      _algorithm: AlgorithmIdentifier,
+      data: BufferSource,
+    ): Promise<ArrayBuffer> {
+      const bytes = ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : new Uint8Array(data);
+      return Uint8Array.from(createHash("sha256").update(bytes).digest())
+        .buffer;
+    },
+  },
+} as Crypto;
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -353,7 +370,9 @@ async function openDxfPackage(blob: Blob): Promise<HTMLElement> {
 
 describe("DocumentsPage", () => {
   beforeEach(() => {
-    vi.stubGlobal("crypto", webcrypto);
+    // Keep the test in the jsdom realm. Node WebCrypto rejects jsdom-owned
+    // BufferSource objects on some Linux/Node combinations before hashing.
+    vi.stubGlobal("crypto", browserCryptoStub);
     Object.defineProperty(URL, "createObjectURL", {
       configurable: true,
       value: createObjectUrlMock,

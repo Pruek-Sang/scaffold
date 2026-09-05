@@ -2,8 +2,10 @@
 
 Checkpoint: 2026-09-05. Verdict: `LOCAL_NATIVE_DRAFTING_PASS / FINAL_NEEDS_EVIDENCE`.
 Work only in `D:\Linux_Work\SCAFFOLD_canvas_detail`, existing branch
-`codex/phase28-engineer-ready-cad`, HEAD `f7d0c19` plus uncommitted changes.
-No new worktree, main edit, DB deletion, deployment or merge this round.
+`codex/phase28-engineer-ready-cad`. Product commit `917f34f` and origin/main
+integration commit `ddcb866e` are pushed to PR #102. The current uncommitted
+patch aligns CI tests with the locked human-readable CAD contract; it contains
+no runtime changes. No new worktree, main worktree edit or DB deletion occurred.
 
 ## Current Corrections
 
@@ -44,7 +46,8 @@ No new worktree, main edit, DB deletion, deployment or merge this round.
 - Run Design detects the legacy case where atomic walls exist but every door is
   missing. It reruns deterministic Brief materialization for AI preliminary
   rooms, preserves protected user/engineer geometry, and fails closed if a door
-  still cannot be restored. Pure tests pass; the DB test awaits CI PostgreSQL.
+  still cannot be restored. Both real-PostgreSQL recovery tests passed in CI
+  run `33913866714`; production project proof remains open.
 
 ## Verified Evidence
 
@@ -52,8 +55,8 @@ No new worktree, main edit, DB deletion, deployment or merge this round.
 |---|---|---|
 | sanitary-plan-human-matrix-v24.junit.xml | 2 passed, including four-scenario matrix | Current zone/rail contract; not full backend |
 | sanitary-plan-route-rail-red/green-v24.junit.xml | Old render fails, corrected render passes | Proves route-leader congestion was not accepted by oracle relaxation |
-| DocumentsPage Vitest | 57 passed, no failures/errors/skips | Mocked component tests; durable JUnit |
-| Frontend tsc / scoped ESLint | exit 0 | Current source, local only |
+| Frontend Vitest with coverage | 163 passed across 17 files; DocumentsPage 57/57 | Local browser/jsdom tests, not a mounted live UI |
+| Frontend tsc / scoped ESLint / Prettier | exit 0 | Current source, local only |
 | documents-producer-compatibility-v18.json | Four real generated ZIPs read by actual preview parser | No mounted UI, live API or CAD geometry parsing |
 | Backend scoped ruff / mypy | Ruff passes; mypy reports 5 `no-any-return` findings already present at HEAD | No new Phase 28I type regression claimed; not full-repo proof |
 | Backend fast regression v26 | 82 passed | Pure/golden/scoped tests; DB suite excluded |
@@ -63,7 +66,7 @@ No new worktree, main edit, DB deletion, deployment or merge this round.
 
 Evidence root: `scratch/acceptance-runs/phase28i-local-current/`.
 Native output: `scratch/acceptance-runs/phase28i-native-readability-v26/`.
-Runner HEAD metadata cannot prove a dirty-worktree package came from a commit.
+Runner metadata and local hashes do not prove that production serves these bytes.
 
 | Scenario | A / E / P sheets | 1:25 details | ZIP SHA-256 |
 |---|---|---:|---|
@@ -79,8 +82,9 @@ because no source-proven structural model exists for these scenarios.
 
 1. Prove the current >=2.5 mm/fill/readability result on real project variation;
    the local canonical/A/B/C matrix is not universal coverage.
-2. DB/CI/live proof for deterministic opening repair and lineage; current local
-   canonical fixture still deliberately exposes an opening-source gap.
+2. Live production-project proof for deterministic opening repair and lineage;
+   CI PostgreSQL coverage passes, while the local canonical fixture deliberately
+   retains an opening-source gap.
 3. Full BOQ/PDF/XLSX/Canvas/CAD same-run live registry and authority clauses.
 4. Requirement-based test consolidation: normal CD baseline plus mutation;
    preserve auth/isolation, same-byte, native, cleanup and human gates.
@@ -89,9 +93,14 @@ because no source-proven structural model exists for these scenarios.
 6. Human AutoCAD GUI layer/edit/plot/save/reopen sign-off.
 7. Scoped review/commit/push and PR #102 merge after all MUST gates pass.
 
-CI `33413678487` now reports SUCCESS on `f7d0c19` (read 2026-09-03).
-Earlier Actions-budget failure is historical, not a confirmed current blocker.
-Latest listed CD `33409851120` is CANCELLED on `9c9ceda`; last listed green
-CD `32770646384` used `0155f9d`. Neither proves current dirty changes live.
+CI run `33913866714` on `ddcb866e4485424463aaa7ea979ff973d6f5896b`
+completed `FAILURE`: the backend DB recovery tests passed, but frontend tests
+hit a Node/jsdom cross-realm WebCrypto harness error and document-semantic tests
+contained three stale contracts (fixture display ID, hidden title audit ID and
+canonical P/S layer registry). The current test-only patch fixes those causes;
+local frontend CI-equivalent tests pass 163/163, title-block generation passes,
+and Batch-B positive generator assertions pass 9/9 directly. PostgreSQL-backed
+semantic rerun must be proven by the next CI run. CD/live evidence for this
+implementation does not exist yet.
 
 Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
