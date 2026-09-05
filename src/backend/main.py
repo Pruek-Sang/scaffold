@@ -22,7 +22,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
-from app.api import router as api_router
+from app.api import build_router
 from app.api.health import router as health_router
 from app.errors.handlers import (
     http_exception_handler,
@@ -121,7 +121,7 @@ def create_application() -> FastAPI:
         setup_metrics(app)
 
     # === Include API Routes ===
-    app.include_router(api_router, prefix="/api/v1")
+    app.include_router(build_router(), prefix="/api/v1")
 
     # === Structured Error Handling ===
     # Handlers wrap standard errors with canonical error codes for
