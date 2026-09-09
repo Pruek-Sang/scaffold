@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import textwrap
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Mapping, Sequence
 
@@ -77,6 +78,13 @@ class CadViewportPolicy:
 
 
 @dataclass(frozen=True)
+class CadBasisNoteRow:
+    source_note_index: int
+    text: str
+    gap_code: str | None = None
+
+
+@dataclass(frozen=True)
 class CadSheetContract:
     sheet_id: str
     sheet_number: str
@@ -87,6 +95,9 @@ class CadSheetContract:
     source_status: str
     scale: str
     watermark: str = "NOT FOR CONSTRUCTION"
+    basis_note_rows: tuple[CadBasisNoteRow, ...] = ()
+    basis_page_number: int = 1
+    basis_page_count: int = 1
     gap_codes: tuple[str, ...] = ()
     viewport_policy: CadViewportPolicy | None = None
     # A detail crop is an explicit sheet contract, never an implicit renderer
@@ -1122,6 +1133,85 @@ def orientation_source_status_from_spec(spec_json: object) -> str:
     return "derived_preliminary"
 
 
+
+
+# A basis sheet is a note page, not building geometry. At 1:100 these limits
+# reserve 250 x 170 paper mm for 2.5 mm text even with monospace fallback.
+_BASIS_ROW_CHARACTERS = 100
+_BASIS_ROWS_PER_PAGE = 34
+
+
+def basis_note_lines(
+    discipline_contract: CadDisciplineFileContract,
+    package_contract: CadPackageContract,
+) -> list[str]:
+    coordinate = package_contract.coordinate_system
+    lines = [
+        f"DISCIPLINE: {discipline_contract.discipline.upper()}",
+        "TRACE: SEE MANIFEST.JSON / CAD SHEET XDATA",
+        f"SPEC VERSION: {package_contract.lineage.get('spec_version', 'SEE MANIFEST')}",
+        "DRAWING MODEL: SOURCE-LINKED",
+        f"WCS: X={coordinate.x_axis}, Y={coordinate.y_axis}, {coordinate.units}",
+        f"ORIENTATION: {coordinate.orientation} ({coordinate.source_status})",
+        f"SOURCE STATUS: {package_contract.source_status}",
+        "CALCULATION PROOF: proofs/calculation_truth_audit.json",
+    ]
+    lines.extend(
+        f"STANDARD: {standard.authority_id} / {standard.version} / {standard.activation_status}"
+        for standard in discipline_contract.standards
+    )
+    lines.extend(
+        f"GAP: {gap.code} / {gap.message}"
+        for gap in discipline_contract.gaps
+    )
+    lines.append("NOT FOR CONSTRUCTION - ENGINEER REVIEW REQUIRED")
+    return lines
+
+
+def paginate_basis_notes(package: CadPackageContract) -> CadPackageContract:
+    """Declare every continuation page before producing DXF/manifest inventories."""
+    files = []
+    for discipline in package.files:
+        rows = []
+        for index, note in enumerate(basis_note_lines(discipline, package)):
+            gap_code = (
+                note.split(":", 1)[1].split("/", 1)[0].strip()
+                if note.startswith("GAP:") else None
+            )
+            for fragment in textwrap.wrap(
+                note, width=_BASIS_ROW_CHARACTERS, expand_tabs=False,
+                replace_whitespace=False, drop_whitespace=False,
+            ):
+                rows.append(CadBasisNoteRow(index, fragment, gap_code))
+        pages = tuple(
+            tuple(rows[offset:offset + _BASIS_ROWS_PER_PAGE])
+            for offset in range(0, len(rows), _BASIS_ROWS_PER_PAGE)
+        )
+        sheets = []
+        for sheet in discipline.sheets:
+            if not (sheet.model_kind.endswith("_basis") or sheet.model_kind == "architecture_index"):
+                sheets.append(sheet)
+                continue
+            for page_index, page in enumerate(pages, start=1):
+                suffix = "" if page_index == 1 else f"-{page_index:02d}"
+                sheets.append(replace(
+                    sheet,
+                    sheet_id=sheet.sheet_id + suffix,
+                    sheet_number=sheet.sheet_number + suffix,
+                    drawing_title=sheet.drawing_title + (
+                        f" ({page_index}/{len(pages)})" if len(pages) > 1 else ""
+                    ),
+                    basis_note_rows=page,
+                    basis_page_number=page_index,
+                    basis_page_count=len(pages),
+                    viewport_policy=CadViewportPolicy(
+                        preferred_scale=100, allowed_scales=(100,),
+                    ),
+                ))
+        files.append(replace(discipline, sheets=tuple(sheets)))
+    return replace(package, files=tuple(files))
+
+
 def build_cad_package_contract(
     drawing_model: object,
     *,
@@ -1269,7 +1359,7 @@ def build_cad_package_contract(
         money_tolerance_thb=0.01,
         source_status=str(payload.get("source_status") or "needs_engineer_input"),
     )
-    return CadPackageContract(
+    return paginate_basis_notes(CadPackageContract(
         schema=SCHEMA,
         lineage=lineage,
         drawing_model_hash=str(payload.get("model_hash") or ""),
@@ -1295,4 +1385,4 @@ def build_cad_package_contract(
             "SCAFFOLD.dws",
             "plot-styles/SCAFFOLD-MONO.ctb",
         ),
-    )
+    ))

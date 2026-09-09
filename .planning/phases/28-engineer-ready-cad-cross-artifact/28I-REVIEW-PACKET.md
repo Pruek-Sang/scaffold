@@ -1,5 +1,11 @@
 # Phase 28I Review Packet
 
+2026-09-09 current status: IN EXECUTION / LIVE CAD EXPORT FAIL. PR #102/#103
+are merged; CD `33975818580` on `dbbcf8b` failed required live gates and skipped
+native. The current scoped execution packet and 25-row matrix are in
+`src/docs/outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md`. September 5 local
+evidence below is historical and does not establish current acceptance.
+
 Status: `LOCAL_NATIVE_DRAFTING_PASS / FINAL_NEEDS_EVIDENCE`. Updated 2026-09-05.
 Earlier v6/v7 counts, hashes and broad LOCAL_PASS claims are superseded.
 

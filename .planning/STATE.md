@@ -2,12 +2,17 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Stage** | Phase 28 CLOSED WITH DECLARED LIMITS - preliminary engineer-handoff CAD and cross-artifact baseline is deployed and evidence-bound. |
-| **Date** | 2026-08-14 |
-| **Next Recommended Action** | Exercise a deployed 3-phase variation and obtain engineer review; rerun native AutoCAD whenever DXF generation changes. |
+| **Current Stage** | Phase 28I closure IN EXECUTION; current CAD export FAIL. Earlier Phase 28 closure is historical, not 28I acceptance. |
+| **Date** | 2026-09-09 |
+| **Next Recommended Action** | Follow approved 28I-21–38 closure order in SCAFFOLD_canvas_detail: fix reproduced basis-note export blocker, then same-run cross-artifact and live/native/human proof. |
 | **Neon Revision** | `028_structural_calculation_profile (head)` - production migration passed in CD `31721590904` |
 | **Phase 28 Acceptance** | main `0536838`, CI `31721056369`, CD `31721590904`, Live Smoke Fast `31724342520`; 1P live PASS, 3P local/CI PASS |
 | **Phase 23.7 Acceptance** | commit `9fd4186`, CI `26502495796`, CD `26503039697` (17/17), Live Smoke Fast `26504313213` |
+
+Current 28I baseline is `dbbcf8b568f4b11d17e0f213024b79c7e0dfcb5e`.
+CD `33975818580`: deploy succeeded; file-open/E2E/visual/final gate failed;
+native skipped. PR #102 and #103 are merged. Current evidence and remaining
+requirements: `src/docs/outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md`.
 
 ## Current Snapshot — 2026-05-27 (all Phase 7-18 + Track C Phase 20-23.7 merged to main)
 
