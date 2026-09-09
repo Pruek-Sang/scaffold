@@ -1,5 +1,13 @@
 # Phase 28I Handoff
 
+Current checkpoint 2026-09-09: execution resumed in the same worktree at
+`dbbcf8b568f4b11d17e0f213024b79c7e0dfcb5e`. PR #102/#103 merged. CD
+`33975818580` deploy succeeded but file-open/E2E/visual/final gate failed;
+native skipped. Basis-note overflow reproduced locally; full same-run
+Brief/calculation/PDF/XLSX/CAD parity remains unproven. Current tracking:
+`src/docs/outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md`.
+The September 5 checkpoint below is historical, including pending-PR claims.
+
 Checkpoint: 2026-09-05. Verdict: `LOCAL_NATIVE_DRAFTING_PASS / FINAL_NEEDS_EVIDENCE`.
 Work only in `D:\Linux_Work\SCAFFOLD_canvas_detail`, existing branch
 `codex/phase28-engineer-ready-cad`. Product commit `917f34f` and origin/main

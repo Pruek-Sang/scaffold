@@ -1,6 +1,13 @@
 # Phase 28I - Engineer-Takeover CAD Truth Audit And Accuracy Closure
 
 Status: IN EXECUTION
+
+2026-09-09 execution checkpoint: approved reconciled closure detail is
+`src/docs/outputs/PHASE28I_HUMAN_READABILITY_CLOSURE.md`; current evidence and
+25-row baseline are `src/docs/outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md`.
+Continue 21 → 22 export blocker → 23–27 → 28–32 → 33–36 → 37 → 38 in the
+existing worktree. Historical local COMPLETE statuses below do not close
+live acceptance: CD `33975818580` on `dbbcf8b` failed CAD export/native skipped.
 Canonical implementation worktree: `D:\Linux_Work\SCAFFOLD_canvas_detail`
 Baseline source SHA: `869c45e86f1a6c0d347876074a9df30bc2ee8b34`
 

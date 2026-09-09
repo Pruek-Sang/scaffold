@@ -944,33 +944,6 @@ def _draw_table(
     )
 
 
-def _basis_lines(
-    discipline_contract: CadDisciplineFileContract,
-    package_contract: CadPackageContract,
-) -> list[str]:
-    coordinate = package_contract.coordinate_system
-    lines = [
-        f"DISCIPLINE: {discipline_contract.discipline.upper()}",
-        "TRACE: SEE MANIFEST.JSON / CAD SHEET XDATA",
-        f"SPEC VERSION: {package_contract.lineage.get('spec_version', 'SEE MANIFEST')}",
-        "DRAWING MODEL: SOURCE-LINKED",
-        f"WCS: X={coordinate.x_axis}, Y={coordinate.y_axis}, {coordinate.units}",
-        f"ORIENTATION: {coordinate.orientation} ({coordinate.source_status})",
-        f"SOURCE STATUS: {package_contract.source_status}",
-        "CALCULATION PROOF: proofs/calculation_truth_audit.json",
-    ]
-    lines.extend(
-        f"STANDARD: {standard.authority_id} / {standard.version} / {standard.activation_status}"
-        for standard in discipline_contract.standards
-    )
-    lines.extend(
-        f"GAP: {gap.code} / {gap.message}"
-        for gap in discipline_contract.gaps
-    )
-    lines.append("NOT FOR CONSTRUCTION - ENGINEER REVIEW REQUIRED")
-    return lines
-
-
 def _draw_basis_sheet(
     document: Any,
     modelspace: Any,
@@ -986,28 +959,31 @@ def _draw_basis_sheet(
         "structural": "S-ANNO",
     }[discipline_contract.discipline]
     entities = []
-    lines = _basis_lines(discipline_contract, package_contract)
-    for index, value in enumerate(lines):
+    if not sheet.basis_note_rows:
+        raise ValueError(f"{sheet.sheet_id}: missing contracted basis note rows")
+    for index, row in enumerate(sheet.basis_note_rows):
+        value = row.text
         entities.append(
             _draw_text(
                 document,
                 modelspace,
                 value,
-                (0.0, 15_000.0 - index * 700.0),
-                height=320.0 if index else 500.0,
+                (0.0, 17_000.0 - index * 500.0),
+                height=250.0,
                 base_layer=text_layer,
                 marker=(
                     "ENGINEERING_GAP"
-                    if value.startswith("GAP:")
+                    if row.gap_code
                     else "DISCIPLINE_BASIS"
                 ),
                 sheet=sheet,
                 discipline=discipline_contract.discipline,
                 extra=(
-                    f"gap_code={value.split(':', 1)[1].split('/', 1)[0].strip()}"
-                    if value.startswith("GAP:")
-                    else "basis_source=cad_package_contract"
-                ,),
+                    f"gap_code={row.gap_code}" if row.gap_code else "basis_source=cad_package_contract",
+                    f"basis_source_note_index={row.source_note_index}",
+                    f"basis_page_number={sheet.basis_page_number}",
+                    f"basis_page_count={sheet.basis_page_count}",
+                ),
             )
         )
     return (

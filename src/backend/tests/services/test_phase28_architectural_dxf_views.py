@@ -882,3 +882,94 @@ async def test_scorecard_proof_is_recomputed_instead_of_trusted() -> None:
         "Drawing sheet scorecard does not match recomputed DXF semantics"
         in verdict["errors"]
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra_gap_count", [0, 75])
+async def test_basis_notes_export_without_fonts(
+    monkeypatch: pytest.MonkeyPatch, extra_gap_count: int,
+) -> None:
+    """A source warning must not amplify annotation scale until export fails."""
+    from ezdxf.fonts import fonts
+
+    monkeypatch.setattr(fonts, "font_manager", fonts.FontManager())
+    monkeypatch.setattr(fonts.TrueTypeFont, "_glyph_caches", {})
+    monkeypatch.setattr(fonts.ShapeFileFont, "_glyph_caches", {})
+    from dataclasses import replace
+    from app.services.generators import cad_package_contract as contracts
+    from app.services.generators.discipline_dxf_package import _entity_bounds
+
+    original_structural = contracts._structural_contract
+
+    def structural_with_notes(composition, validation):
+        contract = original_structural(composition, validation)
+        assert contract is not None
+        return replace(contract, gaps=(*contract.gaps, *(
+            contracts.EngineeringGap(
+                code=f"TEST_SOURCE_NOTE_{index}", discipline="structural",
+                severity="warning", message=(
+                    f"Source warning {index}: preserve every word and terminal value "
+                    + "LONG_UNBROKEN_SOURCE_TOKEN_" * 9 + f" END-{index}"
+                ),
+            ) for index in range(extra_gap_count)
+        )))
+
+    monkeypatch.setattr(contracts, "_structural_contract", structural_with_notes)
+    data = _architectural_input()
+    for footing in data.dxf_composition.footings.footings:
+        footing["column_id"] = str(_stable_uuid("column-without-geometry"))
+    generated = await DXFGenerator().generate(data)
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as package:
+        contract = json.loads(package.read("proofs/cad_package_contract.json"))
+        manifest = json.loads(package.read("manifest.json"))
+        structural = next(file for file in contract["files"] if file["discipline"] == "structural")
+        document = ezdxf.read(io.StringIO(package.read(structural["file_name"]).decode("utf-8")))
+    assert any(gap["code"] == "column_intersection_needs_source_geometry" for gap in structural["gaps"])
+    sheets = [sheet for sheet in structural["sheets"] if sheet["model_kind"] == "structural_basis"]
+    assert len(sheets) > 1 if extra_gap_count else len(sheets) == 1
+    assert [sheet["sheet_id"] for sheet in sheets] == [
+        "S-000" if index == 1 else f"S-000-{index:02d}"
+        for index in range(1, len(sheets) + 1)
+    ]
+    delivered = next(file for file in manifest["cad_package_contract"]["discipline_files"]
+                     if file["discipline"] == "structural")
+    assert {sheet["sheet_id"] for sheet in delivered["sheets"]} == {
+        sheet["sheet_id"] for sheet in structural["sheets"]
+    }
+    reconstructed = {}
+    note_entities = []
+    for sheet in sheets:
+        assert sheet["basis_page_count"] == len(sheets)
+        assert len(sheet["basis_note_rows"]) <= 34
+        assert document.layout(sheet["sheet_id"]) is not None
+        entities = _entities_with_xdata(document, "cad_sheet_id=" + sheet["sheet_id"])
+        rows = [entity for entity in entities if any(
+            value.startswith("basis_source_note_index=") for value in _xdata(entity)
+        )]
+        assert [entity.dxf.text for entity in rows] == [row["text"] for row in sheet["basis_note_rows"]]
+        bounds = _entity_bounds(rows)
+        assert bounds[2] - bounds[0] <= 25_000.0
+        assert bounds[3] - bounds[1] <= 18_000.0
+        summary = next(item for item in delivered["sheets"] if item["sheet_id"] == sheet["sheet_id"])
+        assert summary["viewport_scale"] == "1:100"
+        assert all(entity.dxf.height / 100 >= 2.5 for entity in rows)
+        note_entities.extend(rows)
+    for entity in note_entities:
+        index = next(value.split("=", 1)[1] for value in _xdata(entity)
+                     if value.startswith("basis_source_note_index="))
+        reconstructed[index] = reconstructed.get(index, "") + entity.dxf.text
+    for gap in structural["gaps"]:
+        expected = f"GAP: {gap['code']} / {gap['message']}"
+        assert expected in reconstructed.values(), "Full source warning must survive page boundaries"
+    for standard in structural["standards"]:
+        assert (f"STANDARD: {standard['authority_id']} / {standard['version']} / "
+                f"{standard['activation_status']}") in reconstructed.values()
+    assert "NOT FOR CONSTRUCTION - ENGINEER REVIEW REQUIRED" in reconstructed.values()
+    # Negative control: dropping a visible continuation fragment loses source truth.
+    assert len(note_entities) > 1
+    removed = note_entities.pop(-2)
+    removed_index = next(value.split("=", 1)[1] for value in _xdata(removed)
+                         if value.startswith("basis_source_note_index="))
+    tampered = "".join(entity.dxf.text for entity in note_entities
+                       if "basis_source_note_index=" + removed_index in _xdata(entity))
+    assert tampered != reconstructed[removed_index]
