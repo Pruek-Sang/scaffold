@@ -7,8 +7,11 @@ Work remains in this worktree only. Product patch `1ccaca8` and CI fixup
 CI run `34441222806` failed on frontend
 formatting and a nullable floor conversion in the truth gate; the fixup uses
 an explicit None guard, preserving floor zero. PR CI run `34449352784` passed.
-Main CI run `34484690608` is queued as of 2026-09-10 13:46 UTC; successful main
-CI dispatches CD automatically. Deployment and live acceptance remain unproven.
+Main CI run `34484690608` passed and automatically dispatched CD `34486228786`
+on `99fe89b86ecbff2bccfae90ed765066585bdfe36`. The CD ci-gate/setup passed;
+frontend/backend/AI/golden gates are running. Deployment and live acceptance
+remain unproven. Local gate hardening commits `e93cd72` and `d2b62f5` are not
+included in this CD SHA and have not been pushed.
 It introduces controlled view-role layer qualifiers so that otherwise shared
 floor context is isolatable in paper-space viewports: `RCP` for reflected
 ceiling plans, `PWR` for power plans, `ZONE` for sanitary coordination zones,
@@ -130,9 +133,12 @@ because no source-proven structural model exists for these scenarios.
 - Final evidence validation now requires the current runner-owned full matrix
   (canonical/A/B/C), rejects malformed or duplicate package coverage, and retains
   the existing per-package export/source hash comparisons.
-- Golden contract suite: 73 passed, including malformed lineage/package and
+- Golden contract suite: 79 passed, including malformed lineage/package and
   duplicate rendered-package controls. Existing v3 local native/rendered JSON
   passes the coverage helper; this is not a full live acceptance verdict.
+- Package identity validation rejects missing source hashes and IDs before
+  parity comparison, preventing missing values on both sides from comparing
+  equal. All existing v3 native package identities pass this helper.
 - Compact-mode test consolidation remains open. It must introduce a trusted
   workflow-selected mode across producer, native runner and final validator,
   not let submitted evidence select its own required scenarios.
