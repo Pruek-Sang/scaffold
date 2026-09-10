@@ -2,7 +2,13 @@
 
 ## 2026-09-10 Current Patch Checkpoint
 
-Work remains in this worktree only.  The patch is not committed or deployed.
+Work remains in this worktree only. Product patch `1ccaca8` and CI fixup
+`e0f5882` were merged in PR #106 as `99fe89b86ecbff2bccfae90ed765066585bdfe36`.
+CI run `34441222806` failed on frontend
+formatting and a nullable floor conversion in the truth gate; the fixup uses
+an explicit None guard, preserving floor zero. PR CI run `34449352784` passed.
+Main CI run `34484690608` is queued as of 2026-09-10 13:46 UTC; successful main
+CI dispatches CD automatically. Deployment and live acceptance remain unproven.
 It introduces controlled view-role layer qualifiers so that otherwise shared
 floor context is isolatable in paper-space viewports: `RCP` for reflected
 ceiling plans, `PWR` for power plans, `ZONE` for sanitary coordination zones,
@@ -21,9 +27,10 @@ passes 98/98 sheets, minimum sheet score 97.75 and minimum rubric category
 AUDITs canonical/A/B/C with zero errors.  This is local generated-byte
 evidence only, under `scratch/acceptance-runs/phase28i-readability-20260910-v3/`.
 
-Verification completed on the current patch: focused CAD foundation/MEP suite
-150 passed; Documents component suite 58 passed; TypeScript, scoped ESLint,
-Ruff, compileall and `git diff --check` pass.  A broader local command showed
+Verified after the CI fixup: focused CAD foundation/MEP suite 28 passed;
+mypy passes all 202 source files; source ESLint passes. Earlier Documents
+component evidence records 58 passed. E2E files are outside the repository
+ESLint configuration and are not covered by that ESLint result. A broader local command showed
 22 DB-fixture setup errors because local PostgreSQL refused connections; those
 are not counted as passing.  Full Phase 28I remains `FINAL_NEEDS_EVIDENCE`
 until a committed exact SHA passes CI/CD, deployed same-byte Preview/Download
@@ -116,6 +123,20 @@ Runner metadata and local hashes do not prove that production serves these bytes
 These are local fixture inputs, not production projects. Structural is omitted
 because no source-proven structural model exists for these scenarios.
 
+## Evidence Coverage Hardening (2026-09-10)
+
+- Reproduced four false-green coverage cases: empty, missing, duplicate scenario
+  declarations and a missing native package. The old helper passed these inputs.
+- Final evidence validation now requires the current runner-owned full matrix
+  (canonical/A/B/C), rejects malformed or duplicate package coverage, and retains
+  the existing per-package export/source hash comparisons.
+- Golden contract suite: 73 passed, including malformed lineage/package and
+  duplicate rendered-package controls. Existing v3 local native/rendered JSON
+  passes the coverage helper; this is not a full live acceptance verdict.
+- Compact-mode test consolidation remains open. It must introduce a trusted
+  workflow-selected mode across producer, native runner and final validator,
+  not let submitted evidence select its own required scenarios.
+
 ## Must Remain Open
 
 1. Prove the current >=2.5 mm/fill/readability result on real project variation;
@@ -126,6 +147,13 @@ because no source-proven structural model exists for these scenarios.
 3. Full BOQ/PDF/XLSX/Canvas/CAD same-run live registry and authority clauses.
 4. Requirement-based test consolidation: normal CD baseline plus mutation;
    preserve auth/isolation, same-byte, native, cleanup and human gates.
+   Code inspection on 2026-09-10 confirms the CD file-open job still invokes
+   the entire live harness, including the A-G variation matrix. Compact CD
+   selection is not implemented; do not report this requirement as complete.
+   The native runner currently requires canonical/A/B/C, and final evidence
+   validation compares native/rendered scenario sets and ZIP hashes. Compact
+   selection must update these contracts together, with a trusted full/compact
+   run mode; skipping matrix tests alone would leave incomplete evidence.
 5. Exact-SHA CI/CD and real UI Brief -> Design -> Documents -> Preview/Download
    -> native-open, with cleanup limited to run-owned test IDs.
 6. Human AutoCAD GUI layer/edit/plot/save/reopen sign-off.
