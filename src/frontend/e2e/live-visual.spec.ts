@@ -77,6 +77,39 @@ function sha256Hex(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+async function waitForDocumentCardsToBecomeLive(
+  page: Page,
+  codes: readonly string[],
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const statuses = await Promise.all(
+          codes.map(async (code) => {
+            const card = page
+              .getByTestId("document-card")
+              .filter({ hasText: code });
+            if ((await card.count()) !== 1) {
+              return null;
+            }
+            return card.getAttribute("data-status");
+          }),
+        );
+        return statuses.every((status) => status === "live");
+      },
+      {
+        intervals: [1_000, 2_000, 3_000],
+        timeout: 100_000,
+      },
+    )
+    .toBe(true);
+
+  for (const code of codes) {
+    const card = page.getByTestId("document-card").filter({ hasText: code });
+    await expect(card.getByRole("button", { name: "Preview" })).toBeVisible();
+  }
+}
+
 // ── Verdict file path ──────────────────────────────────────────────────────
 const VERDICT_DIR = path.resolve(
   import.meta.dirname,
@@ -1778,11 +1811,11 @@ test.describe("SCAFFOLD visual live gate", () => {
       expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(
         true,
       );
-      await page.waitForTimeout(5_000);
-      await assertNoHorizontalOverflow(page);
       await expect(page.getByTestId("document-card")).toHaveCount(16, {
-        timeout: 60_000,
+        timeout: 100_000,
       });
+      await waitForDocumentCardsToBecomeLive(page, ["SLD", "PIPE-LAYOUT"]);
+      await assertNoHorizontalOverflow(page);
       const exportsReadback = await page.request.get(
         `${liveApiUrl}/api/v1/design-runs/${designRunBody.id}/exports`,
         { headers: authHeaders },

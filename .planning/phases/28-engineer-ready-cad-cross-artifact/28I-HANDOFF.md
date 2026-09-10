@@ -1,5 +1,35 @@
 # Phase 28I Handoff
 
+## 2026-09-10 Current Patch Checkpoint
+
+Work remains in this worktree only.  The patch is not committed or deployed.
+It introduces controlled view-role layer qualifiers so that otherwise shared
+floor context is isolatable in paper-space viewports: `RCP` for reflected
+ceiling plans, `PWR` for power plans, `ZONE` for sanitary coordination zones,
+`DTL` for wet-room details, and `SITE`/`ROOF` for architecture-only context.
+The convention deliberately avoids layers per room, component, or sheet;
+source identities remain XDATA/manifest data so engineers can isolate a
+discipline/system/floor/view without a layer explosion.
+
+The patch also keeps machine UUIDs and hashes out of plotted title blocks,
+retaining them in manifest/XDATA, adds source-backed external sanitary callout
+rails, and makes Documents wait for a fresh export ID for every canonical
+document after Generate all.  v2 rendered bytes were retained as negative
+evidence: 6/98 sheets failed due to cross-view content leakage.  v3 rerun
+passes 98/98 sheets, minimum sheet score 97.75 and minimum rubric category
+88.74; native AutoCAD 2026 Core Console opens, AUDITs, saves DWG, reopens and
+AUDITs canonical/A/B/C with zero errors.  This is local generated-byte
+evidence only, under `scratch/acceptance-runs/phase28i-readability-20260910-v3/`.
+
+Verification completed on the current patch: focused CAD foundation/MEP suite
+150 passed; Documents component suite 58 passed; TypeScript, scoped ESLint,
+Ruff, compileall and `git diff --check` pass.  A broader local command showed
+22 DB-fixture setup errors because local PostgreSQL refused connections; those
+are not counted as passing.  Full Phase 28I remains `FINAL_NEEDS_EVIDENCE`
+until a committed exact SHA passes CI/CD, deployed same-byte Preview/Download
+and native validation, and a human completes the AutoCAD GUI edit/plot/save
+walkthrough.
+
 Current checkpoint 2026-09-09: execution resumed in the same worktree at
 `dbbcf8b568f4b11d17e0f213024b79c7e0dfcb5e`. PR #102/#103 merged. CD
 `33975818580` deploy succeeded but file-open/E2E/visual/final gate failed;

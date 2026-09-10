@@ -146,6 +146,7 @@ TIMEOUT = 15
 RAG_STATUS_TIMEOUT = 35
 AI_TIMEOUT = 60
 DESIGN_RUN_TIMEOUT = 300
+ARTIFACT_DOWNLOAD_TIMEOUT = 60
 
 
 # ── Per-class skipif (NOT module-level) ──────────────────────────
@@ -1613,11 +1614,17 @@ def _list_exports(headers: dict, dr_id: str) -> list[dict]:
 
 
 def _download_export(headers: dict, export_id: str) -> requests.Response:
-    """Download an export by ID."""
+    """Download an export by ID using the bounded artifact-transfer budget.
+
+    Auth, CRUD and readback calls remain on ``TIMEOUT`` so this does not hide a
+    general gateway regression.  A generated PDF/XLSX/DXF can take longer to
+    stream after a Cloud Run cold path; the live oracle still validates the
+    exact bytes and fails every semantic assertion after download.
+    """
     return requests.get(
         f"{POST_URL}/api/v1/exports/{export_id}/download",
         headers=headers,
-        timeout=TIMEOUT,
+        timeout=ARTIFACT_DOWNLOAD_TIMEOUT,
     )
 
 

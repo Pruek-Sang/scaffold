@@ -4,6 +4,24 @@ Status: IN EXECUTION. Current deployed CAD export is FAIL; phase acceptance is
 not established. This is an execution/evidence index for the approved
 `PHASE28I_HUMAN_READABILITY_CLOSURE.md`, not a new phase or GSD plan.
 
+## 2026-09-10 local repair evidence, not closure
+
+The currently uncommitted repair first reproduced v2 rendered drafting failure
+on 6/98 sheets.  Its cause was source-backed but shared floor layers being
+visible in incompatible role viewports, notably RCP content in power plans and
+a roof annotation in the site plan.  Controlled semantic view-role qualifiers
+were then applied to canonical discipline layers.  The v3 rerun passes 98/98
+rendered sheets with no gate errors (minimum sheet 97.75/100; minimum category
+88.74/100), and the same local package passes AutoCAD 2026 Core Console
+open/AUDIT/save-DWG/reopen/AUDIT for canonical/A/B/C with zero audit errors.
+
+This evidence is explicitly local and has commit identity
+`UNCOMMITTED-8b31be9`.  It does not replace the deployed failure recorded
+below, satisfy R3/R4/R5, or justify a final CAD/engineer-ready claim.  The
+next exact-SHA CD must prove the new discipline ZIP manifest, export lineage,
+live Documents Preview/Download same-byte registry, native deployed bytes and
+run-owned cleanup before this section can be promoted.
+
 ## Task identity and boundaries
 
 Artesia; existing `D:\Linux_Work\SCAFFOLD_canvas_detail`, branch

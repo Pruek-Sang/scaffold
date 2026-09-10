@@ -74,6 +74,22 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
             <PackageCheck aria-hidden="true" size={14} />
             Generate all
           </button>
+          {generateAllMutation.isPending ? (
+            <p
+              className="documents-generation-status"
+              data-testid="documents-generation-status"
+              role="status"
+            >
+              Generating documents from the current design run.
+            </p>
+          ) : null}
+          {generateAllMutation.isError ? (
+            <p className="documents-generation-error" role="alert">
+              {generateAllMutation.error instanceof Error
+                ? generateAllMutation.error.message
+                : "Document generation did not complete. Try again or inspect the design run."}
+            </p>
+          ) : null}
           {(["owner", "engineer", "contractor"] as const).map((audience) => (
             <button
               key={audience}
@@ -113,8 +129,9 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
               key={document.code}
               document={document}
               isGenerating={
-                generateOneMutation.isPending &&
-                generateOneMutation.variables === document.code
+                generateAllMutation.isPending ||
+                (generateOneMutation.isPending &&
+                  generateOneMutation.variables === document.code)
               }
               disabledReason={
                 designRunId

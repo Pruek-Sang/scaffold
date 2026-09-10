@@ -3240,6 +3240,23 @@ p {
   margin-top: 10px;
 }
 
+.documents-generation-status,
+.documents-generation-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.documents-generation-status {
+  color: var(--muted);
+}
+
+.documents-generation-error {
+  color: var(--red);
+  font-weight: 700;
+}
+
 .artifact-card[data-status="missing"] {
   opacity: 0.72;
 }

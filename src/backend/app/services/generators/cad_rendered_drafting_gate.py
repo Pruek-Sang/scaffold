@@ -69,6 +69,7 @@ class RenderedSheetMetrics:
     mean_ink_contrast: float
     dark_ink_share: float
     text_count: int
+    paper_domain_text_count: int
     colliding_text_count: int
     collision_pair_count: int
     collision_examples: tuple[str, ...]
@@ -322,6 +323,35 @@ def _entity_outside_viewport(
     )
 
 
+def _visible_viewport_entities(document: Any, viewport: Any | None) -> list[Any]:
+    """Return plotted model entities that a human can see on this sheet.
+
+    Detail sheets intentionally reuse source-linked floor-plan context whose
+    XDATA keeps the originating plan sheet ID. Readability must therefore
+    follow viewport visibility, layer state, and geometry instead of treating
+    ``cad_sheet_id`` as a rendering filter.
+    """
+
+    if viewport is None:
+        return []
+    frozen_layers = {str(name).casefold() for name in viewport.frozen_layers}
+    visible: list[Any] = []
+    for entity in document.modelspace():
+        if entity.dxf.get("invisible", 0):
+            continue
+        layer_name = str(entity.dxf.get("layer", ""))
+        if layer_name.casefold() in frozen_layers:
+            continue
+        layer = document.layers.get(layer_name)
+        if layer.is_off() or layer.is_frozen() or not layer.dxf.plot:
+            continue
+        bounds = _entity_bounds(entity)
+        if bounds is None or _entity_outside_viewport(bounds, viewport):
+            continue
+        visible.append(entity)
+    return visible
+
+
 def _source_crop_bounds(
     *,
     sheet: Mapping[str, Any],
@@ -431,6 +461,21 @@ def _paper_callout_text_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
                 f"{_entity_text(left_entity)[:40]} / {_entity_text(right_entity)[:40]}"
             )
     return len(collisions), tuple(collisions[:12])
+
+
+def _paper_domain_text_count(layout: Any) -> int:
+    """Count only source-backed domain labels outside the model viewport."""
+
+    return sum(
+        entity.dxftype() in _TEXT_ENTITY_TYPES
+        and _xdata_mapping(entity).get("callout_placement") == "paper_space_rail"
+        and bool(
+            _xdata_mapping(entity).get("fixture_id")
+            or _xdata_mapping(entity).get("route_id")
+        )
+        and bool(_xdata_mapping(entity).get("display_id"))
+        for entity in layout
+    )
 
 
 def _paper_content_clipping(layout: Any) -> tuple[int, tuple[str, ...]]:
@@ -865,6 +910,8 @@ def _model_metrics(
     truncated_schedule_cell_count = 0
     layout = document.layout(sheet_id)
     viewport = _active_viewport(layout)
+    visible_entities = _visible_viewport_entities(document, viewport)
+    paper_domain_text_count = _paper_domain_text_count(layout)
     (
         paper_callout_text_collision_count,
         paper_callout_text_collision_examples,
@@ -928,6 +975,8 @@ def _model_metrics(
                 intentional_detail_crop_entity_count += 1
             else:
                 viewport_clipped_entity_count += 1
+    for entity in visible_entities:
+        bounds = _entity_bounds(entity)
         if entity.dxftype() not in _TEXT_ENTITY_TYPES:
             continue
         if bounds is None:
@@ -942,6 +991,13 @@ def _model_metrics(
         paper_height_mm = model_height / denominator
         if paper_height_mm and paper_height_mm < 2.5:
             small_text_count += 1
+
+    # Contract tampering remains a hard failure even when a changed entity is
+    # outside the active viewport or placed on a frozen layer. Visibility is
+    # relevant to collision/readability metrics, not to source truth.
+    for entity in entities:
+        if entity.dxftype() not in _TEXT_ENTITY_TYPES:
+            continue
         rotation = float(entity.dxf.get("rotation", 0.0)) % 360.0
         if 95.0 < rotation < 275.0:
             unreadable_text_rotation_count += 1
@@ -993,7 +1049,7 @@ def _model_metrics(
 
     grid_lines = [
         entity
-        for entity in entities
+        for entity in visible_entities
         if entity.dxftype() == "LINE" and "GRID" in _xdata_values(entity)
     ]
     room_label_grid_clearance_examples: list[str] = []
@@ -1054,7 +1110,8 @@ def _model_metrics(
     sld_metrics = _sld_geometry_metrics(document, entities, sheet)
 
     return {
-        "text_count": len(text_rows),
+        "text_count": len(text_rows) + paper_domain_text_count,
+        "paper_domain_text_count": paper_domain_text_count,
         "colliding_text_count": len(colliding_indices),
         "collision_pair_count": collision_pair_count,
         "collision_examples": tuple(collision_examples),
@@ -1093,10 +1150,11 @@ def _model_metrics(
         "paper_clipped_entity_examples": paper_clipped_entity_examples,
         "editable_entity_count": sum(
             entity.dxftype() in _GEOMETRY_ENTITY_TYPES | _TEXT_ENTITY_TYPES
-            for entity in entities
+            for entity in visible_entities
         ),
         "forbidden_proxy_count": sum(
-            entity.dxftype() in _FORBIDDEN_PROXY_ENTITY_TYPES for entity in entities
+            entity.dxftype() in _FORBIDDEN_PROXY_ENTITY_TYPES
+            for entity in visible_entities
         ),
     }
 

@@ -66,12 +66,19 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
         floor['dxf_file']: floor
         for floor in manifest['floors']
     }
-    assert set(floor_entries) == set(dxf_names), (
-        f'manifest DXF files {sorted(floor_entries)} != ZIP DXF files {dxf_names}'
+    assert len(floor_entries) == len(manifest['floors']), 'Duplicate floor DXF entries'
+    discipline_rows = manifest.get('cad_package_contract', {}).get('discipline_files', [])
+    discipline_entries = {row['file_name']: row for row in discipline_rows}
+    assert len(discipline_entries) == len(discipline_rows), 'Duplicate discipline DXF entries'
+    assert not set(floor_entries) & set(discipline_entries), 'DXF appears in both package registries'
+    file_entries = {**floor_entries, **discipline_entries}
+    assert len(dxf_names) == len(set(dxf_names)), 'Duplicate DXF ZIP members'
+    assert set(file_entries) == set(dxf_names), (
+        f'manifest DXF files {sorted(file_entries)} != ZIP DXF files {dxf_names}'
     )
     for name in dxf_names:
         dxf_bytes = zf.read(name)
-        floor_entry = floor_entries[name]
+        floor_entry = file_entries[name]
         assert int(floor_entry['bytes']) == len(dxf_bytes), (
             f'{name} byte count mismatch: {floor_entry["bytes"]} != {len(dxf_bytes)}'
         )
@@ -90,10 +97,23 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
                 stream.write(dxf_bytes)
             document = ezdxf.readfile(file_path)
             assert len(document.modelspace()) > 0, name + ' modelspace must contain entities'
-            assert any(
-                entity.dxftype() == 'VIEWPORT'
-                for entity in document.layout('Layout1')
-            ), name + ' Layout1 must contain a paperspace VIEWPORT'
+            if name in discipline_entries:
+                sheet_rows = discipline_entries[name]['sheets']
+                expected_layouts = {row['sheet_id'] for row in sheet_rows}
+                assert expected_layouts and len(expected_layouts) == len(sheet_rows), (
+                    name + ' must declare unique nonempty sheet IDs'
+                )
+                actual_layouts = {layout.name for layout in document.layouts if layout.name != 'Model'}
+                assert actual_layouts == expected_layouts, (
+                    f'{name} layouts {actual_layouts} != manifest {expected_layouts}'
+                )
+            else:
+                expected_layouts = {'Layout1'}
+            for layout_name in expected_layouts:
+                assert any(
+                    entity.dxftype() == 'VIEWPORT' and int(entity.dxf.id) > 1
+                    for entity in document.layout(layout_name)
+                ), f'{name} {layout_name} must contain a drawing VIEWPORT'
             xdata_values = []
             for entity in document.modelspace():
                 if entity.has_xdata('SCAFFOLD'):
@@ -102,7 +122,7 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
                     )
             for key, value in expected.items():
                 if value:
-                    assert f'{key}:{value}' in xdata_values, (
+                    assert f'{key}:{value}' in xdata_values or f'{key}={value}' in xdata_values, (
                         f'{name} missing lineage {key}:{value}'
                     )
         finally:
@@ -1891,7 +1911,12 @@ async function writeLiveE2eEvidence(
   });
 }
 
-async function createApiContext(): Promise<APIRequestContext> {
+const LIVE_FAST_REQUEST_TIMEOUT_MS = 15_000;
+const LIVE_GENERATION_REQUEST_TIMEOUT_MS = 300_000;
+
+async function createApiContext(
+  timeout = LIVE_FAST_REQUEST_TIMEOUT_MS,
+): Promise<APIRequestContext> {
   const liveApiUrl = process.env.LIVE_API_URL;
   expect(
     liveApiUrl,
@@ -1901,6 +1926,7 @@ async function createApiContext(): Promise<APIRequestContext> {
   return playwrightRequest.newContext({
     baseURL: liveApiUrl!,
     extraHTTPHeaders: { Accept: "application/json" },
+    timeout,
   });
 }
 
@@ -2219,7 +2245,12 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expectReadableText(await page.locator("body").innerText(), "brief UI");
     await attachScreenshot(page, testInfo, "brief-live.png");
 
-    const setupContext = await createApiContext();
+    // A design run and its generated artifacts are synchronous product work.
+    // Keep ordinary auth/readback probes on the 15s default, but let this
+    // context use the same bounded five-minute budget as the live file gate.
+    const setupContext = await createApiContext(
+      LIVE_GENERATION_REQUEST_TIMEOUT_MS,
+    );
     let designRunId = "";
     let exportId = "";
     let parsedDxfDownloadBytes = Buffer.alloc(0);
@@ -4006,7 +4037,9 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     }
 
     // ── API-context setup (brief turn, design run, export) — NOT project creation ──
-    const apiContextA = await createApiContext();
+    const apiContextA = await createApiContext(
+      LIVE_GENERATION_REQUEST_TIMEOUT_MS,
+    );
     try {
       const loginA = await apiContextA.post("/api/v1/auth/login", {
         data: { email: userAEmail, password: userAPassword },

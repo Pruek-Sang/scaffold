@@ -15,6 +15,7 @@ import zipfile
 from io import BytesIO, StringIO
 from typing import Any, cast
 
+from app.services.generators.cad_package_contract import paper_source_status_label
 from app.services.generators.cross_artifact_verifier import cross_artifact_verify
 from app.services.generators.drawing_sheet_scorecard import (
     build_auxiliary_sheet_scorecards,
@@ -405,6 +406,7 @@ def _check_floor_dxf_contract(
     floor_entry: dict[str, Any],
     floor_count: int,
     electrical_topology: dict[str, Any] | None = None,
+    lineage: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Inspect the delivered DXF, including its paper-space sheet contract."""
     try:
@@ -864,6 +866,15 @@ def _check_floor_dxf_contract(
             }
         expected_auxiliary_scale = str(auxiliary.get("drawing_scale", ""))
         expected_auxiliary_status = str(auxiliary.get("source_status", "needs_data"))
+        auxiliary_title_xdata = (
+            {
+                key: value
+                for key in ("source_status", "design_run_id", "export_id")
+                if (value := _extract_xdata_value(auxiliary_title_blocks[0], key))
+            }
+            if len(auxiliary_title_blocks) == 1
+            else {}
+        )
         auxiliary_title_ok = (
             len(auxiliary_title_blocks) == 1
             and auxiliary_title_attrs.get("SHEET_NUMBER")
@@ -872,9 +883,15 @@ def _check_floor_dxf_contract(
             == str(auxiliary.get("drawing_title", ""))
             and auxiliary_title_attrs.get("SCALE") == expected_auxiliary_scale
             and auxiliary_title_attrs.get("SOURCE_STATUS")
-            == expected_auxiliary_status
+            == paper_source_status_label(expected_auxiliary_status)
             and bool(auxiliary_title_attrs.get("DESIGN_RUN_ID"))
             and bool(auxiliary_title_attrs.get("EXPORT_ID"))
+            and auxiliary_title_xdata.get("source_status")
+            == expected_auxiliary_status
+            and auxiliary_title_xdata.get("design_run_id")
+            == str((lineage or {}).get("design_run_id") or "")
+            and auxiliary_title_xdata.get("export_id")
+            == str((lineage or {}).get("export_id") or "")
             and bool(auxiliary_title_heights)
             and all(height >= 2.5 for height in auxiliary_title_heights.values())
         )
@@ -1334,6 +1351,7 @@ def verify_dxf_zip_quality(
                 floor,
                 int(manifest.get("floor_count") or len(manifest.get("floors", []))),
                 electrical_topology,
+                manifest,
             )
             checks.extend(floor_checks)
             errors.extend(floor_errors)
@@ -1682,6 +1700,7 @@ def _check_drawing_set_proofs(
             "project_id": str(manifest.get("project_id") or ""),
             "spec_id": str(manifest.get("spec_id") or ""),
             "design_run_id": str(manifest.get("design_run_id") or ""),
+            "export_id": str(manifest.get("export_id") or ""),
         }
         lineage_ok = model.get("lineage") == expected_lineage
         checks.append(
