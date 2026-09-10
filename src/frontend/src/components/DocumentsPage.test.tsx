@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { strToU8, zipSync } from "fflate";
 import type { ReactNode } from "react";
@@ -1148,12 +1154,21 @@ describe("DocumentsPage", () => {
       await screen.findByRole("button", { name: "Generate all" }),
     );
 
-    await waitFor(() => expect(fetchExports.mock.calls.length).toBeGreaterThanOrEqual(3));
-    expect(screen.getByTestId("documents-generation-status")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchExports.mock.calls.length).toBeGreaterThanOrEqual(3),
+    );
+    expect(
+      screen.getByTestId("documents-generation-status"),
+    ).toBeInTheDocument();
     fetchExports.mockResolvedValue([...generatedExports, ...previousExports]);
-    await waitFor(() => {
-      expect(screen.queryByTestId("documents-generation-status")).not.toBeInTheDocument();
-    }, { timeout: 4_000 });
+    await waitFor(
+      () => {
+        expect(
+          screen.queryByTestId("documents-generation-status"),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 4_000 },
+    );
 
     expect(
       await screen.findAllByRole("button", { name: "Preview" }),

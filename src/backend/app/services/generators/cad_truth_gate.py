@@ -1331,8 +1331,12 @@ def _verify_route_coordinates(
     def is_vertical_riser(row: Mapping[str, Any]) -> bool:
         if str(row.get("direction_label") or "").strip().casefold() != "vertical riser":
             return False
+        start_floor = row.get("start_floor_number")
+        end_floor = row.get("end_floor_number")
+        if start_floor is None or end_floor is None:
+            return False
         try:
-            return int(row.get("start_floor_number")) != int(row.get("end_floor_number"))
+            return int(start_floor) != int(end_floor)
         except (TypeError, ValueError):
             return False
 

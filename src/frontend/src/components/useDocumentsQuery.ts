@@ -34,7 +34,10 @@ function hasEveryCanonicalExport(
 ): boolean {
   const exportedCodes = new Set(
     exports
-      .filter((item) => hasDownloadableExport(item) && !previousExportIds.has(item.id))
+      .filter(
+        (item) =>
+          hasDownloadableExport(item) && !previousExportIds.has(item.id),
+      )
       .map((item) => item.document_code),
   );
 
@@ -68,7 +71,9 @@ async function waitForCanonicalExports(
   }
 
   const availableCodes = latestExports
-    .filter((item) => hasDownloadableExport(item) && !previousExportIds.has(item.id))
+    .filter(
+      (item) => hasDownloadableExport(item) && !previousExportIds.has(item.id),
+    )
     .map((item) => item.document_code)
     .sort()
     .join(", ");

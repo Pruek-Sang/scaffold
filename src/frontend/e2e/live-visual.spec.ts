@@ -189,7 +189,9 @@ async function readCanvasResponsiveLayout(
       throw new Error("Canvas viewport must remain inside its drawing frame");
     }
     if (!(workbench instanceof HTMLElement)) {
-      throw new Error("Canvas viewport must remain inside the canvas workbench");
+      throw new Error(
+        "Canvas viewport must remain inside the canvas workbench",
+      );
     }
     const panelRect = panel.getBoundingClientRect();
     return {
@@ -1706,12 +1708,14 @@ test.describe("SCAFFOLD visual live gate", () => {
         const alternateLayout = await readCanvasResponsiveLayout(page);
         expectCanvasViewportMatchesFrame(alternateLayout, "After resize");
         expect(
-          Math.abs(alternateLayout.viewportWidth - preResizeLayout.viewportWidth),
+          Math.abs(
+            alternateLayout.viewportWidth - preResizeLayout.viewportWidth,
+          ),
           "Responsive proof must exercise a genuinely different browser viewport",
         ).toBeGreaterThan(200);
         if (
-          (preResizeLayout.viewportWidth <= 1180) !==
-          (alternateLayout.viewportWidth <= 1180)
+          preResizeLayout.viewportWidth <= 1180 !==
+          alternateLayout.viewportWidth <= 1180
         ) {
           expect(
             alternateLayout.gridTemplateColumns,
@@ -1723,7 +1727,9 @@ test.describe("SCAFFOLD visual live gate", () => {
         const restoredLayout = await readCanvasResponsiveLayout(page);
         expectCanvasViewportMatchesFrame(restoredLayout, "After restore");
         expect(
-          Math.abs(restoredLayout.viewportWidth - preResizeLayout.viewportWidth),
+          Math.abs(
+            restoredLayout.viewportWidth - preResizeLayout.viewportWidth,
+          ),
           "Browser viewport must restore after the responsive proof",
         ).toBeLessThanOrEqual(1);
         const responsiveTransformDelta = {
