@@ -138,6 +138,20 @@ def validate_cad_scenario_coverage(native_cad: dict, rendered_cad: dict) -> None
             fail("Rendered CAD drafting lineage does not cover every native scenario")
 
 
+def validate_native_package_identity(package: dict, scenario: str) -> None:
+    source_zip = package.get("source_zip")
+    source_hash = source_zip.get("sha256") if isinstance(source_zip, dict) else None
+    if (
+        not isinstance(source_hash, str)
+        or len(source_hash) != 64
+        or any(char not in "0123456789abcdef" for char in source_hash)
+    ):
+        fail(f"Native CAD proof {scenario} requires a valid ZIP SHA-256")
+    for key in ("project_id", "spec_id", "design_run_id", "export_id"):
+        if not isinstance(package.get(key), str) or not package[key].strip():
+            fail(f"Native CAD proof {scenario} requires {key}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Post-deploy anti-forgery gate for live acceptance evidence"
@@ -223,6 +237,7 @@ def main() -> None:
     for scenario in sorted(required_cad_scenarios):
         native_package = native_packages.get(scenario, {})
         rendered_package = rendered_packages[scenario]
+        validate_native_package_identity(native_package, scenario)
         if rendered_package.get("source_zip_sha256") != native_package.get(
             "source_zip", {}
         ).get("sha256"):

@@ -2121,6 +2121,27 @@ def test_cad_evidence_cannot_self_declare_reduced_coverage(mutation: str) -> Non
             validate(native, rendered)
 
 
+@pytest.mark.parametrize(
+    "missing",
+    [None, "source_zip", "project_id", "spec_id", "design_run_id", "export_id"],
+)
+def test_native_package_requires_nonempty_identity(missing: str | None) -> None:
+    gate = runpy.run_path(
+        str(REPO_ROOT / "scratch/governance/assert_live_acceptance_evidence.py")
+    )
+    package = {
+        key: "source-id"
+        for key in ("project_id", "spec_id", "design_run_id", "export_id")
+    }
+    package["source_zip"] = {"sha256": "a" * 64}
+    if missing is not None:
+        package[missing] = None
+        with pytest.raises(SystemExit):
+            gate["validate_native_package_identity"](package, "canonical")
+    else:
+        gate["validate_native_package_identity"](package, "canonical")
+
+
 def test_phase28h_live_variation_gate_is_blocking_and_exact_byte_bound() -> None:
     """Phase 28H must exercise A-G through deployed product artifacts."""
     live_source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
