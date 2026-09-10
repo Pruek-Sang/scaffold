@@ -25,6 +25,7 @@ from app.services.generators.cad_package_contract import (
     CadDisciplineFileContract,
     CadPackageContract,
     CadSheetContract,
+    paper_source_status_label,
 )
 from app.services.generators.drawing_conventions import (
     A3_DRAWING_VIEWPORT_HEIGHT_MM,
@@ -415,13 +416,66 @@ def _union_bounds(
     )
 
 
-def _sanitize_sheet_token(sheet_id: str) -> str:
-    return re.sub(r"[^A-Z0-9]", "", sheet_id.upper())[:16]
+_FLOOR_SCOPED_MODEL_KINDS = frozenset(
+    {
+        "floor_plan",
+        "lighting_rcp",
+        "power_plan",
+        "sanitary_plan",
+        "sanitary_plan_zone",
+        "wet_room_detail",
+    }
+)
 
 
-def _sheet_layer_name(source_layer: str, sheet_id: str) -> str:
-    normalized = "DEFPOINTS" if source_layer.lower() == "defpoints" else source_layer
-    return f"{normalized}-{_sanitize_sheet_token(sheet_id)}"
+_PRESENTATION_BAY_MODEL_KINDS = frozenset(
+    {
+        "architecture_index",
+        "electrical_basis",
+        "sanitary_basis",
+        "structural_basis",
+        "building_elevations",
+        "building_section",
+        "electrical_single_line_diagram",
+        "opening_schedule",
+        "panel_load_schedule",
+        "fixture_schedule",
+        "pipe_route_schedule",
+        "sanitary_riser_diagram",
+        "schedule",
+    }
+)
+
+
+def _model_layer_name(base_layer: str, sheet: CadSheetContract) -> str:
+    """Return a registered model layer without encoding a paper-sheet ID.
+
+    Different physical levels occupy the same XY WCS plan coordinates. Their
+    ``F<n>`` scope is therefore a controlled visibility qualifier, not an
+    arbitrary sheet/room/component layer. Enlarged zones and details project
+    selected source context a second time, so they receive a controlled view
+    role qualifier. This keeps duplicated geometry isolatable without encoding
+    arbitrary sheet, room, or component IDs in layer names. Everything else
+    uses the canonical discipline/system/function layer and records the sheet
+    in XDATA.
+    """
+
+    normalized = "DEFPOINTS" if base_layer.lower() == "defpoints" else base_layer
+    view_role = {
+        "lighting_rcp": "RCP",
+        "power_plan": "PWR",
+        "sanitary_plan_zone": "ZONE",
+        "wet_room_detail": "DTL",
+        "site_plan": "SITE",
+        "roof_plan": "ROOF",
+    }.get(sheet.model_kind)
+    scoped = normalized
+    if (
+        sheet.floor_number is not None
+        and sheet.model_kind in _FLOOR_SCOPED_MODEL_KINDS
+    ):
+        scoped = f"{normalized}-F{int(sheet.floor_number)}"
+    return f"{scoped}-{view_role}" if view_role else scoped
 
 
 def _discipline_target_base_layer(
@@ -487,10 +541,8 @@ def _discipline_target_base_layer(
     return source_layer
 
 
-def _ensure_sheet_layer(
-    source_document: Any,
+def _ensure_project_layer(
     target_document: Any,
-    source_layer_name: str,
     target_base_layer: str,
     target_layer_name: str,
 ) -> None:
@@ -499,22 +551,25 @@ def _ensure_sheet_layer(
         return
     except ezdxf.DXFTableEntryError:
         pass
-    source_lookup = (
-        "Defpoints" if source_layer_name.upper() == "DEFPOINTS" else source_layer_name
-    )
-    source_layer = source_document.layers.get(source_lookup)
+    try:
+        spec = CANONICAL_LAYER_BY_NAME[target_base_layer]
+    except KeyError as error:
+        raise ValueError(
+            f"Discipline package cannot create unregistered layer base "
+            f"{target_base_layer!r}"
+        ) from error
     target_layer = target_document.layers.new(
         target_layer_name,
         dxfattribs={
-            "color": int(source_layer.dxf.get("color", 7)),
-            "linetype": str(source_layer.dxf.get("linetype", "CONTINUOUS")),
-            "lineweight": int(source_layer.dxf.get("lineweight", 0)),
-            "plot": int(source_layer.dxf.get("plot", 1)),
+            "color": spec.color,
+            "linetype": spec.linetype,
+            "lineweight": spec.lineweight,
+            "plot": 1,
         },
     )
     target_layer.description = (
-        "Phase 28I sheet projection "
-        f"{source_layer_name} -> {target_base_layer}"
+        "Phase 28I canonical projection "
+        f"{target_base_layer}"
     )
 
 
@@ -550,6 +605,12 @@ def _restore_xdata(
                 f"wcs_rotation_deg={wcs_rotation_deg:g}",
                 "wcs_rotation_applied="
                 + ("true" if coordinate_frame == "WCS" else "false"),
+                *(
+                    (f"floor_scope=F{int(sheet.floor_number)}",)
+                    if sheet.floor_number is not None
+                    and sheet.model_kind in _FLOOR_SCOPED_MODEL_KINDS
+                    else ()
+                ),
             ),
         ],
     )
@@ -610,11 +671,9 @@ def _project_group(
             source_layer,
             discipline,
         )
-        target_layer = _sheet_layer_name(target_base_layer, sheet.sheet_id)
-        _ensure_sheet_layer(
-            group.document,
+        target_layer = _model_layer_name(target_base_layer, sheet)
+        _ensure_project_layer(
             target_document,
-            source_layer,
             target_base_layer,
             target_layer,
         )
@@ -670,19 +729,41 @@ def _direct_layer(
     base_layer: str,
     sheet: CadSheetContract,
 ) -> str:
-    layer_name = _sheet_layer_name(base_layer, sheet.sheet_id)
+    layer_name = _model_layer_name(base_layer, sheet)
     if layer_name not in document.layers:
-        spec = CANONICAL_LAYER_BY_NAME[base_layer]
-        layer = document.layers.new(
-            layer_name,
-            dxfattribs={
-                "color": spec.color,
-                "linetype": spec.linetype,
-                "lineweight": spec.lineweight,
-            },
-        )
-        layer.description = f"Phase 28I {sheet.sheet_id} {base_layer}"
+        _ensure_project_layer(document, base_layer, layer_name)
     return layer_name
+
+
+def _translate_bounds(
+    bounds: tuple[float, float, float, float],
+    translation: tuple[float, float],
+) -> tuple[float, float, float, float]:
+    return (
+        bounds[0] + translation[0],
+        bounds[1] + translation[1],
+        bounds[2] + translation[0],
+        bounds[3] + translation[1],
+    )
+
+
+def _presentation_bay_translation(
+    sheet: CadSheetContract,
+    sheet_index: int,
+) -> tuple[float, float]:
+    """Keep non-WCS diagrams readable without using sheet-named layers.
+
+    Plans stay at their Brief-derived WCS. Diagrams, schedules, and title
+    notes have paper-sheet coordinates rather than site coordinates, so they
+    are placed in widely separated model-space bays and selected by their own
+    paper-space viewport. The source sheet remains discoverable through
+    ``cad_sheet_id`` XDATA.
+    """
+
+    if sheet.model_kind not in _PRESENTATION_BAY_MODEL_KINDS:
+        return (0.0, 0.0)
+    bay_size_mm = 100_000.0
+    return (bay_size_mm * (sheet_index + 1), 0.0)
 
 
 def _tag_direct_entity(
@@ -891,7 +972,9 @@ def _draw_table(
     def add_cells(values: Sequence[object], row_index: int, markers: Sequence[object]) -> None:
         nonlocal entity_count
         x = origin_x
-        y = top_y - row_index * row_height - (row_height - text_height) / 2.0
+        # LEFT text is baseline-aligned: reserve its height above the baseline
+        # before centering it between the row's top and bottom grid lines.
+        y = top_y - row_index * row_height - (row_height + text_height) / 2.0
         for column_index, (value, (column_name, width)) in enumerate(
             zip(values, columns, strict=False)
         ):
@@ -2470,6 +2553,43 @@ def _paper_space_point(viewport: Any, point: tuple[float, float]) -> tuple[float
     )
 
 
+def _move_north_markers_to_paper(
+    entities: Sequence[Any], modelspace: Any, layout: Any, viewport: Any,
+) -> None:
+    """Keep each sheet's orientation annotation out of other model views."""
+
+    scale = float(viewport.dxf.view_height) / float(viewport.dxf.height)
+    for entity in entities:
+        if "WCS_NORTH" not in _xdata_values(entity):
+            continue
+        projected = entity.copy()
+        projected.dxf.layer = "X-NORT"
+        if projected.dxftype() == "LINE":
+            projected.dxf.start = _paper_space_point(
+                viewport, (entity.dxf.start.x, entity.dxf.start.y)
+            )
+            projected.dxf.end = _paper_space_point(
+                viewport, (entity.dxf.end.x, entity.dxf.end.y)
+            )
+        elif projected.dxftype() == "TEXT":
+            projected.dxf.height = float(entity.dxf.height) / scale
+            projected.set_placement(
+                Vec2(*_paper_space_point(
+                    viewport, (entity.dxf.insert.x, entity.dxf.insert.y)
+                )),
+                align=TextEntityAlignment.CENTER,
+            )
+        else:
+            raise ValueError(f"Unsupported north marker: {projected.dxftype()}")
+        projected.set_xdata(APPID_SCAFFOLD, [
+            (tag.code, "coordinate_frame=PAPER_SPACE"
+             if str(tag.value).startswith("coordinate_frame=") else tag.value)
+            for tag in entity.get_xdata(APPID_SCAFFOLD)
+        ])
+        layout.add_entity(projected)
+        modelspace.delete_entity(entity)
+
+
 def _draw_sanitary_paper_callouts(
     layout: Any,
     *,
@@ -3269,7 +3389,7 @@ def _annotate_paper_contract(
         gap_note = "GAPS: " + (sheet.gap_codes[0] if sheet.gap_codes else "NONE DECLARED")
     notes = (
         (12.0, 60.0, sheet.watermark, 3.2, 1),
-        (12.0, 54.0, f"SOURCE: {sheet.source_status}", 2.5, 7),
+        (12.0, 54.0, f"SOURCE: {paper_source_status_label(sheet.source_status)}", 2.5, 7),
         (12.0, 48.0, gap_note, 2.5, 7),
         (
             112.0,
@@ -3588,7 +3708,7 @@ def _render_discipline(
             # plots as blank layouts even though ezdxf can still enumerate them.
             document.layouts.rename("Layout1", first_sheet_id)
 
-    for sheet in discipline_contract.sheets:
+    for sheet_index, sheet in enumerate(discipline_contract.sheets):
         # Entity extraction later uses the iterable of live graphics. Keep the
         # cursor in that same coordinate space because earlier sanitary sheets
         # may have removed model-space callouts before this sheet is built.
@@ -3707,6 +3827,17 @@ def _render_discipline(
             model_bounds, entity_count, active_layers = direct
 
         sheet_entities = list(modelspace)[sheet_entity_start:]
+        presentation_translation = _presentation_bay_translation(sheet, sheet_index)
+        if presentation_translation != (0.0, 0.0):
+            translation = Matrix44.translate(*presentation_translation, 0.0)
+            for entity in sheet_entities:
+                entity.transform(translation)
+            model_bounds = _translate_bounds(model_bounds, presentation_translation)
+            if viewport_bounds is not None:
+                viewport_bounds = _translate_bounds(
+                    viewport_bounds,
+                    presentation_translation,
+                )
         paper_callouts: tuple[_PaperSanitaryCallout, ...] = ()
         if sheet.model_kind in {"sanitary_plan", "sanitary_plan_zone"}:
             paper_callouts = _detach_sanitary_paper_callouts(
@@ -3805,6 +3936,15 @@ def _render_discipline(
             viewport_crop=viewport_crop,
         )
         layout = document.layout(sheet.sheet_id)
+        viewport = next(
+            entity for entity in layout.query("VIEWPORT")
+            if int(entity.dxf.get("id", 0)) > 1
+            and int(entity.dxf.get("status", 0)) > 0
+        )
+        _move_north_markers_to_paper(sheet_entities, modelspace, layout, viewport)
+        active_layers = {
+            str(entity.dxf.layer) for entity in sheet_entities if entity.is_alive
+        }
         _set_titleblock_scale(layout, display_scale)
         _annotate_paper_contract(
             layout,
@@ -3857,6 +3997,7 @@ def _render_discipline(
                 "source_status": sheet.source_status,
                 "gap_codes": list(sheet.gap_codes),
                 "active_layers": sorted(active_layers),
+                "presentation_bay_translation_mm": list(presentation_translation),
             }
         )
 

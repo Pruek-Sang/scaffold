@@ -1326,9 +1326,28 @@ def _verify_route_coordinates(
     errors: list[str],
 ) -> None:
     expected: dict[str, list[tuple[float, float]]] = {}
+    expected_risers: dict[str, Mapping[str, Any]] = {}
+
+    def is_vertical_riser(row: Mapping[str, Any]) -> bool:
+        if str(row.get("direction_label") or "").strip().casefold() != "vertical riser":
+            return False
+        start_floor = row.get("start_floor_number")
+        end_floor = row.get("end_floor_number")
+        if start_floor is None or end_floor is None:
+            return False
+        try:
+            return int(start_floor) != int(end_floor)
+        except (TypeError, ValueError):
+            return False
+
     for row in routes:
         route_id = str(row.get("source_route_id") or row.get("route_id") or "")
-        if not route_id or row.get("floor_number") is None:
+        if not route_id:
+            continue
+        if is_vertical_riser(row):
+            expected_risers[route_id] = row
+            continue
+        if row.get("floor_number") is None:
             continue
         vertices = _rows(row.get("vertices"))
         points = [
@@ -1388,6 +1407,72 @@ def _verify_route_coordinates(
             "expected_plan_routes": len(expected),
             "actual_plan_routes": len(actual),
             "tolerance_mm": tolerance_mm,
+        },
+    )
+
+    # A vertical riser has no two-dimensional plan path. It is intentionally
+    # excluded from plan-coordinate parity and must instead appear exactly once
+    # as a source-linked line on the dedicated P-401 schematic.
+    riser_sheet_ids = {
+        str(row["sheet_id"])
+        for row in _rows(contract.get("sheets"))
+        if row.get("model_kind") == "sanitary_riser_diagram"
+    }
+    actual_risers: dict[str, list[Mapping[str, str]]] = {}
+    for entity in document.modelspace().query("LINE"):
+        if "SANITARY_RISER" not in _xdata_markers(entity):
+            continue
+        entity_data = _xdata_mapping(entity)
+        if entity_data.get("cad_sheet_id") not in riser_sheet_ids:
+            continue
+        route_id = str(entity_data.get("route_id") or "")
+        if route_id:
+            actual_risers.setdefault(route_id, []).append(entity_data)
+
+    def riser_matches_source(
+        source: Mapping[str, Any],
+        rendered: Mapping[str, str],
+    ) -> bool:
+        return (
+            rendered.get("direction") == "vertical riser"
+            and rendered.get("direction_label", "").strip().casefold()
+            == "vertical riser"
+            and _typed_equal(source.get("route_type"), rendered.get("type"), "text")
+            and _typed_equal(source.get("diameter_mm"), rendered.get("diameter_mm"), "float")
+            and _typed_equal(
+                source.get("start_floor_number"),
+                rendered.get("start_floor_number"),
+                "int",
+            )
+            and _typed_equal(
+                source.get("end_floor_number"),
+                rendered.get("end_floor_number"),
+                "int",
+            )
+            and _typed_equal(source.get("source_status"), rendered.get("source_status"), "text")
+        )
+
+    riser_coverage_ok = (
+        set(actual_risers) == set(expected_risers)
+        and all(
+            len(actual_risers[route_id]) == 1
+            and riser_matches_source(expected_risers[route_id], actual_risers[route_id][0])
+            for route_id in expected_risers
+        )
+    )
+    _record_check(
+        checks,
+        errors,
+        name=f"{file_name}:sanitary_riser_route_coverage",
+        passed=riser_coverage_ok,
+        error=(
+            f"{file_name} sanitary riser route coverage differs from DrawingSet "
+            "or is missing its source-linked schematic line"
+        ),
+        evidence={
+            "expected_riser_routes": len(expected_risers),
+            "actual_riser_routes": len(actual_risers),
+            "riser_sheet_ids": sorted(riser_sheet_ids),
         },
     )
 
@@ -1754,23 +1839,38 @@ def _verify_wcs_projection_contract(
         },
     )
 
-    north_lines = [
-        entity
-        for entity in plan_entities
-        if entity.dxftype() == "LINE"
-        and "WCS_NORTH" in _xdata_markers(entity)
-        and _xdata_mapping(entity).get("north_component") == "stem"
-    ]
     bad_north: list[str] = []
     covered_sheets: set[str] = set()
-    for entity in north_lines:
-        data = _xdata_mapping(entity)
-        start = entity.dxf.start
-        end = entity.dxf.end
-        if abs(float(end.x) - float(start.x)) <= 1e-6 and float(end.y) > float(start.y):
-            covered_sheets.add(data.get("cad_sheet_id", ""))
+    available_layouts = {
+        layout.name for layout in document.layouts if layout.name != "Model"
+    }
+    for sheet_id in plan_sheet_ids:
+        if sheet_id not in available_layouts:
+            bad_north.append(f"{sheet_id}:missing_layout")
+            continue
+        layout = document.layout(sheet_id)
+        viewports = [vp for vp in layout.query("VIEWPORT") if int(vp.dxf.id) > 1]
+        stems = [entity for entity in layout.query("LINE")
+                 if "WCS_NORTH" in _xdata_markers(entity)
+                 and _xdata_mapping(entity).get("north_component") == "stem"]
+        if len(stems) != 1 or len(viewports) != 1:
+            bad_north.append(sheet_id)
+            continue
+        stem = stems[0]
+        dx = float(stem.dxf.end.x - stem.dxf.start.x)
+        dy = float(stem.dxf.end.y - stem.dxf.start.y)
+        length = math.hypot(dx, dy)
+        twist = float(viewports[0].dxf.get("view_twist_angle", 0.0))
+        data = _xdata_mapping(stem)
+        if (length > 0 and data.get("cad_sheet_id") == sheet_id
+                and data.get("coordinate_frame") == "PAPER_SPACE"
+                and abs(dx / length - math.sin(twist)) < 1e-6
+                and abs(dy / length - math.cos(twist)) < 1e-6):
+            covered_sheets.add(sheet_id)
         else:
-            bad_north.append(str(entity.dxf.handle))
+            bad_north.append(str(stem.dxf.handle))
+    bad_north.extend(str(entity.dxf.handle) for entity in plan_entities
+                     if "WCS_NORTH" in _xdata_markers(entity))
     _record_check(
         checks,
         errors,
@@ -1846,6 +1946,30 @@ def _verify_sheet_contracts(
         for entity in document.modelspace()
         if _xdata_mapping(entity).get("cad_sheet_id")
     }
+
+    def coordination_context_layers(sheet: Mapping[str, Any]) -> set[str]:
+        """Return the source-backed architectural context visible to E plans.
+
+        Lighting and power layouts share the same level's architectural
+        coordination context. An AutoCAD AUDIT can correctly remove a
+        duplicate DIMENSION imported by the second electrical view, while the
+        valid F<n> dimension remains in the first view. That must not make the
+        second viewport freeze its own level's architecture context or turn a
+        valid edited DWG into a false truth failure.
+        """
+
+        if discipline != "electrical":
+            return set()
+        floor_number = sheet.get("floor_number")
+        if not isinstance(floor_number, int) or isinstance(floor_number, bool):
+            return set()
+        suffix = f"-F{floor_number}"
+        return {
+            layer
+            for layer in all_sheet_layers
+            if layer.startswith("A-") and layer.endswith(suffix)
+        }
+
     for sheet in sheet_rows:
         sheet_id = str(sheet.get("sheet_id") or "")
         if sheet_id not in actual_layouts:
@@ -1919,13 +2043,18 @@ def _verify_sheet_contracts(
             for entity in document.modelspace()
             if _xdata_mapping(entity).get("cad_sheet_id") == sheet_id
         }
+        visible_context_layers = coordination_context_layers(sheet)
         if len(custom_viewports) == 1:
             frozen = {str(value) for value in custom_viewports[0].frozen_layers}
-            expected_frozen = all_sheet_layers - sheet_layers
+            expected_frozen = all_sheet_layers - (
+                sheet_layers | visible_context_layers
+            )
             frozen_ok = expected_frozen <= frozen
         else:
             frozen = set()
-            expected_frozen = all_sheet_layers - sheet_layers
+            expected_frozen = all_sheet_layers - (
+                sheet_layers | visible_context_layers
+            )
             frozen_ok = False
         _record_check(
             checks,
@@ -1936,6 +2065,9 @@ def _verify_sheet_contracts(
             evidence={
                 "required_frozen_count": len(expected_frozen),
                 "actual_frozen_count": len(frozen),
+                "visible_coordination_context_layers": sorted(
+                    visible_context_layers
+                ),
             },
         )
 
@@ -2188,21 +2320,27 @@ def _verify_sheet_contracts(
             if len(title_blocks) == 1
             else {}
         )
+        title_xdata = _xdata_mapping(title_blocks[0]) if len(title_blocks) == 1 else {}
         title_ok = (
             len(title_blocks) == 1
             and _REQUIRED_TITLEBLOCK_ATTRIBUTES <= set(title_attributes)
             and title_attributes.get("SHEET_NUMBER") == str(sheet.get("sheet_number") or "")
             and title_attributes.get("DRAWING_TITLE") == str(sheet.get("drawing_title") or "")
-            and title_attributes.get("DESIGN_RUN_ID") == lineage.get("design_run_id")
-            and title_attributes.get("EXPORT_ID") == lineage.get("export_id")
+            and title_attributes.get("DESIGN_RUN_ID") == "TRACE: SEE MANIFEST"
+            and title_attributes.get("EXPORT_ID") == "TRACE: SEE MANIFEST"
+            and title_xdata.get("design_run_id") == lineage.get("design_run_id")
+            and title_xdata.get("export_id") == lineage.get("export_id")
         )
         _record_check(
             checks,
             errors,
             name=f"{file_name}:{sheet_id}:titleblock_exact_fields",
             passed=title_ok,
-            error=f"{file_name} {sheet_id} title block is missing or has incorrect lineage/identity fields",
-            evidence={"attribute_tags": sorted(title_attributes)},
+            error=f"{file_name} {sheet_id} title block is missing or has incorrect human/machine identity fields",
+            evidence={
+                "attribute_tags": sorted(title_attributes),
+                "title_xdata_keys": sorted(title_xdata),
+            },
         )
 
         visible_identity_values = _visible_layout_identity_values(layout)

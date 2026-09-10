@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { strToU8, zipSync } from "fflate";
 import type { ReactNode } from "react";
@@ -1114,5 +1120,63 @@ describe("DocumentsPage", () => {
       "run-001",
       "OWNER-SUMMARY",
     );
+  });
+
+  it("keeps Generate all pending until every document has a new export ID", async () => {
+    const generatedExports = DOCUMENTS.map((document, index) => ({
+      document_code: document.code,
+      document_name: document.title,
+      exported_at: "2026-09-09T00:00:00Z",
+      file_format: document.format.toLowerCase(),
+      file_size_bytes: 256 + index,
+      id: `export-${document.code.toLowerCase()}`,
+    }));
+    const previousExports = generatedExports.map((item) => ({
+      ...item,
+      id: `previous-${item.id}`,
+    }));
+    const fetchExports = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue(previousExports);
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "generateAllDesignRunExports").mockResolvedValue({
+      design_run_id: "run-001",
+      document_count: DOCUMENTS.length,
+      message: "Generation accepted",
+      status: "accepted",
+    });
+
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Generate all" }),
+    );
+
+    await waitFor(() =>
+      expect(fetchExports.mock.calls.length).toBeGreaterThanOrEqual(3),
+    );
+    expect(
+      screen.getByTestId("documents-generation-status"),
+    ).toBeInTheDocument();
+    fetchExports.mockResolvedValue([...generatedExports, ...previousExports]);
+    await waitFor(
+      () => {
+        expect(
+          screen.queryByTestId("documents-generation-status"),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 4_000 },
+    );
+
+    expect(
+      await screen.findAllByRole("button", { name: "Preview" }),
+    ).toHaveLength(DOCUMENTS.length);
+    expect(api.generateAllDesignRunExports).toHaveBeenCalledWith("run-001");
+    expect(fetchExports.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.queryByTestId("documents-generation-status"),
+    ).not.toBeInTheDocument();
   });
 });

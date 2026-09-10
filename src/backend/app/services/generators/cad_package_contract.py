@@ -36,6 +36,31 @@ ALLOWED_SOURCE_STATUSES = {
 }
 
 
+def paper_source_status_label(raw: object) -> str:
+    """Return a plotted, engineer-readable provenance label.
+
+    The precise machine status remains in the CAD manifest and XDATA.  Paper
+    space must state the review implication, not expose an implementation token
+    such as ``needs_data`` or ``derived_preliminary``.
+    """
+
+    normalized = str(raw or "").strip().casefold().replace("-", "_").replace(" ", "_")
+    labels = {
+        "verified": "VERIFIED",
+        "db_verified": "VERIFIED",
+        "engineer_verified": "VERIFIED",
+        "calculated": "PRELIMINARY - CALCULATED",
+        "explicit_design_input": "PRELIMINARY - DESIGN INPUT",
+        "profile_default": "PRELIMINARY - PROFILE DEFAULT",
+        "derived_preliminary": "PRELIMINARY - DERIVED",
+        "preliminary": "PRELIMINARY",
+        "user_provided": "PRELIMINARY - DESIGN INPUT",
+        "needs_data": "PENDING DATA INPUT",
+        "needs_engineer_input": "PENDING ENGINEER INPUT",
+    }
+    return labels.get(normalized, "PENDING ENGINEER INPUT")
+
+
 @dataclass(frozen=True)
 class EngineeringGap:
     code: str

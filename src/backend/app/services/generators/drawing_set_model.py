@@ -95,6 +95,11 @@ def build_drawing_set_model(
     """
 
     lineage = required_generator_lineage(input_data)
+    # Export lineage is proof metadata, not semantic drawing input: include it
+    # when this model is emitted for an export while keeping direct validation
+    # callers backward compatible.
+    if input_data.export_id is not None:
+        lineage["export_id"] = str(input_data.export_id)
     composition = input_data.dxf_composition
     using_legacy_fallback = composition is None
     if composition is None:

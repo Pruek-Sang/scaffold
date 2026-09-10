@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import {
@@ -21,6 +26,61 @@ const GENERATE_ALL_POLL_ATTEMPTS = 45;
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function hasEveryCanonicalExport(
+  exports: ExportRead[],
+  previousExportIds: ReadonlySet<string>,
+): boolean {
+  const exportedCodes = new Set(
+    exports
+      .filter(
+        (item) =>
+          hasDownloadableExport(item) && !previousExportIds.has(item.id),
+      )
+      .map((item) => item.document_code),
+  );
+
+  return DOCUMENTS.every((document) => exportedCodes.has(document.code));
+}
+
+async function waitForCanonicalExports(
+  queryClient: QueryClient,
+  designRunId: string,
+  previousExportIds: ReadonlySet<string>,
+): Promise<ExportRead[]> {
+  let latestExports: ExportRead[] = [];
+
+  for (let attempt = 0; attempt < GENERATE_ALL_POLL_ATTEMPTS; attempt += 1) {
+    // A POST 202 means the server accepted the job, not that the Documents
+    // view can already preview its output. Fetch a fresh response rather than
+    // reading the cache invalidation race from the previous render.
+    latestExports = await queryClient.fetchQuery({
+      queryFn: () => fetchDesignRunExports(designRunId),
+      queryKey: ["design-run-exports", designRunId],
+      staleTime: 0,
+    });
+
+    if (hasEveryCanonicalExport(latestExports, previousExportIds)) {
+      return latestExports;
+    }
+
+    if (attempt < GENERATE_ALL_POLL_ATTEMPTS - 1) {
+      await wait(GENERATE_ALL_POLL_INTERVAL_MS);
+    }
+  }
+
+  const availableCodes = latestExports
+    .filter(
+      (item) => hasDownloadableExport(item) && !previousExportIds.has(item.id),
+    )
+    .map((item) => item.document_code)
+    .sort()
+    .join(", ");
+  throw new Error(
+    "Document generation did not complete before the waiting limit. " +
+      `Available exports: ${availableCodes || "none"}.`,
+  );
 }
 
 export function useDocumentsQuery(projectId: string) {
@@ -57,39 +117,20 @@ export function useDocumentsQuery(projectId: string) {
   });
 
   const generateAllMutation = useMutation({
-    mutationFn: () => generateAllDesignRunExports(designRunId!),
+    mutationFn: async () => {
+      const previousExports = await queryClient.fetchQuery({
+        queryFn: () => fetchDesignRunExports(designRunId!),
+        queryKey: ["design-run-exports", designRunId],
+        staleTime: 0,
+      });
+      await generateAllDesignRunExports(designRunId!);
+      return waitForCanonicalExports(
+        queryClient,
+        designRunId!,
+        new Set(previousExports.map((item) => item.id)),
+      );
+    },
     onSuccess: async () => {
-      const requiredCodes = new Set(DOCUMENTS.map((document) => document.code));
-
-      for (
-        let attempt = 0;
-        attempt < GENERATE_ALL_POLL_ATTEMPTS;
-        attempt += 1
-      ) {
-        await queryClient.invalidateQueries({
-          queryKey: ["design-run-exports", designRunId],
-        });
-        const exports =
-          queryClient.getQueryData<ExportRead[]>([
-            "design-run-exports",
-            designRunId,
-          ]) ?? [];
-        const exportedCodes = new Set(
-          exports
-            .filter((item) => hasDownloadableExport(item))
-            .map((item) => item.document_code),
-        );
-        const allGenerated = [...requiredCodes].every((code) =>
-          exportedCodes.has(code),
-        );
-
-        if (allGenerated) {
-          break;
-        }
-
-        await wait(GENERATE_ALL_POLL_INTERVAL_MS);
-      }
-
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["design-run-exports", designRunId],

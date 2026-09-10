@@ -2,6 +2,22 @@
 
 Status: IN EXECUTION
 
+2026-09-10 readability/export checkpoint: the current uncommitted patch keeps
+the existing pipeline and fixes the current package contract rather than
+relaxing the drawing gate.  A first controlled render (v2) failed 6 of 98
+sheets when RCP content leaked into power-plan viewports and a roof annotation
+leaked into the site viewport.  The failure was reproduced before the fix.
+The v3 package assigns only controlled semantic view roles (`RCP`, `PWR`,
+`ZONE`, `DTL`, `SITE`, `ROOF`) to otherwise canonical discipline/floor layers;
+it does not create per-room, per-component, or per-sheet layers.  Current
+local evidence is AutoCAD Core Console `PASS` across canonical/A/B/C with
+zero open/reopen AUDIT errors and rendered drafting `PASS` for 98/98 sheets
+(minimum sheet 97.75/100, minimum category 88.74/100).  Evidence remains
+`LOCAL_ONLY`: exact-SHA CI/CD, deployed Preview/Download bytes, live cleanup,
+and AutoCAD GUI human editability remain mandatory and open.  The next CD must
+also prove the current discipline-aware ZIP manifest, DrawingSet export
+lineage, and Documents generation polling fixes.
+
 2026-09-09 execution checkpoint: approved reconciled closure detail is
 `src/docs/outputs/PHASE28I_HUMAN_READABILITY_CLOSURE.md`; current evidence and
 25-row baseline are `src/docs/outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md`.

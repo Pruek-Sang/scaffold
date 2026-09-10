@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+import re
 import zipfile
 
 import pypdf
@@ -10,82 +11,42 @@ import openpyxl
 import ezdxf
 from openpyxl.formula import Tokenizer
 
-# Standard CAD layers allowed across disciplines
-# Canonical set from Hardening §2 table.
-# Legacy aliases remain in STANDARD_LAYERS during migration (deprecation note)
-# but will FAIL_CONTRACT at the quality gate.
-STANDARD_LAYERS = {
-    "0",
-    "DEFPOINTS",
-    # Architecture
-    "A-WALL",
-    "A-WALL-HATCH",
-    "A-DOOR",
-    "A-WIND",
-    "A-ROOM",
-    "A-DIMS",
-    "A-FIXT",
-    "A-ANNO",
-    "A-GRID",
-    "A-ELEV",
-    "A-CEIL",
-    "A-ROOF",
-    # Electrical
-    "E-LIGHT",
-    "E-POWER",
-    "E-CIRC",
-    "E-PANEL",
-    "E-TEXT",
-    "E-DIMS",
-    # Sanitary
-    "S-PIPE",
-    "S-FIXT",
-    "S-RISER",
-    "S-VENT",
-    "S-TEXT",
-    # Civil/Structural
-    "C-GRID",
-    "C-COL",
-    "C-FOOT",
-    "C-BEAM",
-    "C-REBAR",
-    "C-DIMS",
-    "C-TEXT",
-    "C-SITE",
-    "C-ROAD",
-    "C-SETBACK",
-    # Shared/Sheet
-    "X-TBLK",
-    "X-NORT",
-    "X-SCBAR",
-    "X-VPORT",
-    # Legacy aliases (transitional — still accepted during migration, but quality gate FAILs)
-    "A-TITLE",
-    "A-WINDOW",
-    "A-ROOM-NAME",
-    "A-ROOM-AREA",
-    "A-ANNO-NOTE",
-    "A-NORTH",
-    "X-SCAL-BAR",
-    "A-OPENING",
-    "A-GRID-IDEN",
-    "A-TEXT",
-    "A-ROOM-TEXT",
-    "E-LITE",
-    "E-POWR",
-    "S-PIPE-CW",
-    "S-PIPE-DR",
-    "S-PIPE-VT",
-    "S-DIMS",
-    # Cross-discipline/Site (kept for backward compat)
-    "X-SITE",
-    "X-ROOF",
-    "X-ROAD",
-    "X-DIMS",
-    "X-TEXT",
-    "X-GRID",
-    "X-NORTH",
-}
+from app.services.generators.drawing_conventions import (
+    CANONICAL_LAYER_BY_NAME,
+    LEGACY_LAYER_NAMES,
+)
+
+# Standard CAD layers allowed across disciplines. The generator registry is the
+# single source of truth. Floor scope and controlled semantic view roles are
+# the only qualifiers accepted here. Arbitrary layout/room/component suffixes
+# remain rejected.
+STANDARD_LAYERS = frozenset(
+    {
+        "0",
+        "DEFPOINTS",
+        "Defpoints",
+        *CANONICAL_LAYER_BY_NAME,
+        *LEGACY_LAYER_NAMES,
+    }
+)
+_FLOOR_SCOPED_LAYER = re.compile(
+    r"^(?P<base>[A-Z0-9-]+)-F(?P<floor>[1-9][0-9]*)"
+    r"(?:-(?:RCP|PWR|ZONE|DTL))?$"
+)
+_VIEW_SCOPED_LAYER = re.compile(
+    r"^(?P<base>[A-Z0-9-]+)-(?:SITE|ROOF)$"
+)
+
+
+def is_registered_cad_layer(layer: object) -> bool:
+    normalized = str(layer)
+    if normalized in STANDARD_LAYERS:
+        return True
+    match = _FLOOR_SCOPED_LAYER.fullmatch(normalized)
+    if match and match.group("base") in CANONICAL_LAYER_BY_NAME:
+        return True
+    match = _VIEW_SCOPED_LAYER.fullmatch(normalized)
+    return bool(match and match.group("base") in CANONICAL_LAYER_BY_NAME)
 
 
 def validate_pdf_format(
@@ -229,9 +190,10 @@ def validate_dxf_format(content: bytes) -> None:
     msp = doc.modelspace()
     for entity in msp:
         layer = entity.dxf.layer
-        assert layer in STANDARD_LAYERS, (
+        assert is_registered_cad_layer(layer), (
             f"Entity {entity.dxftype()} is on unregistered layer '{layer}'. "
-            f"Allowed layers are: {sorted(list(STANDARD_LAYERS))}"
+            "Allowed layers are canonical layers with an optional F<n> "
+            "floor scope only."
         )
 
     # 4. Dimension checks

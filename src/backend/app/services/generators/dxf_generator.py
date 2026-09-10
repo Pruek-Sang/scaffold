@@ -37,6 +37,7 @@ from app.services.generators.cross_artifact_verifier import (
 from app.services.generators.cad_package_contract import (
     build_cad_package_contract,
     orientation_source_status_from_spec,
+    paper_source_status_label,
 )
 from app.services.generators.cad_package_support import (
     build_assumptions_and_gaps_pdf,
@@ -4272,13 +4273,24 @@ class DXFGenerator(BaseGenerator):
                 "SCALE": f"1:{drawing_scale}",
                 "DATE": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
                 "AUDIT_TAG": "SCAFFOLD TRACE - SEE MANIFEST",
-                "DESIGN_RUN_ID": str(design_run_id),
-                "EXPORT_ID": str(export_id),
-                "SOURCE_STATUS": _normalize_source_status(source_status_raw),
+                "DESIGN_RUN_ID": "TRACE: SEE MANIFEST",
+                "EXPORT_ID": "TRACE: SEE MANIFEST",
+                "SOURCE_STATUS": paper_source_status_label(source_status_raw),
                 "LOD_STATUS": "LOD 200",
             }
         )
-        block_ref.set_xdata(APPID_SCAFFOLD, xdata_strings("TITLE_BLOCK", audit_tag))
+        # Some preview/render engines ignore an ATTRIB invisibility flag. Keep
+        # opaque database UUIDs in machine-readable XDATA/manifest only.
+        block_ref.set_xdata(
+            APPID_SCAFFOLD,
+            xdata_strings(
+                "TITLE_BLOCK",
+                audit_tag,
+                f"design_run_id={design_run_id}",
+                f"export_id={export_id}",
+                f"source_status={_normalize_source_status(source_status_raw)}",
+            ),
+        )
 
         if display_scale != "NTS":
             self._draw_scale_bar(

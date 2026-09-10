@@ -6,6 +6,8 @@ import asyncio
 import hashlib
 import io
 import json
+import math
+import re
 import uuid
 import zipfile
 from copy import deepcopy
@@ -1056,6 +1058,38 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         "P-601",
         "P-602",
     } <= set(sanitary.layout_names_in_taborder())
+    for document, sheet_pairs in (
+        (architecture, (("A-101", "A-301"),)),
+        (electrical, (("E-101", "E-201"), ("E-102", "E-202"))),
+    ):
+        for left_sheet_id, right_sheet_id in sheet_pairs:
+            left_layers = {
+                str(entity.dxf.layer)
+                for entity in document.modelspace()
+                if _xdata(entity).get("cad_sheet_id") == left_sheet_id
+            }
+            right_layers = {
+                str(entity.dxf.layer)
+                for entity in document.modelspace()
+                if _xdata(entity).get("cad_sheet_id") == right_sheet_id
+            }
+            assert left_layers
+            assert right_layers
+            assert left_layers.isdisjoint(right_layers), (
+                f"{left_sheet_id} and {right_sheet_id} must be isolatable by layer"
+            )
+
+    for electrical_sheet_id in ("E-201", "E-202"):
+        electrical_sheet = next(
+            sheet
+            for sheet in next(
+                file_contract
+                for file_contract in package["discipline_files"]
+                if file_contract["file_name"] == "E-ELECTRICAL.dxf"
+            )["sheets"]
+            if sheet["sheet_id"] == electrical_sheet_id
+        )
+        assert _model_metrics(electrical, electrical_sheet)["collision_pair_count"] == 0
     for document in documents.values():
         paper_layouts = [
             layout for layout in document.layouts if layout.name != "Model"
@@ -1170,23 +1204,41 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         if _xdata(entity).get("source_layer") in {"S-PIPE", "S-VENT"}
     ]
     assert source_pipe_entities
-    expected_layer_prefix_by_pipe_type = {
-        "CW": "P-PIPE-CW-",
-        "HW": "P-PIPE-HW-",
-        "DR": "P-PIPE-SAN-",
-        "VT": "P-PIPE-VNT-",
+    expected_layer_base_by_pipe_type = {
+        "CW": "P-PIPE-CW",
+        "HW": "P-PIPE-HW",
+        "DR": "P-PIPE-SAN",
+        "VT": "P-PIPE-VNT",
     }
+    sanitary_model_kind_by_sheet_id = {
+        sheet["sheet_id"]: sheet["model_kind"]
+        for sheet in sanitary_manifest["sheets"]
+    }
+    view_role_by_model_kind = {
+        "sanitary_plan_zone": "ZONE",
+        "wet_room_detail": "DTL",
+    }
+
+    def expected_pipe_layer(entity: Any) -> str:
+        data = _xdata(entity)
+        layer = expected_layer_base_by_pipe_type[data["pipe_type"]]
+        floor_scope = data.get("floor_scope")
+        if not floor_scope:
+            return layer
+        model_kind = sanitary_model_kind_by_sheet_id[data["cad_sheet_id"]]
+        view_role = view_role_by_model_kind.get(model_kind)
+        return f"{layer}-{floor_scope}{f'-{view_role}' if view_role else ''}"
+
     pipe_layer_mismatches = [
         {
             "entity_type": entity.dxftype(),
             "target_layer": str(entity.dxf.layer),
             "pipe_type": _xdata(entity).get("pipe_type"),
             "route_id": _xdata(entity).get("route_id"),
+            "floor_scope": _xdata(entity).get("floor_scope"),
         }
         for entity in source_pipe_entities
-        if not str(entity.dxf.layer).startswith(
-            expected_layer_prefix_by_pipe_type[_xdata(entity)["pipe_type"]]
-        )
+        if str(entity.dxf.layer) != expected_pipe_layer(entity)
     ]
     assert not pipe_layer_mismatches
     source_fixture_entities = [
@@ -1195,10 +1247,45 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         if _xdata(entity).get("source_layer") == "S-FIXT"
     ]
     assert source_fixture_entities
+
+    def expected_fixture_layer(entity: Any) -> str:
+        data = _xdata(entity)
+        model_kind = sanitary_model_kind_by_sheet_id[data["cad_sheet_id"]]
+        view_role = view_role_by_model_kind.get(model_kind)
+        return (
+            f"P-FIXT-{data['floor_scope']}"
+            f"{f'-{view_role}' if view_role else ''}"
+        )
+
     assert all(
-        str(entity.dxf.layer).startswith("P-FIXT-")
+        str(entity.dxf.layer) == expected_fixture_layer(entity)
         for entity in source_fixture_entities
     )
+    floor_scoped_plan_entities = [
+        entity
+        for entity in (*source_pipe_entities, *source_fixture_entities)
+        if _xdata(entity).get("floor_scope")
+    ]
+    assert floor_scoped_plan_entities
+    assert all(
+        re.fullmatch(r"F[1-9][0-9]*", _xdata(entity)["floor_scope"])
+        for entity in floor_scoped_plan_entities
+    )
+    assert all(
+        _xdata(entity).get("cad_sheet_id") == "P-401"
+        for entity in source_pipe_entities
+        if not _xdata(entity).get("floor_scope")
+    ), "Only the inter-floor riser diagram may use the unscoped P pipe layer"
+    model_layer_names = {
+        str(entity.dxf.layer)
+        for document in (architecture, electrical, sanitary)
+        for entity in document.modelspace()
+    }
+    assert not {
+        layer
+        for layer in model_layer_names
+        if re.search(r"-(?:A|E|P|S)[0-9]{3,}$", layer)
+    }, "Model-space layers must not encode paper-sheet IDs"
     assert not any(
         str(entity.dxf.layer).startswith("S-")
         for entity in sanitary.modelspace()
@@ -1479,6 +1566,21 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     )
     assert route_schedule_contract["viewport_scale"] == "1:150"
     assert min(float(entity.dxf.height) / 150.0 for entity in route_schedule_entities) >= 2.0
+    schedule_rules = [
+        entity for entity in sanitary.modelspace().query("LINE")
+        if _xdata(entity).get("cad_sheet_id") == "P-602"
+        and _has_xdata_marker(entity, "SCHEDULE_GRID")
+        and abs(entity.dxf.start.y - entity.dxf.end.y) < 0.001
+    ]
+    for cell in route_schedule_entities:
+        if not _has_xdata_marker(cell, "SCHEDULE_CELL"):
+            continue
+        x, baseline = float(cell.dxf.insert.x), float(cell.dxf.insert.y)
+        assert not any(
+            min(rule.dxf.start.x, rule.dxf.end.x) <= x <= max(rule.dxf.start.x, rule.dxf.end.x)
+            and baseline <= rule.dxf.start.y <= baseline + float(cell.dxf.height)
+            for rule in schedule_rules
+        ), f"Schedule grid crosses printed cell {cell.dxf.text!r}"
     architecture_contract = next(
         row
         for row in package["discipline_files"]
@@ -1624,9 +1726,12 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
 
     north_stems = [
         entity
-        for entity in sanitary.modelspace().query("LINE")
+        for layout in sanitary.layouts if layout.name != "Model"
+        for entity in layout.query("LINE")
         if _xdata(entity).get("north_component") == "stem"
     ]
+    assert not [entity for entity in sanitary.modelspace()
+                if _has_xdata_marker(entity, "WCS_NORTH")]
     sanitary_plan_sheets = {
         row["sheet_id"]
         for file_contract in package_contract["files"]
@@ -1637,18 +1742,23 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
     assert {_xdata(entity)["cad_sheet_id"] for entity in north_stems} == (
         sanitary_plan_sheets
     )
-    assert all(
-        float(entity.dxf.end.x) == pytest.approx(float(entity.dxf.start.x))
-        and float(entity.dxf.end.y) > float(entity.dxf.start.y)
-        for entity in north_stems
-    )
+    assert len(north_stems) == len(sanitary_plan_sheets)
+    for stem in north_stems:
+        viewport = next(vp for vp in sanitary.layout(_xdata(stem)["cad_sheet_id"]).query("VIEWPORT")
+                        if int(vp.dxf.id) > 1)
+        twist = float(viewport.dxf.view_twist_angle)
+        dx, dy = stem.dxf.end.x - stem.dxf.start.x, stem.dxf.end.y - stem.dxf.start.y
+        # Undo paper-space twist; the printed vector must still be true north.
+        assert dx * math.cos(twist) - dy * math.sin(twist) == pytest.approx(0, abs=1e-6)
+        assert dx * math.sin(twist) + dy * math.cos(twist) > 0
     for detail in detail_sheets:
         viewport = next(vp for vp in sanitary.layout(detail["sheet_id"]).query("VIEWPORT")
                         if int(vp.dxf.id) > 1 and int(vp.dxf.status) > 0)
-        crop = tuple(float(value) for value in _xdata(viewport)["viewport_crop_bounds_mm"].split(","))
         stem = next(entity for entity in north_stems if _xdata(entity)["cad_sheet_id"] == detail["sheet_id"])
-        assert all(crop[0] <= point.x <= crop[2] and crop[1] <= point.y <= crop[3]
-                   for point in (stem.dxf.start, stem.dxf.end)), "True north must not be hidden by the detail crop"
+        center, width, height = viewport.dxf.center, viewport.dxf.width, viewport.dxf.height
+        assert all(center.x - width / 2 <= point.x <= center.x + width / 2
+                   and center.y - height / 2 <= point.y <= center.y + height / 2
+                   for point in (stem.dxf.start, stem.dxf.end)), "Detail north must be visible on paper"
 
     tampered_bundle = dict(bundle)
     tampered_manifest = deepcopy(manifest)
@@ -1788,6 +1898,12 @@ async def test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering
     }
     assert all(row["verdict"] == "PASS" for row in report["files"])
 
+    drawing_set_proof = json.loads(bundle["proofs/drawing_set_model.json"])
+    assert drawing_set_proof["lineage"] == {
+        key: manifest[key]
+        for key in ("project_id", "spec_id", "design_run_id", "export_id")
+    }
+
     for mutation in ("alias_text", "alias_metadata", "gap_caption", "context_geometry"):
         alias_bundle = dict(bundle)
         alias_manifest = deepcopy(manifest)
@@ -1843,6 +1959,31 @@ async def test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering
     ctb_report = build_discipline_cad_truth_report(manifest, ctb_bundle)
     assert ctb_report["verdict"] == "FAIL"
     assert any("dws/ctb" in error.lower() for error in ctb_report["errors"])
+
+    riser_bundle = dict(bundle)
+    riser_manifest = deepcopy(manifest)
+    sanitary = ezdxf.read(
+        io.StringIO(riser_bundle["P-SANITARY.dxf"].decode("utf-8"))
+    )
+    riser_line = next(
+        entity
+        for entity in sanitary.modelspace().query("LINE")
+        if _has_xdata_marker(entity, "SANITARY_RISER")
+        and _xdata(entity).get("route_id")
+    )
+    sanitary.modelspace().delete_entity(riser_line)
+    stream = io.StringIO()
+    sanitary.write(stream)
+    riser_bytes = stream.getvalue().encode("utf-8")
+    riser_bundle["P-SANITARY.dxf"] = riser_bytes
+    next(
+        row
+        for row in riser_manifest["cad_package_contract"]["discipline_files"]
+        if row["file_name"] == "P-SANITARY.dxf"
+    )["sha256"] = hashlib.sha256(riser_bytes).hexdigest()
+    riser_report = build_discipline_cad_truth_report(riser_manifest, riser_bundle)
+    assert riser_report["verdict"] == "FAIL"
+    assert any("riser route coverage" in error.lower() for error in riser_report["errors"])
 
     hash_manifest = deepcopy(manifest)
     hash_manifest["cad_package_contract"]["discipline_files"][0]["sha256"] = "0" * 64
@@ -2631,6 +2772,10 @@ async def test_oversized_sanitary_plan_emits_source_backed_enlarged_zones_at_1_5
             for entity in zone_entities
         ), f'{zone["sheet_id"]} is an empty sanitary coordination zone'
         metrics = _model_metrics(sanitary, zone)
+        assert metrics["text_count"] >= 2, {
+            "sheet_id": zone["sheet_id"],
+            "metrics": metrics,
+        }
         assert metrics["viewport_clipped_entity_count"] == 0, {
             "sheet_id": zone["sheet_id"],
             "metrics": metrics,

@@ -261,21 +261,35 @@ async def test_title_block_xtblk_with_all_fields(
         assert tag in attribs, f"Missing ATTRIB tag: {tag}"
         assert attribs[tag].strip() != "", f"ATTRIB tag '{tag}' has empty value"
 
-    # Human-facing title text must not leak the raw run/export UUIDs. The
-    # complete machine identity remains available in invisible attributes and
-    # title-block XDATA for audit tooling.
+    # Some preview/render engines ignore an invisible ATTRIB flag.  Human
+    # paper-space fields therefore carry only a readable trace reference; the
+    # complete immutable identifiers must remain in title-block XDATA.
     audit = attribs["AUDIT_TAG"]
     assert audit == "SCAFFOLD TRACE - SEE MANIFEST"
+    assert attribs["DESIGN_RUN_ID"] == "TRACE: SEE MANIFEST"
+    assert attribs["EXPORT_ID"] == "TRACE: SEE MANIFEST"
     attrib_entities = {attrib.dxf.tag: attrib for attrib in tb.attribs}
     assert attrib_entities["DESIGN_RUN_ID"].dxf.invisible == 1
     assert attrib_entities["EXPORT_ID"].dxf.invisible == 1
     title_xdata = [str(tag.value) for tag in tb.get_xdata("SCAFFOLD")]
     assert any(value.startswith("SCAFFOLD-RUN:") for value in title_xdata)
+    assert f"design_run_id={drawing_input.design_run_id}" in title_xdata
+    assert f"export_id={drawing_input.export_id}" in title_xdata
 
-    # SOURCE_STATUS must be one of the enum values
-    assert attribs["SOURCE_STATUS"] in {"verified", "preliminary", "needs_data"}, (
-        f"SOURCE_STATUS invalid: {attribs['SOURCE_STATUS']!r}"
-    )
+    # Paper-space provenance must communicate the review action without leaking
+    # internal status tokens. The exact normalized status remains in XDATA.
+    assert attribs["SOURCE_STATUS"] in {
+        "VERIFIED",
+        "PRELIMINARY",
+        "PRELIMINARY - CALCULATED",
+        "PRELIMINARY - DESIGN INPUT",
+        "PRELIMINARY - PROFILE DEFAULT",
+        "PRELIMINARY - DERIVED",
+        "PENDING DATA INPUT",
+        "PENDING ENGINEER INPUT",
+    }, f"SOURCE_STATUS invalid: {attribs['SOURCE_STATUS']!r}"
+    assert "_" not in attribs["SOURCE_STATUS"]
+    assert any(value.startswith("source_status=") for value in title_xdata)
 
 
 # ── Test 4: Negative Test — Legacy Layer Names Fail ────────────────────────

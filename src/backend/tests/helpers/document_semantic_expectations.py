@@ -14,8 +14,9 @@ import pypdf
 import openpyxl
 import ezdxf
 
-# Re-use STANDARD_LAYERS from format_validators to keep things consistent
-from tests.helpers.format_validators import STANDARD_LAYERS
+# Re-use the registry-backed predicate from format_validators to keep things
+# consistent with the format gate, including the only allowed floor qualifier.
+from tests.helpers.format_validators import is_registered_cad_layer
 
 # Document semantic expectations map keyed by doc_code
 DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
@@ -377,7 +378,7 @@ def _validate_single_dxf(dxf_bytes: bytes, doc_code: str, expectations: dict[str
     for entity in msp:
         layer = entity.dxf.layer
         found_layers.add(layer)
-        assert layer in STANDARD_LAYERS, (
+        assert is_registered_cad_layer(layer), (
             f"Entity {entity.dxftype()} in {doc_code} is on unregistered layer '{layer}'"
         )
         if entity.dxftype() in ("TEXT", "MTEXT"):
