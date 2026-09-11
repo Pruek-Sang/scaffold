@@ -131,6 +131,20 @@ def generate_layout(
     current_row_y = 0.0
     current_row_height = 0.0
     max_row_width_used = 0.0
+    wet_lane_width = (
+        max(
+            (
+                float(room.get("width_m", 3.0))
+                for room in sorted_rooms
+                if str(room.get("type", "")).lower() in WET_ROOM_TYPES
+            ),
+            default=0.0,
+        )
+        if variant != "area_rows"
+        else 0.0
+    )
+    wet_lane_height = 0.0
+    dry_lane_started = False
 
     for room_index, room in enumerate(sorted_rooms):
         width = max(float(room.get("width_m", 3.0)), 0.0)
@@ -142,10 +156,24 @@ def generate_layout(
             room.get("id"), floor_id=floor_id, name=name, index=room_index
         )
 
+        in_wet_lane = variant != "area_rows" and room_type.lower() in WET_ROOM_TYPES
+        if in_wet_lane:
+            current_row_x = 0.0
+            current_row_y = wet_lane_height
+            current_row_height = 0.0
+        elif variant != "area_rows" and not dry_lane_started:
+            current_row_x = wet_lane_width
+            current_row_y = 0.0
+            current_row_height = 0.0
+            dry_lane_started = True
+        row_origin = (
+            wet_lane_width if variant != "area_rows" and not in_wet_lane else 0.0
+        )
+
         # Never advance by a rotated/effective width while drawing the original
         # width. That mismatch was the source of overlapping room rectangles.
-        if current_row_x + width > max_row_width_m and current_row_x > 0.0:
-            current_row_x = 0.0
+        if current_row_x + width > max_row_width_m and current_row_x > row_origin:
+            current_row_x = row_origin
             current_row_y += current_row_height + ROW_GAP_M
             current_row_height = 0.0
 
@@ -166,6 +194,8 @@ def generate_layout(
         current_row_x += width + ROOM_GAP_M
         current_row_height = max(current_row_height, length + ROOM_GAP_M)
         max_row_width_used = max(max_row_width_used, current_row_x)
+        if in_wet_lane:
+            wet_lane_height = current_row_y + length
 
     content_width = max(
         (room.x + room.width for room in layout_rooms),
@@ -177,7 +207,7 @@ def generate_layout(
                 content_width - (layout_room.x + layout_room.width), 4
             )
 
-    total_length = current_row_y + current_row_height
+    total_length = max(current_row_y + current_row_height, wet_lane_height)
     return FloorLayout(
         floor_id=floor_id,
         floor_name=floor_name,

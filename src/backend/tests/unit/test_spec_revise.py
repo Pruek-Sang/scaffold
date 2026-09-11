@@ -17,8 +17,32 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 
-from app.services.spec_service import SpecService, deep_merge
+from app.services.brief_materialization import _derive_lot_dimensions
+from app.services.spec_service import (
+    SpecService,
+    deep_merge,
+    reconcile_site_dimension_edits,
+)
+
+
+@pytest.mark.parametrize("field", ["plot_width_m", "lot_width"])
+def test_revised_dimension_alias_drives_materialization(field: str) -> None:
+    base = {"site": {"lot_width": 11.55, "plot_width_m": 11.55, "lot_depth": 17.32}}
+    edits = {f"site.{field}": 12.0, "site.plot_depth_m": 16.0}
+    revised = deep_merge(base, edits)
+    reconcile_site_dimension_edits(revised, edits)
+    assert _derive_lot_dimensions(revised)[:2] == (12.0, 16.0)
+    assert base["site"]["lot_width"] == 11.55
+
+
+def test_conflicting_dimension_alias_revision_is_rejected() -> None:
+    edits = {"site.plot_width_m": 12.0, "site.lot_width": 14.0}
+    revised = deep_merge({}, edits)
+    with pytest.raises(HTTPException) as error:
+        reconcile_site_dimension_edits(revised, edits)
+    assert error.value.status_code == 422
 
 # ---------------------------------------------------------------------------
 # seed_roles override — prevents parent conftest from requiring a live DB
@@ -314,6 +338,7 @@ class TestReviseSpec:
             )
 
         mock_check_engineer.assert_called_once()
+        assert exc_info.value.status_code == 403
         # Verify the root field was extracted for engineer check
         call_args = mock_check_engineer.call_args[0]
         assert "structural_beam_specs" in call_args[0]

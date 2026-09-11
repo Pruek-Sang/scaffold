@@ -1,5 +1,62 @@
 # Phase 28I Handoff
 
+## 2026-09-12 Local Live-Failure Closure Checkpoint
+
+Work remains in `D:\Linux_Work\SCAFFOLD_canvas_detail` on
+`codex/phase28-engineer-ready-cad`; no worktree was created. Local HEAD is
+`c385f16` with an uncommitted scoped patch. `origin/main` is
+`99fe89b86ecbff2bccfae90ed765066585bdfe36`, the merge of PR #106. The current
+patch is not deployed and must not be described as live evidence.
+
+CD `34486228786` failed after deploy: live E2E had two failures and file-open
+had two failures plus teardown failure, so native validation was skipped. The
+deployed artifacts exposed three distinct causes, kept separate here:
+
+- The E2E lineage probe searched Model Space only although valid title lineage
+  can live in Paper Space. It now searches all layouts.
+- File-open required architectural layers in every discipline DXF. It now uses
+  exact A/E/P/S profiles while still requiring real Model Space entities; a
+  tampered A-ARCH package with A-ROOM entities removed still fails.
+- Product data was wrong for variation A: revised `plot_*` values coexisted
+  with stale `lot_*` aliases, and materialization reads the lot aliases first.
+  Explicit dotted revisions now synchronize each alias pair and reject
+  conflicting values. Wet-core variants now place wet rooms in a dedicated
+  side lane before mirroring the right variant; room IDs and dimensions are
+  unchanged.
+
+Variation B's former HTTP 400 was reproduced with the real two-floor room
+program. The current source generates standard-scale sanitary output: 1:75 or
+1:50 overviews, source-backed 1:50 coordination zones when required, and 1:25
+wet-room details. During the full matrix, `P-211` and `P-212` were found to
+project onto the same `ZONE` layers, duplicating entities in each viewport and
+creating ten collision pairs. Controlled presentation roles are now indexed
+as `ZONE01`, `ZONE02`, `DTL01`, and so on. These remain discipline/function/
+floor/view layers, not per-room or per-component layers; source identity stays
+in XDATA and manifests.
+
+Current local evidence, all from the same four generated ZIPs:
+
+- Semantic parser: 4/4 packages pass.
+- Scoped Phase 28I regression: 179 passed.
+- AutoCAD 2026 Core Console: 69/69 assertions pass across canonical/A/B/C;
+  each DXF opens, AUDITs with zero errors, saves DWG, reopens and AUDITs again.
+- Native AutoCAD plots: 97/97 contracted A/E/P sheets rendered.
+- Rendered drafting gate: 97/97 pass; minimum sheet 97.75 and minimum category
+  88.74. This is automated evidence, not Human Gate approval.
+
+Evidence roots:
+
+- packages: `scratch/acceptance-runs/phase28i-local-20260911-layer-isolation/`
+- native/render: `scratch/acceptance-runs/phase28i-native-layer-isolation-20260911/`
+
+Manual image inspection still keeps the Human Gate open. Fixture labels are on
+external rails and visible UUID/hash text is absent, but `P-211`/`P-202` retain
+dense room/system geometry near room labels and the note band. A licensed
+engineer must still inspect/edit/plot in AutoCAD GUI. Local PostgreSQL remains
+unavailable (`WinError 1225`), so the new DB materialization assertion is
+`UNRUN_LOCAL`, not PASS. Exact-SHA CI/CD, deployed same-byte Preview/Download,
+live cleanup and production native proof remain mandatory.
+
 ## 2026-09-10 Current Patch Checkpoint
 
 Work remains in this worktree only. Product patch `1ccaca8` and CI fixup
@@ -9,9 +66,10 @@ formatting and a nullable floor conversion in the truth gate; the fixup uses
 an explicit None guard, preserving floor zero. PR CI run `34449352784` passed.
 Main CI run `34484690608` passed and automatically dispatched CD `34486228786`
 on `99fe89b86ecbff2bccfae90ed765066585bdfe36`. The CD ci-gate/setup passed;
-frontend/backend/AI/golden gates are running. Deployment and live acceptance
-remain unproven. Local gate hardening commits `e93cd72` and `d2b62f5` are not
-included in this CD SHA and have not been pushed.
+CD completed FAILURE: deploy, smoke and live visual passed; live E2E and
+file-open failed, so native AutoCAD was skipped. Local gate hardening commits
+`e93cd72`, `d2b62f5`, and `c385f16` are not included in this CD SHA and have
+not been pushed.
 It introduces controlled view-role layer qualifiers so that otherwise shared
 floor context is isolatable in paper-space viewports: `RCP` for reflected
 ceiling plans, `PWR` for power plans, `ZONE` for sanitary coordination zones,
@@ -143,7 +201,44 @@ because no source-proven structural model exists for these scenarios.
   workflow-selected mode across producer, native runner and final validator,
   not let submitted evidence select its own required scenarios.
 
+## CD 34486228786 Failure Investigation
+
+- Downloaded post-test evidence to
+  `scratch/acceptance-runs/phase28i-cd-34486228786/post-test/`.
+- E2E searched only Model Space for lineage. Actual structural DXF has matching
+  lineage in its Paper Space sheets. The local validator now searches both and
+  passes the actual deployed canonical ZIP; no product metadata was added.
+- File-open imposed legacy floor-room layers on all discipline files. Local
+  semantic profiles now distinguish A/E/P/S, normalize registered floor/view
+  qualifiers, and still require model entities. Removing A-ROOM entities from
+  deployed A-ARCH fails despite retaining layer definitions. Full live harness
+  replay remains outstanding; this is not a CD PASS.
+- Actual variation A defects remain: wet-core expected left but unknown; site
+  expected 12000 x 16000 mm but observed 11550 x 17320 mm; legacy E-SLD exceeds
+  viewport. Do not change expected values to match these artifacts.
+- A later variation export fails HTTP 400 with sheet bounds 6750 x 11850 mm.
+  Identify the precise sheet/policy and reproduce before changing scale rules.
+- Investigate revised-spec materialization before renderer fixes: plot width
+  and depth are consumed in `brief_materialization.py`. Stale materialization
+  is a hypothesis, not yet a confirmed root cause.
+
 ## Must Remain Open
+
+Local follow-up (not deployed): spec revision reconciles lot/plot dimension
+aliases for explicit dotted-field edits and rejects conflicting edits. A pure
+reproduction showed stale lot aliases overriding revised plot dimensions before
+this fix. Wet-core variants now pack wet rooms in a side lane, preserving room
+sizes/IDs and area_rows behavior. The side-position regression failed for both
+variants before the fix. Contract/layout/spec suites pass 113 tests; scoped
+mypy passes the two changed product modules. DB materialization coverage now
+asserts actual bathroom side, but has not run locally: Docker Desktop starts
+while the engine query has not returned successfully. Never use production DB
+as a substitute. These changes require downstream wall/opening/export proof.
+
+The live DrawingSet has `floor.footprint=[]`, also assigned explicitly by
+`exports.py`. Room coordinates exist, but must not be replaced with a fabricated
+rectangular footprint. Keep the footprint/wet-core oracle issue open until the
+source model and spatial side calculation are reconciled correctly.
 
 1. Prove the current >=2.5 mm/fill/readability result on real project variation;
    the local canonical/A/B/C matrix is not universal coverage.

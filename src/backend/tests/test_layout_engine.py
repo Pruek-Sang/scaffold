@@ -32,6 +32,40 @@ def seed_roles():
     """No-op override: layout engine tests do not use DB."""
     return None
 
+
+@pytest.mark.parametrize("variant", ["wet_core_left", "wet_core_right"])
+def test_wet_core_variant_places_bathroom_on_requested_side(variant: str) -> None:
+    rooms = [
+        _make_room("Kitchen", 3, 3, room_type="kitchen"),
+        _make_room("Bathroom", 2, 2.5, room_type="bathroom"),
+        _make_room("Utility", 2, 2, room_type="utility"),
+        _make_room("Living", 4, 5),
+        _make_room("Bedroom", 4, 4, room_type="bedroom"),
+        _make_room("Parking", 3, 5.5, room_type="parking"),
+    ]
+    layout = generate_layout(rooms, uuid.uuid4(), "F1", 1, variant=variant)
+    min_x = min(room.x for room in layout.rooms)
+    max_x = max(room.x + room.width for room in layout.rooms)
+    mid_x = (min_x + max_x) / 2
+    bathroom = next(room for room in layout.rooms if room.room_type == "bathroom")
+    center_x = bathroom.x + bathroom.width / 2
+    assert center_x < mid_x if variant == "wet_core_left" else center_x > mid_x
+    assert {room.room_id for room in layout.rooms} == {room["id"] for room in rooms}
+    for room in layout.rooms:
+        source = next(item for item in rooms if item["id"] == room.room_id)
+        assert (room.width, room.length) == (source["width_m"], source["length_m"])
+        for other in layout.rooms:
+            if room.room_id == other.room_id:
+                continue
+            overlap_x = min(room.x + room.width, other.x + other.width) - max(
+                room.x, other.x
+            )
+            overlap_y = min(room.y + room.length, other.y + other.length) - max(
+                room.y, other.y
+            )
+            assert overlap_x <= 0 or overlap_y <= 0
+
+
 def _make_room(
     name: str,
     width_m: float,

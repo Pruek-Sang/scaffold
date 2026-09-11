@@ -427,13 +427,26 @@ def _bounds(points: Sequence[tuple[float, float]]) -> dict[str, float] | None:
 
 
 def _wet_core_side(floor: Mapping[str, Any]) -> str:
-    footprint_bounds = _bounds(_point_rows(floor.get("footprint")))
-    if footprint_bounds is None:
-        return "unknown"
-    center_x = (footprint_bounds["min_x"] + footprint_bounds["max_x"]) / 2.0
-    room_sides: set[str] = set()
     rooms = floor.get("rooms")
-    for room in rooms if isinstance(rooms, list) else []:
+    room_rows = rooms if isinstance(rooms, list) else []
+    reference_bounds = _bounds(_point_rows(floor.get("footprint")))
+    if reference_bounds is None:
+        # Some valid DrawingSets do not claim a first-class footprint. Room
+        # polygons are still source-bound geometry and provide an honest frame
+        # for checking whether the requested wet-core variant was materialized.
+        reference_bounds = _bounds(
+            [
+                point
+                for room in room_rows
+                if isinstance(room, Mapping)
+                for point in _point_rows(room.get("boundary_vertices"))
+            ]
+        )
+    if reference_bounds is None:
+        return "unknown"
+    center_x = (reference_bounds["min_x"] + reference_bounds["max_x"]) / 2.0
+    room_sides: set[str] = set()
+    for room in room_rows:
         if not isinstance(room, Mapping):
             continue
         room_type = str(room.get("room_type") or room.get("type") or "").lower()

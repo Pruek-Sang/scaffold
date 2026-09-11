@@ -454,21 +454,41 @@ def _model_layer_name(base_layer: str, sheet: CadSheetContract) -> str:
     ``F<n>`` scope is therefore a controlled visibility qualifier, not an
     arbitrary sheet/room/component layer. Enlarged zones and details project
     selected source context a second time, so they receive a controlled view
-    role qualifier. This keeps duplicated geometry isolatable without encoding
-    arbitrary sheet, room, or component IDs in layer names. Everything else
-    uses the canonical discipline/system/function layer and records the sheet
-    in XDATA.
+    role qualifier. Repeated zone/detail viewports receive a compact ordinal so
+    their source projections remain independently isolatable; the ordinal is a
+    view role, not a room or component ID. Everything else uses the canonical
+    discipline/system/function layer and records the sheet in XDATA.
     """
 
     normalized = "DEFPOINTS" if base_layer.lower() == "defpoints" else base_layer
     view_role = {
         "lighting_rcp": "RCP",
         "power_plan": "PWR",
-        "sanitary_plan_zone": "ZONE",
-        "wet_room_detail": "DTL",
         "site_plan": "SITE",
         "roof_plan": "ROOF",
     }.get(sheet.model_kind)
+    if sheet.model_kind == "sanitary_plan_zone":
+        match = re.fullmatch(
+            r"F[1-9][0-9]*-Z0*([1-9][0-9]*)",
+            sheet.viewport_crop_source_id or "",
+        )
+        if match is None:
+            raise ValueError(
+                f"{sheet.sheet_id} has an invalid sanitary plan-zone source ID"
+            )
+        view_role = f"ZONE{int(match.group(1)):02d}"
+    elif sheet.model_kind == "wet_room_detail":
+        try:
+            detail_number = int(sheet.sheet_id.removeprefix("P-")) - 700
+        except ValueError as error:
+            raise ValueError(
+                f"{sheet.sheet_id} has an invalid wet-room detail sheet ID"
+            ) from error
+        if detail_number < 1:
+            raise ValueError(
+                f"{sheet.sheet_id} has an invalid wet-room detail sheet ID"
+            )
+        view_role = f"DTL{detail_number:02d}"
     scoped = normalized
     if (
         sheet.floor_number is not None
@@ -1812,6 +1832,7 @@ def _select_viewport_solution(
     display_scale: str,
     *,
     viewport_policy: object | None = None,
+    sheet_context: str | None = None,
 ) -> _ViewportSolution:
     """Choose a paper-space scale/twist from primary source geometry only."""
 
@@ -1864,8 +1885,12 @@ def _select_viewport_solution(
             candidates,
             key=lambda value: (value.scale, -value.geometry_fill_ratio, value.twist_deg),
         )
+    context = f"{sheet_context}: " if sheet_context else ""
     raise ValueError(
-        f"Sheet bounds {width:.0f} x {height:.0f} mm exceed supported A3 scales"
+        f"{context}Sheet bounds {width:.0f} x {height:.0f} mm exceed supported "
+        f"A3 scales; requested={display_scale}, allowed_scales={supported_scales}, "
+        f"allowed_twists_deg={allowed_twists}, usable_paper_mm="
+        f"{paper_width:.0f}x{paper_height:.0f}"
     )
 
 
@@ -1889,6 +1914,7 @@ def _normalize_text_for_scale(
     minimum_paper_height_mm: float = _MIN_PAPER_TEXT_HEIGHT_MM,
     viewport_policy: object | None = None,
     viewport_bounds: tuple[float, float, float, float] | None = None,
+    sheet_context: str | None = None,
 ) -> tuple[tuple[float, float, float, float], _ViewportSolution]:
     """Keep model-space annotations legible at the final fitted scale."""
 
@@ -1897,6 +1923,7 @@ def _normalize_text_for_scale(
         bounds,
         display_scale,
         viewport_policy=viewport_policy,
+        sheet_context=sheet_context,
     )
     scale = solution.scale
     for _attempt in range(len(SUPPORTED_SCALES) + 1):
@@ -1915,6 +1942,7 @@ def _normalize_text_for_scale(
             bounds,
             display_scale,
             viewport_policy=viewport_policy,
+            sheet_context=sheet_context,
         )
         if next_solution == solution:
             return bounds, solution
@@ -3889,6 +3917,7 @@ def _render_discipline(
                 minimum_paper_height_mm=minimum_paper_height,
                 viewport_policy=sheet.viewport_policy,
                 viewport_bounds=viewport_bounds,
+                sheet_context=f"{sheet.sheet_id} ({sheet.model_kind})",
             )
             _reflow_sheet_annotations(
                 sheet_entities,
@@ -3901,12 +3930,14 @@ def _render_discipline(
                 minimum_paper_height_mm=minimum_paper_height,
                 viewport_policy=sheet.viewport_policy,
                 viewport_bounds=viewport_bounds,
+                sheet_context=f"{sheet.sheet_id} ({sheet.model_kind})",
             )
         else:
             viewport_solution = _select_viewport_solution(
                 model_bounds,
                 sheet.scale,
                 viewport_policy=sheet.viewport_policy,
+                sheet_context=f"{sheet.sheet_id} ({sheet.model_kind})",
             )
         actual_scale = viewport_solution.scale
         display_scale = "NTS" if sheet.scale == "NTS" else f"1:{actual_scale}"
