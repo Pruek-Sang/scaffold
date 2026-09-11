@@ -111,6 +111,47 @@ def read_json(path: Path) -> dict:
     return data
 
 
+def validate_cad_scenario_coverage(native_cad: dict, rendered_cad: dict) -> None:
+    # Full-mode coverage is runner-owned, never selected by submitted evidence.
+    required = {"canonical", "A", "B", "C"}
+    for evidence in (native_cad, rendered_cad):
+        names = evidence.get("required_scenarios")
+        if (
+            not isinstance(names, list)
+            or not all(isinstance(name, str) for name in names)
+            or len(names) != len(required)
+            or set(names) != required
+        ):
+            fail("Rendered CAD drafting proof scenario set differs from required coverage")
+    lineage = rendered_cad.get("lineage")
+    if not isinstance(lineage, dict):
+        fail("Rendered CAD drafting lineage is missing")
+    for rows in (native_cad.get("packages"), lineage.get("packages")):
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            fail("CAD scenario packages must be objects")
+        names = [row.get("scenario") for row in rows]
+        if (
+            not all(isinstance(name, str) for name in names)
+            or len(names) != len(required)
+            or set(names) != required
+        ):
+            fail("Rendered CAD drafting lineage does not cover every native scenario")
+
+
+def validate_native_package_identity(package: dict, scenario: str) -> None:
+    source_zip = package.get("source_zip")
+    source_hash = source_zip.get("sha256") if isinstance(source_zip, dict) else None
+    if (
+        not isinstance(source_hash, str)
+        or len(source_hash) != 64
+        or any(char not in "0123456789abcdef" for char in source_hash)
+    ):
+        fail(f"Native CAD proof {scenario} requires a valid ZIP SHA-256")
+    for key in ("project_id", "spec_id", "design_run_id", "export_id"):
+        if not isinstance(package.get(key), str) or not package[key].strip():
+            fail(f"Native CAD proof {scenario} requires {key}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Post-deploy anti-forgery gate for live acceptance evidence"
@@ -173,6 +214,7 @@ def main() -> None:
 
     native_cad = oracle_evidence["native-autocad-verdict.json"]
     rendered_cad = oracle_evidence["cad-rendered-drafting-verdict.json"]
+    validate_cad_scenario_coverage(native_cad, rendered_cad)
     rendered_lineage = rendered_cad.get("lineage", {})
     if rendered_lineage.get("source_zip_sha256") != native_cad.get(
         "source_zip_sha256"
@@ -192,13 +234,10 @@ def main() -> None:
         for row in rendered_lineage.get("packages", [])
         if row.get("scenario")
     }
-    if set(rendered_cad.get("required_scenarios", [])) != required_cad_scenarios:
-        fail("Rendered CAD drafting proof scenario set differs from native evidence")
-    if set(rendered_packages) != required_cad_scenarios:
-        fail("Rendered CAD drafting lineage does not cover every native scenario")
     for scenario in sorted(required_cad_scenarios):
         native_package = native_packages.get(scenario, {})
         rendered_package = rendered_packages[scenario]
+        validate_native_package_identity(native_package, scenario)
         if rendered_package.get("source_zip_sha256") != native_package.get(
             "source_zip", {}
         ).get("sha256"):

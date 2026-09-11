@@ -373,6 +373,25 @@ class TestBriefMaterialization:
             )
 
         assert left_by_room.keys() == right_by_room.keys()
+        rooms_result = await test_session.execute(
+            select(Room).where(Room.project_id == test_project.id)
+        )
+        bathroom_ids = {
+            room.id
+            for room in rooms_result.scalars().all()
+            if room.room_type in {"bathroom", "toilet", "wc", "restroom"}
+        }
+        assert bathroom_ids
+        for side, boundaries in (("left", left_by_room), ("right", right_by_room)):
+            all_x = [x for points in boundaries.values() for x, _ in points]
+            center_x = (min(all_x) + max(all_x)) / 2
+            for room_id in bathroom_ids:
+                room_x = [x for x, _ in boundaries[room_id]]
+                room_center = (min(room_x) + max(room_x)) / 2
+                if side == "left":
+                    assert room_center < center_x
+                else:
+                    assert room_center > center_x
         assert any(
             left_by_room[room_id] != right_by_room[room_id] for room_id in left_by_room
         )

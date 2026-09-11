@@ -31,7 +31,7 @@ STANDARD_LAYERS = frozenset(
 )
 _FLOOR_SCOPED_LAYER = re.compile(
     r"^(?P<base>[A-Z0-9-]+)-F(?P<floor>[1-9][0-9]*)"
-    r"(?:-(?:RCP|PWR|ZONE|DTL))?$"
+    r"(?:-(?:RCP|PWR|ZONE(?:0*[1-9][0-9]*)?|DTL(?:0*[1-9][0-9]*)?))?$"
 )
 _VIEW_SCOPED_LAYER = re.compile(
     r"^(?P<base>[A-Z0-9-]+)-(?:SITE|ROOF)$"
@@ -47,6 +47,16 @@ def is_registered_cad_layer(layer: object) -> bool:
         return True
     match = _VIEW_SCOPED_LAYER.fullmatch(normalized)
     return bool(match and match.group("base") in CANONICAL_LAYER_BY_NAME)
+
+
+def canonical_cad_layer(layer: object) -> str:
+    """Return the registered base behind a controlled floor/view qualifier."""
+    normalized = str(layer)
+    for pattern in (_FLOOR_SCOPED_LAYER, _VIEW_SCOPED_LAYER):
+        match = pattern.fullmatch(normalized)
+        if match:
+            return str(match.group("base"))
+    return normalized
 
 
 def validate_pdf_format(

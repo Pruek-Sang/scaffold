@@ -129,6 +129,7 @@ def _cad_truth_facts_package(
     tamper_model_hash: bool = False,
     tamper_proof_hash: bool = False,
     tamper_truth_count: bool = False,
+    room_bounds_without_footprint: bool = False,
 ) -> bytes:
     drawing = _drawing_payload(structural=False)
     composition = drawing["composition"]
@@ -142,6 +143,20 @@ def _cad_truth_facts_package(
         [2000, 3000],
         [0, 3000],
     ]
+    if room_bounds_without_footprint:
+        floors[0]["footprint"] = []
+        floors[0]["rooms"].append(
+            {
+                "id": "ROOM-03",
+                "room_type": "bedroom",
+                "boundary_vertices": [
+                    [6000, 0],
+                    [10000, 0],
+                    [10000, 4000],
+                    [6000, 4000],
+                ],
+            }
+        )
     floors[1]["footprint"] = [[0, 0], [10000, 0], [10000, 10000], [0, 10000]]
     floors[1]["rooms"][0]["boundary_vertices"] = [
         [5000, 0],
@@ -677,6 +692,14 @@ def test_cad_truth_fact_extractor_recomputes_spatial_and_count_contracts() -> No
     ]
     assert len(facts["floor_geometry_hash"]) == 64
     assert len(facts["spatial_contract_hash"]) == 64
+
+
+def test_cad_truth_fact_extractor_uses_source_room_bounds_without_footprint() -> None:
+    facts = extract_cad_package_truth_facts(
+        _cad_truth_facts_package(room_bounds_without_footprint=True)
+    )
+
+    assert facts["wet_core_side_by_floor"] == {"1": "left", "2": "none"}
 
 
 def test_cad_truth_fact_extractor_rejects_proof_hash_tampering() -> None:

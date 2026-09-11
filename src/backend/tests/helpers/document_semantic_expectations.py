@@ -16,7 +16,30 @@ import ezdxf
 
 # Re-use the registry-backed predicate from format_validators to keep things
 # consistent with the format gate, including the only allowed floor qualifier.
-from tests.helpers.format_validators import is_registered_cad_layer
+from tests.helpers.format_validators import (
+    canonical_cad_layer,
+    is_registered_cad_layer,
+)
+
+
+CAD_DISCIPLINE_EXPECTATIONS = {
+    "A-ARCH.dxf": {
+        "required_layers": ["A-WALL", "A-ROOM"],
+        "required_texts": ["NOT FOR CONSTRUCTION"],
+    },
+    "E-ELECTRICAL.dxf": {
+        "required_layers": ["E-PANEL", "E-CIRC"],
+        "required_texts": ["NOT FOR CONSTRUCTION"],
+    },
+    "P-SANITARY.dxf": {
+        "required_layers": ["P-ANNO", "P-FIXT"],
+        "required_texts": ["NOT FOR CONSTRUCTION"],
+    },
+    "S-STRUCTURAL-PRELIM.dxf": {
+        "required_layers": ["S-ANNO"],
+        "required_texts": ["NOT FOR CONSTRUCTION"],
+    },
+}
 
 # Document semantic expectations map keyed by doc_code
 DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
@@ -349,7 +372,10 @@ def validate_document_semantics(content: bytes, doc_code: str) -> None:
 
             for dxf_name in dxf_names:
                 dxf_bytes = zf.read(dxf_name)
-                _validate_single_dxf(dxf_bytes, doc_code, expectations)
+                file_expectations = CAD_DISCIPLINE_EXPECTATIONS.get(
+                    dxf_name, expectations
+                )
+                _validate_single_dxf(dxf_bytes, doc_code, file_expectations)
             zf.close()
         else:
             _validate_single_dxf(content, doc_code, expectations)
@@ -381,6 +407,7 @@ def _validate_single_dxf(dxf_bytes: bytes, doc_code: str, expectations: dict[str
         assert is_registered_cad_layer(layer), (
             f"Entity {entity.dxftype()} in {doc_code} is on unregistered layer '{layer}'"
         )
+        found_layers.add(canonical_cad_layer(layer))
         if entity.dxftype() in ("TEXT", "MTEXT"):
             txt_val = (
                 entity.dxf.text
@@ -389,6 +416,15 @@ def _validate_single_dxf(dxf_bytes: bytes, doc_code: str, expectations: dict[str
             )
             if txt_val:
                 found_text.append(txt_val)
+
+    # Printed safety notes may live in Paper Space, but required geometry must
+    # still be backed by Model Space entities, not empty layer table entries.
+    for layout in doc.layouts:
+        if layout.name == "Model":
+            continue
+        for entity in layout:
+            if entity.dxftype() in ("TEXT", "MTEXT"):
+                found_text.append(entity.dxf.text if entity.dxftype() == "TEXT" else entity.text)
 
     # Check required layers
     missing_layers = [layer for layer in expectations.get("required_layers", []) if layer not in found_layers]

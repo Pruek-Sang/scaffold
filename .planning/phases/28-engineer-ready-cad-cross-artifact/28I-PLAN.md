@@ -2,6 +2,21 @@
 
 Status: IN EXECUTION
 
+2026-09-12 live-failure checkpoint: CD `34486228786` deployed PR #106 but
+failed live E2E/file-open before native validation. The current local patch
+corrects two false-negative gate assumptions and two product-data defects
+without weakening expected values: site lot/plot aliases are synchronized on
+explicit spec revision, and wet-core variants are actually placed on the
+requested side. The exact two-floor live-B room-program shape now exports with
+standard sanitary scales. Repeated sanitary zones/details use indexed
+controlled view roles (`ZONE01`, `ZONE02`, `DTL01`, ...) so each viewport sees
+only its own projected context; these are not room/component layers. Four local
+ZIPs pass semantic validation, AutoCAD Core Console 69/69, and rendered
+drafting 97/97 (minimum sheet 97.75, minimum category 88.74). The scoped
+regression suite passes 179 tests. Local PostgreSQL is unavailable, and the
+patch is neither committed nor deployed; Waves 28I-17, 28I-19 and 28I-20 stay
+open.
+
 2026-09-10 readability/export checkpoint: the current uncommitted patch keeps
 the existing pipeline and fixes the current package contract rather than
 relaxing the drawing gate.  A first controlled render (v2) failed 6 of 98

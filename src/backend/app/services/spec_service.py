@@ -59,6 +59,30 @@ def deep_merge(base: dict[str, Any], edits: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def reconcile_site_dimension_edits(
+    spec_json: dict[str, Any], edits: dict[str, Any]
+) -> None:
+    """Keep Brief dimension aliases aligned with explicit revision inputs."""
+    site = spec_json.get("site")
+    if not isinstance(site, dict):
+        return
+    for canonical, alias in (
+        ("plot_width_m", "lot_width"),
+        ("plot_depth_m", "lot_depth"),
+    ):
+        changed = [key for key in (canonical, alias) if f"site.{key}" in edits]
+        if not changed:
+            continue
+        if len(changed) == 2 and site[canonical] != site[alias]:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Conflicting site dimension aliases: {canonical} and {alias}",
+            )
+        value = site[changed[0]]
+        site[canonical] = copy.deepcopy(value)
+        site[alias] = copy.deepcopy(value)
+
+
 # ── Service class ───────────────────────────────────────────────────────
 
 
@@ -288,6 +312,7 @@ class SpecService:
 
         # Deep-merge edits into existing spec_json
         new_spec_json = deep_merge(spec.spec_json, edits)
+        reconcile_site_dimension_edits(new_spec_json, edits)
 
         # Check engineer-only field access on the ROOT of each dotted path
         edited_roots = {k.split(".", maxsplit=1)[0] for k in edits}

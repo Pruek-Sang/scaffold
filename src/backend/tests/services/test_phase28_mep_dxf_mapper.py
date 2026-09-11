@@ -25,6 +25,7 @@ from app.services.calculators.layout_engine import (
     generate_layout,
     select_layout_variant,
 )
+from app.services.calculators.room_program import build_residential_room_program
 from app.services.cross_artifact_trace import (
     build_electrical_artifact_trace,
     build_engineer_package_parity,
@@ -1214,10 +1215,19 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         sheet["sheet_id"]: sheet["model_kind"]
         for sheet in sanitary_manifest["sheets"]
     }
-    view_role_by_model_kind = {
-        "sanitary_plan_zone": "ZONE",
-        "wet_room_detail": "DTL",
+    sanitary_sheet_by_id = {
+        sheet["sheet_id"]: sheet for sheet in sanitary_manifest["sheets"]
     }
+
+    def expected_view_role(sheet_id: str, model_kind: str) -> str | None:
+        if model_kind == "sanitary_plan_zone":
+            source_id = sanitary_sheet_by_id[sheet_id]["viewport_crop_source_id"]
+            zone_number = int(str(source_id).rsplit("Z", 1)[1])
+            return f"ZONE{zone_number:02d}"
+        if model_kind == "wet_room_detail":
+            detail_number = int(sheet_id.removeprefix("P-")) - 700
+            return f"DTL{detail_number:02d}"
+        return None
 
     def expected_pipe_layer(entity: Any) -> str:
         data = _xdata(entity)
@@ -1226,7 +1236,7 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         if not floor_scope:
             return layer
         model_kind = sanitary_model_kind_by_sheet_id[data["cad_sheet_id"]]
-        view_role = view_role_by_model_kind.get(model_kind)
+        view_role = expected_view_role(data["cad_sheet_id"], model_kind)
         return f"{layer}-{floor_scope}{f'-{view_role}' if view_role else ''}"
 
     pipe_layer_mismatches = [
@@ -1251,7 +1261,7 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     def expected_fixture_layer(entity: Any) -> str:
         data = _xdata(entity)
         model_kind = sanitary_model_kind_by_sheet_id[data["cad_sheet_id"]]
-        view_role = view_role_by_model_kind.get(model_kind)
+        view_role = expected_view_role(data["cad_sheet_id"], model_kind)
         return (
             f"P-FIXT-{data['floor_scope']}"
             f"{f'-{view_role}' if view_role else ''}"
@@ -2626,6 +2636,77 @@ async def test_phase28_house_variation_matrix_is_source_driven() -> None:
         )
 
     assert len(model_signatures) == len(scenarios)
+
+
+@pytest.mark.asyncio
+async def test_live_scenario_b_room_program_fits_readable_sanitary_scales() -> None:
+    """Protect the exact 2-floor room-program shape that failed live export."""
+    spec = _scenario_spec(
+        floors=2,
+        bedrooms=2,
+        bathrooms=2,
+        phases=1,
+        solar_intent="none",
+        layout_variant="wet_core_right",
+    )
+    room_program = build_residential_room_program(
+        floor_count=2,
+        bedroom_count=2,
+        bathroom_count=2,
+        car_count=1,
+    )
+    spec["rooms"] = [
+        {
+            "id": f"52000000-0000-0000-0000-{index:012d}",
+            "name": room["name"],
+            "type": room["room_type"],
+            "floor_number": room["floor_number"],
+            "width": room["width_m"],
+            "length": room["length_m"],
+        }
+        for index, room in enumerate(
+            (room for floor_rooms in room_program for room in floor_rooms), start=1
+        )
+    ]
+    spec["orientation"] = "east"
+
+    generated = await DXFGenerator().generate(await _input_from_spec(spec))
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as bundle:
+        manifest = json.loads(bundle.read("manifest.json"))
+    sanitary = next(
+        file
+        for file in manifest["cad_package_contract"]["discipline_files"]
+        if file["file_name"] == "P-SANITARY.dxf"
+    )
+    sheets = sanitary["sheets"]
+    overviews = [
+        sheet for sheet in sheets if sheet["model_kind"] == "sanitary_plan"
+    ]
+    zones = [
+        sheet for sheet in sheets if sheet["model_kind"] == "sanitary_plan_zone"
+    ]
+    details = [
+        sheet for sheet in sheets if sheet["model_kind"] == "wet_room_detail"
+    ]
+
+    assert {sheet["floor_number"] for sheet in overviews} == {1, 2}
+    assert all(
+        sheet["viewport_scale"] in {"1:50", "1:75", "1:100"}
+        for sheet in overviews
+    )
+    assert all(sheet["viewport_scale"] == "1:50" for sheet in zones)
+    assert all(sheet["viewport_scale"] == "1:25" for sheet in details)
+    zone_layer_sets = [set(sheet["active_layers"]) for sheet in zones]
+    assert all(
+        left.isdisjoint(right)
+        for index, left in enumerate(zone_layer_sets)
+        for right in zone_layer_sets[index + 1 :]
+    )
+    for overview in overviews:
+        if overview["viewport_scale"] != "1:50":
+            assert any(
+                zone["floor_number"] == overview["floor_number"] for zone in zones
+            )
 
 
 @pytest.mark.asyncio

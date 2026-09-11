@@ -13,6 +13,7 @@ import ast
 import base64
 import json
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -2065,8 +2066,80 @@ def test_live_native_autocad_gate_consumes_the_deployed_dxf_export() -> None:
         assert fragment in workflow_source
     assert '"native-autocad-verdict.json"' in gate_source
     assert '"cad-rendered-drafting-verdict.json"' in gate_source
-    assert "Rendered CAD drafting proof is not bound to the native source ZIP" in gate_source
+    assert (
+        "Rendered CAD drafting proof is not bound to the native source ZIP"
+        in gate_source
+    )
     assert "Rendered CAD drafting proof scenario set differs" in gate_source
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "valid",
+        "empty",
+        "missing",
+        "duplicate",
+        "native_missing",
+        "rendered_duplicate",
+        "malformed_lineage",
+        "malformed_package",
+    ],
+)
+def test_cad_evidence_cannot_self_declare_reduced_coverage(mutation: str) -> None:
+    gate = runpy.run_path(
+        str(REPO_ROOT / "scratch" / "governance" / "assert_live_acceptance_evidence.py")
+    )
+    scenarios = ["canonical", "A", "B", "C"]
+    if mutation == "empty":
+        scenarios = []
+    elif mutation == "missing":
+        scenarios = ["canonical", "A", "B"]
+    elif mutation == "duplicate":
+        scenarios += ["C"]
+    native = {
+        "required_scenarios": scenarios,
+        "packages": [{"scenario": name} for name in scenarios],
+    }
+    rendered = {
+        "required_scenarios": scenarios,
+        "lineage": {"packages": [{"scenario": name} for name in scenarios]},
+    }
+    if mutation == "native_missing":
+        native["packages"] = native["packages"][:-1]
+    elif mutation == "rendered_duplicate":
+        rendered["lineage"]["packages"][-1] = {"scenario": "B"}
+    elif mutation == "malformed_lineage":
+        rendered["lineage"] = None
+    elif mutation == "malformed_package":
+        native["packages"][0] = "canonical"
+    validate = gate["validate_cad_scenario_coverage"]
+    if mutation == "valid":
+        validate(native, rendered)
+    else:
+        with pytest.raises(SystemExit):
+            validate(native, rendered)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [None, "source_zip", "project_id", "spec_id", "design_run_id", "export_id"],
+)
+def test_native_package_requires_nonempty_identity(missing: str | None) -> None:
+    gate = runpy.run_path(
+        str(REPO_ROOT / "scratch/governance/assert_live_acceptance_evidence.py")
+    )
+    package = {
+        key: "source-id"
+        for key in ("project_id", "spec_id", "design_run_id", "export_id")
+    }
+    package["source_zip"] = {"sha256": "a" * 64}
+    if missing is not None:
+        package[missing] = None
+        with pytest.raises(SystemExit):
+            gate["validate_native_package_identity"](package, "canonical")
+    else:
+        gate["validate_native_package_identity"](package, "canonical")
 
 
 def test_phase28h_live_variation_gate_is_blocking_and_exact_byte_bound() -> None:

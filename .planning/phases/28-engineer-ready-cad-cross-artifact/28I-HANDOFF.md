@@ -1,8 +1,75 @@
 # Phase 28I Handoff
 
+## 2026-09-12 Local Live-Failure Closure Checkpoint
+
+Work remains in `D:\Linux_Work\SCAFFOLD_canvas_detail` on
+`codex/phase28-engineer-ready-cad`; no worktree was created. Local HEAD is
+`c385f16` with an uncommitted scoped patch. `origin/main` is
+`99fe89b86ecbff2bccfae90ed765066585bdfe36`, the merge of PR #106. The current
+patch is not deployed and must not be described as live evidence.
+
+CD `34486228786` failed after deploy: live E2E had two failures and file-open
+had two failures plus teardown failure, so native validation was skipped. The
+deployed artifacts exposed three distinct causes, kept separate here:
+
+- The E2E lineage probe searched Model Space only although valid title lineage
+  can live in Paper Space. It now searches all layouts.
+- File-open required architectural layers in every discipline DXF. It now uses
+  exact A/E/P/S profiles while still requiring real Model Space entities; a
+  tampered A-ARCH package with A-ROOM entities removed still fails.
+- Product data was wrong for variation A: revised `plot_*` values coexisted
+  with stale `lot_*` aliases, and materialization reads the lot aliases first.
+  Explicit dotted revisions now synchronize each alias pair and reject
+  conflicting values. Wet-core variants now place wet rooms in a dedicated
+  side lane before mirroring the right variant; room IDs and dimensions are
+  unchanged.
+
+Variation B's former HTTP 400 was reproduced with the real two-floor room
+program. The current source generates standard-scale sanitary output: 1:75 or
+1:50 overviews, source-backed 1:50 coordination zones when required, and 1:25
+wet-room details. During the full matrix, `P-211` and `P-212` were found to
+project onto the same `ZONE` layers, duplicating entities in each viewport and
+creating ten collision pairs. Controlled presentation roles are now indexed
+as `ZONE01`, `ZONE02`, `DTL01`, and so on. These remain discipline/function/
+floor/view layers, not per-room or per-component layers; source identity stays
+in XDATA and manifests.
+
+Current local evidence, all from the same four generated ZIPs:
+
+- Semantic parser: 4/4 packages pass.
+- Scoped Phase 28I regression: 179 passed.
+- AutoCAD 2026 Core Console: 69/69 assertions pass across canonical/A/B/C;
+  each DXF opens, AUDITs with zero errors, saves DWG, reopens and AUDITs again.
+- Native AutoCAD plots: 97/97 contracted A/E/P sheets rendered.
+- Rendered drafting gate: 97/97 pass; minimum sheet 97.75 and minimum category
+  88.74. This is automated evidence, not Human Gate approval.
+
+Evidence roots:
+
+- packages: `scratch/acceptance-runs/phase28i-local-20260911-layer-isolation/`
+- native/render: `scratch/acceptance-runs/phase28i-native-layer-isolation-20260911/`
+
+Manual image inspection still keeps the Human Gate open. Fixture labels are on
+external rails and visible UUID/hash text is absent, but `P-211`/`P-202` retain
+dense room/system geometry near room labels and the note band. A licensed
+engineer must still inspect/edit/plot in AutoCAD GUI. Local PostgreSQL remains
+unavailable (`WinError 1225`), so the new DB materialization assertion is
+`UNRUN_LOCAL`, not PASS. Exact-SHA CI/CD, deployed same-byte Preview/Download,
+live cleanup and production native proof remain mandatory.
+
 ## 2026-09-10 Current Patch Checkpoint
 
-Work remains in this worktree only.  The patch is not committed or deployed.
+Work remains in this worktree only. Product patch `1ccaca8` and CI fixup
+`e0f5882` were merged in PR #106 as `99fe89b86ecbff2bccfae90ed765066585bdfe36`.
+CI run `34441222806` failed on frontend
+formatting and a nullable floor conversion in the truth gate; the fixup uses
+an explicit None guard, preserving floor zero. PR CI run `34449352784` passed.
+Main CI run `34484690608` passed and automatically dispatched CD `34486228786`
+on `99fe89b86ecbff2bccfae90ed765066585bdfe36`. The CD ci-gate/setup passed;
+CD completed FAILURE: deploy, smoke and live visual passed; live E2E and
+file-open failed, so native AutoCAD was skipped. Local gate hardening commits
+`e93cd72`, `d2b62f5`, and `c385f16` are not included in this CD SHA and have
+not been pushed.
 It introduces controlled view-role layer qualifiers so that otherwise shared
 floor context is isolatable in paper-space viewports: `RCP` for reflected
 ceiling plans, `PWR` for power plans, `ZONE` for sanitary coordination zones,
@@ -21,9 +88,10 @@ passes 98/98 sheets, minimum sheet score 97.75 and minimum rubric category
 AUDITs canonical/A/B/C with zero errors.  This is local generated-byte
 evidence only, under `scratch/acceptance-runs/phase28i-readability-20260910-v3/`.
 
-Verification completed on the current patch: focused CAD foundation/MEP suite
-150 passed; Documents component suite 58 passed; TypeScript, scoped ESLint,
-Ruff, compileall and `git diff --check` pass.  A broader local command showed
+Verified after the CI fixup: focused CAD foundation/MEP suite 28 passed;
+mypy passes all 202 source files; source ESLint passes. Earlier Documents
+component evidence records 58 passed. E2E files are outside the repository
+ESLint configuration and are not covered by that ESLint result. A broader local command showed
 22 DB-fixture setup errors because local PostgreSQL refused connections; those
 are not counted as passing.  Full Phase 28I remains `FINAL_NEEDS_EVIDENCE`
 until a committed exact SHA passes CI/CD, deployed same-byte Preview/Download
@@ -116,7 +184,61 @@ Runner metadata and local hashes do not prove that production serves these bytes
 These are local fixture inputs, not production projects. Structural is omitted
 because no source-proven structural model exists for these scenarios.
 
+## Evidence Coverage Hardening (2026-09-10)
+
+- Reproduced four false-green coverage cases: empty, missing, duplicate scenario
+  declarations and a missing native package. The old helper passed these inputs.
+- Final evidence validation now requires the current runner-owned full matrix
+  (canonical/A/B/C), rejects malformed or duplicate package coverage, and retains
+  the existing per-package export/source hash comparisons.
+- Golden contract suite: 79 passed, including malformed lineage/package and
+  duplicate rendered-package controls. Existing v3 local native/rendered JSON
+  passes the coverage helper; this is not a full live acceptance verdict.
+- Package identity validation rejects missing source hashes and IDs before
+  parity comparison, preventing missing values on both sides from comparing
+  equal. All existing v3 native package identities pass this helper.
+- Compact-mode test consolidation remains open. It must introduce a trusted
+  workflow-selected mode across producer, native runner and final validator,
+  not let submitted evidence select its own required scenarios.
+
+## CD 34486228786 Failure Investigation
+
+- Downloaded post-test evidence to
+  `scratch/acceptance-runs/phase28i-cd-34486228786/post-test/`.
+- E2E searched only Model Space for lineage. Actual structural DXF has matching
+  lineage in its Paper Space sheets. The local validator now searches both and
+  passes the actual deployed canonical ZIP; no product metadata was added.
+- File-open imposed legacy floor-room layers on all discipline files. Local
+  semantic profiles now distinguish A/E/P/S, normalize registered floor/view
+  qualifiers, and still require model entities. Removing A-ROOM entities from
+  deployed A-ARCH fails despite retaining layer definitions. Full live harness
+  replay remains outstanding; this is not a CD PASS.
+- Actual variation A defects remain: wet-core expected left but unknown; site
+  expected 12000 x 16000 mm but observed 11550 x 17320 mm; legacy E-SLD exceeds
+  viewport. Do not change expected values to match these artifacts.
+- A later variation export fails HTTP 400 with sheet bounds 6750 x 11850 mm.
+  Identify the precise sheet/policy and reproduce before changing scale rules.
+- Investigate revised-spec materialization before renderer fixes: plot width
+  and depth are consumed in `brief_materialization.py`. Stale materialization
+  is a hypothesis, not yet a confirmed root cause.
+
 ## Must Remain Open
+
+Local follow-up (not deployed): spec revision reconciles lot/plot dimension
+aliases for explicit dotted-field edits and rejects conflicting edits. A pure
+reproduction showed stale lot aliases overriding revised plot dimensions before
+this fix. Wet-core variants now pack wet rooms in a side lane, preserving room
+sizes/IDs and area_rows behavior. The side-position regression failed for both
+variants before the fix. Contract/layout/spec suites pass 113 tests; scoped
+mypy passes the two changed product modules. DB materialization coverage now
+asserts actual bathroom side, but has not run locally: Docker Desktop starts
+while the engine query has not returned successfully. Never use production DB
+as a substitute. These changes require downstream wall/opening/export proof.
+
+The live DrawingSet has `floor.footprint=[]`, also assigned explicitly by
+`exports.py`. Room coordinates exist, but must not be replaced with a fabricated
+rectangular footprint. Keep the footprint/wet-core oracle issue open until the
+source model and spatial side calculation are reconciled correctly.
 
 1. Prove the current >=2.5 mm/fill/readability result on real project variation;
    the local canonical/A/B/C matrix is not universal coverage.
@@ -126,6 +248,13 @@ because no source-proven structural model exists for these scenarios.
 3. Full BOQ/PDF/XLSX/Canvas/CAD same-run live registry and authority clauses.
 4. Requirement-based test consolidation: normal CD baseline plus mutation;
    preserve auth/isolation, same-byte, native, cleanup and human gates.
+   Code inspection on 2026-09-10 confirms the CD file-open job still invokes
+   the entire live harness, including the A-G variation matrix. Compact CD
+   selection is not implemented; do not report this requirement as complete.
+   The native runner currently requires canonical/A/B/C, and final evidence
+   validation compares native/rendered scenario sets and ZIP hashes. Compact
+   selection must update these contracts together, with a trusted full/compact
+   run mode; skipping matrix tests alone would leave incomplete evidence.
 5. Exact-SHA CI/CD and real UI Brief -> Design -> Documents -> Preview/Download
    -> native-open, with cleanup limited to run-owned test IDs.
 6. Human AutoCAD GUI layer/edit/plot/save/reopen sign-off.

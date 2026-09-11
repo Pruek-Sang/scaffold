@@ -63,9 +63,12 @@ from tests.helpers.format_validators import (  # noqa: E402
     validate_xlsx_format,
     validate_dxf_format,
     STANDARD_LAYERS,
+    canonical_cad_layer,
+    is_registered_cad_layer,
 )
 from tests.helpers.document_semantic_expectations import (  # noqa: E402
     DOCUMENT_SEMANTIC_EXPECTATIONS,
+    CAD_DISCIPLINE_EXPECTATIONS,
     validate_document_semantics,
 )
 from app.services.cross_artifact_trace import (  # noqa: E402
@@ -465,7 +468,8 @@ def assert_dxf_unit_contract(
     for entity in msp:
         layer = entity.dxf.layer
         found_layers.add(layer)
-        assert layer in STANDARD_LAYERS, (
+        found_layers.add(canonical_cad_layer(layer))
+        assert is_registered_cad_layer(layer), (
             f"Entity {entity.dxftype()} is on unregistered layer '{layer}'. "
             f"Allowed layers: {sorted(list(STANDARD_LAYERS))}"
         )
@@ -475,8 +479,8 @@ def assert_dxf_unit_contract(
                 found_text.append(txt_val)
                 _assert_no_mojibake(txt_val, label=f"DXF text on layer {layer}")
 
-    if "A-WALL" in required_layers:
-        assert "A-WALL" in found_layers, "DXF missing required A-WALL layer"
+    for required_layer in required_layers:
+        assert required_layer in found_layers, f"DXF missing required {required_layer} layer"
 
     if required_units:
         joined_text = " ".join(found_text)
@@ -2730,8 +2734,13 @@ class TestDXFExport:
                 doc = ezdxf.read(
                     io.StringIO(dxf_bytes.decode("utf-8", errors="replace"))
                 )
+                layer_contract = CAD_DISCIPLINE_EXPECTATIONS.get(
+                    dxf_name, DOCUMENT_SEMANTIC_EXPECTATIONS["FLR-PLAN-DXF"]
+                )
                 assert_dxf_unit_contract(
-                    doc, required_layers=["A-WALL", "A-ROOM"], required_units=["m"]
+                    doc,
+                    required_layers=layer_contract["required_layers"],
+                    required_units=layer_contract.get("required_units", []),
                 )
                 dxf_text = dxf_bytes.decode("utf-8", errors="replace")
                 _assert_no_mojibake(dxf_text, label=dxf_name)

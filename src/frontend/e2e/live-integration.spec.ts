@@ -115,11 +115,12 @@ with zipfile.ZipFile(io.BytesIO(data)) as zf:
                     for entity in document.layout(layout_name)
                 ), f'{name} {layout_name} must contain a drawing VIEWPORT'
             xdata_values = []
-            for entity in document.modelspace():
-                if entity.has_xdata('SCAFFOLD'):
-                    xdata_values.extend(
-                        str(tag.value) for tag in entity.get_xdata('SCAFFOLD')
-                    )
+            for layout in document.layouts:
+                for entity in layout:
+                    if entity.has_xdata('SCAFFOLD'):
+                        xdata_values.extend(
+                            str(tag.value) for tag in entity.get_xdata('SCAFFOLD')
+                        )
             for key, value in expected.items():
                 if value:
                     assert f'{key}:{value}' in xdata_values or f'{key}={value}' in xdata_values, (
