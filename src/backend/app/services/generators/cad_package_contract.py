@@ -96,6 +96,8 @@ class CadViewportPolicy:
     # Width reserved on each viewport side for paper-space leaders and aligned
     # callout labels. It is part of the drawing zone, not a scale workaround.
     annotation_rail_width_mm: float = 0.0
+    # Paper Space band below the model viewport for legends and route notes.
+    bottom_annotation_band_height_mm: float = 0.0
     information_band_height_mm: float = 60.0
     drawing_zone_width_mm: float = 400.0
     drawing_zone_height_mm: float = 210.0
@@ -650,16 +652,28 @@ def _bounds_fit_viewport_at_scale(
     bounds: tuple[float, float, float, float],
     policy: CadViewportPolicy,
     scale: int,
+    *,
+    building_rotation_deg: float = 0.0,
 ) -> bool:
     width = max(bounds[2] - bounds[0], 1.0)
     height = max(bounds[3] - bounds[1], 1.0)
     paper_width = policy.drawing_zone_width_mm - 2 * policy.annotation_rail_width_mm
-    paper_height = policy.drawing_zone_height_mm
+    paper_height = (
+        policy.drawing_zone_height_mm - policy.bottom_annotation_band_height_mm
+    )
     if paper_width <= 0.0 or paper_height <= 0.0:
         return False
-    orientations = [(width, height)]
-    if 90 in policy.allowed_twists_deg:
-        orientations.append((height, width))
+    orientations: list[tuple[float, float]] = []
+    for twist_deg in policy.allowed_twists_deg:
+        angle = math.radians((building_rotation_deg - twist_deg) % 180.0)
+        cosine = abs(math.cos(angle))
+        sine = abs(math.sin(angle))
+        orientations.append(
+            (
+                width * cosine + height * sine,
+                width * sine + height * cosine,
+            )
+        )
     return any(
         model_width * CAD_VIEWPORT_FIT_PADDING <= paper_width * scale
         and model_height * CAD_VIEWPORT_FIT_PADDING <= paper_height * scale
@@ -688,22 +702,46 @@ def _axis_plan_zone_windows(
 def _sanitary_plan_zone_bounds(
     floor_bounds: tuple[float, float, float, float],
     policy: CadViewportPolicy,
+    *,
+    building_rotation_deg: float = 0.0,
 ) -> tuple[tuple[float, float, float, float], ...]:
     scale = int(policy.preferred_scale or 50)
     usable_width = policy.drawing_zone_width_mm - 2 * policy.annotation_rail_width_mm
-    usable_height = policy.drawing_zone_height_mm
+    usable_height = (
+        policy.drawing_zone_height_mm - policy.bottom_annotation_band_height_mm
+    )
     if usable_width <= 0.0 or usable_height <= 0.0:
         raise ValueError("Sanitary plan annotation rails leave no enlarged-zone viewport")
-    # Leave one model-space millimetre below the exact mathematical limit so
-    # both the contract and renderer make the same decision at a float edge.
-    capacity_x = max(usable_width * scale / CAD_VIEWPORT_FIT_PADDING - 1.0, 1.0)
-    capacity_y = max(usable_height * scale / CAD_VIEWPORT_FIT_PADDING - 1.0, 1.0)
     expanded = (
         floor_bounds[0] - PLAN_ZONE_CONTEXT_MARGIN_MM,
         floor_bounds[1] - PLAN_ZONE_CONTEXT_MARGIN_MM,
         floor_bounds[2] + PLAN_ZONE_CONTEXT_MARGIN_MM,
         floor_bounds[3] + PLAN_ZONE_CONTEXT_MARGIN_MM,
     )
+    projected_capacity_x = usable_width * scale / CAD_VIEWPORT_FIT_PADDING
+    projected_capacity_y = usable_height * scale / CAD_VIEWPORT_FIT_PADDING
+    angle = math.radians(building_rotation_deg % 180.0)
+    cosine = abs(math.cos(angle))
+    sine = abs(math.sin(angle))
+    if sine < 1e-9:
+        source_capacity_x = projected_capacity_x
+        source_capacity_y = projected_capacity_y
+    elif cosine < 1e-9:
+        source_capacity_x = projected_capacity_y
+        source_capacity_y = projected_capacity_x
+    else:
+        source_width = max(expanded[2] - expanded[0], 1.0)
+        source_height = max(expanded[3] - expanded[1], 1.0)
+        source_aspect = source_width / source_height
+        source_capacity_y = min(
+            projected_capacity_x / (cosine * source_aspect + sine),
+            projected_capacity_y / (sine * source_aspect + cosine),
+        )
+        source_capacity_x = source_capacity_y * source_aspect
+    # Leave one model-space millimetre below the exact mathematical limit so
+    # both the contract and renderer make the same decision at a float edge.
+    capacity_x = max(source_capacity_x - 1.0, 1.0)
+    capacity_y = max(source_capacity_y - 1.0, 1.0)
     x_windows = _axis_plan_zone_windows(expanded[0], expanded[2], capacity_x)
     y_windows = _axis_plan_zone_windows(expanded[1], expanded[3], capacity_y)
     return tuple(
@@ -728,7 +766,9 @@ def _wet_room_fixture_zone_bounds(
     if not room_points or not fixture_points:
         return ()
     usable_width = policy.drawing_zone_width_mm - 2 * policy.annotation_rail_width_mm
-    usable_height = policy.drawing_zone_height_mm
+    usable_height = (
+        policy.drawing_zone_height_mm - policy.bottom_annotation_band_height_mm
+    )
     scale = int(policy.preferred_scale or 25)
     if usable_width <= 0.0 or usable_height <= 0.0:
         raise ValueError("Wet-room annotation rails leave no detail viewport")
@@ -771,6 +811,8 @@ def _wet_room_fixture_zone_bounds(
 def _sanitary_contract(
     composition: Mapping[str, Any],
     floors: tuple[int, ...],
+    *,
+    building_rotation_deg: float = 0.0,
 ) -> CadDisciplineFileContract | None:
     fixtures = _rows(composition.get("fixtures"))
     routes = _rows(composition.get("routes"))
@@ -791,6 +833,7 @@ def _sanitary_contract(
         allowed_scales=(50, 75, 100),
         allowed_twists_deg=(0, 90),
         annotation_rail_width_mm=38.0,
+        bottom_annotation_band_height_mm=20.0,
         oversize_fallback="overview_plus_enlarged_zone",
     )
     wet_room_viewport_policy = CadViewportPolicy(
@@ -802,6 +845,7 @@ def _sanitary_contract(
         # space for fixture callout rails instead of shrinking the detail.
         drawing_zone_width_mm=260.0,
         annotation_rail_width_mm=38.0,
+        bottom_annotation_band_height_mm=20.0,
         oversize_fallback="one_wet_room_per_detail",
     )
     gaps: list[EngineeringGap] = []
@@ -850,6 +894,7 @@ def _sanitary_contract(
                 expand_plan_bounds_for_coordination_evidence(floor_bounds),
                 plan_viewport_policy,
                 int(plan_viewport_policy.preferred_scale or 50),
+                building_rotation_deg=building_rotation_deg,
             )
         )
         plan_title = f"SANITARY AND WATER SUPPLY PLAN - LEVEL {floor}"
@@ -881,6 +926,7 @@ def _sanitary_contract(
             zone_bounds = _sanitary_plan_zone_bounds(
                 coordination_bounds or floor_bounds,
                 zone_policy,
+                building_rotation_deg=building_rotation_deg,
             )
             for floor_zone_index, bounds in enumerate(zone_bounds, start=1):
                 zone_sheet_index += 1
@@ -989,7 +1035,8 @@ def _sanitary_contract(
             candidate_policy = replace(wet_room_viewport_policy, drawing_zone_width_mm=width)
             paper_sizes = sorted((
                 width - 2 * candidate_policy.annotation_rail_width_mm,
-                candidate_policy.drawing_zone_height_mm,
+                candidate_policy.drawing_zone_height_mm
+                - candidate_policy.bottom_annotation_band_height_mm,
             ))
             if all(size * CAD_VIEWPORT_FIT_PADDING <= paper * 25
                    for size, paper in zip(crop_sizes, paper_sizes, strict=True)):
@@ -1304,7 +1351,11 @@ def build_cad_package_contract(
         )
     else:
         files.append(electrical)
-    sanitary = _sanitary_contract(composition, floors)
+    sanitary = _sanitary_contract(
+        composition,
+        floors,
+        building_rotation_deg=_ORIENTATION_ROTATION[normalized_orientation],
+    )
     if sanitary is None:
         not_generated.append(
             CadDisciplineOmission(

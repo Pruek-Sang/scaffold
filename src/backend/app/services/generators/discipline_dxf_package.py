@@ -1419,10 +1419,55 @@ def _sanitary_plan_zone_source(
         "S-TEXT",
     }
     source_entities = _select_sanitary_entities(document, allowed_layers)
+    fixture_entities_by_id: dict[str, list[Any]] = {}
+    for entity in source_entities:
+        fixture_id = _xdata_value(entity, "fixture_id")
+        if str(entity.dxf.get("layer", "")) == "S-FIXT" and fixture_id:
+            fixture_entities_by_id.setdefault(fixture_id, []).append(entity)
+    fixture_ids_fully_in_crop = {
+        fixture_id
+        for fixture_id, fixture_entities in fixture_entities_by_id.items()
+        if (
+            fixture_bounds := _entity_bounds(fixture_entities)
+        )
+        and crop_bounds[0] <= fixture_bounds[0]
+        and crop_bounds[1] <= fixture_bounds[1]
+        and fixture_bounds[2] <= crop_bounds[2]
+        and fixture_bounds[3] <= crop_bounds[3]
+    }
+    room_ids_fully_in_crop = {
+        room_id
+        for entity in source_entities
+        if entity.dxftype() == "LWPOLYLINE"
+        and "ROOM" in _xdata_values(entity)
+        and (room_id := _xdata_value(entity, "room_id"))
+        and (room_bounds := _entity_bounds((entity,)))
+        and crop_bounds[0] <= room_bounds[0]
+        and crop_bounds[1] <= room_bounds[1]
+        and room_bounds[2] <= crop_bounds[2]
+        and room_bounds[3] <= crop_bounds[3]
+    }
     selected = [
         entity
         for entity in source_entities
         if _bounds_overlap(_entity_bounds((entity,)), crop_bounds)
+        and not (
+            (fixture_id := _xdata_value(entity, "fixture_id"))
+            and (
+                str(entity.dxf.get("layer", "")) == "S-FIXT"
+                or "SANITARY_FIXTURE_CALLOUT" in _xdata_values(entity)
+            )
+            and fixture_id not in fixture_ids_fully_in_crop
+        )
+        and not (
+            str(entity.dxf.get("layer", "")) == "A-FIXT"
+            and _xdata_value(entity, "room_id") not in room_ids_fully_in_crop
+        )
+        and not (
+            entity.dxftype() in {"TEXT", "MTEXT"}
+            and "ROOM" in _xdata_values(entity)
+            and _xdata_value(entity, "room_id") not in room_ids_fully_in_crop
+        )
     ]
     selected_callout_keys = {
         key
@@ -1864,6 +1909,11 @@ def _select_viewport_solution(
     paper_height = float(
         getattr(viewport_policy, "drawing_zone_height_mm", A3_DRAWING_VIEWPORT_HEIGHT_MM)
     )
+    paper_height -= float(
+        getattr(viewport_policy, "bottom_annotation_band_height_mm", 0.0)
+    )
+    if paper_height <= 0.0:
+        raise ValueError("bottom annotation band leaves no usable drawing viewport height")
     candidates: list[_ViewportSolution] = []
     for twist_deg in allowed_twists:
         model_width, model_height = (
@@ -2644,12 +2694,8 @@ def _draw_sanitary_paper_callouts(
     )
     label_height = 2.5
     label_step = 6.0
-    # The legend occupies the lower rail.  Do not derive label positions from
-    # their model-space anchors alone: a dense wet core otherwise exhausts the
-    # lower paper-space area and collides with the human-readable key.
-    legend_band_height = 17.0
     rail_top = viewport_top - rail_gutter
-    rail_bottom = viewport_bottom + rail_gutter + legend_band_height
+    rail_bottom = viewport_bottom + rail_gutter
     rail_capacity = int((rail_top - rail_bottom) // label_step) + 1
     if rail_capacity < 1:
         raise ValueError(f"{sheet.sheet_id} has no usable paper-space callout rail")
@@ -2753,11 +2799,21 @@ def _draw_sanitary_paper_callouts(
 
     draw_rail(left_items, side="left")
     draw_rail(right_items, side="right")
+    annotation_band_height = float(
+        getattr(sheet.viewport_policy, "bottom_annotation_band_height_mm", 0.0)
+    )
+    required_annotation_height = 17.0
+    if annotation_band_height < required_annotation_height:
+        raise ValueError(
+            f"{sheet.sheet_id} requires a {required_annotation_height:g} mm "
+            "Paper Space annotation band"
+        )
+    annotation_y = viewport_bottom - annotation_band_height + 2.5
     legend = layout.add_text(
         "FIXTURE KEY: WC WATER CLOSET | LAV LAVATORY | SHR SHOWER | FD FLOOR DRAIN | KS KITCHEN SINK",
         dxfattribs={"layer": "P-ANNO", "height": 2.5},
     )
-    legend.set_placement(Vec2(viewport_left + rail_gutter, viewport_bottom + rail_gutter))
+    legend.set_placement(Vec2(viewport_left + rail_gutter, annotation_y))
     legend.set_xdata(
         APPID_SCAFFOLD,
         xdata_strings(
@@ -2772,7 +2828,7 @@ def _draw_sanitary_paper_callouts(
         dxfattribs={"layer": "P-ANNO", "height": 2.5},
     )
     pipe_legend.set_placement(
-        Vec2(viewport_left + rail_gutter, viewport_bottom + rail_gutter + 5.0)
+        Vec2(viewport_left + rail_gutter, annotation_y + 5.0)
     )
     pipe_legend.set_xdata(
         APPID_SCAFFOLD,
@@ -2792,7 +2848,7 @@ def _draw_sanitary_paper_callouts(
             dxfattribs={"layer": "P-ANNO", "height": 2.5},
         )
         route_note.set_placement(
-            Vec2(viewport_left + rail_gutter, viewport_bottom + rail_gutter + 10.0)
+            Vec2(viewport_left + rail_gutter, annotation_y + 10.0)
         )
         route_note.set_xdata(
             APPID_SCAFFOLD,

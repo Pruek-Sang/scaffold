@@ -54,6 +54,15 @@ class FloorLayout:
     source_status: str = "derived_preliminary"
 
 
+@dataclass
+class _PackingColumn:
+    """One deterministic column in the preliminary room packing grid."""
+
+    x: float
+    width: float
+    height: float = 0.0
+
+
 def select_layout_variant(
     spec_json: Mapping[str, Any] | None,
     project_id: uuid.UUID,
@@ -127,10 +136,6 @@ def generate_layout(
         raise ValueError(f"Unsupported layout variant: {variant}")
     sorted_rooms = _ordered_rooms(rooms, variant)
     layout_rooms: list[RoomLayout] = []
-    current_row_x = 0.0
-    current_row_y = 0.0
-    current_row_height = 0.0
-    max_row_width_used = 0.0
     wet_lane_width = (
         max(
             (
@@ -144,7 +149,7 @@ def generate_layout(
         else 0.0
     )
     wet_lane_height = 0.0
-    dry_lane_started = False
+    dry_columns: list[_PackingColumn] = []
 
     for room_index, room in enumerate(sorted_rooms):
         width = max(float(room.get("width_m", 3.0)), 0.0)
@@ -158,31 +163,53 @@ def generate_layout(
 
         in_wet_lane = variant != "area_rows" and room_type.lower() in WET_ROOM_TYPES
         if in_wet_lane:
-            current_row_x = 0.0
-            current_row_y = wet_lane_height
-            current_row_height = 0.0
-        elif variant != "area_rows" and not dry_lane_started:
-            current_row_x = wet_lane_width
-            current_row_y = 0.0
-            current_row_height = 0.0
-            dry_lane_started = True
-        row_origin = (
-            wet_lane_width if variant != "area_rows" and not in_wet_lane else 0.0
-        )
-
-        # Never advance by a rotated/effective width while drawing the original
-        # width. That mismatch was the source of overlapping room rectangles.
-        if current_row_x + width > max_row_width_m and current_row_x > row_origin:
-            current_row_x = row_origin
-            current_row_y += current_row_height + ROW_GAP_M
-            current_row_height = 0.0
+            room_x = 0.0
+            room_y = wet_lane_height
+            wet_lane_height += length + ROW_GAP_M
+        else:
+            lane_origin = wet_lane_width if variant != "area_rows" else 0.0
+            lane_width = max(max_row_width_m - lane_origin, 0.0)
+            used_width = sum(column.width for column in dry_columns)
+            if not dry_columns or used_width + width + ROOM_GAP_M <= lane_width:
+                column = _PackingColumn(
+                    x=lane_origin + used_width + (
+                        ROOM_GAP_M if dry_columns else 0.0
+                    ),
+                    width=width,
+                )
+                dry_columns.append(column)
+            else:
+                fitting_columns = [
+                    column
+                    for column in dry_columns
+                    if column.width + 1e-6 >= width
+                ]
+                if fitting_columns:
+                    column = min(
+                        fitting_columns,
+                        key=lambda candidate: (candidate.height, candidate.x),
+                    )
+                else:
+                    # The row width is a soft preliminary-layout target. A room
+                    # that cannot fit any existing column must remain full-size,
+                    # so extend the footprint rather than rotate or shrink it.
+                    column = _PackingColumn(
+                        x=lane_origin + used_width + (
+                            ROOM_GAP_M if dry_columns else 0.0
+                        ),
+                        width=width,
+                    )
+                    dry_columns.append(column)
+            room_x = column.x
+            room_y = column.height
+            column.height += length + ROW_GAP_M
 
         layout_rooms.append(
             RoomLayout(
                 room_id=room_id,
                 name=name,
-                x=current_row_x,
-                y=current_row_y,
+                x=room_x,
+                y=room_y,
                 width=width,
                 length=length,
                 area_m2=area_m2,
@@ -191,11 +218,6 @@ def generate_layout(
                 effective_width=width,
             )
         )
-        current_row_x += width + ROOM_GAP_M
-        current_row_height = max(current_row_height, length + ROOM_GAP_M)
-        max_row_width_used = max(max_row_width_used, current_row_x)
-        if in_wet_lane:
-            wet_lane_height = current_row_y + length
 
     content_width = max(
         (room.x + room.width for room in layout_rooms),
@@ -207,14 +229,17 @@ def generate_layout(
                 content_width - (layout_room.x + layout_room.width), 4
             )
 
-    total_length = max(current_row_y + current_row_height, wet_lane_height)
+    content_length = max(
+        (room.y + room.length for room in layout_rooms),
+        default=0.0,
+    )
     return FloorLayout(
         floor_id=floor_id,
         floor_name=floor_name,
         floor_number=floor_number,
         rooms=layout_rooms,
-        total_width=round(max(max_row_width_used, max_row_width_m), 2),
-        total_length=round(total_length, 2),
+        total_width=round(max(content_width, max_row_width_m), 2),
+        total_length=round(content_length, 2),
         layout_variant=variant,
         source_status="derived_preliminary",
     )

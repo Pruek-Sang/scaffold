@@ -8,6 +8,7 @@ from app.services.calculators.layout_engine import generate_layout
 from app.services.calculators.opening_layout import (
     derive_preliminary_openings,
     derive_wall_adjacencies,
+    evaluate_derived_circulation,
 )
 from app.services.calculators.room_program import build_residential_room_program
 
@@ -197,3 +198,47 @@ def test_brief_program_flows_into_distinct_layout_and_opening_topology() -> None
     assert {
         room.room_type for floor in family_layouts for room in floor
     }.issuperset({"bedroom", "bathroom", "parking", "kitchen", "living_room"})
+
+
+@pytest.mark.parametrize(
+    "variant",
+    ["area_rows", "wet_core_left", "wet_core_right"],
+)
+def test_live_golden_room_program_keeps_every_floor_connected(variant: str) -> None:
+    program = build_residential_room_program(
+        floor_count=2,
+        bedroom_count=3,
+        bathroom_count=2,
+        car_count=1,
+    )
+
+    for floor_number, floor_rooms in enumerate(program, start=1):
+        floor_id = uuid.uuid5(
+            uuid.NAMESPACE_DNS,
+            f"live-golden-{variant}-{floor_number}",
+        )
+        layout = generate_layout(
+            [
+                {
+                    "id": str(uuid.uuid5(floor_id, room["room_code"])),
+                    "name": room["name"],
+                    "type": room["room_type"],
+                    "width_m": room["width_m"],
+                    "length_m": room["length_m"],
+                    "area_m2": room["width_m"] * room["length_m"],
+                }
+                for room in floor_rooms
+            ],
+            floor_id,
+            f"Floor {floor_number}",
+            floor_number,
+            variant=variant,
+        )
+        evidence = evaluate_derived_circulation(
+            layout.rooms,
+            derive_preliminary_openings(layout.rooms),
+        )
+
+        assert evidence.status == "complete"
+        assert evidence.connected_room_count == len(layout.rooms)
+        assert evidence.component_count == 1
