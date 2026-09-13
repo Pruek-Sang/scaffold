@@ -556,8 +556,8 @@ def _normalise_rooms(raw_rooms: Any) -> list[SanitaryRoom]:
         area = _float(room.get("area_m2") or room.get("area_sqm"), None)
         if width is None or length is None:
             width, length = _dimensions_from_area(area)
-        x_m = _float(room.get("x_m") or room.get("x"), None)
-        y_m = _float(room.get("y_m") or room.get("y"), None)
+        x_m = _float(_first_defined(room.get("x_m"), room.get("x")), None)
+        y_m = _float(_first_defined(room.get("y_m"), room.get("y")), None)
         source_status = _source_status_from_ref(
             room.get("source_ref"), default="user_provided"
         )
@@ -629,10 +629,24 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
         if room is None:
             continue
         point = _fixture_point_for_index(room, fixture_type, len(fixtures))
-        raw_x_m = _float(fixture.get("x_m") or fixture.get("x"), None)
-        raw_y_m = _float(fixture.get("y_m") or fixture.get("y"), None)
+        raw_x_m = _float(
+            _first_defined(fixture.get("x_m"), fixture.get("x")), None
+        )
+        raw_y_m = _float(
+            _first_defined(fixture.get("y_m"), fixture.get("y")), None
+        )
         x_m = raw_x_m if raw_x_m is not None else point[0]
         y_m = raw_y_m if raw_y_m is not None else point[1]
+        if not (
+            room.x_m <= x_m <= room.x_m + room.width_m
+            and room.y_m <= y_m <= room.y_m + room.length_m
+        ):
+            raise SanitaryRouteModelError(
+                f"Sanitary fixture {raw_fixture_id} coordinate "
+                f"({x_m:g}, {y_m:g}) is outside referenced room {room.room_id} "
+                f"bounds ({room.x_m:g}, {room.y_m:g})-"
+                f"({room.x_m + room.width_m:g}, {room.y_m + room.length_m:g})."
+            )
         raw_source_ref = fixture.get("source_ref")
         source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
         source_status = _source_status_from_ref(source_ref, default="needs_data")
@@ -733,8 +747,10 @@ def _build_stack_nodes(
             node_id=_string(zone.get("zone_id") or zone.get("id") or "STACK-01"),
             node_type="main_stack",
             label=_string(zone.get("zone_label") or "Main stack"),
-            x_m=_float(zone.get("x_m") or zone.get("x"), 0.0) or 0.0,
-            y_m=_float(zone.get("y_m") or zone.get("y"), 0.0) or 0.0,
+            x_m=_float(_first_defined(zone.get("x_m"), zone.get("x")), 0.0)
+            or 0.0,
+            y_m=_float(_first_defined(zone.get("y_m"), zone.get("y")), 0.0)
+            or 0.0,
             floor_number=floor_number,
             source_status=_source_status_from_ref(zone.get("source_ref"), default="needs_data"),
         )
@@ -1132,8 +1148,12 @@ def _route_points(route: dict[str, Any]) -> list[Point]:
     if isinstance(raw_points, list):
         for point in raw_points:
             if isinstance(point, dict):
-                x_m = _float(point.get("x_m") or point.get("x"), None)
-                y_m = _float(point.get("y_m") or point.get("y"), None)
+                x_m = _float(
+                    _first_defined(point.get("x_m"), point.get("x")), None
+                )
+                y_m = _float(
+                    _first_defined(point.get("y_m"), point.get("y")), None
+                )
             elif isinstance(point, (list, tuple)) and len(point) >= 2:
                 x_m = _float(point[0], None)
                 y_m = _float(point[1], None)
@@ -1320,6 +1340,10 @@ def _required_positive_int(value: Any, label: str) -> int:
 
 def _string(value: Any) -> str:
     return "" if value is None else str(value)
+
+
+def _first_defined(*values: Any) -> Any:
+    return next((value for value in values if value is not None), None)
 
 
 def _float(value: Any, default: float | None) -> float | None:

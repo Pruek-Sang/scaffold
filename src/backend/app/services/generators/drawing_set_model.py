@@ -310,6 +310,7 @@ def _validate_composition(
     all_room_ids: set[str] = set()
     all_wall_ids: set[str] = set()
     floor_room_ids: dict[int, set[str]] = {}
+    floor_room_boundaries: dict[int, dict[str, list[tuple[float, float]]]] = {}
     floor_wall_ids: dict[int, set[str]] = {}
     for floor_index, floor in enumerate(floors):
         floor_path = f"dxf_composition.floors[{floor_index}]"
@@ -335,6 +336,18 @@ def _validate_composition(
         all_room_ids.update(room_ids)
         all_wall_ids.update(wall_ids)
         floor_room_ids[floor.floor_number] = room_ids
+        room_boundaries: dict[str, list[tuple[float, float]]] = {}
+        for room in floor.rooms:
+            room_id = _text(_value(room, "id"))
+            if not room_id:
+                continue
+            try:
+                boundary = _room_points(room)
+            except DrawingSetModelError:
+                continue
+            if abs(_polygon_area(boundary)) > 1.0:
+                room_boundaries[room_id] = boundary
+        floor_room_boundaries[floor.floor_number] = room_boundaries
         floor_wall_ids[floor.floor_number] = wall_ids
 
     valid_floor_numbers = set(floor_numbers)
@@ -343,6 +356,7 @@ def _validate_composition(
         composition,
         valid_floor_numbers,
         floor_room_ids,
+        floor_room_boundaries,
         issues,
     )
     _validate_routes(
@@ -584,6 +598,9 @@ def _validate_fixtures(
     composition: DXFCompositionInput,
     floor_numbers: set[int],
     room_ids_by_floor: dict[int, set[str]],
+    room_boundaries_by_floor: dict[
+        int, dict[str, list[tuple[float, float]]]
+    ],
     issues: list[DrawingSetIssue],
 ) -> set[str]:
     persisted_ids: set[str] = set()
@@ -618,6 +635,21 @@ def _validate_fixtures(
                     path,
                     "fixture must reference a room on its floor",
                     status,
+                    entity_id,
+                )
+            )
+            continue
+        room_boundary = room_boundaries_by_floor.get(
+            fixture.floor_number or -1, {}
+        ).get(fixture.room_id)
+        if room_boundary is not None and not _point_in_polygon_or_boundary(
+            (float(fixture.x_mm), float(fixture.y_mm)), room_boundary
+        ):
+            issues.append(
+                _error(
+                    "fixture_outside_room",
+                    path,
+                    "fixture coordinate must lie inside its referenced room boundary",
                     entity_id,
                 )
             )

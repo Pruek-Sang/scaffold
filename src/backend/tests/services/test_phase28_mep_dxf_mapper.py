@@ -36,6 +36,7 @@ from app.services.design_runs import _attach_calculation_evidence
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFFloorInput,
+    DXFFootingInput,
     DXFRoofInput,
     DXFSectionLineInput,
     DXFSiteBoundaryInput,
@@ -1889,6 +1890,150 @@ async def test_site_annotations_follow_final_rotated_viewport_scale() -> None:
         not (95.0 < (float(entity.dxf.get("rotation", 0.0)) % 360.0) < 275.0)
         for entity in site_text_entities
     )
+
+
+@pytest.mark.asyncio
+async def test_site_annotation_lanes_separate_multiple_frontages_and_services() -> None:
+    input_data = await _input_from_spec(_three_phase_spec())
+    site = input_data.dxf_composition.site_boundary
+    assert site is not None
+    site.road_frontages = [
+        {
+            "road_id": "edge-0-1",
+            "start_vertex_index": 0,
+            "end_vertex_index": 1,
+            "road_name": "ROAD FRONTAGE",
+            "road_width_m": None,
+            "source_status": "needs_data",
+        },
+        {
+            "road_id": "edge-1-2",
+            "start_vertex_index": 1,
+            "end_vertex_index": 2,
+            "road_name": "ROAD FRONTAGE",
+            "road_width_m": None,
+            "source_status": "needs_data",
+        },
+    ]
+    site.utility_connections = [
+        {
+            "feature_id": "utility-water-candidate",
+            "feature_type": "water_service_candidate",
+            "label": "PRELIMINARY WATER CONNECTION",
+            "x_mm": 1_953.0,
+            "y_mm": 80.0,
+            "source_status": "derived_preliminary",
+        },
+        {
+            "feature_id": "utility-electrical-candidate",
+            "feature_type": "electrical_service_candidate",
+            "label": "PRELIMINARY ELECTRICAL CONNECTION",
+            "x_mm": 10_038.0,
+            "y_mm": 80.0,
+            "source_status": "derived_preliminary",
+        },
+    ]
+
+    generated = await DXFGenerator().generate(input_data)
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as package:
+        manifest = json.loads(package.read("manifest.json"))
+        architecture = ezdxf.read(
+            io.StringIO(package.read("A-ARCH.dxf").decode("utf-8"))
+        )
+    architecture_contract = next(
+        row
+        for row in manifest["cad_package_contract"]["discipline_files"]
+        if row["file_name"] == "A-ARCH.dxf"
+    )
+    site_contract = next(
+        row
+        for row in architecture_contract["sheets"]
+        if row["sheet_id"] == "A-101"
+    )
+
+    metrics = _model_metrics(architecture, site_contract)
+    assert metrics["collision_pair_count"] == 0, metrics["collision_examples"]
+    assert metrics["text_zone_overflow_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_structural_preliminary_plan_exposes_source_limits_on_the_sheet() -> None:
+    input_data = await _input_from_spec(_three_phase_spec())
+    source_footings = [
+        {
+            "id": f"65000000-0000-0000-0000-{index:012d}",
+            "column_id": f"66000000-0000-0000-0000-{index:012d}",
+            "footing_type": "isolated",
+            "x_mm": x_mm,
+            "y_mm": y_mm,
+            "width_mm": 1_200.0,
+            "length_mm": 1_200.0,
+            "depth_mm": 300.0,
+            "source_status": "preliminary",
+        }
+        for index, (x_mm, y_mm) in enumerate(
+            (
+                (-600.0, -600.0),
+                (9_400.0, -600.0),
+                (-600.0, 8_400.0),
+                (9_400.0, 8_400.0),
+            ),
+            start=1,
+        )
+    ]
+    input_data.dxf_composition.footings = DXFFootingInput(footings=source_footings)
+    generated = await DXFGenerator().generate(input_data)
+    with zipfile.ZipFile(io.BytesIO(generated.content)) as package:
+        manifest = json.loads(package.read("manifest.json"))
+        structural = ezdxf.read(
+            io.StringIO(
+                package.read("S-STRUCTURAL-PRELIM.dxf").decode("utf-8")
+            )
+        )
+    structural_contract = next(
+        row
+        for row in manifest["cad_package_contract"]["discipline_files"]
+        if row["file_name"] == "S-STRUCTURAL-PRELIM.dxf"
+    )
+    foundation_contract = next(
+        row
+        for row in structural_contract["sheets"]
+        if row["sheet_id"] == "S-101"
+    )
+    visible_notes = [
+        entity.dxf.text
+        for entity in structural.modelspace().query("TEXT")
+        if _xdata(entity).get("cad_sheet_id") == "S-101"
+    ]
+
+    assert any("PRELIMINARY" in value for value in visible_notes)
+    assert any("NEEDS ENGINEER INPUT" in value for value in visible_notes)
+    metrics = _model_metrics(structural, foundation_contract)
+    assert metrics["text_count"] >= 2
+    assert metrics["editable_entity_count"] >= 5
+
+    footing_labels = {
+        _xdata(entity)["footing_id"]: entity.dxf.text
+        for entity in structural.modelspace().query("TEXT")
+        if _has_xdata_marker(entity, "STRUCTURAL_FOOTING_LABEL")
+    }
+    reversed_input = await _input_from_spec(_three_phase_spec())
+    reversed_input.dxf_composition.footings = DXFFootingInput(
+        footings=list(reversed(source_footings))
+    )
+    reversed_generated = await DXFGenerator().generate(reversed_input)
+    with zipfile.ZipFile(io.BytesIO(reversed_generated.content)) as package:
+        reversed_structural = ezdxf.read(
+            io.StringIO(
+                package.read("S-STRUCTURAL-PRELIM.dxf").decode("utf-8")
+            )
+        )
+    reversed_labels = {
+        _xdata(entity)["footing_id"]: entity.dxf.text
+        for entity in reversed_structural.modelspace().query("TEXT")
+        if _has_xdata_marker(entity, "STRUCTURAL_FOOTING_LABEL")
+    }
+    assert reversed_labels == footing_labels
 
 
 @pytest.mark.asyncio

@@ -1469,7 +1469,7 @@ jobs:
 
       - name: Install rendered CAD drafting oracle
         shell: pwsh
-        run: python -m pip install ezdxf pypdf PyMuPDF numpy
+        run: python -m pip install ezdxf pypdf PyMuPDF numpy openpyxl reportlab "sqlalchemy[asyncio]>=2.0.0,<3.0.0"
 
       - name: Run native AutoCAD open/AUDIT/save/reopen gate
         shell: pwsh

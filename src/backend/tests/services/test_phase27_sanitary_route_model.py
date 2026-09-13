@@ -153,6 +153,45 @@ def test_two_bathrooms_produce_more_fixture_and_route_evidence() -> None:
     assert two_baths.to_payload()["model_hash"] != one_bath.to_payload()["model_hash"]
 
 
+def test_zero_origin_rooms_keep_fixture_coordinates_inside_referenced_room() -> None:
+    input_data = _generator_input(bathrooms=2, include_kitchen=True)
+    source_rooms = input_data.house_ledger["architecture"]["rooms"]
+    for room in source_rooms:
+        room["x_m"] = 0.0
+        room["y_m"] = 0.0
+
+    model = build_sanitary_route_model(input_data)
+    room_by_id = {room.room_id: room for room in model.rooms}
+
+    assert all(room.x_m == 0.0 and room.y_m == 0.0 for room in model.rooms)
+    for fixture in model.fixtures:
+        room = room_by_id[fixture.room_id]
+        assert room.x_m <= fixture.x_m <= room.x_m + room.width_m, fixture.fixture_id
+        assert room.y_m <= fixture.y_m <= room.y_m + room.length_m, fixture.fixture_id
+
+
+def test_explicit_fixture_coordinate_outside_referenced_room_fails_closed() -> None:
+    input_data = _generator_input(bathrooms=1, include_kitchen=False)
+    room = next(
+        row
+        for row in input_data.house_ledger["architecture"]["rooms"]
+        if (row.get("id") or row.get("room_id")) == "bath-1"
+    )
+    room["x_m"] = 0.0
+    room["y_m"] = 0.0
+    fixture = input_data.house_ledger["sanitary"]["fixtures"][0]
+    fixture["x_m"] = room["width_m"] + 2.0
+    fixture["y_m"] = room["length_m"] + 2.0
+    fixture["source_ref"] = {
+        "source_id": fixture["fixture_id"],
+        "source_table": "bim.plumbing_fixture_placements",
+        "source_status": "user_provided",
+    }
+
+    with pytest.raises(SanitaryRouteModelError, match="outside referenced room"):
+        build_sanitary_route_model(input_data)
+
+
 def test_human_references_keep_source_identity_through_reordering_and_room_crop() -> None:
     from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 
