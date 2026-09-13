@@ -807,6 +807,34 @@ def test_rendered_drafting_gate_rejects_overlapping_paper_callout_rails() -> Non
     assert sheet["category_scores"]["readability"] == 0.0
 
 
+def test_rendered_drafting_gate_rejects_sanitary_notes_inside_viewport() -> None:
+    manifest, bundle, images = _drafting_fixture()
+    document = ezdxf.read(io.StringIO(bundle["T-TEST.dxf"].decode("utf-8")))
+    layout = document.layout("T-001")
+    note = layout.add_text(
+        "ROUTE IDS AND SLOPES: SEE P-602",
+        dxfattribs={"height": 2.5},
+    )
+    note.set_placement((30.0, 100.0))
+    note.set_xdata(
+        APPID_SCAFFOLD,
+        [(1000, "SANITARY_PLAN_ROUTE_REFERENCE")],
+    )
+    stream = io.StringIO()
+    document.write(stream)
+
+    report = build_rendered_cad_drafting_report(
+        manifest,
+        {"T-TEST.dxf": stream.getvalue().encode("utf-8")},
+        images,
+    )
+
+    assert report["verdict"] == "FAIL"
+    sheet = report["sheets"][0]
+    assert sheet["metrics"]["paper_annotation_viewport_overlap_count"] == 1
+    assert sheet["category_scores"]["readability"] == 0.0
+
+
 def test_rendered_drafting_gate_rejects_upside_down_model_text() -> None:
     manifest, bundle, images = _drafting_fixture()
     document = ezdxf.read(io.StringIO(bundle["T-TEST.dxf"].decode("utf-8")))

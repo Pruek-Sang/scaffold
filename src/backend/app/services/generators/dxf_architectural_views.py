@@ -10,6 +10,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.layouts import Modelspace
 from ezdxf.math import Vec2
@@ -221,6 +222,7 @@ def draw_electrical_sld_view(
     )
     devices_by_id = {device.device_id: device for device in topology.devices}
     entity_count = 0
+    rendered_entities: list[Any] = []
 
     for device in topology.devices:
         position = positions.get(device.device_id)
@@ -257,6 +259,7 @@ def draw_electrical_sld_view(
             },
         )
         insert.set_xdata(APPID_SCAFFOLD, xdata_strings(*values))
+        rendered_entities.append(insert)
         entity_count += 1
 
         label_text = device.label
@@ -402,6 +405,7 @@ def draw_electrical_sld_view(
                 audit_tag,
             ),
         )
+        rendered_entities.append(label)
         entity_count += 1
 
     for connection in topology.connections:
@@ -458,6 +462,7 @@ def draw_electrical_sld_view(
                 audit_tag,
             ),
         )
+        rendered_entities.append(line)
         entity_count += 1
 
     min_x = min(position[0] for position in positions.values()) - 1400.0
@@ -489,7 +494,15 @@ def draw_electrical_sld_view(
             audit_tag,
         ),
     )
+    rendered_entities.append(note)
     entity_count += 1
+
+    rendered_extents = bbox.extents(rendered_entities, fast=True)
+    if rendered_extents.has_data:
+        min_x = min(min_x, float(rendered_extents.extmin.x))
+        min_y = min(min_y, float(rendered_extents.extmin.y))
+        max_x = max(max_x, float(rendered_extents.extmax.x))
+        max_y = max(max_y, float(rendered_extents.extmax.y))
 
     return ArchitecturalSheetView(
         layout_name=layout_name,

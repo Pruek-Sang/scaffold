@@ -10,7 +10,7 @@ from __future__ import annotations
 import io
 import math
 from dataclasses import asdict, dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, cast
 
 import ezdxf
 import fitz
@@ -79,6 +79,8 @@ class RenderedSheetMetrics:
     room_label_callout_clearance_examples: tuple[str, ...]
     paper_callout_text_collision_count: int
     paper_callout_text_collision_examples: tuple[str, ...]
+    paper_annotation_viewport_overlap_count: int
+    paper_annotation_viewport_overlap_examples: tuple[str, ...]
     leader_count: int
     leader_intersection_count: int
     leader_intersection_examples: tuple[str, ...]
@@ -97,6 +99,7 @@ class RenderedSheetMetrics:
     missing_text_contract_count: int
     truncated_schedule_cell_count: int
     viewport_clipped_entity_count: int
+    viewport_clipped_entity_examples: tuple[str, ...]
     intentional_detail_crop_entity_count: int
     viewport_outside_printable_area_count: int
     paper_clipped_entity_count: int
@@ -175,7 +178,7 @@ def _decode_png(content: bytes) -> np.ndarray[Any, np.dtype[np.uint8]]:
         pixmap.width,
         channels,
     )
-    return pixels[:, :, :3]
+    return cast(np.ndarray[Any, np.dtype[np.uint8]], pixels[:, :, :3])
 
 
 def _pixel_metrics(content: bytes) -> dict[str, float | int]:
@@ -476,6 +479,40 @@ def _paper_domain_text_count(layout: Any) -> int:
         and bool(_xdata_mapping(entity).get("display_id"))
         for entity in layout
     )
+
+
+def _paper_annotation_viewport_overlaps(
+    layout: Any,
+    viewport: Any | None,
+) -> tuple[int, tuple[str, ...]]:
+    """Reject sanitary keys or route notes drawn over model-space content."""
+
+    if viewport is None:
+        return 0, ()
+    center = viewport.dxf.center
+    viewport_bounds = (
+        float(center.x) - float(viewport.dxf.width) / 2.0,
+        float(center.y) - float(viewport.dxf.height) / 2.0,
+        float(center.x) + float(viewport.dxf.width) / 2.0,
+        float(center.y) + float(viewport.dxf.height) / 2.0,
+    )
+    annotation_markers = {
+        "SANITARY_FIXTURE_LEGEND",
+        "SANITARY_PIPE_LEGEND",
+        "SANITARY_PLAN_ROUTE_REFERENCE",
+        "SANITARY_DETAIL_ROUTE_REFERENCE",
+    }
+    overlaps: list[str] = []
+    for entity in layout:
+        if entity.dxftype() not in _TEXT_ENTITY_TYPES:
+            continue
+        if not annotation_markers.intersection(_xdata_values(entity)):
+            continue
+        bounds = _entity_bounds(entity)
+        if bounds is None or not _bounds_overlap(bounds, viewport_bounds):
+            continue
+        overlaps.append(_entity_text(entity)[:80])
+    return len(overlaps), tuple(overlaps[:12])
 
 
 def _paper_content_clipping(layout: Any) -> tuple[int, tuple[str, ...]]:
@@ -916,8 +953,13 @@ def _model_metrics(
         paper_callout_text_collision_count,
         paper_callout_text_collision_examples,
     ) = _paper_callout_text_collisions(layout)
+    (
+        paper_annotation_viewport_overlap_count,
+        paper_annotation_viewport_overlap_examples,
+    ) = _paper_annotation_viewport_overlaps(layout, viewport)
     paper_clipped_entity_count, paper_clipped_entity_examples = _paper_content_clipping(layout)
     viewport_clipped_entity_count = 0
+    viewport_clipped_entity_examples: list[str] = []
     intentional_detail_crop_entity_count = 0
     viewport_outside_printable_area_count = 0
     if viewport is not None:
@@ -975,6 +1017,27 @@ def _model_metrics(
                 intentional_detail_crop_entity_count += 1
             else:
                 viewport_clipped_entity_count += 1
+                if len(viewport_clipped_entity_examples) < 12:
+                    mapping = _xdata_mapping(entity)
+                    viewport_clipped_entity_examples.append(
+                        " ".join(
+                            value
+                            for value in (
+                                entity.dxftype(),
+                                str(entity.dxf.get("layer", "")),
+                                (
+                                    f"source_layer={mapping.get('source_layer', '')}"
+                                    if mapping.get("source_layer")
+                                    else ""
+                                ),
+                                mapping.get("fixture_id", ""),
+                                mapping.get("route_id", ""),
+                                mapping.get("room_id", ""),
+                                f"bounds={','.join(f'{value:.1f}' for value in bounds)}",
+                            )
+                            if value
+                        )
+                    )
     for entity in visible_entities:
         bounds = _entity_bounds(entity)
         if entity.dxftype() not in _TEXT_ENTITY_TYPES:
@@ -1129,6 +1192,12 @@ def _model_metrics(
         ),
         "paper_callout_text_collision_count": paper_callout_text_collision_count,
         "paper_callout_text_collision_examples": paper_callout_text_collision_examples,
+        "paper_annotation_viewport_overlap_count": (
+            paper_annotation_viewport_overlap_count
+        ),
+        "paper_annotation_viewport_overlap_examples": (
+            paper_annotation_viewport_overlap_examples
+        ),
         "leader_count": leader_count,
         "leader_intersection_count": leader_intersection_count,
         "leader_intersection_examples": leader_examples,
@@ -1144,6 +1213,9 @@ def _model_metrics(
         "missing_text_contract_count": missing_text_contract_count,
         "truncated_schedule_cell_count": truncated_schedule_cell_count,
         "viewport_clipped_entity_count": viewport_clipped_entity_count,
+        "viewport_clipped_entity_examples": tuple(
+            viewport_clipped_entity_examples
+        ),
         "intentional_detail_crop_entity_count": intentional_detail_crop_entity_count,
         "viewport_outside_printable_area_count": viewport_outside_printable_area_count,
         "paper_clipped_entity_count": paper_clipped_entity_count,
@@ -1210,6 +1282,7 @@ def _category_scores(
         or metrics.room_label_grid_clearance_violation_count
         or metrics.room_label_callout_clearance_violation_count
         or metrics.paper_callout_text_collision_count
+        or metrics.paper_annotation_viewport_overlap_count
         or metrics.viewport_clipped_entity_count
         or metrics.viewport_outside_printable_area_count
         or metrics.paper_clipped_entity_count

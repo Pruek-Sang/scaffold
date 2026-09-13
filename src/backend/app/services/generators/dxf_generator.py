@@ -10,7 +10,7 @@ import zipfile
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, cast
 
 import ezdxf
 from ezdxf import bbox
@@ -818,7 +818,10 @@ def _sheet_model_bounds(
     bounds: tuple[float, float, float, float],
 ) -> tuple[float, float, float, float]:
     """Include generated dimensions, grids, north arrow, and notes in a sheet."""
-    return expand_plan_bounds_for_sheet_evidence(bounds)
+    return cast(
+        tuple[float, float, float, float],
+        expand_plan_bounds_for_sheet_evidence(bounds),
+    )
 
 
 def _select_drawing_scale(
@@ -4132,10 +4135,16 @@ class DXFGenerator(BaseGenerator):
         annotation_rail_width = float(policy.get("annotation_rail_width_mm", 0.0))
         if annotation_rail_width < 0.0:
             raise ValueError("annotation rail width must not be negative")
+        bottom_annotation_band_height = float(
+            policy.get("bottom_annotation_band_height_mm", 0.0)
+        )
+        if bottom_annotation_band_height < 0.0:
+            raise ValueError("bottom annotation band height must not be negative")
         # The source model remains in WCS. Only paper space is compacted so a
         # discipline sheet can reserve an A3 drawing zone without shrinking
         # the plan around delivery metadata.
-        viewport_bottom = tb_y + information_band_height + rail_gutter
+        drawing_zone_bottom = tb_y + information_band_height + rail_gutter
+        viewport_bottom = drawing_zone_bottom + bottom_annotation_band_height
         # ``DXFNamespace.get()`` only returns explicitly stored attributes.  Plot
         # margins may still be DXF defaults, so read the namespace attributes
         # directly; otherwise a nominal A3 layout is treated as margin-free and
@@ -4166,9 +4175,14 @@ class DXFGenerator(BaseGenerator):
             else available_viewport_width
         )
         available_viewport_height = printable_top - viewport_bottom
-        viewport_height = (
-            min(available_viewport_height, requested_drawing_zone_height)
+        requested_content_height = (
+            requested_drawing_zone_height - bottom_annotation_band_height
             if requested_drawing_zone_height > 0.0
+            else 0.0
+        )
+        viewport_height = (
+            min(available_viewport_height, requested_content_height)
+            if requested_content_height > 0.0
             else available_viewport_height
         )
         if viewport_width <= 0.0 or viewport_height <= 0.0:

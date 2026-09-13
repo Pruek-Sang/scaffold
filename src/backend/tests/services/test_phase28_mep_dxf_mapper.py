@@ -17,6 +17,7 @@ from typing import Any
 
 import ezdxf
 import pytest
+from ezdxf import bbox
 from openpyxl import load_workbook
 from pypdf import PdfReader
 
@@ -2324,6 +2325,40 @@ async def test_dxf_sld_uses_the_same_topology_symbols_and_connections(
             if sheet["layout_name"] == "E-SLD"
         ]
         assert len(electrical_sheets) == 1
+        legacy_document = ezdxf.read(
+            io.StringIO(bundle.read("dxf/floor-1.dxf").decode("utf-8"))
+        )
+        legacy_layout = legacy_document.layout("E-SLD")
+        legacy_viewport = next(
+            viewport
+            for viewport in legacy_layout.query("VIEWPORT")
+            if int(viewport.dxf.get("status", 0)) > 0
+            and str(viewport.dxf.get("layer", "")) == "X-VPORT"
+        )
+        legacy_entities = [
+            entity
+            for entity in legacy_document.modelspace()
+            if _xdata(entity).get("sheet_layout") == "E-SLD"
+        ]
+        legacy_extents = bbox.extents(legacy_entities, fast=True)
+        legacy_center = legacy_viewport.dxf.view_center_point
+        legacy_half_height = float(legacy_viewport.dxf.view_height) / 2.0
+        legacy_half_width = legacy_half_height * (
+            float(legacy_viewport.dxf.width) / float(legacy_viewport.dxf.height)
+        )
+        assert legacy_extents.has_data
+        assert float(legacy_extents.extmin.x) >= (
+            float(legacy_center.x) - legacy_half_width - 1.0
+        )
+        assert float(legacy_extents.extmax.x) <= (
+            float(legacy_center.x) + legacy_half_width + 1.0
+        )
+        assert float(legacy_extents.extmin.y) >= (
+            float(legacy_center.y) - legacy_half_height - 1.0
+        )
+        assert float(legacy_extents.extmax.y) <= (
+            float(legacy_center.y) + legacy_half_height + 1.0
+        )
         discipline_contract = next(
             item
             for item in manifest["cad_package_contract"]["discipline_files"]
@@ -2673,6 +2708,9 @@ async def test_live_scenario_b_room_program_fits_readable_sanitary_scales() -> N
     generated = await DXFGenerator().generate(await _input_from_spec(spec))
     with zipfile.ZipFile(io.BytesIO(generated.content)) as bundle:
         manifest = json.loads(bundle.read("manifest.json"))
+        sanitary_document = ezdxf.read(
+            io.StringIO(bundle.read("P-SANITARY.dxf").decode("utf-8"))
+        )
     sanitary = next(
         file
         for file in manifest["cad_package_contract"]["discipline_files"]
@@ -2696,6 +2734,11 @@ async def test_live_scenario_b_room_program_fits_readable_sanitary_scales() -> N
     )
     assert all(sheet["viewport_scale"] == "1:50" for sheet in zones)
     assert all(sheet["viewport_scale"] == "1:25" for sheet in details)
+    assert all(
+        float(sheet["viewport_policy"]["bottom_annotation_band_height_mm"])
+        >= 17.0
+        for sheet in [*overviews, *zones, *details]
+    )
     zone_layer_sets = [set(sheet["active_layers"]) for sheet in zones]
     assert all(
         left.isdisjoint(right)
@@ -2703,10 +2746,17 @@ async def test_live_scenario_b_room_program_fits_readable_sanitary_scales() -> N
         for right in zone_layer_sets[index + 1 :]
     )
     for overview in overviews:
+        assert _model_metrics(sanitary_document, overview)[
+            "paper_annotation_viewport_overlap_count"
+        ] == 0
         if overview["viewport_scale"] != "1:50":
             assert any(
                 zone["floor_number"] == overview["floor_number"] for zone in zones
             )
+    for sheet in [*zones, *details]:
+        assert _model_metrics(sanitary_document, sheet)[
+            "paper_annotation_viewport_overlap_count"
+        ] == 0
 
 
 @pytest.mark.asyncio
@@ -2857,10 +2907,10 @@ async def test_oversized_sanitary_plan_emits_source_backed_enlarged_zones_at_1_5
             "sheet_id": zone["sheet_id"],
             "metrics": metrics,
         }
-        assert metrics["viewport_clipped_entity_count"] == 0, {
-            "sheet_id": zone["sheet_id"],
-            "metrics": metrics,
-        }
+        assert metrics["viewport_clipped_entity_count"] == 0, (
+            f'{zone["sheet_id"]} crop={zone["viewport_crop"]["bounds_mm"]}: '
+            f'{metrics["viewport_clipped_entity_examples"]}'
+        )
         assert metrics["collision_pair_count"] == 0, {
             "sheet_id": zone["sheet_id"],
             "metrics": metrics,
