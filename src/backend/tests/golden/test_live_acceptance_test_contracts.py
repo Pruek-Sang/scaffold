@@ -2064,6 +2064,11 @@ def test_live_native_autocad_gate_consumes_the_deployed_dxf_export() -> None:
         "cad-rendered-drafting-verdict.json",
     ]:
         assert fragment in workflow_source
+    assert (
+        'python -m pip install ezdxf pypdf PyMuPDF numpy openpyxl reportlab '
+        '"sqlalchemy[asyncio]>=2.0.0,<3.0.0"'
+        in workflow_source
+    ), "The Windows drafting oracle job must install every transitive generator import"
     assert '"native-autocad-verdict.json"' in gate_source
     assert '"cad-rendered-drafting-verdict.json"' in gate_source
     assert (

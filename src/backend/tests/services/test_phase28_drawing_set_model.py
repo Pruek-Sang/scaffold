@@ -354,6 +354,23 @@ def test_verified_orphan_fixture_fails_closed() -> None:
         build_drawing_set_model(_input(fixtures=[fixture]))
 
 
+def test_fixture_coordinate_outside_referenced_room_fails_before_rendering() -> None:
+    room_id = uuid.UUID("50000000-0000-0000-0000-000000000001")
+    fixture = DXFFixtureInput(
+        id=uuid.UUID("90000000-0000-0000-0000-000000000001"),
+        fixture_id="SAN-FX-01",
+        fixture_type="toilet",
+        x_mm=6_000.0,
+        y_mm=1_000.0,
+        floor_number=1,
+        room_id=str(room_id),
+        source_status="derived_preliminary",
+    )
+
+    with pytest.raises(DrawingSetModelError, match="fixture_outside_room"):
+        build_drawing_set_model(_input(rooms=[_room(room_id)], fixtures=[fixture]))
+
+
 @pytest.mark.asyncio
 async def test_dxf_package_contains_hashed_drawing_set_proofs() -> None:
     result = await DXFGenerator().generate(_input())

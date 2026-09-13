@@ -3310,7 +3310,6 @@ def _reflow_site_annotations(entities: Sequence[Any]) -> None:
         "SITE_BOUNDARY": (left, top + 1_000.0),
         "SITE_NOTE": (left, top + 2_000.0),
         "SITE_FEATURES_NEEDS_DATA": (left, top + 3_000.0),
-        "ROAD_FRONTAGE": ((left + right) / 2.0, bottom - 1_600.0),
         "SITE_ACCESS": ((left + right) / 2.0, bottom + 1_000.0),
     }
     for entity in entities:
@@ -3326,6 +3325,54 @@ def _reflow_site_annotations(entities: Sequence[Any]) -> None:
             else TextEntityAlignment.LEFT
         )
         _set_text_position(entity, marker_positions[marker], align=align)
+
+    road_notes = [
+        entity
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and "ROAD_FRONTAGE" in _xdata_values(entity)
+    ]
+    road_notes.sort(
+        key=lambda entity: (
+            _xdata_value(entity, "road_id") or "",
+            _xdata_value(entity, "edge") or "",
+        )
+    )
+    for index, entity in enumerate(road_notes):
+        _set_text_position(
+            entity,
+            (left - 1_000.0, bottom + 1_000.0 + index * 1_000.0),
+            align=TextEntityAlignment.RIGHT,
+        )
+
+    # Service and setback labels use a deterministic external rail so they do
+    # not compete with dimensions or each other after WCS rotation.
+    service_notes = [
+        entity
+        for entity in entities
+        if entity.dxftype() in {"TEXT", "MTEXT"}
+        and set(_xdata_values(entity))
+        & {"SITE_UTILITY", "SITE_DRAINAGE", "SITE_SETBACK"}
+    ]
+    service_notes.sort(
+        key=lambda entity: (
+            (
+                2
+                if "SITE_SETBACK" in _xdata_values(entity)
+                else 1
+                if "SITE_DRAINAGE" in _xdata_values(entity)
+                else 0
+            ),
+            _xdata_value(entity, "feature_type") or "",
+            _xdata_value(entity, "feature_id") or "",
+        )
+    )
+    for index, entity in enumerate(service_notes):
+        _set_text_position(
+            entity,
+            (right + 1_000.0, top - 1_000.0 - index * 1_000.0),
+            align=TextEntityAlignment.LEFT,
+        )
 
 
 def _reflow_roof_annotations(entities: Sequence[Any]) -> None:
@@ -3679,13 +3726,23 @@ def _draw_structural_preliminary(
     drawing_set_payload: Mapping[str, Any],
 ) -> tuple[tuple[float, float, float, float], int, set[str]]:
     composition = _mapping(drawing_set_payload.get("composition"))
-    footings = _rows(_mapping(composition.get("footings")).get("footings"))
+    footings = sorted(
+        _rows(_mapping(composition.get("footings")).get("footings")),
+        key=lambda footing: (
+            not isinstance(footing.get("y_mm"), (int, float)),
+            float(footing.get("y_mm") or 0.0),
+            not isinstance(footing.get("x_mm"), (int, float)),
+            float(footing.get("x_mm") or 0.0),
+            str(footing.get("id") or footing.get("footing_id") or ""),
+        ),
+    )
     active_layers = {
         _direct_layer(document, "S-FOOT", sheet),
         _direct_layer(document, "S-ANNO", sheet),
     }
     entity_count = 0
     bounds: list[tuple[float, float, float, float]] = []
+    coordinate_bounds: list[tuple[float, float, float, float]] = []
     for index, footing in enumerate(footings, start=1):
         footing_id = str(footing.get("id") or footing.get("footing_id") or index)
         x_value = footing.get("x_mm")
@@ -3725,6 +3782,25 @@ def _draw_structural_preliminary(
                 ),
             )
             bounds.append((x - half_w, y - half_l, x + half_w, y + half_l))
+            coordinate_bounds.append(
+                (x - half_w, y - half_l, x + half_w, y + half_l)
+            )
+            entity_count += 1
+            _draw_text(
+                document,
+                modelspace,
+                f"F{index:02d}",
+                (x, y),
+                height=250.0,
+                base_layer="S-ANNO",
+                marker="STRUCTURAL_FOOTING_LABEL",
+                sheet=sheet,
+                discipline="structural",
+                extra=(
+                    f"footing_id={footing_id}",
+                    "display_id_source=deterministic_sheet_order",
+                ),
+            )
             entity_count += 1
         else:
             _draw_text(
@@ -3744,6 +3820,31 @@ def _draw_structural_preliminary(
                 ),
             )
             bounds.append((0.0, 0.0, 20_000.0, 10_000.0))
+            entity_count += 1
+    if coordinate_bounds:
+        left, _bottom, _right, top = _union_bounds(coordinate_bounds)
+        note_rows = (
+            "PRELIMINARY FOOTING LOCATIONS - NOT FOR CONSTRUCTION",
+            "COLUMN, LOAD, MATERIAL AND SOIL BASIS NEEDS ENGINEER INPUT",
+        )
+        for note_index, note_value in enumerate(note_rows):
+            y = top + 1_000.0 + note_index * 600.0
+            _draw_text(
+                document,
+                modelspace,
+                note_value,
+                (left, y),
+                height=300.0,
+                base_layer="S-ANNO",
+                marker="ENGINEERING_GAP",
+                sheet=sheet,
+                discipline="structural",
+                extra=(
+                    "STRUCTURAL_PRELIMINARY_ONLY",
+                    "gap_code=STRUCTURAL_PRELIMINARY_ONLY",
+                ),
+            )
+            bounds.append((left, y, left + len(note_value) * 210.0, y + 300.0))
             entity_count += 1
     if not footings:
         _draw_text(
