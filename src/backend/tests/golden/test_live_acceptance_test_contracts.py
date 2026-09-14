@@ -2064,6 +2064,10 @@ def test_live_native_autocad_gate_consumes_the_deployed_dxf_export() -> None:
         "cad-rendered-drafting-verdict.json",
     ]:
         assert fragment in workflow_source
+    native_job_source = workflow_source.split(
+        "  post-deploy-native-autocad:", 1
+    )[1].split("\n  post-deploy-live-e2e:", 1)[0]
+    assert 'DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "0"' in native_job_source
     assert (
         'python -m pip install ezdxf pypdf PyMuPDF numpy openpyxl reportlab '
         '"sqlalchemy[asyncio]>=2.0.0,<3.0.0"'

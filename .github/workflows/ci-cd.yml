@@ -1450,6 +1450,10 @@ jobs:
     if: always() && needs.deploy.result == 'success' && needs.post-deploy-live-file-open.result == 'success'
     runs-on: ${{ fromJSON(vars.SCAFFOLD_AUTOCAD_RUNNER_LABELS || '["self-hosted","Windows","X64","autocad"]') }}
     timeout-minutes: 30
+    # The runner listener uses invariant globalization to avoid the upstream
+    # th-TH secret-masker crash. Step tools still need localized PowerShell modules.
+    env:
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "0"
     steps:
       - name: Checkout exact deployed SHA
         uses: actions/checkout@v4
