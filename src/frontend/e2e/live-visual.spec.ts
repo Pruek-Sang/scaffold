@@ -149,7 +149,31 @@ async function assertCanvasViewportStable(
       x: Number(element.getAttribute("data-stage-x") ?? "0"),
       y: Number(element.getAttribute("data-stage-y") ?? "0"),
     }));
-  const before = await readMetrics();
+  let previous = await readMetrics();
+  let consecutiveStableSamples = 0;
+  await expect
+    .poll(
+      async () => {
+        const current = await readMetrics();
+        const isStable =
+          Math.abs(current.width - previous.width) <= 1 &&
+          Math.abs(current.height - previous.height) <= 1 &&
+          Math.abs(current.scale - previous.scale) <= 0.001 &&
+          Math.abs(current.x - previous.x) <= 1 &&
+          Math.abs(current.y - previous.y) <= 1;
+        consecutiveStableSamples = isStable ? consecutiveStableSamples + 1 : 0;
+        previous = current;
+        return consecutiveStableSamples;
+      },
+      {
+        intervals: [250],
+        message: "Canvas viewport must converge after responsive layout",
+        timeout: 10_000,
+      },
+    )
+    .toBeGreaterThanOrEqual(4);
+
+  const before = previous;
   await page.waitForTimeout(3_000);
   const after = await readMetrics();
 
