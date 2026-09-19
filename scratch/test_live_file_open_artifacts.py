@@ -42,6 +42,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from collections.abc import Callable
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from io import BytesIO
@@ -146,6 +147,9 @@ ISOLATION_EMAIL = os.environ.get(
 ISOLATION_PASSWORD = os.environ.get("SMOKE_ISOLATION_PASSWORD", "E2eIsolation!2026")
 
 TIMEOUT = 15
+HEALTH_CHECK_TIMEOUT = 35
+HEALTH_CHECK_MAX_ATTEMPTS = 2
+HEALTH_CHECK_RETRY_DELAY_SECONDS = 2.0
 RAG_STATUS_TIMEOUT = 35
 AI_TIMEOUT = 60
 DESIGN_RUN_TIMEOUT = 300
@@ -569,6 +573,93 @@ def _save_evidence_json(test_name: str, evidence: dict) -> None:
     path = os.path.join(EVIDENCE_DIR, f"{test_name}_{ts}.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(evidence, fh, indent=2, ensure_ascii=False)
+
+
+def _probe_gateway_health(
+    gateway_url: str,
+    *,
+    request_get: Callable[..., requests.Response] | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
+    timeout_seconds: int = HEALTH_CHECK_TIMEOUT,
+    max_attempts: int = HEALTH_CHECK_MAX_ATTEMPTS,
+    retry_delay_seconds: float = HEALTH_CHECK_RETRY_DELAY_SECONDS,
+) -> dict[str, object]:
+    """Probe deployment readiness with bounded retries and exact semantics."""
+    assert max_attempts >= 1, "Health probe requires at least one attempt"
+    request_get = request_get or requests.get
+    sleep_fn = sleep_fn or time.sleep
+    attempts: list[dict[str, object]] = []
+
+    for attempt_number in range(1, max_attempts + 1):
+        started_at = time.perf_counter()
+        try:
+            response = request_get(
+                f"{gateway_url.rstrip('/')}/health",
+                timeout=timeout_seconds,
+            )
+        except requests.RequestException as exc:
+            attempts.append(
+                {
+                    "attempt": attempt_number,
+                    "latency_seconds": round(time.perf_counter() - started_at, 3),
+                    "status_code": None,
+                    "status": None,
+                    "passed": False,
+                    "error_type": type(exc).__name__,
+                }
+            )
+            if attempt_number < max_attempts:
+                sleep_fn(retry_delay_seconds)
+                continue
+            break
+
+        latency_seconds = time.perf_counter() - started_at
+        status: object = None
+        body_error: str | None = None
+        try:
+            body = response.json()
+            if isinstance(body, dict):
+                status = body.get("status")
+            else:
+                body_error = f"health body is {type(body).__name__}, expected object"
+        except (TypeError, ValueError) as exc:
+            body_error = type(exc).__name__
+
+        passed = response.status_code == 200 and status == "alive"
+        attempts.append(
+            {
+                "attempt": attempt_number,
+                "latency_seconds": round(latency_seconds, 3),
+                "status_code": response.status_code,
+                "status": status,
+                "passed": passed,
+                "body_error": body_error,
+            }
+        )
+        if passed:
+            break
+
+        retryable_status = response.status_code in {502, 503, 504}
+        if retryable_status and attempt_number < max_attempts:
+            sleep_fn(retry_delay_seconds)
+            continue
+        break
+
+    final_attempt = attempts[-1]
+    return {
+        "passed": final_attempt["passed"] is True,
+        "attempt_count": len(attempts),
+        "max_attempts": max_attempts,
+        "timeout_seconds": timeout_seconds,
+        "retry_delay_seconds": retry_delay_seconds,
+        "total_latency_seconds": round(
+            sum(float(attempt["latency_seconds"]) for attempt in attempts),
+            3,
+        ),
+        "status_code": final_attempt.get("status_code"),
+        "status": final_attempt.get("status"),
+        "attempts": attempts,
+    }
 
 
 def _save_canonical_evidence_json(filename: str, evidence: dict) -> None:
@@ -2138,21 +2229,19 @@ class TestRunnerEvidence:
         )
 
     def test_health_check_passed(self) -> None:
-        """PT-RUN-001: Health check proves gateway is reachable."""
-        res = requests.get(f"{POST_URL}/health", timeout=TIMEOUT)
-        assert res.status_code == 200, f"Health check: HTTP {res.status_code}"
-        body = res.json()
-        assert body.get("status") == "alive", (
-            f"Health status: {body.get('status')!r}, expected 'alive'"
-        )
+        """PT-RUN-001: Health check proves bounded readiness and exact semantics."""
+        report = _probe_gateway_health(POST_URL)
         _save_evidence_json(
             "PT-RUN-001_health_check",
             {
                 "test": "test_health_check_passed",
                 "gateway_url": POST_URL,
-                "status_code": res.status_code,
-                "status": body.get("status"),
+                **report,
             },
+        )
+        assert report["passed"] is True, (
+            "Gateway health did not converge to HTTP 200 + status='alive' "
+            f"within the bounded readiness budget: {report['attempts']}"
         )
 
     def test_rag_has_sources(self, post_headers: dict) -> None:

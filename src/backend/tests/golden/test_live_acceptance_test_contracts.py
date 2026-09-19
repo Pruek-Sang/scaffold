@@ -2437,6 +2437,70 @@ def test_rag_status_live_probe_covers_gateway_timeout_and_records_latency() -> N
         )
 
 
+def test_gateway_health_probe_bounds_transients_and_fails_bad_semantics() -> None:
+    """Health readiness may converge, but a bad semantic body must remain a FAIL."""
+    live_module = runpy.run_path(
+        str(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
+    )
+    probe = live_module["_probe_gateway_health"]
+    requests_module = live_module["requests"]
+
+    class FakeResponse:
+        def __init__(self, status_code: int, status: str) -> None:
+            self.status_code = status_code
+            self._status = status
+
+        def json(self) -> dict[str, str]:
+            return {"status": self._status}
+
+    outcomes: list[object] = [
+        requests_module.exceptions.ReadTimeout("cold start"),
+        FakeResponse(200, "alive"),
+    ]
+    sleeps: list[float] = []
+
+    def recovering_get(_url: str, *, timeout: int) -> FakeResponse:
+        assert timeout == 35
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        assert isinstance(outcome, FakeResponse)
+        return outcome
+
+    recovered = probe(
+        "https://gateway.example",
+        request_get=recovering_get,
+        sleep_fn=sleeps.append,
+    )
+    assert recovered["passed"] is True
+    assert recovered["attempt_count"] == 2
+    assert recovered["attempts"][0]["error_type"] == "ReadTimeout"
+    assert recovered["attempts"][1]["status"] == "alive"
+    assert sleeps == [2.0]
+
+    def timed_out_get(_url: str, *, timeout: int) -> FakeResponse:
+        raise requests_module.exceptions.ReadTimeout(f"timeout={timeout}")
+
+    exhausted = probe(
+        "https://gateway.example",
+        request_get=timed_out_get,
+        sleep_fn=lambda _delay: None,
+    )
+    assert exhausted["passed"] is False
+    assert exhausted["attempt_count"] == 2
+    assert exhausted["attempts"][1]["error_type"] == "ReadTimeout"
+
+    degraded = probe(
+        "https://gateway.example",
+        request_get=lambda _url, *, timeout: FakeResponse(200, "degraded"),
+        sleep_fn=sleeps.append,
+    )
+    assert degraded["passed"] is False
+    assert degraded["attempt_count"] == 1
+    assert degraded["status_code"] == 200
+    assert degraded["status"] == "degraded"
+
+
 def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() -> None:
     """Live document proof must reject blank native viewers and export.bin."""
     modal_source = _read_file(
