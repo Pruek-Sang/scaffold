@@ -1236,6 +1236,12 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
 
+      - name: Purge expired CI test data
+        run: |
+          python3 src/database/maintenance/purge_ci_test_data.py --apply --retention-hours 24
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+
       - name: Reset CI AI quota counters
         run: |
           python3 src/database/seeds/reset_ci_ai_quota.py
