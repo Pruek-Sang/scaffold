@@ -1,5 +1,48 @@
 # Phase 28I Review Packet
 
+## 2026-09-21 Sanitary Semantic Determinism Repair
+
+Status: `LOCAL_PASS / LIVE_NEEDS_EVIDENCE`. CD run `35487384223` deployed
+`dc525403cf91cdad466d8b384e161788c27be2b7`, but the required variation gate
+failed repeat-scenario semantic determinism. This remains a CD failure.
+
+Production full-sequence RCA recreated scenarios A/B/C/D/F/E/G through the
+deployed API. Scenario C and repeated scenario G had equal engineering facts,
+fixture/route geometry, dimensions, counts and calculation semantic result,
+while 53 newly materialized fixture/route source-row UUIDs differed. The
+PIPE-LAYOUT semantic hashes differed solely because linked persistence IDs were
+still present in the route-model hash material. Evidence is stored at
+`scratch/acceptance-runs/phase28i-cd-35487384223-full-sequence-rca/variation-rca-full-sequence.json`.
+All six run-owned diagnostic projects were deleted and verified absent.
+
+The scoped repair changes only `sanitary_route_model.py` and its service tests:
+
+- `model_hash` now uses a versioned, canonically sorted projection of engineering
+  room, fixture, node, route, annotation and semantic source facts.
+- Raw room/fixture/route IDs and full source references remain in the exported
+  payload for audit, XDATA and cross-artifact traceability.
+- Fixture and route display IDs sort by floor, engineering placement, system
+  and stable human references; persistence UUID is only a final tie-breaker for
+  otherwise indistinguishable duplicates.
+- No Brief, calculator formula, pipe diameter/slope, renderer, BOQ, PDF, XLSX
+  or DXF geometry rule changed.
+
+Verification in `D:\Linux_Work\SCAFFOLD_canvas_detail`:
+
+| Requirement | Evidence | Status | Remaining gap |
+|---|---|---|---|
+| Persistence IDs do not alter semantic hash | New regression failed before repair and passes after repair | `LOCAL_PASS` | Deployed C/G proof |
+| Human fixture/route IDs are stable | New reversed-ID regression failed before repair and passes after repair | `LOCAL_PASS` | Deployed artifact inspection |
+| Sanitary route model regression | `13 passed` | `LOCAL_PASS` | CI environment |
+| DrawingSet and MEP DXF integration | `35 passed` | `LOCAL_PASS` | Full DB/live matrix |
+| Scoped Python lint | Ruff passes changed source/test files | `LOCAL_PASS` | Full backend gate belongs to CI |
+| Live acceptance | CD `35487384223` failed; replacement SHA not deployed yet | `NEEDS_EVIDENCE` | Exact-SHA deploy, variation, native and final gates |
+
+GitHub Actions artifact uploads in run `35487384223` also failed while account
+storage quota was recalculating after disposable cache cleanup. A replacement
+CD run must upload fresh evidence successfully; local files cannot substitute
+for the required live packet.
+
 2026-09-09 current status: IN EXECUTION / LIVE CAD EXPORT FAIL. PR #102/#103
 are merged; CD `33975818580` on `dbbcf8b` failed required live gates and skipped
 native. The current scoped execution packet and 25-row matrix are in

@@ -271,3 +271,24 @@ semantic rerun must be proven by the next CI run. CD/live evidence for this
 implementation does not exist yet.
 
 Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
+
+## 2026-09-21 Continuation Handoff
+
+- Continue only in `D:\Linux_Work\SCAFFOLD_canvas_detail`; do not create a new
+  worktree and do not edit the dirty main checkout.
+- CD run `35487384223` is red. Its second attempt failed repeat-scenario
+  determinism for PIPE-LAYOUT and propagated sanitary identity drift into CAD
+  model hashes in some runs.
+- Production RCA proved the underlying engineering model is stable; fixture and
+  route persistence UUIDs are regenerated as documents re-materialize source
+  rows. These database identities must remain visible for audit but must not be
+  part of engineering semantic identity.
+- Current scoped repair adds an explicit semantic projection and placement-based
+  display-ID ordering in `sanitary_route_model.py`. Regression tests are
+  red-before/green-after. Local verification: sanitary route model `13/13`,
+  DrawingSet/MEP DXF `35/35`, scoped Ruff and diff check pass.
+- The repair is not live-proven. Required next sequence is commit/PR/merge,
+  deploy exact SHA, rerun variation C/G against shared artifact registry, verify
+  Preview/Download hashes, run native AutoCAD Core Console on deployed bytes,
+  then evaluate the final gate. Human AutoCAD GUI sign-off remains external and
+  cannot be replaced by Core Console.
