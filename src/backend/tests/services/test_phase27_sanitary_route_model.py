@@ -10,7 +10,9 @@ import pytest
 
 from app.services.generators import GeneratorInput
 from app.services.generators.sanitary_route_model import (
+    SanitaryFixture,
     SanitaryRouteModelError,
+    SanitarySegment,
     _assign_display_ids,
     build_sanitary_route_model,
 )
@@ -231,6 +233,144 @@ def test_route_model_hash_ignores_run_scoped_source_ids_but_keeps_audit_refs() -
 
     assert baseline.to_payload()["model_hash"] == rerun.to_payload()["model_hash"]
     assert rerun.to_payload()["fixtures"][0]["source_ref"] == changed_source_ref
+
+
+def test_route_model_hash_ignores_linked_persistence_ids() -> None:
+    baseline = build_sanitary_route_model(
+        _generator_input(bathrooms=2, include_kitchen=True)
+    )
+    room_ids = {
+        room.room_id: f"persisted-room-{index:02d}"
+        for index, room in enumerate(reversed(baseline.rooms), start=1)
+    }
+    fixture_ids = {
+        fixture.fixture_id: f"persisted-fixture-{index:02d}"
+        for index, fixture in enumerate(reversed(baseline.fixtures), start=1)
+    }
+    segment_ids = {
+        segment.segment_id: f"persisted-route-{index:02d}"
+        for index, segment in enumerate(reversed(baseline.segments), start=1)
+    }
+    rerun = replace(
+        baseline,
+        rooms=[
+            replace(room, room_id=room_ids[room.room_id])
+            for room in baseline.rooms
+        ],
+        fixtures=[
+            replace(
+                fixture,
+                fixture_id=fixture_ids[fixture.fixture_id],
+                room_id=room_ids[fixture.room_id],
+                source_ref={
+                    **fixture.source_ref,
+                    "source_id": f"rerun-fixture-row-{index:02d}",
+                },
+            )
+            for index, fixture in enumerate(baseline.fixtures, start=1)
+        ],
+        nodes=[
+            replace(
+                node,
+                node_id=(
+                    f"N-{fixture_ids[node.node_id.removeprefix('N-')]}"
+                    if node.node_id.removeprefix("N-") in fixture_ids
+                    else f"rerun-{node.node_id}"
+                ),
+            )
+            for node in baseline.nodes
+        ],
+        segments=[
+            replace(
+                segment,
+                segment_id=segment_ids[segment.segment_id],
+                fixture_id=(
+                    fixture_ids[segment.fixture_id]
+                    if segment.fixture_id is not None
+                    else None
+                ),
+                source_ref={
+                    **segment.source_ref,
+                    "source_id": f"rerun-route-row-{index:02d}",
+                },
+            )
+            for index, segment in enumerate(baseline.segments, start=1)
+        ],
+        annotations=[
+            replace(annotation, annotation_id=f"rerun-{annotation.annotation_id}")
+            for annotation in baseline.annotations
+        ],
+    )
+
+    assert baseline.to_payload()["model_hash"] == rerun.to_payload()["model_hash"]
+
+
+def test_human_display_ids_are_stable_when_persistence_ids_change() -> None:
+    baseline = build_sanitary_route_model(
+        _generator_input(bathrooms=2, include_kitchen=True)
+    )
+    room_ids = {
+        room.room_id: f"room-{index:02d}"
+        for index, room in enumerate(reversed(baseline.rooms), start=1)
+    }
+    fixture_ids = {
+        fixture.fixture_id: f"fixture-{index:02d}"
+        for index, fixture in enumerate(reversed(baseline.fixtures), start=1)
+    }
+    segment_ids = {
+        segment.segment_id: f"route-{index:02d}"
+        for index, segment in enumerate(reversed(baseline.segments), start=1)
+    }
+    rerun_fixtures = [
+        replace(
+            fixture,
+            fixture_id=fixture_ids[fixture.fixture_id],
+            room_id=room_ids[fixture.room_id],
+            display_id="",
+        )
+        for fixture in baseline.fixtures
+    ]
+    rerun_segments = [
+        replace(
+            segment,
+            segment_id=segment_ids[segment.segment_id],
+            fixture_id=(
+                fixture_ids[segment.fixture_id]
+                if segment.fixture_id is not None
+                else None
+            ),
+            display_id="",
+        )
+        for segment in baseline.segments
+    ]
+    rerun_fixtures, rerun_segments = _assign_display_ids(
+        rerun_fixtures, rerun_segments
+    )
+
+    def fixture_key(item: SanitaryFixture) -> tuple[object, ...]:
+        return (
+            item.floor_number,
+            item.fixture_type,
+            item.x_m,
+            item.y_m,
+        )
+
+    def route_key(item: SanitarySegment) -> tuple[object, ...]:
+        return (
+            item.floor_number,
+            item.start_floor_number,
+            item.end_floor_number,
+            item.system_class,
+            tuple(item.points),
+            item.diameter_mm,
+        )
+
+    assert {
+        fixture_key(item): item.display_id for item in baseline.fixtures
+    } == {fixture_key(item): item.display_id for item in rerun_fixtures}
+    assert {
+        route_key(item): item.display_id for item in baseline.segments
+    } == {route_key(item): item.display_id for item in rerun_segments}
 
 
 def test_route_model_hash_changes_when_engineering_content_changes() -> None:

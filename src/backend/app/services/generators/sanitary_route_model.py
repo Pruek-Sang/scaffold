@@ -118,7 +118,7 @@ class SanitaryRouteModel:
 
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
-        payload["model_hash"] = _hash_payload(payload)
+        payload["model_hash"] = _hash_payload(_route_model_semantic_payload(self))
         payload["counts"] = {
             "rooms": len(self.rooms),
             "fixtures": len(self.fixtures),
@@ -136,6 +136,7 @@ class SanitaryRouteModel:
 
 
 SCHEMA = "scaffold.sanitary_route_model/2"
+SEMANTIC_SCHEMA = "scaffold.sanitary_route_model.semantic/1"
 
 FIXTURE_RULES: dict[str, FixtureRule] = {
     "water_closet": FixtureRule("water_closet", "WC", "soil", "toilet"),
@@ -156,9 +157,10 @@ def _assign_display_ids(
 ) -> tuple[list[SanitaryFixture], list[SanitarySegment]]:
     """Bind human references before any renderer filters or rotates the model.
 
-    Sequence within a floor/type uses source identity, never viewport position.
-    Room crops, rail placement and input-list order therefore cannot renumber
-    the same fixture between a plan, detail and schedule.
+    Sequence within a floor/type uses engineering placement, never database
+    identity or viewport position. Room crops, rail placement and input-list
+    order therefore cannot renumber the same fixture between a plan, detail
+    and schedule or between equivalent design runs.
     """
     fixture_codes = {
         "water_closet": "WC", "lavatory": "LAV", "shower": "SHR",
@@ -171,7 +173,25 @@ def _assign_display_ids(
     fixture_ids: dict[str, str] = {}
     route_ids: dict[str, str] = {}
     counts: dict[str, int] = {}
-    for fixture in sorted(fixtures, key=lambda item: (item.floor_number, item.room_id, item.fixture_id)):
+    for fixture in sorted(
+        fixtures,
+        key=lambda item: (
+            item.floor_number,
+            item.y_m,
+            item.x_m,
+            item.fixture_type,
+            item.room_name.casefold(),
+            item.label.casefold(),
+            item.drain_diameter_mm,
+            item.supply_diameter_mm,
+            item.vent_diameter_mm,
+            item.dfu,
+            item.wsfu,
+            item.slope_label,
+            item.source_status,
+            item.fixture_id,
+        ),
+    ):
         if fixture.fixture_id in fixture_ids:
             raise SanitaryRouteModelError(f"Duplicate fixture ID: {fixture.fixture_id}")
         code = fixture_codes.get(fixture.fixture_type)
@@ -181,7 +201,25 @@ def _assign_display_ids(
         counts[prefix] = counts.get(prefix, 0) + 1
         fixture_ids[fixture.fixture_id] = f"{prefix}-{counts[prefix]:02d}"
     counts.clear()
-    for segment in sorted(segments, key=lambda item: item.segment_id):
+    for segment in sorted(
+        segments,
+        key=lambda item: (
+            item.floor_number is None,
+            item.floor_number if item.floor_number is not None else -1,
+            item.start_floor_number if item.start_floor_number is not None else -1,
+            item.end_floor_number if item.end_floor_number is not None else -1,
+            item.system_class,
+            fixture_ids.get(item.fixture_id or "", ""),
+            tuple(item.points),
+            item.diameter_mm,
+            item.slope_label or "",
+            item.direction_label,
+            item.material,
+            item.label,
+            item.source_status,
+            item.segment_id,
+        ),
+    ):
         if segment.segment_id in route_ids:
             raise SanitaryRouteModelError(f"Duplicate route ID: {segment.segment_id}")
         code = system_codes.get(segment.system_class)
@@ -1413,6 +1451,127 @@ def _semantic_json_ready(value: Any, *, inside_source_ref: bool = False) -> Any:
             for item in value
         ]
     return value
+
+
+def _semantic_sort_key(value: dict[str, Any]) -> str:
+    return json.dumps(_json_ready(value), sort_keys=True, separators=(",", ":"))
+
+
+def _semantic_source_ref(source_ref: dict[str, Any]) -> dict[str, Any]:
+    ready = _semantic_json_ready(source_ref, inside_source_ref=True)
+    return ready if isinstance(ready, dict) else {}
+
+
+def _route_model_semantic_payload(model: SanitaryRouteModel) -> dict[str, Any]:
+    """Project route facts without database row identity or list order.
+
+    Persistence identifiers remain in ``to_payload`` for traceability. They are
+    intentionally excluded here because exports can re-materialize equivalent
+    room, fixture and route rows inside the same design run.
+    """
+    room_by_id: dict[str, dict[str, Any]] = {}
+    rooms: list[dict[str, Any]] = []
+    for room in model.rooms:
+        semantic_room = {
+            "room_name": room.room_name,
+            "room_type": room.room_type,
+            "floor_number": room.floor_number,
+            "x_m": room.x_m,
+            "y_m": room.y_m,
+            "width_m": room.width_m,
+            "length_m": room.length_m,
+            "source_status": room.source_status,
+        }
+        room_by_id[room.room_id] = semantic_room
+        rooms.append(semantic_room)
+
+    fixture_by_id: dict[str, dict[str, Any]] = {}
+    fixtures: list[dict[str, Any]] = []
+    for fixture in model.fixtures:
+        semantic_fixture = {
+            "fixture_type": fixture.fixture_type,
+            "label": fixture.label,
+            "room": room_by_id.get(
+                fixture.room_id,
+                {
+                    "room_name": fixture.room_name,
+                    "floor_number": fixture.floor_number,
+                    "source_status": "unresolved_reference",
+                },
+            ),
+            "room_name": fixture.room_name,
+            "floor_number": fixture.floor_number,
+            "x_m": fixture.x_m,
+            "y_m": fixture.y_m,
+            "drain_diameter_mm": fixture.drain_diameter_mm,
+            "supply_diameter_mm": fixture.supply_diameter_mm,
+            "vent_diameter_mm": fixture.vent_diameter_mm,
+            "dfu": fixture.dfu,
+            "wsfu": fixture.wsfu,
+            "slope_label": fixture.slope_label,
+            "source_status": fixture.source_status,
+            "source_ref": _semantic_source_ref(fixture.source_ref),
+            "display_id": fixture.display_id,
+        }
+        fixture_by_id[fixture.fixture_id] = semantic_fixture
+        fixtures.append(semantic_fixture)
+
+    nodes = [
+        {
+            "node_type": node.node_type,
+            "label": node.label,
+            "x_m": node.x_m,
+            "y_m": node.y_m,
+            "floor_number": node.floor_number,
+            "source_status": node.source_status,
+        }
+        for node in model.nodes
+    ]
+    segments = [
+        {
+            "system_class": segment.system_class,
+            "label": segment.label,
+            "points": segment.points,
+            "diameter_mm": segment.diameter_mm,
+            "slope_label": segment.slope_label,
+            "direction_label": segment.direction_label,
+            "material": segment.material,
+            "fixture": (
+                fixture_by_id.get(segment.fixture_id)
+                if segment.fixture_id is not None
+                else None
+            ),
+            "source_status": segment.source_status,
+            "source_ref": _semantic_source_ref(segment.source_ref),
+            "floor_number": segment.floor_number,
+            "start_floor_number": segment.start_floor_number,
+            "end_floor_number": segment.end_floor_number,
+            "display_id": segment.display_id,
+        }
+        for segment in model.segments
+    ]
+    annotations = [
+        {
+            "text": annotation.text,
+            "x_m": annotation.x_m,
+            "y_m": annotation.y_m,
+            "annotation_type": annotation.annotation_type,
+            "source_status": annotation.source_status,
+        }
+        for annotation in model.annotations
+    ]
+
+    return {
+        "semantic_schema": SEMANTIC_SCHEMA,
+        "route_model_schema": model.schema,
+        "source_status": model.source_status,
+        "rooms": sorted(rooms, key=_semantic_sort_key),
+        "fixtures": sorted(fixtures, key=_semantic_sort_key),
+        "nodes": sorted(nodes, key=_semantic_sort_key),
+        "segments": sorted(segments, key=_semantic_sort_key),
+        "annotations": sorted(annotations, key=_semantic_sort_key),
+        "source_notes": sorted(model.source_notes),
+    }
 
 
 def _hash_payload(payload: dict[str, Any]) -> str:
