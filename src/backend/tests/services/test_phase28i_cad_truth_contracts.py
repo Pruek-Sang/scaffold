@@ -893,6 +893,42 @@ def test_rendered_drafting_gate_rejects_room_label_on_grid_axis() -> None:
     assert sheet["category_scores"]["readability"] == 0.0
 
 
+def test_rendered_drafting_gate_rejects_room_label_over_source_fixture() -> None:
+    manifest, bundle, images = _drafting_fixture()
+    document = ezdxf.read(io.StringIO(bundle["T-TEST.dxf"].decode("utf-8")))
+    document.layers.new("P-FIXT-F1")
+    modelspace = document.modelspace()
+    room_label = modelspace.add_text("BATHROOM", dxfattribs={"height": 300.0})
+    room_label.set_placement((1_000.0, 3_800.0))
+    room_label.set_xdata(
+        APPID_SCAFFOLD,
+        [(1000, "ROOM"), (1000, "cad_sheet_id=T-001")],
+    )
+    fixture = modelspace.add_lwpolyline(
+        ((900.0, 3_700.0), (3_000.0, 3_700.0), (3_000.0, 4_200.0),
+         (900.0, 4_200.0)),
+        close=True,
+        dxfattribs={"layer": "P-FIXT-F1"},
+    )
+    fixture.set_xdata(
+        APPID_SCAFFOLD,
+        [(1000, "fixture_id=F-001"), (1000, "cad_sheet_id=T-001")],
+    )
+    stream = io.StringIO()
+    document.write(stream)
+
+    report = build_rendered_cad_drafting_report(
+        manifest,
+        {"T-TEST.dxf": stream.getvalue().encode("utf-8")},
+        images,
+    )
+
+    assert report["verdict"] == "FAIL"
+    sheet = report["sheets"][0]
+    assert sheet["metrics"]["room_label_fixture_overlap_count"] == 1
+    assert sheet["category_scores"]["readability"] == 0.0
+
+
 def test_rendered_drafting_gate_rejects_callout_through_room_label() -> None:
     manifest, bundle, images = _drafting_fixture()
     document = ezdxf.read(io.StringIO(bundle["T-TEST.dxf"].decode("utf-8")))

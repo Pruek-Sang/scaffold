@@ -2341,6 +2341,13 @@ def _reflow_room_annotations(
         and not (set(_xdata_values(entity)) & {"ROOM", "RCP_ROOM"})
         and str(entity.dxf.get("text", "")).strip()
     ]
+    occupied_bounds.extend(
+        _entity_bounds((entity,))
+        for entity in entities
+        if _xdata_value(entity, "fixture_id")
+        and str(entity.dxf.get("layer", "")).startswith("P-FIXT")
+        and entity.dxftype() not in {"TEXT", "MTEXT"}
+    )
     room_order = sorted(
         labels,
         key=lambda room_id: (

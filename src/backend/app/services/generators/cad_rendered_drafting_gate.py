@@ -77,6 +77,8 @@ class RenderedSheetMetrics:
     room_label_grid_clearance_examples: tuple[str, ...]
     room_label_callout_clearance_violation_count: int
     room_label_callout_clearance_examples: tuple[str, ...]
+    room_label_fixture_overlap_count: int
+    room_label_fixture_overlap_examples: tuple[str, ...]
     paper_callout_text_collision_count: int
     paper_callout_text_collision_examples: tuple[str, ...]
     paper_annotation_viewport_overlap_count: int
@@ -1173,6 +1175,45 @@ def _model_metrics(
                 _entity_text(text_entity)[:60]
             )
 
+    fixture_entities = [
+        entity
+        for entity in visible_entities
+        if str(entity.dxf.get("layer", "")).startswith("P-FIXT")
+        and _xdata_mapping(entity).get("fixture_id")
+        and entity.dxftype() not in _TEXT_ENTITY_TYPES
+    ]
+    fixture_bounds = [
+        bounds
+        for entity in fixture_entities
+        if (bounds := _entity_bounds(entity)) is not None
+    ]
+    fixture_segments = [
+        segment
+        for entity in fixture_entities
+        for segment in _polyline_segments(entity)
+    ]
+    room_label_fixture_overlap_examples: list[str] = []
+    room_label_fixture_overlap_count = 0
+    for text_entity, text_bounds in text_rows:
+        if "ROOM" not in _xdata_values(text_entity):
+            continue
+        if (
+            any(_overlap_ratio(text_bounds, bounds) >= 0.12 for bounds in fixture_bounds)
+            or any(
+                _line_intersects_expanded_bounds(entity, text_bounds, 0.0)
+                for entity in fixture_entities
+            )
+            or any(
+                _segment_intersects_expanded_bounds(segment, text_bounds, 0.0)
+                for segment in fixture_segments
+            )
+        ):
+            room_label_fixture_overlap_count += 1
+            if len(room_label_fixture_overlap_examples) < 12:
+                room_label_fixture_overlap_examples.append(
+                    _entity_text(text_entity)[:60]
+                )
+
     (
         leader_count,
         leader_intersection_count,
@@ -1199,6 +1240,10 @@ def _model_metrics(
         ),
         "room_label_callout_clearance_examples": tuple(
             room_label_callout_clearance_examples
+        ),
+        "room_label_fixture_overlap_count": room_label_fixture_overlap_count,
+        "room_label_fixture_overlap_examples": tuple(
+            room_label_fixture_overlap_examples
         ),
         "paper_callout_text_collision_count": paper_callout_text_collision_count,
         "paper_callout_text_collision_examples": paper_callout_text_collision_examples,
@@ -1291,6 +1336,7 @@ def _category_scores(
         or metrics.unreadable_text_rotation_count
         or metrics.room_label_grid_clearance_violation_count
         or metrics.room_label_callout_clearance_violation_count
+        or metrics.room_label_fixture_overlap_count
         or metrics.paper_callout_text_collision_count
         or metrics.paper_annotation_viewport_overlap_count
         or metrics.viewport_clipped_entity_count
