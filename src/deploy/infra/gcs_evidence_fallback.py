@@ -134,7 +134,12 @@ def _build_archive(source: Path, archive_path: Path) -> dict[str, Any]:
         for path in _collect_files(root):
             relative = path.resolve().relative_to(root).as_posix()
             payload = path.read_bytes()
-            archive.writestr(relative, payload)
+            member = zipfile.ZipInfo(relative, date_time=(1980, 1, 1, 0, 0, 0))
+            member.compress_type = zipfile.ZIP_DEFLATED
+            member.external_attr = 0o100644 << 16
+            archive.writestr(
+                member, payload, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6
+            )
             entries.append(
                 {
                     "path": relative,

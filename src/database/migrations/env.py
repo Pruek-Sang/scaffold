@@ -16,13 +16,13 @@ Environments:
     CI:   DATABASE_URL env var set externally
     TEST: DATABASE_URL pointing to test DB
 """
-import re
 from logging.config import fileConfig
 from pathlib import Path
 from typing import Any
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
+from sqlalchemy.engine import make_url
 
 # ---------------------------------------------------------------------------
 # Alembic Config object
@@ -64,10 +64,11 @@ if not async_url:
 # Convert asyncpg URL → sync psycopg2 URL for Alembic
 # Alembic uses synchronous SQLAlchemy; asyncpg driver won't work.
 # ---------------------------------------------------------------------------
-_sync_url: str = re.sub(
-    r"\+asyncpg",
-    "",  # postgresql+asyncpg://... → postgresql://...
-    async_url,
+_database_url = make_url(async_url)
+if _database_url.get_backend_name() != "postgresql":
+    raise RuntimeError("Alembic requires a PostgreSQL DATABASE_URL")
+_sync_url: str = _database_url.set(drivername="postgresql+psycopg2").render_as_string(
+    hide_password=False
 )
 
 # Override sqlalchemy.url in Alembic config

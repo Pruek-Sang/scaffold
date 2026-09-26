@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -117,7 +119,13 @@ def test_retry_preserves_immutable_object_generations(tmp_path: Path) -> None:
     second = transport.upload_evidence(store, **arguments)
 
     assert second["manifest_generation"] == first["manifest_generation"]
-    assert store.read(f"{first['object_prefix']}/evidence.zip").generation == "1"
+    archive = store.read(f"{first['object_prefix']}/evidence.zip")
+    assert archive.generation == "1"
+    with zipfile.ZipFile(io.BytesIO(archive.payload)) as contents:
+        assert all(
+            member.date_time == (1980, 1, 1, 0, 0, 0)
+            for member in contents.infolist()
+        )
     assert store.read(first["manifest_object"]).generation == "1"
 
 
