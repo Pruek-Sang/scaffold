@@ -1,0 +1,86 @@
+name: Download evidence with verified GCS fallback
+description: Download a normal GitHub artifact or verify and restore the manifest-committed GCS fallback.
+inputs:
+  artifact-name:
+    required: true
+  artifact-path:
+    required: true
+  transport:
+    required: true
+  object-prefix:
+    required: false
+  reservation-prefix:
+    required: true
+  enabled:
+    required: true
+  bucket:
+    required: false
+  workload-identity-provider:
+    required: false
+  service-account:
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Download GitHub Actions artifact
+      if: inputs.transport == 'github'
+      uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.artifact-path }}
+
+    - name: Record GitHub Actions evidence transport
+      if: inputs.transport == 'github'
+      shell: bash
+      run: |
+        printf '%s\n' \
+          '{"schema":"scaffold.evidence-transport-receipt/1","transport":"github_actions","artifact_name":"${{ inputs.artifact-name }}"}' \
+          > "${{ inputs.artifact-path }}/evidence-transport-receipt.json"
+
+    - name: Validate GCS fallback configuration
+      if: inputs.transport == 'gcs'
+      shell: bash
+      env:
+        ENABLED: ${{ inputs.enabled }}
+        BUCKET: ${{ inputs.bucket }}
+        OBJECT_PREFIX: ${{ inputs.object-prefix }}
+        WORKLOAD_IDENTITY_PROVIDER: ${{ inputs.workload-identity-provider }}
+        SERVICE_ACCOUNT: ${{ inputs.service-account }}
+      run: |
+        if [ "$ENABLED" != "true" ] || [ -z "$BUCKET" ] || [ -z "$OBJECT_PREFIX" ] || [ -z "$WORKLOAD_IDENTITY_PROVIDER" ] || [ -z "$SERVICE_ACCOUNT" ]; then
+          echo "::error::GCS fallback evidence is selected but its WIF configuration is incomplete."
+          exit 1
+        fi
+
+    - name: Authenticate fallback download with Workload Identity Federation
+      if: inputs.transport == 'gcs'
+      uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ inputs.workload-identity-provider }}
+        service_account: ${{ inputs.service-account }}
+        token_format: access_token
+
+    - name: Setup gcloud for fallback download
+      if: inputs.transport == 'gcs'
+      uses: google-github-actions/setup-gcloud@v2
+
+    - name: Download and verify GCS fallback evidence
+      if: inputs.transport == 'gcs'
+      shell: bash
+      env:
+        GCS_EVIDENCE_FALLBACK_BUCKET: ${{ inputs.bucket }}
+        RESERVATION_ID: ${{ github.run_id }}/${{ github.run_attempt }}/${{ github.job }}/${{ inputs.artifact-name }}
+      run: |
+        python "${GITHUB_WORKSPACE}/src/deploy/infra/gcs_evidence_fallback.py" download \
+          --object-prefix "${{ inputs.object-prefix }}" \
+          --reservation-prefix "${{ inputs.reservation-prefix }}" \
+          --reservation-id "$RESERVATION_ID" \
+          --destination "${{ inputs.artifact-path }}" \
+          --receipt-path "${{ inputs.artifact-path }}/evidence-transport-receipt.json"
+
+    - name: Reject an unknown evidence transport
+      if: inputs.transport != 'github' && inputs.transport != 'gcs'
+      shell: bash
+      run: |
+        echo "::error::Unknown evidence transport: ${{ inputs.transport }}"
+        exit 1

@@ -451,13 +451,23 @@ def _paper_callout_text_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
         and _xdata_mapping(entity).get("display_id")
     ]
     bounded_labels = [
-        (entity, bounds)
+        (entity, bounds, _xdata_mapping(entity))
         for entity in labels
         if (bounds := _entity_bounds(entity)) is not None
     ]
     collisions: list[str] = []
-    for index, (left_entity, left_bounds) in enumerate(bounded_labels):
-        for right_entity, right_bounds in bounded_labels[index + 1 :]:
+    for index, (left_entity, left_bounds, left_data) in enumerate(bounded_labels):
+        for right_entity, right_bounds, right_data in bounded_labels[index + 1 :]:
+            # A human-readable fixture name and its secondary reference code
+            # are a single two-line callout. They may share a vertical label
+            # block but must never suppress a collision with another source.
+            if (
+                left_data.get("fixture_id")
+                and left_data.get("fixture_id") == right_data.get("fixture_id")
+                and left_data.get("callout_label_role")
+                and right_data.get("callout_label_role")
+            ):
+                continue
             if _overlap_ratio(left_bounds, right_bounds) <= 0.02:
                 continue
             collisions.append(

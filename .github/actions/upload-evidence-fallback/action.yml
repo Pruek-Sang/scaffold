@@ -1,0 +1,105 @@
+name: Upload evidence with verified GCS fallback
+description: Keep GitHub Actions artifacts as the default and use WIF-backed GCS only after an upload failure.
+inputs:
+  artifact-name:
+    required: true
+  artifact-path:
+    required: true
+  upload-outcome:
+    required: true
+  preflight-outcome:
+    required: true
+  object-prefix:
+    required: true
+  reservation-prefix:
+    required: true
+  reservation-id:
+    required: true
+  enabled:
+    required: true
+  bucket:
+    required: false
+  max-run-bytes:
+    required: false
+  monthly-reservation-bytes:
+    required: false
+  workload-identity-provider:
+    required: false
+  service-account:
+    required: false
+outputs:
+  transport:
+    value: ${{ steps.route.outputs.transport }}
+  object_prefix:
+    value: ${{ steps.route.outputs.object_prefix }}
+runs:
+  using: composite
+  steps:
+    - id: route
+      shell: bash
+      env:
+        ENABLED: ${{ inputs.enabled }}
+        OBJECT_PREFIX: ${{ inputs.object-prefix }}
+        UPLOAD_OUTCOME: ${{ inputs.upload-outcome }}
+        PREFLIGHT_OUTCOME: ${{ inputs.preflight-outcome }}
+      run: |
+        if [ "$PREFLIGHT_OUTCOME" != "success" ]; then
+          echo "::error::Evidence size preflight did not pass (outcome=$PREFLIGHT_OUTCOME); no transport is allowed."
+          exit 1
+        fi
+        if [ "$UPLOAD_OUTCOME" = "success" ]; then
+          echo "transport=github" >> "$GITHUB_OUTPUT"
+          echo "object_prefix=" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ "$UPLOAD_OUTCOME" != "failure" ]; then
+          echo "::error::GitHub artifact upload did not complete (outcome=$UPLOAD_OUTCOME); GCS fallback is only permitted after a real upload failure."
+          exit 1
+        fi
+        if [ "$ENABLED" != "true" ]; then
+          echo "::error::GitHub artifact upload failed and GCS fallback is disabled."
+          exit 1
+        fi
+        echo "transport=gcs" >> "$GITHUB_OUTPUT"
+        echo "object_prefix=$OBJECT_PREFIX" >> "$GITHUB_OUTPUT"
+
+    - name: Validate fallback upload configuration
+      if: steps.route.outputs.transport == 'gcs'
+      shell: bash
+      env:
+        BUCKET: ${{ inputs.bucket }}
+        WORKLOAD_IDENTITY_PROVIDER: ${{ inputs.workload-identity-provider }}
+        SERVICE_ACCOUNT: ${{ inputs.service-account }}
+      run: |
+        if [ -z "$BUCKET" ] || [ -z "$WORKLOAD_IDENTITY_PROVIDER" ] || [ -z "$SERVICE_ACCOUNT" ]; then
+          echo "::error::GitHub artifact upload failed but the GCS fallback bucket or WIF configuration is incomplete."
+          exit 1
+        fi
+
+    - name: Authenticate fallback transport with Workload Identity Federation
+      if: steps.route.outputs.transport == 'gcs'
+      uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ inputs.workload-identity-provider }}
+        service_account: ${{ inputs.service-account }}
+        token_format: access_token
+
+    - name: Setup gcloud for fallback transport
+      if: steps.route.outputs.transport == 'gcs'
+      uses: google-github-actions/setup-gcloud@v2
+
+    - name: Upload verified GCS fallback evidence
+      if: steps.route.outputs.transport == 'gcs'
+      shell: bash
+      env:
+        GCS_EVIDENCE_FALLBACK_BUCKET: ${{ inputs.bucket }}
+        MAX_RUN_BYTES: ${{ inputs.max-run-bytes || '209715200' }}
+        MONTHLY_RESERVATION_BYTES: ${{ inputs.monthly-reservation-bytes || '10737418240' }}
+      run: |
+        python "${GITHUB_WORKSPACE}/src/deploy/infra/gcs_evidence_fallback.py" upload \
+          --source "${{ inputs.artifact-path }}" \
+          --object-prefix "${{ inputs.object-prefix }}" \
+          --reservation-prefix "${{ inputs.reservation-prefix }}" \
+          --reservation-id "${{ inputs.reservation-id }}" \
+          --max-run-bytes "$MAX_RUN_BYTES" \
+          --monthly-reservation-bytes "$MONTHLY_RESERVATION_BYTES"

@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { fetchCanvasData } from "../../services/scaffoldApi";
 import CanvasViewport from "./CanvasViewport";
@@ -15,20 +15,22 @@ import type {
 } from "./types";
 
 export default function CanvasPage({ projectId }: { projectId: string }) {
+  const [searchParams] = useSearchParams();
   const [activeFloorIndex, setActiveFloorIndex] = useState(0);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [disciplineFilter, setDisciplineFilter] =
     useState<DisciplineFilter>("all");
 
   const activeProjectId = projectId;
+  const requestedRunId = searchParams.get("run_id") ?? undefined;
 
   const canvasQuery = useQuery({
     enabled: Boolean(activeProjectId),
     queryFn: ({ signal }) =>
       activeProjectId
-        ? fetchCanvasData(activeProjectId, undefined, signal)
+        ? fetchCanvasData(activeProjectId, requestedRunId, signal)
         : null,
-    queryKey: ["canvas-data", activeProjectId],
+    queryKey: ["canvas-data", activeProjectId, requestedRunId],
   });
 
   const canvasData: CanvasDataDTO | null = canvasQuery.data ?? null;

@@ -1726,6 +1726,10 @@ def _verify_sanitary_references(
     errors: list[str],
 ) -> None:
     """Compare printed references against the source model, not their own tags."""
+    from app.services.generators.sanitary_annotation_layout import (
+        fixture_display_name,
+    )
+
     entities = [entity for layout in document.layouts for entity in layout]
     for rows, id_key, field, marker in (
         (fixtures, "fixture_id", "FIXTURE ID", "SANITARY_FIXTURE_CALLOUT"),
@@ -1747,7 +1751,13 @@ def _verify_sanitary_references(
             is_schedule = data.get("schedule_field") == field
             if is_schedule and data.get("header") == "true" and not data.get(id_key):
                 continue
-            if not is_schedule and marker not in _xdata_markers(entity):
+            is_callout = marker in _xdata_markers(entity)
+            if not is_schedule and not is_callout:
+                continue
+            # A fixture callout has a readable name and a secondary schedule
+            # reference. Only the latter belongs in exact ID parity; names are
+            # independently compared with the source fixture type below.
+            if is_callout and data.get("callout_label_role") != "reference":
                 continue
             source_id = data.get(id_key, "")
             if is_schedule:
@@ -1768,6 +1778,53 @@ def _verify_sanitary_references(
             error=f"{file_name} {id_key} printed reference differs from its source model or schedule: {mismatches[:8]}",
             evidence={"expected_count": len(expected), "schedule_count": len(seen_schedule), "bad_handles": mismatches[:8]},
         )
+    expected_fixture_names = {
+        str(row.get("fixture_id") or ""): fixture_display_name(
+            str(row.get("fixture_type") or "")
+        )
+        for row in fixtures
+        if row.get("fixture_id") and row.get("fixture_type")
+    }
+    seen_fixture_names: set[str] = set()
+    name_mismatches: list[str] = []
+    for entity in entities:
+        if entity.dxftype() not in {"TEXT", "MTEXT"}:
+            continue
+        if "SANITARY_FIXTURE_CALLOUT" not in _xdata_markers(entity):
+            continue
+        data = _xdata_mapping(entity)
+        if data.get("callout_label_role") != "name":
+            continue
+        fixture_id = data.get("fixture_id", "")
+        text = entity.plain_text() if entity.dxftype() == "MTEXT" else str(entity.dxf.text)
+        expected_name = expected_fixture_names.get(fixture_id)
+        if (
+            not expected_name
+            or text != expected_name
+            or data.get("visible_name") != expected_name
+        ):
+            name_mismatches.append(str(entity.dxf.handle))
+            continue
+        seen_fixture_names.add(fixture_id)
+    _record_check(
+        checks,
+        errors,
+        name=f"{file_name}:fixture_id:human_name_parity",
+        passed=(
+            bool(expected_fixture_names)
+            and seen_fixture_names == set(expected_fixture_names)
+            and not name_mismatches
+        ),
+        error=(
+            f"{file_name} fixture name differs from its source fixture type or "
+            f"is missing: {name_mismatches[:8]}"
+        ),
+        evidence={
+            "expected_count": len(expected_fixture_names),
+            "name_count": len(seen_fixture_names),
+            "bad_handles": name_mismatches[:8],
+        },
+    )
     fixture_types = {
         (str(row["room_id"]), str(row["fixture_type"]))
         for row in fixtures if row.get("room_id") and row.get("fixture_type")

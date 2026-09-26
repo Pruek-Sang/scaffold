@@ -38,6 +38,10 @@ from app.services.generators.drawing_conventions import (
     canonical_sanitary_pipe_type,
     xdata_strings,
 )
+from app.services.generators.sanitary_annotation_layout import (
+    SanitaryPaperCallout,
+    layout_sanitary_paper_callouts,
+)
 
 
 DISCIPLINE_PACKAGE_SCHEMA = "scaffold.cad_discipline_package/1"
@@ -1912,8 +1916,11 @@ def _select_viewport_solution(
     paper_height -= float(
         getattr(viewport_policy, "bottom_annotation_band_height_mm", 0.0)
     )
+    paper_height -= float(
+        getattr(viewport_policy, "top_annotation_band_height_mm", 0.0)
+    )
     if paper_height <= 0.0:
-        raise ValueError("bottom annotation band leaves no usable drawing viewport height")
+        raise ValueError("annotation bands leave no usable drawing viewport height")
     candidates: list[_ViewportSolution] = []
     for twist_deg in allowed_twists:
         model_width, model_height = (
@@ -2676,7 +2683,7 @@ def _draw_sanitary_paper_callouts(
     viewport: Any,
     audit_tag: str,
 ) -> None:
-    """Draw deterministic left/right annotation rails outside the plan geometry."""
+    """Draw source-linked fixture callouts in deterministic paper-space rails."""
 
     if not callouts or sheet.floor_number is None:
         return
@@ -2692,115 +2699,11 @@ def _draw_sanitary_paper_callouts(
     rail_gutter = float(
         getattr(sheet.viewport_policy, "annotation_rail_gutter_mm", 7.0)
     )
-    label_height = 2.5
-    label_step = 6.0
-    rail_top = viewport_top - rail_gutter
-    rail_bottom = viewport_bottom + rail_gutter
-    rail_capacity = int((rail_top - rail_bottom) // label_step) + 1
-    if rail_capacity < 1:
-        raise ValueError(f"{sheet.sheet_id} has no usable paper-space callout rail")
-    left_items: list[_PaperSanitaryCallout] = []
-    right_items: list[_PaperSanitaryCallout] = []
-    for callout in callouts:
-        point = paper_points[(callout.kind, callout.source_id)]
-        (left_items if point[0] < float(viewport_center.x) else right_items).append(callout)
-
-    def callout_order(
-        items: Sequence[_PaperSanitaryCallout],
-    ) -> list[_PaperSanitaryCallout]:
-        return sorted(
-            items,
-            key=lambda item: (
-                -paper_points[(item.kind, item.source_id)][1],
-                item.kind,
-                item.source_id,
-            ),
-        )
-
-    # Keep source-side placement whenever it fits.  For unusually dense plans,
-    # use the opposite rail before allowing labels to enter the legend band.
-    if len(left_items) > rail_capacity:
-        overflow = callout_order(left_items)[rail_capacity:]
-        left_items = callout_order(left_items)[:rail_capacity]
-        right_items.extend(overflow)
-    if len(right_items) > rail_capacity:
-        overflow = callout_order(right_items)[rail_capacity:]
-        right_items = callout_order(right_items)[:rail_capacity]
-        left_items.extend(overflow)
-    if len(left_items) > rail_capacity or len(right_items) > rail_capacity:
-        raise ValueError(
-            f"{sheet.sheet_id} has more sanitary callouts than its paper-space rails support"
-        )
-
-    def draw_rail(items: Sequence[_PaperSanitaryCallout], *, side: str) -> None:
-        ordered_items = callout_order(items)
-        if not ordered_items:
-            return
-        if len(ordered_items) > rail_capacity:
-            raise ValueError(f"{sheet.sheet_id} {side} rail capacity exceeded")
-        # Reserve enough vertical space for every label first, then retain the
-        # upper source anchor as much as possible.  This makes the rail a
-        # readable, aligned column instead of a series of labels that spills
-        # into the legend at the bottom of the sheet.
-        required_start_y = rail_bottom + label_step * (len(ordered_items) - 1)
-        highest_anchor_y = paper_points[
-            (ordered_items[0].kind, ordered_items[0].source_id)
-        ][1]
-        cursor_y = min(rail_top, max(highest_anchor_y, required_start_y))
-        label_x = (
-            viewport_left - rail_gutter
-            if side == "left"
-            else viewport_right + rail_gutter
-        )
-        alignment = (
-            TextEntityAlignment.RIGHT if side == "left" else TextEntityAlignment.LEFT
-        )
-        terminal_x = label_x + (1.5 if side == "left" else -1.5)
-        for callout in ordered_items:
-            anchor = paper_points[(callout.kind, callout.source_id)]
-            label_y = cursor_y
-            cursor_y -= label_step
-            display_id = callout.display_id
-            if not display_id:
-                raise ValueError(f"{sheet.sheet_id}: {callout.source_id} has no model-owned display reference")
-            if callout.kind == "fixture":
-                marker = "SANITARY_FIXTURE_CALLOUT"
-                source_pair = f"fixture_id={callout.source_id}"
-                type_pair = f"fixture_type={callout.fixture_type}"
-            else:
-                marker = "SANITARY_ROUTE_CALLOUT"
-                source_pair = f"route_id={callout.source_id}"
-                type_pair = f"pipe_type={callout.route_type}"
-            xdata = xdata_strings(
-                marker,
-                f"cad_sheet_id={sheet.sheet_id}",
-                source_pair,
-                type_pair,
-                f"room_id={callout.room_id}",
-                f"source_status={callout.source_status}",
-                "callout_display_status=paper_rail",
-                "callout_placement=paper_space_rail",
-                f"display_id={display_id}",
-                f"source_anchor_x_mm={callout.anchor[0]:.3f}",
-                f"source_anchor_y_mm={callout.anchor[1]:.3f}",
-                audit_tag,
-            )
-            leader = layout.add_lwpolyline(
-                (anchor, (terminal_x, anchor[1]), (terminal_x, label_y)),
-                dxfattribs={"layer": "P-ANNO"},
-            )
-            leader.set_xdata(APPID_SCAFFOLD, xdata)
-            label = layout.add_text(
-                display_id,
-                dxfattribs={"layer": "P-ANNO", "height": label_height},
-            )
-            label.set_placement(Vec2(label_x, label_y), align=alignment)
-            label.set_xdata(APPID_SCAFFOLD, xdata)
-
-    draw_rail(left_items, side="left")
-    draw_rail(right_items, side="right")
     annotation_band_height = float(
         getattr(sheet.viewport_policy, "bottom_annotation_band_height_mm", 0.0)
+    )
+    top_annotation_band_height = float(
+        getattr(sheet.viewport_policy, "top_annotation_band_height_mm", 0.0)
     )
     required_annotation_height = 17.0
     if annotation_band_height < required_annotation_height:
@@ -2808,6 +2711,89 @@ def _draw_sanitary_paper_callouts(
             f"{sheet.sheet_id} requires a {required_annotation_height:g} mm "
             "Paper Space annotation band"
         )
+
+    source_callouts: list[SanitaryPaperCallout] = []
+    callout_by_source_id: dict[str, _PaperSanitaryCallout] = {}
+    for callout in callouts:
+        if callout.kind != "fixture":
+            continue
+        if not callout.display_id:
+            raise ValueError(
+                f"{sheet.sheet_id}: {callout.source_id} has no model-owned display reference"
+            )
+        source_callouts.append(
+            SanitaryPaperCallout(
+                source_id=callout.source_id,
+                display_id=callout.display_id,
+                fixture_type=callout.fixture_type,
+                anchor=paper_points[(callout.kind, callout.source_id)],
+            )
+        )
+        callout_by_source_id[callout.source_id] = callout
+    placements = layout_sanitary_paper_callouts(
+        source_callouts,
+        viewport_bounds=(viewport_left, viewport_bottom, viewport_right, viewport_top),
+        rail_gutter_mm=rail_gutter,
+        vertical_rail_width_mm=float(
+            getattr(sheet.viewport_policy, "annotation_rail_width_mm", 0.0)
+        ),
+        top_annotation_band_height_mm=top_annotation_band_height,
+        bottom_annotation_band_height_mm=annotation_band_height,
+    )
+
+    alignment_by_name = {
+        "left": TextEntityAlignment.LEFT,
+        "right": TextEntityAlignment.RIGHT,
+        "center": TextEntityAlignment.CENTER,
+    }
+    for placement in placements:
+        source = callout_by_source_id[placement.callout.source_id]
+        xdata = xdata_strings(
+            "SANITARY_FIXTURE_CALLOUT",
+            f"cad_sheet_id={sheet.sheet_id}",
+            f"fixture_id={source.source_id}",
+            f"fixture_type={source.fixture_type}",
+            f"room_id={source.room_id}",
+            f"source_status={source.source_status}",
+            "callout_display_status=paper_rail",
+            "callout_placement=paper_space_rail",
+            f"callout_side={placement.side}",
+            f"display_id={placement.callout.display_id}",
+            f"visible_name={placement.callout.display_name}",
+            f"source_anchor_x_mm={source.anchor[0]:.3f}",
+            f"source_anchor_y_mm={source.anchor[1]:.3f}",
+            audit_tag,
+        )
+        leader = layout.add_lwpolyline(
+            placement.leader_points,
+            dxfattribs={"layer": "P-ANNO"},
+        )
+        leader.set_xdata(APPID_SCAFFOLD, xdata)
+        endpoint = layout.add_circle(
+            placement.leader_points[0],
+            radius=0.55,
+            dxfattribs={"layer": "P-ANNO"},
+        )
+        endpoint.set_xdata(
+            APPID_SCAFFOLD,
+            [*xdata, (1000, "callout_endpoint=dot")],
+        )
+        for text, position, height, role in (
+            (placement.callout.display_name, placement.primary_position, 3.0, "name"),
+            (placement.callout.display_id, placement.secondary_position, 2.5, "reference"),
+        ):
+            label = layout.add_text(
+                text,
+                dxfattribs={"layer": "P-ANNO", "height": height},
+            )
+            label.set_placement(
+                Vec2(*position),
+                align=alignment_by_name[placement.text_alignment],
+            )
+            label.set_xdata(
+                APPID_SCAFFOLD,
+                [*xdata, (1000, f"callout_label_role={role}")],
+            )
     annotation_y = viewport_bottom - annotation_band_height + 2.5
     legend = layout.add_text(
         "FIXTURE KEY: WC WATER CLOSET | LAV LAVATORY | SHR SHOWER | FD FLOOR DRAIN | KS KITCHEN SINK",

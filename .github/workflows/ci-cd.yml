@@ -51,6 +51,7 @@ permissions:
   contents: read
   security-events: write
   actions: read
+  id-token: write  # WIF only for the evidence fallback after artifact failure
   pull-requests: read  # Required by dorny/paths-filter@v3 on fork PRs
 
 # ---------------------------------------------------------------------------
@@ -1392,8 +1393,12 @@ jobs:
   post-deploy-live-file-open:
     name: "📂 post-deploy-live-file-open"
     needs: deploy
+    environment: production
     runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 35
+    outputs:
+      evidence_transport: ${{ steps.post-test-evidence-route.outputs.transport }}
+      evidence_object_prefix: ${{ steps.post-test-evidence-route.outputs.object_prefix }}
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
@@ -1433,13 +1438,44 @@ jobs:
           # caught a missing var and the previous step would have failed.
           # This step is belt-and-suspenders against silent skip.
           python -m pytest scratch/test_live_file_open_artifacts.py --co -q 2>&1 | head -20
-      - name: Upload post-test evidence
+
+      - name: Measure post-test evidence before transport
+        id: measure-post-test-evidence
         if: always()
+        uses: ./.github/actions/verify-evidence-size
+        with:
+          artifact-path: scratch/acceptance-runs/post-test-${{ github.run_id }}/
+          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+
+      - name: Upload post-test evidence
+        id: upload-post-test-evidence
+        if: always() && steps.measure-post-test-evidence.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: post-test-evidence-${{ github.run_id }}
           path: scratch/acceptance-runs/post-test-${{ github.run_id }}/
-          retention-days: 30
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Commit post-test evidence fallback only after GitHub upload failure
+        id: post-test-evidence-route
+        if: always()
+        uses: ./.github/actions/upload-evidence-fallback
+        with:
+          artifact-name: post-test-evidence-${{ github.run_id }}
+          artifact-path: scratch/acceptance-runs/post-test-${{ github.run_id }}/
+          upload-outcome: ${{ steps.upload-post-test-evidence.outcome }}
+          preflight-outcome: ${{ steps.measure-post-test-evidence.outcome }}
+          object-prefix: scaffold-evidence/normal/${{ github.repository }}/${{ github.sha }}/${{ github.run_id }}/${{ github.run_attempt }}/post-test
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/post-test
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
 
   # ===========================================================================
   # Post-deploy 2B: Native AutoCAD truth gate (BLOCKING)
@@ -1453,9 +1489,13 @@ jobs:
   post-deploy-native-autocad:
     name: "📐 post-deploy-native-autocad"
     needs: [deploy, post-deploy-live-file-open]
+    environment: production
     if: always() && needs.deploy.result == 'success' && needs.post-deploy-live-file-open.result == 'success'
     runs-on: ${{ fromJSON(vars.SCAFFOLD_AUTOCAD_RUNNER_LABELS || '["self-hosted","Windows","X64","autocad"]') }}
     timeout-minutes: 30
+    outputs:
+      evidence_transport: ${{ steps.native-evidence-route.outputs.transport }}
+      evidence_object_prefix: ${{ steps.native-evidence-route.outputs.object_prefix }}
     # The runner listener uses invariant globalization to avoid the upstream
     # th-TH secret-masker crash. Step tools still need localized PowerShell modules.
     env:
@@ -1467,10 +1507,17 @@ jobs:
           clean: true
 
       - name: Download deployed file-open evidence
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/download-evidence-fallback
         with:
-          name: post-test-evidence-${{ github.run_id }}
-          path: post-test-evidence
+          artifact-name: post-test-evidence-${{ github.run_id }}
+          artifact-path: post-test-evidence
+          transport: ${{ needs.post-deploy-live-file-open.outputs.evidence_transport }}
+          object-prefix: ${{ needs.post-deploy-live-file-open.outputs.evidence_object_prefix }}
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
 
       - name: Install rendered CAD drafting oracle dependencies
         uses: actions/setup-python@v5
@@ -1512,13 +1559,44 @@ jobs:
             --native-dir "native-autocad-evidence" `
             --output "native-autocad-evidence/cad-rendered-drafting-verdict.json"
 
-      - name: Upload native AutoCAD evidence
+      - name: Measure native evidence before transport
+        id: measure-native-evidence
         if: always()
+        shell: pwsh
+        run: |
+          python src/deploy/infra/gcs_evidence_fallback.py measure `
+            --source native-autocad-evidence/ `
+            --max-run-bytes "${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}"
+
+      - name: Upload native AutoCAD evidence
+        id: upload-native-evidence
+        if: always() && steps.measure-native-evidence.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: native-autocad-evidence-${{ github.run_id }}
           path: native-autocad-evidence/
-          retention-days: 30
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Commit native evidence fallback only after GitHub upload failure
+        id: native-evidence-route
+        if: always()
+        uses: ./.github/actions/upload-evidence-fallback
+        with:
+          artifact-name: native-autocad-evidence-${{ github.run_id }}
+          artifact-path: native-autocad-evidence/
+          upload-outcome: ${{ steps.upload-native-evidence.outcome }}
+          preflight-outcome: ${{ steps.measure-native-evidence.outcome }}
+          object-prefix: scaffold-evidence/normal/${{ github.repository }}/${{ github.sha }}/${{ github.run_id }}/${{ github.run_attempt }}/native-autocad
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/native-autocad
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
 
   # ===========================================================================
   # Post-deploy 3: Live E2E (Playwright against deployed frontend)
@@ -1530,6 +1608,7 @@ jobs:
   post-deploy-live-e2e:
     name: "🧭 post-deploy-live-e2e"
     needs: deploy
+    environment: production
     # Default to GitHub-hosted. If DO fallback labels are configured, keep WSL
     # out of this job because it repeatedly hung in actions/setup-node.
     runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
@@ -1537,6 +1616,9 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.59.1-noble
       options: --ipc=host
     timeout-minutes: 20
+    outputs:
+      evidence_transport: ${{ steps.live-e2e-evidence-route.outputs.transport }}
+      evidence_object_prefix: ${{ steps.live-e2e-evidence-route.outputs.object_prefix }}
     steps:
       # Container job — no Docker socket available, use direct rm -rf.
       - name: Clean stale workspace artifacts (direct)
@@ -1618,15 +1700,54 @@ jobs:
             --env-base-url "${{ needs.deploy.outputs.frontend_url }}" \
             --env-api-url "${{ needs.deploy.outputs.gateway_url }}"
 
-      - name: Upload live E2E evidence
+      - name: Stage live E2E evidence for one transport payload
         if: always()
+        run: |
+          mkdir -p evidence-transfer
+          for path in test-results playwright-report; do
+            if [ -d "src/frontend/$path" ]; then
+              mkdir -p "evidence-transfer/$(dirname "$path")"
+              cp -a "src/frontend/$path" "evidence-transfer/$path"
+            fi
+          done
+
+      - name: Measure live E2E evidence before transport
+        id: measure-live-e2e-evidence
+        if: always()
+        uses: ./.github/actions/verify-evidence-size
+        with:
+          artifact-path: evidence-transfer/
+          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+
+      - name: Upload live E2E evidence
+        id: upload-live-e2e-evidence
+        if: always() && steps.measure-live-e2e-evidence.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: live-e2e-evidence-${{ github.run_id }}
-          path: |
-            src/frontend/test-results/
-            src/frontend/playwright-report/
-          retention-days: 30
+          path: evidence-transfer/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Commit E2E evidence fallback only after GitHub upload failure
+        id: live-e2e-evidence-route
+        if: always()
+        uses: ./.github/actions/upload-evidence-fallback
+        with:
+          artifact-name: live-e2e-evidence-${{ github.run_id }}
+          artifact-path: evidence-transfer/
+          upload-outcome: ${{ steps.upload-live-e2e-evidence.outcome }}
+          preflight-outcome: ${{ steps.measure-live-e2e-evidence.outcome }}
+          object-prefix: scaffold-evidence/normal/${{ github.repository }}/${{ github.sha }}/${{ github.run_id }}/${{ github.run_attempt }}/live-e2e
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/live-e2e
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
 
   # ===========================================================================
   # Post-deploy 4: v1.1 Catalog Guard — DoD scope integrity check
@@ -1676,9 +1797,13 @@ jobs:
   post-deploy-live-visual:
     name: "👁️ post-deploy-live-visual"
     needs: [deploy]
+    environment: production
     if: always() && needs.deploy.result == 'success'
     runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
+    outputs:
+      evidence_transport: ${{ steps.visual-evidence-route.outputs.transport }}
+      evidence_object_prefix: ${{ steps.visual-evidence-route.outputs.object_prefix }}
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
@@ -1761,15 +1886,54 @@ jobs:
         if: always()
         run: node scratch/governance/assert_playwright_junit_no_skips.js src/frontend/test-results/visual-junit.xml
 
-      - name: Upload visual gate artifacts
+      - name: Stage visual gate evidence for one transport payload
         if: always()
+        run: |
+          mkdir -p evidence-transfer
+          for path in playwright-report test-results e2e/evidence; do
+            if [ -d "src/frontend/$path" ]; then
+              mkdir -p "evidence-transfer/$(dirname "$path")"
+              cp -a "src/frontend/$path" "evidence-transfer/$path"
+            fi
+          done
+
+      - name: Measure visual evidence before transport
+        id: measure-visual-evidence
+        if: always()
+        uses: ./.github/actions/verify-evidence-size
+        with:
+          artifact-path: evidence-transfer/
+          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+
+      - name: Upload visual gate artifacts
+        id: upload-visual-evidence
+        if: always() && steps.measure-visual-evidence.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: visual-gate-evidence-${{ github.run_id }}
-          path: |
-            src/frontend/playwright-report/
-            src/frontend/test-results/
-            src/frontend/e2e/evidence/
+          path: evidence-transfer/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Commit visual evidence fallback only after GitHub upload failure
+        id: visual-evidence-route
+        if: always()
+        uses: ./.github/actions/upload-evidence-fallback
+        with:
+          artifact-name: visual-gate-evidence-${{ github.run_id }}
+          artifact-path: evidence-transfer/
+          upload-outcome: ${{ steps.upload-visual-evidence.outcome }}
+          preflight-outcome: ${{ steps.measure-visual-evidence.outcome }}
+          object-prefix: scaffold-evidence/normal/${{ github.repository }}/${{ github.sha }}/${{ github.run_id }}/${{ github.run_attempt }}/visual
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/visual
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
 
   # ===========================================================================
   # Post-deploy 6: LIVE GATE — final acceptance gate
@@ -1782,6 +1946,7 @@ jobs:
   post-deploy-live-gate:
     name: "✅ post-deploy-live-gate"
     needs: [deploy, post-deploy-smoke, post-deploy-live-file-open, post-deploy-native-autocad, post-deploy-live-e2e, post-deploy-catalog-guard, post-deploy-live-visual]
+    environment: production
     if: always() && needs.deploy.result == 'success'
     runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
@@ -1797,16 +1962,58 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download post-test evidence
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/download-evidence-fallback
         with:
-          name: post-test-evidence-${{ github.run_id }}
-          path: post-test-evidence
+          artifact-name: post-test-evidence-${{ github.run_id }}
+          artifact-path: post-test-evidence
+          transport: ${{ needs.post-deploy-live-file-open.outputs.evidence_transport }}
+          object-prefix: ${{ needs.post-deploy-live-file-open.outputs.evidence_object_prefix }}
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
 
       - name: Download native AutoCAD evidence
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/download-evidence-fallback
         with:
-          name: native-autocad-evidence-${{ github.run_id }}
-          path: post-test-evidence
+          artifact-name: native-autocad-evidence-${{ github.run_id }}
+          # Keep its receipt and derived plot evidence separate from the
+          # file-open bundle consumed by the final anti-forgery gate.
+          artifact-path: native-autocad-evidence
+          transport: ${{ needs.post-deploy-native-autocad.outputs.evidence_transport }}
+          object-prefix: ${{ needs.post-deploy-native-autocad.outputs.evidence_object_prefix }}
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
+
+      - name: Download live E2E evidence
+        uses: ./.github/actions/download-evidence-fallback
+        with:
+          artifact-name: live-e2e-evidence-${{ github.run_id }}
+          artifact-path: live-e2e-evidence
+          transport: ${{ needs.post-deploy-live-e2e.outputs.evidence_transport }}
+          object-prefix: ${{ needs.post-deploy-live-e2e.outputs.evidence_object_prefix }}
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
+
+      - name: Download visual gate evidence
+        uses: ./.github/actions/download-evidence-fallback
+        with:
+          artifact-name: visual-gate-evidence-${{ github.run_id }}
+          artifact-path: visual-gate-evidence
+          transport: ${{ needs.post-deploy-live-visual.outputs.evidence_transport }}
+          object-prefix: ${{ needs.post-deploy-live-visual.outputs.evidence_object_prefix }}
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
 
       - name: Live acceptance gate status
         run: |
@@ -1819,6 +2026,10 @@ jobs:
           echo "post-deploy-live-e2e:       ${{ needs.post-deploy-live-e2e.result }}"
           echo "post-deploy-catalog-guard:  ${{ needs.post-deploy-catalog-guard.result }}"
           echo "post-deploy-live-visual:    ${{ needs.post-deploy-live-visual.result }}"
+          echo "post-test evidence transport: ${{ needs.post-deploy-live-file-open.outputs.evidence_transport }}"
+          echo "native evidence transport:    ${{ needs.post-deploy-native-autocad.outputs.evidence_transport }}"
+          echo "E2E evidence transport:       ${{ needs.post-deploy-live-e2e.outputs.evidence_transport }}"
+          echo "visual evidence transport:    ${{ needs.post-deploy-live-visual.outputs.evidence_transport }}"
           echo ""
 
       - name: Verify all jobs succeeded

@@ -909,7 +909,9 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     assert wet_room_sheet["requested_scale"] == "1:25"
     assert wet_room_sheet["viewport_scale"] == "1:25"
     assert wet_room_sheet["viewport_policy"]["drawing_zone_width_mm"] == 260.0
-    assert wet_room_sheet["viewport_policy"]["annotation_rail_width_mm"] == 38.0
+    assert wet_room_sheet["viewport_policy"]["annotation_rail_width_mm"] == 46.0
+    assert wet_room_sheet["viewport_policy"]["top_annotation_band_height_mm"] == 20.0
+    assert wet_room_sheet["viewport_policy"]["bottom_annotation_band_height_mm"] == 20.0
     assert wet_room_sheet["entity_count"] < sanitary_plan_sheet["entity_count"]
     assert wet_room_sheet["viewport_crop"]["mode"] == "source_wet_room"
     assert wet_room_sheet["viewport_crop"]["source_kind"] == "room_boundary"
@@ -934,7 +936,7 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     assert wet_room_viewport_data["viewport_crop_source_id"] == wet_room_sheet[
         "viewport_crop"
     ]["source_id"]
-    assert float(wet_room_viewport.dxf.width) == 184.0
+    assert float(wet_room_viewport.dxf.width) == 168.0
     assert not [
         _xdata(entity)
         for entity in sanitary.modelspace()
@@ -965,7 +967,9 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         if entity.dxftype() in {"TEXT", "LWPOLYLINE"}
         and _has_xdata_marker(entity, "SANITARY_FIXTURE_CALLOUT")
     ]
-    assert len(wet_room_paper_callout_tags) == 8
+    # Each source-backed fixture prints a human-readable name, its secondary
+    # schedule reference, and one leader.  These remain one semantic callout.
+    assert len(wet_room_paper_callout_tags) == 12
     assert all(
         tags["callout_placement"] == "paper_space_rail"
         for tags in wet_room_paper_callout_tags
@@ -983,9 +987,17 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         and _xdata(entity).get("display_id")
     ]
     assert wet_room_rail_labels
+    wet_room_viewport_bottom = float(wet_room_viewport.dxf.center.y) - (
+        float(wet_room_viewport.dxf.height) / 2.0
+    )
+    wet_room_viewport_top = float(wet_room_viewport.dxf.center.y) + (
+        float(wet_room_viewport.dxf.height) / 2.0
+    )
     assert all(
         float(entity.dxf.insert.x) < wet_room_viewport_left
         or float(entity.dxf.insert.x) > wet_room_viewport_right
+        or float(entity.dxf.insert.y) < wet_room_viewport_bottom
+        or float(entity.dxf.insert.y) > wet_room_viewport_top
         for entity in wet_room_rail_labels
     )
     assert not any(
@@ -1425,12 +1437,26 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     ]
     assert paper_route_labels == []
     assert {data["fixture_id"] for _entity, data in paper_fixture_labels} == expected_plan_fixture_ids
-    # Compare actual printed cells with actual callouts, not each entity's own
-    # metadata: a valid source ID can still have two misleading human aliases.
-    assert {
+    fixture_reference_labels = {
         data["fixture_id"]: str(entity.dxf.text)
         for entity, data in paper_fixture_labels
-    } == {source_id: cell[0] for source_id, cell in fixture_id_cells.items()}
+        if data.get("callout_label_role") == "reference"
+    }
+    fixture_name_labels = {
+        data["fixture_id"]: str(entity.dxf.text)
+        for entity, data in paper_fixture_labels
+        if data.get("callout_label_role") == "name"
+    }
+    # The code is still the exact schedule join key, but it is secondary to a
+    # readable fixture name in the plotted drawing.
+    assert fixture_reference_labels == {
+        source_id: cell[0] for source_id, cell in fixture_id_cells.items()
+    }
+    assert set(fixture_name_labels) == expected_plan_fixture_ids
+    assert all(
+        name and name != fixture_reference_labels[fixture_id]
+        for fixture_id, name in fixture_name_labels.items()
+    )
     route_reference_notes = [
         entity
         for sheet_id in ("P-201", "P-202")
@@ -1458,8 +1484,7 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     assert all(
         data.get("callout_display_status") == "paper_rail"
         and str(data.get("display_id", "")).startswith("L0")
-        and str(entity.dxf.text if entity.dxftype() == "TEXT" else entity.text)
-        == data["display_id"]
+        and data.get("callout_label_role") in {"name", "reference"}
         for entity, data in (*paper_route_labels, *paper_fixture_labels)
     )
     paper_leaders = [
@@ -1507,6 +1532,12 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         sheet_viewport_right = float(sheet_viewport.dxf.center.x) + (
             float(sheet_viewport.dxf.width) / 2.0
         )
+        sheet_viewport_bottom = float(sheet_viewport.dxf.center.y) - (
+            float(sheet_viewport.dxf.height) / 2.0
+        )
+        sheet_viewport_top = float(sheet_viewport.dxf.center.y) + (
+            float(sheet_viewport.dxf.height) / 2.0
+        )
         paper_text = list(sanitary.layout(sheet_id).query("TEXT"))
         rail_labels = [
             entity
@@ -1523,6 +1554,8 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         assert all(
             float(entity.dxf.insert.x) < sheet_viewport_left
             or float(entity.dxf.insert.x) > sheet_viewport_right
+            or float(entity.dxf.insert.y) < sheet_viewport_bottom
+            or float(entity.dxf.insert.y) > sheet_viewport_top
             for entity in rail_labels
         )
         sheet_leaders = [
@@ -1535,6 +1568,8 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         assert all(
             (float(list(entity.get_points("xy"))[-1][0]) < sheet_viewport_left)
             or (float(list(entity.get_points("xy"))[-1][0]) > sheet_viewport_right)
+            or (float(list(entity.get_points("xy"))[-1][1]) < sheet_viewport_bottom)
+            or (float(list(entity.get_points("xy"))[-1][1]) > sheet_viewport_top)
             for entity in sheet_leaders
         )
         legend_top = max(
@@ -1749,7 +1784,8 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
         for file_contract in package_contract["files"]
         if file_contract["file_name"] == "P-SANITARY.dxf"
         for row in file_contract["sheets"]
-        if row["model_kind"] in {"sanitary_plan", "wet_room_detail"}
+        if row["model_kind"]
+        in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}
     }
     assert {_xdata(entity)["cad_sheet_id"] for entity in north_stems} == (
         sanitary_plan_sheets
@@ -2060,7 +2096,13 @@ async def test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering
         for key in ("project_id", "spec_id", "design_run_id", "export_id")
     }
 
-    for mutation in ("alias_text", "alias_metadata", "gap_caption", "context_geometry"):
+    for mutation in (
+        "alias_text",
+        "alias_metadata",
+        "human_name",
+        "gap_caption",
+        "context_geometry",
+    ):
         alias_bundle = dict(bundle)
         alias_manifest = deepcopy(manifest)
         sanitary = ezdxf.read(io.StringIO(bundle["P-SANITARY.dxf"].decode("utf-8")))
@@ -2076,11 +2118,14 @@ async def test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering
             assert "ARCH_DOOR_SOURCE_GAP" in str(label.dxf.text)
             label.dxf.text = "GAPS: NONE DECLARED"
         else:
+            role = "name" if mutation == "human_name" else "reference"
             label = next(
                 entity for entity in sanitary.layout("P-201").query("TEXT")
-                if _xdata(entity).get("fixture_id") and _xdata(entity).get("display_id")
+                if _xdata(entity).get("fixture_id")
+                and _xdata(entity).get("display_id")
+                and _xdata(entity).get("callout_label_role") == role
             )
-            label.dxf.text = "L01-LAV-99"
+            label.dxf.text = "Wrong fixture name" if mutation == "human_name" else "L01-LAV-99"
         if mutation == "alias_metadata":
             label.set_xdata("SCAFFOLD", [
                 (tag.code, "display_id=L01-LAV-99" if str(tag.value).startswith("display_id=") else tag.value)
@@ -2094,7 +2139,9 @@ async def test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering
         alias_report = build_discipline_cad_truth_report(alias_manifest, alias_bundle)
         assert alias_report["verdict"] == "FAIL"
         expected_error = {
-            "gap_caption": "gap note", "context_geometry": "architectural context",
+            "gap_caption": "gap note",
+            "context_geometry": "architectural context",
+            "human_name": "fixture name",
         }.get(mutation, "printed reference")
         assert any(expected_error in error for error in alias_report["errors"])
 

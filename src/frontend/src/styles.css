@@ -3102,6 +3102,7 @@ p {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
+  background: #f4f6f7;
   width: 100%;
   min-width: 0;
   height: clamp(480px, calc(100dvh - 250px), 720px);

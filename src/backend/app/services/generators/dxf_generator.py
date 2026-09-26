@@ -4140,6 +4140,11 @@ class DXFGenerator(BaseGenerator):
         )
         if bottom_annotation_band_height < 0.0:
             raise ValueError("bottom annotation band height must not be negative")
+        top_annotation_band_height = float(
+            policy.get("top_annotation_band_height_mm", 0.0)
+        )
+        if top_annotation_band_height < 0.0:
+            raise ValueError("top annotation band height must not be negative")
         # The source model remains in WCS. Only paper space is compacted so a
         # discipline sheet can reserve an A3 drawing zone without shrinking
         # the plan around delivery metadata.
@@ -4174,9 +4179,13 @@ class DXFGenerator(BaseGenerator):
             if requested_viewport_width > 0.0
             else available_viewport_width
         )
-        available_viewport_height = printable_top - viewport_bottom
+        available_viewport_height = (
+            printable_top - viewport_bottom - top_annotation_band_height
+        )
         requested_content_height = (
-            requested_drawing_zone_height - bottom_annotation_band_height
+            requested_drawing_zone_height
+            - bottom_annotation_band_height
+            - top_annotation_band_height
             if requested_drawing_zone_height > 0.0
             else 0.0
         )

@@ -1,0 +1,16 @@
+name: Verify evidence archive size
+description: Measure the exact compressed evidence payload before GitHub or GCS transport.
+inputs:
+  artifact-path:
+    required: true
+  max-run-bytes:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Measure compressed evidence payload
+      shell: bash
+      run: |
+        python "${GITHUB_WORKSPACE}/src/deploy/infra/gcs_evidence_fallback.py" measure \
+          --source "${{ inputs.artifact-path }}" \
+          --max-run-bytes "${{ inputs.max-run-bytes }}"

@@ -198,7 +198,9 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("P-PIPE-VNT",   4, "DASHED2",    "Vent stacks and vent pipe runs",             25),
     LayerSpec("P-FIXT",       6, "CONTINUOUS", "Plumbing fixtures",                          18),
     LayerSpec("P-RISER",      1, "CONTINUOUS", "Plumbing riser penetration markers",         25),
-    LayerSpec("P-ANNO",       6, "CONTINUOUS", "Plumbing labels, schedules and callouts",    13),
+    # The shipped monochrome CTB maps ACI 6 to black. Do not use ACI 7 here:
+    # the DXF renderer treats it as the white foreground colour on paper.
+    LayerSpec("P-ANNO",       6, "CONTINUOUS", "Plumbing labels, schedules and callouts",    18),
     # ── Structural package v2 (S-*) ──────────────────────────────────────
     LayerSpec("S-GRID",       4, "CENTER",     "Structural grid lines",                      18),
     LayerSpec("S-COLS",       7, "CONTINUOUS", "Columns (heavy like walls)",                 50),
@@ -227,9 +229,12 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("C-ROAD",       5, "CONTINUOUS", "Road frontage and access edge",               50),
     LayerSpec("C-SETBACK",    4, "DASHED", "Brief-derived setback envelope",                   18),
     # ── Shared / Sheet (X-*) ────────────────────────────────────────────
-    LayerSpec("X-TBLK",       7, "CONTINUOUS", "Title block frame + ATTRIB",                 35),
-    LayerSpec("X-NORT",       7, "CONTINUOUS", "North arrow",                                25),
-    LayerSpec("X-SCBAR",      7, "CONTINUOUS", "Scale bar",                                  25),
+    # These are paper-space entities.  ACI 6 stays black under the packaged
+    # CTB and in the local DXF rasterizer; ACI 7 is treated as a white
+    # foreground colour by the latter and makes title data unreadable.
+    LayerSpec("X-TBLK",       6, "CONTINUOUS", "Title block frame + ATTRIB",                 35),
+    LayerSpec("X-NORT",       6, "CONTINUOUS", "North arrow",                                25),
+    LayerSpec("X-SCBAR",      6, "CONTINUOUS", "Scale bar",                                  25),
     LayerSpec("X-VPORT",      7, "CONTINUOUS", "Paper-space viewport frames (non-plot)",       0),
     # ── Non-plot ────────────────────────────────────────────────────────
     LayerSpec("DEFPOINTS",    7, "CONTINUOUS", "Audit XDATA marker points",                   0),

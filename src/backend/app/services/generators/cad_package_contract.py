@@ -98,6 +98,10 @@ class CadViewportPolicy:
     annotation_rail_width_mm: float = 0.0
     # Paper Space band below the model viewport for legends and route notes.
     bottom_annotation_band_height_mm: float = 0.0
+    # Paper Space band above the model viewport for source-linked callouts.
+    # It is reserved before scale selection, so presentation never shrinks or
+    # clips the model geometry just to make labels appear to fit.
+    top_annotation_band_height_mm: float = 0.0
     information_band_height_mm: float = 60.0
     drawing_zone_width_mm: float = 400.0
     drawing_zone_height_mm: float = 210.0
@@ -659,7 +663,9 @@ def _bounds_fit_viewport_at_scale(
     height = max(bounds[3] - bounds[1], 1.0)
     paper_width = policy.drawing_zone_width_mm - 2 * policy.annotation_rail_width_mm
     paper_height = (
-        policy.drawing_zone_height_mm - policy.bottom_annotation_band_height_mm
+        policy.drawing_zone_height_mm
+        - policy.bottom_annotation_band_height_mm
+        - policy.top_annotation_band_height_mm
     )
     if paper_width <= 0.0 or paper_height <= 0.0:
         return False
@@ -708,7 +714,9 @@ def _sanitary_plan_zone_bounds(
     scale = int(policy.preferred_scale or 50)
     usable_width = policy.drawing_zone_width_mm - 2 * policy.annotation_rail_width_mm
     usable_height = (
-        policy.drawing_zone_height_mm - policy.bottom_annotation_band_height_mm
+        policy.drawing_zone_height_mm
+        - policy.bottom_annotation_band_height_mm
+        - policy.top_annotation_band_height_mm
     )
     if usable_width <= 0.0 or usable_height <= 0.0:
         raise ValueError("Sanitary plan annotation rails leave no enlarged-zone viewport")
@@ -767,7 +775,9 @@ def _wet_room_fixture_zone_bounds(
         return ()
     usable_width = policy.drawing_zone_width_mm - 2 * policy.annotation_rail_width_mm
     usable_height = (
-        policy.drawing_zone_height_mm - policy.bottom_annotation_band_height_mm
+        policy.drawing_zone_height_mm
+        - policy.bottom_annotation_band_height_mm
+        - policy.top_annotation_band_height_mm
     )
     scale = int(policy.preferred_scale or 25)
     if usable_width <= 0.0 or usable_height <= 0.0:
@@ -832,8 +842,15 @@ def _sanitary_contract(
         preferred_scale=50,
         allowed_scales=(50, 75, 100),
         allowed_twists_deg=(0, 90),
-        annotation_rail_width_mm=38.0,
-        bottom_annotation_band_height_mm=20.0,
+        # This is the full printable drawing zone above the A3 information
+        # block.  At 215 mm, both the contract and the paper-space renderer
+        # reserve the same 163 mm after the 20 mm top and 32 mm bottom bands.
+        # Keeping the values identical lets an oversized overview fall back to
+        # 1:100 before its source-backed 1:50 zones are emitted.
+        drawing_zone_height_mm=215.0,
+        annotation_rail_width_mm=46.0,
+        top_annotation_band_height_mm=20.0,
+        bottom_annotation_band_height_mm=32.0,
         oversize_fallback="overview_plus_enlarged_zone",
     )
     wet_room_viewport_policy = CadViewportPolicy(
@@ -844,7 +861,11 @@ def _sanitary_contract(
         # plan zone. This keeps the source room legible and leaves real paper
         # space for fixture callout rails instead of shrinking the detail.
         drawing_zone_width_mm=260.0,
-        annotation_rail_width_mm=38.0,
+        annotation_rail_width_mm=46.0,
+        top_annotation_band_height_mm=20.0,
+        # The compact 1:25 detail reserves its lower band for the three-row
+        # key only.  It keeps the full 1:25 source crop rather than forcing a
+        # bottom callout into unreadable space; side and top rails remain.
         bottom_annotation_band_height_mm=20.0,
         oversize_fallback="one_wet_room_per_detail",
     )
@@ -1036,7 +1057,8 @@ def _sanitary_contract(
             paper_sizes = sorted((
                 width - 2 * candidate_policy.annotation_rail_width_mm,
                 candidate_policy.drawing_zone_height_mm
-                - candidate_policy.bottom_annotation_band_height_mm,
+                - candidate_policy.bottom_annotation_band_height_mm
+                - candidate_policy.top_annotation_band_height_mm,
             ))
             if all(size * CAD_VIEWPORT_FIT_PADDING <= paper * 25
                    for size, paper in zip(crop_sizes, paper_sizes, strict=True)):
