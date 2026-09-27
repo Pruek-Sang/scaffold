@@ -2316,7 +2316,7 @@ def _place_room_label_group(
         if fit_to_room
         else min(max(max(heights, default=250.0) * 0.8, 120.0), room_width * 0.15)
     )
-    x_candidates = (
+    x_candidates: tuple[float, ...] = (
         left + margin,
         left + clearance_mm,
         (left + right - estimated_width) / 2.0,
