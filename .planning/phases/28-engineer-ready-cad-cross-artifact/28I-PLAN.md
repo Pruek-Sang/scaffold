@@ -286,6 +286,30 @@ conformance without a separate compliance audit.
 
 ## Boundaries
 
+### 2026-09-28 Paper callout clearance checkpoint
+
+- PR #115 CI run `36323026517` passed on `8f9aac3`; its `trigger-cd` job
+  correctly skipped for a pull request. It is not production live evidence.
+- Native inspection of P-201 still found adjacent two-line sanitary labels only
+  about 1 mm apart. A stricter independent Paper Space oracle requiring 2 mm
+  measured separation failed 17 sheets from the prior four local ZIPs before
+  the renderer change. The pure placement helper now reserves 9.5 mm pitch
+  instead of 7.5 mm; it does not change the DrawingSet or engineering values.
+- Current synthetic canonical/A/B/C ZIP hashes are respectively
+  `1139c839189ec3b0dcbac9c246dab0cc9ffa8cdc262645a5075ba864cade45ab`,
+  `abe015811397f3f7edcda4530c15d3320319431ac12c570cb434f81aac5e5258`,
+  `42ab42e0bd173b693498b5a0594394fe45e761597945b92de3cbc227f34d92e8`,
+  and `58e4b7cd652d6915743afe0ee31ffd3b7411c7a2ba9ced908d4b65fd7b36ba82`.
+  AutoCAD Core Console passed 69/69 assertions on those bytes; native-rendered
+  drafting passed 100/100 sheets, minimum sheet 97.56 and category 87.82,
+  with zero P-201 paper callout collisions. Local MEP mapper tests passed
+  22/22; drafting contracts passed 57 tests, while four additional DB-fixture
+  tests could not start because local PostgreSQL refused connections.
+- This does not close Phase 28I. Exact-new-SHA CI, deployed same-byte UI
+  Files/Preview/Download, live/native proof, paired Floor Plan PDF/DXF and
+  human AutoCAD GUI edit/plot sign-off remain required. Keep
+  `FINAL_NEEDS_EVIDENCE`.
+
 - Do not rewrite `dxf_generator.py` wholesale or refactor it together with
   `dxf_architectural_views.py`.
 - Do not modify a calculator formula solely because an old standard name is

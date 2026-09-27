@@ -203,3 +203,21 @@ not production bytes. The bundled cross-artifact verdict is `NEEDS_EVIDENCE`
 because it lacks a paired Floor Plan PDF. Native GUI human review, exact-SHA
 CI/CD, deployed Files/Preview/Download byte identity and real GCS failover
 remain unverified. Final reviewer verdict: `NEEDS_EVIDENCE`.
+
+## 2026-09-28 Review Delta
+
+The 2026-09-27 room-label patch passed PR #115 CI run `36323026517` on
+`8f9aac3`, but a native P-201 visual check still found only about 1 mm between
+adjacent Paper Space label blocks. A new measured 2 mm clearance oracle failed
+17 prior local sheets before the renderer change. Increasing sanitary label
+pitch from 7.5 to 9.5 mm preserved the DrawingSet model hashes and made the
+same four source-linked scenarios pass 100/100 rendered sheets, minimum score
+97.56/category 87.82, on ZIP SHA-256 values recorded in `28I-HANDOFF.md`.
+AutoCAD Core Console passed 69/69 assertions. This is a readability-only
+repair: no calculator, load, route, BOQ or PDF business logic was changed.
+
+The exact new source SHA still needs CI. Local synthetic packages are not
+deployed export bytes; local PostgreSQL refused four DB-fixture tests; native
+GUI editing, production file-open/hash parity, paired Floor Plan PDF/DXF,
+real GCS failover and human sign-off remain outstanding. Verdict stays
+`NEEDS_EVIDENCE`; the prior 100/100 score does not certify those gates.

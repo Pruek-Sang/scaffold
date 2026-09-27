@@ -499,7 +499,22 @@ def _paper_callout_text_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
                 and right_data.get("callout_label_role")
             ):
                 continue
-            if _overlap_ratio(left_bounds, right_bounds) <= 0.02:
+            # A printed 1 mm gap is technically non-overlapping but makes two
+            # adjacent two-line callouts read as one. Require 2 mm clear space
+            # between different source labels on the paper sheet.
+            expanded_left = (
+                left_bounds[0] - 1.0,
+                left_bounds[1] - 1.0,
+                left_bounds[2] + 1.0,
+                left_bounds[3] + 1.0,
+            )
+            expanded_right = (
+                right_bounds[0] - 1.0,
+                right_bounds[1] - 1.0,
+                right_bounds[2] + 1.0,
+                right_bounds[3] + 1.0,
+            )
+            if _overlap_ratio(expanded_left, expanded_right) <= 0.02:
                 continue
             collisions.append(
                 f"{_entity_text(left_entity)[:40]} / {_entity_text(right_entity)[:40]}"

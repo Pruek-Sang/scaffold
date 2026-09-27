@@ -102,7 +102,9 @@ def layout_sanitary_paper_callouts(
     # Keep a measured inter-line gap so that the two lines remain one label
     # block without falling below the minimum plotted text height.
     secondary_label_height_mm = 2.5
-    label_step = label_height_mm + secondary_label_height_mm + 2.0
+    # SHX glyph bounds extend beyond their nominal height. Reserve enough
+    # pitch for 2 mm measured clearance between adjacent source blocks.
+    label_step = label_height_mm + secondary_label_height_mm + 4.0
     vertical_capacity = int(
         max(0.0, (top - bottom - 2.0 * rail_gutter_mm)) // label_step
     )

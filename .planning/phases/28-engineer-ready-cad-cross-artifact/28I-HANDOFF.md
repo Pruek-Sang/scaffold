@@ -338,3 +338,29 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
   human sign-off or real Actions-to-GCS failover proof has been established
   for this source revision. Keep Phase 28I open and do not merge solely on
   this local evidence.
+
+## 2026-09-28 Paper Callout Clearance Follow-Up
+
+- PR #115 CI run `36323026517` passed on `8f9aac3`; pull-request CD dispatch
+  was skipped. This is CI evidence only, not deployed-byte live proof.
+- The earlier native P-201 sheet still grouped adjacent sanitary label blocks
+  too tightly (about 1 mm). A new independent 2 mm printed-clearance check
+  failed 17 sheets from the previous local packages. The annotation helper now
+  reserves 9.5 mm per two-line block, up from 7.5 mm, without changing
+  engineering model hashes.
+- New local packages are in
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-callout-clearance-v2-20260928`;
+  native/rendered evidence is in
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-callout-clearance-v2-native-20260928`.
+  ZIP SHA-256 canonical/A/B/C: `1139c839189ec3b0dcbac9c246dab0cc9ffa8cdc262645a5075ba864cade45ab`,
+  `abe015811397f3f7edcda4530c15d3320319431ac12c570cb434f81aac5e5258`,
+  `42ab42e0bd173b693498b5a0594394fe45e761597945b92de3cbc227f34d92e8`,
+  `58e4b7cd652d6915743afe0ee31ffd3b7411c7a2ba9ced908d4b65fd7b36ba82`.
+  Native Core Console passed 69/69; rendered drafting passed 100/100 sheets
+  (minimum sheet 97.56, minimum category 87.82), with zero P-201 callout
+  collision. MEP mapper passed 22/22; 57 drafting contracts passed, and four
+  extra DB-fixture cases were blocked by local PostgreSQL connectivity.
+- These ZIPs are synthetic local evidence. Cross-artifact Floor Plan PDF/DXF,
+  exact-new-SHA CI/CD, production Preview/Download identity, GCS fallback on
+  a real GitHub artifact failure and human GUI sign-off remain unproven.
+  Phase 28I stays `FINAL_NEEDS_EVIDENCE`.

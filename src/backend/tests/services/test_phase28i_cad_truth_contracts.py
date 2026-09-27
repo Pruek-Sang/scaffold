@@ -778,13 +778,16 @@ def test_rendered_drafting_gate_rejects_overlapping_text_from_dxf() -> None:
     assert sheet["category_scores"]["readability"] < 80.0
 
 
-def test_rendered_drafting_gate_rejects_overlapping_paper_callout_rails() -> None:
+@pytest.mark.parametrize("second_y", [150.0, 146.5])
+def test_rendered_drafting_gate_rejects_overlapping_paper_callout_rails(
+    second_y: float,
+) -> None:
     manifest, bundle, images = _drafting_fixture()
     document = ezdxf.read(io.StringIO(bundle["T-TEST.dxf"].decode("utf-8")))
     layout = document.layout("T-001")
-    for display_id in ("L01-WC-01", "L01-LAV-01"):
+    for display_id, y in (("L01-WC-01", 150.0), ("L01-LAV-01", second_y)):
         label = layout.add_text(display_id, dxfattribs={"height": 2.5})
-        label.set_placement((20.0, 150.0))
+        label.set_placement((20.0, y))
         label.set_xdata(
             APPID_SCAFFOLD,
             [
