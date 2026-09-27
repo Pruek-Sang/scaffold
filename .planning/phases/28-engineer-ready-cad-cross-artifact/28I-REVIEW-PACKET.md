@@ -229,3 +229,9 @@ test now protects the exact dimension map. The PDF persisted-layout extent
 includes source wall endpoints, and local canonical/A/B/C pairs pass the
 existing verifier. This is not a declaration of PDF visual completeness or
 deployed same-run parity; final verdict remains `NEEDS_EVIDENCE`.
+
+The Paper Space callout oracle now treats any positive overlap of two
+1 mm-expanded text bounds as a readability failure rather than allowing 2%
+overlap. Its 1.95 mm-gap mutation fails while a 2.05 mm gap passes; the current
+four local native plots still pass all 100 sheets under the stricter gate.
+This does not change native or cross-artifact acceptance status.

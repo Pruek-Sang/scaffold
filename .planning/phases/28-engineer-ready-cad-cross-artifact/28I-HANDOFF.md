@@ -378,3 +378,16 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
 - This fixes an observed dimension-value drift; it does not prove full visual
   wall/opening parity in the PDF, or same-run production export identity.
   Local PostgreSQL remains unavailable for unrelated DB-fixture tests.
+
+## 2026-09-28 Strict Paper Clearance Oracle
+
+- The Paper Space callout check no longer ignores a small positive overlap
+  after expanding each printed label bound by 1 mm. A 1.95 mm separation is
+  rejected and a 2.05 mm separation is accepted in the existing drafting
+  contract test; 59/59 focused tests pass.
+- Re-evaluating the same four current-source local CAD ZIPs and native plot
+  images at `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-pdf-parity-final-native-20260928\cad-rendered-strict2mm-verdict.json`
+  passes 100/100 sheets, minimum total 97.56 and category 87.82, with no
+  Paper Space callout collisions. The ZIPs and their 69/69 native verdict are
+  unchanged; this patch only tightens the independent oracle.
+- This is local synthetic evidence, not deployed UI/AutoCAD GUI sign-off.

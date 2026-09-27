@@ -778,9 +778,13 @@ def test_rendered_drafting_gate_rejects_overlapping_text_from_dxf() -> None:
     assert sheet["category_scores"]["readability"] < 80.0
 
 
-@pytest.mark.parametrize("second_y", [150.0, 146.5])
-def test_rendered_drafting_gate_rejects_overlapping_paper_callout_rails(
-    second_y: float,
+@pytest.mark.parametrize(
+    ("second_y", "collides"),
+    [(150.0, True), (146.5, True), (144.79, True), (144.69, False)],
+    ids=["overlap", "tight", "1.95mm-gap", "2.05mm-gap"],
+)
+def test_rendered_drafting_gate_enforces_paper_callout_clearance(
+    second_y: float, collides: bool,
 ) -> None:
     manifest, bundle, images = _drafting_fixture()
     document = ezdxf.read(io.StringIO(bundle["T-TEST.dxf"].decode("utf-8")))
@@ -804,10 +808,10 @@ def test_rendered_drafting_gate_rejects_overlapping_paper_callout_rails(
         images,
     )
 
-    assert report["verdict"] == "FAIL"
+    assert report["verdict"] == ("FAIL" if collides else "PASS")
     sheet = report["sheets"][0]
-    assert sheet["metrics"]["paper_callout_text_collision_count"] == 1
-    assert sheet["category_scores"]["readability"] == 0.0
+    assert sheet["metrics"]["paper_callout_text_collision_count"] == int(collides)
+    assert sheet["category_scores"]["readability"] == (0.0 if collides else 100.0)
 
 
 def test_rendered_drafting_gate_rejects_sanitary_notes_inside_viewport() -> None:

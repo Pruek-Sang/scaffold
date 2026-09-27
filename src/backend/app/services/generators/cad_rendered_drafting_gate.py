@@ -514,7 +514,7 @@ def _paper_callout_text_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
                 right_bounds[2] + 1.0,
                 right_bounds[3] + 1.0,
             )
-            if _overlap_ratio(expanded_left, expanded_right) <= 0.02:
+            if _overlap_ratio(expanded_left, expanded_right) <= 0.0:
                 continue
             collisions.append(
                 f"{_entity_text(left_entity)[:40]} / {_entity_text(right_entity)[:40]}"
