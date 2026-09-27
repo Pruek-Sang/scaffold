@@ -3827,7 +3827,7 @@ class DXFGenerator(BaseGenerator):
                 f"floor-{floor_number}-overall-length",
                 (min_x, min_y),
                 (min_x, max_y),
-                -900.0,
+                900.0,
                 "length",
                 length_mm,
             ),

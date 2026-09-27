@@ -979,7 +979,7 @@ def test_rendered_drafting_gate_rejects_dimension_through_room_label() -> None:
         p2=(900.0, 5_000.0),
         angle=90.0,
     )
-    dimension.render()
+    # Native AutoCAD can draw a DIMENSION even when ezdxf has no geometry block.
     dimension.dimension.set_xdata(APPID_SCAFFOLD, [(1000, "cad_sheet_id=T-001")])
     stream = io.StringIO()
     document.write(stream)

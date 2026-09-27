@@ -905,6 +905,14 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         _xdata(entity).get("source_layer") == "A-DIMS"
         for entity in documents["P-SANITARY.dxf"].modelspace()
     )
+    architecture_manifest = next(
+        row for row in package["discipline_files"]
+        if row["file_name"] == "A-ARCH.dxf"
+    )
+    for sheet in architecture_manifest["sheets"]:
+        if sheet["model_kind"] == "floor_plan":
+            metrics = _model_metrics(documents["A-ARCH.dxf"], sheet)
+            assert metrics["room_label_dimension_overlap_count"] == 0, sheet["sheet_id"]
     assert sanitary_manifest["layer_schema"]["version"] == "SCAFFOLD-LAYER-V2"
     assert sanitary_manifest["layer_schema"]["target_prefix"] == "P"
     assert sanitary_manifest["layer_schema"]["legacy_source_prefix"] == "S"

@@ -1251,8 +1251,26 @@ def _model_metrics(
                 )
 
     dimension_segments: list[tuple[tuple[float, float], tuple[float, float]]] = []
-    for entity in visible_entities:
+    # An unrendered DIMENSION has no ezdxf bbox, but AutoCAD still plots its
+    # dimension line. Inspect sheet-scoped DXF defpoints independently.
+    frozen_layers = (
+        {str(name).casefold() for name in viewport.frozen_layers}
+        if viewport is not None
+        else set()
+    )
+    for entity in entities:
         if entity.dxftype() != "DIMENSION":
+            continue
+        layer_name = str(entity.dxf.get("layer", "0"))
+        layer = document.layers.get(layer_name)
+        if (
+            viewport is None
+            or entity.dxf.get("invisible", 0)
+            or layer_name.casefold() in frozen_layers
+            or layer.is_off()
+            or layer.is_frozen()
+            or not layer.dxf.plot
+        ):
             continue
         start = entity.dxf.get("defpoint2")
         end = entity.dxf.get("defpoint3")
@@ -1261,15 +1279,25 @@ def _model_metrics(
         origin = entity.dxf.defpoint
         angle = float(entity.dxf.get("angle", -1.0)) % 180.0
         if math.isclose(angle, 0.0, abs_tol=0.01):
-            dimension_segments.append(
-                ((float(start.x), float(origin.y)),
-                 (float(end.x), float(origin.y)))
+            segment = (
+                (float(start.x), float(origin.y)),
+                (float(end.x), float(origin.y)),
             )
         elif math.isclose(angle, 90.0, abs_tol=0.01):
-            dimension_segments.append(
-                ((float(origin.x), float(start.y)),
-                 (float(origin.x), float(end.y)))
+            segment = (
+                (float(origin.x), float(start.y)),
+                (float(origin.x), float(end.y)),
             )
+        else:
+            continue
+        segment_bounds = (
+            min(segment[0][0], segment[1][0]),
+            min(segment[0][1], segment[1][1]),
+            max(segment[0][0], segment[1][0]),
+            max(segment[0][1], segment[1][1]),
+        )
+        if not _entity_outside_viewport(segment_bounds, viewport):
+            dimension_segments.append(segment)
     room_label_dimension_overlap_examples: list[str] = []
     room_label_dimension_overlap_count = 0
     for text_entity, text_bounds in text_rows:
