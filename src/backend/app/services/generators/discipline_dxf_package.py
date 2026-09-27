@@ -4241,14 +4241,20 @@ def _render_discipline(
                 int(viewport.dxf.get("status", 0)) > 0
                 and int(viewport.dxf.get("id", 0)) > 1
             ):
-                viewport.frozen_layers = sorted(all_sheet_layers - active_layers)
+                frozen_layers = all_sheet_layers - active_layers
+                if discipline_contract.discipline == "sanitary":
+                    frozen_layers |= {
+                        layer for layer in active_layers
+                        if layer.startswith("A-FIXT-")
+                    }
+                viewport.frozen_layers = sorted(frozen_layers)
                 viewport.set_xdata(
                     APPID_SCAFFOLD,
                     [
                         *[(tag.code, tag.value) for tag in viewport.get_xdata(APPID_SCAFFOLD)],
                         *xdata_strings(
                             f"cad_sheet_id={sheet_id}",
-                            f"frozen_sheet_layer_count={len(all_sheet_layers - active_layers)}",
+                            f"frozen_sheet_layer_count={len(frozen_layers)}",
                         ),
                     ],
                 )

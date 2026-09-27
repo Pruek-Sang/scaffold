@@ -920,6 +920,12 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     sanitary_plan_sheet = next(
         row for row in sanitary_manifest["sheets"] if row["sheet_id"] == "P-201"
     )
+    sanitary_viewport = next(
+        viewport for viewport in documents["P-SANITARY.dxf"].layout("P-201").query("VIEWPORT")
+        if int(viewport.dxf.get("id", 0)) > 1
+    )
+    assert any(layer.startswith("A-FIXT-") for layer in sanitary_viewport.frozen_layers)
+    assert "P-FIXT-F1" not in sanitary_viewport.frozen_layers
     for sheet in sanitary_manifest["sheets"]:
         if sheet["model_kind"] in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}:
             metrics = _model_metrics(documents["P-SANITARY.dxf"], sheet)

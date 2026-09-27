@@ -1188,8 +1188,7 @@ def _model_metrics(
                 and _xdata_mapping(entity).get("fixture_id")
             )
             or (
-                sheet.get("model_kind") == "floor_plan"
-                and str(entity.dxf.get("layer", "")).startswith("A-FIXT")
+                str(entity.dxf.get("layer", "")).startswith("A-FIXT")
                 and _xdata_mapping(entity).get("quantity_source") == "false"
             )
         )
