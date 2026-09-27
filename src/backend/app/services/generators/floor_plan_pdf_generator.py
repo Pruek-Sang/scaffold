@@ -284,10 +284,20 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 )
             if not rooms:
                 continue
-            min_x = min(room.x for room in rooms)
-            min_y = min(room.y for room in rooms)
-            max_x = max(room.x + room.width for room in rooms)
-            max_y = max(room.y + room.length for room in rooms)
+            x_extents = [
+                value for room in rooms for value in (room.x, room.x + room.width)
+            ]
+            y_extents = [
+                value for room in rooms for value in (room.y, room.y + room.length)
+            ]
+            for wall in floor.wall_segments:
+                for end in ("start", "end"):
+                    x_extents.append(safe_float(wall.get(f"{end}_x_mm"), 0.0) / 1000.0)
+                    y_extents.append(safe_float(wall.get(f"{end}_y_mm"), 0.0) / 1000.0)
+            min_x = min(x_extents)
+            min_y = min(y_extents)
+            max_x = max(x_extents)
+            max_y = max(y_extents)
             layouts.append(
                 SimpleNamespace(
                     floor_id=floor.floor_id,

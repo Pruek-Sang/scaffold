@@ -364,3 +364,17 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
   exact-new-SHA CI/CD, production Preview/Download identity, GCS fallback on
   a real GitHub artifact failure and human GUI sign-off remain unproven.
   Phase 28I stays `FINAL_NEEDS_EVIDENCE`.
+
+## 2026-09-28 Paired PDF/DXF Dimension Follow-Up
+
+- On the same canonical `GeneratorInput`, `verify_dxf_zip_quality` initially
+  failed: DXF overall width was 10,000 mm from room+wall source bounds, while
+  Floor Plan PDF printed 6,200 mm from room-only bounds. Floors 1 and 2 both
+  lacked the required 10,000 mm PDF label.
+- A new red-before regression test checks the paired PDF/DXF bytes. The Floor
+  Plan PDF's persisted layout now includes the source wall segment endpoints
+  when selecting overall bounds. The paired verifier passes for synthetic
+  canonical/A/B/C inputs, and both canonical PDF pages print 10,000 mm.
+- This fixes an observed dimension-value drift; it does not prove full visual
+  wall/opening parity in the PDF, or same-run production export identity.
+  Local PostgreSQL remains unavailable for unrelated DB-fixture tests.

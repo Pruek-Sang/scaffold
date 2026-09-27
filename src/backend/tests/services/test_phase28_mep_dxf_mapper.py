@@ -58,6 +58,7 @@ from app.services.generators.discipline_dxf_package import (
     _wet_room_detail_source,
 )
 from app.services.generators.electrical_models import build_electrical_models
+from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 from app.services.generators.mep_dxf_mapper import (
     synchronize_dxf_composition_with_mep,
 )
@@ -71,6 +72,19 @@ from app.services.mep_design_basis import build_mep_design_basis
 from app.services.mep_geometry_enrichment import (
     enrich_mep_calculations_with_geometry,
 )
+
+
+@pytest.mark.asyncio
+async def test_persisted_floor_pdf_and_dxf_share_overall_wall_bounds() -> None:
+    input_data = await _input_from_spec(_three_phase_spec())
+    dxf = await DXFGenerator().generate(input_data)
+    pdf = await FloorPlanPDFGenerator().generate(input_data)
+
+    report = verify_dxf_zip_quality(
+        dxf.content,
+        floor_plan_pdf_bytes=pdf.content,
+    )
+    assert report["verdict"] == "PASS", report.get("errors")
 
 
 def test_room_dimension_moves_out_of_adjacent_room_without_changing_measurement() -> None:

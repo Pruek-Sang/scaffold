@@ -309,6 +309,14 @@ conformance without a separate compliance audit.
   Files/Preview/Download, live/native proof, paired Floor Plan PDF/DXF and
   human AutoCAD GUI edit/plot sign-off remain required. Keep
   `FINAL_NEEDS_EVIDENCE`.
+- A subsequent paired local probe found a separate overall-width drift:
+  the DXF dimension used source room and wall-segment bounds (10,000 mm),
+  while the PDF used only room bounds (6,200 mm). A red-before regression now
+  requires `verify_dxf_zip_quality` to compare the same input's PDF and DXF.
+  The PDF bounds use the same room+wall extent source; canonical/A/B/C paired
+  local probes pass. This proves numeric dimension parity for those synthetic
+  inputs only. The PDF still needs independent wall/opening visual coverage
+  and deployed export-byte proof; do not elevate the final verdict.
 
 - Do not rewrite `dxf_generator.py` wholesale or refactor it together with
   `dxf_architectural_views.py`.

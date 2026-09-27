@@ -221,3 +221,11 @@ deployed export bytes; local PostgreSQL refused four DB-fixture tests; native
 GUI editing, production file-open/hash parity, paired Floor Plan PDF/DXF,
 real GCS failover and human sign-off remain outstanding. Verdict stays
 `NEEDS_EVIDENCE`; the prior 100/100 score does not certify those gates.
+
+The next paired local probe exposed a numeric PDF/DXF mismatch that the CAD
+score could not detect: 6,200 mm room-only PDF width versus 10,000 mm DXF
+room+wall overall width on both canonical floors. A red-before paired-export
+test now protects the exact dimension map. The PDF persisted-layout extent
+includes source wall endpoints, and local canonical/A/B/C pairs pass the
+existing verifier. This is not a declaration of PDF visual completeness or
+deployed same-run parity; final verdict remains `NEEDS_EVIDENCE`.
