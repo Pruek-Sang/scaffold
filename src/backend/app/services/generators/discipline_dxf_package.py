@@ -2202,6 +2202,70 @@ def _gap_grid_lines_around_room_labels(
             entities.append(segment_entity)
 
 
+def _move_room_dimensions_outside_adjacent_rooms(entities: Sequence[Any]) -> None:
+    boundaries = {
+        marker: _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() == "LWPOLYLINE" and "ROOM" in _xdata_values(entity)
+        for marker in _xdata_values(entity)
+        if re.fullmatch(r"object-\d+", marker)
+    }
+    if not boundaries:
+        return
+
+    for entity in entities:
+        if entity.dxftype() != "DIMENSION":
+            continue
+        match = re.fullmatch(r"room-(\d+)-(?:width|length)", _xdata_value(entity, "dim_id") or "")
+        if match is None:
+            continue
+        own_marker = f"object-{match.group(1)}"
+        room = boundaries.get(own_marker)
+        start = entity.dxf.get("defpoint2")
+        end = entity.dxf.get("defpoint3")
+        if room is None or start is None or end is None:
+            continue
+        origin = entity.dxf.defpoint
+        angle = float(entity.dxf.get("angle", -1.0)) % 180.0
+        horizontal = math.isclose(angle, 0.0, abs_tol=0.01)
+        vertical = math.isclose(angle, 90.0, abs_tol=0.01)
+        if horizontal:
+            candidates = (room[1] - 300.0, room[3] + 300.0)
+            current = float(origin.y)
+        elif vertical:
+            candidates = (room[0] - 300.0, room[2] + 300.0)
+            current = float(origin.x)
+        else:
+            continue
+
+        def segment_at(coordinate: float) -> tuple[tuple[float, float], tuple[float, float]]:
+            if horizontal:
+                return ((float(start.x), coordinate), (float(end.x), coordinate))
+            return ((coordinate, float(start.y)), (coordinate, float(end.y)))
+
+        selected = min(
+            candidates,
+            key=lambda coordinate: (
+                sum(
+                    _segment_bbox_intersects(
+                        segment_at(coordinate), bounds, clearance=-50.0
+                    )
+                    for marker, bounds in boundaries.items()
+                    if marker != own_marker
+                ),
+                abs(coordinate - current),
+            ),
+        )
+        if math.isclose(selected, current, abs_tol=1.0):
+            continue
+        entity.dxf.defpoint = (
+            selected if vertical else float(origin.x),
+            selected if horizontal else float(origin.y),
+            float(origin.z),
+        )
+        entity.render()
+
+
 def _place_room_label_group(
     room_labels: Sequence[Any],
     room_bounds: tuple[float, float, float, float],
@@ -2212,7 +2276,7 @@ def _place_room_label_group(
     *,
     clearance_mm: float,
     allow_external_band: bool,
-    fit_top_to_room: bool,
+    fit_to_room: bool,
 ) -> tuple[float, float, float, float] | None:
     ordered = sorted(
         room_labels,
@@ -2231,7 +2295,10 @@ def _place_room_label_group(
         )
         for entity in ordered
     ]
-    line_steps = [max(height * 1.45, 420.0) for height in heights]
+    line_steps = [
+        max(height * 1.45, 320.0 if fit_to_room else 420.0)
+        for height in heights
+    ]
     group_height = sum(line_steps)
     estimated_width = max(
         (
@@ -2244,7 +2311,11 @@ def _place_room_label_group(
     )
     left, bottom, right, top = room_bounds
     room_width = max(right - left, 1.0)
-    margin = min(max(max(heights, default=250.0) * 0.8, 120.0), room_width * 0.15)
+    margin = (
+        120.0
+        if fit_to_room
+        else min(max(max(heights, default=250.0) * 0.8, 120.0), room_width * 0.15)
+    )
     x_candidates = (
         left + margin,
         left + clearance_mm,
@@ -2252,15 +2323,27 @@ def _place_room_label_group(
         right - clearance_mm - estimated_width,
         right - margin - estimated_width,
     )
-    top_fit_candidates: tuple[float, ...] = ()
-    if fit_top_to_room:
-        cursor_y = 0.0
-        for entity, line_step in zip(ordered, line_steps, strict=True):
-            _set_text_position(entity, (left, cursor_y))
-            cursor_y -= line_step
-        top_fit_candidates = (top - margin - _entity_bounds(ordered)[3],)
+    cursor_y = 0.0
+    for entity, line_step in zip(ordered, line_steps, strict=True):
+        _set_text_position(entity, (0.0, cursor_y))
+        cursor_y -= line_step
+    reference_bounds = _entity_bounds(ordered)
+    min_x = left + margin - reference_bounds[0]
+    max_x = right - margin - reference_bounds[2]
+    if min_x <= max_x:
+        x_candidates = (
+            *x_candidates,
+            *(min_x + (max_x - min_x) * step / 8 for step in range(9)),
+        )
+    min_y = bottom + margin - reference_bounds[1]
+    max_y = top - margin - reference_bounds[3]
+    fit_candidates = (
+        tuple(min_y + (max_y - min_y) * step / 10 for step in range(11))
+        if min_y <= max_y
+        else ()
+    )
     internal_y_candidates = (
-        *top_fit_candidates,
+        *fit_candidates,
         top - margin,
         top - clearance_mm,
         (bottom + top + group_height) / 2.0,
@@ -2279,51 +2362,84 @@ def _place_room_label_group(
         ),
     )
 
+    def score_position(
+        anchor_x: float,
+        anchor_y: float,
+        required_clearance: float,
+    ) -> tuple[float, float, float]:
+        label_bounds = (
+            reference_bounds[0] + anchor_x,
+            reference_bounds[1] + anchor_y,
+            reference_bounds[2] + anchor_x,
+            reference_bounds[3] + anchor_y,
+        )
+        outside = (
+            max(left + 120.0 - label_bounds[0], 0.0)
+            + max(bottom + 120.0 - label_bounds[1], 0.0)
+            + max(label_bounds[2] - right + 120.0, 0.0)
+            + max(label_bounds[3] - top + 120.0, 0.0)
+        )
+        conflicts = sum(
+            _segment_bbox_intersects(
+                segment,
+                label_bounds,
+                clearance=required_clearance,
+            )
+            for segment in obstacle_segments
+        )
+        label_conflicts = sum(
+            not (
+                label_bounds[2] < occupied[0] - required_clearance
+                or label_bounds[0] > occupied[2] + required_clearance
+                or label_bounds[3] < occupied[1] - required_clearance
+                or label_bounds[1] > occupied[3] + required_clearance
+            )
+            for occupied in occupied_bounds
+        )
+        edge_clearance = min(
+            label_bounds[0] - left,
+            right - label_bounds[2],
+            label_bounds[1] - bottom,
+            top - label_bounds[3],
+        )
+        conflict_score = float(conflicts + label_conflicts * 10)
+        return (
+            (conflict_score, outside, -edge_clearance)
+            if allow_external_band
+            else (outside, conflict_score, -edge_clearance)
+        )
+
     best: tuple[tuple[float, float, float], tuple[float, float]] | None = None
     for anchor_y in y_candidates:
         for anchor_x in x_candidates:
-            cursor_y = anchor_y
-            for entity, line_step in zip(ordered, line_steps, strict=True):
-                _set_text_position(entity, (anchor_x, cursor_y))
-                cursor_y -= line_step
-            label_bounds = _entity_bounds(ordered)
-            outside = (
-                max(left + 120.0 - label_bounds[0], 0.0)
-                + max(bottom + 120.0 - label_bounds[1], 0.0)
-                + max(label_bounds[2] - right + 120.0, 0.0)
-                + max(label_bounds[3] - top + 120.0, 0.0)
-            )
-            conflicts = sum(
-                _segment_bbox_intersects(
-                    segment,
-                    label_bounds,
-                    clearance=clearance_mm,
-                )
-                for segment in obstacle_segments
-            )
-            label_conflicts = sum(
-                not (
-                    label_bounds[2] < occupied[0] - clearance_mm
-                    or label_bounds[0] > occupied[2] + clearance_mm
-                    or label_bounds[3] < occupied[1] - clearance_mm
-                    or label_bounds[1] > occupied[3] + clearance_mm
-                )
-                for occupied in occupied_bounds
-            )
-            edge_clearance = min(
-                label_bounds[0] - left,
-                right - label_bounds[2],
-                label_bounds[1] - bottom,
-                top - label_bounds[3],
-            )
-            conflict_score = float(conflicts + label_conflicts * 10)
-            score = (
-                (conflict_score, outside, -edge_clearance)
-                if allow_external_band
-                else (outside, conflict_score, -edge_clearance)
-            )
+            score = score_position(anchor_x, anchor_y, clearance_mm)
             if best is None or score < best[0]:
                 best = (score, (anchor_x, anchor_y))
+
+    if (
+        fit_to_room
+        and best is not None
+        and best[0][1] > 0
+        and min_x <= max_x
+        and min_y <= max_y
+    ):
+        fine_clearance = min(clearance_mm, 40.0)
+        fine_x = (
+            *(min_x + step * 25.0 for step in range(int((max_x - min_x) / 25.0) + 1)),
+            max_x,
+        )
+        fine_y = (
+            *(min_y + step * 25.0 for step in range(int((max_y - min_y) / 25.0) + 1)),
+            max_y,
+        )
+        for anchor_y in fine_y:
+            for anchor_x in fine_x:
+                score = score_position(anchor_x, anchor_y, fine_clearance)
+                if score[1] == 0 and score[0] == 0:
+                    best = (score, (anchor_x, anchor_y))
+                    break
+            if best[0][1] == 0:
+                break
 
     if best is None:
         return None
@@ -2361,6 +2477,7 @@ def _reflow_room_annotations(
         if (
             entity.dxftype() == "LINE"
             and "GRID" in _xdata_values(entity)
+            and not architecture_plan
         )
         or set(_xdata_values(entity))
         & {"SANITARY_FIXTURE_CALLOUT", "SANITARY_ROUTE_CALLOUT"}
@@ -2420,7 +2537,7 @@ def _reflow_room_annotations(
             occupied_bounds,
             clearance_mm=clearance_mm,
             allow_external_band=allow_external_band,
-            fit_top_to_room=architecture_plan,
+            fit_to_room=architecture_plan,
         )
         if placed_bounds is not None:
             occupied_bounds.append(placed_bounds)
@@ -3517,6 +3634,8 @@ def _reflow_sheet_annotations(
     *,
     clearance_mm: float,
 ) -> None:
+    if model_kind == "floor_plan":
+        _move_room_dimensions_outside_adjacent_rooms(entities)
     _reflow_room_annotations(
         entities,
         clearance_mm=clearance_mm,
@@ -4242,7 +4361,7 @@ def _render_discipline(
                 and int(viewport.dxf.get("id", 0)) > 1
             ):
                 frozen_layers = all_sheet_layers - active_layers
-                if discipline_contract.discipline == "sanitary":
+                if discipline_contract.discipline in {"sanitary", "electrical"}:
                     frozen_layers |= {
                         layer for layer in active_layers
                         if layer.startswith("A-FIXT-")

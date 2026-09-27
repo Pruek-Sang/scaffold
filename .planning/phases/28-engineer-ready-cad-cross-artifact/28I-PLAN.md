@@ -181,8 +181,34 @@ not certify later patches. The exact final HEAD still requires CI and CD.
 No source-gap, skipped live step, old native verdict or semantic-presence score
 may be promoted to an engineer-ready PASS. The GCS cost envelope and
 retention settings are evidence-specific, not a billing hard cap.
-The focused local CAD suites passed 72/72 on 2026-09-27; this is not a substitute
+The focused local CAD suites passed 84/84 on 2026-09-27; this is not a substitute
 for the exact-HEAD CI suite or live UI and native deployed-byte gates.
+
+### 2026-09-27 Adjacent-Room Drafting Follow-Up
+
+- The prior full native-rendered report failed 12 sheets despite native
+  open/AUDIT success. Architectural room labels crossed schematic fixtures and
+  room dimensions; electrical context also exposed decorative A-FIXT overlays.
+- The scoped CAD patch freezes A-FIXT only in E/P viewports, keeps source
+  entities in Model Space, repositions room labels within their source bounds,
+  gaps architectural grids around labels, and places room dimensions on the
+  side with fewer neighboring-room intersections. Dimension measurement points
+  and source IDs are unchanged. No calculator, Brief, PDF, XLSX, or Canvas
+  business logic changed in this follow-up.
+- Current local canonical/A/B/C ZIP hashes: canonical
+  `8a471542262b73f8e1e47540a2d9b9d0ef136eac5f56fa827374cfc717efa81f`,
+  A `6eba966c1716a52002a2ce1d3a165c3a5d119d10f8eecad6d1977db81c2830bf`,
+  B `a31ecf45c173aee9c4bd10eee9066ce0e7361ad709b871a762c3b14ae53b82eb`,
+  C `e9435eb43e23466a479a8bb47c791d54fe4e316560e43189e865f5518e61efb5`.
+- AutoCAD 2026 Core Console local round-trip passed 69/69 assertions on those
+  ZIPs. The native-rendered drafting report passed 100/100 sheets, minimum
+  total score 97.56 and minimum category score 87.82. These scores test
+  drafting/readability metrics, not construction readiness or reference-image
+  similarity. The B A-202 native plot was inspected after the bathroom
+  dimension moved out of Bedroom 2.
+- Exact-commit CI/CD, deployed UI Files/Preview/Download bytes, live cleanup,
+  GCS failover, and human AutoCAD GUI editability remain mandatory evidence.
+  Phase 28I remains `NEEDS_EVIDENCE`; do not merge from local results alone.
 
 The current canonical/A/B/C CAD packages emit 2/2/3/4 source-room-bound details,
 all at actual viewport scale 1:25. Missing boundaries cause explicit omission

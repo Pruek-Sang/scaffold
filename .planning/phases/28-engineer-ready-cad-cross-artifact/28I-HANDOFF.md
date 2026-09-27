@@ -292,3 +292,23 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
   Preview/Download hashes, run native AutoCAD Core Console on deployed bytes,
   then evaluate the final gate. Human AutoCAD GUI sign-off remains external and
   cannot be replaced by Core Console.
+
+## 2026-09-27 Current CAD Readability Checkpoint
+
+- Continue in `D:\Linux_Work\SCAFFOLD_canvas_detail` only. Do not create a
+  worktree or modify the dirty main checkout.
+- A full rendered drafting probe caught 12 failing sheets after an earlier
+  parser/native green result. The latest local patch addresses architectural
+  room/fixture and adjacent-room dimension overlap without changing measured
+  endpoints; E/P viewports hide only decorative A-FIXT entities, not source
+  Model Space entities or discipline fixtures.
+- Focused CAD tests: 84/84 pass. AutoCAD 2026 Core Console: 69/69 pass on four
+  local ZIPs. Full native-rendered report: 100/100 sheets pass, minimum score
+  97.56 and minimum category score 87.82. Exact ZIP hashes are recorded in
+  `28I-PLAN.md`. Local evidence paths are
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-dim-room-20260927` and
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-dim-room-native-20260927`.
+- These are synthetic local packages, not production exports. Native GUI
+  editing, live artifact identity, budgeted evidence failover and human
+  sign-off remain open. Keep Phase 28I `NEEDS_EVIDENCE` and PR #115 unmerged
+  until exact-SHA CI/CD and required live/human gates pass.

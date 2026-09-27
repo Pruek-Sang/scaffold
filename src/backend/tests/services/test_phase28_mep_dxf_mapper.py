@@ -53,6 +53,7 @@ from app.services.generators.cad_truth_gate import (
 )
 from app.services.generators.dxf_generator import ArchitecturalDetailContributor, DXFGenerator
 from app.services.generators.discipline_dxf_package import (
+    _move_room_dimensions_outside_adjacent_rooms,
     _select_sanitary_entities,
     _wet_room_detail_source,
 )
@@ -70,6 +71,41 @@ from app.services.mep_design_basis import build_mep_design_basis
 from app.services.mep_geometry_enrichment import (
     enrich_mep_calculations_with_geometry,
 )
+
+
+def test_room_dimension_moves_out_of_adjacent_room_without_changing_measurement() -> None:
+    document = ezdxf.new()
+    document.appids.new("SCAFFOLD")
+    msp = document.modelspace()
+    for marker, bounds in (
+        ("object-5", (0.0, -6100.0, 2800.0, -3700.0)),
+        ("object-6", (0.0, -3700.0, 3800.0, 0.0)),
+    ):
+        left, bottom, right, top = bounds
+        room = msp.add_lwpolyline(
+            [(left, bottom), (right, bottom), (right, top), (left, top)],
+            close=True,
+        )
+        room.set_xdata("SCAFFOLD", [(1000, "ROOM"), (1000, marker)])
+    dimension = msp.add_aligned_dim(
+        (0.0, -3700.0), (2800.0, -3700.0), distance=300.0
+    )
+    dimension.render()
+    dimension.dimension.set_xdata(
+        "SCAFFOLD", [(1000, "DIM"), (1000, "dim_id=room-5-length")]
+    )
+    measured_points = (
+        dimension.dimension.dxf.defpoint2,
+        dimension.dimension.dxf.defpoint3,
+    )
+
+    _move_room_dimensions_outside_adjacent_rooms(list(msp))
+
+    assert dimension.dimension.dxf.defpoint.y == pytest.approx(-6400.0)
+    assert (
+        dimension.dimension.dxf.defpoint2,
+        dimension.dimension.dxf.defpoint3,
+    ) == measured_points
 
 
 def test_sanitary_projection_preserves_unrelated_architectural_furniture() -> None:
@@ -926,6 +962,12 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     )
     assert any(layer.startswith("A-FIXT-") for layer in sanitary_viewport.frozen_layers)
     assert "P-FIXT-F1" not in sanitary_viewport.frozen_layers
+    electrical_viewport = next(
+        viewport for viewport in documents["E-ELECTRICAL.dxf"].layout("E-201").query("VIEWPORT")
+        if int(viewport.dxf.get("id", 0)) > 1
+    )
+    assert any(layer.startswith("A-FIXT-") for layer in electrical_viewport.frozen_layers)
+    assert "E-LITE-F1" not in electrical_viewport.frozen_layers
     for sheet in sanitary_manifest["sheets"]:
         if sheet["model_kind"] in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}:
             metrics = _model_metrics(documents["P-SANITARY.dxf"], sheet)
@@ -2832,9 +2874,25 @@ async def test_phase28_house_variation_matrix_is_source_driven() -> None:
                 bundle.read("proofs/drawing_sheet_scorecards.json")
             )
             cad_truth = json.loads(bundle.read("proofs/cad_discipline_truth.json"))
+            architecture_document = ezdxf.read(
+                io.StringIO(bundle.read("A-ARCH.dxf").decode("utf-8"))
+            )
             sanitary_document = ezdxf.read(
                 io.StringIO(bundle.read("P-SANITARY.dxf").decode("utf-8"))
             )
+        architecture_file = next(
+            file for file in manifest["cad_package_contract"]["discipline_files"]
+            if file["file_name"] == "A-ARCH.dxf"
+        )
+        for sheet in architecture_file["sheets"]:
+            if sheet["model_kind"] == "floor_plan":
+                metrics = _model_metrics(architecture_document, sheet)
+                assert metrics["room_label_dimension_overlap_count"] == 0, (
+                    scenario_index, sheet["sheet_id"]
+                )
+                assert metrics["room_label_fixture_overlap_count"] == 0, (
+                    scenario_index, sheet["sheet_id"]
+                )
         details = [sheet for file in manifest["cad_package_contract"]["discipline_files"]
                    for sheet in file["sheets"] if sheet["model_kind"] == "wet_room_detail"]
         assert {sheet["viewport_crop"]["source_id"] for sheet in details} == {
