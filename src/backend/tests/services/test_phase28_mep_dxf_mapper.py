@@ -962,6 +962,28 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     )
     assert any(layer.startswith("A-FIXT-") for layer in sanitary_viewport.frozen_layers)
     assert "P-FIXT-F1" not in sanitary_viewport.frozen_layers
+    sanitary_model = documents["P-SANITARY.dxf"].modelspace()
+    room_sources = {
+        _xdata(entity)["room_id"]: _xdata(entity)["name"]
+        for entity in sanitary_model
+        if entity.dxftype() == "LWPOLYLINE"
+        and _xdata(entity).get("cad_sheet_id") == "P-201"
+        and _has_xdata_marker(entity, "ROOM")
+    }
+    room_paper_names = {
+        _xdata(entity)["room_id"]: entity.dxf.text
+        for entity in documents["P-SANITARY.dxf"].layout("P-201")
+        if entity.dxftype() == "TEXT"
+        and _has_xdata_marker(entity, "SANITARY_ROOM_CALLOUT")
+        and _xdata(entity).get("callout_label_role") == "name"
+    }
+    assert room_paper_names == room_sources
+    assert not any(
+        entity.dxftype() in {"TEXT", "MTEXT"}
+        and _xdata(entity).get("cad_sheet_id") == "P-201"
+        and _has_xdata_marker(entity, "ROOM")
+        for entity in sanitary_model
+    )
     electrical_viewport = next(
         viewport for viewport in documents["E-ELECTRICAL.dxf"].layout("E-201").query("VIEWPORT")
         if int(viewport.dxf.get("id", 0)) > 1
@@ -971,6 +993,7 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     for sheet in sanitary_manifest["sheets"]:
         if sheet["model_kind"] in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}:
             metrics = _model_metrics(documents["P-SANITARY.dxf"], sheet)
+            assert metrics["room_label_source_mismatch_count"] == 0, sheet["sheet_id"]
             assert metrics["room_label_fixture_overlap_count"] == 0, sheet["sheet_id"]
             assert metrics["room_label_route_overlap_count"] == 0, sheet["sheet_id"]
             assert metrics["room_label_dimension_overlap_count"] == 0, sheet["sheet_id"]

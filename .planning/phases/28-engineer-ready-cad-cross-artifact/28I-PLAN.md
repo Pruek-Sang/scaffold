@@ -251,6 +251,39 @@ NCS describes P as Plumbing and S as Structural. SCAFFOLD abbreviations and
 `ANNO` groups are project conventions; they must not be labelled ISO 13567
 conformance without a separate compliance audit.
 
+## Latest Checkpoint
+
+### 2026-09-27 Room-label false-green follow-up
+
+- A stricter rendered oracle found 15 sheets with a room label crossed by a wall
+  or a Paper Space sanitary leader even though the earlier native and drafting
+  gates were green. This was a real readability defect, not an engineering
+  formula change.
+- Sanitary plan and zone room names now use source-linked Paper Space rails;
+  the room boundary remains editable in Model Space. Architectural room-label
+  placement includes source wall segments as obstacles. The independent gate
+  checks visible wall/leader intersections and exact paper-name equality to
+  the source room name. For source-plan zones, the validated source crop, not
+  the larger A3 viewport, determines which room owns a required label.
+- Wrong or deleted room names fail the mutation test. The local current-code
+  packages are in
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-room-rail-final-20260927`;
+  canonical/A/B/C ZIP SHA-256 values are respectively
+  `b6bf1fb24dac9cede537c05263de70b01c662ba230ed966c77ffb11e9efb2a1a`,
+  `04ed68a727d66570d6b2d0524333c64bf38e35443bb77f28da22ad6c3e55ef44`,
+  `29b1fa729c07cc2ae3465329e273a922d7bc4b1884471cfd82058b280f78a8ae`,
+  and `21b84162378a72ed4c2c5768c5675264dc96f9d0c26e07b0595d4a57f04c1df4`.
+- On those exact local ZIP bytes, AutoCAD Core Console passed 69/69 assertions
+  and the independent rendered gate passed 100/100 sheets (minimum sheet
+  97.56; minimum category 87.82). Drafting unit tests passed 56/56, MEP DXF
+  mapper tests passed 22/22, and scoped mypy/Ruff passed. These are synthetic
+  local sources; the package's cross-artifact verdict remains `NEEDS_EVIDENCE`
+  because no paired floor-plan PDF was supplied.
+- The new source changes still need exact-commit CI, same-run production
+  Files/Preview/Download proof, deployed-byte native rerun, GCS failover proof
+  after a real Actions upload failure, and human AutoCAD GUI edit/plot sign-off.
+  Do not merge or mark 28I complete from the local score.
+
 ## Boundaries
 
 - Do not rewrite `dxf_generator.py` wholesale or refactor it together with

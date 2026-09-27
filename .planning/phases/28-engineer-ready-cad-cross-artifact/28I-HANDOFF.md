@@ -312,3 +312,29 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
   editing, live artifact identity, budgeted evidence failover and human
   sign-off remain open. Keep Phase 28I `NEEDS_EVIDENCE` and PR #115 unmerged
   until exact-SHA CI/CD and required live/human gates pass.
+
+## 2026-09-27 Strict Room-Label Follow-Up
+
+- PR #115 is still open on `codex/phase28-engineer-ready-cad`. CI run
+  `36305975686` passed on earlier SHA `1ab21ee50099d41e6335aa0ce5edbd14bac4c31d`;
+  it does not certify the room-label changes in this checkpoint.
+- A stricter wall/Paper Space leader oracle exposed 15 false-green sheets.
+  Sanitary room names and source areas now use the existing four-sided Paper
+  Space rails. Architecture room labels avoid source walls. The gate compares
+  printed room names exactly with source room boundary XDATA and rejects
+  altered or missing names. Source-plan-zone ownership follows validated crop
+  bounds, not the entire oversized Paper Space viewport.
+- Current-code local packages:
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-room-rail-final-20260927`.
+  Native and rendered evidence:
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-room-rail-final-native-20260927`.
+  On these exact local ZIPs, AutoCAD Core Console passed 69/69 assertions;
+  rendered drafting passed 100/100 sheets, minimum sheet 97.56, minimum
+  category 87.82, with zero source-name mismatches. Focused tests: 56 drafting
+  contracts and 22 MEP DXF mapper tests passed; scoped mypy/Ruff passed.
+- The local package still reports cross-artifact `NEEDS_EVIDENCE`: floor-plan
+  PDF was not included for paired dimension comparison. No live production
+  project, deployed export ID, Preview/Download byte identity, AutoCAD GUI
+  human sign-off or real Actions-to-GCS failover proof has been established
+  for this source revision. Keep Phase 28I open and do not merge solely on
+  this local evidence.

@@ -146,6 +146,7 @@ class _PaperSanitaryCallout:
     route_type: str
     room_id: str
     source_status: str
+    display_name: str = ""
 
 
 def _read_document(content: bytes) -> Any:
@@ -2485,6 +2486,11 @@ def _reflow_room_annotations(
             _xdata_value(entity, "route_id")
             and str(entity.dxf.get("layer", "")).startswith("P-PIPE")
         )
+        or (
+            architecture_plan
+            and str(entity.dxf.get("layer", "")).startswith("A-WALL")
+            and entity.dxftype() in {"LINE", "LWPOLYLINE"}
+        )
         or entity.dxftype() == "DIMENSION"
     ]
     obstacle_segments = _obstacle_segments(obstacle_entities)
@@ -2757,6 +2763,75 @@ def _detach_sanitary_paper_callouts(
     return tuple(sorted(callouts, key=lambda item: (item.kind, item.source_id)))
 
 
+def _detach_sanitary_room_callouts(
+    entities: Sequence[Any],
+    *,
+    viewport_bounds: tuple[float, float, float, float] | None,
+) -> tuple[_PaperSanitaryCallout, ...]:
+    """Move source room names to the same rails as fixture labels on P plans."""
+
+    boundaries: dict[str, tuple[float, float, float, float]] = {}
+    labels: dict[str, list[Any]] = {}
+    for entity in entities:
+        room_id = _xdata_value(entity, "room_id")
+        if not room_id or "ROOM" not in _xdata_values(entity):
+            continue
+        if entity.dxftype() == "LWPOLYLINE":
+            boundaries.setdefault(room_id, _entity_bounds((entity,)))
+        elif entity.dxftype() in {"TEXT", "MTEXT"}:
+            labels.setdefault(room_id, []).append(entity)
+    if not boundaries:
+        return ()
+    reference = viewport_bounds or _union_bounds(tuple(boundaries.values()))
+    callouts: list[_PaperSanitaryCallout] = []
+    for room_id, bounds in sorted(boundaries.items()):
+        room_labels = labels.get(room_id, [])
+        if not room_labels:
+            continue
+        name = _xdata_value(room_labels[0], "name") or ""
+        area = next(
+            (
+                str(entity.dxf.get("text", ""))
+                for entity in room_labels
+                if "m2" in str(entity.dxf.get("text", "")).casefold()
+                or "m²" in str(entity.dxf.get("text", "")).casefold()
+            ),
+            "AREA NEEDS INPUT",
+        )
+        if not name:
+            continue
+        center_x = (bounds[0] + bounds[2]) / 2.0
+        center_y = (bounds[1] + bounds[3]) / 2.0
+        if viewport_bounds is not None and not (
+            viewport_bounds[0] <= center_x <= viewport_bounds[2]
+            and viewport_bounds[1] <= center_y <= viewport_bounds[3]
+        ):
+            continue
+        edges = (
+            (bounds[0] - reference[0], (bounds[0], center_y)),
+            (reference[2] - bounds[2], (bounds[2], center_y)),
+            (reference[3] - bounds[3], (center_x, bounds[3])),
+            (bounds[1] - reference[1], (center_x, bounds[1])),
+        )
+        anchor = min(edges, key=lambda item: item[0])[1]
+        callouts.append(
+            _PaperSanitaryCallout(
+                kind="room",
+                source_id=room_id,
+                display_id=area,
+                anchor=anchor,
+                fixture_type="room",
+                route_type="",
+                room_id=room_id,
+                source_status=_xdata_value(room_labels[0], "source_status") or "needs_data",
+                display_name=name,
+            )
+        )
+        for entity in room_labels:
+            entity.destroy()
+    return tuple(callouts)
+
+
 def _wet_room_fixture_paper_callouts(
     entities: Sequence[Any],
 ) -> tuple[_PaperSanitaryCallout, ...]:
@@ -2886,7 +2961,7 @@ def _draw_sanitary_paper_callouts(
     source_callouts: list[SanitaryPaperCallout] = []
     callout_by_source_id: dict[str, _PaperSanitaryCallout] = {}
     for callout in callouts:
-        if callout.kind != "fixture":
+        if callout.kind not in {"fixture", "room"}:
             continue
         if not callout.display_id:
             raise ValueError(
@@ -2898,6 +2973,7 @@ def _draw_sanitary_paper_callouts(
                 display_id=callout.display_id,
                 fixture_type=callout.fixture_type,
                 anchor=paper_points[(callout.kind, callout.source_id)],
+                display_name_override=callout.display_name or None,
             )
         )
         callout_by_source_id[callout.source_id] = callout
@@ -2920,10 +2996,22 @@ def _draw_sanitary_paper_callouts(
     for placement in placements:
         source = callout_by_source_id[placement.callout.source_id]
         xdata = xdata_strings(
-            "SANITARY_FIXTURE_CALLOUT",
+            (
+                "SANITARY_ROOM_CALLOUT"
+                if source.kind == "room"
+                else "SANITARY_FIXTURE_CALLOUT"
+            ),
             f"cad_sheet_id={sheet.sheet_id}",
-            f"fixture_id={source.source_id}",
-            f"fixture_type={source.fixture_type}",
+            (
+                f"fixture_id={source.source_id}"
+                if source.kind == "fixture"
+                else f"source_id={source.source_id}"
+            ),
+            (
+                f"fixture_type={source.fixture_type}"
+                if source.kind == "fixture"
+                else "room_label=true"
+            ),
             f"room_id={source.room_id}",
             f"source_status={source.source_status}",
             "callout_display_status=paper_rail",
@@ -4201,6 +4289,13 @@ def _render_discipline(
                         and viewport_bounds[1] <= callout.anchor[1] <= viewport_bounds[3]
                     )
                 )
+            paper_callouts = (
+                *paper_callouts,
+                *_detach_sanitary_room_callouts(
+                    [entity for entity in sheet_entities if entity.is_alive],
+                    viewport_bounds=viewport_bounds,
+                ),
+            )
             sheet_entities = [
                 entity
                 for entity in sheet_entities

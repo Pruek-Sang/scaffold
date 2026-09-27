@@ -77,6 +77,10 @@ class RenderedSheetMetrics:
     room_label_grid_clearance_examples: tuple[str, ...]
     room_label_callout_clearance_violation_count: int
     room_label_callout_clearance_examples: tuple[str, ...]
+    room_label_wall_clearance_violation_count: int
+    room_label_wall_clearance_examples: tuple[str, ...]
+    room_label_source_mismatch_count: int
+    room_label_source_mismatch_examples: tuple[str, ...]
     room_label_fixture_overlap_count: int
     room_label_fixture_overlap_examples: tuple[str, ...]
     room_label_route_overlap_count: int
@@ -290,6 +294,19 @@ def _active_viewport(layout: Any) -> Any | None:
     )
 
 
+def _paper_to_model(viewport: Any, point: tuple[float, float]) -> tuple[float, float]:
+    paper_center = viewport.dxf.center
+    model_center = viewport.dxf.view_center_point
+    scale = float(viewport.dxf.view_height) / max(float(viewport.dxf.height), 1.0)
+    twist = float(viewport.dxf.get("view_twist_angle", 0.0))
+    x = (point[0] - float(paper_center.x)) * scale
+    y = (point[1] - float(paper_center.y)) * scale
+    return (
+        float(model_center.x) + x * math.cos(twist) - y * math.sin(twist),
+        float(model_center.y) + x * math.sin(twist) + y * math.cos(twist),
+    )
+
+
 def _entity_outside_viewport(
     bounds: tuple[float, float, float, float],
     viewport: Any,
@@ -468,9 +485,17 @@ def _paper_callout_text_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
             # are a single two-line callout. They may share a vertical label
             # block but must never suppress a collision with another source.
             if (
-                left_data.get("fixture_id")
-                and left_data.get("fixture_id") == right_data.get("fixture_id")
-                and left_data.get("callout_label_role")
+                (
+                    left_data.get("fixture_id")
+                    and left_data.get("fixture_id") == right_data.get("fixture_id")
+                )
+                or (
+                    left_data.get("room_label") == "true"
+                    and left_data.get("room_id")
+                    and left_data.get("room_id") == right_data.get("room_id")
+                )
+            ) and (
+                left_data.get("callout_label_role")
                 and right_data.get("callout_label_role")
             ):
                 continue
@@ -964,6 +989,49 @@ def _model_metrics(
     layout = document.layout(sheet_id)
     viewport = _active_viewport(layout)
     visible_entities = _visible_viewport_entities(document, viewport)
+    detail_crop_bounds = _source_crop_bounds(
+        sheet=sheet,
+        viewport=viewport,
+        entities=entities,
+    )
+    room_label_source_mismatch_examples: list[str] = []
+    if sheet.get("model_kind") in {"sanitary_plan", "sanitary_plan_zone"}:
+        source_rooms: dict[str, str] = {}
+        for entity in visible_entities:
+            if entity.dxftype() != "LWPOLYLINE" or "ROOM" not in _xdata_values(entity):
+                continue
+            data = _xdata_mapping(entity)
+            if data.get("cad_sheet_id") != sheet_id or not data.get("room_id"):
+                continue
+            if sheet.get("model_kind") == "sanitary_plan_zone" and detail_crop_bounds:
+                bounds = _entity_bounds(entity)
+                if bounds is None:
+                    continue
+                center_x = (bounds[0] + bounds[2]) / 2.0
+                center_y = (bounds[1] + bounds[3]) / 2.0
+                if not (
+                    detail_crop_bounds[0] <= center_x <= detail_crop_bounds[2]
+                    and detail_crop_bounds[1] <= center_y <= detail_crop_bounds[3]
+                ):
+                    continue
+            source_rooms[data["room_id"]] = data.get("name", "")
+        paper_rooms = {
+            data["room_id"]: _entity_text(entity)
+            for entity in layout.query("TEXT")
+            if "SANITARY_ROOM_CALLOUT" in _xdata_values(entity)
+            and (data := _xdata_mapping(entity)).get("callout_label_role") == "name"
+            and data.get("room_id")
+        }
+        room_label_source_mismatch_examples = [
+            f"{room_id}: {paper_rooms.get(room_id)!r} != {name!r}"
+            for room_id, name in sorted(source_rooms.items())
+            if paper_rooms.get(room_id) != name
+        ]
+        room_label_source_mismatch_examples.extend(
+            f"{room_id}: unexpected room label"
+            for room_id in sorted(paper_rooms.keys() - source_rooms.keys())
+        )
+    room_label_source_mismatch_count = len(room_label_source_mismatch_examples)
     paper_domain_text_count = _paper_domain_text_count(layout)
     (
         paper_callout_text_collision_count,
@@ -996,11 +1064,6 @@ def _model_metrics(
         )
         if _bounds_outside(viewport_paper_bounds, printable_bounds, tolerance=0.1):
             viewport_outside_printable_area_count = 1
-    detail_crop_bounds = _source_crop_bounds(
-        sheet=sheet,
-        viewport=viewport,
-        entities=entities,
-    )
     for entity in entities:
         bounds = _entity_bounds(entity)
         if (
@@ -1159,6 +1222,24 @@ def _model_metrics(
         )
         for segment in _polyline_segments(entity)
     ]
+    if viewport is not None:
+        callout_segments.extend(
+            (_paper_to_model(viewport, start), _paper_to_model(viewport, end))
+            for entity in layout.query("LWPOLYLINE")
+            if "SANITARY_FIXTURE_CALLOUT" in _xdata_values(entity)
+            for start, end in _polyline_segments(entity)
+        )
+    wall_segments = []
+    for entity in visible_entities:
+        if not str(entity.dxf.get("layer", "")).startswith("A-WALL"):
+            continue
+        if entity.dxftype() == "LINE":
+            wall_segments.append((
+                (float(entity.dxf.start.x), float(entity.dxf.start.y)),
+                (float(entity.dxf.end.x), float(entity.dxf.end.y)),
+            ))
+        elif entity.dxftype() == "LWPOLYLINE":
+            wall_segments.extend(_polyline_segments(entity))
     room_label_callout_clearance_examples: list[str] = []
     room_label_callout_clearance_violation_count = 0
     for text_entity, text_bounds in text_rows:
@@ -1178,6 +1259,22 @@ def _model_metrics(
             room_label_callout_clearance_examples.append(
                 _entity_text(text_entity)[:60]
             )
+
+    room_label_wall_clearance_examples: list[str] = []
+    room_label_wall_clearance_violation_count = 0
+    for text_entity, text_bounds in text_rows:
+        if "ROOM" not in _xdata_values(text_entity):
+            continue
+        if not any(
+            _segment_intersects_expanded_bounds(
+                segment, text_bounds, plotting_clearance,
+            )
+            for segment in wall_segments
+        ):
+            continue
+        room_label_wall_clearance_violation_count += 1
+        if len(room_label_wall_clearance_examples) < 12:
+            room_label_wall_clearance_examples.append(_entity_text(text_entity)[:60])
 
     fixture_entities = [
         entity
@@ -1348,6 +1445,16 @@ def _model_metrics(
         "room_label_callout_clearance_examples": tuple(
             room_label_callout_clearance_examples
         ),
+        "room_label_wall_clearance_violation_count": (
+            room_label_wall_clearance_violation_count
+        ),
+        "room_label_wall_clearance_examples": tuple(
+            room_label_wall_clearance_examples
+        ),
+        "room_label_source_mismatch_count": room_label_source_mismatch_count,
+        "room_label_source_mismatch_examples": tuple(
+            room_label_source_mismatch_examples[:12]
+        ),
         "room_label_fixture_overlap_count": room_label_fixture_overlap_count,
         "room_label_fixture_overlap_examples": tuple(
             room_label_fixture_overlap_examples
@@ -1449,6 +1556,8 @@ def _category_scores(
         or metrics.unreadable_text_rotation_count
         or metrics.room_label_grid_clearance_violation_count
         or metrics.room_label_callout_clearance_violation_count
+        or metrics.room_label_wall_clearance_violation_count
+        or metrics.room_label_source_mismatch_count
         or metrics.room_label_fixture_overlap_count
         or metrics.room_label_route_overlap_count
         or metrics.room_label_dimension_overlap_count

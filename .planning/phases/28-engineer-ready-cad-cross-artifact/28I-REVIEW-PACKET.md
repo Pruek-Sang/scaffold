@@ -180,3 +180,26 @@ CI `33913866714` is an authoritative `FAILURE`, not a partial PASS. Its failed
 frontend and document-semantic contracts are aligned in the current patch;
 acceptance remains blocked until the new exact-SHA run is green and deployed
 bytes pass the live/native gates.
+
+## 2026-09-27 Review Delta (PR #115)
+
+The historical CI failure above was superseded by CI run `36305975686`,
+which passed on SHA `1ab21ee50099d41e6335aa0ce5edbd14bac4c31d`.
+The subsequent room-label patch is not covered by that run. Do not infer a
+new-code CI or CD PASS from it.
+
+Acceptance contract for this patch: an A/P room label must be readable without
+crossing a visible wall, fixture leader or source fixture; a sanitary paper
+room name must equal its source boundary name, including on source-plan zones.
+The negative controls change or remove a printed room name and inject a wall
+or Paper Space leader through a room label. Each must fail the drafting gate.
+
+Local proof on final working-tree source: drafting contracts 56/56, MEP DXF
+mapper 22/22, scoped mypy/Ruff, AutoCAD Core Console 69/69, and independent
+rendered drafting 100/100 sheets. The rendered report has zero source-name
+mismatches, minimum total 97.56 and minimum category 87.82. The local ZIPs
+and verdict paths are recorded in `28I-HANDOFF.md`; those ZIPs are synthetic,
+not production bytes. The bundled cross-artifact verdict is `NEEDS_EVIDENCE`
+because it lacks a paired Floor Plan PDF. Native GUI human review, exact-SHA
+CI/CD, deployed Files/Preview/Download byte identity and real GCS failover
+remain unverified. Final reviewer verdict: `NEEDS_EVIDENCE`.

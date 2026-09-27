@@ -45,10 +45,11 @@ class SanitaryPaperCallout:
     display_id: str
     fixture_type: str
     anchor: tuple[float, float]
+    display_name_override: str | None = None
 
     @property
     def display_name(self) -> str:
-        return fixture_display_name(self.fixture_type)
+        return self.display_name_override or fixture_display_name(self.fixture_type)
 
 
 @dataclass(frozen=True)
