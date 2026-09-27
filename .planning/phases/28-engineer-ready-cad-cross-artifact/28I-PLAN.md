@@ -129,6 +129,10 @@ parity. Those remain separate gates above.
 
 ## Approved 28I-21 Through 38 Tracking
 
+The 2026-09-05 table below is a historical checkpoint, not the current
+acceptance verdict. The 2026-09-27 delta after the table supersedes its
+CI/PR and native-evidence status. Neither checkpoint closes Phase 28I.
+
 Checkpoint: 2026-09-05. Implementation remains in the existing canvas-detail
 worktree on `codex/phase28-engineer-ready-cad`. Product implementation commit
 `917f34f` and origin/main integration commit `ddcb866e` are pushed to PR #102;
@@ -155,6 +159,28 @@ the current patch aligns stale CI oracles without changing runtime code.
 | 28I-36 | Semantic score remains informational; independent v26 drafting gate evaluated 98/98 sheets at 100 with no clipping/collision/raw-ID failure; human review rejected and removed duplicate wet-room labels that the automated score missed | Human and deployed-live gates | LOCAL_AUTOMATED_PASS |
 | 28I-37 | v26 variation tests pass; AutoCAD 2026 Core Console produced 69/69 native assertions and rendered 98 sheets from the same four ZIP hashes | Exact-SHA CI/live and human GUI evidence; no tests removed yet | LOCAL_NATIVE_PASS |
 | 28I-38 | Existing worktree/branch preserved; implementation pushed and PR #102 open; CI run `33913866714` exposed stale test contracts, not accepted as green | Commit oracle alignment, obtain exact-SHA green CI/CD, then merge PR #102 | CI_REPAIR_IN_PROGRESS |
+
+### 2026-09-27 Delta On The Same 28I Track
+
+Work remains in `D:\Linux_Work\SCAFFOLD_canvas_detail` on
+`codex/phase28-engineer-ready-cad`; PR #115 carries the scoped renderer,
+Canvas and evidence-transport changes. CI success on an earlier commit does
+not certify later patches. The exact final HEAD still requires CI and CD.
+
+| Work items | Evidence now | Remaining gate | Status |
+|---|---|---|---|
+| 21-23 | Old plots and local exports are tied to their own run/export/hash; A3 bands and full-name callouts are implemented. Obsidian guidance was compared against the rendered sheets. | Deployed-byte and human GUI comparison at the same sheet scale | PARTIAL_LOCAL |
+| 24-25 | Model WCS remains 1:1 mm; sanitary 1:50 plans, 1:25 details and oversized-plan fallback are locally tested. | Native plot and font/long-name proof for final HEAD | PARTIAL_LOCAL |
+| 26-27 | Four-sided source-owned English labels with secondary schedule references are implemented. A native P-201 inspection found a room label crossing fixture/pipe geometry despite a prior semantic PASS; the room placer and an independent rendered gate now treat both as obstacles. | Final-HEAD native plot and live source/alias parity | PARTIAL_LOCAL |
+| 28-30 | Missing opening facts remain explicit `ARCH_DOOR_SOURCE_GAP`; no door or swing is fabricated. | Real source-complete project and live plot | SOURCE_GAP_DECLARED |
+| 31-33 | Discipline/floor/view layers and XDATA identity remain; fixture geometry is separate from schematic decoration. | Human isolate/edit and live quantity-neutrality proof | PARTIAL_LOCAL |
+| 34-35 | White Canvas and selected-run query key are implemented; Documents inventory retains ZIP/PDF/XLSX and manifest-only preview wording. | Live Generate -> Files -> Preview -> Download on one run/export and account isolation | PARTIAL_LOCAL |
+| 36 | Existing drafting oracle now hard-fails a room label crossed by source fixture or sanitary route geometry; mutation controls and generator integration tests pass locally. | Final-HEAD native rendered score and anti-forgery on deployed bytes | PARTIAL_LOCAL |
+| 37-38 | Dedicated private GCS bucket and WIF fallback are provisioned. GitHub Actions remains primary; fallback occurs only after a real artifact upload failure. Local GCS upload/download verifies hash/generation. PR #115 is open. | Final-HEAD CI, guarded merge to main, then exact-main-SHA CD/OIDC, live/native/human gates before Phase closure | NEEDS_EVIDENCE |
+
+No source-gap, skipped live step, old native verdict or semantic-presence score
+may be promoted to an engineer-ready PASS. The GCS cost envelope and
+retention settings are evidence-specific, not a billing hard cap.
 
 The current canonical/A/B/C CAD packages emit 2/2/3/4 source-room-bound details,
 all at actual viewport scale 1:25. Missing boundaries cause explicit omission

@@ -905,9 +905,9 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     )
     for sheet in sanitary_manifest["sheets"]:
         if sheet["model_kind"] in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}:
-            assert _model_metrics(
-                documents["P-SANITARY.dxf"], sheet
-            )["room_label_fixture_overlap_count"] == 0, sheet["sheet_id"]
+            metrics = _model_metrics(documents["P-SANITARY.dxf"], sheet)
+            assert metrics["room_label_fixture_overlap_count"] == 0, sheet["sheet_id"]
+            assert metrics["room_label_route_overlap_count"] == 0, sheet["sheet_id"]
     wet_room_sheet = next(
         row for row in sanitary_manifest["sheets"] if row["sheet_id"] == "P-701"
     )

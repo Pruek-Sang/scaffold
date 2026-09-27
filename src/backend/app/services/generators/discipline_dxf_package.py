@@ -2332,6 +2332,10 @@ def _reflow_room_annotations(
         )
         or set(_xdata_values(entity))
         & {"SANITARY_FIXTURE_CALLOUT", "SANITARY_ROUTE_CALLOUT"}
+        or (
+            _xdata_value(entity, "route_id")
+            and str(entity.dxf.get("layer", "")).startswith("P-PIPE")
+        )
     ]
     obstacle_segments = _obstacle_segments(obstacle_entities)
     occupied_bounds: list[tuple[float, float, float, float]] = [
