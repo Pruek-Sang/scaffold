@@ -1182,8 +1182,17 @@ def _model_metrics(
     fixture_entities = [
         entity
         for entity in visible_entities
-        if str(entity.dxf.get("layer", "")).startswith("P-FIXT")
-        and _xdata_mapping(entity).get("fixture_id")
+        if (
+            (
+                str(entity.dxf.get("layer", "")).startswith("P-FIXT")
+                and _xdata_mapping(entity).get("fixture_id")
+            )
+            or (
+                sheet.get("model_kind") == "floor_plan"
+                and str(entity.dxf.get("layer", "")).startswith("A-FIXT")
+                and _xdata_mapping(entity).get("quantity_source") == "false"
+            )
+        )
         and entity.dxftype() not in _TEXT_ENTITY_TYPES
     ]
     fixture_bounds = [

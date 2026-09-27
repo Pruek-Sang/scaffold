@@ -913,6 +913,7 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         if sheet["model_kind"] == "floor_plan":
             metrics = _model_metrics(documents["A-ARCH.dxf"], sheet)
             assert metrics["room_label_dimension_overlap_count"] == 0, sheet["sheet_id"]
+            assert metrics["room_label_fixture_overlap_count"] == 0, sheet["sheet_id"]
     assert sanitary_manifest["layer_schema"]["version"] == "SCAFFOLD-LAYER-V2"
     assert sanitary_manifest["layer_schema"]["target_prefix"] == "P"
     assert sanitary_manifest["layer_schema"]["legacy_source_prefix"] == "S"

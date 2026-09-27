@@ -2212,6 +2212,7 @@ def _place_room_label_group(
     *,
     clearance_mm: float,
     allow_external_band: bool,
+    fit_top_to_room: bool,
 ) -> tuple[float, float, float, float] | None:
     ordered = sorted(
         room_labels,
@@ -2251,7 +2252,15 @@ def _place_room_label_group(
         right - clearance_mm - estimated_width,
         right - margin - estimated_width,
     )
+    top_fit_candidates: tuple[float, ...] = ()
+    if fit_top_to_room:
+        cursor_y = 0.0
+        for entity, line_step in zip(ordered, line_steps, strict=True):
+            _set_text_position(entity, (left, cursor_y))
+            cursor_y -= line_step
+        top_fit_candidates = (top - margin - _entity_bounds(ordered)[3],)
     internal_y_candidates = (
+        *top_fit_candidates,
         top - margin,
         top - clearance_mm,
         (bottom + top + group_height) / 2.0,
@@ -2330,6 +2339,7 @@ def _reflow_room_annotations(
     *,
     clearance_mm: float,
     allow_external_band: bool = False,
+    architecture_plan: bool = False,
 ) -> None:
     """Place room labels from their source boundary after WCS projection."""
 
@@ -2371,8 +2381,17 @@ def _reflow_room_annotations(
     occupied_bounds.extend(
         _entity_bounds((entity,))
         for entity in entities
-        if _xdata_value(entity, "fixture_id")
-        and str(entity.dxf.get("layer", "")).startswith("P-FIXT")
+        if (
+            (
+                _xdata_value(entity, "fixture_id")
+                and str(entity.dxf.get("layer", "")).startswith("P-FIXT")
+            )
+            or (
+                architecture_plan
+                and str(entity.dxf.get("layer", "")).startswith("A-FIXT")
+                and _xdata_value(entity, "quantity_source") == "false"
+            )
+        )
         and entity.dxftype() not in {"TEXT", "MTEXT"}
     )
     room_order = sorted(
@@ -2401,6 +2420,7 @@ def _reflow_room_annotations(
             occupied_bounds,
             clearance_mm=clearance_mm,
             allow_external_band=allow_external_band,
+            fit_top_to_room=architecture_plan,
         )
         if placed_bounds is not None:
             occupied_bounds.append(placed_bounds)
@@ -3497,7 +3517,11 @@ def _reflow_sheet_annotations(
     *,
     clearance_mm: float,
 ) -> None:
-    _reflow_room_annotations(entities, clearance_mm=clearance_mm)
+    _reflow_room_annotations(
+        entities,
+        clearance_mm=clearance_mm,
+        architecture_plan=model_kind == "floor_plan",
+    )
     if model_kind == "lighting_rcp":
         _reflow_rcp_annotations(entities)
         _reflow_rcp_device_annotations(entities)

@@ -893,10 +893,23 @@ def test_rendered_drafting_gate_rejects_room_label_on_grid_axis() -> None:
     assert sheet["category_scores"]["readability"] == 0.0
 
 
-def test_rendered_drafting_gate_rejects_room_label_over_source_fixture() -> None:
+@pytest.mark.parametrize(
+    ("fixture_layer", "source_tag"),
+    (
+        ("P-FIXT-F1", "fixture_id=F-001"),
+        ("A-FIXT-F1", "quantity_source=false"),
+    ),
+)
+def test_rendered_drafting_gate_rejects_room_label_over_source_fixture(
+    fixture_layer: str, source_tag: str,
+) -> None:
     manifest, bundle, images = _drafting_fixture()
+    if fixture_layer.startswith("A-"):
+        manifest["cad_package_contract"]["discipline_files"][0]["sheets"][0][
+            "model_kind"
+        ] = "floor_plan"
     document = ezdxf.read(io.StringIO(bundle["T-TEST.dxf"].decode("utf-8")))
-    document.layers.new("P-FIXT-F1")
+    document.layers.new(fixture_layer)
     modelspace = document.modelspace()
     room_label = modelspace.add_text("BATHROOM", dxfattribs={"height": 300.0})
     room_label.set_placement((1_000.0, 3_800.0))
@@ -908,11 +921,11 @@ def test_rendered_drafting_gate_rejects_room_label_over_source_fixture() -> None
         ((900.0, 3_700.0), (3_000.0, 3_700.0), (3_000.0, 4_200.0),
          (900.0, 4_200.0)),
         close=True,
-        dxfattribs={"layer": "P-FIXT-F1"},
+        dxfattribs={"layer": fixture_layer},
     )
     fixture.set_xdata(
         APPID_SCAFFOLD,
-        [(1000, "fixture_id=F-001"), (1000, "cad_sheet_id=T-001")],
+        [(1000, source_tag), (1000, "cad_sheet_id=T-001")],
     )
     stream = io.StringIO()
     document.write(stream)
