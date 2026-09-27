@@ -169,18 +169,20 @@ not certify later patches. The exact final HEAD still requires CI and CD.
 
 | Work items | Evidence now | Remaining gate | Status |
 |---|---|---|---|
-| 21-23 | Old plots and local exports are tied to their own run/export/hash; A3 bands and full-name callouts are implemented. Obsidian guidance was compared against the rendered sheets. | Deployed-byte and human GUI comparison at the same sheet scale | PARTIAL_LOCAL |
+| 21-23 | Old plots and local exports are tied to their own run/export/hash; A3 bands and full-name callouts are implemented. Architectural room DIMENSION entities remain in A-ARCH but are not duplicated on the sanitary overlay, where they crossed room names. Obsidian guidance was compared against rendered sheets. | Deployed-byte and human GUI comparison at the same sheet scale | PARTIAL_LOCAL |
 | 24-25 | Model WCS remains 1:1 mm; sanitary 1:50 plans, 1:25 details and oversized-plan fallback are locally tested. | Native plot and font/long-name proof for final HEAD | PARTIAL_LOCAL |
 | 26-27 | Four-sided source-owned English labels with secondary schedule references are implemented. A native P-201 inspection found a room label crossing fixture/pipe geometry despite a prior semantic PASS; the room placer and an independent rendered gate now treat both as obstacles. | Final-HEAD native plot and live source/alias parity | PARTIAL_LOCAL |
 | 28-30 | Missing opening facts remain explicit `ARCH_DOOR_SOURCE_GAP`; no door or swing is fabricated. | Real source-complete project and live plot | SOURCE_GAP_DECLARED |
 | 31-33 | Discipline/floor/view layers and XDATA identity remain; fixture geometry is separate from schematic decoration. | Human isolate/edit and live quantity-neutrality proof | PARTIAL_LOCAL |
 | 34-35 | White Canvas and selected-run query key are implemented; Documents inventory retains ZIP/PDF/XLSX and manifest-only preview wording. | Live Generate -> Files -> Preview -> Download on one run/export and account isolation | PARTIAL_LOCAL |
-| 36 | Existing drafting oracle now hard-fails a room label crossed by source fixture or sanitary route geometry; mutation controls and generator integration tests pass locally. | Final-HEAD native rendered score and anti-forgery on deployed bytes | PARTIAL_LOCAL |
+| 36 | Existing drafting oracle now hard-fails a room label crossed by source fixture, sanitary route or dimension-line geometry; mutation controls and generator integration tests pass locally. | Final-HEAD native rendered score and anti-forgery on deployed bytes | PARTIAL_LOCAL |
 | 37-38 | Dedicated private GCS bucket and WIF fallback are provisioned. GitHub Actions remains primary; fallback occurs only after a real artifact upload failure. Local GCS upload/download verifies hash/generation. PR #115 is open. | Final-HEAD CI, guarded merge to main, then exact-main-SHA CD/OIDC, live/native/human gates before Phase closure | NEEDS_EVIDENCE |
 
 No source-gap, skipped live step, old native verdict or semantic-presence score
 may be promoted to an engineer-ready PASS. The GCS cost envelope and
 retention settings are evidence-specific, not a billing hard cap.
+The focused local CAD suites passed 72/72 on 2026-09-27; this is not a substitute
+for the exact-HEAD CI suite or live UI and native deployed-byte gates.
 
 The current canonical/A/B/C CAD packages emit 2/2/3/4 source-room-bound details,
 all at actual viewport scale 1:25. Missing boundaries cause explicit omission

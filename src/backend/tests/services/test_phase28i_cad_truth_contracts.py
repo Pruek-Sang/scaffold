@@ -963,6 +963,39 @@ def test_rendered_drafting_gate_rejects_pipe_through_room_label() -> None:
     assert sheet["category_scores"]["readability"] == 0.0
 
 
+def test_rendered_drafting_gate_rejects_dimension_through_room_label() -> None:
+    manifest, bundle, images = _drafting_fixture()
+    document = ezdxf.read(io.StringIO(bundle["T-TEST.dxf"].decode("utf-8")))
+    modelspace = document.modelspace()
+    room_label = modelspace.add_text("BATHROOM", dxfattribs={"height": 300.0})
+    room_label.set_placement((1_000.0, 3_800.0))
+    room_label.set_xdata(
+        APPID_SCAFFOLD,
+        [(1000, "ROOM"), (1000, "cad_sheet_id=T-001")],
+    )
+    dimension = modelspace.add_linear_dim(
+        base=(1_200.0, 0.0),
+        p1=(900.0, 500.0),
+        p2=(900.0, 5_000.0),
+        angle=90.0,
+    )
+    dimension.render()
+    dimension.dimension.set_xdata(APPID_SCAFFOLD, [(1000, "cad_sheet_id=T-001")])
+    stream = io.StringIO()
+    document.write(stream)
+
+    report = build_rendered_cad_drafting_report(
+        manifest,
+        {"T-TEST.dxf": stream.getvalue().encode("utf-8")},
+        images,
+    )
+
+    assert report["verdict"] == "FAIL"
+    sheet = report["sheets"][0]
+    assert sheet["metrics"]["room_label_dimension_overlap_count"] == 1
+    assert sheet["category_scores"]["readability"] == 0.0
+
+
 def test_rendered_drafting_gate_rejects_callout_through_room_label() -> None:
     manifest, bundle, images = _drafting_fixture()
     document = ezdxf.read(io.StringIO(bundle["T-TEST.dxf"].decode("utf-8")))

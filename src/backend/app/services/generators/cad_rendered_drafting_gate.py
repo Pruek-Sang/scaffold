@@ -81,6 +81,8 @@ class RenderedSheetMetrics:
     room_label_fixture_overlap_examples: tuple[str, ...]
     room_label_route_overlap_count: int
     room_label_route_overlap_examples: tuple[str, ...]
+    room_label_dimension_overlap_count: int
+    room_label_dimension_overlap_examples: tuple[str, ...]
     paper_callout_text_collision_count: int
     paper_callout_text_collision_examples: tuple[str, ...]
     paper_annotation_viewport_overlap_count: int
@@ -1248,6 +1250,41 @@ def _model_metrics(
                     _entity_text(text_entity)[:60]
                 )
 
+    dimension_segments: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for entity in visible_entities:
+        if entity.dxftype() != "DIMENSION":
+            continue
+        start = entity.dxf.get("defpoint2")
+        end = entity.dxf.get("defpoint3")
+        if start is None or end is None:
+            continue
+        origin = entity.dxf.defpoint
+        angle = float(entity.dxf.get("angle", -1.0)) % 180.0
+        if math.isclose(angle, 0.0, abs_tol=0.01):
+            dimension_segments.append(
+                ((float(start.x), float(origin.y)),
+                 (float(end.x), float(origin.y)))
+            )
+        elif math.isclose(angle, 90.0, abs_tol=0.01):
+            dimension_segments.append(
+                ((float(origin.x), float(start.y)),
+                 (float(origin.x), float(end.y)))
+            )
+    room_label_dimension_overlap_examples: list[str] = []
+    room_label_dimension_overlap_count = 0
+    for text_entity, text_bounds in text_rows:
+        if "ROOM" not in _xdata_values(text_entity):
+            continue
+        if any(
+            _segment_intersects_expanded_bounds(segment, text_bounds, 0.0)
+            for segment in dimension_segments
+        ):
+            room_label_dimension_overlap_count += 1
+            if len(room_label_dimension_overlap_examples) < 12:
+                room_label_dimension_overlap_examples.append(
+                    _entity_text(text_entity)[:60]
+                )
+
     (
         leader_count,
         leader_intersection_count,
@@ -1281,6 +1318,10 @@ def _model_metrics(
         ),
         "room_label_route_overlap_count": room_label_route_overlap_count,
         "room_label_route_overlap_examples": tuple(room_label_route_overlap_examples),
+        "room_label_dimension_overlap_count": room_label_dimension_overlap_count,
+        "room_label_dimension_overlap_examples": tuple(
+            room_label_dimension_overlap_examples
+        ),
         "paper_callout_text_collision_count": paper_callout_text_collision_count,
         "paper_callout_text_collision_examples": paper_callout_text_collision_examples,
         "paper_annotation_viewport_overlap_count": (
@@ -1374,6 +1415,7 @@ def _category_scores(
         or metrics.room_label_callout_clearance_violation_count
         or metrics.room_label_fixture_overlap_count
         or metrics.room_label_route_overlap_count
+        or metrics.room_label_dimension_overlap_count
         or metrics.paper_callout_text_collision_count
         or metrics.paper_annotation_viewport_overlap_count
         or metrics.viewport_clipped_entity_count

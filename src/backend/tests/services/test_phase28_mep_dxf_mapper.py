@@ -897,6 +897,14 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         for row in package["discipline_files"]
         if row["file_name"] == "P-SANITARY.dxf"
     )
+    assert any(
+        entity.dxftype() == "DIMENSION"
+        for entity in documents["A-ARCH.dxf"].modelspace()
+    )
+    assert not any(
+        _xdata(entity).get("source_layer") == "A-DIMS"
+        for entity in documents["P-SANITARY.dxf"].modelspace()
+    )
     assert sanitary_manifest["layer_schema"]["version"] == "SCAFFOLD-LAYER-V2"
     assert sanitary_manifest["layer_schema"]["target_prefix"] == "P"
     assert sanitary_manifest["layer_schema"]["legacy_source_prefix"] == "S"
@@ -908,6 +916,7 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
             metrics = _model_metrics(documents["P-SANITARY.dxf"], sheet)
             assert metrics["room_label_fixture_overlap_count"] == 0, sheet["sheet_id"]
             assert metrics["room_label_route_overlap_count"] == 0, sheet["sheet_id"]
+            assert metrics["room_label_dimension_overlap_count"] == 0, sheet["sheet_id"]
     wet_room_sheet = next(
         row for row in sanitary_manifest["sheets"] if row["sheet_id"] == "P-701"
     )

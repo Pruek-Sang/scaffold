@@ -1391,7 +1391,12 @@ def _select_base_entities(document: Any, allowed_layers: set[str]) -> tuple[Any,
 
 
 def _select_sanitary_entities(document: Any, allowed_layers: set[str]) -> tuple[Any, ...]:
-    entities = _select_base_entities(document, allowed_layers)
+    # Architectural room dimensions remain editable in A-ARCH. Repeating them
+    # across the sanitary overlay places long extension lines over pipe labels.
+    entities = tuple(
+        entity for entity in _select_base_entities(document, allowed_layers)
+        if str(entity.dxf.get("layer", "")) != "A-DIMS"
+    )
     fixture_types_by_room = {
         (_xdata_value(entity, "room_id"), _xdata_value(entity, "fixture_type"))
         for entity in entities
@@ -2061,6 +2066,23 @@ def _obstacle_segments(
                 for point in entity.get_points("xy")
             ]
             segments.extend(zip(points, points[1:], strict=False))
+        elif entity.dxftype() == "DIMENSION":
+            angle = float(entity.dxf.get("angle", -1.0)) % 180.0
+            origin = entity.dxf.defpoint
+            start = entity.dxf.get("defpoint2")
+            end = entity.dxf.get("defpoint3")
+            if start is None or end is None:
+                continue
+            if math.isclose(angle, 0.0, abs_tol=0.01):
+                segments.append(
+                    ((float(start.x), float(origin.y)),
+                     (float(end.x), float(origin.y)))
+                )
+            elif math.isclose(angle, 90.0, abs_tol=0.01):
+                segments.append(
+                    ((float(origin.x), float(start.y)),
+                     (float(origin.x), float(end.y)))
+                )
     return tuple(segments)
 
 
@@ -2336,6 +2358,7 @@ def _reflow_room_annotations(
             _xdata_value(entity, "route_id")
             and str(entity.dxf.get("layer", "")).startswith("P-PIPE")
         )
+        or entity.dxftype() == "DIMENSION"
     ]
     obstacle_segments = _obstacle_segments(obstacle_entities)
     occupied_bounds: list[tuple[float, float, float, float]] = [
