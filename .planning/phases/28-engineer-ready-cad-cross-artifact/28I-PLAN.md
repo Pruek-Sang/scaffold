@@ -363,3 +363,22 @@ conformance without a separate compliance audit.
   are omitted so they cannot bridge a source window/door gap. Focused tests
   prove the partition is plotted while exterior edges are not. This follow-up
   still requires CI on its new SHA and does not close readability/live gates.
+
+### 2026-09-28 Paired PDF dimension-oracle checkpoint
+
+- A red-before mutation showed `verify_dxf_zip_quality` returned `PASS` for a
+  two-page PDF containing only expected dimension numbers, with no plan or
+  plotted dimensions. The old extractor searched the whole PDF for each floor.
+- The cross-artifact gate now accepts only Floor Plan PDF candidates. It checks
+  each page's level title, outermost horizontal/vertical overall dimension
+  label, adjacent drawn stroke, and stroke length under the printed scale
+  against the source map. Room-label extraction is limited to the matching
+  floor page. The logic lives in the existing PDF trace module.
+- Numeric-only and swapped-page mutations now fail. Paired generator output
+  still passes. Focused paired tests passed 24/24 after page scoping; broader
+  CAD/MEP tests passed 50/50 before that final change. No calculator, PDF/DXF
+  renderer, API or production data changed.
+- This does not prove every room dimension's geometric anchor, PDF wall parity,
+  a source-complete real project, or Production Preview/Download bytes. Native
+  deployed-byte and AutoCAD GUI evidence remain open. Final verdict remains
+  `NEEDS_EVIDENCE`.

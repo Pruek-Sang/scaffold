@@ -15,6 +15,20 @@ import zipfile
 from datetime import datetime, timezone
 from typing import Any
 
+from app.services.generators.dim_label_map_emit import verify_pdf_overall_dimensions
+
+
+def _floor_plan_pdf_names(bundle: dict[str, bytes]) -> list[str]:
+    return sorted(
+        name for name in bundle
+        if name.lower().endswith(".pdf")
+        and (
+            "floor-plan" in name.lower().replace("_", "-")
+            or "flr-plan" in name.lower().replace("_", "-")
+        )
+    )
+
+
 # ---------------------------------------------------------------------------
 # BOQ XLSX extraction (openpyxl)
 # ---------------------------------------------------------------------------
@@ -678,20 +692,7 @@ def cross_artifact_verify(
     checks: list[dict[str, Any]] = []
     errors: list[str] = []
     warnings: list[str] = []
-    floor_plan_pdf_names = [
-        name
-        for name in bundle
-        if name.lower().endswith(".pdf")
-        and not any(
-            excluded in name.lower()
-            for excluded in (
-                "owner",
-                "summary",
-                "boq",
-                "assumptions-and-gaps",
-            )
-        )
-    ]
+    floor_plan_pdf_names = _floor_plan_pdf_names(bundle)
 
     # Load manifest
     manifest_raw = bundle.get("manifest.json")
@@ -705,7 +706,7 @@ def cross_artifact_verify(
     all_dxf_measurements: dict[str, dict[str, float]] = {}
     all_pdf_labels: dict[str, dict[str, float]] = {}
 
-    for floor_entry in manifest.get("floors", []):
+    for floor_index, floor_entry in enumerate(manifest.get("floors", [])):
         fn = str(floor_entry.get("floor_number", "?"))
         proofs = floor_entry.get("proofs", {})
 
@@ -887,25 +888,12 @@ def cross_artifact_verify(
             # take priority over dim_label_map values for the source_map check.
             real_pdf_labels: dict[str, float] = {}
             pdf_files_found: list[str] = []
-            for bundle_name, bundle_data in bundle.items():
-                if not bundle_name.endswith(".pdf") or bundle_name == _find_boq_pdf_in_bundle(bundle):
-                    continue
-                # Skip BOQ / Owner Summary PDFs — only floor plan PDFs matter
-                lower_name = bundle_name.lower()
-                if any(
-                    skip in lower_name
-                    for skip in (
-                        "owner",
-                        "summary",
-                        "boq",
-                        "assumptions-and-gaps",
-                    )
-                ):
-                    continue
+            for bundle_name in floor_plan_pdf_names:
+                bundle_data = bundle[bundle_name]
                 pdf_files_found.append(bundle_name)
                 try:
                     pdf_labels_from_content = extract_pdf_dimension_labels(
-                        bundle_data, parsed_label_map,
+                        bundle_data, parsed_label_map, page_index=floor_index,
                     )
                     real_pdf_labels.update(pdf_labels_from_content)
                 except Exception:
@@ -1152,11 +1140,25 @@ def cross_artifact_verify(
             errors.append(f"Check '{ck_name}' failed (pass=False)")
 
     if floor_plan_pdf_names:
+        if len(floor_plan_pdf_names) != 1:
+            errors.append(
+                "Paired floor-plan PDF is ambiguous: expected one document "
+                f"but found {floor_plan_pdf_names}"
+            )
+        elif len(all_source_maps) == len(manifest.get("floors", [])):
+            floor_numbers = [
+                str(floor["floor_number"]) for floor in manifest["floors"]
+            ]
+            errors.extend(
+                verify_pdf_overall_dimensions(
+                    bundle[floor_plan_pdf_names[0]], all_source_maps, floor_numbers
+                )
+            )
         checks.append(
             {
                 "check": "floor_plan_pdf_evidence",
                 "file_count": len(floor_plan_pdf_names),
-                "pass": True,
+                "pass": not errors,
             }
         )
     else:

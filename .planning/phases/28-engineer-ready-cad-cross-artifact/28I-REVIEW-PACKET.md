@@ -280,3 +280,15 @@ inspection then led to thin dashed source-room subdivisions with a visible
 `not walls` note; external edges remain omitted so source opening gaps are
 not closed by a room outline. Six focused local tests pass. This later PDF
 presentation change still needs new-SHA CI and is not live/native GUI proof.
+
+The next oracle audit found a false-green in paired PDF/DXF verification:
+numeric labels anywhere in a PDF counted as dimension proof for every floor.
+A red-before mutation produced `PASS` from a numbers-only PDF. The PDF trace
+module now verifies per-page level title, outermost overall dimension labels
+attached to actual strokes, and stroke length at printed scale. Room number
+extraction is page-scoped; unrelated PDFs cannot stand in for Floor Plan PDF.
+Numeric-only and swapped-page mutations now fail. Focused paired tests passed
+24/24 after page scoping; related CAD/MEP tests passed 50/50 before that final
+change. Scoped mypy and new-module Ruff pass. This narrows a false-green but
+does not prove all room anchors, production same-run bytes, deployed native
+AutoCAD or human GUI editing. Verdict: `NEEDS_EVIDENCE`.

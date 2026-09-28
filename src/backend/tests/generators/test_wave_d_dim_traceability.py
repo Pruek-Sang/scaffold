@@ -465,6 +465,57 @@ class TestD5ReviewPacketEvidence:
 class TestD6LiveGateCompatibility:
     """All existing gates still pass after Wave C+D changes."""
 
+    def test_dimension_numbers_without_floor_plan_are_not_pdf_proof(self) -> None:
+        """A list of expected numbers is not a plotted dimension on each floor."""
+        from reportlab.pdfgen import canvas
+
+        inp = _make_input()
+        dxf = asyncio.run(DXFGenerator().generate(inp))
+        with zipfile.ZipFile(io.BytesIO(dxf.content)) as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            labels_by_floor = [
+                json.loads(bundle.read(floor["proofs"]["dim_label_map"]))["entries"]
+                for floor in manifest["floors"]
+            ]
+
+        output = io.BytesIO()
+        pdf = canvas.Canvas(output)
+        for index, labels in enumerate(labels_by_floor):
+            pdf.drawString(40, 800, f"Floor {index + 1} dimension values")
+            pdf.drawString(40, 785, "SCALE 1:50")
+            for row_index, label in enumerate(labels):
+                pdf.drawString(40, 770 - row_index * 14, f"{label['label_text']} mm")
+            pdf.showPage()
+        pdf.save()
+
+        report = verify_dxf_zip_quality(
+            dxf.content,
+            floor_plan_pdf_bytes=output.getvalue(),
+        )
+        assert report["verdict"] == "FAIL"
+        assert any("PDF overall dimension" in error for error in report["errors"])
+
+    def test_pdf_pages_swapped_between_floors_fail(self) -> None:
+        """A matching dimension somewhere in the PDF is not floor-specific proof."""
+        import pymupdf
+
+        inp = _make_input()
+        dxf = asyncio.run(DXFGenerator().generate(inp))
+        pdf = asyncio.run(FloorPlanPDFGenerator().generate(inp))
+        with pymupdf.open(stream=pdf.content, filetype="pdf") as source:
+            assert len(source) == 2
+            with pymupdf.open() as swapped:
+                swapped.insert_pdf(source, from_page=1, to_page=1)
+                swapped.insert_pdf(source, from_page=0, to_page=0)
+                swapped_bytes = swapped.tobytes()
+
+        report = verify_dxf_zip_quality(
+            dxf.content,
+            floor_plan_pdf_bytes=swapped_bytes,
+        )
+        assert report["verdict"] == "FAIL"
+        assert any("PDF overall dimension" in error for error in report["errors"])
+
     def test_all_existing_gates_still_pass(self) -> None:
         """verify_dxf_zip_quality still passes on valid output."""
         inp = _make_input()
