@@ -286,10 +286,11 @@ def source_door_swing(opening: Mapping[str, Any]) -> tuple[str, str] | None:
 
 
 def _has_source_opening_width(opening: Mapping[str, Any]) -> bool:
-    if isinstance(opening.get("width_mm"), bool):
+    raw_width = opening.get("width_mm")
+    if raw_width is None or isinstance(raw_width, bool):
         return False
     try:
-        width = float(opening.get("width_mm"))
+        width = float(raw_width)
     except (TypeError, ValueError):
         return False
     return math.isfinite(width) and width > MIN_RENDERABLE_OPENING_SPAN_MM
