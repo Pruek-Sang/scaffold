@@ -27,7 +27,7 @@ from app.services.generators.drawing_set_model import (
     DrawingSetModelError,
     build_drawing_set_model,
 )
-from app.services.generators.dxf_generator import DXFGenerator
+from app.services.generators.dxf_generator import DXFGenerator, OpeningContributor
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +37,48 @@ def seed_roles() -> None:
 
 def _stable_uuid(label: str) -> uuid.UUID:
     return uuid.uuid5(uuid.NAMESPACE_URL, f"scaffold-phase28:{label}")
+
+
+@pytest.mark.parametrize(
+    "swing_fields",
+    ({}, {"swing_side": "left", "swing_direction": "sliding"}),
+)
+def test_door_without_source_proven_swing_does_not_draw_invented_leaf_or_arc(
+    swing_fields: dict[str, str],
+) -> None:
+    document = ezdxf.new("R2010")
+    document.appids.add(APPID_SCAFFOLD)
+    wall = {
+        "id": "W-01",
+        "start_x_mm": 0.0,
+        "start_y_mm": 0.0,
+        "end_x_mm": 4000.0,
+        "end_y_mm": 0.0,
+        "thickness_mm": 150.0,
+    }
+    opening = {
+        "id": "D-01",
+        "opening_type": "door",
+        "host_wall_segment_id": "W-01",
+        "position_along_wall_mm": 1000.0,
+        "width_mm": 900.0,
+        **swing_fields,
+    }
+    OpeningContributor().contribute(
+        document.modelspace(), [opening], [wall], 0.0, 0.0, "audit=test",
+    )
+
+    door_entities = [
+        entity for entity in document.modelspace() if entity.dxf.layer == "A-DOOR"
+    ]
+    assert [entity.dxftype() for entity in door_entities] == ["LINE"]
+    assert (door_entities[0].dxf.start.x, door_entities[0].dxf.end.x) == (
+        1000.0,
+        1900.0,
+    )
+    assert (1000, "swing_status=needs_engineer_input") in door_entities[0].get_xdata(
+        APPID_SCAFFOLD
+    )
 
 
 def _source_ref(table: str, source_id: object) -> dict[str, str]:

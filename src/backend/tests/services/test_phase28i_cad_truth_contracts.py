@@ -70,13 +70,23 @@ def _drawing_payload(*, structural: bool = True) -> dict[str, object]:
                 {
                     "floor_number": 1,
                     "rooms": [{"id": "ROOM-01", "room_type": "bathroom"}],
-                    "openings": [{"id": "DOOR-01", "opening_type": "door"}],
+                    "openings": [
+                        {
+                            "id": "DOOR-01",
+                            "opening_type": "door",
+                            "width_mm": 900.0,
+                            "swing_side": "left",
+                            "swing_direction": "inward",
+                        }
+                    ],
                     "wall_segments": [{"id": "WALL-01"}],
                 },
                 {
                     "floor_number": 2,
                     "rooms": [{"id": "ROOM-02", "room_type": "bedroom"}],
-                    "openings": [{"id": "WINDOW-01", "opening_type": "window"}],
+                    "openings": [
+                        {"id": "WINDOW-01", "opening_type": "window", "width_mm": 1200.0}
+                    ],
                     "wall_segments": [{"id": "WALL-02"}],
                 },
             ],
@@ -618,6 +628,47 @@ def test_architecture_contract_reports_missing_opening_type_without_fabricating(
                 if sheet.model_kind in context_kinds:
                     assert expected_gap in sheet.gap_codes
                     assert sheet.source_status == "needs_engineer_input"
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement", "expected_gap"),
+    (
+        ("swing_side", None, "ARCH_DOOR_SWING_SOURCE_GAP"),
+        ("swing_direction", None, "ARCH_DOOR_SWING_SOURCE_GAP"),
+        ("swing_direction", "sliding", "ARCH_DOOR_SWING_SOURCE_GAP"),
+        ("width_mm", None, "ARCH_OPENING_WIDTH_SOURCE_GAP"),
+        ("width_mm", 0.005, "ARCH_OPENING_WIDTH_SOURCE_GAP"),
+    ),
+)
+def test_architecture_contract_exposes_incomplete_opening_source_on_coordination_sheets(
+    field: str,
+    replacement: str | float | None,
+    expected_gap: str,
+) -> None:
+    payload = _drawing_payload(structural=False)
+    composition = payload["composition"]
+    assert isinstance(composition, dict)
+    floors = composition["floors"]
+    assert isinstance(floors, list)
+    if replacement is None:
+        floors[0]["openings"][0].pop(field)
+    else:
+        floors[0]["openings"][0][field] = replacement
+
+    contract = build_cad_package_contract(payload)
+    for discipline in contract.files:
+        context_sheets = [
+            sheet
+            for sheet in discipline.sheets
+            if sheet.model_kind in {
+                "floor_plan", "lighting_rcp", "power_plan", "sanitary_plan",
+                "sanitary_plan_zone", "wet_room_detail", "opening_schedule",
+            }
+        ]
+        if context_sheets:
+            assert discipline.final_status == "NEEDS_ENGINEER_INPUT"
+            assert expected_gap in {gap.code for gap in discipline.gaps}
+            assert all(expected_gap in sheet.gap_codes for sheet in context_sheets)
 
 
 def test_architecture_contract_requires_two_source_section_lines() -> None:

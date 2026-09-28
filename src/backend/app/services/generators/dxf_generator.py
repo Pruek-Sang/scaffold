@@ -35,9 +35,11 @@ from app.services.generators.cross_artifact_verifier import (
     build_cross_artifact_verdict,
 )
 from app.services.generators.cad_package_contract import (
+    MIN_RENDERABLE_OPENING_SPAN_MM,
     build_cad_package_contract,
     orientation_source_status_from_spec,
     paper_source_status_label,
+    source_door_swing,
 )
 from app.services.generators.cad_package_support import (
     build_assumptions_and_gaps_pdf,
@@ -914,7 +916,7 @@ def _solid_wall_intervals(
     for start, end in sorted(opening_spans):
         clipped_start = min(max(start, 0.0), length_mm)
         clipped_end = min(max(end, clipped_start), length_mm)
-        if clipped_end - clipped_start <= 0.01:
+        if clipped_end - clipped_start <= MIN_RENDERABLE_OPENING_SPAN_MM:
             continue
         if merged and clipped_start <= merged[-1][1] + 0.01:
             merged[-1][1] = max(merged[-1][1], clipped_end)
@@ -1078,7 +1080,7 @@ class OpeningContributor:
                 )
                 continue
             span_start, span_end = _opening_span(host, op)
-            if span_end - span_start <= 0.01:
+            if span_end - span_start <= MIN_RENDERABLE_OPENING_SPAN_MM:
                 logger.warning("Skipping zero-width opening %s", op.get("id"))
                 continue
             _start, _end, _length, ux, uy = _wall_geometry(host)
@@ -1088,18 +1090,26 @@ class OpeningContributor:
             first = (first[0] + offset_x, first[1] + offset_y)
             second = (second[0] + offset_x, second[1] + offset_y)
             op_type = str(op.get("opening_type", "opening")).lower()
-            xdata = xdata_strings(
+            swing = source_door_swing(op) if op_type == "door" else None
+            source_tags = [
                 "OPENING",
                 f"opening_id={op.get('id')}",
                 f"host_wall_id={host_id}",
                 f"room_id={_wall_key(op.get('room_id'))}",
                 f"source_status={op.get('source_status') or op.get('status') or 'needs_data'}",
-                audit_tag,
-            )
+            ]
+            if op_type == "door":
+                source_tags.append(
+                    f"swing_status={'source_backed' if swing else 'needs_engineer_input'}"
+                )
+            xdata = xdata_strings(*source_tags, audit_tag)
 
             if op_type == "door":
-                swing_side = str(op.get("swing_side") or "left").lower()
-                swing_direction = str(op.get("swing_direction") or "inward").lower()
+                threshold = msp.add_line(first, second, dxfattribs={"layer": "A-DOOR"})
+                threshold.set_xdata(APPID_SCAFFOLD, xdata)
+                if swing is None:
+                    continue
+                swing_side, swing_direction = swing
                 hinge = first if swing_side != "right" else second
                 closed_end = second if swing_side != "right" else first
                 swing_sign = 1.0 if swing_direction != "outward" else -1.0
@@ -1107,10 +1117,8 @@ class OpeningContributor:
                     hinge[0] + (nx * (span_end - span_start) * swing_sign),
                     hinge[1] + (ny * (span_end - span_start) * swing_sign),
                 )
-                threshold = msp.add_line(first, second, dxfattribs={"layer": "A-DOOR"})
                 leaf = msp.add_line(hinge, leaf_end, dxfattribs={"layer": "A-DOOR"})
-                for entity in (threshold, leaf):
-                    entity.set_xdata(APPID_SCAFFOLD, xdata)
+                leaf.set_xdata(APPID_SCAFFOLD, xdata)
 
                 closed_angle = (
                     math.degrees(

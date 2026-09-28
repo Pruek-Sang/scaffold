@@ -424,3 +424,22 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
   does not claim GitHub's final artifact size equals the local ZIP size.
   The same transport suite is now wired into the existing backend CI job;
   new-head CI proof is pending.
+
+## 2026-09-28 Opening Source Truth Follow-Up
+
+- An observed DXF renderer fallback drew a left/inward door leaf and arc when
+  the persisted opening had no swing fields. Unsupported swing values also
+  silently took that path. Red-before tests reproduced both behaviors.
+- `OpeningContributor` now draws only the source-backed threshold in those
+  cases and tags it `swing_status=needs_engineer_input` in XDATA. The CAD
+  package contract reports `ARCH_DOOR_SWING_SOURCE_GAP` for missing or
+  unsupported swing and `ARCH_OPENING_WIDTH_SOURCE_GAP` for absent/unrenderable
+  opening width; affected A/E/P coordination sheets inherit the blocking gap.
+- A red-before 0.005 mm width mutation also proved the previous contract could
+  accept an opening that the renderer silently skipped. Both now share the
+  same minimum renderable span (>0.01 mm).
+- Focused architectural/contract tests passed 78/78 and paired PDF/DXF MEP
+  tests passed 23/23 locally after the change. This does not prove that a
+  missing-width opening is visible, that door swing handedness is correct for
+  every host-wall orientation, or that Floor Plan PDF draws the same walls and
+  openings as DXF. PDF visual parity and live/native GUI proof stay open.

@@ -34,6 +34,7 @@ ALLOWED_SOURCE_STATUSES = {
     "derived_preliminary",
     "needs_engineer_input",
 }
+MIN_RENDERABLE_OPENING_SPAN_MM = 0.01
 
 
 def paper_source_status_label(raw: object) -> str:
@@ -273,6 +274,27 @@ def _rows(value: object) -> list[Mapping[str, Any]]:
     return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
 
 
+def source_door_swing(opening: Mapping[str, Any]) -> tuple[str, str] | None:
+    """Only source-backed hinged-door swings may produce a leaf and arc."""
+
+    side = str(opening.get("swing_side") or "").strip().casefold()
+    direction = str(opening.get("swing_direction") or "").strip().casefold()
+    direction = {"in": "inward", "out": "outward"}.get(direction, direction)
+    if side not in {"left", "right"} or direction not in {"inward", "outward"}:
+        return None
+    return side, direction
+
+
+def _has_source_opening_width(opening: Mapping[str, Any]) -> bool:
+    if isinstance(opening.get("width_mm"), bool):
+        return False
+    try:
+        width = float(opening.get("width_mm"))
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(width) and width > MIN_RENDERABLE_OPENING_SPAN_MM
+
+
 def _floor_numbers(composition: Mapping[str, Any]) -> tuple[int, ...]:
     numbers = {
         int(row["floor_number"])
@@ -436,6 +458,36 @@ def _architecture_contract(
         for opening in openings
     }
     if openings:
+        if any(not _has_source_opening_width(opening) for opening in openings):
+            gaps.append(
+                EngineeringGap(
+                    code="ARCH_OPENING_WIDTH_SOURCE_GAP",
+                    discipline="architecture",
+                    severity="blocking",
+                    message=(
+                        "At least one opening lacks a renderable source width; "
+                        "its geometry cannot be plotted."
+                    ),
+                    source_path="drawing_set.composition.floors[*].openings[*].width_mm",
+                )
+            )
+        if any(
+            str(opening.get("opening_type") or "").casefold() == "door"
+            and source_door_swing(opening) is None
+            for opening in openings
+        ):
+            gaps.append(
+                EngineeringGap(
+                    code="ARCH_DOOR_SWING_SOURCE_GAP",
+                    discipline="architecture",
+                    severity="blocking",
+                    message=(
+                        "At least one door lacks a supported source swing; "
+                        "no leaf or arc was inferred."
+                    ),
+                    source_path="drawing_set.composition.floors[*].openings[*]",
+                )
+            )
         sheets.append(
             _sheet(
                 "A-601",
@@ -1404,7 +1456,13 @@ def build_cad_package_contract(
     # source snapshot must not become "none declared" on another discipline.
     opening_gaps = tuple(
         gap for gap in files[0].gaps
-        if gap.code in {"ARCH_DOOR_SOURCE_GAP", "ARCH_WINDOW_SOURCE_GAP", "ARCH_OPENING_SOURCE_GAP"}
+        if gap.code in {
+            "ARCH_DOOR_SOURCE_GAP",
+            "ARCH_WINDOW_SOURCE_GAP",
+            "ARCH_OPENING_SOURCE_GAP",
+            "ARCH_OPENING_WIDTH_SOURCE_GAP",
+            "ARCH_DOOR_SWING_SOURCE_GAP",
+        }
     )
     context_kinds = {
         "floor_plan",

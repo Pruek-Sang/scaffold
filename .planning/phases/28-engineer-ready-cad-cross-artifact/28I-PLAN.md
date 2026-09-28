@@ -150,7 +150,7 @@ the current patch aligns stale CI oracles without changing runtime code.
 | 28I-27 | Source-owned fixture/route references; printed CAD/PDF and fixture XLSX agree locally | Live artifact registry | PARTIAL_LOCAL |
 | 28I-28 | Missing opening classes are detected in source model | Production project lineage | CI_DB_PASS_LIVE_PENDING |
 | 28I-29 | Missing doors/windows produce explicit gaps; no invented geometry | Live proof that deterministic materialization repairs AI preliminary rows without changing protected geometry | CI_DB_PASS_LIVE_PENDING |
-| 28I-30 | Source door/window layers are retained when present; A/E/P context sheets inherit missing-source warnings | Source-complete real project and GUI symbols review | PARTIAL |
+| 28I-30 | Source door/window layers are retained when present; A/E/P context sheets inherit missing-source warnings. DXF now plots no invented door leaf/arc when the persisted swing is absent or unsupported; missing width/swing blocks final status. | Source-complete real project, deployed-byte plot and GUI symbols review | PARTIAL_LOCAL |
 | 28I-31 | P plumbing/S structural namespace with legacy source XDATA | Validate all layer/style edge cases; this is a SCAFFOLD profile, not ISO certification | LOCAL_ONLY |
 | 28I-32 | Plot-visible UUID/hash removed; full identity retained in manifest/XDATA/invisible attributes | Live same-byte preview/download proof | LOCAL_ONLY |
 | 28I-33 | Local exact fixture/route fields, IDs, coordinates, useful-zone coverage and alias oracles; duplicate decorative sanitary fixtures removed | DB/live source round-trip | PARTIAL_LOCAL |

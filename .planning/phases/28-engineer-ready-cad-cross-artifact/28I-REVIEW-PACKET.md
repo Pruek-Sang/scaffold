@@ -248,3 +248,14 @@ sample E2E artifact measured 179.6 MB compressed, primarily because it kept
 trace/video on successful cases. New-run payload size, real fallback transport,
 deployed artifact identity and production live acceptance remain unverified.
 Final reviewer verdict remains `NEEDS_EVIDENCE`.
+
+The opening renderer also had a source-truth defect: a missing/unsupported
+door swing was rendered as left/inward. A red-before mutation now rejects
+that behavior. Missing swing produces a source-backed threshold without an
+invented leaf/arc, and the contract propagates blocking swing/width gaps to
+coordination sheets. A 0.005 mm width mutation failed before aligning the
+contract and renderer at the same minimum span; local CAD tests passed 78/78 and
+paired PDF/DXF MEP tests passed 23/23. Floor Plan PDF still does not render
+persisted wall/opening topology, so this is not a paired visual PASS. CI on
+the new source SHA, deployed artifacts and engineer GUI review remain pending;
+the final verdict is still `NEEDS_EVIDENCE`.
