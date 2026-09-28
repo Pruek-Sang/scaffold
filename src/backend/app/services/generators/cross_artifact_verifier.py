@@ -1149,11 +1149,24 @@ def cross_artifact_verify(
             floor_numbers = [
                 str(floor["floor_number"]) for floor in manifest["floors"]
             ]
-            errors.extend(
-                verify_pdf_overall_dimensions(
-                    bundle[floor_plan_pdf_names[0]], all_source_maps, floor_numbers
-                )
-            )
+            model_bytes = bundle.get("proofs/drawing_set_model.json")
+            if model_bytes is None:
+                errors.append("Paired floor-plan PDF requires drawing_set_model.json")
+            else:
+                try:
+                    model = json.loads(model_bytes)
+                    floor_models = {
+                        str(floor["floor_number"]): floor
+                        for floor in model["composition"]["floors"]
+                    }
+                    errors.extend(
+                        verify_pdf_overall_dimensions(
+                            bundle[floor_plan_pdf_names[0]], all_source_maps,
+                            floor_numbers, floor_models,
+                        )
+                    )
+                except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                    errors.append(f"Paired floor-plan drawing model is invalid: {exc}")
         checks.append(
             {
                 "check": "floor_plan_pdf_evidence",

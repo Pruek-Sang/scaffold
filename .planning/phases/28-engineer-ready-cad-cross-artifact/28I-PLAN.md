@@ -382,3 +382,20 @@ conformance without a separate compliance audit.
   a source-complete real project, or Production Preview/Download bytes. Native
   deployed-byte and AutoCAD GUI evidence remain open. Final verdict remains
   `NEEDS_EVIDENCE`.
+
+### 2026-09-28 Room-dimension trace follow-up
+
+- A second red-before mutation removed a 5,000 mm room-width label while the
+  same number remained elsewhere on the PDF page; the paired gate still said
+  `PASS`. The PDF trace verifier now projects each source room bound from the
+  DrawingSet through the independently measured overall strokes and checks
+  horizontal/vertical dimension labels at that room's edges. Malformed drawing
+  model evidence returns `FAIL` rather than crashing the oracle.
+- Focused dimension tests passed 14/14; related cross-artifact tests passed
+  19/19. Local canonical and Scenario A paired PDF/ZIP bytes passed the updated
+  verifier; these are synthetic artifacts, not deployed export bytes. No
+  renderer, calculator or export endpoint was changed in this follow-up.
+- CI Required run `36402676666` for prior SHA `800e418` did not execute any
+  steps: GitHub annotated the jobs with an Actions budget block. GCS evidence
+  storage fallback does not replace Actions runner budget. Do not count this
+  CI run, local pairs or native screenshots as live Phase 28I acceptance.

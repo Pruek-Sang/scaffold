@@ -13,13 +13,17 @@ import math
 import re
 from typing import Any
 
+_PDF_ROOM_CENTER_TOLERANCE_PT = 3.0
+_PDF_ROOM_EDGE_TOLERANCE_PT = 4.0
+
 
 def verify_pdf_overall_dimensions(
     pdf_bytes: bytes,
     source_maps: dict[str, dict[str, Any]],
     floor_numbers: list[str],
+    floor_models: dict[str, dict[str, Any]],
 ) -> list[str]:
-    """Check plotted overall dimension text, stroke, and scale per PDF page."""
+    """Check plotted overall and room dimensions against source geometry."""
     import pymupdf
 
     errors: list[str] = []
@@ -72,6 +76,7 @@ def verify_pdf_overall_dimensions(
                     if match:
                         labels.append((float(match.group(1)), line["bbox"], line["dir"]))
 
+            matched_strokes: dict[str, tuple[float, float, float, float]] = {}
             for axis in ("width", "length"):
                 dim_id = f"floor-{floor_number}-overall-{axis}"
                 source = by_id.get(dim_id)
@@ -80,7 +85,9 @@ def verify_pdf_overall_dimensions(
                     continue
                 expected = float(source["expected_mm"])
                 tolerance = float(source.get("tolerance_mm", 1.0))
-                plotted: list[tuple[float, float, float]] = []
+                plotted: list[
+                    tuple[float, float, float, tuple[float, float, float, float]]
+                ] = []
                 for value, bbox, direction in labels:
                     x0, y0, x1, y1 = bbox
                     horizontal = axis == "width" and direction[0] > 0.98
@@ -104,19 +111,123 @@ def verify_pdf_overall_dimensions(
                             position = x0
                         if attached and extent > 20:
                             measured_mm = extent * 25.4 / 72 * scale
-                            plotted.append((position, value, measured_mm))
+                            plotted.append(
+                                (position, value, measured_mm, (sx, sy, ex, ey))
+                            )
                 outermost = min((row[0] for row in plotted), default=None)
-                valid = outermost is not None and any(
-                    math.isclose(position, outermost, abs_tol=0.2)
+                matching = [
+                    stroke
+                    for position, value, measured_mm, stroke in plotted
+                    if outermost is not None
+                    and math.isclose(position, outermost, abs_tol=0.2)
                     and math.isclose(value, expected, abs_tol=tolerance)
                     and math.isclose(measured_mm, expected, abs_tol=tolerance)
-                    for position, value, measured_mm in plotted
-                )
-                if not valid:
+                ]
+                if not matching:
                     errors.append(
                         f"Floor {floor_number}: PDF overall dimension {axis} "
                         "label/stroke/scale does not match source"
                     )
+                else:
+                    matched_strokes[axis] = matching[0]
+            if len(matched_strokes) == 2:
+                floor_model = floor_models.get(floor_number)
+                if floor_model is None:
+                    errors.append(f"Floor {floor_number}: drawing model is missing")
+                else:
+                    errors.extend(
+                        _pdf_room_dimension_errors(
+                            floor_number, floor_model, labels, matched_strokes, scale,
+                            by_id,
+                        )
+                    )
+    return errors
+
+
+def _room_bounds_mm(room: dict[str, Any]) -> tuple[float, float, float, float]:
+    vertices = room.get("boundary_vertices") or []
+    if vertices:
+        xs: list[float] = []
+        ys: list[float] = []
+        for point in vertices:
+            if isinstance(point, dict):
+                xs.append(float(point["x_m"]) * 1000)
+                ys.append(float(point["y_m"]) * 1000)
+            else:
+                xs.append(float(point[0]))
+                ys.append(float(point[1]))
+        return min(xs), min(ys), max(xs), max(ys)
+    x = float(room.get("x") or 0) * 1000
+    y = float(room.get("y") or 0) * 1000
+    width = float(room.get("width_m") or room.get("width") or 0) * 1000
+    length = float(room.get("length_m") or room.get("length") or 0) * 1000
+    return x, y, x + width, y + length
+
+
+def _pdf_room_dimension_errors(
+    floor_number: str,
+    floor_model: dict[str, Any],
+    labels: list[tuple[float, Any, tuple[float, float]]],
+    strokes: dict[str, tuple[float, float, float, float]],
+    scale: int,
+    source_dimensions: dict[str, dict[str, Any]],
+) -> list[str]:
+    rooms = floor_model.get("rooms") or []
+    if not rooms:
+        return [f"Floor {floor_number}: drawing model has no rooms"]
+    room_bounds = [_room_bounds_mm(room) for room in rooms]
+    xs = [value for left, _, right, _ in room_bounds for value in (left, right)]
+    ys = [value for _, bottom, _, top in room_bounds for value in (bottom, top)]
+    walls = floor_model.get("wall_segments") or []
+    for wall in walls:
+        xs.extend((float(wall["start_x_mm"]), float(wall["end_x_mm"])))
+        ys.extend((float(wall["start_y_mm"]), float(wall["end_y_mm"])))
+    min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
+    errors: list[str] = []
+    for axis, actual in (("width", max_x - min_x), ("length", max_y - min_y)):
+        source = source_dimensions[f"floor-{floor_number}-overall-{axis}"]
+        if not math.isclose(actual, float(source["expected_mm"]), abs_tol=1):
+            errors.append(f"Floor {floor_number}: drawing model overall {axis} differs from source")
+
+    width_stroke = strokes["width"]
+    length_stroke = strokes["length"]
+    paper_left = min(width_stroke[0], width_stroke[2])
+    paper_bottom = max(length_stroke[1], length_stroke[3])
+    points_per_model_mm = 72 / 25.4 / scale
+    for room, (left, bottom, right, top) in zip(rooms, room_bounds, strict=True):
+        if walls and all(
+            math.isclose(actual, expected, abs_tol=1)
+            for actual, expected in zip(
+                (left, bottom, right, top), (min_x, min_y, max_x, max_y), strict=True
+            )
+        ):
+            continue
+        paper_x = paper_left + (left - min_x) * points_per_model_mm
+        paper_top = paper_bottom - (top - min_y) * points_per_model_mm
+        room_width = right - left
+        room_length = top - bottom
+        expected_width_x = paper_x + room_width * points_per_model_mm / 2
+        expected_length_y = paper_top + room_length * points_per_model_mm / 2
+        width_found = any(
+            direction[0] > 0.98
+            and math.isclose(value, room_width, abs_tol=1)
+            and abs((bbox[0] + bbox[2]) / 2 - expected_width_x) <= _PDF_ROOM_CENTER_TOLERANCE_PT
+            and abs(bbox[3] - paper_top) <= _PDF_ROOM_EDGE_TOLERANCE_PT
+            for value, bbox, direction in labels
+        )
+        length_found = any(
+            direction[1] < -0.98
+            and math.isclose(value, room_length, abs_tol=1)
+            and abs(bbox[2] - paper_x) <= _PDF_ROOM_EDGE_TOLERANCE_PT
+            and abs((bbox[1] + bbox[3]) / 2 - expected_length_y) <= _PDF_ROOM_CENTER_TOLERANCE_PT
+            for value, bbox, direction in labels
+        )
+        for axis, found in (("width", width_found), ("length", length_found)):
+            if not found:
+                errors.append(
+                    f"Floor {floor_number}: PDF room dimension {axis} missing at "
+                    f"source room {room.get('id') or room.get('name')}"
+                )
     return errors
 
 

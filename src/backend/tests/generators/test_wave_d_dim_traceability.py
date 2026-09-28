@@ -516,6 +516,44 @@ class TestD6LiveGateCompatibility:
         assert report["verdict"] == "FAIL"
         assert any("PDF overall dimension" in error for error in report["errors"])
 
+    def test_room_dimension_elsewhere_on_page_is_not_plot_proof(self) -> None:
+        """The same number on another room edge cannot replace a missing label."""
+        import pymupdf
+
+        inp = _make_input()
+        dxf = asyncio.run(DXFGenerator().generate(inp))
+        pdf = asyncio.run(FloorPlanPDFGenerator().generate(inp))
+        with pymupdf.open(stream=pdf.content, filetype="pdf") as document:
+            page = document[0]
+            room_width_labels = [
+                line
+                for block in page.get_text("dict")["blocks"]
+                for line in block.get("lines", [])
+                if "".join(span["text"] for span in line["spans"]) == "5000 mm"
+                and line["dir"][0] > 0.98
+            ]
+            assert len(room_width_labels) == 1
+            page.add_redact_annot(pymupdf.Rect(room_width_labels[0]["bbox"]), fill=(1, 1, 1))
+            page.apply_redactions(images=0, graphics=0, text=0)
+            tampered = document.tobytes()
+
+        report = verify_dxf_zip_quality(dxf.content, floor_plan_pdf_bytes=tampered)
+        assert report["verdict"] == "FAIL"
+        assert any("PDF room dimension" in error for error in report["errors"])
+
+    def test_paired_pdf_with_invalid_drawing_model_fails_closed(self) -> None:
+        inp = _make_input()
+        dxf = asyncio.run(DXFGenerator().generate(inp))
+        pdf = asyncio.run(FloorPlanPDFGenerator().generate(inp))
+        with zipfile.ZipFile(io.BytesIO(dxf.content)) as archive:
+            bundle = {name: archive.read(name) for name in archive.namelist()}
+        bundle["proofs/drawing_set_model.json"] = b"{"
+        bundle["evidence/floor-plan.pdf"] = pdf.content
+
+        report = cross_artifact_verify(bundle)
+        assert report["verdict"] == "FAIL"
+        assert any("drawing model is invalid" in error for error in report["errors"])
+
     def test_all_existing_gates_still_pass(self) -> None:
         """verify_dxf_zip_quality still passes on valid output."""
         inp = _make_input()

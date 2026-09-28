@@ -292,3 +292,17 @@ Numeric-only and swapped-page mutations now fail. Focused paired tests passed
 change. Scoped mypy and new-module Ruff pass. This narrows a false-green but
 does not prove all room anchors, production same-run bytes, deployed native
 AutoCAD or human GUI editing. Verdict: `NEEDS_EVIDENCE`.
+
+Room-dimension false-green follow-up: removing a plotted 5,000 mm room-width
+label while leaving the number elsewhere on the page previously yielded
+`PASS`. Source-room geometry from `drawing_set_model.json` is now projected
+through the PDF's measured overall strokes; width/length labels must sit at
+their owning room edges. A corrupt drawing model is `FAIL`, not an exception.
+Local tests: dimension suite 14/14, related cross-artifact suite 19/19, one
+persisted Floor Plan PDF/DXF regression, scoped
+mypy and new PDF-trace module Ruff PASS. Two synthetic paired PDF/ZIP probes
+(canonical and Scenario A) passed; they do not prove production export bytes.
+CI `36402676666` on the earlier `800e418` SHA was budget-blocked before any
+step, so it is neither a code regression nor an acceptance pass. Production
+UI/files, deployed native AutoCAD, engineer GUI and final Phase 28I sign-off
+remain `NEEDS_EVIDENCE`.
