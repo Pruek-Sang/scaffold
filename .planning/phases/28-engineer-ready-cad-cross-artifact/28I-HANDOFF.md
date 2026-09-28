@@ -458,3 +458,8 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
 - This is synthetic local evidence. Multi-room label/readability, same-run
   deployed PDF/DXF/Canvas hashes, GUI AutoCAD editability, and final live gate
   remain open. Do not turn `NEEDS_EVIDENCE` into PASS from this checkpoint.
+- Code SHA `0d8cef2` generated canonical/A/B/C synthetic ZIPs. The local
+  AutoCAD Core Console gate passed 69/69 assertions, including AUDIT, DWG
+  reopen and plots; canonical ZIP SHA-256 is
+  `980a9ebd5c7fd9c5b80915c4ad1d9c9a6b7decedbcc58706c7b6aef7337ff374`.
+  This does not establish native compatibility for deployed downloaded bytes.

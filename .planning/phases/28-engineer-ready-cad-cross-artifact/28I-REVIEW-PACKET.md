@@ -270,3 +270,8 @@ entity geometry compared equal on both floors. A rendered one-room PDF was
 visually inspected; it does not prove a multi-room sheet is readable. No
 deployed export IDs or hashes, native GUI editing, or final Phase 28I live gate
 are proven by this local result. Reviewer verdict remains `NEEDS_EVIDENCE`.
+Local native regression on code SHA `0d8cef2` then passed 69/69 Core Console
+assertions across canonical/A/B/C synthetic ZIPs; canonical ZIP SHA-256 is
+`980a9ebd5c7fd9c5b80915c4ad1d9c9a6b7decedbcc58706c7b6aef7337ff374`.
+The rendered A-201 sheet visibly declares a door-source gap. Deployed-byte
+native open and GUI human sign-off remain unproven.

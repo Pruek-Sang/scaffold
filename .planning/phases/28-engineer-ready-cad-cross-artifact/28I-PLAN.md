@@ -349,3 +349,9 @@ conformance without a separate compliance audit.
   verdict, one-run deployed PDF/DXF/Canvas registry, production-byte native
   round-trip, or AutoCAD GUI sign-off was obtained from this local repair.
   Final Phase 28I verdict remains `NEEDS_EVIDENCE`.
+- The local synthetic native rerun on code SHA `0d8cef2` produced four ZIPs
+  (canonical/A/B/C) and AutoCAD Core Console passed 69/69 assertions, including
+  AUDIT, DWG round-trip and plots. Canonical ZIP SHA-256:
+  `980a9ebd5c7fd9c5b80915c4ad1d9c9a6b7decedbcc58706c7b6aef7337ff374`.
+  The plot still declares an architecture door source gap; the native result
+  does not replace a source-complete real-house or GUI review.
