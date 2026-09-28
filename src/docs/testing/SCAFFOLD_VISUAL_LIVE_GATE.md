@@ -23,8 +23,8 @@ rewritten:
 |---|---|---|
 | Workflow | Active post-deploy jobs live in `.github/workflows/ci-cd.yml` | Do not create a detached `.github/workflows/post-deploy-live.yml` unless the pipeline is explicitly split later. |
 | Existing live E2E | `post-deploy-live-e2e` runs `npx playwright test e2e/live-integration.spec.ts --project=chromium --workers=1` | Keep this path working. Do not rename/remove the `chromium` project. |
-| Playwright config | `src/frontend/playwright.config.ts` currently defines only project `chromium` | Add visual-only projects without breaking the existing project. |
-| Evidence mode | `SCAFFOLD_LIVE_E2E=1` already enables screenshots, trace, video, and HAR | Reuse this behavior or add `SCAFFOLD_VISUAL_LIVE_GATE=1`; do not reduce current evidence. |
+| Playwright config | `src/frontend/playwright.config.ts` defines `chromium` and three visual projects | Keep the existing projects and viewports intact. |
+| Evidence mode | Live mode keeps screenshots and network/API proof; trace/video are retained on failure | Successful trace/video from every test duplicated smaller verdict and screenshot evidence and exceeded the Phase 28I cost envelope. |
 | Existing helpers | No current `attachConsoleNetworkMonitor`, `assertWithinViewport`, `registerAndLogin`, or `generateTestUser` helper was found | Implement helpers in `src/frontend/e2e/helpers/` or inline them in the new spec. Do not import helpers that do not exist. |
 | Stable selectors | Some selectors exist, but many proposed selectors do not | Prefer accessible role/text locators. Add `data-testid` only where required and keep names stable. |
 | DXF download behavior | `live-integration.spec.ts` already validates raw DXF or ZIP-wrapped DXF via `validateDxfOrZip()` | Visual gate should not regress this behavior or assume FLR-PLAN-DXF is always a raw `.dxf` byte stream. |
@@ -87,11 +87,11 @@ Required changes:
    - `visual-mobile`
 3. Enable JUnit/HTML/JSON reporters for the visual gate without breaking the
    current GitHub reporter behavior.
-4. Preserve live evidence capture:
+4. Preserve required live evidence capture while bounding storage:
    - screenshot on in live mode
-   - trace on in live mode
-   - video on in live mode
-   - HAR when live evidence mode is enabled
+   - trace and video retained on failure, including retries
+   - network/API response receipt and artifact hashes retained for successful flows
+   - no missing required proof may be silently dropped to satisfy a byte cap
 
 Recommended pattern:
 
@@ -347,7 +347,8 @@ The Visual Live Gate is accepted only when:
 5. It fails on console/page errors.
 6. It fails on horizontal overflow.
 7. It fails on blank canvas/preview.
-8. It uploads screenshots, traces/videos/HAR, JUnit, and verdict evidence.
+8. It uploads screenshots, JUnit, verdict, and compact API response evidence;
+   failed attempts retain trace/video. Missing required evidence fails the gate.
 9. `post-deploy-live-gate` depends on and enforces the visual job result.
 10. Existing `post-deploy-live-e2e` still passes unchanged.
 

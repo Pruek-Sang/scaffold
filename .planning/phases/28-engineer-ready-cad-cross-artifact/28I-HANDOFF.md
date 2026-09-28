@@ -391,3 +391,28 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
   Paper Space callout collisions. The ZIPs and their 69/69 native verdict are
   unchanged; this patch only tightens the independent oracle.
 - This is local synthetic evidence, not deployed UI/AutoCAD GUI sign-off.
+
+## 2026-09-28 CI And Evidence Payload Budget
+
+- PR CI run `36341978847` passed all required jobs on `ff24f91`; its CD
+  dispatch was skipped because this is a pull request. No production behavior
+  is inferred from this result.
+- A retained old CD evidence sample (`34646764615`) measured with the current
+  compressed-archive preflight code: file-open 3,434,762 bytes, live E2E
+  179,642,091 bytes and visual 33,230,894 bytes. Local four-scenario native
+  output measured 13,187,645 compressed bytes. These are different runs and
+  are capacity planning samples, not one exact-run ledger.
+- The E2E sample includes 163,025,274 raw bytes of Playwright trace ZIPs and
+  20,397,204 raw bytes of videos. Live mode now retains these on failure,
+  while keeping screenshots for successful tests. The primary UI journey
+  records a compact method/path/status API response receipt so successful
+  screenshot proof is paired with network evidence.
+- Four fixed pre-upload archive caps are 20 MiB file-open, 50 MiB native,
+  70 MiB E2E and 60 MiB visual; together they cap the normal evidence
+  producers at 200 MiB per CD run. The same cap is used for GitHub-primary
+  preflight and each GCS-fallback upload. A job exceeding its own allocation
+  fails closed; required proof is not deleted to make it fit.
+- This policy still needs a new exact-SHA CD to measure actual run payloads,
+  check that no required network evidence is missing, and verify fallback on
+  a real GitHub artifact failure. It does not establish a cloud billing hard
+  cap or Phase 28I acceptance.

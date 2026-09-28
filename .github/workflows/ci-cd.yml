@@ -1445,7 +1445,8 @@ jobs:
         uses: ./.github/actions/verify-evidence-size
         with:
           artifact-path: scratch/acceptance-runs/post-test-${{ github.run_id }}/
-          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          # Four pre-upload caps total 200 MiB/run: file-open 20, native 50, E2E 70, visual 60.
+          max-run-bytes: '20971520'
 
       - name: Upload post-test evidence
         id: upload-post-test-evidence
@@ -1472,7 +1473,7 @@ jobs:
           reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/post-test
           enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
           bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
-          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          max-run-bytes: '20971520'
           monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
           workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
           service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
@@ -1566,7 +1567,7 @@ jobs:
         run: |
           python src/deploy/infra/gcs_evidence_fallback.py measure `
             --source native-autocad-evidence/ `
-            --max-run-bytes "${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}"
+            --max-run-bytes '52428800'
 
       - name: Upload native AutoCAD evidence
         id: upload-native-evidence
@@ -1593,7 +1594,7 @@ jobs:
           reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/native-autocad
           enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
           bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
-          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          max-run-bytes: '52428800'
           monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
           workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
           service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
@@ -1717,7 +1718,7 @@ jobs:
         uses: ./.github/actions/verify-evidence-size
         with:
           artifact-path: evidence-transfer/
-          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          max-run-bytes: '73400320'
 
       - name: Upload live E2E evidence
         id: upload-live-e2e-evidence
@@ -1744,7 +1745,7 @@ jobs:
           reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/live-e2e
           enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
           bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
-          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          max-run-bytes: '73400320'
           monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
           workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
           service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
@@ -1903,7 +1904,7 @@ jobs:
         uses: ./.github/actions/verify-evidence-size
         with:
           artifact-path: evidence-transfer/
-          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          max-run-bytes: '62914560'
 
       - name: Upload visual gate artifacts
         id: upload-visual-evidence
@@ -1930,7 +1931,7 @@ jobs:
           reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/visual
           enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
           bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
-          max-run-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MAX_RUN_BYTES || '209715200' }}
+          max-run-bytes: '62914560'
           monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
           workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
           service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}

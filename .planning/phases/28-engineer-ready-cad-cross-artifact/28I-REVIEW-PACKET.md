@@ -235,3 +235,14 @@ The Paper Space callout oracle now treats any positive overlap of two
 overlap. Its 1.95 mm-gap mutation fails while a 2.05 mm gap passes; the current
 four local native plots still pass all 100 sheets under the stricter gate.
 This does not change native or cross-artifact acceptance status.
+
+PR CI run `36341978847` passed on `ff24f91`. A later evidence-transport
+change sets pre-upload caps across four CD producers to 20/50/70/60 MiB,
+totalling 200 MiB per run. Live Playwright keeps successful screenshots and
+records a compact UI API method/path/status receipt, while trace/video are
+retained for failed attempts. Local `tsc`, Playwright test discovery, nine GCS
+transport tests, YAML cap verification and `git diff --check` passed. The old
+sample E2E artifact measured 179.6 MB compressed, primarily because it kept
+trace/video on successful cases. New-run payload size, real fallback transport,
+deployed artifact identity and production live acceptance remain unverified.
+Final reviewer verdict remains `NEEDS_EVIDENCE`.

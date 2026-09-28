@@ -2061,11 +2061,22 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   }, testInfo) => {
     test.setTimeout(360_000); // 6 min
     const apiCalls: string[] = [];
+    const apiResponses: Array<{ method: string; path: string; status: number }> = [];
     const consoleErrors: string[] = [];
     page.on("request", (request) => {
       const pathName = apiPath(request.url());
       if (pathName.includes("/api/v1/")) {
         apiCalls.push(`${request.method()} ${pathName}`);
+      }
+    });
+    page.on("response", (response) => {
+      const pathName = apiPath(response.url());
+      if (pathName.includes("/api/v1/")) {
+        apiResponses.push({
+          method: response.request().method(),
+          path: pathName,
+          status: response.status(),
+        });
       }
     });
     page.on("console", (msg) => {
@@ -2722,6 +2733,30 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(
       false,
     );
+    for (const call of [
+      `POST /api/v1/brief/projects/${projectId}/turns`,
+      `GET /api/v1/projects/${projectId}/canvas-data`,
+      `GET /api/v1/projects/${projectId}/schedule`,
+      `GET /api/v1/design-runs/${designRunId}/exports`,
+      `GET /api/v1/exports/${uiExportId}/download`,
+    ]) {
+      expect(
+        apiResponses.some(
+          (row) =>
+            `${row.method} ${row.path}` === call &&
+            row.status >= 200 &&
+            row.status < 300,
+        ),
+        `Missing successful API response for ${call}`,
+      ).toBe(true);
+    }
+    await writeLiveE2eEvidence(testInfo, "ui-api-response-receipt.json", {
+      scenario_id: "frontend-brief-canvas-documents",
+      project_id: projectId,
+      design_run_id: designRunId,
+      export_id: uiExportId,
+      responses: apiResponses,
+    });
 
     // ── Console error gate: fail if any console errors or pageerror accumulated ──
     // Response-based 401 accounting: only suppress 401s when:
