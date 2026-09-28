@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
 
 
 def _transport_module():
@@ -23,6 +24,48 @@ def _transport_module():
 
 
 transport = _transport_module()
+
+
+def test_cd_evidence_budget_covers_all_upload_producers() -> None:
+    workflow_path = Path(__file__).parents[3] / ".github/workflows/ci-cd.yml"
+    workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    job_steps = {
+        "post-deploy-live-file-open": (
+            "measure-post-test-evidence",
+            "post-test-evidence-route",
+        ),
+        "post-deploy-native-autocad": (
+            "measure-native-evidence",
+            "native-evidence-route",
+        ),
+        "post-deploy-live-e2e": (
+            "measure-live-e2e-evidence",
+            "live-e2e-evidence-route",
+        ),
+        "post-deploy-live-visual": (
+            "measure-visual-evidence",
+            "visual-evidence-route",
+        ),
+    }
+    caps = []
+    for job_name, (measure_id, route_id) in job_steps.items():
+        steps = {step.get("id"): step for step in jobs[job_name]["steps"]}
+        cap = int(steps[route_id]["with"]["max-run-bytes"])
+        measure = steps[measure_id]
+        if "with" in measure:
+            assert int(measure["with"]["max-run-bytes"]) == cap
+        else:
+            assert f"--max-run-bytes '{cap}'" in measure["run"]
+        caps.append(cap)
+
+    upload_count = sum(
+        step.get("uses") == "actions/upload-artifact@v4"
+        for job in jobs.values()
+        for step in job.get("steps", [])
+    )
+    assert upload_count == len(job_steps)
+    assert sum(caps) == 200 * 1024 * 1024
 
 
 def _source(root: Path, *, suffix: str = "") -> Path:

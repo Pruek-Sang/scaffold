@@ -419,7 +419,8 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
 - A follow-up preflight fix also checks uncompressed source bytes, not just
   the locally compressed ZIP. An 8 KiB repeated-text payload previously passed
   a 1 KiB archive cap; it now fails both primary preflight and GCS upload.
-  Transport tests pass 10/10. This is a conservative byte gate, not a claim
-  that GitHub's final artifact byte count exactly equals the local ZIP size.
-  The same ten transport tests are now wired into the existing backend CI job;
+  Transport tests pass 11/11, including a structured workflow assertion that
+  all four preflight/fallback caps sum to 200 MiB. This conservative byte gate
+  does not claim GitHub's final artifact size equals the local ZIP size.
+  The same transport suite is now wired into the existing backend CI job;
   new-head CI proof is pending.

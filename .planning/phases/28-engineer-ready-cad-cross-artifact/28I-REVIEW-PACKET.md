@@ -242,8 +242,8 @@ totalling 200 MiB per run. Live Playwright keeps successful screenshots and
 records a compact UI API method/path/status receipt, while trace/video are
 retained for failed attempts. Local `tsc`, Playwright test discovery, YAML cap
 verification and `git diff --check` passed. A red-before compressible-source
-mutation now checks the raw-byte cap in both preflight and fallback; all ten
-GCS transport tests pass. The old
+mutation now checks the raw-byte cap in both preflight and fallback; all 11
+GCS transport tests pass, including structured workflow-cap validation. The old
 sample E2E artifact measured 179.6 MB compressed, primarily because it kept
 trace/video on successful cases. New-run payload size, real fallback transport,
 deployed artifact identity and production live acceptance remain unverified.
