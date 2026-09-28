@@ -443,3 +443,18 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
   missing-width opening is visible, that door swing handedness is correct for
   every host-wall orientation, or that Floor Plan PDF draws the same walls and
   openings as DXF. PDF visual parity and live/native GUI proof stay open.
+
+## 2026-09-28 Floor Plan PDF Source Geometry Follow-Up
+
+- A red-before vector test found that persisted Floor Plan PDF still drew a
+  room rectangle through the source window instead of the source wall gap.
+  The PDF now plots the same pure wall-face interval geometry used by DXF;
+  windows, door thresholds and valid-source door swings are rendered from
+  persisted openings. Missing swing does not create a synthetic arc.
+- The one-room visual fixture at 1:50 has a 1,200 mm window gap, wall faces and
+  exactly one 8,000/6,000 mm overall label pair. Local regression passed
+  103/103, selected generator tests 3/3, and scoped mypy. Old/new canonical
+  DXF wall/door/window entity geometry compared equal on both floors.
+- This is synthetic local evidence. Multi-room label/readability, same-run
+  deployed PDF/DXF/Canvas hashes, GUI AutoCAD editability, and final live gate
+  remain open. Do not turn `NEEDS_EVIDENCE` into PASS from this checkpoint.

@@ -259,3 +259,14 @@ paired PDF/DXF MEP tests passed 23/23. Floor Plan PDF still does not render
 persisted wall/opening topology, so this is not a paired visual PASS. CI on
 the new source SHA, deployed artifacts and engineer GUI review remain pending;
 the final verdict is still `NEEDS_EVIDENCE`.
+
+Follow-up local repair: the persisted Floor Plan PDF previously plotted a
+stroked room rectangle across a source window opening. Red-before PDF vector
+tests now require a scale-correct wall gap, one overall dimension label pair,
+and no door arc without persisted swing. A pure wall-face helper is shared by
+DXF and PDF without changing Brief, calculators or ledgers. The 103-test CAD
+regression passed, scoped mypy passed, and canonical old/new DXF wall/opening
+entity geometry compared equal on both floors. A rendered one-room PDF was
+visually inspected; it does not prove a multi-room sheet is readable. No
+deployed export IDs or hashes, native GUI editing, or final Phase 28I live gate
+are proven by this local result. Reviewer verdict remains `NEEDS_EVIDENCE`.

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-import io
 import hashlib
+import io
 import json
 import uuid
 import zipfile
 
 import ezdxf
+import fitz
 import pytest
+from reportlab.lib.units import mm
 
 from app.services.generators.base import (
     DXFCompositionInput,
@@ -28,6 +30,7 @@ from app.services.generators.drawing_set_model import (
     build_drawing_set_model,
 )
 from app.services.generators.dxf_generator import DXFGenerator, OpeningContributor
+from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 
 
 @pytest.fixture(autouse=True)
@@ -457,6 +460,67 @@ def _entities_with_xdata(
 def _polyline_width(entity: object) -> float:
     points = list(entity.get_points("xy"))
     return max(point[0] for point in points) - min(point[0] for point in points)
+
+
+@pytest.mark.asyncio
+async def test_persisted_floor_pdf_plots_source_wall_gap_instead_of_room_rectangle() -> None:
+    input_data = _architectural_input()
+    result = await FloorPlanPDFGenerator().generate(input_data)
+    assert result.metadata["drawing_scales"] == [50, 50]
+
+    document = fitz.open(stream=result.content, filetype="pdf")
+    drawings = document[0].get_drawings()
+    wall_lines = [
+        item[1:]
+        for drawing in drawings
+        if drawing["type"] == "s" and drawing["width"] == pytest.approx(0.9)
+        for item in drawing["items"]
+        if item[0] == "l"
+    ]
+    horizontal = [
+        (min(start.x, end.x), max(start.x, end.x), start.y)
+        for start, end in wall_lines
+        if abs(start.y - end.y) < 0.1
+    ]
+    expected_gap_pt = 1200.0 / 50.0 * mm
+    assert any(
+        abs(right_start - left_end - expected_gap_pt) < 0.1
+        for left_start, left_end, left_y in horizontal
+        for right_start, right_end, right_y in horizontal
+        if left_end < right_start and abs(left_y - right_y) < 0.1
+    )
+    assert not any(
+        drawing["type"] == "fs" and drawing["width"] == pytest.approx(0.75)
+        for drawing in drawings
+    )
+    page_text = document[0].get_text()
+    assert page_text.count("8000 mm") == 1
+    assert page_text.count("6000 mm") == 1
+
+
+@pytest.mark.asyncio
+async def test_floor_pdf_door_arc_requires_persisted_swing() -> None:
+    input_data = _architectural_input()
+    generator = FloorPlanPDFGenerator()
+    with_swing = await generator.generate(input_data)
+    door = next(
+        opening
+        for opening in input_data.dxf_composition.floors[0].openings
+        if opening["opening_type"] == "door"
+    )
+    door.pop("swing_direction")
+    without_swing = await generator.generate(input_data)
+
+    def door_arcs(content: bytes) -> int:
+        document = fitz.open(stream=content, filetype="pdf")
+        return sum(
+            any(item[0] == "c" for item in drawing["items"])
+            for drawing in document[0].get_drawings()
+            if drawing["type"] == "s" and drawing["width"] == pytest.approx(0.6)
+        )
+
+    assert door_arcs(with_swing.content) == 1
+    assert door_arcs(without_swing.content) == 0
 
 
 def test_section_line_is_canonical_source_and_changes_model_hash() -> None:
@@ -938,6 +1002,7 @@ async def test_basis_notes_export_without_fonts(
     monkeypatch.setattr(fonts.TrueTypeFont, "_glyph_caches", {})
     monkeypatch.setattr(fonts.ShapeFileFont, "_glyph_caches", {})
     from dataclasses import replace
+
     from app.services.generators import cad_package_contract as contracts
     from app.services.generators.discipline_dxf_package import _entity_bounds
 

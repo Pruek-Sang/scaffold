@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import logging
 import math
-import hashlib
-import zipfile
-import json
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from typing import Any, cast
 
@@ -18,21 +18,33 @@ from ezdxf.enums import TextEntityAlignment
 from ezdxf.lldxf.const import DXFTableEntryError
 from ezdxf.math import Vec2
 
+from app.services.calculators.calculation_truth_audit import (
+    build_calculation_truth_audit,
+)
 from app.services.calculators.layout_engine import generate_layout
 from app.services.calculators.opening_layout import (
     evaluate_circulation_connections,
 )
-from app.services.calculators.calculation_truth_audit import (
-    build_calculation_truth_audit,
+from app.services.generators.architectural_plan_geometry import (
+    opening_span as _opening_span,
+)
+from app.services.generators.architectural_plan_geometry import (
+    point_on_wall as _point_on_wall,
+)
+from app.services.generators.architectural_plan_geometry import (
+    wall_face_segments,
+)
+from app.services.generators.architectural_plan_geometry import (
+    wall_geometry as _wall_geometry,
+)
+from app.services.generators.architectural_plan_geometry import (
+    wall_key as _wall_key,
 )
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
     GeneratorResult,
     required_generator_lineage,
-)
-from app.services.generators.cross_artifact_verifier import (
-    build_cross_artifact_verdict,
 )
 from app.services.generators.cad_package_contract import (
     MIN_RENDERABLE_OPENING_SPAN_MM,
@@ -54,34 +66,12 @@ from app.services.generators.cad_truth_gate import (
     aggregate_cad_acceptance,
     build_discipline_cad_truth_report,
 )
-from app.services.generators.drawing_set_model import build_drawing_set_model
-from app.services.generators.electrical_symbol_registry import (
-    DXF_SYMBOL_UNIT_MM,
-    SYMBOL_REGISTRY,
-    get_electrical_symbol,
-)
-from app.services.generators.drawing_sheet_scorecard import (
-    build_auxiliary_sheet_scorecards,
-)
-from app.services.generators.discipline_dxf_package import (
-    build_discipline_dxf_artifacts,
+from app.services.generators.cross_artifact_verifier import (
+    build_cross_artifact_verdict,
 )
 from app.services.generators.dim_label_map_emit import build_dim_label_map
-from app.services.generators.dxf_architectural_views import (
-    ArchitecturalSheetView,
-    draw_electrical_sld_view,
-    draw_reflected_ceiling_view,
-    draw_roof_plan_view,
-    draw_sanitary_riser_view,
-    draw_site_plan_view,
-)
-from app.services.generators.electrical_models import (
-    ElectricalTopologyModel,
-    build_electrical_models,
-)
-from app.services.generators.dxf_section_elevation_views import (
-    draw_elevation_views,
-    draw_section_views,
+from app.services.generators.discipline_dxf_package import (
+    build_discipline_dxf_artifacts,
 )
 from app.services.generators.drawing_conventions import (
     A3_DRAWING_VIEWPORT_HEIGHT_MM,
@@ -109,6 +99,31 @@ from app.services.generators.drawing_conventions import (
     safe_int,
     select_plan_drawing_scale,
     xdata_strings,
+)
+from app.services.generators.drawing_set_model import build_drawing_set_model
+from app.services.generators.drawing_sheet_scorecard import (
+    build_auxiliary_sheet_scorecards,
+)
+from app.services.generators.dxf_architectural_views import (
+    ArchitecturalSheetView,
+    draw_electrical_sld_view,
+    draw_reflected_ceiling_view,
+    draw_roof_plan_view,
+    draw_sanitary_riser_view,
+    draw_site_plan_view,
+)
+from app.services.generators.dxf_section_elevation_views import (
+    draw_elevation_views,
+    draw_section_views,
+)
+from app.services.generators.electrical_models import (
+    ElectricalTopologyModel,
+    build_electrical_models,
+)
+from app.services.generators.electrical_symbol_registry import (
+    DXF_SYMBOL_UNIT_MM,
+    SYMBOL_REGISTRY,
+    get_electrical_symbol,
 )
 
 logger = logging.getLogger("scaffold.generators.dxf")
@@ -648,10 +663,6 @@ class CompositeAssembler:
         return buf.getvalue().encode("utf-8")
 
 
-def _wall_key(value: Any) -> str:
-    return str(value or "")
-
-
 def _item_value(item: Any, key: str, default: Any = None) -> Any:
     if isinstance(item, dict):
         return item.get(key, default)
@@ -865,112 +876,8 @@ def _validate_rendered_bounds_fit_scale(
         )
 
 
-def _wall_geometry(
-    wall: dict[str, Any],
-) -> tuple[tuple[float, float], tuple[float, float], float, float, float]:
-    start = (
-        float(wall.get("start_x_mm", 0.0)),
-        float(wall.get("start_y_mm", 0.0)),
-    )
-    end = (
-        float(wall.get("end_x_mm", 0.0)),
-        float(wall.get("end_y_mm", 0.0)),
-    )
-    dx = end[0] - start[0]
-    dy = end[1] - start[1]
-    length = math.hypot(dx, dy)
-    if length <= 0.01:
-        raise ValueError(f"Wall {_wall_key(wall.get('id'))} has zero length")
-    return start, end, length, dx / length, dy / length
-
-
-def _point_on_wall(wall: dict[str, Any], distance_mm: float) -> tuple[float, float]:
-    start, _end, length, ux, uy = _wall_geometry(wall)
-    clamped = min(max(distance_mm, 0.0), length)
-    return start[0] + (ux * clamped), start[1] + (uy * clamped)
-
-
-def _project_point_to_wall(wall: dict[str, Any], point: tuple[float, float]) -> float:
-    start, _end, length, ux, uy = _wall_geometry(wall)
-    projected = ((point[0] - start[0]) * ux) + ((point[1] - start[1]) * uy)
-    return min(max(projected, 0.0), length)
-
-
-def _opening_span(wall: dict[str, Any], opening: dict[str, Any]) -> tuple[float, float]:
-    _start, _end, length, _ux, _uy = _wall_geometry(wall)
-    span_start = min(
-        max(float(opening.get("position_along_wall_mm", 0.0)), 0.0),
-        length,
-    )
-    span_end = min(
-        span_start + max(float(opening.get("width_mm", 0.0)), 0.0),
-        length,
-    )
-    return span_start, span_end
-
-
-def _solid_wall_intervals(
-    length_mm: float, opening_spans: list[tuple[float, float]]
-) -> list[tuple[float, float]]:
-    merged: list[list[float]] = []
-    for start, end in sorted(opening_spans):
-        clipped_start = min(max(start, 0.0), length_mm)
-        clipped_end = min(max(end, clipped_start), length_mm)
-        if clipped_end - clipped_start <= MIN_RENDERABLE_OPENING_SPAN_MM:
-            continue
-        if merged and clipped_start <= merged[-1][1] + 0.01:
-            merged[-1][1] = max(merged[-1][1], clipped_end)
-        else:
-            merged.append([clipped_start, clipped_end])
-
-    intervals: list[tuple[float, float]] = []
-    cursor = 0.0
-    for start, end in merged:
-        if start - cursor > 0.01:
-            intervals.append((cursor, start))
-        cursor = max(cursor, end)
-    if length_mm - cursor > 0.01:
-        intervals.append((cursor, length_mm))
-    return intervals
-
-
 class WallContributor:
     """Draw persisted wall faces and cut source-backed opening gaps."""
-
-    def _opening_spans_by_wall(
-        self,
-        walls: list[dict[str, Any]],
-        openings: list[dict[str, Any]],
-    ) -> dict[str, list[tuple[float, float]]]:
-        walls_by_id = {_wall_key(wall.get("id")): wall for wall in walls}
-        spans: dict[str, list[tuple[float, float]]] = {}
-        for opening in openings:
-            host_id = _wall_key(opening.get("host_wall_segment_id"))
-            host = walls_by_id.get(host_id)
-            if host is None:
-                logger.warning(
-                    "Skipping wall gap for opening %s without host wall %s",
-                    opening.get("id"),
-                    host_id,
-                )
-                continue
-            host_span = _opening_span(host, opening)
-            spans.setdefault(host_id, []).append(host_span)
-
-            adjacent_id = _wall_key(host.get("adjacent_wall_segment_id"))
-            adjacent = walls_by_id.get(adjacent_id)
-            if adjacent is None:
-                continue
-            first_point = _point_on_wall(host, host_span[0])
-            second_point = _point_on_wall(host, host_span[1])
-            projected = sorted(
-                (
-                    _project_point_to_wall(adjacent, first_point),
-                    _project_point_to_wall(adjacent, second_point),
-                )
-            )
-            spans.setdefault(adjacent_id, []).append((projected[0], projected[1]))
-        return spans
 
     def contribute(
         self,
@@ -981,31 +888,8 @@ class WallContributor:
         offset_y: float,
         audit_tag: str,
     ) -> None:
-        spans_by_wall = self._opening_spans_by_wall(walls, openings)
-        drawn_geometry: set[tuple[tuple[float, float], tuple[float, float], float]] = (
-            set()
-        )
-        for wall in walls:
+        for wall, segments in wall_face_segments(walls, openings):
             wall_id = _wall_key(wall.get("id"))
-            start, end, length, ux, uy = _wall_geometry(wall)
-            thickness = max(float(wall.get("thickness_mm", 150.0)), 20.0)
-            canonical_endpoints = tuple(
-                sorted(
-                    (
-                        (round(start[0], 3), round(start[1], 3)),
-                        (round(end[0], 3), round(end[1], 3)),
-                    )
-                )
-            )
-            geometry_key = (
-                canonical_endpoints[0],
-                canonical_endpoints[1],
-                round(thickness, 3),
-            )
-            if geometry_key in drawn_geometry:
-                continue
-            drawn_geometry.add(geometry_key)
-            nx, ny = -uy, ux
             xdata = xdata_strings(
                 "WALL",
                 f"wall_id={wall_id}",
@@ -1014,46 +898,13 @@ class WallContributor:
                 f"source_status={wall.get('source_status') or wall.get('status') or 'needs_data'}",
                 audit_tag,
             )
-            for interval_start, interval_end in _solid_wall_intervals(
-                length, spans_by_wall.get(wall_id, [])
-            ):
-                center_start = (
-                    offset_x + start[0] + (ux * interval_start),
-                    offset_y + start[1] + (uy * interval_start),
+            for line_start, line_end in segments:
+                entity = msp.add_line(
+                    (line_start[0] + offset_x, line_start[1] + offset_y),
+                    (line_end[0] + offset_x, line_end[1] + offset_y),
+                    dxfattribs={"layer": "A-WALL"},
                 )
-                center_end = (
-                    offset_x + start[0] + (ux * interval_end),
-                    offset_y + start[1] + (uy * interval_end),
-                )
-                half = thickness / 2.0
-                first_start = (
-                    center_start[0] + (nx * half),
-                    center_start[1] + (ny * half),
-                )
-                first_end = (
-                    center_end[0] + (nx * half),
-                    center_end[1] + (ny * half),
-                )
-                second_start = (
-                    center_start[0] - (nx * half),
-                    center_start[1] - (ny * half),
-                )
-                second_end = (
-                    center_end[0] - (nx * half),
-                    center_end[1] - (ny * half),
-                )
-                for line_start, line_end in (
-                    (first_start, first_end),
-                    (first_end, second_end),
-                    (second_end, second_start),
-                    (second_start, first_start),
-                ):
-                    entity = msp.add_line(
-                        line_start,
-                        line_end,
-                        dxfattribs={"layer": "A-WALL"},
-                    )
-                    entity.set_xdata(APPID_SCAFFOLD, xdata)
+                entity.set_xdata(APPID_SCAFFOLD, xdata)
 
 
 class OpeningContributor:

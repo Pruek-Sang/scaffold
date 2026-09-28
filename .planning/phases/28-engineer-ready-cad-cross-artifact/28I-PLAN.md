@@ -327,3 +327,25 @@ conformance without a separate compliance audit.
 - Do not alter Pipe Layout PDF unless exact ledger parity proves a regression.
 - HVAC, fire protection and geotechnical CAD are unsupported in this phase and
   must be reported rather than synthesized.
+
+## 2026-09-28 Persisted Floor PDF Wall/Opening Follow-Up
+
+- The paired-dimension fix did not make the Floor Plan PDF visually equivalent
+  to CAD: persisted rooms were still drawn as filled/stroked rectangles, with
+  no source wall thickness or opening gaps. A red-before PDF vector test
+  reproduced the missing 1,200 mm window gap on a 1:50 source-backed sheet.
+- Wall intervals/faces now come from one pure geometry helper shared by the
+  existing DXF wall contributor and Floor Plan PDF. PDF fills persisted room
+  polygons, then plots wall faces, source windows and door thresholds. It draws
+  a door leaf/arc only when persisted swing fields are valid. One-room overall
+  dimensions are not duplicated as room dimensions.
+- Local architectural, CAD-contract and MEP-mapper regression: 103 passed.
+  Existing Floor Plan PDF generator selection: 3 passed. Scoped mypy passed.
+  Structured comparison of old/new DXF A-WALL/A-DOOR/A-WIND entities found
+  equal geometry and counts on both canonical floors. Rendered PDF visual
+  inspection confirms the gap, wall faces and single overall labels for this
+  synthetic one-room fixture only.
+- 28I-13 and 28I-34 remain PARTIAL_LOCAL: no multi-room human readability
+  verdict, one-run deployed PDF/DXF/Canvas registry, production-byte native
+  round-trip, or AutoCAD GUI sign-off was obtained from this local repair.
+  Final Phase 28I verdict remains `NEEDS_EVIDENCE`.
