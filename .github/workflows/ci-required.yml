@@ -310,6 +310,9 @@ jobs:
           ENVIRONMENT: test
           PYTHONPATH: ${{ github.workspace }}
 
+      - name: Verify evidence transport and byte caps
+        run: pytest ../deploy/test/test_gcs_evidence_fallback.py -q
+
       - name: Upload coverage to Codecov
         continue-on-error: true
         uses: codecov/codecov-action@v4

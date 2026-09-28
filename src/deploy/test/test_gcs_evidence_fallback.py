@@ -234,6 +234,30 @@ def test_measure_enforces_the_same_compressed_limit_as_the_transports(tmp_path: 
         transport.measure_evidence(source, max_run_bytes=1)
 
 
+def test_measure_rejects_oversized_source_even_when_archive_is_small(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "compressible"
+    source.mkdir()
+    (source / "repeat.txt").write_bytes(b"A" * 8192)
+
+    with pytest.raises(transport.EvidenceTransportError, match="source.*cap"):
+        transport.measure_evidence(source, max_run_bytes=1024)
+
+    store = transport.LocalObjectStore(tmp_path / "store")
+    with pytest.raises(transport.EvidenceTransportError, match="source.*cap"):
+        transport.upload_evidence(
+            store,
+            source=source,
+            object_prefix="scaffold-evidence/repo/sha/run/attempt/compressible",
+            reservation_prefix="scaffold-evidence/ledger/repo",
+            reservation_id="run/attempt/compressible",
+            max_run_bytes=1024,
+            monthly_limit_bytes=1024 * 1024,
+            month="2026-09",
+        )
+
+
 def test_monthly_reservation_rejects_a_second_run_over_budget(tmp_path: Path) -> None:
     store = transport.LocalObjectStore(tmp_path / "store")
     first = _source(tmp_path, suffix="-one")

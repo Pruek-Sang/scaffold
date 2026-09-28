@@ -156,8 +156,20 @@ def _build_archive(source: Path, archive_path: Path) -> dict[str, Any]:
     }
 
 
+def _enforce_payload_cap(archive: dict[str, Any], *, max_run_bytes: int) -> None:
+    for label, key in (
+        ("source", "source_size_bytes"),
+        ("archive", "archive_size_bytes"),
+    ):
+        size = int(archive[key])
+        if size > max_run_bytes:
+            raise EvidenceTransportError(
+                f"Evidence {label} is {size} bytes; cap is {max_run_bytes} bytes"
+            )
+
+
 def measure_evidence(source: Path, *, max_run_bytes: int) -> dict[str, Any]:
-    """Measure the exact compressed payload before either evidence transport.
+    """Measure source and compressed bytes before either evidence transport.
 
     GitHub Actions and the fallback must have the same size gate.  This keeps a
     successful primary upload from quietly recreating the quota pressure that
@@ -166,11 +178,8 @@ def measure_evidence(source: Path, *, max_run_bytes: int) -> dict[str, Any]:
 
     with tempfile.TemporaryDirectory(prefix="scaffold-evidence-measure-") as temporary:
         archive = _build_archive(source, Path(temporary) / "evidence.zip")
+    _enforce_payload_cap(archive, max_run_bytes=max_run_bytes)
     archive_size = int(archive["archive_size_bytes"])
-    if archive_size > max_run_bytes:
-        raise EvidenceTransportError(
-            f"Evidence archive is {archive_size} bytes; cap is {max_run_bytes} bytes"
-        )
     return {
         "archive_sha256": archive["archive_sha256"],
         "archive_size_bytes": archive_size,
@@ -439,11 +448,8 @@ def upload_evidence(
     with tempfile.TemporaryDirectory(prefix="scaffold-gcs-evidence-") as temporary:
         archive_path = Path(temporary) / "evidence.zip"
         archive = _build_archive(source, archive_path)
+        _enforce_payload_cap(archive, max_run_bytes=max_run_bytes)
         archive_size = int(archive["archive_size_bytes"])
-        if archive_size > max_run_bytes:
-            raise EvidenceTransportError(
-                f"Evidence archive is {archive_size} bytes; cap is {max_run_bytes} bytes"
-            )
         reservation = reserve_budget(
             store,
             reservation_prefix=reservation_prefix,

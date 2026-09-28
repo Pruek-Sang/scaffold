@@ -240,8 +240,10 @@ PR CI run `36341978847` passed on `ff24f91`. A later evidence-transport
 change sets pre-upload caps across four CD producers to 20/50/70/60 MiB,
 totalling 200 MiB per run. Live Playwright keeps successful screenshots and
 records a compact UI API method/path/status receipt, while trace/video are
-retained for failed attempts. Local `tsc`, Playwright test discovery, nine GCS
-transport tests, YAML cap verification and `git diff --check` passed. The old
+retained for failed attempts. Local `tsc`, Playwright test discovery, YAML cap
+verification and `git diff --check` passed. A red-before compressible-source
+mutation now checks the raw-byte cap in both preflight and fallback; all ten
+GCS transport tests pass. The old
 sample E2E artifact measured 179.6 MB compressed, primarily because it kept
 trace/video on successful cases. New-run payload size, real fallback transport,
 deployed artifact identity and production live acceptance remain unverified.
