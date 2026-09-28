@@ -355,3 +355,11 @@ conformance without a separate compliance audit.
   `980a9ebd5c7fd9c5b80915c4ad1d9c9a6b7decedbcc58706c7b6aef7337ff374`.
   The plot still declares an architecture door source gap; the native result
   does not replace a source-complete real-house or GUI review.
+- CI Required `36396760629` passed on `9fede13` (the PDF wall/opening and
+  native-evidence commits). A subsequent five-room Scenario A PDF visual
+  inspection found its source room subdivisions too faint when only persisted
+  walls were stroked. The PDF now draws only interior source-polygon boundary
+  edges as thin dashed lines and labels them `not walls`; exterior room edges
+  are omitted so they cannot bridge a source window/door gap. Focused tests
+  prove the partition is plotted while exterior edges are not. This follow-up
+  still requires CI on its new SHA and does not close readability/live gates.

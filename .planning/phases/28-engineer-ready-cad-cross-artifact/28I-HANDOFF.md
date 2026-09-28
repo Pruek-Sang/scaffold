@@ -463,3 +463,10 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
   reopen and plots; canonical ZIP SHA-256 is
   `980a9ebd5c7fd9c5b80915c4ad1d9c9a6b7decedbcc58706c7b6aef7337ff374`.
   This does not establish native compatibility for deployed downloaded bytes.
+- CI Required `36396760629` completed successfully on `9fede13`. A later
+  Scenario A multi-room PDF review exposed faint source-room subdivisions,
+  not missing rooms: the earlier comparison had mixed canonical PDF with
+  Scenario A CAD and was corrected. The PDF follow-up adds thin dashed
+  interior room-boundary lines (explicitly labeled `not walls`) without
+  crossing exterior opening gaps. Six focused PDF/generator tests pass locally;
+  CI on that later edit and live same-run proof remain pending.

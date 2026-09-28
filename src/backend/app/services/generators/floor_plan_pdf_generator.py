@@ -411,6 +411,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 min_y_m,
                 draw_outline=not source_walls,
                 show_dimensions=not room_matches_overall,
+                source_walls=source_walls,
             )
         if source_walls:
             self._draw_source_walls_and_openings(
@@ -450,6 +451,12 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setFillColorRGB(0.18, 0.18, 0.18)
         c.drawString(drawing_left, page_h - 16.0 * mm, f"{floor_layout.floor_name} / {CONVENTION_VERSION}")
         c.drawString(drawing_left, page_h - 21.0 * mm, "Origin: bottom-left building footprint")
+        if source_walls:
+            c.drawString(
+                drawing_left,
+                page_h - 26.0 * mm,
+                "Dashed lines: source room boundaries (not walls)",
+            )
         if is_prelim:
             c.saveState()
             c.setFont(_pdf_font_name(bold=True), 42)
@@ -514,6 +521,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         *,
         draw_outline: bool = True,
         show_dimensions: bool = True,
+        source_walls: list[dict[str, Any]] | None = None,
     ) -> None:
         rx_mm = meters_to_snapped_mm(room.x - min_x_m)
         ry_mm = meters_to_snapped_mm(room.y - min_y_m)
@@ -544,6 +552,24 @@ class FloorPlanPDFGenerator(BaseGenerator):
         else:
             c.rect(rx, ry, rw, rh, fill=1, stroke=int(draw_outline))
 
+        if source_walls and len(boundary_points_mm) >= 3:
+            c.saveState()
+            c.setStrokeColorRGB(0.48, 0.48, 0.48)
+            c.setLineWidth(0.35)
+            c.setDash(2.0, 1.5)
+            for first, second in zip(
+                boundary_points_mm,
+                boundary_points_mm[1:] + boundary_points_mm[:1],
+            ):
+                if self._room_edge_follows_wall(first, second, source_walls):
+                    continue
+                first_x = origin_x + (first[0] - min_x_m * 1000.0) / scale * mm
+                first_y = origin_y + (first[1] - min_y_m * 1000.0) / scale * mm
+                second_x = origin_x + (second[0] - min_x_m * 1000.0) / scale * mm
+                second_y = origin_y + (second[1] - min_y_m * 1000.0) / scale * mm
+                c.line(first_x, first_y, second_x, second_y)
+            c.restoreState()
+
         c.setFont(_pdf_font_name(bold=True), ROOM_NAME_FONT_SIZE_PT)
         c.setFillColorRGB(0.05, 0.05, 0.05)
         c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 + 5.0, room.name)
@@ -561,6 +587,32 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c.rotate(90)
             c.drawCentredString(0.0, 0.0, f"{rh_mm:.0f} mm")
             c.restoreState()
+
+    @staticmethod
+    def _room_edge_follows_wall(
+        first: tuple[float, float],
+        second: tuple[float, float],
+        walls: list[dict[str, Any]],
+    ) -> bool:
+        edge_dx = second[0] - first[0]
+        edge_dy = second[1] - first[1]
+        edge_length = math.hypot(edge_dx, edge_dy)
+        if edge_length <= MIN_RENDERABLE_OPENING_SPAN_MM:
+            return True
+        mid_x = (first[0] + second[0]) / 2.0
+        mid_y = (first[1] + second[1]) / 2.0
+        for wall in walls:
+            start, _end, length, ux, uy = wall_geometry(wall)
+            if abs(edge_dx * uy - edge_dy * ux) > edge_length * 0.01:
+                continue
+            distance = abs((mid_x - start[0]) * uy - (mid_y - start[1]) * ux)
+            thickness = max(float(wall.get("thickness_mm", 150.0)), 20.0)
+            if distance > thickness / 2.0 + 1.0:
+                continue
+            projected = (mid_x - start[0]) * ux + (mid_y - start[1]) * uy
+            if -1.0 <= projected <= length + 1.0:
+                return True
+        return False
 
     def _draw_source_walls_and_openings(
         self,

@@ -523,6 +523,45 @@ async def test_floor_pdf_door_arc_requires_persisted_swing() -> None:
     assert door_arcs(without_swing.content) == 0
 
 
+@pytest.mark.asyncio
+async def test_floor_pdf_marks_source_room_partition_without_crossing_exterior_opening() -> None:
+    input_data = _architectural_input()
+    floor = input_data.dxf_composition.floors[0]
+    first_room = floor.rooms[0]
+    first_room["boundary_vertices"] = [
+        (0.0, 0.0), (4_000.0, 0.0), (4_000.0, 6_000.0), (0.0, 6_000.0),
+    ]
+    first_room["area_m2"] = 24.0
+    floor.rooms.append(
+        {
+            **first_room,
+            "id": _stable_uuid("floor-1-east-room"),
+            "name": "East Room",
+            "boundary_vertices": [
+                (4_000.0, 0.0), (8_000.0, 0.0),
+                (8_000.0, 6_000.0), (4_000.0, 6_000.0),
+            ],
+        }
+    )
+
+    result = await FloorPlanPDFGenerator().generate(input_data)
+    document = fitz.open(stream=result.content, filetype="pdf")
+    room_boundary_lines = [
+        item[1:]
+        for drawing in document[0].get_drawings()
+        if drawing["type"] == "s" and drawing["width"] == pytest.approx(0.35)
+        for item in drawing["items"]
+        if item[0] == "l"
+    ]
+    assert "source room boundaries (not walls)" in document[0].get_text()
+    assert len(room_boundary_lines) == 2
+    assert all(abs(start.x - end.x) < 0.1 for start, end in room_boundary_lines)
+    assert all(
+        abs(abs(start.y - end.y) - 6_000.0 / 50.0 * mm) < 0.1
+        for start, end in room_boundary_lines
+    )
+
+
 def test_section_line_is_canonical_source_and_changes_model_hash() -> None:
     baseline = build_drawing_set_model(_architectural_input())
     changed = build_drawing_set_model(

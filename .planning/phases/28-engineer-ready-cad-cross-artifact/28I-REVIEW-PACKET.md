@@ -275,3 +275,8 @@ assertions across canonical/A/B/C synthetic ZIPs; canonical ZIP SHA-256 is
 `980a9ebd5c7fd9c5b80915c4ad1d9c9a6b7decedbcc58706c7b6aef7337ff374`.
 The rendered A-201 sheet visibly declares a door-source gap. Deployed-byte
 native open and GUI human sign-off remain unproven.
+CI Required `36396760629` passed on `9fede13`. A separate multi-room PDF
+inspection then led to thin dashed source-room subdivisions with a visible
+`not walls` note; external edges remain omitted so source opening gaps are
+not closed by a room outline. Six focused local tests pass. This later PDF
+presentation change still needs new-SHA CI and is not live/native GUI proof.
