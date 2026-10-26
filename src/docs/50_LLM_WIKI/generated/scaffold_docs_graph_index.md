@@ -2,8 +2,8 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `432`
-- Edges: `5488`
+- Nodes: `434`
+- Edges: `5510`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
@@ -207,6 +207,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_HALLWAY_SOURCE_REVIEW_PACKET_20261024.md](../../outputs/PHASE28I_HALLWAY_SOURCE_REVIEW_PACKET_20261024.md): Phase28I Hallway Source Design Review Packet - 2026-10-24
 - [src/docs/outputs/PHASE28I_HORIZONTAL_DEPTH_ROTATION_REVIEW_20261012.md](../../outputs/PHASE28I_HORIZONTAL_DEPTH_ROTATION_REVIEW_20261012.md): Phase28I Horizontal Depth Rotation Review
 - [src/docs/outputs/PHASE28I_HORIZONTAL_HINT_JOINT_CUT_REVIEW_20261014.md](../../outputs/PHASE28I_HORIZONTAL_HINT_JOINT_CUT_REVIEW_20261014.md): Phase28I Horizontal Hints And Joint-Cut Progress Review
+- [src/docs/outputs/PHASE28I_HOSTED_864A96E_CI_RCA_20261027.md](../../outputs/PHASE28I_HOSTED_864A96E_CI_RCA_20261027.md): Phase28I Exact-SHA Hosted CI RCA
 - [src/docs/outputs/PHASE28I_HUMAN_READABILITY_CLOSURE.md](../../outputs/PHASE28I_HUMAN_READABILITY_CLOSURE.md): Phase 28I Human-Readable CAD: Reconciled Closure Plan
 - [src/docs/outputs/PHASE28I_INVERSE_CUT_REPAIR_REVIEW_20261014.md](../../outputs/PHASE28I_INVERSE_CUT_REPAIR_REVIEW_20261014.md): Phase28I Rejected Inverse Cut Repair And Regression Recovery
 - [src/docs/outputs/PHASE28I_JOINT_FIFO_REVIEW_20261010.md](../../outputs/PHASE28I_JOINT_FIFO_REVIEW_20261010.md): Phase 28I Fair Joint-Routing Retry Review
@@ -350,6 +351,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_STAIR_VISUAL_FRAME_RCA_20261025.md](../../outputs/PHASE28I_STAIR_VISUAL_FRAME_RCA_20261025.md): Phase28I Stair Visual Frame RCA - 2026-10-25
 - [src/docs/outputs/PHASE28I_STAIR_VISUAL_FRAME_REVIEW_PACKET_20261025.md](../../outputs/PHASE28I_STAIR_VISUAL_FRAME_REVIEW_PACKET_20261025.md): Phase28I Shared Stair Visual Frame Review Packet
 - [src/docs/outputs/PHASE28I_STATIC_POWER_FEEDBACK_RED_20261019.md](../../outputs/PHASE28I_STATIC_POWER_FEEDBACK_RED_20261019.md): Phase28I Static Power Failure Feedback
+- [src/docs/outputs/PHASE28I_VALIDATION_SNAPSHOT_REVIEW_20261027.md](../../outputs/PHASE28I_VALIDATION_SNAPSHOT_REVIEW_20261027.md): Phase28I Validation Snapshot Review
 - [src/docs/outputs/PHASE28I_VARIATION_AND_EXCEL_COVERAGE_REVIEW_20261015.md](../../outputs/PHASE28I_VARIATION_AND_EXCEL_COVERAGE_REVIEW_20261015.md): Phase28I Variation And Native Workbook Coverage Review
 - [src/docs/outputs/PHASE28I_WEB_PDF_INCIDENT_20261018.md](../../outputs/PHASE28I_WEB_PDF_INCIDENT_20261018.md): Phase28I - Web PDF Preview And Download Incident
 - [src/docs/outputs/PHASE28I_WET_DETAIL_DIMENSION_CONTEXT_RCA_20261026.md](../../outputs/PHASE28I_WET_DETAIL_DIMENSION_CONTEXT_RCA_20261026.md): Wet Detail Numeric Ink And Neighbor Wall RCA

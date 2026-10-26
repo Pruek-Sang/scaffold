@@ -2,8 +2,8 @@
   "schema": "scaffold.docs_graph.v1",
   "root": "D:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
-  "node_count": 432,
-  "edge_count": 5488,
+  "node_count": 434,
+  "edge_count": 5510,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -3196,7 +3196,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8796,
+      "bytes": 8795,
       "extension": ".md"
     },
     {
@@ -3656,6 +3656,23 @@
         "Unverified Items"
       ],
       "bytes": 10451,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "kind": "document",
+      "label": "Phase28I Exact-SHA Hosted CI RCA",
+      "path": "src/docs/outputs/PHASE28I_HOSTED_864A96E_CI_RCA_20261027.md",
+      "group": "outputs",
+      "headings": [
+        "Phase28I Exact-SHA Hosted CI RCA",
+        "Scope And Evidence",
+        "RCA H1: Wet-Room Frame Capacity",
+        "RCA H2: Horizontal Rail Float Boundary",
+        "Other Independent REDs",
+        "Acceptance And Follow-Up"
+      ],
+      "bytes": 15594,
       "extension": ".md"
     },
     {
@@ -6464,7 +6481,7 @@
         "Independent Actual PDF Scale/Text Audit - 2026-10-23",
         "Current Adaptive Paper Regression Repair - 2026-10-23"
       ],
-      "bytes": 44469,
+      "bytes": 44468,
       "extension": ".md"
     },
     {
@@ -6712,6 +6729,29 @@
         "Verification / Unverified Items"
       ],
       "bytes": 13790,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "kind": "document",
+      "label": "Phase28I Validation Snapshot Review",
+      "path": "src/docs/outputs/PHASE28I_VALIDATION_SNAPSHOT_REVIEW_20261027.md",
+      "group": "outputs",
+      "headings": [
+        "Phase28I Validation Snapshot Review",
+        "Task Identity",
+        "Authority References",
+        "Acceptance Contract",
+        "Changed Files",
+        "Evidence Matrix",
+        "Verification Log",
+        "Security Review",
+        "Visual And Runtime Evidence",
+        "Known Risks",
+        "Unverified Items",
+        "Publication Checkpoint"
+      ],
+      "bytes": 7600,
       "extension": ".md"
     },
     {
@@ -11079,6 +11119,11 @@
     },
     {
       "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_human_readability_closure_md",
       "relation": "contains"
     },
@@ -11790,6 +11835,11 @@
     {
       "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_static_power_feedback_red_20261019_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
       "relation": "contains"
     },
     {
@@ -21148,6 +21198,56 @@
       "relation": "references"
     },
     {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_hosted_864a96e_ci_rca_20261027_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
       "source": "doc_src_docs_outputs_phase28i_human_readability_closure_md",
       "target": "topic_brief",
       "relation": "mentions"
@@ -30395,6 +30495,56 @@
     {
       "source": "doc_src_docs_outputs_phase28i_static_power_feedback_red_20261019_md",
       "target": "doc_src_docs_outputs_phase28i_power_export_red_20261019_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
+      "target": "doc_src_docs_outputs_phase28i_cad_shard_review_20261027_md",
       "relation": "references"
     },
     {

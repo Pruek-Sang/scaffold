@@ -2497,6 +2497,10 @@ def _gap_grid_lines_around_room_labels(
         layout = entity.get_layout()
         entity.dxf.start = (*segments[0][0], 0.0)
         entity.dxf.end = (*segments[0][1], 0.0)
+        entity.set_xdata(APPID_SCAFFOLD, [
+            *[(tag.code, tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD)],
+            (1000, "GRID_GAP_SEGMENT"),
+        ])
         for segment_start, segment_end in segments[1:]:
             segment_entity = entity.copy()
             segment_entity.dxf.start = (*segment_start, 0.0)
@@ -3721,6 +3725,25 @@ def _paper_north_marker_bounds(layout: Any) -> tuple[float, float, float, float]
     bounds = [_entity_bounds((entity,)) for entity in components]
     return (min(box[0] for box in bounds), min(box[1] for box in bounds),
             max(box[2] for box in bounds), max(box[3] for box in bounds))
+
+
+def _discard_unseen_grid_gap_segments(entities: list[Any], viewport: Any) -> None:
+    center = viewport.dxf.center
+    view = (float(center.x) - float(viewport.dxf.width) / 2,
+            float(center.y) - float(viewport.dxf.height) / 2,
+            float(center.x) + float(viewport.dxf.width) / 2,
+            float(center.y) + float(viewport.dxf.height) / 2)
+    for entity in tuple(entities):
+        if not entity.is_alive or "GRID_GAP_SEGMENT" not in _xdata_values(entity):
+            continue
+        bounds = _entity_bounds((entity,))
+        corners = [_paper_space_point(viewport, (x, y))
+                   for x in (bounds[0], bounds[2]) for y in (bounds[1], bounds[3])]
+        paper = (min(point[0] for point in corners), min(point[1] for point in corners),
+                 max(point[0] for point in corners), max(point[1] for point in corners))
+        if not _bounds_overlap(paper, view):
+            entity.get_layout().delete_entity(entity)
+            entities.remove(entity)
 
 
 def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport: Any) -> _CalloutRoutingInk:
@@ -6321,6 +6344,8 @@ def _render_discipline(
                 float(viewport.dxf.center.x) * PANEL_MODEL_PER_PAPER_MM + presentation_translation[0],
                 float(viewport.dxf.center.y) * PANEL_MODEL_PER_PAPER_MM + presentation_translation[1],
             )
+        if sheet.viewport_crop_mode == "source_plan_zone":
+            _discard_unseen_grid_gap_segments(sheet_entities, viewport)
         # Annotation must see the same hidden context as the delivered viewport.
         viewport.frozen_layers = sorted(_hidden_discipline_context_layers(
             discipline_contract.discipline,

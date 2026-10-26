@@ -22,8 +22,10 @@ from app.services.generators.cad_package_contract import (
 )
 from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.dxf_generator import DXFGenerator
+from app.services.generators.discipline_dxf_package import _discard_unseen_grid_gap_segments
 from app.services.generators.cad_rendered_drafting_gate import (
     _active_viewport, _bounds_overlap, _entity_bounds, _paper_callout_text_collisions,
+    _model_metrics, _paper_north_annotation_collisions,
 )
 from app.services.generators.cad_truth_gate import (
     _verify_sheet_contracts, expected_sheet_paper_contract, verify_cad_package_truth,
@@ -44,6 +46,40 @@ def test_native_media_reader_accepts_actual_package_and_rejects_invalid_contract
         cwd=root, capture_output=True, text=True, check=True,
     )
     assert "actual wet A2, small A3, power A2 and 7 mutations PASS; NOT AutoCAD plot proof" in result.stdout
+
+
+def test_rendered_gate_reports_actual_frozen_north_marker_collision():
+    with zipfile.ZipFile(ACTUAL_A2_PACKAGE) as archive:
+        document = ezdxf.read(io.StringIO(archive.read("E-ELECTRICAL.dxf").decode("utf-8")))
+    count, examples = _paper_north_annotation_collisions(document.layout("E-201-Z02"))
+    assert count == 1, examples
+    assert any("Air-conditioning unit" in example and "north" in example.lower() for example in examples)
+
+
+@pytest.mark.parametrize("twist", [0, 90])
+def test_zone_grid_cleanup_preserves_visible_and_unmodified_grid(twist: int):
+    document = ezdxf.new()
+    document.appids.new("SCAFFOLD")
+    viewport = document.layouts.new("GRID-TEST").add_viewport(
+        center=(100, 100), size=(100, 100), view_center_point=(100, 100), view_height=100,
+    )
+    viewport.dxf.view_twist_angle = twist
+    inverse = viewport.get_transformation_matrix()
+    inverse.inverse()
+    model = document.modelspace()
+
+    def line(start: tuple[float, float], end: tuple[float, float], split: bool):
+        entity = model.add_line(inverse.transform((*start, 0)), inverse.transform((*end, 0)))
+        entity.set_xdata("SCAFFOLD", [(1000, "GRID"), *([(1000, "GRID_GAP_SEGMENT")] if split else [])])
+        return entity
+
+    visible = line((80, 80), (120, 80), True)
+    offscreen_split = line((10, 10), (20, 10), True)
+    offscreen_source = line((10, 20), (20, 20), False)
+    entities = [visible, offscreen_split, offscreen_source]
+    _discard_unseen_grid_gap_segments(entities, viewport)
+    assert entities == [visible, offscreen_source]
+    assert visible.is_alive and offscreen_source.is_alive and not offscreen_split.is_alive
 
 
 def _actual_source():
@@ -107,6 +143,8 @@ async def test_actual_full_dxf_delivers_a2_wet_detail_with_owned_dimensions_and_
     for electrical_layout in electrical_document.layouts:
         if electrical_layout.name == "Model":
             continue
+        north_count, north_examples = _paper_north_annotation_collisions(electrical_layout)
+        assert north_count == 0, (electrical_layout.name, north_examples)
         arrow = [entity for entity in electrical_layout if "WCS_NORTH" in markers(entity)]
         labels = [entity for entity in electrical_layout if entity.dxftype() in {"TEXT", "MTEXT"}
                   and data(entity).get("device_label_field")]
@@ -116,6 +154,12 @@ async def test_actual_full_dxf_delivers_a2_wet_detail_with_owned_dimensions_and_
                     arrow_conflicts.append((electrical_layout.name, data(label).get("circuit_id"),
                                             data(component).get("north_component")))
     assert not arrow_conflicts, f"Electrical label obscures north marker: {arrow_conflicts}"
+    for electrical_sheet in electrical["sheets"]:
+        if electrical_sheet.get("viewport_crop_mode") == "source_plan_zone":
+            metrics = _model_metrics(electrical_document, electrical_sheet)
+            assert metrics["viewport_clipped_entity_count"] == 0, (
+                electrical_sheet["sheet_id"], metrics["viewport_clipped_entity_examples"]
+            )
     layout = document.layout("P-701")
     collisions, examples = _paper_callout_text_collisions(document.layout("P-201"))
     assert collisions == 0, f"P-201 paper callout clearance: {examples}"

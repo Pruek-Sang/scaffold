@@ -677,6 +677,20 @@ def _paper_callout_text_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
     return len(collisions), tuple(collisions[:12])
 
 
+def _paper_north_annotation_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
+    """Detect plotted paper text obscuring any source-owned north component."""
+    north = [bounds for entity in layout if "WCS_NORTH" in _xdata_values(entity)
+             if (bounds := _entity_bounds(entity)) is not None]
+    collisions = []
+    for entity in layout:
+        if entity.dxftype() not in {"TEXT", "MTEXT"} or "WCS_NORTH" in _xdata_values(entity):
+            continue
+        bounds = _entity_bounds(entity)
+        if bounds is not None and any(_bounds_overlap(bounds, part) for part in north):
+            collisions.append(f"{_entity_text(entity)[:40]} / north marker")
+    return len(collisions), tuple(collisions[:12])
+
+
 def _paper_domain_text_count(layout: Any) -> int:
     """Count only source-backed domain labels outside the model viewport."""
 
@@ -1930,6 +1944,9 @@ def _model_metrics(
         paper_callout_text_collision_count,
         paper_callout_text_collision_examples,
     ) = _paper_callout_text_collisions(layout)
+    north_collision_count, north_collision_examples = _paper_north_annotation_collisions(layout)
+    paper_callout_text_collision_count += north_collision_count
+    paper_callout_text_collision_examples = (*paper_callout_text_collision_examples, *north_collision_examples)[:12]
     (
         paper_annotation_viewport_overlap_count,
         paper_annotation_viewport_overlap_examples,

@@ -3,14 +3,17 @@
 ## Current Hosted / Native CAD Checkpoint - 2026-10-27
 
 Goal ACTIVE. See `src/docs/outputs/PHASE28I_HOSTED_864A96E_CI_RCA_20261027.md`.
-Hosted 864a96e: 1355 CAD PASS / 11 FAIL, four real API cases PASS. Required CI
+Hosted 1377e7d: 1386/1386 CAD and four real API cases PASS; frontend PASS,
+backend golden 204 PASS/2 FAIL for missing live browser gates. Required CI
 FAIL with 442 mypy errors and two formatting errors; cancelled jobs are not
 PASS. No production deploy. A2 wet-room source-based 1:25, P-201 measured
 text pitch and E-201-Z02 north-marker reservation have focused local tests;
 291 sanitary rail tests PASS. Previous native replay A8/E12/P10 plotted but
 independent audit FAIL: E-201-Z02 grid and independent wall axes, P-211 wall
-axes; P-201 clearance fixed and independently rechecked locally. Current
-north fix still needs native/hosted proof. Ref80, B1-B10, full CI/cloud/live
+axes; P-201 clearance fixed and independently rechecked locally. Later grid and
+north fixes leave no native drafting errors in 30 sheets, but independent
+scale proof still FAIL on E-201-Z02 and P-211. Latest changes need hosted proof.
+Ref80, B1-B10, full CI/cloud/live
 OPEN; human edit and business engineering/price review DEFERRED, not PASS.
 
 ## Current Crop Metadata Closure / Frozen Native39 / API Runtime OPEN - 2026-10-27

@@ -140,6 +140,32 @@ that infrastructure error was retained and not counted as an engineering RED.
 The explicit 0/90 rotation and four-side joint-leader control passes 8 tests
 after updating its independent font-bound pitch expectation. Native replay of
 the north fix is pending; hosted results are still from the older 864a96e SHA.
+Subsequent native replay of that fix visually separates C-10 and north; the
+independent overall native verdict remains FAIL on grid and wall-axis checks.
+An actual full-generation RED `scratch/phase28i-plan-zone-grid-red-20261027.log`
+identifies E-201-Z02 grid fragment (5000,13455.4)-(5000,16750), entirely
+outside its actual cropped viewport. `_gap_grid_lines_around_room_labels`
+splits a source-selected long grid and appends every resulting segment, even
+segments entirely outside the zone. Keep every visible fragment and original
+grid lineage; omit only derived fragments wholly outside the actual viewport.
+Do not mark the clipped grid as intentional or disable the rendered gate.
+After pruning only derived grid-gap fragments outside the actual viewport,
+26 wet/north/grid tests PASS, including 0/90-degree controls for visible versus
+invisible split and untouched original grid. Sanitary regression 291 PASS.
+Fresh local AutoCAD replay of actual regenerated package opened, saved,
+reopened and plotted A8/E12/P10. Independent rendered drafting errors are now
+empty for all 30 sheets; overall verdict remains FAIL because E-201-Z02 and
+P-211 each have only parallel wall faces and no independently measured
+transverse axis meeting the existing scale gate. Receipt:
+`scratch/phase28i-grid-clearance-native-inspection-20261027.json`. No Ref80,
+Cloud, deployment, model-truth or full quality PASS is implied by this result.
+Independent exploratory grid measurement (`scratch/diagnose_native_grid_scale.py`,
+`scratch/phase28i-native-grid-diagnostic-20261027.log`) does NOT pass: both
+source grids use CENTER dash-dot patterns, unsupported by the native simple-dash
+metrology. P-211 has real horizontal and vertical grid axes, but they cannot be
+used as a scale proof until the full source-resolved dash-dot pattern, clipping,
+mutated axes and native PDF strokes have their own passing controls. The
+diagnostic is not a gate and does not waive the two existing wall-axis failures.
 
 H1 acceptance:derive eligible frame extents from actual physical room/doors/
 windows/fixtures/dimensions,including fixed paper clearance and existing1.05
@@ -167,6 +193,17 @@ Fix rounding toward an actual valid position within paper and text domains;
 do not add tolerance,shift source anchors or silently accept a smaller gap.
 
 ## Other Independent REDs
+
+New exact-SHA hosted CAD canary run 40417036377, revision
+1377e7d8709ec8eb93b2b760af0b89b1fc136fdb: compact audit confirms 1,386/1,386
+CAD tests across 8 shards and 4/4 real isolated PostgreSQL API cases executed
+successfully. Frontend canary PASS. Overall canary FAIL: backend golden 204
+PASS / 2 FAIL, because post-deploy live workflow still omits report-source and
+all-PDF browser gates. Each browser test registers a user and creates a project;
+its current scope is explicitly local and its project archive is not user hard
+purge. Wire only after exact-owned Cloud account/project cleanup, honest scope,
+timeout and evidence transport are proven. Do not fake commands or lower the
+golden assertions. This canary is not deployed live/cloud/native proof.
 
 - Canary frontend and PR lint fail Prettier on documentsCatalog.ts and its
   siteFootprint test.Local identical Prettier check also exits1. Format only;
